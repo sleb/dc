@@ -1,0 +1,78 @@
+# Game UI mockups
+
+`game-ui.html` is a static, self-contained gallery of the 26 core game screens in
+[LLD 7](../lld/07-web-client.md) §7.2, drawn with the tokens from §9.1. It is a design aid for
+M5.1: hand-written HTML/CSS, not production code, not wired to the app and not a test. Where a
+mockup and the LLD disagree, the LLD wins.
+
+## Open it
+
+```sh
+open docs/mockups/game-ui.html
+```
+
+The page has a light/dark toggle (the design supports both from §9.1) and each phone has a caption
+naming the `you.turn` or `audience` value it represents. `preview/` holds full-page light and dark
+renders for review without a browser tab.
+
+## Looking at one screen
+
+The page accepts query parameters, so a single frame can be screenshotted or linked directly:
+
+| URL | Shows |
+|---|---|
+| `?screen=hand` | only the Hand screen (any figure id below) |
+| `?screen=the-round` | a whole group (`get-in`, `hosting`, `the-round`, `after`, `host-device`) |
+| `?theme=dark` | the gallery in dark mode |
+
+Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing`,
+`host-sign-in`, `host-email-sent`, `host-finish`, `host-games`, `create-game`, `share-game`, `hand`,
+`submitted`, `judge-waiting`, `judge-reveal`, `judging-wait`, `result`, `sit-out`, `paused`, `over`,
+`history`, `spectator`, `host`, `me`, `departed`.
+
+## The screens
+
+| Group | Screens |
+|---|---|
+| Get in & recover | Home, Join (invite), Needs link, Blocked / update, Lobby, Writing |
+| Hosting | Host sign-in, Sign-in link sent, Finishing the link, Your games, Create a game, Share a new game |
+| The round | Hand, Submitted, Judge waiting, Judge reveal, Judging (non-judge), Round result, Sit out, Paused |
+| After the last round | Over, History, Spectator board |
+| Host & device | Host console, Me / this device, Departed |
+
+**Mock data.** Room `KQBD`, six players (Maya, Ana, Sam, Lee, Kit, Jo), first to 6, round 4 with the
+green card “Sticky”. Maya judges, so five cards are in play; Ana is the viewer everywhere. The
+hosting flow is Maya's, signed in as `maya@example.com` (a reserved example address).
+
+## What is deliberately not drawn
+
+Loading skeletons, toasts, inline form errors, the confirm and dialog sheets, the iOS install
+flow, the save-your-link sheet, `Gone` and the error boundaries. Those are specified in LLD 7
+sections 7.2, 8 and 9.4 and are state, not layout; they belong in the component work rather than a
+visual mock.
+
+## Regenerating the previews
+
+Chrome headless, at 1× scale. Read the page height first, then render at that size so there is no
+dead space at the bottom:
+
+```sh
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+HEIGHT=$("$CHROME" --headless=new --disable-gpu --window-size=1500,1300 \
+  --dump-dom "file://$PWD/docs/mockups/game-ui.html?measure=1" 2>/dev/null \
+  | grep -o 'height:[0-9]*' | cut -d: -f2)
+"$CHROME" --headless=new --disable-gpu --hide-scrollbars --window-size=1500,"$HEIGHT" \
+  --screenshot=docs/mockups/preview/game-ui-light.png "file://$PWD/docs/mockups/game-ui.html"
+"$CHROME" --headless=new --disable-gpu --hide-scrollbars --window-size=1500,"$HEIGHT" \
+  --screenshot=docs/mockups/preview/game-ui-dark.png "file://$PWD/docs/mockups/game-ui.html?theme=dark"
+```
+
+## Ground rules for changing these
+
+- Keep the LLD tokens: red `#B3261E`, green `#1B6B3A`, the light/dark surface and focus values,
+  the 390 px phone width and the bottom-bar layout (§9.1).
+- Red and green cards must differ by shape and label chip as well as colour; colour is never the
+  only signal.
+- Never put an owner on an unrevealed card. The judge's “Yours” tag and the result panel's names
+  are the only places ownership appears.
+- Keep card text wrapping and never truncate it; the narrowest card here is about 160 px.
