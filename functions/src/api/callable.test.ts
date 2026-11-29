@@ -12,7 +12,7 @@ import { log } from "../log";
 import { StoreError } from "../store/errors";
 import { storeHarness } from "../harness/store";
 import { gateSpec } from "../gate";
-import { callable, defineCallable, gateVersion, invalidRequest, REGISTRY, RT } from "./callable";
+import { callable, defineCallable, FN_RUNTIME, gateVersion, invalidRequest, REGISTRY, RT } from "./callable";
 import type { CallableSpec, HandlerBody } from "./callable";
 import { keyHash } from "./hash";
 import type { LimitCtx } from "./limits";
@@ -166,7 +166,7 @@ test("V1 registry options: region, service account, App Check, each callable's r
     const o = REGISTRY.get(name)?.options;
     expect(o).toMatchObject({
       region: "us-central1",
-      serviceAccount: "fn-runtime@",
+      serviceAccount: FN_RUNTIME,
       enforceAppCheck: true,
       consumeAppCheckToken: false,
       cpu: want.cpu,
@@ -199,7 +199,7 @@ test("V1 the built function's __endpoint carries the same per-callable options a
     const want = shapeOf(name);
     const ep = mod[name]?.__endpoint;
     expect(ep).toBeDefined();
-    expect(ep).toMatchObject({ region: ["us-central1"], serviceAccountEmail: "fn-runtime@", cpu: want.cpu, concurrency: want.concurrency, timeoutSeconds: want.timeoutSeconds, maxInstances: want.maxInstances });
+    expect(ep).toMatchObject({ region: ["us-central1"], serviceAccountEmail: FN_RUNTIME, cpu: want.cpu, concurrency: want.concurrency, timeoutSeconds: want.timeoutSeconds, maxInstances: want.maxInstances });
     expect(ep?.availableMemoryMb).toBe(want.memory === "512MiB" ? 512 : 256);
     if (want.minParam === null) {
       expect(ep?.minInstances).toBe(0);
