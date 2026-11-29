@@ -2,6 +2,8 @@
 // behind Google's front end, which appends the address it observed to `X-Forwarded-For`: the leftmost entries are
 // client-supplied and spoofable, so the last entry (walked back by `TRUSTED_HOPS` for any proxy we later add) is used.
 // The address is normalized before it is hashed: it never reaches a document, a log line or a builder (API7/API10).
+// A request with no `X-Forwarded-For` entry is unresolved (`null`): gen2's socket address is the front end's, so using it
+// would give every caller one hash and a silent mass lockout (section 7.2).
 // This is an assumption about the front end: the forged-header staging probe (section 10.5, #42) is what proves it,
 // not these tests, which prove the parsing only.
 
@@ -62,13 +64,14 @@ export function normalizeIp(raw: string): string | null {
 }
 
 /**
- * The client's normalized IP, or null. `headers` is the raw request's header map, `remoteAddress` its socket address and
- * `hops` the value of `TRUSTED_HOPS`; all three are parameters so the parsing is pure and testable (no `req.ip`).
+ * The client's normalized IP, or null. `headers` is the raw request's header map and `hops` the value of `TRUSTED_HOPS`;
+ * both are parameters so the parsing is pure and testable (no `req.ip`). No `X-Forwarded-For` entry, or more hops than
+ * entries, is unresolved: the socket address is the gen2 front end, never a fallback (section 7.2).
  */
-export function clientIp(headers: IpHeaders, remoteAddress: string | null | undefined, hops: number): string | null {
+export function clientIp(headers: IpHeaders, hops: number): string | null {
   const raw = headers["x-forwarded-for"];
   const entries = (Array.isArray(raw) ? raw.join(",") : (raw ?? "")).split(",").map((s) => s.trim()).filter((s) => s !== "");
   const index = entries.length - 1 - Math.max(0, Math.floor(hops));
-  const value = entries[index] ?? remoteAddress ?? null;
+  const value = entries[index] ?? null;
   return value === null ? null : normalizeIp(value);
 }

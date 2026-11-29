@@ -600,11 +600,11 @@ test("V6 step 4 derives a salted 32-hex ipHash from the last XFF entry; the buil
   expect(ctx?.ipHash).toBe(keyHash("unit-rate-salt", "ip", "203.0.113.7"));
   expect(JSON.stringify(ctx)).not.toContain("203.0.113.7");
   expect(ctx !== undefined && "ip" in ctx).toBe(false);
-  // No header and no socket: there is no IP to key on.
+  // No header: there is no IP to key on, and the gen2 socket address is not a substitute (LLD 5 section 7.2).
   const s2 = spy();
   const seen2: LimitCtx[] = [];
   const fn2 = defineCallable<SpyIn, SpyOut>(spySpec(s2, { name: "test-ip-none", limits: (c) => { seen2.push(c); return NO_LIMITS; } }));
-  await call(fn2, { data: { v: CONTRACT_V, n: 1 } });
+  await call(fn2, { data: { v: CONTRACT_V, n: 1 }, remoteAddress: "10.9.9.9" });
   expect(seen2[0]?.ipHash).toBeNull();
 });
 
@@ -623,7 +623,9 @@ test("V6 ip.unresolved fires only for a declared IP-keyed bucket, so ping and a 
   expect(lines.filter((l) => l.event === "ip.unresolved").map((l) => l.callable)).toEqual(["test-ip-missing"]);
 });
 
-test("V6 a bucket denied by consume is a RATE_LIMITED body; the wrapper also rounds to whole seconds (LLD 5 sections 5.1 and 7.1)", async () => {
+// A builder refusal, not a `consume` denial: a real bucket needs a bucket-bearing callable (#40). The wrapper's
+// `consume` denial path is deferred in LLD 5 section 7.4's "not proven" list.
+test("V6 a builder's rejection is a RATE_LIMITED body; the wrapper rounds it to whole seconds (LLD 5 sections 5.1 and 7.1)", async () => {
   const s = spy();
   const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-denied", limits: () => { s.order.push("limits"); throw reject("RATE_LIMITED", undefined, 4_500); } }));
   const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));

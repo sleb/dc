@@ -45,37 +45,39 @@ describe("V5 normalizeIp", () => {
 });
 
 describe("V5 clientIp", () => {
-  test("V5 no header falls back to the socket address, and no socket is null", () => {
-    expect(clientIp({}, "10.1.2.3", 0)).toBe("10.1.2.3");
-    expect(clientIp({}, undefined, 0)).toBeNull();
-    expect(clientIp({ "x-forwarded-for": "" }, "10.1.2.3", 0)).toBe("10.1.2.3");
+  test("V5 no X-Forwarded-For entry is unresolved (null), never the gen2 socket address", () => {
+    // Gen2's socket address is the front end, so a fallback would give every caller one hash and a mass lockout.
+    expect(clientIp({}, 0)).toBeNull();
+    expect(clientIp({ "x-forwarded-for": "" }, 0)).toBeNull();
+    expect(clientIp({ "x-forwarded-for": " , " }, 0)).toBeNull();
   });
 
   test("V5 with zero hops the last header entry wins, so a spoofed leftmost entry is ignored", () => {
-    expect(clientIp({ "x-forwarded-for": "203.0.113.7" }, "10.0.0.1", 0)).toBe("203.0.113.7");
-    expect(clientIp({ "x-forwarded-for": "198.51.100.9, 203.0.113.7" }, "10.0.0.1", 0)).toBe("203.0.113.7");
+    expect(clientIp({ "x-forwarded-for": "203.0.113.7" }, 0)).toBe("203.0.113.7");
+    expect(clientIp({ "x-forwarded-for": "198.51.100.9, 203.0.113.7" }, 0)).toBe("203.0.113.7");
     // The classic spoof: the client sends a leftmost address it chose.
-    expect(clientIp({ "x-forwarded-for": "1.1.1.1, 203.0.113.7" }, "10.0.0.1", 0)).not.toBe("1.1.1.1");
+    expect(clientIp({ "x-forwarded-for": "1.1.1.1, 203.0.113.7" }, 0)).not.toBe("1.1.1.1");
   });
 
-  test("V5 TRUSTED_HOPS walks back from the last entry, and running out falls back to the socket", () => {
+  test("V5 TRUSTED_HOPS walks back from the last entry; more hops than entries is unresolved", () => {
     const headers = { "x-forwarded-for": "1.1.1.1, 198.51.100.9, 203.0.113.7" };
-    expect(clientIp(headers, "10.0.0.1", 1)).toBe("198.51.100.9");
-    expect(clientIp(headers, "10.0.0.1", 2)).toBe("1.1.1.1");
-    expect(clientIp(headers, "10.0.0.1", 3)).toBe("10.0.0.1");
+    expect(clientIp(headers, 1)).toBe("198.51.100.9");
+    expect(clientIp(headers, 2)).toBe("1.1.1.1");
+    // A misconfigured TRUSTED_HOPS is unresolved, not the front end's address.
+    expect(clientIp(headers, 3)).toBeNull();
   });
 
   test("V5 the header's values are normalized: port, brackets, case and the IPv6 /64 all apply", () => {
-    expect(clientIp({ "x-forwarded-for": "203.0.113.7:5555" }, null, 0)).toBe("203.0.113.7");
-    expect(clientIp({ "x-forwarded-for": "[2001:DB8:1:2::9]:443" }, null, 0)).toBe("2001:db8:1:2::");
+    expect(clientIp({ "x-forwarded-for": "203.0.113.7:5555" }, 0)).toBe("203.0.113.7");
+    expect(clientIp({ "x-forwarded-for": "[2001:DB8:1:2::9]:443" }, 0)).toBe("2001:db8:1:2::");
   });
 
   test("V5 an array header (as some proxies send) is read the same way", () => {
-    expect(clientIp({ "x-forwarded-for": ["1.1.1.1", "203.0.113.7"] }, "10.0.0.1", 0)).toBe("203.0.113.7");
+    expect(clientIp({ "x-forwarded-for": ["1.1.1.1", "203.0.113.7"] }, 0)).toBe("203.0.113.7");
   });
 
   test("V5 an unparseable last entry is null rather than the raw string", () => {
-    expect(clientIp({ "x-forwarded-for": "garbage" }, null, 0)).toBeNull();
+    expect(clientIp({ "x-forwarded-for": "garbage" }, 0)).toBeNull();
   });
 
   test("V5 TRUSTED_HOPS is a param whose default is 0", () => {

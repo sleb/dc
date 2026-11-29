@@ -13,7 +13,7 @@ import type { DocumentReference, Firestore, Transaction } from "firebase-admin/f
 import { defineInt, defineSecret } from "firebase-functions/params";
 import type { Param } from "firebase-functions/params";
 import type { LogFields } from "../log";
-import { log } from "../log";
+import { log, safeLog } from "../log";
 import { keyHash, logHash } from "./hash";
 import { reject } from "./reject";
 import type { RejectionError } from "./reject";
@@ -61,13 +61,8 @@ export type LimitFn<I = any> = (c: LimitCtx<I>) => Promise<readonly LimitSpec[]>
 /** No buckets: the spec shape is complete and the wrapper still runs step 4. */
 export const NO_LIMITS: readonly LimitSpec[] = [];
 
-const noopHandle: LimitHandle = { refund: async () => undefined, fail: async () => undefined };
-
-/** A builder for a callable with no buckets. */
+/** A builder for a callable with no buckets (`ping` passes this). */
 export const noLimits: LimitFn = () => NO_LIMITS;
-
-/** `ping`'s builder: no buckets (kept named so the registry test can inspect a real builder). */
-export const pingLimits: LimitFn = () => NO_LIMITS;
 
 /** The re-exported refusal type, so a builder's doc comment and the wrapper share one import for `throw reject(...)`. */
 export type { RejectionError };
@@ -206,12 +201,15 @@ const wholeSeconds = (ms: number): number => Math.max(1000, Math.ceil(ms / 1000)
  * Consume every bucket atomically (LLD 5 section 7.1). One transaction reads all counters, runs `step` on each and, if
  * every bucket allows, writes the attempt buckets' new counts; if any denies, only that bucket's lock is written and a
  * `RATE_LIMITED` rejection is thrown after the transaction commits. `failure` buckets are only checked (their counts
- * are `handle.fail`'s). No spec with a key writes nothing; no spec at all reads no secret.
+ * are `handle.fail`'s). No spec with a key writes nothing and reads no secret, and then `deps` may be omitted; as soon as
+ * one spec has a key it is required, so no `rate.limited` line is unattributed and no salt is read implicitly.
  */
 export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?: LimiterDeps): Promise<LimitHandle> {
   const counted = specs.flatMap((spec) => (spec.raw === null ? [] : [{ spec, raw: spec.raw }]));
-  if (counted.length === 0) return noopHandle;
-  const d: LimiterDeps = deps ?? { clock: () => Date.now(), salt: RATE_LIMIT_HASH_SALT.value(), log, callable: "", ipLog: null, uidLog: null };
+  const countedKinds = new Set(counted.map((c) => c.spec.kind));
+  if (counted.length === 0) return handleOf(db, undefined, specs, countedKinds);
+  if (deps === undefined) throw new Error("consume: deps are required when a spec has a key");
+  const d = deps;
   if (d.salt === "") throw new Error("RATE_LIMIT_HASH_SALT is empty: refusing to write unsalted counters");
   const now = d.clock();
   const targets = counted.map(({ spec, raw }) => ({ spec, ref: db.collection(RATE_LIMITS).doc(docId(d.salt, spec, raw)) }));
@@ -234,33 +232,43 @@ export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?:
   }, { maxAttempts: 10 });
   if (denial !== null) {
     const retryAfterMs = wholeSeconds(denial.retryAfterMs);
-    d.log({
-      event: "rate.limited",
-      callable: d.callable,
-      bucket: denial.bucket,
-      retryAfterMs,
-      ...(d.ipLog === null ? {} : { ipHash: d.ipLog }),
-      ...(d.uidLog === null ? {} : { uidHash: d.uidLog }),
-    });
+    // The fault-tolerant helper: a logger fault must not replace the RATE_LIMITED body the client is owed with internal.
+    safeLog(
+      {
+        event: "rate.limited",
+        callable: d.callable,
+        bucket: denial.bucket,
+        retryAfterMs,
+        ...(d.ipLog === null ? {} : { ipHash: d.ipLog }),
+        ...(d.uidLog === null ? {} : { uidHash: d.uidLog }),
+      },
+      d.log,
+    );
     throw reject("RATE_LIMITED", undefined, retryAfterMs);
   }
-  return handleOf(db, d, targets.map((t) => t.spec));
+  return handleOf(db, d, specs, countedKinds);
 }
 
-/** The refund/fail handle. Both re-read inside a transaction; both refuse a bucket this call did not consume. */
-function handleOf(db: Firestore, d: LimiterDeps, specs: readonly LimitSpec[]): LimitHandle {
-  const byKind = new Map(specs.map((s) => [s.kind, s]));
-  const need = (kind: string): LimitSpec => {
+/**
+ * The refund/fail handle. Both re-read inside a transaction. A bucket the call *declared* but skipped (no raw key) is a
+ * no-op — #42 declares `code_ip` with no IP and still refunds it on a hit — while one the call never declared is a
+ * handler bug, thrown loudly. `d` is undefined only when nothing was counted, so no skipped kind reaches the db.
+ */
+function handleOf(db: Firestore, d: LimiterDeps | undefined, declared: readonly LimitSpec[], countedKinds: ReadonlySet<string>): LimitHandle {
+  const byKind = new Map(declared.map((s) => [s.kind, s]));
+  const need = (kind: string): LimitSpec | null => {
     const spec = byKind.get(kind);
     if (spec === undefined) throw new Error(`rate limit bucket ${kind} was not consumed by this call`);
-    return spec;
+    return countedKinds.has(kind) ? spec : null;
   };
-  const refOf = (spec: LimitSpec): DocumentReference => db.collection(RATE_LIMITS).doc(docId(d.salt, spec, spec.raw ?? ""));
+  const refOf = (spec: LimitSpec, deps: LimiterDeps): DocumentReference => db.collection(RATE_LIMITS).doc(docId(deps.salt, spec, spec.raw ?? ""));
   return {
     // Refund on hit (section 7.1): one decrement, floor 0, only in the window that was counted. A stale window's doc is TTL's business.
     refund: async (kind) => {
       const spec = need(kind);
-      const ref = refOf(spec);
+      if (spec === null) return;
+      if (d === undefined) throw new Error("unreachable: a counted bucket without deps");
+      const ref = refOf(spec, d);
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         if (!snap.exists) return;
@@ -272,8 +280,10 @@ function handleOf(db: Firestore, d: LimiterDeps, specs: readonly LimitSpec[]): L
     // A failure-counted bucket: `step` in attempt mode after the failed lookup, so the N + 1th failure locks it.
     fail: async (kind) => {
       const spec = need(kind);
+      if (spec === null) return;
+      if (d === undefined) throw new Error("unreachable: a counted bucket without deps");
       if (spec.mode !== "failure") throw new Error(`rate limit bucket ${kind} is not failure-counted`);
-      const ref = refOf(spec);
+      const ref = refOf(spec, d);
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const doc = snap.exists ? (snap.data() as RateLimitDoc) : undefined;

@@ -41,8 +41,9 @@ async function docsOf(kind: string): Promise<QueryDocumentSnapshot[]> {
 const countOf = async (kind: string): Promise<number> => (await docsOf(kind)).length;
 
 beforeAll(async () => {
-  const all = await db.collection(collection).get();
-  await Promise.all(all.docs.map((d) => d.ref.delete()));
+  // Only this suite's kinds: a prefix range leaves #40's real counters and other suites' rows alone.
+  const mine = await db.collection(collection).where("kind", ">=", "it_").where("kind", "<=", "it_\uf8ff").get();
+  await Promise.all(mine.docs.map((d) => d.ref.delete()));
 });
 
 test("V3 a denial by one bucket increments none of the others and writes only the denied bucket's lock", async () => {
@@ -83,7 +84,7 @@ test("V3 a denial by one bucket increments none of the others and writes only th
 });
 
 test(
-  "V3 50 parallel consumes on one bucket count exactly 50",
+  "V3 50 consumes on one bucket, ten in flight, count exactly 50",
   async () => {
     // 50 calls with 10 in flight. Fully simultaneous (50 at once) makes the emulator's transaction lock starve the
     // store suites that run in parallel with this file (their clear() gets a 409 and this test times out); the property
@@ -154,10 +155,36 @@ test("V3 zero specs and a spec with no raw key write nothing", async () => {
   const before = (await db.collection(collection).get()).docs.length;
   await consume(db, [], deps());
   const skipped = await consume(db, [{ ...spec("it_skipped"), raw: null }], deps());
-  await expect(skipped.refund("anything")).resolves.toBeUndefined();
+  // The declared kind is a no-op; an undeclared one is still a handler bug, even on the all-skipped handle.
+  await expect(skipped.refund("it_skipped")).resolves.toBeUndefined();
+  await expect(skipped.refund("anything")).rejects.toThrow(/not consumed|anything/);
   expect((await db.collection(collection).get()).docs.length).toBe(before);
   expect(await countOf("it_skipped")).toBe(0);
   // A bucket with an empty salt fails closed instead of writing a counter keyed by nothing.
   await expect(consume(db, [spec("it_unsalted")], deps({ salt: "" }))).rejects.toThrow(/RATE_LIMIT_HASH_SALT/);
   expect(await countOf("it_unsalted")).toBe(0);
+});
+
+test("V3 a declared-but-skipped bucket refunds as a no-op; an undeclared one still throws (#42 shape)", async () => {
+  // #42's joinGame: `code_ip` is declared with no IP (skipped) while `code_code` is counted; a hit refunds `code_ip`.
+  const ip = spec("it_mixed_ip", { raw: null });
+  const code = spec("it_mixed_code", { limit: 5 });
+  const handle = await consume(db, [ip, code], deps());
+  expect(await countOf("it_mixed_ip")).toBe(0);
+  await expect(handle.refund("it_mixed_ip")).resolves.toBeUndefined();
+  await expect(handle.fail("it_mixed_ip")).resolves.toBeUndefined();
+  await expect(handle.refund("it_undeclared")).rejects.toThrow(/not consumed|it_undeclared/);
+  expect((await docsOf("it_mixed_code"))[0]?.data()).toMatchObject({ count: 1, lockedUntil: null });
+});
+
+test("V3 a throwing log sink cannot replace the RATE_LIMITED body it owes the client with internal", async () => {
+  const s = spec("it_log_fault", { limit: 0 });
+  const failure = await consume(db, [s], deps({ log: () => { throw new Error("log sink down"); } })).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(failure).toBeInstanceOf(RejectionError);
+  if (!(failure instanceof RejectionError)) return;
+  expect(failure.reason).toBe("RATE_LIMITED");
+  expect(failure.retryAfterMs).toBe(HOUR);
 });

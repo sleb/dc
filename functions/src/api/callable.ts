@@ -8,7 +8,7 @@ import type { z } from "zod";
 import type { Deps } from "../store";
 import { productionDeps } from "../deps";
 import { db } from "../firebase";
-import { log, logError } from "../log";
+import { logError, safeLog } from "../log";
 import type { LogFields } from "../log";
 import { StoreError } from "../store/errors";
 import type { StoreErrorKind } from "../store";
@@ -177,14 +177,6 @@ const marked = (e: HttpsError): HttpsError => {
 // The wrapper's clock (the Engine's is injected; this is the end-to-end latency of a call).
 const now = (): number => Date.now();
 
-function safeLog(fields: LogFields): void {
-  try {
-    log(fields);
-  } catch {
-    // Logging must never change the result of a call.
-  }
-}
-
 /** One body builder for every rejection: `detail` survives only when `DETAIL_BY_CODE` allows it for the reason (API3). */
 function bodyOf(e: RejectionError, callable: string): Rejection {
   const reason = e.reason;
@@ -328,8 +320,8 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
       const firestore = db();
       const provider = (req.auth?.token.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider ?? "";
       const uid = req.auth?.uid ?? null;
-      // The header the front end appended last, adjusted by TRUSTED_HOPS; never `req.ip` (section 7.2, conflict 3).
-      const ip = clientIp(req.rawRequest.headers, req.rawRequest.socket?.remoteAddress ?? null, TRUSTED_HOPS.value());
+      // The header the front end appended last, adjusted by TRUSTED_HOPS; never `req.ip` or the socket (section 7.2).
+      const ip = clientIp(req.rawRequest.headers, TRUSTED_HOPS.value());
       let hashed: string | null | undefined;
       const ipHash = (): string | null => {
         // The salt is read (and the address hashed) only if a builder asks for `ipHash`: `ping` must not need a secret.

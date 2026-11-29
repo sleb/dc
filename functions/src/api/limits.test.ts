@@ -254,6 +254,17 @@ describe("V7 secrets and the deps seam", () => {
     }
   });
 
+  test("V7 consume without deps is allowed only when no spec has a key", async () => {
+    // A declared but skipped bucket writes nothing, so no salt is read; an undeclared kind is still a handler bug.
+    const skipped = await consume({} as never, [{ ...spec(), raw: null }]);
+    await expect(skipped.refund("test_bucket")).resolves.toBeUndefined();
+    await expect(skipped.fail("test_bucket")).resolves.toBeUndefined();
+    await expect(skipped.refund("never_declared")).rejects.toThrow(/not consumed|never_declared/);
+    await expect(skipped.fail("never_declared")).rejects.toThrow(/not consumed|never_declared/);
+    // A keyed bucket has no production-shaped deps here: refuse rather than invent unattributed ones.
+    await expect(consume({} as never, [spec()])).rejects.toThrow(/deps/);
+  });
+
   test("V7 an empty salt fails closed, before any counter is read or written", async () => {
     const specs = [bucket("cmd_uid", "uid-sentinel-1")];
     // The db is a bare object: reaching a transaction would be a different error, so the message proves the order.
@@ -300,7 +311,8 @@ afterEach(() => {
   for (const k of [...REGISTRY.keys()]) if (k.startsWith("test-")) REGISTRY.delete(k);
 });
 
-test("V8 a #40-shaped builder using bucket() works unmodified, and no registry builder returns a raw IP", async () => {
+// The registry-wide no-raw-IP assertion is V10 in callable.test.ts; this case proves only the builder shape.
+test("V8 a #40-shaped builder using bucket() works unmodified", async () => {
   const s: CallableSpec<{ v: number; n: number }, z.infer<typeof V8_OUTPUT>> = {
     name: "test-v8",
     input: V8_INPUT,
