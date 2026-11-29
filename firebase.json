@@ -4,7 +4,7 @@
       "source": "functions/dist",
       "codebase": "default",
       "runtime": "nodejs22",
-      "ignore": ["node_modules", "*.log", ".install-ok", ".env.local", ".env.*.local"],
+      "ignore": ["node_modules", "*.log", ".install-ok", ".env.local", ".env.*.local", ".secret.local"],
       "predeploy": ["bun run build:functions"]
     }
   ],

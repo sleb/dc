@@ -42,7 +42,7 @@ const countOf = async (kind: string): Promise<number> => (await docsOf(kind)).le
 
 beforeAll(async () => {
   const all = await db.collection(collection).get();
-  await Promise.all(all.docs.map((d) => d.delete()));
+  await Promise.all(all.docs.map((d) => d.ref.delete()));
 });
 
 test("V3 a denial by one bucket increments none of the others and writes only the denied bucket's lock", async () => {
@@ -127,10 +127,11 @@ test("V3 a failure bucket checks only the lock: consume writes nothing, fail cou
   [doc] = await docsOf("it_fail");
   expect((doc?.data() as RateLimitDoc).count).toBe(1);
   expect(lines).toHaveLength(0);
-  // The N + 1th failure locks the bucket.
+  // The N + 1th failure locks the bucket. The exceeding failure is not counted, exactly as `step` treats the
+  // (N + 1)th attempt: the count stays at the limit and the lock is what refuses from now on.
   await second.fail("it_fail");
   [doc] = await docsOf("it_fail");
-  expect((doc?.data() as RateLimitDoc)).toMatchObject({ kind: "it_fail", count: 2, lockedUntil: NOW + HOUR });
+  expect((doc?.data() as RateLimitDoc)).toMatchObject({ kind: "it_fail", count: 1, lockedUntil: NOW + HOUR });
   // From then on even a would-be success is refused by the lock.
   const denied = await consume(db, [s], deps()).then(
     () => null,

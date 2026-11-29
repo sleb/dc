@@ -8,7 +8,7 @@ test("F1 firebase.json functions block points at dist and builds before deploy",
       source: "functions/dist",
       codebase: "default",
       runtime: "nodejs22",
-      ignore: ["node_modules", "*.log", ".install-ok", ".env.local", ".env.*.local"],
+      ignore: ["node_modules", "*.log", ".install-ok", ".env.local", ".env.*.local", ".secret.local"],
       predeploy: ["bun run build:functions"],
     },
   ]);
@@ -33,9 +33,10 @@ test("F2 firebase.json has an emulators block with the LLD 0 section 5 ports (au
   });
 });
 
-test("F3 test:integration rebuilds the bundle, then runs the Auth, Firestore and Functions emulators (P9)", async () => {
+test("F3 test:integration rebuilds the bundle, writes the emulator secret dummies, then runs the Auth, Firestore and Functions emulators (P9, #39)", async () => {
   const root = await Bun.file(join(import.meta.dir, "../../package.json")).json();
-  expect(root.scripts["test:integration"]).toStartWith("bun run build:functions && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts ");
+  // The build removes dist/.secret.local, so the dummies are written after it and before the emulators start.
+  expect(root.scripts["test:integration"]).toStartWith("bun run build:functions && bun scripts/write-emulator-secrets.ts && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts ");
 });
 
 test("W2 the root test scripts match LLD 0 section 6 (#13)", async () => {

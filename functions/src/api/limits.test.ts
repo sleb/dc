@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { Timestamp } from "firebase-admin/firestore";
-import { SecretParam } from "firebase-functions/params";
 import { z } from "zod";
 import { defineCallable, REGISTRY } from "./callable";
 import type { CallableSpec } from "./callable";
 import { keyHash, logHash } from "./hash";
-import { NO_LIMITS, BUCKETS, bucket, consume, productionLimiter, step } from "./limits";
+import { NO_LIMITS, BUCKETS, bucket, consume, LOG_HASH_SALT, productionLimiter, RATE_LIMIT_HASH_SALT, step } from "./limits";
 import type { LimitCtx, LimiterDeps, RateLimitDoc } from "./limits";
 
 // V1, V2, V4, V7 (unit half) and V8 of issue #39 (LLD 5 sections 7.1 to 7.4). `step` is pure and table-driven; the
@@ -76,6 +75,7 @@ describe("V1 step", () => {
     expect(expired.doc.lockedUntil).toBeNull();
     const live = step(doc({ lockedUntil: NOW + 5 }), s, NOW);
     expect(live.allow).toBe(false);
+    if (live.allow) return;
     expect(live.retryAfterMs).toBe(5);
   });
 
@@ -100,6 +100,7 @@ describe("V1 step", () => {
     expect(allowed.doc.count).toBe(5);
     const locked = step(doc({ count: 1, lockedUntil: NOW + 10 }), s, NOW);
     expect(locked.allow).toBe(false);
+    if (locked.allow) return;
     expect(locked.retryAfterMs).toBe(10);
   });
 
@@ -181,6 +182,10 @@ const ROWS: readonly Row[] = [
   ["email_ip", "ip", "RATE_LIMIT_EMAIL_IP", 20, HOUR, "attempt", false],
 ];
 
+// The table of section 7.3. At runtime an int param reads the deploy's env (the CLI resolves the default into it), so
+// the test does the same for every row below; `options.default` is asserted separately as the pinned default.
+for (const [, , param, limit] of ROWS) process.env[param] = String(limit);
+
 describe("V4 the 22-row bucket table", () => {
   test("V4 every row of section 7.3 is present, with its key kind, param name, default, lock, mode and refund flag", () => {
     expect(ROWS).toHaveLength(22);
@@ -190,6 +195,8 @@ describe("V4 the 22-row bucket table", () => {
       expect(row).toBeDefined();
       expect(row.key).toBe(key);
       expect(row.limit.name).toBe(param);
+      // The default is what the CLI bakes into the deploy when the env file omits the name (LLD 0 section 7).
+      expect(row.limit.options.default).toBe(limit);
       expect(row.limit.value()).toBe(limit);
       expect(row.windowMs).toBe(HOUR);
       expect(row.lockMs).toBe(lockMs);
@@ -236,14 +243,14 @@ const depsOf = (over: Partial<LimiterDeps> = {}): LimiterDeps => ({ clock: () =>
 
 describe("V7 secrets and the deps seam", () => {
   test("V7 consume with NO_LIMITS never reads a secret and returns a handle", async () => {
-    const spy = spyOn(SecretParam.prototype, "value");
+    const spies = [spyOn(RATE_LIMIT_HASH_SALT, "value"), spyOn(LOG_HASH_SALT, "value")];
     try {
       const handle = await consume({} as never, NO_LIMITS);
       expect(typeof handle.refund).toBe("function");
       expect(typeof handle.fail).toBe("function");
-      expect(spy).not.toHaveBeenCalled();
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     } finally {
-      spy.mockRestore();
+      for (const spy of spies) spy.mockRestore();
     }
   });
 
@@ -264,15 +271,23 @@ describe("V7 secrets and the deps seam", () => {
     expect(productionLimiter({ callable: "ping", ip: null, uid: null })).toMatchObject({ ipLog: null, uidLog: null });
   });
 
-  test("V7 no API module reads a secret at module level (no column-0 `.value()`)", async () => {
+  test("V7 no API module reads a secret into a module-level binding (source scan)", async () => {
+    // The forbidden shape is a read at import time: `const SALT = RATE_LIMIT_HASH_SALT.value()`. A call inside a
+    // function body (an arrow or a method) is the point of the seam and does not match.
+    const directRead = /^(?:export\s+)?(?:const|let|var)\s+[A-Za-z_$][\w$]*(?:\s*:\s*[^=]+)?\s*=\s*[^()]*\.value\(\s*\)\s*;?\s*$/;
     const offenders: string[] = [];
     for (const file of ["limits.ts", "ip.ts", "hash.ts", "callable.ts"]) {
       const text = await Bun.file(join(import.meta.dir, file)).text();
       text.split("\n").forEach((line, i) => {
-        if (line.includes(".value()") && !/^\s/.test(line)) offenders.push(`${file}:${i + 1}: ${line.trim()}`);
+        if (directRead.test(line)) offenders.push(`${file}:${i + 1}: ${line.trim()}`);
       });
     }
     expect(offenders).toEqual([]);
+    // And the only `.value()` call sites are inside functions: none is a bare top-level expression statement.
+    for (const file of ["limits.ts", "ip.ts", "hash.ts", "callable.ts"]) {
+      const text = await Bun.file(join(import.meta.dir, file)).text();
+      expect(text.split("\n").filter((l) => /^\S.*\.value\(\);?$/.test(l))).toEqual([]);
+    }
   });
 });
 
