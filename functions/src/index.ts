@@ -6,15 +6,18 @@ import { noLimits } from "./api/limits";
 // exports.emulator.json, which are `undefined` outside the Functions emulator and so never deploy (#33).
 
 // `ping` (LLD 5 section 3.1): proves the Node bundle, the runtime options and the wrapper's pipeline on the deployed runtime.
+// Since #40 it carries the small probe shape (no secrets): it has no bucket and must not need a limiter salt.
 export const ping = defineCallable({
   name: "ping",
   input: PingRequest,
   output: PingResponse,
   allow: ["guest"],
   limits: noLimits,
-  runtime: RT.command,
+  runtime: RT.probe,
   handler: () => Promise.resolve({ ok: true as const, node: process.version }),
 });
 
+// `command` (LLD 5 section 6, #40): every in-game command; the deploy shape of section 3.2 and both limiter salts.
+export { command } from "./command";
 export { gate } from "./gate";
 export { storeHarness } from "./harness/store";

@@ -26,9 +26,9 @@ import type { SeatGuard } from "./seatGuard";
 // then parse (3); `limits` (4); principal, `allow`, the seat guard (5); the handler (6); strict output, `detail` and
 // `sv` (7). A rejection is a body and never an HttpsError; a failure is a mapped HttpsError and never a body (API11).
 //
-// Step 4 is real since #39 (section 7): it derives the client IP from the request, hands the builder only a salted
-// hash, and consumes the buckets atomically. The seat guard is still a stub (#41/#42 replace it), and `principalOf` is
-// deliberately thin; see each module's header.
+// Step 4 is real since #39 (section 7). Since #40 the seat guard is the real `defaultSeatGuard` (the refusal half of LLD
+// 4 section 2.2), a handler may raise `invalidRequest()` for the key-reuse refusal, and an `api.done` line carries
+// `replay` when the returned body does. `principalOf` is still deliberately thin; see its module header.
 
 export { principalOf } from "./principal";
 export type { Principal, PrincipalKind } from "./principal";
@@ -54,18 +54,28 @@ export const FN_RUNTIME = "fn-runtime@";
 /** The two salts `command` (and through the shared shape, `ping`) reads at step 4 (LLD 5 sections 3.2 and 7.1). */
 const LIMIT_SECRETS: SecretParam[] = [RATE_LIMIT_HASH_SALT, LOG_HASH_SALT];
 
-/** Runtime shapes (LLD 5 section 3.2). `command` here is the shape under test (decision #6); the 512MiB/40 target is not this step. */
+/** Runtime shapes (LLD 5 section 3.2). `command` carries the deploy shape; `ping` and the emulator `gate` probe share the
+ * small probe shape and bind no secret. `harness` is the emulator-only store harness (#33), never deployed. */
 export const RT = {
   command: {
+    memory: "512MiB",
+    cpu: 1,
+    timeoutSeconds: 30,
+    minInstances: defineInt("COMMAND_MIN_INSTANCES", { default: 0 }),
+    maxInstances: 20,
+    concurrency: 40,
+    secrets: LIMIT_SECRETS,
+  },
+  /** The probe shape: one cheap instance, no secret, for `ping` and the emulator `gate`. */
+  probe: {
     memory: "256MiB",
     cpu: 1,
     timeoutSeconds: 10,
-    minInstances: defineInt("COMMAND_MIN_INSTANCES", { default: 0 }),
+    minInstances: 0,
     maxInstances: 3,
-    concurrency: 80,
-    secrets: LIMIT_SECRETS,
+    concurrency: 20,
   },
-  /** The emulator-only store harness (#33, never deployed): the command shape with room for the integration suites. */
+  /** The emulator-only store harness (#33, never deployed): room for the integration suites. */
   harness: {
     memory: "256MiB",
     cpu: 1,
@@ -166,6 +176,15 @@ function messageFor(code: string): string {
   return code === "resource-exhausted" ? LIMIT_MESSAGE : code === "internal" ? INTERNAL_MESSAGE : code;
 }
 
+/**
+ * The key-reuse / malformed-handler refusal (LLD 5 section 5.1, API5): `HttpsError("invalid-argument", "INVALID_REQUEST")`
+ * with no details. A handler raises it for a ledger replay whose fingerprint differs; the wrapper turns it into one
+ * `api.done` line at `INVALID_REQUEST` and a fixed message, so no payload value or key can leak.
+ */
+export function invalidRequest(): HttpsError {
+  return new HttpsError("invalid-argument", INVALID_MESSAGE);
+}
+
 /** Marks an `HttpsError` whose `api.done` line is already written, so `fail` does not log the same call twice. */
 const LOGGED = Symbol("api.done logged");
 type MaybeLogged = HttpsError & { [LOGGED]?: true };
@@ -245,10 +264,11 @@ class CallLog {
     if (e instanceof HttpsError) {
       // Already logged where it was raised (`invalid`, `error`): one `api.done` per call, rethrow as it is.
       if ((e as MaybeLogged)[LOGGED] === true) throw e;
-      // An HttpsError from a handler (a bug) or from the gate. A log-only gate reason is its own message; every other code
-      // is its own reason.
+      // An HttpsError from a handler (a bug) or from the gate. A log-only gate reason is its own message; the fixed
+      // `INVALID_REQUEST` is its own log reason (LLD 5 section 5.1); every other code is its own reason.
       const gate = GATE_REASONS.has(e.message);
-      safeLog({ ...this.base, outcome: CLIENT_FAULTS.has(e.code) ? "rejected" : "error", reason: gate ? e.message : e.code });
+      const fixed = gate ? e.message : e.message === INVALID_MESSAGE ? INVALID_MESSAGE : e.code;
+      safeLog({ ...this.base, outcome: CLIENT_FAULTS.has(e.code) ? "rejected" : "error", reason: fixed });
       // The store harness is emulator-only and its suites read its diagnostics; it never deploys.
       if (this.passthrough) throw e;
       // LLD 5 section 5.2: the code survives, the message comes from the fixed table, and `details` survive only for the
@@ -266,7 +286,8 @@ class CallLog {
   }
 
   ok(body: Record<string, unknown>): Record<string, unknown> {
-    safeLog({ ...this.base, outcome: "ok" });
+    // `replay` is emitted only when the body says so: the metric `dc_idem_replay_total` counts ledger hits (LLD 5 §9).
+    safeLog({ ...this.base, outcome: "ok", ...(body["replay"] === true ? { replay: true } : {}) });
     return body;
   }
 
