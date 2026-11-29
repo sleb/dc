@@ -625,7 +625,7 @@ test("V6 ip.unresolved fires only for a declared IP-keyed bucket, so ping and a 
 
 test("V6 a bucket denied by consume is a RATE_LIMITED body; the wrapper also rounds to whole seconds (LLD 5 sections 5.1 and 7.1)", async () => {
   const s = spy();
-  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-denied", limits: () => { throw reject("RATE_LIMITED", undefined, 4_500); } }));
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-denied", limits: () => { s.order.push("limits"); throw reject("RATE_LIMITED", undefined, 4_500); } }));
   const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
   expect(body).toMatchObject({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 5000, sv: CONTRACT_V });
   expect(s.order).toEqual(["limits"]);

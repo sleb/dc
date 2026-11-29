@@ -12,7 +12,8 @@ import { log, logError } from "../log";
 import type { LogFields } from "../log";
 import { StoreError } from "../store/errors";
 import type { StoreErrorKind } from "../store";
-import { consume } from "./limits";
+import { clientIp, TRUSTED_HOPS } from "./ip";
+import { consume, hashIp, isIpBucket, LOG_HASH_SALT, productionLimiter, RATE_LIMIT_HASH_SALT } from "./limits";
 import type { LimitCtx, LimitFn, LimitHandle, LimitSpec } from "./limits";
 import { principalOf } from "./principal";
 import type { Principal, PrincipalKind } from "./principal";
@@ -25,8 +26,9 @@ import type { SeatGuard } from "./seatGuard";
 // then parse (3); `limits` (4); principal, `allow`, the seat guard (5); the handler (6); strict output, `detail` and
 // `sv` (7). A rejection is a body and never an HttpsError; a failure is a mapped HttpsError and never a body (API11).
 //
-// `limits` and the seat guard are stubs in this step (#39 and #41/#42 replace them), and `principalOf` is deliberately
-// thin; see each module's header.
+// Step 4 is real since #39 (section 7): it derives the client IP from the request, hands the builder only a salted
+// hash, and consumes the buckets atomically. The seat guard is still a stub (#41/#42 replace it), and `principalOf` is
+// deliberately thin; see each module's header.
 
 export { principalOf } from "./principal";
 export type { Principal, PrincipalKind } from "./principal";
@@ -49,6 +51,9 @@ export const REGION = "us-central1";
 // code (P2).
 export const FN_RUNTIME = "fn-runtime@";
 
+/** The two salts `command` (and through the shared shape, `ping`) reads at step 4 (LLD 5 sections 3.2 and 7.1). */
+const LIMIT_SECRETS: SecretParam[] = [RATE_LIMIT_HASH_SALT, LOG_HASH_SALT];
+
 /** Runtime shapes (LLD 5 section 3.2). `command` here is the shape under test (decision #6); the 512MiB/40 target is not this step. */
 export const RT = {
   command: {
@@ -58,6 +63,7 @@ export const RT = {
     minInstances: defineInt("COMMAND_MIN_INSTANCES", { default: 0 }),
     maxInstances: 3,
     concurrency: 80,
+    secrets: LIMIT_SECRETS,
   },
   /** The emulator-only store harness (#33, never deployed): the command shape with room for the integration suites. */
   harness: {
@@ -77,7 +83,7 @@ export interface RuntimeShape {
   minInstances?: number | Param<number>;
   maxInstances: number;
   concurrency: number;
-  /** Secrets this function reads; bound by the deploy, never in code (LLD 0 section 7). Nothing binds one until #39. */
+  /** Secrets this function reads; bound by the deploy, never in code (LLD 0 section 7). Both salts since #39. */
   secrets?: SecretParam[];
 }
 
@@ -193,8 +199,8 @@ function bodyOf(e: RejectionError, callable: string): Rejection {
   if (detail !== undefined) body.detail = detail;
   // `retryAfterMs` appears on RATE_LIMITED only (sections 2.3 and 5.1); every other rejection drops a handler's value.
   if (reason === "RATE_LIMITED") {
-    // A RATE_LIMITED body always owes a wait time (section 7.1 rounds the remaining lock up to whole seconds).
-    body.retryAfterMs = e.retryAfterMs ?? 1000;
+    // A RATE_LIMITED body always owes a wait time, and section 7.1 rounds it up to whole seconds.
+    body.retryAfterMs = Math.max(1000, Math.ceil((e.retryAfterMs ?? 1000) / 1000) * 1000);
   }
   return body;
 }
@@ -318,14 +324,28 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
       const parsed = s.input.safeParse(req.data);
       if (!parsed.success) throw line.invalid(parsed.error.issues.map((i) => i.path));
       const input = parsed.data as I;
-      // 4. Rate limit (the allow-all stub until #39: no read, no hash, no secret).
+      // 4. Rate limit (LLD 5 section 7): derive the IP, let the builder declare its buckets, then consume them atomically.
       const firestore = db();
       const provider = (req.auth?.token.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider ?? "";
-      // The plan (a builder can refuse: its `throw reject(...)` is a body), then the stub's consume (no read, no secret
-      // until #39). A `limits(...)` bucket's `limit` is the bucket rule; the refuse decision is `consume`'s (#39).
-      // `ipHash` is null until #39 derives it from `req.rawRequest` with `TRUSTED_HOPS`: no per-IP bucket can fire yet,
-      // which is honest while the limiter is allow-all (the unit tests of `consume` cannot see it until #39).
-      const handle = await consume(firestore, await s.limits({ db: firestore, uid: req.auth?.uid ?? null, provider, ipHash: null, input }));
+      const uid = req.auth?.uid ?? null;
+      // The header the front end appended last, adjusted by TRUSTED_HOPS; never `req.ip` (section 7.2, conflict 3).
+      const ip = clientIp(req.rawRequest.headers, req.rawRequest.socket?.remoteAddress ?? null, TRUSTED_HOPS.value());
+      let hashed: string | null | undefined;
+      const ipHash = (): string | null => {
+        // The salt is read (and the address hashed) only if a builder asks for `ipHash`: `ping` must not need a secret.
+        if (hashed === undefined) hashed = ip === null ? null : hashIp(ip);
+        return hashed;
+      };
+      const ctx: LimitCtx<I> = { db: firestore, uid, provider, input, get ipHash() { return ipHash(); } };
+      // A builder can refuse (`throw reject(...)`) or ask for as many buckets as it needs. The specs below are the only
+      // place a bucket's limit lives (`api/limits.ts` section 7.3); the refuse decision is `consume`'s.
+      const specs = await s.limits(ctx);
+      // `ip.unresolved` means the derived header shape changed, not that this call had no IP bucket: only a declared
+      // IP-keyed bucket makes a missing IP alert-worthy (section 7.2 and section 9).
+      if (ip === null && specs.some((x) => isIpBucket(x.kind))) safeLog({ event: "ip.unresolved", callable: s.name });
+      // A call with nothing to count (all raws null, or no specs) writes nothing and reads no secret.
+      const counts = specs.some((x) => x.raw !== null);
+      const handle = await consume(firestore, specs, counts ? productionLimiter({ callable: s.name, ip, uid }) : undefined);
       // 5. Principal, `allow`, then the seat guard for a seat on a game-scoped callable (LLD 4 2.2 takes the wrapper's clock).
       const principal = principalOf(req.auth);
       line.principalKind = principal.kind;

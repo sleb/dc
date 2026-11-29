@@ -46,10 +46,12 @@ test("G2 v above CONTRACT_V with an unknown field is accepted and the field is s
   expect(JSON.stringify(res.data)).not.toContain("STRIP-SENTINEL");
 });
 
-test("G3 no Firestore document is written by the gate or the allow-all limiter (API2)", async () => {
-  // The stub `consume` writes nothing (#39's limiter owns the `rateLimits` counter and its own read-count proof).
-  expect((await adminDb.collection("rateLimits").limit(1).get()).size).toBe(0);
+test("G3 the gate probe declares no buckets, so step 4 writes no counter for it (API2, #39)", async () => {
+  // Since #39 the limiter is real and writes counters, so the collection is no longer empty: the counter writes belong
+  // to functions/test-integration/limits.test.ts, whose kinds are namespaced `it_`. `gate` uses `noLimits`, so a doc of
+  // any other kind would mean step 4 wrote for a callable that declared no bucket.
   await errorOf(gate({ v: 0 }));
   await gate({ v: CONTRACT_V });
-  expect((await adminDb.collection("rateLimits").limit(1).get()).size).toBe(0);
+  const kinds = (await adminDb.collection("rateLimits").get()).docs.map((d) => String(d.get("kind")));
+  expect(kinds.filter((k) => !k.startsWith("it_"))).toEqual([]);
 });
