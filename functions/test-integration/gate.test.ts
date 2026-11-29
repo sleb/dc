@@ -47,11 +47,13 @@ test("G2 v above CONTRACT_V with an unknown field is accepted and the field is s
 });
 
 test("G3 the gate probe declares no buckets, so step 4 writes no counter for it (API2, #39)", async () => {
-  // Since #39 the limiter is real and writes counters, so the collection is no longer empty: the counter writes belong
-  // to functions/test-integration/limits.test.ts, whose kinds are namespaced `it_`. `gate` uses `noLimits`, so a doc of
-  // any other kind would mean step 4 wrote for a callable that declared no bucket.
+  // Since #39 the limiter is real and writes counters, and since #40 `command` fills `rateLimits` with its own. The gate
+  // uses `noLimits`, so the collection must be byte-identical before and after two gate calls: any new or changed doc
+  // would mean step 4 wrote for a callable that declared no bucket.
+  const snapshot = async (): Promise<Record<string, unknown>> =>
+    Object.fromEntries((await adminDb.collection("rateLimits").get()).docs.map((d) => [d.id, d.get("count") ?? null]));
+  const before = await snapshot();
   await errorOf(gate({ v: 0 }));
   await gate({ v: CONTRACT_V });
-  const kinds = (await adminDb.collection("rateLimits").get()).docs.map((d) => String(d.get("kind")));
-  expect(kinds.filter((k) => !k.startsWith("it_"))).toEqual([]);
+  expect(await snapshot()).toEqual(before);
 });
