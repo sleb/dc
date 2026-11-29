@@ -1,0 +1,304 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { join } from "node:path";
+import { Timestamp } from "firebase-admin/firestore";
+import { SecretParam } from "firebase-functions/params";
+import { z } from "zod";
+import { defineCallable, REGISTRY } from "./callable";
+import type { CallableSpec } from "./callable";
+import { keyHash, logHash } from "./hash";
+import { NO_LIMITS, BUCKETS, bucket, consume, productionLimiter, step } from "./limits";
+import type { LimitCtx, LimiterDeps, RateLimitDoc } from "./limits";
+
+// V1, V2, V4, V7 (unit half) and V8 of issue #39 (LLD 5 sections 7.1 to 7.4). `step` is pure and table-driven; the
+// hashes are HMACs over sentinel payloads; the bucket table is pinned row by row against LLD 5 section 7.3; the
+// transactional half (`consume`) runs on the emulator in functions/test-integration/limits.test.ts.
+
+const HOUR = 60 * 60 * 1000;
+const MIN = 60 * 1000;
+const WS = 1_699_995_600_000; // a whole hour, so window alignment is exact
+const NOW = WS + 90_000; // inside the window, not at its start
+
+// The secret params read their value from the environment at call time; unit tests set dummies as the emulator does.
+process.env["RATE_LIMIT_HASH_SALT"] = "unit-rate-salt";
+process.env["LOG_HASH_SALT"] = "unit-log-salt";
+
+const at = (ms: number) => Timestamp.fromMillis(ms);
+const doc = (over: Partial<RateLimitDoc> = {}): RateLimitDoc => ({ kind: "test_bucket", windowStart: WS, count: 0, lockedUntil: null, expiresAt: at(WS + 2 * HOUR), ...over });
+const spec = (over: Partial<Parameters<typeof step>[1]> = {}): Parameters<typeof step>[1] => ({ kind: "test_bucket", raw: "raw-key", limit: 3, windowMs: HOUR, lockMs: HOUR, mode: "attempt", ...over });
+
+// --- V1 step (pure) ---
+
+describe("V1 step", () => {
+  test("V1 allows at the limit and denies at limit + 1; the denial locks without incrementing", () => {
+    const s = spec({ limit: 3 });
+    let d: RateLimitDoc | undefined;
+    for (let i = 1; i <= 3; i += 1) {
+      const r = step(d, s, NOW);
+      expect(r.allow).toBe(true);
+      d = r.doc;
+      expect(d.count).toBe(i);
+    }
+    const denied = step(d, s, NOW);
+    expect(denied.allow).toBe(false);
+    if (denied.allow) return;
+    expect(denied.doc.count).toBe(3);
+    expect(denied.doc.lockedUntil).toBe(NOW + HOUR);
+    expect(denied.retryAfterMs).toBe(HOUR);
+    // A second request while locked is denied by the lock, and writes nothing new.
+    const again = step(denied.doc, s, NOW + 1);
+    expect(again.allow).toBe(false);
+    if (again.allow) return;
+    expect(again.retryAfterMs).toBe(HOUR - 1);
+    expect(again.doc).toBe(denied.doc);
+  });
+
+  test("V1 a lock of 0 lasts to the end of the window", () => {
+    const s = spec({ limit: 1, lockMs: 0 });
+    const denied = step(doc({ count: 1 }), s, NOW);
+    expect(denied.allow).toBe(false);
+    if (denied.allow) return;
+    expect(denied.doc.lockedUntil).toBe(WS + HOUR);
+    expect(denied.retryAfterMs).toBe(WS + HOUR - NOW);
+  });
+
+  test("V1 windows are aligned: a counter from the previous window starts again at 1", () => {
+    const s = spec({ limit: 3 });
+    const r = step(doc({ windowStart: WS - HOUR, count: 3, lockedUntil: null }), s, NOW);
+    expect(r.allow).toBe(true);
+    expect(r.doc).toMatchObject({ windowStart: WS, count: 1, lockedUntil: null });
+    expect(r.doc.expiresAt.toMillis()).toBe(WS + 2 * HOUR);
+  });
+
+  test("V1 an expired lock is ignored and cleared; a live lock is honoured", () => {
+    const s = spec({ limit: 3 });
+    const expired = step(doc({ lockedUntil: NOW - 1 }), s, NOW);
+    expect(expired.allow).toBe(true);
+    expect(expired.doc.lockedUntil).toBeNull();
+    const live = step(doc({ lockedUntil: NOW + 5 }), s, NOW);
+    expect(live.allow).toBe(false);
+    expect(live.retryAfterMs).toBe(5);
+  });
+
+  test("V1 a live lock wins over a stale window (TTL may lag behind the lock)", () => {
+    const s = spec({ limit: 100 });
+    const r = step(doc({ windowStart: WS - 3 * HOUR, count: 7, lockedUntil: NOW + 60_000 }), s, NOW);
+    expect(r.allow).toBe(false);
+    if (r.allow) return;
+    expect(r.retryAfterMs).toBe(60_000);
+  });
+
+  test("V1 a missing document starts a fresh counter at 1", () => {
+    const r = step(undefined, spec({ kind: "fresh_kind" }), NOW);
+    expect(r.allow).toBe(true);
+    expect(r.doc).toMatchObject({ kind: "fresh_kind", windowStart: WS, count: 1, lockedUntil: null });
+  });
+
+  test("V1 failure mode only checks the lock: it never increments and never writes a count", () => {
+    const s = spec({ limit: 1, mode: "failure" });
+    const allowed = step(doc({ count: 5, lockedUntil: null }), s, NOW);
+    expect(allowed.allow).toBe(true);
+    expect(allowed.doc.count).toBe(5);
+    const locked = step(doc({ count: 1, lockedUntil: NOW + 10 }), s, NOW);
+    expect(locked.allow).toBe(false);
+    expect(locked.retryAfterMs).toBe(10);
+  });
+
+  test("V1 cost counts more than one unit per call", () => {
+    const s = spec({ limit: 5, cost: 3 });
+    const first = step(undefined, s, NOW);
+    expect(first.allow).toBe(true);
+    expect(first.doc.count).toBe(3);
+    const second = step(first.doc, s, NOW);
+    expect(second.allow).toBe(false);
+    expect(second.doc.count).toBe(3);
+  });
+});
+
+// --- V2 hashes and privacy ---
+
+describe("V2 keyHash and logHash", () => {
+  const SALT = "salt-one";
+  const sentinels = ["203.0.113.7", "BQRS", "abcdefghij0123456789", "uid-sentinel-1", "host@example.test"];
+
+  test("V2 keyHash is 32 hex, stable per (salt, kind, raw), and differs across kinds, salts and raws", () => {
+    const h = keyHash(SALT, "code_ip", "203.0.113.7");
+    expect(h).toMatch(/^[0-9a-f]{32}$/);
+    expect(keyHash(SALT, "code_ip", "203.0.113.7")).toBe(h);
+    expect(keyHash(SALT, "invite_ip", "203.0.113.7")).not.toBe(h);
+    expect(keyHash("salt-two", "code_ip", "203.0.113.7")).not.toBe(h);
+    expect(keyHash(SALT, "code_ip", "203.0.113.8")).not.toBe(h);
+  });
+
+  test("V2 a counter's document id carries the kind and the hash, never the raw value", () => {
+    for (const kind of ["code_ip", "code_code", "join_game_invite", "cmd_uid", "email_addr"]) {
+      for (const raw of sentinels) {
+        const id = `${kind}_${keyHash(SALT, kind, raw)}`;
+        expect(id).toMatch(/^[a-z_]+_[0-9a-f]{32}$/);
+        expect(id).not.toContain(raw);
+      }
+    }
+  });
+
+  test("V2 logHash is 12 hex and never equals the counter hash", () => {
+    const h = logHash("log-salt", "203.0.113.7");
+    expect(h).toMatch(/^[0-9a-f]{12}$/);
+    expect(h).not.toBe(keyHash(SALT, "code_ip", "203.0.113.7").slice(0, 12));
+    expect(logHash("log-salt", "203.0.113.7")).toBe(h);
+    expect(logHash("log-salt", "uid-sentinel-1")).not.toBe(h);
+  });
+
+  test("V2 an empty salt throws instead of writing an unsalted counter", () => {
+    expect(() => keyHash("", "code_ip", "203.0.113.7")).toThrow(/RATE_LIMIT_HASH_SALT/);
+    expect(() => logHash("", "203.0.113.7")).toThrow(/LOG_HASH_SALT/);
+  });
+});
+
+// --- V4 the bucket table (LLD 5 section 7.3) ---
+
+type Row = readonly [kind: string, key: "ip" | "uid" | "code" | "gameId" | "email", param: string, limit: number, lockMs: number, mode: "attempt" | "failure", refund: boolean];
+const ROWS: readonly Row[] = [
+  ["code_ip", "ip", "RATE_LIMIT_CODE_IP", 30, HOUR, "attempt", true],
+  ["code_code", "code", "RATE_LIMIT_CODE_CODE", 120, 15 * MIN, "attempt", false],
+  ["invite_ip", "ip", "RATE_LIMIT_INVITE_IP", 60, HOUR, "attempt", false],
+  ["join_ip", "ip", "RATE_LIMIT_JOIN_IP", 20, HOUR, "attempt", false],
+  ["join_game_code", "gameId", "RATE_LIMIT_JOIN_GAME_CODE", 15, 0, "attempt", false],
+  ["join_game_invite", "gameId", "RATE_LIMIT_JOIN_GAME_INVITE", 40, 0, "attempt", false],
+  ["rejoin_fail_ip", "ip", "RATE_LIMIT_REJOIN_FAIL_IP", 10, HOUR, "failure", false],
+  ["rejoin_fail_game", "gameId", "RATE_LIMIT_REJOIN_FAIL_GAME", 30, 15 * MIN, "failure", false],
+  ["spectate_ip", "ip", "RATE_LIMIT_SPECTATE_IP", 60, 0, "attempt", false],
+  ["reissue_uid", "uid", "RATE_LIMIT_REISSUE_UID", 30, 0, "attempt", false],
+  ["signout_uid", "uid", "RATE_LIMIT_SIGNOUT_UID", 5, 0, "attempt", false],
+  ["vote_uid", "uid", "RATE_LIMIT_VOTE_UID", 60, 0, "attempt", false],
+  ["cmd_uid", "uid", "RATE_LIMIT_CMD_UID", 600, 5 * MIN, "attempt", false],
+  ["draft_uid", "uid", "RATE_LIMIT_DRAFT_UID", 900, 5 * MIN, "attempt", false],
+  ["create_uid", "uid", "RATE_LIMIT_CREATE_UID", 10, 0, "attempt", false],
+  ["create_ip", "ip", "RATE_LIMIT_CREATE_IP", 30, HOUR, "attempt", false],
+  ["delete_uid", "uid", "RATE_LIMIT_DELETE_UID", 30, 0, "attempt", false],
+  ["list_uid", "uid", "RATE_LIMIT_LIST_UID", 60, 0, "attempt", false],
+  ["profile_uid", "uid", "RATE_LIMIT_PROFILE_UID", 60, 0, "attempt", false],
+  ["push_uid", "uid", "RATE_LIMIT_PUSH_UID", 20, 0, "attempt", false],
+  ["email_addr", "email", "RATE_LIMIT_EMAIL_ADDR", 5, HOUR, "attempt", false],
+  ["email_ip", "ip", "RATE_LIMIT_EMAIL_IP", 20, HOUR, "attempt", false],
+];
+
+describe("V4 the 22-row bucket table", () => {
+  test("V4 every row of section 7.3 is present, with its key kind, param name, default, lock, mode and refund flag", () => {
+    expect(ROWS).toHaveLength(22);
+    expect(Object.keys(BUCKETS)).toHaveLength(22);
+    for (const [kind, key, param, limit, lockMs, mode, refund] of ROWS) {
+      const row = BUCKETS[kind as keyof typeof BUCKETS];
+      expect(row).toBeDefined();
+      expect(row.key).toBe(key);
+      expect(row.limit.name).toBe(param);
+      expect(row.limit.value()).toBe(limit);
+      expect(row.windowMs).toBe(HOUR);
+      expect(row.lockMs).toBe(lockMs);
+      expect(row.mode).toBe(mode);
+      expect(row.refund).toBe(refund);
+    }
+    // The table is exactly the rows above: no extra kind survives a typo.
+    expect(Object.keys(BUCKETS).sort()).toEqual(ROWS.map((r) => r[0]).sort());
+  });
+
+  test("V4 bucket(name, raw) returns the spec a builder passes to the limiter", () => {
+    for (const [kind, , , limit, lockMs, mode] of ROWS) {
+      expect(bucket(kind as keyof typeof BUCKETS, "raw-value")).toEqual({ kind, raw: "raw-value", limit, windowMs: HOUR, lockMs, mode });
+    }
+    // Nothing to key on: the spec is still declared, so the wrapper can report `ip.unresolved` for it.
+    expect(bucket("code_ip", null)).toEqual({ kind: "code_ip", raw: null, limit: 30, windowMs: HOUR, lockMs: HOUR, mode: "attempt" });
+  });
+
+  test("V4 the IP-keyed rows are exactly the ones an unresolved IP can skip", () => {
+    const ipRows = ROWS.filter((r) => r[1] === "ip").map((r) => r[0]);
+    expect(ipRows).toEqual(["code_ip", "invite_ip", "join_ip", "rejoin_fail_ip", "spectate_ip", "create_ip", "email_ip"]);
+    for (const kind of ipRows) expect(BUCKETS[kind as keyof typeof BUCKETS].key).toBe("ip");
+  });
+
+  test("V4 the staging env file sets every limit to the table's default, and TRUSTED_HOPS", async () => {
+    const text = await Bun.file(join(import.meta.dir, "../../.env.deepcuts-staging")).text();
+    const env = new Map<string, string>();
+    for (const line of text.split("\n")) {
+      const t = line.trim();
+      if (t === "" || t.startsWith("#")) continue;
+      const i = t.indexOf("=");
+      if (i > 0) env.set(t.slice(0, i), t.slice(i + 1));
+    }
+    for (const [, , param, limit] of ROWS) expect([param, env.get(param)]).toEqual([param, String(limit)]);
+    expect(env.get("TRUSTED_HOPS")).toBe("0");
+    // A typo'd param name silently adds a param; the file and the table must name the same set.
+    expect([...env.keys()].filter((k) => k.startsWith("RATE_LIMIT_")).sort()).toEqual(ROWS.map((r) => r[2]).sort());
+  });
+});
+
+// --- V7 the secret seam (unit half) ---
+
+const depsOf = (over: Partial<LimiterDeps> = {}): LimiterDeps => ({ clock: () => NOW, salt: "unit-rate-salt", log: () => undefined, callable: "test-callable", ipLog: null, uidLog: null, ...over });
+
+describe("V7 secrets and the deps seam", () => {
+  test("V7 consume with NO_LIMITS never reads a secret and returns a handle", async () => {
+    const spy = spyOn(SecretParam.prototype, "value");
+    try {
+      const handle = await consume({} as never, NO_LIMITS);
+      expect(typeof handle.refund).toBe("function");
+      expect(typeof handle.fail).toBe("function");
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("V7 an empty salt fails closed, before any counter is read or written", async () => {
+    const specs = [bucket("cmd_uid", "uid-sentinel-1")];
+    // The db is a bare object: reaching a transaction would be a different error, so the message proves the order.
+    await expect(consume({} as never, specs, depsOf({ salt: "" }))).rejects.toThrow(/RATE_LIMIT_HASH_SALT/);
+  });
+
+  test("V7 productionLimiter reads both salts at call time and returns 12-hex log hashes", () => {
+    const d = productionLimiter({ callable: "ping", ip: "203.0.113.7", uid: "uid-sentinel-1" });
+    expect(d.callable).toBe("ping");
+    expect(d.salt).toBe("unit-rate-salt");
+    expect(d.ipLog).toBe(logHash("unit-log-salt", "203.0.113.7"));
+    expect(d.uidLog).toBe(logHash("unit-log-salt", "uid-sentinel-1"));
+    expect(d.ipLog).toMatch(/^[0-9a-f]{12}$/);
+    expect(d.uidLog).toMatch(/^[0-9a-f]{12}$/);
+    expect(productionLimiter({ callable: "ping", ip: null, uid: null })).toMatchObject({ ipLog: null, uidLog: null });
+  });
+
+  test("V7 no API module reads a secret at module level (no column-0 `.value()`)", async () => {
+    const offenders: string[] = [];
+    for (const file of ["limits.ts", "ip.ts", "hash.ts", "callable.ts"]) {
+      const text = await Bun.file(join(import.meta.dir, file)).text();
+      text.split("\n").forEach((line, i) => {
+        if (line.includes(".value()") && !/^\s/.test(line)) offenders.push(`${file}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
+// --- V8 the table is the builders' extension point ---
+
+const V8_INPUT = z.object({ v: z.number().int().min(1), n: z.number().int() });
+const V8_OUTPUT = z.strictObject({ ok: z.literal(true), sv: z.number().int() });
+
+afterEach(() => {
+  for (const k of [...REGISTRY.keys()]) if (k.startsWith("test-")) REGISTRY.delete(k);
+});
+
+test("V8 a #40-shaped builder using bucket() works unmodified, and no registry builder returns a raw IP", async () => {
+  const s: CallableSpec<{ v: number; n: number }, z.infer<typeof V8_OUTPUT>> = {
+    name: "test-v8",
+    input: V8_INPUT,
+    output: V8_OUTPUT,
+    allow: ["guest"],
+    limits: (c) => [bucket("cmd_uid", c.uid)],
+    runtime: (REGISTRY.get("ping")?.runtime ?? { memory: "256MiB", cpu: 1, timeoutSeconds: 10, maxInstances: 3, concurrency: 80 }),
+    handler: async () => ({ ok: true as const }),
+  };
+  defineCallable(s);
+  const ctx: LimitCtx<{ v: number }> = { db: {} as never, uid: "uid-sentinel-1", provider: "custom", ipHash: "f".repeat(32), input: { v: 1 } };
+  const specs = await REGISTRY.get("test-v8")!.limits(ctx);
+  expect(specs).toEqual([{ kind: "cmd_uid", raw: "uid-sentinel-1", limit: 600, windowMs: HOUR, lockMs: 5 * MIN, mode: "attempt" }]);
+  // The builder saw a hash, never an address, and the spec carries only the uid it was handed.
+  for (const spec of specs) expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
+});

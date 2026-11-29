@@ -4,6 +4,7 @@ import type { Rejection } from "@dc/contracts";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { CallableRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
+import type { SecretParam } from "firebase-functions/params";
 import { z } from "zod";
 import exportsList from "../../exports.json";
 import emulatorList from "../../exports.emulator.json";
@@ -12,14 +13,20 @@ import { StoreError } from "../store/errors";
 import { storeHarness } from "../harness/store";
 import { callable, defineCallable, gateVersion, REGISTRY, RT } from "./callable";
 import type { CallableSpec } from "./callable";
+import { keyHash } from "./hash";
 import type { LimitCtx } from "./limits";
-import { consume, NO_LIMITS } from "./limits";
+import { bucket, consume, NO_LIMITS } from "./limits";
 import { db } from "../firebase";
 import { RejectionError, recall, reject } from "./reject";
 import { rejectingGuards } from "./seatGuard";
 import type { SeatGuard } from "./seatGuard";
 // Importing the entry registers the exported callables (after this file's own imports, so its logger is the mocked one).
 await import("../index");
+
+// The secret params read their value at call time (LLD 5 section 7.1); unit tests set the same dummies that the
+// integration harness writes to functions/dist/.secret.local. Nothing here is a real secret.
+process.env["RATE_LIMIT_HASH_SALT"] = "unit-rate-salt";
+process.env["LOG_HASH_SALT"] = "unit-log-salt";
 
 // The full pipeline (LLD 5 section 4.2, API1/API2/API3/API8 to API11, issue #38). Order, mapping, strict output and the
 // registry are asserted here, through the built function's `run` (the wrapped handler, without the HTTP layer); the HTTP
@@ -32,13 +39,13 @@ const EMULATOR_ONLY = new Set(emulatorList);
 const callables = exportsList.filter((n) => !NON_CALLABLE.has(n));
 
 const SEAT_UID = `seat:${"a".repeat(20)}:p_abcdef27`;
-// `CallableRequest` with the decoded-token maps as firebase-functions builds them. No HTTP header is set: this seam is
-// the wrapped handler, after the framework's App Check check (that check runs over HTTP in functions/test-integration).
-const reqOf = (o: { data: unknown; auth?: { uid: string; token?: Record<string, unknown> } }): CallableRequest =>
-  ({ data: o.data, rawRequest: { headers: {} }, ...(o.auth ? { auth: { uid: o.auth.uid, token: { aud: "demo", iss: "https://securetoken.google.com/demo", sub: o.auth.uid, iat: 0, exp: 9_999_999_999, auth_time: 0, firebase: { identities: {}, sign_in_provider: "anonymous" }, ...o.auth.token } } } : {}) }) as unknown as CallableRequest;
+// `CallableRequest` with the decoded-token maps as firebase-functions builds them. The raw request spans only the
+// headers and socket the wrapper reads (the framework's App Check check runs over HTTP in functions/test-integration).
+const reqOf = (o: { data: unknown; auth?: { uid: string; token?: Record<string, unknown> }; headers?: Record<string, string | string[]>; remoteAddress?: string }): CallableRequest =>
+  ({ data: o.data, rawRequest: { headers: o.headers ?? {}, socket: { remoteAddress: o.remoteAddress } }, ...(o.auth ? { auth: { uid: o.auth.uid, token: { aud: "demo", iss: "https://securetoken.google.com/demo", sub: o.auth.uid, iat: 0, exp: 9_999_999_999, auth_time: 0, firebase: { identities: {}, sign_in_provider: "anonymous" }, ...o.auth.token } } } : {}) }) as unknown as CallableRequest;
 
 interface Run { run: (r: CallableRequest) => Promise<unknown> }
-const call = (fn: unknown, o: { data: unknown; auth?: { uid: string; token?: Record<string, unknown> } }) => (fn as Run).run(reqOf(o));
+const call = (fn: unknown, o: { data: unknown; auth?: { uid: string; token?: Record<string, unknown> }; headers?: Record<string, string | string[]>; remoteAddress?: string }) => (fn as Run).run(reqOf(o));
 const errorOf = async (p: Promise<unknown>): Promise<unknown> => p.then(() => null, (e: unknown) => e);
 
 const lines: Record<string, unknown>[] = [];
@@ -139,7 +146,7 @@ test("V1 an emulator-only export is never in the deployed registry or exports.js
   expect(storeHarness).toBeUndefined();
 });
 
-test("V1 registry options: region, service account, App Check, the runtime shape and no secret bound (API1, LLD 5 section 3.2)", () => {
+test("V1 registry options: region, service account, App Check, the runtime shape and both salts bound (API1, LLD 5 sections 3.2 and 7.1)", () => {
   for (const name of callables.filter((n) => n !== "gate")) {
     const o = REGISTRY.get(name)?.options;
     expect(o).toMatchObject({
@@ -152,8 +159,8 @@ test("V1 registry options: region, service account, App Check, the runtime shape
       concurrency: 80,
     });
     expect((o?.minInstances as { name?: string } | undefined)?.name).toBe("COMMAND_MIN_INSTANCES");
-    // Nothing reads a secret until #39's limiter binds the salts.
-    expect(o?.secrets).toBeUndefined();
+    // Step 4 reads both salts (the counter key and the log hashes); an unbound salt is a deploy bug (LLD 5 section 7.1).
+    expect((o?.secrets as SecretParam[]).map((p) => p.name).sort()).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
   }
   expect(RT.command.memory).toBe("256MiB");
   expect(RT.command.concurrency).toBe(80);
@@ -161,13 +168,14 @@ test("V1 registry options: region, service account, App Check, the runtime shape
   expect(RT.command.timeoutSeconds).toBe(10);
 });
 
-test("V1 the built function's __endpoint carries the same options", async () => {
+test("V1 the built function's __endpoint carries the same options and both secret bindings", async () => {
   const mod = (await import("../index")) as unknown as Record<string, { __endpoint: Record<string, unknown> }>;
   for (const name of callables.filter((n) => n !== "gate")) {
     const ep = mod[name]?.__endpoint;
     expect(ep).toBeDefined();
     expect(ep).toMatchObject({ region: ["us-central1"], serviceAccountEmail: "fn-runtime@", availableMemoryMb: 256, cpu: 1, concurrency: 80 });
     expect((ep?.minInstances as { name?: string } | undefined)?.name).toBe("COMMAND_MIN_INSTANCES");
+    expect(ep?.secretEnvironmentVariables).toEqual([{ key: "RATE_LIMIT_HASH_SALT" }, { key: "LOG_HASH_SALT" }]);
     expect(ep).toHaveProperty("callableTrigger");
   }
 });
@@ -384,11 +392,12 @@ test("V5 a seat-guard refusal is NOT_AUTHORIZED with detail seat_revoked, body v
   expect(s.specs).toHaveLength(0);
 });
 
-test("V5 RATE_LIMITED is a strict body with version 0 and a positive retryAfterMs, no HttpsError", async () => {
+test("V5 RATE_LIMITED is a strict body with version 0 and a positive retryAfterMs rounded up to whole seconds, no HttpsError", async () => {
   const s = spy();
   const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { limits: () => { s.order.push("limits"); throw reject("RATE_LIMITED", undefined, 1500); }, name: "test-rate" }));
   const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
-  expect(body).toEqual({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 1500, sv: CONTRACT_V });
+  // Section 7.1 rounds the remaining lock up to whole seconds; 1.5 s is the wire's 2 s.
+  expect(body).toEqual({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 2000, sv: CONTRACT_V });
   expect(RejectionSchema.parse(body)).toEqual(body);
   expect(s.specs).toHaveLength(0);
   expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "RATE_LIMITED" });
@@ -568,15 +577,87 @@ test("V9 api.done carries principalKind, clientV, reason and latencyMs (LLD 5 se
   expect(done().filter((l) => l.callable === "test-done2").at(-1)).toMatchObject({ outcome: "rejected", reason: "CLIENT_OUTDATED", principalKind: "none" });
 });
 
+// --- V6 IP derivation at step 4 ---
+
+test("V6 step 4 derives a salted 32-hex ipHash from the last XFF entry; the builder never sees the address", async () => {
+  const s = spy();
+  const seen: LimitCtx[] = [];
+  const fn = defineCallable<SpyIn, SpyOut>(
+    spySpec(s, {
+      name: "test-ip",
+      limits: (c) => {
+        s.order.push("limits");
+        seen.push(c);
+        return NO_LIMITS;
+      },
+    }),
+  );
+  const body = await okBody(await call(fn, { data: { v: CONTRACT_V, n: 1 }, headers: { "x-forwarded-for": "1.1.1.1, 203.0.113.7" } }));
+  expect(body).toEqual({ ok: true, n: 1, sv: CONTRACT_V });
+  const ctx = seen[0];
+  expect(ctx?.ipHash).toMatch(/^[0-9a-f]{32}$/);
+  // The pre-hashed value is HMAC(RATE_LIMIT_HASH_SALT, "ip" + NUL + normalized address): a doc key, not the address.
+  expect(ctx?.ipHash).toBe(keyHash("unit-rate-salt", "ip", "203.0.113.7"));
+  expect(JSON.stringify(ctx)).not.toContain("203.0.113.7");
+  expect(ctx !== undefined && "ip" in ctx).toBe(false);
+  // No header and no socket: there is no IP to key on.
+  const s2 = spy();
+  const seen2: LimitCtx[] = [];
+  const fn2 = defineCallable<SpyIn, SpyOut>(spySpec(s2, { name: "test-ip-none", limits: (c) => { seen2.push(c); return NO_LIMITS; } }));
+  await call(fn2, { data: { v: CONTRACT_V, n: 1 } });
+  expect(seen2[0]?.ipHash).toBeNull();
+});
+
+test("V6 ip.unresolved fires only for a declared IP-keyed bucket, so ping and a uid-only call never trip it", async () => {
+  const ip = spy();
+  const fnIp = defineCallable<SpyIn, SpyOut>(spySpec(ip, { name: "test-ip-missing", limits: () => [bucket("code_ip", null)] }));
+  const body = await okBody(await call(fnIp, { data: { v: CONTRACT_V, n: 1 } }));
+  expect(body.ok).toBe(true);
+  expect(lines.filter((l) => l.event === "ip.unresolved" && l.callable === "test-ip-missing")).toHaveLength(1);
+  expect(lines.find((l) => l.event === "ip.unresolved")).toMatchObject({ callable: "test-ip-missing" });
+  // A uid-keyed bucket with no IP is normal, and so is a no-limit callable.
+  const uid = spy();
+  const fnUid = defineCallable<SpyIn, SpyOut>(spySpec(uid, { name: "test-uid-only", limits: () => [bucket("cmd_uid", null)] }));
+  await call(fnUid, { data: { v: CONTRACT_V, n: 1 } });
+  await call((await import("../index")).ping, { data: { v: CONTRACT_V } });
+  expect(lines.filter((l) => l.event === "ip.unresolved").map((l) => l.callable)).toEqual(["test-ip-missing"]);
+});
+
+test("V6 a bucket denied by consume is a RATE_LIMITED body; the wrapper also rounds to whole seconds (LLD 5 sections 5.1 and 7.1)", async () => {
+  const s = spy();
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-denied", limits: () => { throw reject("RATE_LIMITED", undefined, 4_500); } }));
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
+  expect(body).toMatchObject({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 5000, sv: CONTRACT_V });
+  expect(s.order).toEqual(["limits"]);
+  expect(s.specs).toHaveLength(0);
+});
+
+test("V6 an empty salt is a fail-closed internal failure with api.error, before any counter work (LLD 5 section 7.1)", async () => {
+  const salt = process.env["RATE_LIMIT_HASH_SALT"];
+  delete process.env["RATE_LIMIT_HASH_SALT"];
+  try {
+    const s = spy();
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-unsalted", limits: () => [bucket("cmd_uid", "uid-1")] }));
+    const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 }, auth: { uid: "uid-1" } }))) as HttpsError;
+    expect(err).toBeInstanceOf(HttpsError);
+    expect(err.code).toBe("internal");
+    expect(err.message).toBe("Something went wrong.");
+    expect(s.specs).toHaveLength(0);
+    expect(done()[0]).toMatchObject({ outcome: "error", reason: "INTERNAL" });
+    expect(lines.filter((l) => l.event === "api.error")).toHaveLength(1);
+  } finally {
+    process.env["RATE_LIMIT_HASH_SALT"] = salt ?? "unit-rate-salt";
+  }
+});
+
 // --- V10 limits key builders and secrets ---
 
-test("V10 every registry spec's limits(...) builder returns no raw IP in `raw`, and no spec binds a secret (structural; the real builders and their no-raw-IP proof are #39 section 7.4)", async () => {
+test("V10 every registry builder returns a hashed key with no raw IP, and every spec binds both salts (API7, LLD 5 sections 3.2 and 7.4)", async () => {
   const RAW_IP = "203.0.113.7";
   const ctxInput = { v: CONTRACT_V };
-  // The builder sees a hash, never the address: `LimitCtx` has no `ip`. (`#39` computes `ipHash` from `TRUSTED_HOPS`.)
-  const ctx: LimitCtx<{ v: number }> = { uid: "uid-1", provider: "anonymous", ipHash: "a".repeat(64), input: ctxInput, db: db() };
+  // The builder sees a hash, never the address: `LimitCtx` has no `ip`, and `ipHash` is what step 4 derived.
+  const ctx: LimitCtx<{ v: number }> = { uid: "uid-1", provider: "anonymous", ipHash: "a".repeat(32), input: ctxInput, db: db() };
   expect("ip" in ctx).toBe(false);
-  // The stub consumes every bucket without writing: nothing hashes the IP.
   expect(await consume(ctx.db as never, [])).toBeDefined();
   const entries = [...REGISTRY.values()];
   expect(entries.length).toBeGreaterThan(0);
@@ -584,12 +665,11 @@ test("V10 every registry spec's limits(...) builder returns no raw IP in `raw`, 
     const specs = await entry.limits(ctx);
     expect(Array.isArray(specs)).toBe(true);
     for (const spec of specs) {
-      // Structural until #39: whatever a builder returns, `raw` carries no dotted-quad address and never the sentinel.
       expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
       expect(JSON.stringify(spec)).not.toContain(RAW_IP);
     }
-    // `ping` is the only deployed spec this step: nothing binds a secret.
-    expect(JSON.stringify(entry.options)).not.toContain('"secrets"');
+    // Step 4 reads both salts for every deployed callable: the rate key and the log hashes.
+    expect(((entry.options.secrets as SecretParam[] | undefined) ?? []).map((p) => p.name).sort()).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
   }
 });
 

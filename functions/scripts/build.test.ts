@@ -97,6 +97,20 @@ describe("bundle (B3, B8)", () => {
     await expect(run(root)).rejects.toThrow();
     expect(await exists(join(root, "dist/index.cjs"))).toBe(false);
   });
+
+  test("B9 a stale dist/.secret.local is removed before building and stays gone after a failure (LLD 0 section 7, #39)", async () => {
+    // The build does not clear dist, so a deploy-time rebuild would otherwise carry an emulator-only secret dummy.
+    const root = await makeRoot();
+    await mkdir(join(root, "dist"), { recursive: true });
+    await writeFile(join(root, "dist/.secret.local"), "RATE_LIMIT_HASH_SALT=emulator-dummy\n");
+    await run(root);
+    expect(await exists(join(root, "dist/.secret.local"))).toBe(false);
+    // A failed build leaves the tree in a state that cannot deploy the dummy either.
+    await writeFile(join(root, "dist/.secret.local"), "RATE_LIMIT_HASH_SALT=emulator-dummy\n");
+    await writeFile(join(root, "src/index.ts"), "export const = ;\n");
+    await expect(run(root)).rejects.toThrow();
+    expect(await exists(join(root, "dist/.secret.local"))).toBe(false);
+  });
 });
 
 describe("install stamp (B5, B6)", () => {
