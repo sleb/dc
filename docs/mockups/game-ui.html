@@ -1,0 +1,1234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Cuts — game UI mockups</title>
+<style>
+  /* ---------- tokens (LLD 7 section 9.1) ---------- */
+  :root {
+    --bg: #EFEEE8;
+    --surface: #FAFAF7;
+    --raised: #FFFFFF;
+    --text: #1A1A1A;
+    --muted: #5C5C57;
+    --line: #E1E0D8;
+    --soft: #ECEBE3;
+    --red: #B3261E;
+    --green: #1B6B3A;
+    --focus: #2457D6;
+    --accent: #9A5B08;
+    --ink: #1A1A1A;
+    --ink-text: #FFFFFF;
+    --good-soft: #E4F0E8;
+    --danger-soft: #F8E7E5;
+    --shadow: 0 1px 2px rgba(26, 26, 26, .06), 0 8px 24px rgba(26, 26, 26, .06);
+    --bezel: #17171A;
+    --bezel-2: #3C3C42;
+    --gallery-text: #26261F;
+    --gallery-muted: #66665D;
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    --bg: #0C0C0C;
+    --surface: #121212;
+    --raised: #1B1B1A;
+    --text: #F2F2EE;
+    --muted: #B4B4AE;
+    --line: #2B2B29;
+    --soft: #232322;
+    --focus: #8AB4FF;
+    --accent: #F5C26B;
+    --ink: #F2F2EE;
+    --ink-text: #121212;
+    --good-soft: #17301F;
+    --danger-soft: #3A1B19;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
+    --gallery-text: #F2F2EE;
+    --gallery-muted: #A9A9A2;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--gallery-text);
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 0 24px 96px;
+  }
+
+  /* ---------- page chrome ---------- */
+  .page-head {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 40px 0 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .page-head h1 { margin: 0; font-size: 34px; letter-spacing: -0.02em; }
+  .page-head p { margin: 8px 0 0; color: var(--gallery-muted); max-width: 62ch; line-height: 1.5; }
+  .page-head code { font-size: .92em; background: var(--soft); color: var(--gallery-text); padding: 1px 5px; border-radius: 4px; }
+  .head-tools { display: flex; gap: 10px; align-items: center; }
+  .tool-btn {
+    appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--gallery-text);
+    font: inherit; font-size: 14px; font-weight: 600; padding: 9px 14px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; min-height: 40px;
+  }
+  .tool-btn:hover { border-color: var(--gallery-muted); }
+  .tool-btn svg { width: 16px; height: 16px; }
+
+  .legend {
+    max-width: 1440px; margin: 18px auto 0; padding: 14px 18px;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+    display: flex; flex-wrap: wrap; gap: 8px 26px; color: var(--gallery-muted); font-size: 14px;
+  }
+  .legend b { color: var(--gallery-text); font-weight: 600; }
+
+  main { max-width: 1440px; margin: 0 auto; }
+  .group {
+    margin: 56px 0 4px;
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  .group h2 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  .group span { color: var(--gallery-muted); font-size: 14px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(414px, 1fr));
+    gap: 46px 34px;
+    padding-top: 26px;
+    justify-items: center;
+  }
+  figure.mock { margin: 0; width: 390px; max-width: 100%; }
+  figure.mock figcaption { margin-top: 20px; }
+  figure.mock figcaption strong { display: block; font-size: 15px; font-weight: 650; }
+  figure.mock figcaption span { display: block; margin-top: 3px; color: var(--gallery-muted); font-size: 13px; line-height: 1.45; }
+
+  /* ---------- device ---------- */
+  .phone {
+    width: 390px; height: 844px; max-width: 100%;
+    background: var(--surface); color: var(--text);
+    border-radius: 46px; overflow: hidden; position: relative;
+    display: flex; flex-direction: column;
+    box-shadow: 0 0 0 10px var(--bezel), 0 0 0 12px var(--bezel-2), 0 34px 64px -18px rgba(0,0,0,.45);
+    font-size: 16px; line-height: 1.35;
+  }
+  .statusbar {
+    height: 30px; flex: 0 0 30px; display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 26px 3px; font-size: 12px; font-weight: 650; color: var(--text);
+  }
+  .statusbar .right { display: flex; align-items: center; gap: 5px; }
+  .statusbar svg { width: 15px; height: 11px; fill: currentColor; }
+
+  .appbar {
+    flex: 0 0 52px; display: flex; align-items: center; gap: 10px;
+    padding: 0 12px 0 8px; border-bottom: 1px solid var(--line);
+  }
+  .appbar .title { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .appbar .title small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .brand { font-size: 19px; font-weight: 800; letter-spacing: -0.03em; flex: 1; }
+  .iconbtn {
+    appearance: none; border: 0; background: transparent; color: var(--text);
+    width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; cursor: pointer; flex: none;
+  }
+  .iconbtn:hover { background: var(--soft); }
+  .ico { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.sm { width: 15px; height: 15px; }
+
+  .body {
+    flex: 1; min-height: 0; padding: 14px 16px 24px;
+    display: flex; flex-direction: column; gap: 12px;
+    overflow: hidden;
+  }
+  .body.center { justify-content: center; align-items: center; text-align: center; gap: 14px; }
+  .body.tight { gap: 10px; }
+  .spacer { flex: 1; }
+
+  h1.screen-title { margin: 0; font-size: 24px; font-weight: 750; letter-spacing: -0.02em; }
+  h2.section { margin: 8px 0 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  p.lede { margin: 0; color: var(--muted); font-size: 15px; }
+  p.copy { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .center-text { text-align: center; }
+
+  /* ---------- cards ---------- */
+  .card {
+    color: #fff; padding: 13px 15px; font-size: 18px; line-height: 1.3;
+    position: relative; overflow-wrap: anywhere; text-align: left;
+    display: flex; flex-direction: column; gap: 8px; justify-content: center;
+  }
+  .card.red { background: var(--red); border-radius: 8px; box-shadow: 0 2px 0 rgba(0,0,0,.14); }
+  .card.green {
+    background: var(--green); border-radius: 26px 26px 12px 12px;
+    box-shadow: 0 2px 0 rgba(0,0,0,.16); font-size: 22px; font-weight: 550;
+  }
+  .card .kind {
+    display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+    font-size: 10px; font-weight: 800; letter-spacing: .14em;
+    padding: 2px 7px; background: rgba(255,255,255,.2); color: #fff;
+  }
+  .card.red .kind { border-radius: 3px; }
+  .card.green .kind { border-radius: 999px; }
+  .kind .glyph { width: 7px; height: 7px; background: #fff; display: inline-block; }
+  .card.red .kind .glyph { border-radius: 1px; }
+  .card.green .kind .glyph { border-radius: 50%; }
+  .card .cardtext { font-weight: 550; }
+  .card.red.blank { background: transparent; border: 1.5px dashed var(--line); color: var(--muted); box-shadow: none; }
+
+  .green-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .green-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .green-meta b { color: var(--text); font-weight: 650; }
+
+  /* hand */
+  .hand-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .hand-head span:first-child { font-size: 14px; font-weight: 650; }
+  .hand-head span:last-child { font-size: 12px; color: var(--muted); }
+  .hand { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+  .hand .card { min-height: 86px; cursor: pointer; }
+  .hand .card.selected {
+    transform: translateY(-4px);
+    outline: 3px solid var(--focus); outline-offset: 2px;
+    box-shadow: 0 6px 14px rgba(0,0,0,.22);
+  }
+  .hand .card .check {
+    position: absolute; top: -9px; right: -7px; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--focus); color: #fff; display: grid; place-items: center;
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+  .hand .card .check svg { width: 14px; height: 14px; stroke: #fff; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .hand .card .kind { font-size: 9px; }
+
+  /* progress */
+  .progress { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pchip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+    border-radius: 999px; background: var(--soft); color: var(--text);
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  .pchip.done { background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .pchip.done { color: #8FD3A7; }
+  .pchip.done svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .pchip.waiting { background: var(--soft); color: var(--muted); }
+  .pchip.waiting .dot { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; }
+  .pchip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  /* fields and buttons */
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > span { font-size: 13px; font-weight: 650; color: var(--muted); }
+  .field input {
+    font: inherit; font-size: 16px; color: var(--text); background: var(--raised);
+    border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; min-height: 50px; width: 100%;
+  }
+  .field input::placeholder { color: var(--muted); opacity: .8; }
+  .field.code input { font-size: 26px; font-weight: 800; letter-spacing: .3em; text-transform: uppercase; text-align: center; }
+  .btn {
+    appearance: none; font: inherit; font-size: 16px; font-weight: 650;
+    min-height: 50px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; cursor: pointer;
+  }
+  .btn.primary { background: var(--ink); color: var(--ink-text); }
+  .btn.primary:disabled { background: var(--soft); color: var(--muted); cursor: default; }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+  .btn.small-btn { min-height: 38px; font-size: 13px; border-radius: 10px; width: auto; padding: 0 12px; }
+  .btn.danger { background: transparent; color: #C0392B; border-color: color-mix(in srgb, #C0392B 40%, transparent); }
+  [data-theme="dark"] .btn.danger { color: #F08A7E; border-color: color-mix(in srgb, #F08A7E 40%, transparent); }
+  .btn.linkish { background: transparent; color: var(--focus); min-height: 36px; font-size: 14px; width: auto; padding: 0 6px; }
+  .bottombar {
+    flex: none; border-top: 1px solid var(--line); background: var(--surface);
+    padding: 10px 16px max(18px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .bottombar .row { display: flex; gap: 10px; align-items: center; }
+  .bottombar .hint { font-size: 12px; color: var(--muted); text-align: center; }
+  .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 2px 0; }
+  .divider::before, .divider::after { content: ""; height: 1px; background: var(--line); flex: 1; }
+  .textlink { appearance: none; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--focus); text-decoration: none; cursor: pointer; }
+
+  /* generic rows and panels */
+  .panel { border: 1px solid var(--line); background: var(--raised); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .panel.soft { background: var(--soft); border-color: transparent; }
+  .panel.flat { background: transparent; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row.between { justify-content: space-between; }
+  .row .grow { flex: 1; min-width: 0; }
+  .avatar {
+    width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    font-size: 12px; font-weight: 750; color: #fff; letter-spacing: .02em;
+  }
+  .avatar.sm { width: 27px; height: 27px; font-size: 10px; }
+  .avatar.lg { width: 54px; height: 54px; font-size: 17px; }
+  .a1 { background: #6B4E9E; } .a2 { background: #2C6E8F; } .a3 { background: #8A5A2B; }
+  .a4 { background: #3E7A57; } .a5 { background: #9E4B63; } .a6 { background: #56618F; }
+  .name { font-size: 15px; font-weight: 600; }
+  .sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .tag {
+    font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 6px; background: var(--soft); color: var(--muted);
+  }
+  .tag.host { background: var(--ink); color: var(--ink-text); }
+  .tag.you { background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .tag.you { color: #8FD3A7; }
+  .tag.red { background: var(--red); color: #fff; }
+  .tag.green { background: var(--green); color: #fff; }
+
+  .list { display: flex; flex-direction: column; }
+  .list-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .list-item:last-child { border-bottom: 0; }
+  .split { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700;
+    letter-spacing: .02em; padding: 5px 9px; border-radius: 999px; background: var(--soft); color: var(--muted);
+    white-space: nowrap;
+  }
+  .chip.live { background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .chip.live { color: #8FD3A7; }
+  .chip.live .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .chip.offline { background: var(--danger-soft); color: #A33A2E; }
+  [data-theme="dark"] .chip.offline { color: #F08A7E; }
+
+  .banner {
+    display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    color: var(--text); font-size: 13px; line-height: 1.4;
+  }
+  .banner .ico { flex: none; margin-top: 1px; color: var(--accent); }
+  .banner b { display: block; font-size: 13px; }
+  .banner .actions { display: flex; gap: 6px; margin-top: 7px; }
+  .banner .btn { width: auto; min-height: 34px; font-size: 12px; padding: 0 11px; border-radius: 9px; }
+
+  .seg { display: flex; background: var(--soft); border-radius: 12px; padding: 3px; gap: 3px; }
+  .seg button {
+    appearance: none; border: 0; font: inherit; font-size: 13px; font-weight: 650; color: var(--muted);
+    flex: 1; min-height: 38px; border-radius: 9px; background: transparent; cursor: pointer;
+  }
+  .seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+
+  .write-row { display: flex; align-items: center; gap: 9px; }
+  .write-row .num { width: 16px; font-size: 12px; color: var(--muted); text-align: right; flex: none; }
+  .write-row input {
+    font: inherit; font-size: 15px; color: var(--text); background: var(--raised);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; flex: 1; min-width: 0;
+  }
+  .write-row .remove {
+    appearance: none; border: 0; background: transparent; color: var(--muted); width: 30px; height: 30px;
+    border-radius: 8px; display: grid; place-items: center; cursor: pointer; flex: none;
+  }
+  .write-row .remove:hover { background: var(--soft); color: var(--text); }
+
+  .reveal-list { display: flex; flex-direction: column; gap: 9px; }
+  .reveal-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    background: var(--red); color: #fff; border: 0; border-radius: 8px; padding: 11px 12px;
+    font: inherit; font-size: 16px; font-weight: 550; line-height: 1.3; min-height: 50px; position: relative;
+    box-shadow: 0 2px 0 rgba(0,0,0,.14); cursor: pointer;
+  }
+  .reveal-item .radio {
+    width: 19px; height: 19px; border-radius: 50%; border: 2px solid rgba(255,255,255,.72);
+    flex: none; display: grid; place-items: center;
+  }
+  .reveal-item .radio i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: none; }
+  .reveal-item.is-selected { transform: translateY(-2px); outline: 3px solid var(--focus); outline-offset: 2px; }
+  .reveal-item.is-selected .radio { border-color: #fff; background: #fff; }
+  .reveal-item.is-selected .radio i { display: block; background: var(--red); }
+  .reveal-item .body-text { flex: 1; min-width: 0; }
+  .reveal-item .pitch { display: block; font-size: 12px; font-weight: 400; font-style: italic; opacity: .9; margin-top: 2px; }
+  .reveal-item.readonly { opacity: .92; }
+  .reveal-item .yours {
+    font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    background: #fff; color: var(--red); padding: 3px 6px; border-radius: 4px; flex: none;
+  }
+  .reveal-item.is-muted { filter: saturate(.55) brightness(.92); }
+
+  .big-code { display: flex; gap: 8px; justify-content: center; }
+  .big-code span {
+    width: 54px; height: 64px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line);
+    display: grid; place-items: center; font-size: 26px; font-weight: 800; letter-spacing: 0;
+  }
+
+  .score-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .score-row .pts { font-size: 16px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .score-row .bar { flex: 1; height: 7px; background: var(--soft); border-radius: 999px; overflow: hidden; }
+  .score-row .bar i { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+
+  .feed-item { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .feed-item:last-child { border-bottom: 0; }
+  .feed-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .feed-head .round { font-weight: 700; color: var(--text); }
+  .mini-green {
+    background: var(--green); color: #fff; border-radius: 12px 12px 6px 6px;
+    padding: 5px 10px; font-size: 13px; font-weight: 600; display: inline-block; align-self: flex-start;
+  }
+  .mini-red {
+    background: var(--red); color: #fff; border-radius: 5px; padding: 4px 8px;
+    font-size: 12px; font-weight: 600; display: inline-block;
+  }
+  .feed-play { font-size: 13px; color: var(--muted); }
+  .feed-play b { color: var(--text); font-weight: 600; }
+  .vote-btn {
+    align-self: flex-start; appearance: none; border: 1px solid var(--line); background: transparent;
+    color: var(--text); font: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer; min-height: 32px;
+  }
+  .vote-btn.on { background: var(--good-soft); color: var(--green); border-color: transparent; }
+  [data-theme="dark"] .vote-btn.on { color: #8FD3A7; }
+
+  .podium { display: flex; align-items: flex-end; justify-content: center; gap: 12px; padding-top: 6px; }
+  .podium .step { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; }
+  .podium .step .place { font-size: 10px; font-weight: 800; letter-spacing: .1em; color: var(--muted); }
+  .podium .step .slot {
+    width: 100%; border-radius: 10px 10px 4px 4px; background: var(--soft);
+    display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center;
+  }
+  .podium .step .slot .mini-red { font-size: 11px; }
+  .podium .gold .slot { height: 86px; background: color-mix(in srgb, #C9A227 24%, var(--soft)); }
+  .podium .silver .slot { height: 66px; }
+  .podium .bronze .slot { height: 50px; background: color-mix(in srgb, #B87333 18%, var(--soft)); }
+
+  .toggle { width: 44px; height: 26px; border-radius: 999px; background: var(--green); position: relative; flex: none; }
+  .toggle::after { content: ""; position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+
+  .step-num {
+    width: 22px; height: 22px; border-radius: 50%; background: var(--surface);
+    border: 1px solid var(--line); display: grid; place-items: center;
+    font-size: 11px; font-weight: 750; flex: none;
+  }
+  .center-art { width: 64px; height: 64px; border-radius: 20px; background: var(--soft); display: grid; place-items: center; color: var(--muted); }
+  .center-art .ico { width: 28px; height: 28px; }
+
+  @media (max-width: 900px) {
+    body { padding: 0 14px 64px; }
+    .page-head { padding-top: 26px; }
+    .grid { grid-template-columns: 1fr; gap: 40px; }
+    .phone { transform-origin: top center; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .phone { transition: box-shadow .2s ease; }
+  }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <div>
+    <h1>Deep Cuts — game UI mockups</h1>
+    <p>Static proposals for the M5 client screens, drawn from the inventory and wireframes in
+      <code>docs/lld/07-web-client.md</code> §7.2–§7.3 and the tokens in §9.1.
+      Phone width 390 px, one-handed bottom bars. Nothing here is hooked up to the app.</p>
+  </div>
+  <div class="head-tools">
+    <button class="tool-btn" id="themeToggle" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8Z"/></svg>
+      Dark
+    </button>
+    <a class="tool-btn" href="../lld/07-web-client.md">LLD 7</a>
+  </div>
+</header>
+
+<div class="legend">
+  <span><b>Players</b> Maya (judge this round), Ana, Sam, Lee, Kit, Jo</span>
+  <span><b>Room</b> KQBD</span>
+  <span><b>Round 4</b> green card “Sticky”</span>
+  <span><b>Target</b> 6 · 6 players</span>
+  <span><b>Anonymity</b> no owner on any unrevealed card</span>
+</div>
+
+<main>
+  <div class="group" id="get-in"><h2>Get in &amp; recover</h2><span>Home → join → recover → lobby → write</span></div>
+  <div class="grid">
+
+    <!-- ============ HOME ============ -->
+    <figure class="mock" id="home">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="brand">Deep Cuts</span>
+          <button class="iconbtn" aria-label="Notifications"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></button>
+        </div>
+        <div class="body">
+          <h1 class="screen-title">Join a game</h1>
+          <p class="lede">No account. A name and a code is all it takes.</p>
+          <label class="field code"><span>Room code</span><input value="KQBD" readonly></label>
+          <label class="field"><span>Your name</span><input value="Ana" readonly></label>
+          <button class="btn primary">Join game</button>
+          <div class="divider">or</div>
+          <button class="btn ghost">Paste a personal link</button>
+
+          <h2 class="section">Your games</h2>
+          <div class="panel flat" style="padding:0">
+            <div class="row" style="padding:8px 0">
+              <span class="avatar a5">SF</span>
+              <div class="grow"><div class="name">Sticky Fingers</div><div class="sub">Round 4 · your turn to play</div></div>
+              <span class="chip live"><span class="dot"></span>Your turn</span>
+            </div>
+            <div class="row" style="padding:8px 0; border-top:1px solid var(--line)">
+              <span class="avatar a2">OP</span>
+              <div class="grow"><div class="name">Office Party</div><div class="sub">Finished · Sam won</div></div>
+              <span class="muted small">›</span>
+            </div>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn ghost">Host a game</button>
+        </div>
+      </div>
+      <figcaption><strong>Home</strong><span><code>/</code> · join form, remembered seats, host entry. Empty state keeps only these three actions.</span></figcaption>
+    </figure>
+
+    <!-- ============ JOIN ============ -->
+    <figure class="mock" id="join">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <span class="title">Join a game</span>
+        </div>
+        <div class="body">
+          <div class="row" style="gap:12px; padding:4px 0 6px">
+            <span class="avatar a1 lg">M</span>
+            <div class="grow">
+              <h1 class="screen-title" style="font-size:22px">Maya invited you</h1>
+              <p class="copy">6 players · first to 6 points</p>
+            </div>
+          </div>
+          <div class="big-code" aria-label="Room code KQBD"><span>K</span><span>Q</span><span>B</span><span>D</span></div>
+          <p class="copy center-text">Shared decks, written by the table. Takes about 10 seconds to join.</p>
+          <label class="field"><span>Your name</span><input value="Ana" readonly><small class="sub">24 characters max</small></label>
+          <div class="spacer"></div>
+          <button class="btn primary">Join as Ana</button>
+          <button class="btn ghost">Watch instead</button>
+          <p class="small muted center-text">No account, no password. Your personal link keeps this seat.</p>
+        </div>
+      </div>
+      <figcaption><strong>Join (invite)</strong><span><code>/g/:id</code> with no session · one name field, inline errors, and a spectator path.</span></figcaption>
+    </figure>
+
+    <!-- ============ NEEDS LINK ============ -->
+    <figure class="mock" id="needs-link">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><span class="brand">Deep Cuts</span></div>
+        <div class="body center">
+          <div class="center-art"><svg viewBox="0 0 24 24" class="ico"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9"/><path d="M17 6l3 3"/><path d="M14 9l3 3"/></svg></div>
+          <h1 class="screen-title" style="font-size:23px">We can't find your seat on this device</h1>
+          <p class="copy" style="max-width:32ch">Open your personal link, or paste it here. Lost it? Ask the host to reissue it — the old one stops working.</p>
+          <label class="field" style="width:100%; text-align:left"><span>Personal link or code</span><input placeholder="https://…/g/…" readonly></label>
+          <button class="btn primary" style="width:100%">Open link</button>
+          <p class="small muted">Remembered: Ana in Sticky Fingers</p>
+          <button class="textlink">Sign in as the host instead</button>
+        </div>
+      </div>
+      <figcaption><strong>Needs link</strong><span>R4 recovery · a reissued or cleared seat. Paste field, remembered name, host way out; no card text on screen.</span></figcaption>
+    </figure>
+
+    <!-- ============ BLOCKED / UPDATE ============ -->
+    <figure class="mock" id="blocked">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><span class="brand">Deep Cuts</span></div>
+        <div class="body center">
+          <div class="center-art"><svg viewBox="0 0 24 24" class="ico"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></div>
+          <h1 class="screen-title">Update required</h1>
+          <p class="copy" style="max-width:30ch">This game needs a newer version of Deep Cuts. Reload to get it — your draft is saved on this device.</p>
+          <button class="btn primary" style="width:100%">Reload</button>
+          <button class="btn ghost" style="width:100%">Try again</button>
+          <p class="small muted">If reloading doesn't help, close the tab and open your link again.</p>
+        </div>
+      </div>
+      <figcaption><strong>Blocked / update</strong><span><code>CLIENT_OUTDATED</code>, a newer view schema or a failed App Check probe · full-screen, stops commands, offers reload.</span></figcaption>
+    </figure>
+
+    <!-- ============ LOBBY ============ -->
+    <figure class="mock" id="lobby">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Lobby <small>Room KQBD · works 72 h</small></span>
+          <button class="iconbtn" aria-label="Share invite"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 12v7a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-7"/></svg></button>
+        </div>
+        <div class="body tight">
+          <div class="split">
+            <h1 class="screen-title" style="font-size:22px">6 players</h1>
+            <span class="chip">First to 6</span>
+          </div>
+          <div class="panel" style="padding:6px 12px">
+            <div class="list-item"><span class="avatar a1 sm">M</span><div class="grow"><span class="name">Maya</span></div><span class="tag host">Host</span></div>
+            <div class="list-item"><span class="avatar a5 sm">A</span><div class="grow"><span class="name">Ana</span></div><span class="tag you">You</span></div>
+            <div class="list-item"><span class="avatar a2 sm">S</span><div class="grow"><span class="name">Sam</span></div><span class="sub">joined</span></div>
+            <div class="list-item"><span class="avatar a4 sm">L</span><div class="grow"><span class="name">Lee</span></div><span class="sub">joined</span></div>
+            <div class="list-item"><span class="avatar a3 sm">K</span><div class="grow"><span class="name">Kit</span></div><span class="sub">joined</span></div>
+            <div class="list-item"><span class="avatar a6 sm">J</span><div class="grow"><span class="name">Jo</span></div><span class="sub">joined</span></div>
+          </div>
+          <p class="copy">Everyone writes 10 red cards and 6 green cards. Play starts when the host does.</p>
+          <div class="row" style="gap:6px; flex-wrap:wrap">
+            <span class="chip">Target 6</span><span class="chip">Filter on</span><span class="chip">Pitch</span><span class="chip">Redraw</span>
+          </div>
+          <div class="banner">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
+            <div class="grow"><b>Get a ping when it's your turn</b>Including when it's time to write your cards.
+              <div class="actions"><button class="btn primary">Turn on</button><button class="btn ghost">Not now</button></div>
+            </div>
+          </div>
+          <div class="spacer"></div>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Start game</button>
+          <div class="row between"><span class="sub">Invite link never expires</span><button class="textlink">Copy link</button></div>
+        </div>
+      </div>
+      <figcaption><strong>Lobby</strong><span><code>you.turn = lobby</code> · host start + share, settings chips, notification prompt. A non-host sees “Waiting for the host”.</span></figcaption>
+    </figure>
+
+    <!-- ============ WRITING ============ -->
+    <figure class="mock" id="writing">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Write your cards <small>4 red · 2 green to go</small></span>
+          <span class="chip live"><span class="dot"></span>Saved</span>
+        </div>
+        <div class="body tight">
+          <div class="seg" role="tablist">
+            <button class="on" role="tab" aria-selected="true">Red 6/10</button>
+            <button role="tab" aria-selected="false">Green 4/6</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px">
+            <div class="write-row"><span class="num">1</span><input value="My first car" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">2</span><input value="The DMV" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">3</span><input value="My boss's laugh" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">4</span><input value="Airport pickup" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">5</span><input value="Grandma's lasagna" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">6</span><input value="Taco Tuesday" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+          </div>
+          <button class="btn ghost" style="border-style:dashed">+ Add a card <span class="muted small">80 left</span></button>
+          <div class="row between"><button class="textlink">Need ideas? Show examples</button><span class="sub">Saved 12:04</span></div>
+          <div class="spacer"></div>
+          <p class="small muted">Cards are pooled anonymously. Nobody sees who wrote what.</p>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary" disabled>Finish writing</button>
+          <div class="hint">4 red and 2 green cards to go</div>
+        </div>
+      </div>
+      <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · segmented red/green lists, autosave state, Enter adds a row. Finish stays disabled until both targets are met.</span></figcaption>
+    </figure>
+
+  </div>
+
+  <div class="group" id="the-round"><h2>The round</h2><span>submit → wait → judge → result</span></div>
+  <div class="grid">
+
+    <!-- ============ HAND ============ -->
+    <figure class="mock" id="hand">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Round 4 <small>Maya is judging</small></span>
+          <span class="chip live"><span class="dot"></span>Live</span>
+        </div>
+        <div class="body tight">
+          <div class="green-wrap">
+            <div class="green-meta"><span>Green card</span><span>First to 6</span></div>
+            <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
+          </div>
+          <div class="progress" aria-label="Who has played">
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
+            <span class="pchip waiting"><span class="dot"></span>Lee</span>
+            <span class="pchip waiting"><span class="dot"></span>Kit</span>
+            <span class="pchip waiting"><span class="dot"></span>Jo</span>
+          </div>
+          <div class="hand-head"><span>Your hand</span><span>7 cards</span></div>
+          <div class="hand">
+            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">The DMV</span></button>
+            <button class="card red selected" aria-checked="true" role="radio">
+              <span class="check"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>
+              <span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Pizza</span>
+            </button>
+            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Tax Day</span></button>
+            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">My first car</span></button>
+            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">The Moon</span></button>
+            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Taco Tuesday</span></button>
+            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Airport pickup</span></button>
+          </div>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Play “Pizza”</button>
+          <div class="row between"><button class="textlink" style="color:var(--muted)">Redraw hand (once)</button><span class="sub">One tap plays it</span></div>
+        </div>
+      </div>
+      <figcaption><strong>Hand (play a card)</strong><span><code>you.turn = submit</code> · select is local, Confirm is the only command. Green card always on top; progress is a separate panel, never aligned to cards.</span></figcaption>
+    </figure>
+
+    <!-- ============ SUBMITTED ============ -->
+    <figure class="mock" id="submitted">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Round 4 <small>Maya is judging</small></span>
+          <span class="chip">Saved copy</span>
+        </div>
+        <div class="body">
+          <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
+          <h1 class="screen-title" style="font-size:22px">Your card is in</h1>
+          <div class="row" style="align-items:stretch">
+            <div class="card red" style="flex:1"><span class="kind"><span class="glyph"></span>You played</span><span class="cardtext">Pizza</span></div>
+          </div>
+          <p class="copy">Waiting for 3 more players. You can close the app — we'll ping you when it's your turn to look.</p>
+          <div class="progress">
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
+            <span class="pchip waiting"><span class="dot"></span>Lee</span>
+            <span class="pchip waiting"><span class="dot"></span>Kit</span>
+            <span class="pchip waiting"><span class="dot"></span>Jo</span>
+          </div>
+          <div class="hand-head" style="margin-top:4px"><span>Still in your hand</span><span>6 cards</span></div>
+          <div class="row" style="gap:6px; flex-wrap:wrap">
+            <span class="mini-red">The DMV</span><span class="mini-red">Tax Day</span><span class="mini-red">My first car</span>
+            <span class="mini-red">The Moon</span><span class="mini-red">Taco Tuesday</span><span class="mini-red">Airport pickup</span>
+          </div>
+          <div class="spacer"></div>
+          <div class="banner">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
+            <div class="grow"><b>Get a ping when it's your turn</b>One notification when the judge needs you.
+              <div class="actions"><button class="btn primary">Turn on</button><button class="btn ghost">Not now</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption><strong>Submitted</strong><span><code>you.turn = submitted</code> · read-only confirmation, who's still out, and the second notification-prompt slot.</span></figcaption>
+    </figure>
+
+    <!-- ============ JUDGE WAITING ============ -->
+    <figure class="mock" id="judge-waiting">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Judging <small>Round 4 · you're the judge</small></span>
+          <span class="chip live"><span class="dot"></span>Live</span>
+        </div>
+        <div class="body">
+          <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
+          <h1 class="screen-title" style="font-size:22px">3 of 5 have played</h1>
+          <p class="copy">You can wait for everyone, or reveal what's in now. The round has no timer.</p>
+          <div class="progress">
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Lee</span>
+            <span class="pchip waiting"><span class="dot"></span>Kit</span>
+            <span class="pchip waiting"><span class="dot"></span>Jo</span>
+          </div>
+          <div class="panel soft">
+            <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><div class="name">You're judging “Sticky”</div><div class="sub">Pick the card that fits best — funniest counts.</div></div></div>
+          </div>
+          <div class="panel">
+            <div class="row"><span class="step-num">1</span><div class="grow"><span class="name" style="font-size:13px">Reveal what's in</span><div class="sub">Every card at once, in random order, no owners.</div></div></div>
+            <div class="row"><span class="step-num">2</span><div class="grow"><span class="name" style="font-size:13px">Pick a favorite</span><div class="sub">The winner's name is revealed with the result.</div></div></div>
+            <div class="row"><span class="step-num">3</span><div class="grow"><span class="name" style="font-size:13px">Next round</span><div class="sub">Everyone draws back up to 7; judging passes on.</div></div></div>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted">Cards are anonymous. You won't see who played what until you pick.</p>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Reveal what's in</button>
+          <div class="hint">Judge or host can reveal at any time</div>
+        </div>
+      </div>
+      <figcaption><strong>Judge waiting</strong><span><code>you.turn = wait</code>, <code>you.isJudge</code> · reveal is disabled with nothing in; the judge or host can close submissions at any time.</span></figcaption>
+    </figure>
+
+    <!-- ============ JUDGE REVEAL ============ -->
+    <figure class="mock" id="judge-reveal">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Judging <small>Round 4 · 5 cards in</small></span>
+          <span class="chip">Saved copy</span>
+        </div>
+        <div class="body tight">
+          <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
+          <h1 class="screen-title" style="font-size:20px">Pick your favorite</h1>
+          <div class="reveal-list" role="radiogroup" aria-label="Submitted cards">
+            <button class="reveal-item" role="radio" aria-checked="false"><span class="radio"><i></i></span><span class="body-text">Pizza</span></button>
+            <button class="reveal-item is-selected" role="radio" aria-checked="true"><span class="radio"><i></i></span><span class="body-text">The DMV<span class="pitch">“Ask anyone who's been there.”</span></span></button>
+            <button class="reveal-item" role="radio" aria-checked="false"><span class="radio"><i></i></span><span class="body-text">Tax Day</span></button>
+            <button class="reveal-item" role="radio" aria-checked="false"><span class="radio"><i></i></span><span class="body-text">My first car</span></button>
+            <button class="reveal-item" role="radio" aria-checked="false"><span class="radio"><i></i></span><span class="body-text">The Moon</span></button>
+          </div>
+          <div class="row" style="gap:6px; flex-wrap:wrap"><span class="small muted">Played:</span><span class="chip">Sam</span><span class="chip">Ana</span><span class="chip">Lee</span><span class="chip">Kit</span><span class="chip">Jo</span></div>
+          <div class="spacer"></div>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Pick “The DMV” as the winner</button>
+          <div class="hint">Cards stay in this order until you pick</div>
+        </div>
+      </div>
+      <figcaption><strong>Judge reveal</strong><span><code>you.turn = judge</code> · exactly <code>round.reveal</code> order, no owners, selection is local until Pick. Pitch shows only when the variant is on.</span></figcaption>
+    </figure>
+
+    <!-- ============ JUDGING WAIT ============ -->
+    <figure class="mock" id="judging-wait">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Judging <small>Round 4 · Maya is picking</small></span>
+          <span class="chip live"><span class="dot"></span>Live</span>
+        </div>
+        <div class="body tight">
+          <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
+          <h1 class="screen-title" style="font-size:20px">Maya is picking</h1>
+          <p class="copy">Read the cards, make your case in the group chat. No votes here.</p>
+          <div class="reveal-list">
+            <div class="reveal-item readonly"><span class="radio"></span><span class="body-text">Pizza</span><span class="yours">Yours</span></div>
+            <div class="reveal-item readonly"><span class="radio"></span><span class="body-text">The DMV<span class="pitch">“Ask anyone who's been there.”</span></span></div>
+            <div class="reveal-item readonly"><span class="radio"></span><span class="body-text">Tax Day</span></div>
+            <div class="reveal-item readonly"><span class="radio"></span><span class="body-text">My first car</span></div>
+            <div class="reveal-item readonly"><span class="radio"></span><span class="body-text">The Moon</span></div>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted">The owner of the winning card is revealed with the result.</p>
+        </div>
+      </div>
+      <figcaption><strong>Judging (non-judge)</strong><span><code>you.turn = wait</code>, not judge · same reveal read-only; your own card is tagged only from your own submission.</span></figcaption>
+    </figure>
+
+    <!-- ============ RESULT ============ -->
+    <figure class="mock" id="result">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Round 4 result</span>
+          <button class="iconbtn" aria-label="Dismiss"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="body">
+          <div class="green-wrap">
+            <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
+          </div>
+          <div class="row" style="gap:12px; padding:2px 0">
+            <span class="avatar a5 lg">A</span>
+            <div class="grow"><div class="sub">Winner</div><div class="name" style="font-size:18px">Ana</div></div>
+            <span class="chip live"><span class="dot"></span>1 point</span>
+          </div>
+          <div class="card red"><span class="kind"><span class="glyph"></span>Winning card</span><span class="cardtext">The DMV</span></div>
+          <div class="panel">
+            <div class="sub" style="font-weight:700; letter-spacing:.05em; text-transform:uppercase">Also played</div>
+            <div class="row"><span class="mini-red">Pizza</span><span class="sub">Sam</span></div>
+            <div class="row"><span class="mini-red">Tax Day</span><span class="sub">Lee</span></div>
+            <div class="row"><span class="mini-red">My first car</span><span class="sub">Kit</span></div>
+            <div class="row"><span class="mini-red">The Moon</span><span class="sub">Jo</span></div>
+            <div class="row"><span class="sub">Judging</span><span class="sub">Maya</span></div>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted center-text">Owners are only shown now that the pick is final.</p>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Next round</button>
+          <button class="btn ghost">Vote for a favorite</button>
+        </div>
+      </div>
+      <figcaption><strong>Round result panel</strong><span>Shown over the next screen when <code>resolved</code> advances · winner + every play + who sat out, dismissible.</span></figcaption>
+    </figure>
+
+    <!-- ============ SIT OUT ============ -->
+    <figure class="mock" id="sit-out">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Round 5 <small>Kit is judging</small></span>
+        </div>
+        <div class="body">
+          <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Overrated</span></div>
+          <h1 class="screen-title" style="font-size:22px">You're sitting this one out</h1>
+          <p class="copy">The round went on without you. Your hand is safe — you'll be dealt back in at the next round.</p>
+          <div class="panel soft">
+            <div class="row"><span class="avatar a3 sm">K</span><div class="grow"><div class="name">Kit is judging</div><div class="sub">All 4 cards are in</div></div></div>
+          </div>
+          <div class="progress">
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Maya</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Lee</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Jo</span>
+          </div>
+          <div class="hand-head" style="margin-top:4px"><span>Safe in your hand</span><span>7 cards</span></div>
+          <div class="row" style="gap:6px; flex-wrap:wrap">
+            <span class="mini-red">The DMV</span><span class="mini-red">Pizza</span><span class="mini-red">Tax Day</span>
+            <span class="mini-red">My first car</span><span class="mini-red">The Moon</span><span class="mini-red">Taco Tuesday</span>
+            <span class="mini-red">Airport pickup</span>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted">Nothing to do here. We'll let you know when the next round opens.</p>
+        </div>
+      </div>
+      <figcaption><strong>Sit out</strong><span><code>you.turn = sit_out</code> · missed the round; hand is kept and dealt back in next round.</span></figcaption>
+    </figure>
+
+    <!-- ============ PAUSED ============ -->
+    <figure class="mock" id="paused">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Game paused</span>
+          <span class="chip offline">Paused</span>
+        </div>
+        <div class="body center">
+          <div class="center-art"><svg viewBox="0 0 24 24" class="ico"><path d="M9 5v14M15 5v14"/></svg></div>
+          <h1 class="screen-title">Paused until a third player joins</h1>
+          <p class="copy" style="max-width:30ch">Two players isn't enough. Share the room code and the game picks up the moment someone joins.</p>
+          <div class="big-code" aria-label="Room code KQBD"><span>K</span><span>Q</span><span>B</span><span>D</span></div>
+          <div class="panel" style="width:100%; text-align:left">
+            <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><span class="name">Maya</span><div class="sub">Host</div></div><span class="tag host">Host</span></div>
+            <div class="row"><span class="avatar a5 sm">A</span><div class="grow"><span class="name">Ana</span><div class="sub">You</div></div><span class="tag you">You</span></div>
+          </div>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Share invite</button>
+          <button class="btn danger">End game</button>
+        </div>
+      </div>
+      <figcaption><strong>Paused</strong><span><code>you.turn = paused</code> · fewer than 3 players. Host can share the invite or end the game; no round is named while paused.</span></figcaption>
+    </figure>
+
+  </div>
+
+  <div class="group" id="after"><h2>After the last round</h2><span>podium → history → watching</span></div>
+  <div class="grid">
+
+    <!-- ============ OVER ============ -->
+    <figure class="mock" id="over">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><span class="title">Game over</span></div>
+        <div class="body tight">
+          <div class="center-text" style="padding-top:2px">
+            <div class="sub" style="font-weight:700; letter-spacing:.08em; text-transform:uppercase">First to 6</div>
+            <h1 class="screen-title" style="font-size:30px; margin-top:4px">Ana wins</h1>
+          </div>
+          <div class="podium" aria-label="Top three plays">
+            <div class="step silver"><span class="place">2</span><span class="slot"><span class="mini-red">Pizza</span></span><span class="sub">Sam · R6</span></div>
+            <div class="step gold"><span class="place">1</span><span class="slot"><span class="mini-red">The DMV</span></span><span class="sub">Ana · R4</span></div>
+            <div class="step bronze"><span class="place">3</span><span class="slot"><span class="mini-red">Tax Day</span></span><span class="sub">Lee · R2</span></div>
+          </div>
+          <div class="panel" style="padding:8px 14px">
+            <div class="score-row"><span class="avatar a5 sm">A</span><span class="grow name">Ana</span><span class="bar"><i style="width:100%"></i></span><span class="pts">6</span></div>
+            <div class="score-row"><span class="avatar a2 sm">S</span><span class="grow name">Sam</span><span class="bar"><i style="width:67%"></i></span><span class="pts">4</span></div>
+            <div class="score-row"><span class="avatar a4 sm">L</span><span class="grow name">Lee</span><span class="bar"><i style="width:67%"></i></span><span class="pts">4</span></div>
+            <div class="score-row"><span class="avatar a3 sm">K</span><span class="grow name">Kit</span><span class="bar"><i style="width:50%"></i></span><span class="pts">3</span></div>
+            <div class="score-row"><span class="avatar a6 sm">J</span><span class="grow name">Jo</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
+            <div class="score-row"><span class="avatar a1 sm">M</span><span class="grow name">Maya</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
+          </div>
+          <div class="panel soft">
+            <div class="row"><span class="tag">Award</span><div class="grow"><span class="name">People's Choice</span><div class="sub">Most votes across all rounds</div></div><span class="name">Lee</span></div>
+          </div>
+          <div class="spacer"></div>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">See the full history</button>
+          <button class="btn ghost">Back to home</button>
+        </div>
+      </div>
+      <figcaption><strong>Over</strong><span><code>phase = FINISHED</code> · winner, final scores, People's Choice and the top three plays from round docs.</span></figcaption>
+    </figure>
+
+    <!-- ============ HISTORY ============ -->
+    <figure class="mock" id="history">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <span class="title">History <small>Sticky Fingers · 7 rounds</small></span>
+        </div>
+        <div class="body tight">
+          <div class="feed-item">
+            <div class="feed-head"><span class="round">Round 7</span><span>·</span><span>Ana won</span><span class="spacer"></span><span class="mini-red">The Moon</span></div>
+            <span class="mini-green">Overrated</span>
+            <div class="feed-play">Also played <b>“Pizza”</b> — Sam · <b>“Tax Day”</b> — Lee · <b>“The DMV”</b> — Kit</div>
+            <button class="vote-btn on"><svg viewBox="0 0 16 16" class="ico sm"><path d="M3 8.5l3 3 7-7"/></svg>Voted</button>
+          </div>
+          <div class="feed-item">
+            <div class="feed-head"><span class="round">Round 6</span><span>·</span><span>Ana won</span><span class="spacer"></span><span class="mini-red">The DMV</span></div>
+            <span class="mini-green">Underrated</span>
+            <div class="feed-play">Also played <b>“Pizza”</b> — Sam · <b>“My first car”</b> — Jo</div>
+            <button class="vote-btn">Vote for a favorite</button>
+          </div>
+          <div class="feed-item">
+            <div class="feed-head"><span class="round">Round 5</span><span>·</span><span>Lee won</span><span class="spacer"></span><span class="mini-red">Tax Day</span></div>
+            <span class="mini-green">Delicious</span>
+            <div class="feed-play">Also played <b>“Grandma's lasagna”</b> — Ana · <b>“Taco Tuesday”</b> — Sam</div>
+            <button class="vote-btn">Vote for a favorite</button>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted">Every round is readable by anyone with the game link. Removed cards read “[card removed]”.</p>
+        </div>
+      </div>
+      <figcaption><strong>History</strong><span><code>/g/:id/history</code> · round-doc feed, newest first; own cards get no vote button (server also rejects it).</span></figcaption>
+    </figure>
+
+    <!-- ============ SPECTATOR ============ -->
+    <figure class="mock" id="spectator">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Sticky Fingers <small>Spectating · Round 4</small></span>
+          <span class="chip live"><span class="dot"></span>Live</span>
+        </div>
+        <div class="body">
+          <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
+          <div class="panel soft">
+            <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><div class="name">Maya is judging</div><div class="sub">4 of 5 have played</div></div></div>
+          </div>
+          <div class="progress">
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Lee</span>
+            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Kit</span>
+            <span class="pchip waiting"><span class="dot"></span>Jo</span>
+          </div>
+          <div class="panel" style="padding:6px 14px">
+            <div class="row between"><span class="sub" style="font-weight:700; text-transform:uppercase; letter-spacing:.05em">Scores</span><span class="sub">First to 6</span></div>
+            <div class="score-row"><span class="avatar a5 sm">A</span><span class="grow name" style="font-size:13px">Ana</span><span class="bar"><i style="width:100%"></i></span><span class="pts">6</span></div>
+            <div class="score-row"><span class="avatar a2 sm">S</span><span class="grow name" style="font-size:13px">Sam</span><span class="bar"><i style="width:67%"></i></span><span class="pts">4</span></div>
+            <div class="score-row"><span class="avatar a4 sm">L</span><span class="grow name" style="font-size:13px">Lee</span><span class="bar"><i style="width:67%"></i></span><span class="pts">4</span></div>
+            <div class="score-row"><span class="avatar a3 sm">K</span><span class="grow name" style="font-size:13px">Kit</span><span class="bar"><i style="width:50%"></i></span><span class="pts">3</span></div>
+            <div class="score-row"><span class="avatar a6 sm">J</span><span class="grow name" style="font-size:13px">Jo</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
+            <div class="score-row"><span class="avatar a1 sm">M</span><span class="grow name" style="font-size:13px">Maya</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
+          </div>
+          <div class="spacer"></div>
+          <div class="panel">
+            <div class="row"><span class="tag">Watching</span><div class="grow"><span class="name">You're spectating</span><div class="sub">Cards stay secret until the judge picks. Scores and history are public.</div></div></div>
+          </div>
+          <p class="small muted center-text">People's Choice voting opens when the round resolves.</p>
+        </div>
+        <div class="bottombar">
+          <button class="btn ghost">Leave</button>
+        </div>
+      </div>
+      <figcaption><strong>Spectator board</strong><span><code>audience = spectator</code> · live read-only board, no hand, no owners on unrevealed cards; vote appears on resolved rounds.</span></figcaption>
+    </figure>
+
+  </div>
+
+  <div class="group" id="host-device"><h2>Host &amp; device</h2><span>console → this device → departed</span></div>
+  <div class="grid">
+
+    <!-- ============ HOST CONSOLE ============ -->
+    <figure class="mock" id="host">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <span class="title">Host <small>Room KQBD · works 72 h</small></span>
+          <button class="iconbtn" aria-label="Share"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 12v7a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-7"/></svg></button>
+        </div>
+        <div class="body tight" style="font-size:14px">
+          <div class="panel" style="padding:9px 12px">
+            <div class="row between"><span class="sub">Invite link · never expires</span><button class="textlink" style="font-size:12px">Copy</button></div>
+          </div>
+          <div class="row between"><h2 class="section" style="margin:0">Players (6)</h2><span class="sub">Host also plays</span></div>
+          <div class="list" style="margin-top:-4px">
+            <div class="list-item"><span class="avatar a1 sm">M</span><div class="grow"><span class="name">Maya</span> <span class="sub">· host</span></div></div>
+            <div class="list-item"><span class="avatar a2 sm">S</span><div class="grow"><span class="name">Sam</span></div><button class="btn ghost small-btn">Reissue</button><button class="btn danger small-btn">Remove</button></div>
+            <div class="list-item"><span class="avatar a4 sm">L</span><div class="grow"><span class="name">Lee</span></div><button class="btn ghost small-btn">Reissue</button><button class="btn danger small-btn">Remove</button></div>
+            <div class="list-item"><span class="avatar a6 sm">J</span><div class="grow"><span class="name">Jo</span></div><button class="btn ghost small-btn">Reissue</button><button class="btn danger small-btn">Remove</button></div>
+          </div>
+          <div class="panel soft" style="padding:10px 12px">
+            <div class="row between"><span class="name" style="font-size:14px">Round 4</span><span class="sub">Waiting on Kit, Jo</span></div>
+            <div class="row"><button class="btn ghost small-btn">Pass judging</button><button class="btn ghost small-btn">Reveal what's in</button></div>
+          </div>
+          <div class="panel" style="padding:9px 12px; gap:6px">
+            <span class="sub" style="font-weight:700; text-transform:uppercase; letter-spacing:.05em">Settings</span>
+            <div class="row between"><span class="name" style="font-size:13px">Score target</span><span class="sub">6 · frozen</span></div>
+            <div class="row between"><span class="name" style="font-size:13px">Profanity filter</span><span class="toggle" aria-label="On"></span></div>
+            <div class="row between"><span class="name" style="font-size:13px">Spectators may vote</span><span class="toggle" aria-label="On"></span></div>
+          </div>
+          <div class="spacer"></div>
+        </div>
+        <div class="bottombar">
+          <div class="row"><button class="btn ghost">End game</button><button class="btn danger">Delete…</button></div>
+        </div>
+      </div>
+      <figcaption><strong>Host console</strong><span><code>/g/:id/host</code> · players, round controls, settings, danger zone. Never shows hands, pools or drafts.</span></figcaption>
+    </figure>
+
+    <!-- ============ ME ============ -->
+    <figure class="mock" id="me">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <span class="title">This device</span>
+        </div>
+        <div class="body">
+          <div class="row" style="gap:12px">
+            <span class="avatar a5 lg">A</span>
+            <div class="grow"><h1 class="screen-title" style="font-size:20px">Ana</h1><div class="sub">Sticky Fingers · 3 points</div></div>
+          </div>
+          <h2 class="section">Your personal link</h2>
+          <div class="panel">
+            <div class="sub">Keeps this seat when you switch devices. The host can reissue it, which stops the old one working.</div>
+            <button class="btn ghost">Copy personal link</button>
+          </div>
+          <h2 class="section">Notifications</h2>
+          <div class="panel">
+            <div class="row"><div class="grow"><div class="name" style="font-size:14px">Turn alerts</div><div class="sub">On for this game</div></div><span class="toggle" aria-label="On"></span></div>
+            <div class="row"><span class="sub">Last registered today, 09:32</span></div>
+          </div>
+          <h2 class="section">Troubleshooting</h2>
+          <div class="panel flat" style="padding:0">
+            <button class="btn ghost" style="justify-content:space-between">Copy diagnostics <span class="muted">›</span></button>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted">Leaving removes this device's seat and offline copy. The game keeps your hand for when you return.</p>
+        </div>
+        <div class="bottombar">
+          <button class="btn danger">Leave this device</button>
+        </div>
+      </div>
+      <figcaption><strong>Me / this device</strong><span><code>/g/:id/me</code> · personal link, notification state, diagnostics; leaving clears the local seat, draft and cache.</span></figcaption>
+    </figure>
+
+    <!-- ============ DEPARTED ============ -->
+    <figure class="mock" id="departed">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><span class="brand">Deep Cuts</span></div>
+        <div class="body center">
+          <div class="center-art"><svg viewBox="0 0 24 24" class="ico"><path d="M15 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg></div>
+          <h1 class="screen-title">The host removed you</h1>
+          <p class="copy" style="max-width:30ch">Your hand went back to the deck and your points left with you. You can still watch the rest of the game.</p>
+          <div class="panel soft" style="width:100%; text-align:left">
+            <div class="row"><div class="grow"><span class="name">Sticky Fingers</span><div class="sub">Round 4 · Maya is judging</div></div><span class="sub">›</span></div>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn primary" style="width:100%">Watch this game</button>
+          <button class="btn ghost" style="width:100%">Back to home</button>
+        </div>
+      </div>
+      <figcaption><strong>Departed</strong><span><code>audience = departed</code> · one screen for left, removed and “ended for you”; offers watch + home, never a rejoin.</span></figcaption>
+    </figure>
+
+  </div>
+</main>
+
+<script>
+  const root = document.documentElement;
+  const toggle = document.getElementById('themeToggle');
+  if (new URLSearchParams(location.search).get('theme') === 'dark') {
+    root.dataset.theme = 'dark';
+    toggle.setAttribute('aria-pressed', 'true');
+    toggle.lastChild.textContent = ' Light';
+  }
+  const params = new URLSearchParams(location.search);
+  const screen = params.get('screen');
+  if (screen) {
+    const target = document.getElementById(screen);
+    if (target) {
+      let keep;
+      if (target.classList.contains('mock')) {
+        keep = target.parentElement;
+        document.querySelectorAll('.mock:not(#' + screen + ')').forEach(el => { el.style.display = 'none'; });
+      } else {
+        keep = target.nextElementSibling;
+      }
+      document.querySelectorAll('main > .group, main > .grid').forEach(el => {
+        if (el !== target && el !== keep) el.style.display = 'none';
+      });
+      document.querySelector('.page-head').style.display = 'none';
+      document.querySelector('.legend').style.display = 'none';
+      document.querySelector('main').style.paddingTop = '32px';
+    }
+  }
+  if (params.has('measure')) document.title = 'height:' + document.body.scrollHeight;
+  toggle.addEventListener('click', () => {
+    const dark = root.dataset.theme !== 'dark';
+    if (dark) root.dataset.theme = 'dark'; else delete root.dataset.theme;
+    toggle.setAttribute('aria-pressed', String(dark));
+    toggle.lastChild.textContent = ' ' + (dark ? 'Light' : 'Dark');
+  });
+</script>
+</body>
+</html>

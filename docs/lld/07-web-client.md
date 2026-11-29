@@ -407,6 +407,8 @@ Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 sectio
 
 ### 7.3 Wireframes
 
+`docs/mockups/game-ui.html` renders the whole inventory above as static proposals (light and dark, with a per-screen preview mode); it is a design aid, not production code, and this section remains the specification.
+
 Phone width, one-handed layout: primary actions in the bottom third inside the confirm bar.
 
 **Hand (non-judge, SUBMITTING, pitch variant on).** A selected card is raised and outlined; a second tap on the confirm bar sends.
