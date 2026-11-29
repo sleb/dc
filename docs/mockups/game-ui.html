@@ -393,6 +393,36 @@
 
   .toggle { width: 44px; height: 26px; border-radius: 999px; background: var(--green); position: relative; flex: none; }
   .toggle::after { content: ""; position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+  .toggle.off { background: var(--soft); }
+  .toggle.off::after { right: auto; left: 3px; background: var(--surface); border: 1px solid var(--line); }
+
+  .check-chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--raised);
+    font-size: 13px; font-weight: 600; color: var(--muted);
+  }
+  .check-chip.on { border-color: transparent; background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .check-chip.on { color: #8FD3A7; }
+  .check-chip .box {
+    width: 17px; height: 17px; border-radius: 5px; border: 1.5px solid currentColor;
+    display: grid; place-items: center; flex: none;
+  }
+  .check-chip.on .box { background: currentColor; border-color: currentColor; }
+  .check-chip .box svg { width: 11px; height: 11px; fill: none; stroke: var(--surface); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  .stepper {
+    display: inline-flex; align-items: center; border: 1px solid var(--line);
+    border-radius: 10px; overflow: hidden; background: var(--raised); flex: none;
+  }
+  .stepper button {
+    appearance: none; border: 0; background: transparent; color: var(--text);
+    width: 38px; height: 38px; font: inherit; font-size: 19px; cursor: pointer;
+  }
+  .stepper span { min-width: 30px; text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+  .spinner { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--soft); border-top-color: var(--green); }
+  @media (prefers-reduced-motion: no-preference) { .spinner { animation: spin 1s linear infinite; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
   .step-num {
     width: 22px; height: 22px; border-radius: 50%; background: var(--surface);
@@ -640,6 +670,210 @@
         </div>
       </div>
       <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · segmented red/green lists, autosave state, Enter adds a row. Finish stays disabled until both targets are met.</span></figcaption>
+    </figure>
+
+  </div>
+
+  <div class="group" id="hosting"><h2>Hosting</h2><span>sign in → your games → create → share</span></div>
+  <div class="grid">
+
+    <!-- ============ HOST SIGN IN ============ -->
+    <figure class="mock" id="host-sign-in">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <span class="title">Host a game</span>
+        </div>
+        <div class="body">
+          <h1 class="screen-title">Run the room</h1>
+          <p class="lede">Sign in with an email link. No password — the link is how you come back to your games.</p>
+          <label class="field"><span>Email</span><input placeholder="you@example.com" readonly></label>
+          <button class="btn primary">Send sign-in link</button>
+          <div class="divider">or</div>
+          <button class="btn ghost">Paste a sign-in link</button>
+          <div class="spacer"></div>
+          <div class="panel soft">
+            <div class="row">
+              <svg viewBox="0 0 24 24" class="ico" style="flex:none; color:var(--muted)"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>
+              <div class="grow"><span class="name" style="font-size:14px">A code and a link, nothing else</span><div class="sub">Players join with a name. No accounts, no downloads.</div></div>
+            </div>
+          </div>
+          <p class="small muted center-text">Playing instead? <button class="textlink" style="font-size:13px">Join with a code</button></p>
+        </div>
+      </div>
+      <figcaption><strong>Host sign-in</strong><span><code>/host</code> signed out · email-link sign-in, paste-a-link escape hatch, and the player path back to Home.</span></figcaption>
+    </figure>
+
+    <!-- ============ CHECK EMAIL ============ -->
+    <figure class="mock" id="host-email-sent">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><span class="brand">Deep Cuts</span></div>
+        <div class="body center">
+          <div class="center-art"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></div>
+          <h1 class="screen-title">Check your email</h1>
+          <p class="copy" style="max-width:31ch">We sent a sign-in link to <b style="color:var(--text)">maya@example.com</b>. Open it on this device to finish.</p>
+          <button class="btn ghost" disabled>Resend in 28s</button>
+          <button class="textlink">Use a different email</button>
+          <div class="divider" style="width:100%">or</div>
+          <button class="btn ghost" style="width:100%">Paste the link instead</button>
+          <p class="small muted">The link opens your host controls on this device.</p>
+        </div>
+      </div>
+      <figcaption><strong>Sign-in link sent</strong><span>Sent state with resend cooldown and the paste-the-link fallback; the same screen covers a re-sent link.</span></figcaption>
+    </figure>
+
+    <!-- ============ HOST FINISH ============ -->
+    <figure class="mock" id="host-finish">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><span class="brand">Deep Cuts</span></div>
+        <div class="body center">
+          <div class="spinner" role="status" aria-label="Signing in"></div>
+          <h1 class="screen-title">Signing you in…</h1>
+          <p class="copy" style="max-width:30ch">Finishing the link from your email, then taking you to your games.</p>
+          <p class="small muted">This takes a second.</p>
+        </div>
+      </div>
+      <figcaption><strong>Finishing the link</strong><span><code>/host/finish</code> · <code>isSignInWithEmailLink</code>, then a replace to <code>next</code> only when it is a local path.</span></figcaption>
+    </figure>
+
+    <!-- ============ YOUR GAMES ============ -->
+    <figure class="mock" id="host-games">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="brand">Deep Cuts</span>
+          <span class="avatar a1 sm">M</span>
+        </div>
+        <div class="body">
+          <h1 class="screen-title">Your games</h1>
+          <p class="copy">Signed in as maya@example.com</p>
+          <div class="panel" style="padding:6px 12px">
+            <div class="list-item">
+              <span class="avatar a5 sm">SF</span>
+              <div class="grow"><div class="name">Sticky Fingers</div><div class="sub">Round 4 · you're judging</div></div>
+              <span class="chip live"><span class="dot"></span>Your move</span>
+            </div>
+            <div class="list-item">
+              <span class="avatar a2 sm">OP</span>
+              <div class="grow"><div class="name">Office Party</div><div class="sub">Finished · Ana won</div></div>
+              <span class="sub">›</span>
+            </div>
+          </div>
+          <button class="btn primary">Create a game</button>
+          <button class="btn ghost">Join a game instead</button>
+          <div class="spacer"></div>
+          <div class="banner">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
+            <div class="grow"><b>Turn alerts on this device</b>So you know when the table is waiting on you.
+              <div class="actions"><button class="btn primary">Turn on</button><button class="btn ghost">Not now</button></div>
+            </div>
+          </div>
+          <p class="small muted center-text"><button class="textlink" style="font-size:13px">Sign out</button></p>
+        </div>
+      </div>
+      <figcaption><strong>Your games</strong><span><code>/host</code> signed in · <code>listGamesByHost</code>, a live game that needs the host, and the create entry point.</span></figcaption>
+    </figure>
+
+    <!-- ============ CREATE GAME ============ -->
+    <figure class="mock" id="create-game">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <span class="title">Create a game</span>
+        </div>
+        <div class="body tight">
+          <label class="field"><span>Host name</span><input value="Maya" readonly></label>
+          <h2 class="section" style="margin-top:2px">Settings</h2>
+          <div class="panel" style="padding:10px 14px; gap:6px">
+            <div class="row between">
+              <div class="grow"><span class="name" style="font-size:14px">Score target</span><div class="sub">Default for 6 players is 6</div></div>
+              <div class="stepper" aria-label="Score target"><button aria-label="Decrease">−</button><span>6</span><button aria-label="Increase">+</button></div>
+            </div>
+            <div class="row between">
+              <div class="grow"><span class="name" style="font-size:14px">Profanity filter</span><div class="sub">For family tables</div></div>
+              <span class="toggle" aria-label="On"></span>
+            </div>
+            <div class="row between">
+              <div class="grow"><span class="name" style="font-size:14px">Spectators</span><div class="sub">Watch live; finished rounds stay readable</div></div>
+              <span class="toggle" aria-label="On"></span>
+            </div>
+          </div>
+          <h2 class="section" style="margin-top:2px">Variants</h2>
+          <div class="row" style="gap:6px; flex-wrap:wrap">
+            <span class="check-chip on"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>Pitch it</span>
+            <span class="check-chip on"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>Redraw</span>
+            <span class="check-chip"><span class="box"></span>Write-in</span>
+            <span class="check-chip"><span class="box"></span>People's choice</span>
+          </div>
+          <div class="panel flat" style="padding:8px 0; border-top:1px solid var(--line); border-radius:0">
+            <div class="row between"><div class="grow"><span class="name" style="font-size:14px">Deck</span><div class="sub">Fresh cards written by this table</div></div><button class="textlink" style="font-size:13px">Reuse a saved deck</button></div>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted">Most settings stay editable in the lobby. The target freezes when play starts.</p>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Create game</button>
+        </div>
+      </div>
+      <figcaption><strong>Create a game</strong><span><code>createGame</code> · host name, target with the player-count default, filter, spectators and the off-by-default variants.</span></figcaption>
+    </figure>
+
+    <!-- ============ SHARE GAME ============ -->
+    <figure class="mock" id="share-game">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="title">Game created</span>
+          <button class="iconbtn" aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="body">
+          <h1 class="screen-title">Your game is ready</h1>
+          <p class="copy">Share the code or the link. Players join in seconds — no account.</p>
+          <div class="big-code" aria-label="Room code KQBD" style="margin:4px 0"><span>K</span><span>Q</span><span>B</span><span>D</span></div>
+          <div class="panel" style="padding:8px 14px">
+            <div class="row between" style="padding:6px 0; border-bottom:1px solid var(--line)"><div><span class="name" style="font-size:13px">Room code</span><div class="sub">Works for 72 hours</div></div><button class="textlink" style="font-size:13px">Copy</button></div>
+            <div class="row between" style="padding:6px 0"><div><span class="name" style="font-size:13px">Invite link</span><div class="sub">Never expires</div></div><button class="textlink" style="font-size:13px">Copy</button></div>
+          </div>
+          <div class="panel soft">
+            <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><span class="name" style="font-size:14px">You're in the lobby</span><div class="sub">Start once 3 players have joined. You play too.</div></div></div>
+          </div>
+          <div class="spacer"></div>
+          <p class="small muted center-text">The room code expires; the link keeps working until the game is deleted.</p>
+        </div>
+        <div class="bottombar">
+          <button class="btn primary">Share invite</button>
+          <button class="btn ghost">Open the lobby</button>
+        </div>
+      </div>
+      <figcaption><strong>Share a new game</strong><span>After <code>createGame</code> · share sheet over the lobby with the room code, permanent link and <code>navigator.share</code>.</span></figcaption>
     </figure>
 
   </div>

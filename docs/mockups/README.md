@@ -1,6 +1,6 @@
 # Game UI mockups
 
-`game-ui.html` is a static, self-contained gallery of the 20 core game screens in
+`game-ui.html` is a static, self-contained gallery of the 26 core game screens in
 [LLD 7](../lld/07-web-client.md) §7.2, drawn with the tokens from §9.1. It is a design aid for
 M5.1: hand-written HTML/CSS, not production code, not wired to the app and not a test. Where a
 mockup and the LLD disagree, the LLD wins.
@@ -22,10 +22,11 @@ The page accepts query parameters, so a single frame can be screenshotted or lin
 | URL | Shows |
 |---|---|
 | `?screen=hand` | only the Hand screen (any figure id below) |
-| `?screen=the-round` | a whole group (`get-in`, `the-round`, `after`, `host-device`) |
+| `?screen=the-round` | a whole group (`get-in`, `hosting`, `the-round`, `after`, `host-device`) |
 | `?theme=dark` | the gallery in dark mode |
 
-Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing`, `hand`,
+Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing`,
+`host-sign-in`, `host-email-sent`, `host-finish`, `host-games`, `create-game`, `share-game`, `hand`,
 `submitted`, `judge-waiting`, `judge-reveal`, `judging-wait`, `result`, `sit-out`, `paused`, `over`,
 `history`, `spectator`, `host`, `me`, `departed`.
 
@@ -34,17 +35,19 @@ Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing
 | Group | Screens |
 |---|---|
 | Get in & recover | Home, Join (invite), Needs link, Blocked / update, Lobby, Writing |
+| Hosting | Host sign-in, Sign-in link sent, Finishing the link, Your games, Create a game, Share a new game |
 | The round | Hand, Submitted, Judge waiting, Judge reveal, Judging (non-judge), Round result, Sit out, Paused |
 | After the last round | Over, History, Spectator board |
 | Host & device | Host console, Me / this device, Departed |
 
 **Mock data.** Room `KQBD`, six players (Maya, Ana, Sam, Lee, Kit, Jo), first to 6, round 4 with the
-green card “Sticky”. Maya judges, so five cards are in play; Ana is the viewer everywhere.
+green card “Sticky”. Maya judges, so five cards are in play; Ana is the viewer everywhere. The
+hosting flow is Maya's, signed in as `maya@example.com` (a reserved example address).
 
 ## What is deliberately not drawn
 
-Loading skeletons, toasts, inline form errors, the share/confirm/dialog sheets, the iOS install
-flow, `Gone`, the host sign-in screens and the error boundaries. Those are specified in LLD 7
+Loading skeletons, toasts, inline form errors, the confirm and dialog sheets, the iOS install
+flow, the save-your-link sheet, `Gone` and the error boundaries. Those are specified in LLD 7
 sections 7.2, 8 and 9.4 and are state, not layout; they belong in the component work rather than a
 visual mock.
 
