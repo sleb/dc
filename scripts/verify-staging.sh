@@ -313,6 +313,10 @@ v11() {
     members="$(gcloud secrets get-iam-policy "$s" --project "$PROJECT" --format=json 2>/dev/null \
       | jqr '[.bindings[]? | select(.role == "roles/secretmanager.secretAccessor") | .members[]] | sort | join(" ")')"
     [ "$members" = "serviceAccount:$FN_SA" ] || bad "secret $s accessors are [$members], want only fn-runtime"
+    # The functions deploy binds the secret and must read its metadata; viewer cannot read the payload (#87).
+    gcloud secrets get-iam-policy "$s" --project "$PROJECT" --format=json 2>/dev/null \
+      | jqr '[.bindings[]? | select(.role == "roles/secretmanager.viewer") | .members[]] | join(" ")' \
+      | grep -qw "serviceAccount:$CI_SA" || bad "ci-deployer cannot read secret $s metadata (roles/secretmanager.viewer)"
   done
   have gh || { bad "gh not installed"; return 0; }
   gh secret list --env "$ENV_NAME" --repo "$REPO" --json name --jq '.[].name' 2>/dev/null \
@@ -405,7 +409,7 @@ check V7  "Web app, App Check reCAPTCHA Enterprise, enforcement, debug token" v7
 check V8  "fn-runtime and ci-deployer roles, self-grant, deployer ActAs on the runtime, appspot and compute SAs, compute SA has no Editor and only the build roles" v8
 check V9  "No user-managed service account keys" v9
 check V10 "WIF pool/provider restricted to repo, staging environment and variables" v10
-check V11 "Secrets exist, fn-runtime is the only secret-level reader; APPCHECK_DEBUG_TOKEN in env" v11
+check V11 "Secrets exist, fn-runtime is the only secret-level reader and ci-deployer can read metadata to bind them; APPCHECK_DEBUG_TOKEN in env" v11
 check V12 "Committed config files have the required keys" v12
 check V13 "No secret value committed (betterleaks)" v13
 check V14 "Default Hosting site exists" v14
