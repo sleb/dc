@@ -11,7 +11,6 @@ export type LogEvent =
   | "deletion.stuck"
   | "roomcode.collision"
   | "api.done"
-  | "api.gate"
   | "api.detail.stripped"
   | "rate.limited"
   | "ip.unresolved"
@@ -109,6 +108,18 @@ export function log(fields: LogFields): void {
   const entry: Record<string, unknown> = {};
   for (const k of KEYS) if (fields[k] !== undefined) entry[k] = fields[k];
   logger.write({ severity: fields.outcome === "error" ? "ERROR" : fields.outcome === "rejected" ? "WARNING" : "INFO", message: String(fields.event), ...entry });
+}
+
+/**
+ * Writes one line through `sink` (the typed logger by default) and never throws. Logging must never change the result of
+ * a call: a failing sink must not turn a `RATE_LIMITED` body into `internal` or a rejection into a failure (LLD 5 §9).
+ */
+export function safeLog(fields: LogFields, sink: (f: LogFields) => void = log): void {
+  try {
+    sink(fields);
+  } catch {
+    // A log sink fault is swallowed on purpose; see above.
+  }
 }
 
 /** Logs an unexpected failure as an Error Reporting entry (message and stack of the Error only, no request data). */

@@ -9,11 +9,13 @@
 import type { Settings } from "@dc/contracts";
 import { HttpsError } from "firebase-functions/v2/https";
 import { RT, defineCallable } from "../api/callable";
+import { noLimits } from "../api/limits";
 import { newCardId } from "../deps";
 import { db } from "../firebase";
 import { DELETION_STAGES, StoreError, execute, executeCreate, findByRoomCode, listWaitingOn, load, rebuildViews, runDeletion } from "../store";
 import type { CommandInput, CreateInput, DeletionDeps, DeletionResult, DeletionStage, Deps, DocWrite, FaultHooks, FaultPoint, Json } from "../store";
 import type { LogFields } from "../log";
+import { z } from "zod";
 
 const isEmulator = (): boolean => process.env["FUNCTIONS_EMULATOR"] === "true";
 
@@ -207,6 +209,13 @@ export async function handleStoreHarness(data: unknown): Promise<{ ok: true; [k:
   return bad("unknown op");
 }
 
+// It still runs through the wrapper (#38: App Check, auth presence, the version gate, error mapping and logging) but
+// declares no schemas: its inputs are the emulator's fault envelopes, which no strict request schema should admit.
+const HARNESS_REQ = z.object({ v: z.number().int().min(1) }).passthrough();
+const HARNESS_RES = z.object({ ok: z.literal(true) }).passthrough();
+
 export const storeHarness = isEmulator()
-  ? defineCallable({ name: "storeHarness", allow: ["guest"], runtime: RT.harness, handler: async ({ req }) => handleStoreHarness(req.data) })
+  // `passthroughErrors`: the suites read this handler's `details` (`kind`, `stage`, `point`); emulator-only and never
+  // deployed, so the LLD 5 section 5.2 sanitising of a deployed callable's HttpsError is not what it exercises.
+  ? defineCallable({ name: "storeHarness", input: HARNESS_REQ, output: HARNESS_RES, allow: ["guest"], limits: noLimits, runtime: RT.harness, passthroughErrors: true, handler: async ({ req }) => handleStoreHarness(req.data) })
   : undefined;

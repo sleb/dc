@@ -5,6 +5,7 @@ import { exitCodeFor, smoke } from "./smoke";
 import type { CallResult, QueryResult, SmokeDeps } from "./smoke";
 import { QUERIES } from "../functions/src/store/queries";
 import type { DeclaredQuery } from "../functions/src/store/queries";
+import { CONTRACT_V } from "../packages/contracts/src/version";
 
 // V5 and V6 (issue #15): the post-deploy smoke decides pass or fail, so its mapping from what staging answers to an
 // exit code is tested here without a network. Every dependency that would reach Google is injected.
@@ -28,7 +29,7 @@ type Options = {
 };
 
 function harness(o: Options = {}) {
-  const rec = { calls: [] as string[], registered: [] as string[], exchanges: [] as string[], tokenDeletes: 0, lines: [] as string[], queries: [] as string[] };
+  const rec = { calls: [] as string[], bodies: [] as unknown[], registered: [] as string[], exchanges: [] as string[], tokenDeletes: 0, lines: [] as string[], queries: [] as string[] };
   const ok = (result: unknown): CallResult => ({ ok: true, result });
   const deps: Partial<SmokeDeps> = {
     env: o.env ?? { APPCHECK_DEBUG_TOKEN: TOKEN },
@@ -52,8 +53,9 @@ function harness(o: Options = {}) {
       if (o.exchangeError) throw o.exchangeError;
       return o.appCheckToken ?? APP_CHECK;
     },
-    call: async (name, appCheckToken) => {
+    call: async (name, data, appCheckToken) => {
       rec.calls.push(appCheckToken === undefined ? `${name}:no-token` : `${name}:token`);
+      rec.bodies.push(data);
       if (appCheckToken !== undefined && appCheckToken !== (o.appCheckToken ?? APP_CHECK)) throw new Error(`call sent App Check token ${appCheckToken}`);
       if (name !== "ping") throw new Error(`smoke called an unexpected callable: ${name}`);
       return appCheckToken === undefined ? (o.noToken ?? { ok: false, status: 401, code: "unauthenticated" }) : (o.ping ?? ok({ ok: true, node: "v22.23.2" }));
@@ -72,6 +74,8 @@ test("V5 ping with a token that returns ok on Node 22 and a tokenless rejection 
   const { deps, rec } = harness({ noToken: { ok: false, status: 401, code: "unauthenticated" } });
   expect(await smoke({ project: PROJECT, deps })).toEqual({ ok: true, reasons: [] });
   expect(rec.calls).toEqual(["ping:token", "ping:no-token"]);
+  // The exact body: the wrapper's version gate answers CLIENT_OUTDATED without `v` (the mocked `call` used to hide it).
+  expect(rec.bodies).toEqual([{ v: CONTRACT_V }, { v: CONTRACT_V }]);
   expect(rec.lines).toContain("ping: ok (node v22.23.2)");
   expect(rec.lines).toContain("no App Check token: rejected (unauthenticated)");
 });

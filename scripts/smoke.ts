@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { CONTRACT_V } from "../packages/contracts/src/version";
 import { QUERIES } from "../functions/src/store/queries";
 import type { DeclaredQuery } from "../functions/src/store/queries";
 import { makeGcloud } from "./gcloud";
@@ -40,7 +41,8 @@ export type QueryResult = { ok: true } | { ok: false; status: string; message: s
 /** Every outward-facing effect, injected so the decision logic is tested without a network. */
 export interface SmokeDeps {
   env: Record<string, string | undefined>;
-  call: (name: string, appCheckToken?: string) => Promise<CallResult>;
+  /** One callable call with the exact request body it posts: `{v: CONTRACT_V}`, the wrapper's version gate. */
+  call: (name: string, data: { v: number }, appCheckToken?: string) => Promise<CallResult>;
   mintToken: () => string;
   /** Registers a newly minted debug token; resolves to the function that deletes it. */
   registerDebugToken: (token: string) => Promise<() => Promise<void>>;
@@ -70,7 +72,9 @@ export function exitCodeFor(outcome: SmokeOutcome): number {
 }
 
 async function checkPing(d: SmokeDeps, appCheckToken: string, reasons: string[]): Promise<void> {
-  const ping = await d.call("ping", appCheckToken);
+  // Every call carries the contract version: since #38 the wrapper refuses a body without `v` as CLIENT_OUTDATED, and
+  // this probe is the first caller a deploy meets.
+  const ping = await d.call("ping", { v: CONTRACT_V }, appCheckToken);
   if (!ping.ok) {
     reasons.push(`ping with an App Check token failed: ${ping.code} (HTTP ${ping.status}); a valid App Check token from the debug-token exchange must be accepted`);
   } else {
@@ -80,7 +84,7 @@ async function checkPing(d: SmokeDeps, appCheckToken: string, reasons: string[])
     else d.log(`ping: ok (node ${stringOf(node)})`);
   }
 
-  const noToken = await d.call("ping");
+  const noToken = await d.call("ping", { v: CONTRACT_V });
   if (noToken.ok) reasons.push("a call with no App Check token succeeded; App Check is not enforced on the callable");
   else if (!TOKENLESS_CODES.has(noToken.code)) reasons.push(`a call with no App Check token answered ${noToken.code} (HTTP ${noToken.status}), want unauthenticated or failed-precondition`);
   else d.log(`no App Check token: rejected (${noToken.code})`);
@@ -188,12 +192,12 @@ async function request(url: string, init: { method?: string; headers?: Record<st
 }
 
 function callCallable(project: string): SmokeDeps["call"] {
-  return async (name, appCheckToken) => {
+  return async (name, data, appCheckToken) => {
     const headers: Record<string, string> = appCheckToken === undefined ? {} : { "X-Firebase-AppCheck": appCheckToken };
     const res = await fetch(`https://${REGION}-${project}.cloudfunctions.net/${name}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify({ data: {} }),
+      body: JSON.stringify({ data }),
     });
     const text = await res.text();
     let body: Record<string, unknown> = {};

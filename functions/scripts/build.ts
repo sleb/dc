@@ -33,6 +33,9 @@ export async function build(root: string, opts: BuildOptions = {}): Promise<void
     throw new Error("functions/package.json has a runtime dependency that is not in RUNTIME_DEPS");
 
   await rm(join(dist, "index.cjs"), { force: true });
+  // The Functions emulator reads `dist/.secret.local`; the integration harness writes emulator dummies there. `dist` is
+  // not cleared, so a deploy-time rebuild must not carry them into the bundle's directory (LLD 0 section 7, #39).
+  await rm(join(dist, ".secret.local"), { force: true });
   await mkdir(dist, { recursive: true });
 
   const result = await Bun.build({

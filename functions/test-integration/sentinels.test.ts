@@ -9,7 +9,8 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/
 // real fields, arrives with #40 and #44.
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const fakeToken = `${b64({ alg: "none", typ: "JWT" })}.${b64({ app_id: "demo-app", sub: "demo-app", iss: "demo", aud: ["demo"], exp: 4_102_444_800 })}.x`;
-const SENTINEL_FIELDS = { displayName: "NAME-SENTINEL-ping", card: "CARD-SENTINEL-ping", email: "sentinel@example.test" };
+// `v` since #38: `ping` carries the wire version its wrapper gates on.
+const SENTINEL_FIELDS = { v: 1, displayName: "NAME-SENTINEL-ping", card: "CARD-SENTINEL-ping", email: "sentinel@example.test" };
 
 function client(name: string, withAppCheck: boolean) {
   const app = initializeApp({ projectId: "demo-deepcuts", apiKey: "demo", appId: "demo-app" }, name);

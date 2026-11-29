@@ -1,0 +1,33 @@
+import { z } from "zod";
+import { CommandEnvelopeSchema } from "./commands";
+import { RejectionSchema } from "./errors";
+import { GameViewSchema } from "./view";
+
+// The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
+// keys, the caller's own `GameView`) or the strict `Rejection`; the wrapper adds `sv` to every arm (API8, API3). The
+// success arm never carries a uid, an idempotency key or a raw aggregate: only what LLD 5 section 6.1 names.
+//
+// A text-only `saveDraft` has no new aggregate version; it returns the unchanged `version`/`view` and a new `draftSeq`.
+// On a ledger replay `version` is the original commit and may be lower than `view.version` (LLD 3 section 5.4).
+const NonNegInt = z.number().int().min(0);
+
+export const CommandResponseSchema = z.union([
+  z.strictObject({
+    ok: z.literal(true),
+    version: NonNegInt,
+    view: GameViewSchema,
+    draftSeq: NonNegInt.optional(),
+    replay: z.boolean(),
+    sv: NonNegInt,
+  }),
+  RejectionSchema,
+]);
+export type CommandResponse = z.infer<typeof CommandResponseSchema>;
+
+/**
+ * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate
+ * from. One row now: `command`. `joinGame`, `lobbyInfo`, `rejoin`, the push pair and the host callables are #42/#44.
+ */
+export const CALLABLES = {
+  command: { req: CommandEnvelopeSchema, res: CommandResponseSchema },
+} as const;

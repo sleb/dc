@@ -7,5 +7,6 @@ dist/
 coverage/
 .env.local
 .env.*.local
+.secret.local
 playwright-report/
 test-results/
