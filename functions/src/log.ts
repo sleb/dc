@@ -11,7 +11,6 @@ export type LogEvent =
   | "deletion.stuck"
   | "roomcode.collision"
   | "api.done"
-  | "api.gate"
   | "api.detail.stripped"
   | "rate.limited"
   | "ip.unresolved"

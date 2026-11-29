@@ -122,9 +122,10 @@ describe("V9 commandLimits", () => {
   const ctx = (o: { uid: string | null; provider: string; input: CommandEnvelope }): Parameters<typeof commandLimits>[0] => ({ db: {} as Firestore, uid: o.uid, provider: o.provider, input: o.input, ipHash: null });
   const kinds = async (input: CommandEnvelope, provider: string, uid = HOST): Promise<readonly string[]> => (await commandLimits(ctx({ uid, provider, input }))).map((s) => s.kind);
 
-  test("saveDraft is draft_uid, an anonymous caller is vote_uid, everyone else is cmd_uid", async () => {
+  test("an anonymous caller (including saveDraft) is vote_uid; saveDraft is draft_uid otherwise; everyone else cmd_uid", async () => {
     expect(await kinds(envelope("saveDraft", { red: [], green: [] }), "password")).toEqual(["draft_uid"]);
-    expect(await kinds(envelope("saveDraft", { red: [], green: [] }), "anonymous")).toEqual(["draft_uid"]);
+    // The anonymous provider is checked first: a refused spectator's saveDraft must spend the tighter 60/h vote bucket.
+    expect(await kinds(envelope("saveDraft", { red: [], green: [] }), "anonymous")).toEqual(["vote_uid"]);
     expect(await kinds(envelope("castVote", { round: 1, submissionId: "c_aaaaaaaaaa" }), "anonymous")).toEqual(["vote_uid"]);
     expect(await kinds(envelope("startGame", {}), "custom")).toEqual(["cmd_uid"]);
     expect(await kinds(envelope("castVote", { round: 1, submissionId: "c_aaaaaaaaaa" }), "custom")).toEqual(["cmd_uid"]);

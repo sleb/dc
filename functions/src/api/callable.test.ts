@@ -13,7 +13,7 @@ import { StoreError } from "../store/errors";
 import { storeHarness } from "../harness/store";
 import { gateSpec } from "../gate";
 import { callable, defineCallable, gateVersion, invalidRequest, REGISTRY, RT } from "./callable";
-import type { CallableSpec } from "./callable";
+import type { CallableSpec, HandlerBody } from "./callable";
 import { keyHash } from "./hash";
 import type { LimitCtx } from "./limits";
 import { bucket, consume, NO_LIMITS } from "./limits";
@@ -465,6 +465,32 @@ test("V5 a handler-returned rejection body logs outcome rejected with its reason
   expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "STALE" });
 });
 
+test("V5 a returned RATE_LIMITED body is normalised like a thrown one: whole-second wait, default 1000, dropped elsewhere", async () => {
+  const outSchema = z.union([okSchema, RejectionSchema]);
+  type RetOut = z.infer<typeof outSchema>;
+  const returned = (name: string, body: HandlerBody<RetOut>) =>
+    defineCallable<SpyIn, RetOut>({
+      name,
+      input: inputShape,
+      output: outSchema,
+      allow: ["guest"],
+      limits: () => NO_LIMITS,
+      runtime: RT.command,
+      handler: async () => body,
+    });
+  // 1.5 s is the wire's 2 s, exactly as the thrown path (section 7.1).
+  const rounded = await rejection(await call(returned("test-returned-rate-1", { ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 1500 }), { data: { v: CONTRACT_V, n: 1 } }));
+  expect(rounded).toEqual({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 2000, sv: CONTRACT_V });
+  expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "RATE_LIMITED" });
+  // A returned RATE_LIMITED without a wait still owes at least 1 s.
+  const omitted = await rejection(await call(returned("test-returned-rate-2", { ok: false, reason: "RATE_LIMITED", version: 0 }), { data: { v: CONTRACT_V, n: 1 } }));
+  expect(omitted).toEqual({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 1000, sv: CONTRACT_V });
+  // The returned form drops a handler's `retryAfterMs` on every other reason, as the thrown form does.
+  const stray = await rejection(await call(returned("test-returned-rate-3", { ok: false, reason: "NOT_AUTHORIZED", version: 0, retryAfterMs: 5000 }), { data: { v: CONTRACT_V, n: 1 } }));
+  expect(stray).toEqual({ ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: CONTRACT_V });
+  expect(stray).not.toHaveProperty("retryAfterMs");
+});
+
 test("V5 retryAfterMs survives only on RATE_LIMITED (LLD 5 sections 2.3 and 5.1)", async () => {
   const s = spy();
   const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw reject("NOT_AUTHORIZED", undefined, 5000); }, name: "test-retry-drop" }));
@@ -647,7 +673,8 @@ test("V9 api.done carries principalKind, clientV, reason and latencyMs (LLD 5 se
   const fn2 = defineCallable<SpyIn, SpyOut>(spySpec(s2, { name: "test-done2" }));
   await errorOf(call(fn2, { data: { v: 0, n: 1 } }));
   expect(done().filter((l) => l.callable === "test-done2")).toHaveLength(1);
-  expect(done().filter((l) => l.callable === "test-done2").at(-1)).toMatchObject({ outcome: "rejected", reason: "CLIENT_OUTDATED", principalKind: "none" });
+  // The refusal carries the client's version, so `dc_client_outdated_total{clientV}` can break down which old client calls.
+  expect(done().filter((l) => l.callable === "test-done2").at(-1)).toMatchObject({ outcome: "rejected", reason: "CLIENT_OUTDATED", principalKind: "none", clientV: 0 });
 });
 
 // --- V6 IP derivation at step 4 ---

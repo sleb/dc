@@ -406,8 +406,8 @@ Rejections are **never** `HttpsError`s and failures are **never** bodies with a 
 export const command = defineCallable({
   name: "command", input: CommandEnvelopeSchema, output: CommandResponseSchema, allow: ["seat", "host", "spectator"],
   gameIdOf: (i) => i.gameId,
-  limits: ({ input, uid, providerKind }) => input.type === "saveDraft" ? [lim("draft_uid", uid)]
-    : providerKind === "anonymous" ? [lim("vote_uid", uid)] : [lim("cmd_uid", uid)],
+  limits: ({ input, uid, providerKind }) => providerKind === "anonymous" ? [lim("vote_uid", uid)]
+    : input.type === "saveDraft" ? [lim("draft_uid", uid)] : [lim("cmd_uid", uid)],
   runtime: RT.command,
   handler: async ({ input: i, principal, deps }) => {
     if (principal.kind === "spectator" && i.type !== "castVote") throw reject("NOT_AUTHORIZED");        // LLD 4 2.2 table
@@ -544,9 +544,9 @@ Window is 1 h unless stated. `lock` 0 means "until the window ends". Limits and 
 | `spectate_ip` | ipHash | 60 | 0 | attempt | `spectate` |
 | `reissue_uid` | uid | 30 | 0 | attempt | `reissueRejoinLink` |
 | `signout_uid` | uid | 5 | 0 | attempt | `signOutEverywhere` |
-| `vote_uid` | uid (any anonymous caller) | 60 | 0 | attempt | `command` — any anonymous caller (`castVote` intended; a refused spectator `startGame` spends it too, as V10 asserts) |
-| `cmd_uid` | uid | 600 | 5 min | attempt | `command` except `saveDraft` and spectator votes |
-| `draft_uid` | uid | 900 | 5 min | attempt | `command` `saveDraft` |
+| `vote_uid` | uid (any anonymous caller) | 60 | 0 | attempt | `command` — any anonymous caller, whatever the command (`castVote` intended; a refused spectator `startGame` spends it too, V12, and V9 pins the `saveDraft` case) |
+| `cmd_uid` | uid | 600 | 5 min | attempt | `command` except anonymous callers and `saveDraft` |
+| `draft_uid` | uid | 900 | 5 min | attempt | `command` `saveDraft` by a non-anonymous caller |
 | `create_uid` | host uid | 10 | 0 | attempt | `createGame` |
 | `create_ip` | ipHash | 30 | 1 h | attempt | `createGame` |
 | `delete_uid` | host uid | 30 | 0 | attempt | `deleteGame` |
@@ -559,7 +559,7 @@ Window is 1 h unless stated. `lock` 0 means "until the window ends". Limits and 
 
 `join_game_code` is keyed by `gameId` and therefore consumed only after the code resolved (a second `consume`, one extra transaction on the hit path), so counters never reveal that a code exists. All numbers are function params (`defineInt`) so an incident needs a redeploy of params, not code.
 
-**As built (#39).** The 22 rows live in `api/limits.ts`'s `BUCKETS`, one `defineInt` each (`RATE_LIMIT_CODE_IP`, `RATE_LIMIT_CMD_UID`, ...), with the limit, window, lock, mode and refund flag above; a unit test pins every name and default to this table, and the `RATE_LIMIT_*` names in `functions/.env.deepcuts-staging` carry the same values (a name typo would add a silent param, so the test compares the file's key set with the table). Windows are one hour, and lock 0 means "to the window end". Adding a bucket means a row plus a `bucket()` call; #40 adds `command`'s three, keyed by the caller's uid: `draft_uid` for `saveDraft`, `vote_uid` for an anonymous caller (a spectator `castVote`), `cmd_uid` otherwise. Per-seat command limits exist to cap runaway clients and cost, not to police play: `cmd_uid` 600/h is 10 per minute sustained for a seat in a game that normally issues a handful per day.
+**As built (#39).** The 22 rows live in `api/limits.ts`'s `BUCKETS`, one `defineInt` each (`RATE_LIMIT_CODE_IP`, `RATE_LIMIT_CMD_UID`, ...), with the limit, window, lock, mode and refund flag above; a unit test pins every name and default to this table, and the `RATE_LIMIT_*` names in `functions/.env.deepcuts-staging` carry the same values (a name typo would add a silent param, so the test compares the file's key set with the table). Windows are one hour, and lock 0 means "to the window end". Adding a bucket means a row plus a `bucket()` call; #40 adds `command`'s three, keyed by the caller's uid: `vote_uid` for any anonymous caller (including a refused `saveDraft`), `draft_uid` for a non-anonymous `saveDraft`, `cmd_uid` otherwise. Per-seat command limits exist to cap runaway clients and cost, not to police play: `cmd_uid` 600/h is 10 per minute sustained for a seat in a game that normally issues a handful per day.
 
 **Behind shared NATs (a household or LAN joining at once).** All players share one `ipHash`.
 - Ten players joining one game by code: `code_ip` is refunded on each hit, `join_ip` shows 10 of 20, `join_game_code` 10 of 15. Passes with margin; they also pass `invite_ip` (60) if using the invite link.
@@ -618,14 +618,14 @@ Extends LLD 0 section 9. The wrapper emits one line per call through the typed l
 
 | Field | Where | Meaning |
 |---|---|---|
-| `event` | all | `api.done` (every callable, once), `api.gate` (App-Check-adjacent and version gates), `rate.limited`, `api.detail.stripped`, `ip.unresolved` |
+| `event` | all | `api.done` (every callable, once), `rate.limited`, `api.detail.stripped`, `ip.unresolved` |
 | `callable`, `principalKind` (`host`\|`seat`\|`spectator`\|`guest`\|`none`), `clientV` | `api.done` | **New fields; LLD 0's typed logger must add them** (conflict 5) |
 | `outcome` (`ok`\|`rejected`\|`error`), `reason` | `api.done` | `reason` is an `ErrorCode` or the log-only `INVALID_REQUEST`, `UNAUTH`, `CLIENT_OUTDATED`, `INTERNAL`, `CONTENTION`, `UNAVAILABLE`, `LIMIT_REACHED` |
 | `latencyMs`, `replay` | `api.done` | end to end in the wrapper; `replay` true on a ledger hit |
 | `bucket`, `retryAfterMs`, `ipHash`, `uidHash` | `rate.limited` | HMAC with `LOG_HASH_SALT`, 12 hex characters (LLD 0); never raw |
 | `gameId`, `version`, `playerId`, `commandType` | game-scoped lines | allowed as in LLD 0 |
 
-**As built (#40).** `api.done` carries `replay: true` only when the returned success body has `replay: true` (a ledger hit; `ping` and every rejection omit it), so `dc_idem_replay_total` counts replays. A handler-raised key-reuse refusal logs one line with `outcome:"rejected"` and `reason:"INVALID_REQUEST"`, so `dc_api_invalid_total` counts it; no id, key or payload reaches either line.
+**As built (#40).** `api.done` carries `replay: true` only when the returned success body has `replay: true` (a ledger hit; `ping` and every rejection omit it), so `dc_idem_replay_total` counts replays. A handler-raised key-reuse refusal logs one line with `outcome:"rejected"` and `reason:"INVALID_REQUEST"`, so `dc_api_invalid_total` counts it; no id, key or payload reaches either line. A `CLIENT_OUTDATED` line carries the refused `clientV` (0 for an absent or malformed `v`), the label `dc_client_outdated_total` groups on. There is no `api.gate`: App Check is enforced by the framework before the wrapper, and the version gate's one outcome is already on `api.done` (`clientV` plus `reason:"CLIENT_OUTDATED"`); a separate event had no reader, so this section and LLD 0 section 9 no longer list one. A returned rejection body is normalised exactly like a thrown one before the strict parse: `retryAfterMs` only on `RATE_LIMITED`, at least 1 s, rounded up.
 
 **Metrics** (log-based, `ops/metrics/*.yaml`, applied by `ops-apply`; LLD 0 P20):
 
@@ -748,7 +748,7 @@ Extends LLD 0 section 9. The wrapper emits one line per call through the typed l
 2. **`idemKey` vs `idempotencyKey`.** HLD 4.2 and this LLD use `idempotencyKey` on the wire; LLD 4's `JoinInput` writes `idemKey`. Resolved (C-IDEM) to `idempotencyKey` for every request and handler; `idemKey` remains only an internal Store field name. LLD 4's `JoinInput` and handler code take the one-word change.
 3. **Client IP.** LLD 4 conflict 11 assumed `rawRequest.ip`. This LLD uses the last `X-Forwarded-For` entry (adjustable `TRUSTED_HOPS`) and skips per-IP buckets when unresolved. It is an assumption about the gen2 front end that must be proven by the forged-header smoke probe at the first staging deploy; if false, the derivation changes in one function.
 4. **`code_ip` semantics differ from LLD 4's table.** LLD 4 says 30/h "all lookups" (shared by `lobbyInfo` and `joinGame`). Here hits are refunded, so the bucket counts misses. Rationale: a household of 10 would otherwise consume 20 of 30 and two games a night would lock them out. Guessing economics (LLD 4 8.3) are unchanged to within `1 - p` where `p` is about 0.001; the extra hit load is bounded by `join_ip`, `join_game_code` and `code_code`. Resolved: LLD 4 8.3 adopts "counts misses, refunds hits" (fix plan).
-5. **Logger fields.** LLD 0's typed field set lacks `callable`, `principalKind`, `clientV`, `replay`, `bucket`, `retryAfterMs`, and the events `api.done`, `api.gate`, `api.detail.stripped`, `ip.unresolved`. LLD 0 section 9 adds them (plus `rowId`, `kind`, `recipients`, `devices`, `eventToFcmMs`, `result` and the `api.*`/`notify.*` events), and its `outcome`/`reason` description allows the log-only reasons of section 9. Open until LLD 0 lands.
+5. **Logger fields.** LLD 0's typed field set lacks `callable`, `principalKind`, `clientV`, `replay`, `bucket`, `retryAfterMs`, and the events `api.done`, `api.detail.stripped`, `ip.unresolved`. LLD 0 section 9 adds them (plus `rowId`, `kind`, `recipients`, `devices`, `eventToFcmMs`, `result` and the `api.*`/`notify.*` events), and its `outcome`/`reason` description allows the log-only reasons of section 9. Open until LLD 0 lands.
 6. **Engine additions requested.** (a) **Resolved (C-CAPS, LLD 1 7.1):** `join_cap` (`totalJoins >= 50`, `ROOM_FULL`) and `vote_cap` (`votes.length >= 1500`, `VARIANT_UNAVAILABLE`) with those exact `detail` strings, constants imported from contracts; (b) `Rejection.detail` strings enumerated closed in `DETAIL_BY_CODE`; any new detail in the Engine must be added here first (error-closure test fails otherwise); (c) the Engine to import `Command`, `ClientCommand`, `ErrorCode` and the enum tuples from `@dc/contracts`; (d) `updateSettings.patch` for nested `variants`/`spectators`: resolved, LLD 1 replaces them, does not merge (fix plan 15); the contract sends them whole (conflict 10).
 7. **HLD 4.3 amendment.** The taxonomy gains `NOT_PLAYABLE`, `INVALID_ARGUMENT`, `VARIANT_UNAVAILABLE` (adopted from LLD 1) and the gate-only `CLIENT_OUTDATED`. HLD sections 4.2/5 also need: `v`/`sv`, the separate `createGame`/`deleteGame` callables, and `replay`.
 8. **Replay response (resolved).** Replay returns original `version` and the caller's current view, so `version` can be below `view.version` (LLD 3 conflict 10, LLD 2 8.4). Documented as part of the contract; LLD 7 orders by `view.version`.

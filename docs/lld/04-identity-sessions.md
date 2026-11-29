@@ -560,7 +560,7 @@ The counter mechanism (`rateLimits/{kind}_{key}`, fixed window, lockout, `expire
 | anonymous sign-in | per IP | Firebase-managed | Auth error | after Identity Platform |
 | `command` (`castVote`, spectator) | `uid` | 60/h | `RATE_LIMITED` | required |
 
-- `ipHash = HMAC(RATE_LIMIT_HASH_SALT, ip)` truncated, with IPv6 reduced to its `/64` first. `ip` is `request.rawRequest.ip` (first hop behind Google's front end; to be verified at the first deploy). Households and phone carriers share IPs, so limits are sized for ten people joining from one Wi-Fi within an hour.
+- The client IP is the **last** `X-Forwarded-For` entry, walked back by `TRUSTED_HOPS` (gen2's front end appends the address it observed; the leftmost entries are client-supplied). The socket address is never a fallback, and a missing header — or more hops than entries — is unresolved: the per-IP buckets are skipped and `ip.unresolved` is logged (LLD 5 section 7.2, implemented in `api/ip.ts` since #39). IPv6 is reduced to its `/64`, then the address is hashed twice: `keyHash(RATE_LIMIT_HASH_SALT, "ip", ip)` is the builder's `ipHash` (32 hex), and the counter document id hashes that again with the bucket kind (a double HMAC), so neither a counter nor a log line holds the raw address. Households and phone carriers share IPs, so limits are sized for ten people joining from one Wi-Fi within an hour.
 - Counters never store the code, game id or IP in clear text (LLD 0 P19 and `rateLimits` docs are keyed by hash).
 - Failures count after the work (`rejoin`; the `limits.fail` write is awaited on every rejection path before the response), successes and failures both count before it (`lobbyInfo`, `joinGame`).
 

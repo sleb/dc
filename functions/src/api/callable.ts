@@ -197,6 +197,22 @@ const marked = (e: HttpsError): HttpsError => {
 const now = (): number => Date.now();
 
 /** One body builder for every rejection: `detail` survives only when `DETAIL_BY_CODE` allows it for the reason (API3). */
+/**
+ * One normalisation for both rejection forms (sections 5.1 and 7.1): `retryAfterMs` exists only on `RATE_LIMITED`, is at
+ * least one second, and is rounded up to whole seconds exactly as the wire promises.
+ */
+const retryAfterOf = (ms: unknown): number => Math.max(1000, Math.ceil((typeof ms === "number" ? ms : 1000) / 1000) * 1000);
+
+/** A *returned* rejection body gets the same treatment as a thrown one, before the strict output parse. */
+function normaliseReturned(out: object): Record<string, unknown> {
+  const body = out as Record<string, unknown>;
+  if (body["ok"] !== false) return body;
+  const normalised = { ...body };
+  if (body["reason"] === "RATE_LIMITED") normalised["retryAfterMs"] = retryAfterOf(body["retryAfterMs"]);
+  else delete normalised["retryAfterMs"];
+  return normalised;
+}
+
 function bodyOf(e: RejectionError, callable: string): Rejection {
   const reason = e.reason;
   const allowed = DETAILS[reason] ?? [];
@@ -209,10 +225,7 @@ function bodyOf(e: RejectionError, callable: string): Rejection {
   const body: Rejection = { ok: false, reason, version: e.version, sv: CONTRACT_V };
   if (detail !== undefined) body.detail = detail;
   // `retryAfterMs` appears on RATE_LIMITED only (sections 2.3 and 5.1); every other rejection drops a handler's value.
-  if (reason === "RATE_LIMITED") {
-    // A RATE_LIMITED body always owes a wait time, and section 7.1 rounds it up to whole seconds.
-    body.retryAfterMs = Math.max(1000, Math.ceil((e.retryAfterMs ?? 1000) / 1000) * 1000);
-  }
+  if (reason === "RATE_LIMITED") body.retryAfterMs = retryAfterOf(e.retryAfterMs);
   return body;
 }
 
@@ -334,11 +347,13 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
       if (!req.auth && !s.allow.includes("guest")) throw new HttpsError("unauthenticated", AUTH_MESSAGE);
       // 3a. Version gate: before anything reads the body.
       const gate = gateVersion(req.data);
+      // The gate's answer is on the line either way: `dc_client_outdated_total` labels on `clientV`, so a refusal must
+      // carry the version that was refused (0 for an absent or malformed `v`).
+      line.clientV = gate.clientV;
       if (!gate.ok) {
         // `HttpsError`'s message is the literal log/gate reason (section 5.1: `CLIENT_OUTDATED`), details carry the rest.
         throw new HttpsError("failed-precondition", "CLIENT_OUTDATED", { reason: "CLIENT_OUTDATED", minV: MIN_V, sv: CONTRACT_V });
       }
-      line.clientV = gate.clientV;
       // 3b. Parse: strips unknown fields (the skew tolerance of API9), never echoes a value.
       const parsed = s.input.safeParse(req.data);
       if (!parsed.success) throw line.invalid(parsed.error.issues.map((i) => i.path));
@@ -372,8 +387,9 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
       if (principal.kind === "seat" && s.gameIdOf !== undefined) await guard.assertSeatLive(firestore, principal, s.gameIdOf(input), now());
       // 6. The handler.
       const out = await s.handler({ input, principal, deps, limits: handle, req });
-      // 7. Strict output: a field the schema does not name never leaves; a body that does not parse is a failure.
-      const strict = s.output.safeParse({ ...out, sv: CONTRACT_V });
+      // 7. Strict output: a field the schema does not name never leaves; a body that does not parse is a failure. A
+      // returned rejection is normalised first (same `retryAfterMs` rule as a thrown one, sections 5.1 and 7.1).
+      const strict = s.output.safeParse({ ...normaliseReturned(out), sv: CONTRACT_V });
       if (!strict.success) line.error("INTERNAL", new Error("output schema failure"));
       // A returned rejection body is logged as `rejected` (never `ok`); the wrapper writes the one `api.done` line.
       return line.finish(strict.data as Record<string, unknown>) as O;

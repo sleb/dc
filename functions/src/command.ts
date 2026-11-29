@@ -81,12 +81,13 @@ export function commandHandler(seam: CommandSeam = productionSeam): CommandHandl
 }
 
 /**
- * Step 4's buckets (LLD 5 sections 3.1 and 7.3): a draft save is `draft_uid`, an anonymous caller is `vote_uid`, every other
- * command is `cmd_uid`; each is keyed by the caller's uid (never an IP) and skipped when there is none. `bucket()` is the
- * only place the numbers live.
+ * Step 4's buckets (LLD 5 sections 3.1 and 7.3): an anonymous caller is `vote_uid` whatever the command (so a refused
+ * spectator's `saveDraft` spends the tighter 60/h bucket, not `draft_uid`'s 900/h), a non-anonymous `saveDraft` is
+ * `draft_uid`, every other command is `cmd_uid`; each is keyed by the caller's uid (never an IP) and skipped when there is
+ * none. `bucket()` is the only place the numbers live.
  */
 export const commandLimits: LimitFn<CommandEnvelope> = ({ input, uid, provider }) =>
-  input.type === "saveDraft" ? [bucket("draft_uid", uid)] : provider === "anonymous" ? [bucket("vote_uid", uid)] : [bucket("cmd_uid", uid)];
+  provider === "anonymous" ? [bucket("vote_uid", uid)] : input.type === "saveDraft" ? [bucket("draft_uid", uid)] : [bucket("cmd_uid", uid)];
 
 export const command = defineCallable({
   name: "command",
