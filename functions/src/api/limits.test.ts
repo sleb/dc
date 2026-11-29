@@ -79,6 +79,22 @@ describe("V1 step", () => {
     expect(live.retryAfterMs).toBe(5);
   });
 
+  test("V1 a lock is a cooldown: past it in the same window the count restarts, so the next call is allowed", () => {
+    const s = spec({ limit: 3, lockMs: MIN });
+    // Fill the bucket, then deny the next attempt: it locks and, by design, does not count the denied request.
+    let d: RateLimitDoc | undefined;
+    for (let i = 1; i <= 3; i += 1) d = step(d, s, NOW).doc;
+    const denied = step(d, s, NOW);
+    expect(denied.allow).toBe(false);
+    if (denied.allow) return;
+    expect(denied.doc.count).toBe(3);
+    expect(denied.doc.lockedUntil).toBe(NOW + MIN);
+    // The clock moves past the lock but stays inside the window: the quota restarts instead of re-locking at limit + 1.
+    const after = step(denied.doc, s, NOW + MIN + 1);
+    expect(after.allow).toBe(true);
+    expect(after.doc).toMatchObject({ windowStart: WS, count: 1, lockedUntil: null });
+  });
+
   test("V1 a live lock wins over a stale window (TTL may lag behind the lock)", () => {
     const s = spec({ limit: 100 });
     const r = step(doc({ windowStart: WS - 3 * HOUR, count: 7, lockedUntil: NOW + 60_000 }), s, NOW);
@@ -239,7 +255,7 @@ describe("V4 the 22-row bucket table", () => {
 
 // --- V7 the secret seam (unit half) ---
 
-const depsOf = (over: Partial<LimiterDeps> = {}): LimiterDeps => ({ clock: () => NOW, salt: "unit-rate-salt", log: () => undefined, callable: "test-callable", ipLog: null, uidLog: null, ...over });
+const depsOf = (over: Partial<LimiterDeps> = {}): LimiterDeps => ({ clock: () => NOW, salt: "unit-rate-salt", log: () => undefined, callable: "test-callable", ipLog: () => null, uidLog: () => null, ...over });
 
 describe("V7 secrets and the deps seam", () => {
   test("V7 consume with NO_LIMITS never reads a secret and returns a handle", async () => {
@@ -275,11 +291,33 @@ describe("V7 secrets and the deps seam", () => {
     const d = productionLimiter({ callable: "ping", ip: "203.0.113.7", uid: "uid-sentinel-1" });
     expect(d.callable).toBe("ping");
     expect(d.salt).toBe("unit-rate-salt");
-    expect(d.ipLog).toBe(logHash("unit-log-salt", "203.0.113.7"));
-    expect(d.uidLog).toBe(logHash("unit-log-salt", "uid-sentinel-1"));
-    expect(d.ipLog).toMatch(/^[0-9a-f]{12}$/);
-    expect(d.uidLog).toMatch(/^[0-9a-f]{12}$/);
-    expect(productionLimiter({ callable: "ping", ip: null, uid: null })).toMatchObject({ ipLog: null, uidLog: null });
+    expect(d.ipLog()).toBe(logHash("unit-log-salt", "203.0.113.7"));
+    expect(d.uidLog()).toBe(logHash("unit-log-salt", "uid-sentinel-1"));
+    expect(d.ipLog()).toMatch(/^[0-9a-f]{12}$/);
+    expect(d.uidLog()).toMatch(/^[0-9a-f]{12}$/);
+    const none = productionLimiter({ callable: "ping", ip: null, uid: null });
+    expect([none.ipLog(), none.uidLog()]).toEqual([null, null]);
+  });
+
+  test("V7 LOG_HASH_SALT is read lazily and never fails the call: a missing salt drops the hashes", () => {
+    const spy = spyOn(LOG_HASH_SALT, "value").mockReturnValue("");
+    try {
+      const d = productionLimiter({ callable: "test-callable", ip: "203.0.113.7", uid: "uid-sentinel-1" });
+      // Construction reads only the counter salt; the log salt waits for a denial.
+      expect(spy).not.toHaveBeenCalled();
+      expect([d.ipLog(), d.uidLog()]).toEqual([null, null]);
+    } finally {
+      spy.mockRestore();
+    }
+    const throwing = spyOn(LOG_HASH_SALT, "value").mockImplementation(() => {
+      throw new Error("LOG_HASH_SALT has no value");
+    });
+    try {
+      const d = productionLimiter({ callable: "test-callable", ip: "203.0.113.7", uid: "uid-sentinel-1" });
+      expect([d.ipLog(), d.uidLog()]).toEqual([null, null]);
+    } finally {
+      throwing.mockRestore();
+    }
   });
 
   test("V7 no API module reads a secret into a module-level binding (source scan)", async () => {

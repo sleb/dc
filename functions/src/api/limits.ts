@@ -85,16 +85,19 @@ const ttl = (ms: number): Timestamp => Timestamp.fromMillis(ms);
 export type StepResult = { allow: true; doc: RateLimitDoc } | { allow: false; doc: RateLimitDoc; retryAfterMs: number };
 
 /**
- * The pure decision (LLD 5 section 7.1). A live lock denies without incrementing; a past lock is ignored; an aligned
- * window is counted up to `limit` and denied at `limit + 1` with a lock of `lockMs` (0 means "to the window end").
- * A `failure` bucket only checks the lock; `refund`/`fail` are the handle's (the transaction's) job.
+ * The pure decision (LLD 5 section 7.1). A live lock denies without incrementing; a past lock is ignored and, inside the
+ * same window, restarts the count (a lock is a cooldown, not a permanent refusal); an aligned window is counted up to
+ * `limit` and denied at `limit + 1` with a lock of `lockMs` (0 means "to the window end"). A `failure` bucket only checks
+ * the lock; `refund`/`fail` are the handle's (the transaction's) job.
  */
 export function step(d: RateLimitDoc | undefined, s: LimitSpec, now: number): StepResult {
   if (d !== undefined && d.lockedUntil !== null && d.lockedUntil > now) return { allow: false, doc: d, retryAfterMs: d.lockedUntil - now };
   const ws = windowStart(now, s.windowMs);
   const base: RateLimitDoc =
     d !== undefined && d.windowStart === ws
-      ? { ...d, lockedUntil: d.lockedUntil !== null && d.lockedUntil <= now ? null : d.lockedUntil }
+      ? d.lockedUntil !== null && d.lockedUntil <= now
+        ? { ...d, count: 0, lockedUntil: null }
+        : d
       : { kind: s.kind, windowStart: ws, count: 0, lockedUntil: null, expiresAt: ttl(ws + 2 * s.windowMs) };
   if (s.mode === "failure") return { allow: true, doc: base };
   const count = base.count + (s.cost ?? 1);
@@ -168,27 +171,40 @@ export const isIpBucket = (kind: string): boolean => Object.hasOwn(BUCKETS, kind
 
 /**
  * What `consume` reads the clock, the salt and the log sink from. Tests inject it; production gets `productionLimiter`.
- * `ipLog`/`uidLog` are the wrapper's 12-hex `LOG_HASH_SALT` hashes, never the raw values.
+ * `ipLog`/`uidLog` are lazy 12-hex `LOG_HASH_SALT` hashes for the denial line, never the raw values: they are only
+ * called when a bucket denies, and a missing log salt yields null rather than failing the call (section 7.1).
  */
 export interface LimiterDeps {
   clock: () => number;
   salt: string;
   log: (fields: LogFields) => void;
   callable: string;
-  ipLog: string | null;
-  uidLog: string | null;
+  ipLog: () => string | null;
+  uidLog: () => string | null;
 }
 
-/** Production deps. Reads both secrets here, at call time: never at import, never during a deploy (LLD 0 section 7). */
+/**
+ * Production deps. `RATE_LIMIT_HASH_SALT` is read here, at call time, and an empty value fails the call closed in
+ * `consume` (counters need it). `LOG_HASH_SALT` only names log lines, so it is read lazily by `ipLog`/`uidLog` on a
+ * denial; a missing or empty secret drops the hash fields instead of turning the RATE_LIMITED body into `internal`.
+ */
 export function productionLimiter(i: { callable: string; ip: string | null; uid: string | null; clock?: () => number }): LimiterDeps {
-  const logSalt = LOG_HASH_SALT.value();
+  const logHashOf = (raw: string | null): string | null => {
+    if (raw === null) return null;
+    try {
+      const salt = LOG_HASH_SALT.value();
+      return salt === "" ? null : logHash(salt, raw);
+    } catch {
+      return null;
+    }
+  };
   return {
     clock: i.clock ?? (() => Date.now()),
     salt: RATE_LIMIT_HASH_SALT.value(),
     log,
     callable: i.callable,
-    ipLog: i.ip === null ? null : logHash(logSalt, i.ip),
-    uidLog: i.uid === null ? null : logHash(logSalt, i.uid),
+    ipLog: () => logHashOf(i.ip),
+    uidLog: () => logHashOf(i.uid),
   };
 }
 
@@ -232,6 +248,9 @@ export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?:
   }, { maxAttempts: 10 });
   if (denial !== null) {
     const retryAfterMs = wholeSeconds(denial.retryAfterMs);
+    // The log hashes are computed only here, on a denial, and `productionLimiter` drops them if the log salt is missing.
+    const ipLog = d.ipLog();
+    const uidLog = d.uidLog();
     // The fault-tolerant helper: a logger fault must not replace the RATE_LIMITED body the client is owed with internal.
     safeLog(
       {
@@ -239,8 +258,8 @@ export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?:
         callable: d.callable,
         bucket: denial.bucket,
         retryAfterMs,
-        ...(d.ipLog === null ? {} : { ipHash: d.ipLog }),
-        ...(d.uidLog === null ? {} : { uidHash: d.uidLog }),
+        ...(ipLog === null ? {} : { ipHash: ipLog }),
+        ...(uidLog === null ? {} : { uidHash: uidLog }),
       },
       d.log,
     );

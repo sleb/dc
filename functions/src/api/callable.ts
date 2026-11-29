@@ -196,12 +196,8 @@ const marked = (e: HttpsError): HttpsError => {
 // The wrapper's clock (the Engine's is injected; this is the end-to-end latency of a call).
 const now = (): number => Date.now();
 
-/** One body builder for every rejection: `detail` survives only when `DETAIL_BY_CODE` allows it for the reason (API3). */
-/**
- * One normalisation for both rejection forms (sections 5.1 and 7.1): `retryAfterMs` exists only on `RATE_LIMITED`, is at
- * least one second, and is rounded up to whole seconds exactly as the wire promises.
- */
-const retryAfterOf = (ms: unknown): number => Math.max(1000, Math.ceil((typeof ms === "number" ? ms : 1000) / 1000) * 1000);
+/** A wait time on the wire: at least 1 s, rounded up to whole seconds; a non-finite value defaults to 1 s. */
+const retryAfterOf = (ms: unknown): number => Math.max(1000, Math.ceil((typeof ms === "number" && Number.isFinite(ms) ? ms : 1000) / 1000) * 1000);
 
 /** A *returned* rejection body gets the same treatment as a thrown one, before the strict output parse. */
 function normaliseReturned(out: object): Record<string, unknown> {
@@ -213,6 +209,7 @@ function normaliseReturned(out: object): Record<string, unknown> {
   return normalised;
 }
 
+/** One body builder for every rejection: `detail` survives only when `DETAIL_BY_CODE` allows it for the reason (API3). */
 function bodyOf(e: RejectionError, callable: string): Rejection {
   const reason = e.reason;
   const allowed = DETAILS[reason] ?? [];

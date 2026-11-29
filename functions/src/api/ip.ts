@@ -26,10 +26,21 @@ function ipv4(s: string): string | null {
   return octets.every((o) => o <= 255) ? octets.join(".") : null;
 }
 
+/** A dotted quad in an IPv6 tail (`::ffff:203.0.113.7`), rewritten as two hextets; null when it is not a valid quad. */
+function mixedTail(s: string): string | null {
+  const m = /^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (m === null) return null;
+  const v4 = ipv4(m[2] ?? "");
+  if (v4 === null) return null;
+  const [a, b, c, d] = v4.split(".").map(Number) as [number, number, number, number];
+  return `${m[1]}${(a * 256 + b).toString(16)}:${(c * 256 + d).toString(16)}`;
+}
+
 /** Eight lowercase hextets, or null. `::` is expanded; more than one `::` or a bad group is not an address. */
 function hextets(s: string): string[] | null {
-  if (!IPV6.test(s) || (s.match(/::/g) ?? []).length > 1) return null;
-  const [head, tail] = s.includes("::") ? (s.split("::") as [string, string]) : [s, null];
+  const addr = mixedTail(s) ?? s;
+  if (!IPV6.test(addr) || (addr.match(/::/g) ?? []).length > 1) return null;
+  const [head, tail] = addr.includes("::") ? (addr.split("::") as [string, string]) : [addr, null];
   const h = head === "" ? [] : head.split(":");
   const t = tail === null || tail === "" ? [] : tail.split(":");
   const fill = 8 - h.length - t.length;
@@ -38,9 +49,17 @@ function hextets(s: string): string[] | null {
   return g.length === 8 && g.every((x) => /^[0-9a-f]{1,4}$/.test(x)) ? g : null;
 }
 
+/** The last 32 bits of a hextet list as a dotted quad (`cb00:7107` is `203.0.113.7`). */
+function tailV4(g: readonly string[]): string {
+  const hi = Number.parseInt(g[6] ?? "0", 16);
+  const lo = Number.parseInt(g[7] ?? "0", 16);
+  return [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
+}
+
 /**
- * Lowercase, port and brackets stripped, IPv4-mapped addresses to IPv4, IPv6 reduced to its /64 (one subscriber is one
- * key, LLD 5 section 7.3). Null when the value is not an address: the caller then falls back or reports `ip.unresolved`.
+ * Lowercase, port and brackets stripped, IPv4-mapped (`::ffff:a.b.c.d`, `::ffff:XXXX:XXXX`, the expanded form) and
+ * IPv4-compatible (`::a.b.c.d`) addresses to dotted IPv4, IPv6 reduced to its /64 (one subscriber is one key, LLD 5
+ * section 7.3). Null when the value is not an address: the caller then falls back or reports `ip.unresolved`.
  */
 export function normalizeIp(raw: string): string | null {
   let s = raw.trim().toLowerCase();
@@ -54,12 +73,15 @@ export function normalizeIp(raw: string): string | null {
     const withPort = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(s);
     if (withPort !== null) s = withPort[1] ?? "";
   }
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
-  if (mapped !== null) return ipv4(mapped[1] ?? "");
   const v4 = ipv4(s);
   if (v4 !== null) return v4;
   const g = hextets(s);
   if (g === null) return null;
+  const zero = (x: string | undefined): boolean => x === "0";
+  // The mapped prefix is 80 zero bits then ffff: ::ffff:a.b.c.d, ::ffff:XXXX:XXXX and 0:0:0:0:0:ffff:..., all IPv4.
+  if (g.slice(0, 5).every(zero) && g[5] === "ffff") return tailV4(g);
+  // IPv4-compatible is ::a.b.c.d (dotted only, so the loopback ::1 stays IPv6 rather than becoming 0.0.0.1).
+  if (g.slice(0, 6).every(zero) && s.includes(".")) return tailV4(g);
   return `${g.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::`;
 }
 

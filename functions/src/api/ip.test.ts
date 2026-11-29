@@ -26,6 +26,18 @@ describe("V5 normalizeIp", () => {
     expect(normalizeIp("[::FFFF:203.0.113.7]")).toBe("203.0.113.7");
   });
 
+  test("V5 every IPv4-mapped and IPv4-compatible spelling maps to the same dotted quad before the /64 reduction", () => {
+    // ::ffff:cb00:7107 is ::ffff:203.0.113.7: a proxy that writes hex must not collapse every IPv4 client into one /64.
+    expect(normalizeIp("::ffff:cb00:7107")).toBe("203.0.113.7");
+    expect(normalizeIp("::FFFF:CB00:7107")).toBe("203.0.113.7");
+    expect(normalizeIp("0:0:0:0:0:ffff:cb00:7107")).toBe("203.0.113.7");
+    expect(normalizeIp("0:0:0:0:0:ffff:203.0.113.7")).toBe("203.0.113.7");
+    // IPv4-compatible (deprecated but emitted by some stacks): ::a.b.c.d, dotted only, so ::1 stays IPv6.
+    expect(normalizeIp("::203.0.113.7")).toBe("203.0.113.7");
+    expect(normalizeIp("0:0:0:0:0:0:203.0.113.7")).toBe("203.0.113.7");
+    expect(normalizeIp("::1")).toBe("0:0:0:0::");
+  });
+
   test("V5 IPv6 is reduced to its /64, so two hosts in one subscriber prefix share a key", () => {
     const a = normalizeIp("2001:db8:1:2:aaaa:bbbb:cccc:dddd");
     const b = normalizeIp("2001:db8:1:2:1:2:3:4");

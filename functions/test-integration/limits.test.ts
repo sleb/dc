@@ -28,8 +28,8 @@ const deps = (over: Partial<LimiterDeps> = {}): LimiterDeps => ({
   salt: SALT,
   log: (f) => void lines.push(f),
   callable: "test-limits",
-  ipLog: "0123456789ab",
-  uidLog: "ba9876543210",
+  ipLog: () => "0123456789ab",
+  uidLog: () => "ba9876543210",
   ...over,
 });
 const spec = (kind: string, over: Partial<LimitSpec> = {}): LimitSpec => ({ kind, raw: `raw-${kind}`, limit: 5, windowMs: HOUR, lockMs: HOUR, mode: "attempt", ...over });

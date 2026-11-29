@@ -485,6 +485,11 @@ test("V5 a returned RATE_LIMITED body is normalised like a thrown one: whole-sec
   // A returned RATE_LIMITED without a wait still owes at least 1 s.
   const omitted = await rejection(await call(returned("test-returned-rate-2", { ok: false, reason: "RATE_LIMITED", version: 0 }), { data: { v: CONTRACT_V, n: 1 } }));
   expect(omitted).toEqual({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 1000, sv: CONTRACT_V });
+  // A non-finite wait is not a body-shape failure: NaN and +/-Infinity default to 1 s like an omitted value.
+  for (const [i, bad] of [NaN, Infinity, -Infinity].entries()) {
+    const finite = await rejection(await call(returned(`test-returned-rate-nonfinite-${i}`, { ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: bad }), { data: { v: CONTRACT_V, n: 1 } }));
+    expect(finite).toEqual({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 1000, sv: CONTRACT_V });
+  }
   // The returned form drops a handler's `retryAfterMs` on every other reason, as the thrown form does.
   const stray = await rejection(await call(returned("test-returned-rate-3", { ok: false, reason: "NOT_AUTHORIZED", version: 0, retryAfterMs: 5000 }), { data: { v: CONTRACT_V, n: 1 } }));
   expect(stray).toEqual({ ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: CONTRACT_V });
