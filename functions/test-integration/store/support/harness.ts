@@ -6,6 +6,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/
 import { getApps, initializeApp as adminInit } from "firebase-admin/app";
 import type { App } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { CONTRACT_V } from "@dc/contracts";
 import type { Command } from "@dc/contracts";
 import type { Actor, Game } from "@dc/engine";
 import type { CreateOutcome, RebuildResult, RoomCodeDoc, WaitingPage } from "../../../src/store";
@@ -18,7 +19,9 @@ const client = initializeApp({ projectId: project, apiKey: "demo", appId: "demo-
 initializeAppCheck(client, { provider: new CustomProvider({ getToken: async () => ({ token: fakeToken, expireTimeMillis: 4_102_444_800_000 }) }) });
 const fns = getFunctions(client, "us-central1");
 connectFunctionsEmulator(fns, "127.0.0.1", 5001);
-const call = httpsCallable<unknown, unknown>(fns, "storeHarness", { timeout: 300_000 });
+const callHarness = httpsCallable<unknown, unknown>(fns, "storeHarness", { timeout: 300_000 });
+// The harness runs through the wrapper since #38, so every request carries the wire version it now gates on.
+const call = (data: unknown) => callHarness({ v: CONTRACT_V, ...(data as Record<string, unknown>) });
 
 const adminApp: App = getApps().find((a) => a.name === "store-tests") ?? adminInit({ projectId: project }, "store-tests");
 export const db = getFirestore(adminApp);

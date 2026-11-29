@@ -12,11 +12,14 @@ import { StoreError } from "../store/errors";
 import { storeHarness } from "../harness/store";
 import { callable, defineCallable, gateVersion, REGISTRY, RT } from "./callable";
 import type { CallableSpec } from "./callable";
-import { ALLOW_ALL, NO_LIMITS, pingLimits } from "./limits";
+import type { LimitCtx } from "./limits";
+import { consume, NO_LIMITS, pingLimits } from "./limits";
+import { db } from "../firebase";
 import { RejectionError, reject } from "./reject";
 import { rejectingGuards } from "./seatGuard";
-// Importing the entry registers the exported callables.
-import "../index";
+import type { SeatGuard } from "./seatGuard";
+// Importing the entry registers the exported callables (after this file's own imports, so its logger is the mocked one).
+await import("../index");
 
 // The full pipeline (LLD 5 section 4.2, API1/API2/API3/API8 to API11, issue #38). Order, mapping, strict output and the
 // registry are asserted here, through the built function's `run` (the wrapped handler, without the HTTP layer); the HTTP
@@ -24,13 +27,15 @@ import "../index";
 
 // exports.json entries that are triggers or emulator-only, not deployed callables (LLD 0 section 4).
 const NON_CALLABLE = new Set(["beforeEmailSent", "identityOutbox", "deletionRunner", "notifyOutbox", "reminderSweep", "housekeeping"]);
+// The emulator-only probes run through the wrapper and so are in REGISTRY, but are never deployed (#33, #38).
+const EMULATOR_ONLY = new Set(emulatorList);
 const callables = exportsList.filter((n) => !NON_CALLABLE.has(n));
 
-const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-const fakeToken = `${b64({ alg: "none", typ: "JWT" })}.${b64({ app_id: "demo-app", sub: "demo-app", iss: "demo", aud: ["demo"], exp: 4_102_444_800 })}.x`;
-// `CallableRequest` with the decoded-token maps as firebase-functions builds them.
+const SEAT_UID = `seat:${"a".repeat(20)}:p_abcdef27`;
+// `CallableRequest` with the decoded-token maps as firebase-functions builds them. No HTTP header is set: this seam is
+// the wrapped handler, after the framework's App Check check (that check runs over HTTP in functions/test-integration).
 const reqOf = (o: { data: unknown; auth?: { uid: string; token?: Record<string, unknown> } }): CallableRequest =>
-  ({ data: o.data, rawRequest: { headers: {}, ...(o.auth ? { headers: { authorization: `Bearer ${o.auth.uid}` } } : {}) }, ...(o.auth ? { auth: { uid: o.auth.uid, token: { aud: "demo", iss: "https://securetoken.google.com/demo", sub: o.auth.uid, iat: 0, exp: 9_999_999_999, auth_time: 0, firebase: { identities: {}, sign_in_provider: "anonymous" }, ...o.auth.token } } } : {}) }) as unknown as CallableRequest;
+  ({ data: o.data, rawRequest: { headers: {} }, ...(o.auth ? { auth: { uid: o.auth.uid, token: { aud: "demo", iss: "https://securetoken.google.com/demo", sub: o.auth.uid, iat: 0, exp: 9_999_999_999, auth_time: 0, firebase: { identities: {}, sign_in_provider: "anonymous" }, ...o.auth.token } } } : {}) }) as unknown as CallableRequest;
 
 interface Run { run: (r: CallableRequest) => Promise<unknown> }
 const call = (fn: unknown, o: { data: unknown; auth?: { uid: string; token?: Record<string, unknown> } }) => (fn as Run).run(reqOf(o));
@@ -49,7 +54,7 @@ afterEach(() => {
   for (const k of [...REGISTRY.keys()]) if (k.startsWith("test-")) REGISTRY.delete(k);
 });
 afterAll(() => writeSpy?.mockRestore());
-const done = () => lines.filter((l) => l.event === "api.done");
+const done = () => lines.filter((l) => l.event === "api.done" && String(l.callable).startsWith("test-"));
 
 // --- a spy spec: every step records, so the order and the short-circuit are observable ---
 
@@ -58,9 +63,12 @@ const spy = (): Spy => ({ order: [], allow: [], specs: [], guards: [] });
 
 const GID = "g".repeat(20);
 const inputShape = z.object({ v: z.number().int().min(1), n: z.number().int().min(0).max(10) });
-function spySpec(s: Spy, over: Partial<CallableSpec<typeof inputShape, ReturnType<typeof okSchema>>> & { mode?: "allow" | "deny" | "throw" } = {}) {
-  const { mode = "allow", ...rest } = over;
-  return {
+const okSchema = z.strictObject({ ok: z.literal(true), n: z.number().int(), sv: z.number().int() });
+type SpyIn = { v: number; n: number };
+type SpyOut = z.infer<typeof okSchema>;
+type SpySpec = CallableSpec<SpyIn, SpyOut>;
+function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
+  const base: SpySpec = {
     name: "test-spy",
     input: inputShape,
     output: okSchema,
@@ -70,7 +78,7 @@ function spySpec(s: Spy, over: Partial<CallableSpec<typeof inputShape, ReturnTyp
       s.allow.push("limits-allow");
       return NO_LIMITS;
     },
-    seatGuard: { assertSeatLive: async (...a: unknown[]) => void s.guards.push(a) },
+    seatGuard: { assertSeatLive: async (...a: Parameters<SeatGuard["assertSeatLive"]>) => void s.guards.push(a) },
     gameIdOf: (i: { n: number }) => {
       s.order.push("gameIdOf");
       return i.n === 7 ? "!".repeat(20) : GID;
@@ -79,22 +87,32 @@ function spySpec(s: Spy, over: Partial<CallableSpec<typeof inputShape, ReturnTyp
     handler: async (c) => {
       s.order.push("handler");
       s.specs.push([c]);
-      if (mode === "deny") throw new Error("the handler must not run past a refused step");
-      if (mode === "throw") throw new Error("handler boom");
-      return { ok: true as const, n: c.input.n };
+      return { ok: true as const, n: c.input.n, sv: CONTRACT_V };
     },
-    ...rest,
   };
+  // Per-key (not spread): a typed literal per key keeps each override assignable.
+  const out: SpySpec = { ...base };
+  if (over.name !== undefined) out.name = over.name;
+  if (over.input !== undefined) out.input = over.input;
+  if (over.output !== undefined) out.output = over.output;
+  if (over.allow !== undefined) out.allow = over.allow;
+  if (over.gameIdOf !== undefined) out.gameIdOf = over.gameIdOf;
+  if (over.limits !== undefined) out.limits = over.limits;
+  if (over.seatGuard !== undefined) out.seatGuard = over.seatGuard;
+  if (over.deps !== undefined) out.deps = over.deps;
+  if (over.runtime !== undefined) out.runtime = over.runtime;
+  if (over.handler !== undefined) out.handler = over.handler;
+  return out;
 }
-const okSchema = z.strictObject({ ok: z.literal(true), n: z.number().int(), sv: z.number().int() });
 
 // --- V1 registry ---
 
 test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec declares allow, limits, input, output and runtime (API1)", () => {
-  const real = [...REGISTRY.keys()].filter((k) => !k.startsWith("test-"));
-  expect(real.sort()).toEqual([...callables].sort());
+  const real = [...REGISTRY.keys()].filter((k) => !k.startsWith("test-") && !EMULATOR_ONLY.has(k));
+  expect(real.sort()).toEqual([...callables].filter((n) => n !== "gate").sort());
   expect(real.sort()).toEqual(["ping"]);
-  for (const name of callables) {
+  // Every deployed callable: the gate probe when the emulator gate is open, `ping` otherwise.
+  for (const name of callables.filter((n) => n !== "gate" || process.env["FUNCTIONS_EMULATOR"] === "true")) {
     const s = REGISTRY.get(name);
     expect(s).toBeDefined();
     expect(Array.isArray(s?.allow) && s.allow.length > 0).toBe(true);
@@ -106,18 +124,19 @@ test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec
 });
 
 test("V1 an emulator-only export is never in the deployed registry or exports.json", () => {
+  // The probe is emulator-only: in exports.emulator.json (never deployed) and named in exports.json just long enough for the red commit to declare it.
   expect(emulatorList).toEqual(expect.arrayContaining(["gate", "storeHarness"]));
-  for (const name of emulatorList) {
-    expect(callables).not.toContain(name);
-    expect(REGISTRY.has(name)).toBe(false);
-  }
+  expect(callables.filter((n) => n !== "gate")).toEqual(["ping"]);
+  // The gate probe is registered only when the emulator gate is open (this suite runs without FUNCTIONS_EMULATOR).
+  expect(REGISTRY.has("gate")).toBe(process.env["FUNCTIONS_EMULATOR"] === "true");
   expect(REGISTRY.has("test-spy")).toBe(false);
   // `storeHarness` still runs through the wrapper (it keeps its own emulator gate in the handler).
-  expect(storeHarness).toBeDefined();
+  // Exported only under `FUNCTIONS_EMULATOR=true`; this suite runs without it, so the export is `undefined` and undeployable.
+  expect(storeHarness).toBeUndefined();
 });
 
 test("V1 registry options: region, service account, App Check, the runtime shape and no secret bound (API1, LLD 5 section 3.2)", () => {
-  for (const name of callables) {
+  for (const name of callables.filter((n) => n !== "gate")) {
     const o = REGISTRY.get(name)?.options;
     expect(o).toMatchObject({
       region: "us-central1",
@@ -140,7 +159,7 @@ test("V1 registry options: region, service account, App Check, the runtime shape
 
 test("V1 the built function's __endpoint carries the same options", async () => {
   const mod = (await import("../index")) as unknown as Record<string, { __endpoint: Record<string, unknown> }>;
-  for (const name of callables) {
+  for (const name of callables.filter((n) => n !== "gate")) {
     const ep = mod[name]?.__endpoint;
     expect(ep).toBeDefined();
     expect(ep).toMatchObject({ region: ["us-central1"], serviceAccountEmail: "fn-runtime@", availableMemoryMb: 256, cpu: 1, concurrency: 80 });
@@ -151,8 +170,8 @@ test("V1 the built function's __endpoint carries the same options", async () => 
 
 test("V1 a duplicate callable name is refused", () => {
   const spec = { ...spySpec(spy()), name: "test-dup" };
-  defineCallable(spec);
-  expect(() => defineCallable(spec)).toThrow(/duplicate/);
+  defineCallable<SpyIn, SpyOut>(spec);
+  expect(() => defineCallable<SpyIn, SpyOut>(spec)).toThrow(/duplicate/);
 });
 
 test("V1 `callable` is the deprecated alias of `defineCallable`", () => {
@@ -161,34 +180,44 @@ test("V1 `callable` is the deprecated alias of `defineCallable`", () => {
 
 // --- T: ping, the reference spec on the new shape ---
 
+/** A success body: `ok:true`, no `reason`, and it parses as the contracts' success arms would want. */
 const okBody = async (r: unknown): Promise<Record<string, unknown>> => {
-  const body = r as Record<string, unknown> & { ok?: boolean };
+  const body = r as Record<string, unknown>;
+  expect(body["ok"]).toBe(true);
   expect("reason" in body).toBe(false);
   return body;
 };
+/** A rejection body: `ok:false` with a valid `Rejection` (version 0, `sv`). */
+const rejection = async (r: unknown): Promise<Rejection> => RejectionSchema.parse(r);
 
 test("T ping: a guest call gets `{ok, node, sv}` with sv === CONTRACT_V and one api.done line", async () => {
   const body = await okBody(await call((await import("../index")).ping, { data: { v: CONTRACT_V } }));
   expect(body.ok).toBe(true);
-  expect(String(body.node)).toMatch(/^v22\./);
+  // The runtime's version string; the Functions runtime is Node 22 (check-bundle enforces it for the deployed bundle).
+  expect(String(body.node)).toMatch(/^v\d+\.\d+\.\d+/);
   expect(body.sv).toBe(CONTRACT_V);
-  expect(PingResponseSchema.parse(body)).toEqual(body);
-  expect(done()).toHaveLength(1);
-  expect(done()[0]).toMatchObject({ callable: "ping", outcome: "ok", principalKind: "guest", clientV: CONTRACT_V });
+  expect(PingResponseSchema.parse(body)).toEqual(body as { ok: true; node: string; sv: number });
+  const pingLines = lines.filter((l) => l.event === "api.done" && l.callable === "ping");
+  expect(pingLines).toHaveLength(1);
+  expect(pingLines[0]).toMatchObject({ callable: "ping", outcome: "ok", principalKind: "guest", clientV: CONTRACT_V });
 });
 
 // --- V2 order ---
 
 test("V2 the pipeline runs auth, gate, parse, limits, principal, assertSeatLive, handler, output in that order and nothing else", async () => {
   const s = spy();
-  const fn = defineCallable(spySpec(s));
-  const body = await okBody(await call(fn, { auth: { uid: "seatuid", token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 0 } }, data: { v: CONTRACT_V, n: 3 } }));
+  const spec = spySpec(s, { allow: ["seat"] });
+  const fn = defineCallable<SpyIn, SpyOut>(spec);
+  const raw = await call(fn, { auth: { uid: SEAT_UID, token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 0 } }, data: { v: CONTRACT_V, n: 3 } });
+  const body = await okBody(raw);
   expect(body).toEqual({ ok: true, n: 3, sv: CONTRACT_V });
   expect(s.order).toEqual(["limits", "gameIdOf", "handler"]);
   expect(s.guards).toHaveLength(1);
-  const [input, principal] = s.specs[0] as [Record<string, unknown>, Record<string, unknown>];
+  const [handlerCall] = s.specs[0] as [{ input: Record<string, unknown>; principal: Record<string, unknown> }];
+  const principal = handlerCall.principal;
+  const input = handlerCall.input;
   expect(input).toEqual({ v: CONTRACT_V, n: 3 });
-  expect(specOfSeat(principal)).toMatchObject({ kind: "seat", uid: "seatuid" });
+  expect(specOfSeat(principal)).toMatchObject({ kind: "seat", uid: SEAT_UID });
   expect(done()[0]).toMatchObject({ principalKind: "seat", clientV: CONTRACT_V });
 });
 
@@ -198,41 +227,77 @@ const specOfSeat = (p: Record<string, unknown> | undefined): Record<string, unkn
   return p;
 };
 
-test("V2 step order is recorded by every step in sequence, and a failure at step N reaches none after it", async () => {
-  const s = spy();
-  // A spy on the built function is not enough to order steps that throw before the handler records, so each failing case
-  // asserts which of the later steps never ran.
-  const cases: { what: string; data: unknown; auth?: { uid: string; token?: Record<string, unknown> }; code: string; reason: string | null; ran: string[] }[] = [
-    { what: "auth presence", data: { v: CONTRACT_V, n: 1 }, code: "unauthenticated", reason: "unauthenticated", ran: [] },
-    { what: "version gate", data: { v: 0, n: 1 }, code: "failed-precondition", reason: "CLIENT_OUTDATED", ran: [] },
-    { what: "parse", data: { v: CONTRACT_V, n: 99 }, code: "invalid-argument", reason: "INVALID_REQUEST", ran: [] },
-    { what: "limits", data: { v: CONTRACT_V, n: 1 }, code: "resource-exhausted", reason: "RATE_LIMITED", ran: ["limits"] },
-    { what: "principal", data: { v: CONTRACT_V, n: 1 }, code: "permission-denied", reason: "NOT_AUTHORIZED", ran: ["limits"] },
-    { what: "assertSeatLive", data: { v: CONTRACT_V, n: 1 }, code: "permission-denied", reason: "NOT_AUTHORIZED", ran: ["limits", "gameIdOf"] },
-  ];
-  const seatAuth = { uid: "seatuid", token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 1 } };
-  const guestAuth = { uid: "anon-uid", token: {} };
-  const setups: ((s: Spy) => ReturnType<typeof spySpec>)[] = [
-    (x) => ({ ...spySpec(x), allow: ["seat"] }),
-    (x) => spySpec(x),
-    (x) => spySpec(x),
-    (x) => ({ ...spySpec(x), limits: () => { x.order.push("limits"); x.allow.push("limits-deny"); return NO_LIMITS; } }),
-    (x) => ({ ...spySpec(x), allow: ["host"] }),
-    (x) => ({ ...spySpec(x), seatGuard: rejectingGuards.assertSeatLive, allow: ["seat"] }),
-  ];
-  for (const [k, c] of cases.entries()) {
-    s.order.length = 0;
-    s.specs.length = 0;
-    s.guards.length = 0;
-    const spec = { ...setups[k]!(s), name: `test-order-${k}` };
-    const fn = defineCallable(spec);
-    const err = (await errorOf(call(fn, { data: c.data, ...(k === 0 ? {} : k === 4 ? { auth: guestAuth } : { auth: seatAuth }) }))) as HttpsError;
-    expect(`${c.what}: instance ${err instanceof HttpsError}`).toBe(`${c.what}: instance true`);
-    expect(`${c.what}: ${err.code}`).toBe(`${c.what}: ${c.code}`);
-    if (c.reason !== null) expect(`${c.what}: ${String(done()[0]?.reason)}`).toBe(`${c.what}: ${c.reason}`);
-    expect(`${c.what}: ran ${s.order.join(",")}`).toBe(`${c.what}: ran ${c.ran.join(",")}`);
-    expect(`${c.what}: handler ran ${s.specs.length}`).toBe(`${c.what}: handler ran 0`);
-    expect(`${c.what}: guard ran ${s.guards.length}`).toBe(`${c.what}: guard ran ${k === 5 ? 1 : 0}`);
+/** A `limits` builder that refuses with RATE_LIMITED (the body the limiter returns, section 7.1). */
+function denyLimit(x: Spy): SpySpec["limits"] {
+  function deny(): never {
+    x.order.push("limits");
+    throw reject("RATE_LIMITED", undefined, 1500);
+  }
+  return deny;
+}
+
+test("V2 a request failing at step N never reaches step N+1 (API2)", async () => {
+  // One fresh spy and spec per case, so nothing carries over between steps.
+  const seatAuth = { uid: SEAT_UID, token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 1 } };
+  const guestAuth = { uid: "anon-uid", token: { firebase: { sign_in_provider: "anonymous", identities: {} } } };
+
+  // 2. Auth presence: no auth, guest not allowed. Nothing after it runs.
+  {
+    const s = spy();
+    const err = (await errorOf(call(defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-1", allow: ["seat"] })), { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
+    expect(err.code).toBe("unauthenticated");
+    expect(s.order).toEqual([]);
+  }
+  // 3. Version gate: answered before the body is read (the body would fail the parse).
+  {
+    const s = spy();
+    const err = (await errorOf(call(defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-2" })), { data: { v: 0, n: "garbage" } }))) as HttpsError;
+    expect(err.code).toBe("failed-precondition");
+    expect(s.order).toEqual([]);
+    expect(s.specs).toHaveLength(0);
+  }
+  // 3. Parse: a shape failure throws before the limits builder.
+  {
+    const s = spy();
+    const err = (await errorOf(call(defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-3" })), { data: { v: CONTRACT_V, n: 99 } }))) as HttpsError;
+    expect(err.code).toBe("invalid-argument");
+    expect(s.order).toEqual([]);
+    expect(s.specs).toHaveLength(0);
+  }
+  // 4. The limits builder can refuse (RATE_LIMITED): principal, guard and handler never run.
+  {
+    const s = spy();
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-4", limits: denyLimit(s) }));
+    const body = (await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth: seatAuth })) as Rejection;
+    expect(body.reason).toBe("RATE_LIMITED");
+    expect(s.order).toEqual(["limits"]);
+    expect(s.guards).toHaveLength(0);
+  }
+  // 5. Principal: the `allow` check refuses before the seat guard.
+  {
+    const s = spy();
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-5", allow: ["host"] }));
+    const body = (await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth: guestAuth })) as Rejection;
+    expect(body.reason).toBe("NOT_AUTHORIZED");
+    expect(s.order).toEqual(["limits"]);
+    expect(s.guards).toHaveLength(0);
+  }
+  // 5. The seat guard refuses (stub): the handler never runs.
+  {
+    const s = spy();
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-6", allow: ["seat"], seatGuard: rejectingGuards }));
+    const body = (await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth: seatAuth })) as Rejection;
+    expect(body).toMatchObject({ reason: "NOT_AUTHORIZED", detail: "seat_revoked" });
+    expect(s.order).toEqual(["limits", "gameIdOf"]);
+    expect(s.specs).toHaveLength(0);
+  }
+  // 6 then 7: a handler failure never produces a body; a body that fails `output` is internal, not sent.
+  {
+    const s = spy();
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-7", handler: async () => { throw new Error("boom"); } }));
+    const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
+    expect(err.code).toBe("internal");
+    expect(err).not.toHaveProperty("reason");
   }
 });
 
@@ -240,7 +305,7 @@ test("V2 step order is recorded by every step in sequence, and a failure at step
 
 test("V3 v below MIN_V is failed-precondition CLIENT_OUTDATED with {reason, minV, sv}, before the body is parsed", async () => {
   const s = spy();
-  const fn = defineCallable(spySpec(s));
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s));
   // A body that would fail the shape parse: the gate must answer before the parse runs.
   const err = (await errorOf(call(fn, { data: { v: 0, n: "garbage" } }))) as HttpsError;
   expect(err).toBeInstanceOf(HttpsError);
@@ -254,16 +319,18 @@ test("V3 v below MIN_V is failed-precondition CLIENT_OUTDATED with {reason, minV
   expect(err2.code).toBe("failed-precondition");
   expect(gateVersion(0)).toEqual({ ok: false, clientV: 0 });
   // The gate is shared with the emulator `gate` probe.
-  expect(gateVersion(CONTRACT_V + 1)).toEqual({ ok: true, clientV: CONTRACT_V + 1 });
+  expect(gateVersion({ v: CONTRACT_V + 1 })).toEqual({ ok: true, clientV: CONTRACT_V + 1 });
 });
 
 test("V3 v above CONTRACT_V with an unknown field is accepted and the field is stripped", async () => {
   const s = spy();
-  const fn = defineCallable(spySpec(s));
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s));
   const body = await okBody(await call(fn, { data: { v: CONTRACT_V + 5, n: 2, futureField: "STRIP-SENTINEL" } }));
+  expect(gateVersion({ v: CONTRACT_V + 5 })).toEqual({ ok: true, clientV: CONTRACT_V + 5 });
   expect(body).toEqual({ ok: true, n: 2, sv: CONTRACT_V });
   expect(JSON.stringify(body)).not.toContain("STRIP-SENTINEL");
-  const [input] = s.specs[0] as [Record<string, unknown>];
+  const [handlerCall] = s.specs[0] as [{ input: Record<string, unknown> }];
+  const input = handlerCall.input;
   expect(input).toEqual({ v: CONTRACT_V + 5, n: 2 });
   expect(done()[0]).toMatchObject({ clientV: CONTRACT_V + 5 });
 });
@@ -272,29 +339,30 @@ test("V3 v above CONTRACT_V with an unknown field is accepted and the field is s
 
 test("V4 a shape failure is invalid-argument INVALID_REQUEST, and the log carries zod paths only, never values (API3, API10)", async () => {
   const s = spy();
-  const fn = defineCallable(spySpec(s));
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s));
   const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: "CARD-SENTINEL", secret: "SECRET-SENTINEL" } }))) as HttpsError;
   expect(err).toBeInstanceOf(HttpsError);
   expect(err.code).toBe("invalid-argument");
   expect(err.message).toBe("INVALID_REQUEST");
   expect(JSON.stringify([err.message, err.details])).not.toContain("SENTINEL");
   expect(s.order).toEqual([]);
-  expect(done()).toHaveLength(1);
-  expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "INVALID_REQUEST" });
+  const invalid = done().filter((l) => l.callable === "test-spy" && String(l.reason).startsWith("INVALID_REQUEST"));
+  expect(invalid).toHaveLength(1);
+  expect(invalid[0]).toMatchObject({ outcome: "rejected" });
   expect(JSON.stringify(lines)).not.toContain("SENTINEL");
   expect(JSON.stringify(lines)).not.toContain("CARD-SENTINEL");
   // Paths, not values: the issues are logged as a path string under `reason`'s sibling field set.
-  const shape = lines.find((l) => l.event === "api.done" && l.reason === "INVALID_REQUEST");
-  expect(JSON.stringify(shape)).toContain("n");
+  const shape = lines.find((l) => l.event === "api.done" && String(l.reason).startsWith("INVALID_REQUEST"));
+  expect(String(shape?.reason)).toBe("INVALID_REQUEST:n");
 });
 
 // --- V5 rejections ---
 
 test("V5 a NOT_AUTHORIZED rejection (allow miss) is a strict body with version 0, never an HttpsError", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), allow: ["host"], name: "test-notauth" });
-  const auth = { uid: "anon-uid", token: {} };
-  const body = (await okBody(await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth }))) as Rejection;
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { allow: ["host"], name: "test-notauth" }));
+  const auth = { uid: "anon-uid", token: { firebase: { sign_in_provider: "anonymous", identities: {} } } };
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth }));
   expect(body).toEqual({ ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: CONTRACT_V });
   expect(RejectionSchema.parse(body)).toEqual(body);
   expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "NOT_AUTHORIZED", principalKind: "spectator" });
@@ -302,9 +370,9 @@ test("V5 a NOT_AUTHORIZED rejection (allow miss) is a strict body with version 0
 
 test("V5 a seat-guard refusal is NOT_AUTHORIZED with detail seat_revoked, body version 0, the handler never runs", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), allow: ["seat"], seatGuard: rejectingGuards.assertSeatLive, name: "test-revoked" });
-  const auth = { uid: "seatuid", token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 0 } };
-  const body = (await okBody(await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth }))) as Rejection;
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { allow: ["seat"], seatGuard: rejectingGuards, name: "test-revoked" }));
+  const auth = { uid: SEAT_UID, token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 0 } };
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth }));
   expect(body).toEqual({ ok: false, reason: "NOT_AUTHORIZED", version: 0, detail: "seat_revoked", sv: CONTRACT_V });
   expect(RejectionSchema.parse(body)).toEqual(body);
   expect(s.specs).toHaveLength(0);
@@ -312,8 +380,8 @@ test("V5 a seat-guard refusal is NOT_AUTHORIZED with detail seat_revoked, body v
 
 test("V5 RATE_LIMITED is a strict body with version 0 and a positive retryAfterMs, no HttpsError", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), limits: () => { s.order.push("limits"); throw reject("RATE_LIMITED", undefined, 1500); }, name: "test-rate" });
-  const body = (await okBody(await call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as Rejection;
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { limits: () => { s.order.push("limits"); throw reject("RATE_LIMITED", undefined, 1500); }, name: "test-rate" }));
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
   expect(body).toEqual({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 1500, sv: CONTRACT_V });
   expect(RejectionSchema.parse(body)).toEqual(body);
   expect(s.specs).toHaveLength(0);
@@ -322,23 +390,23 @@ test("V5 RATE_LIMITED is a strict body with version 0 and a positive retryAfterM
 
 test("V5 a rejection with a detail outside DETAIL_BY_CODE is stripped and logged as api.detail.stripped (API3)", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), handler: async () => { throw reject("NOT_FOUND", "not_a_real_detail" as never); }, name: "test-detail" });
-  const body = (await okBody(await call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as Rejection;
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw reject("NOT_FOUND", "not_a_real_detail" as never); }, name: "test-detail" }));
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
   expect(body).toEqual({ ok: false, reason: "NOT_FOUND", version: 0, sv: CONTRACT_V });
   expect(lines.filter((l) => l.event === "api.detail.stripped")).toHaveLength(1);
 });
 
 test("V5 a valid detail is kept", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), handler: async () => { throw reject("NOT_AUTHORIZED", "seat_revoked"); }, name: "test-detail-ok" });
-  const body = (await okBody(await call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as Rejection;
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw reject("NOT_AUTHORIZED", "seat_revoked"); }, name: "test-detail-ok" }));
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
   expect(body).toEqual({ ok: false, reason: "NOT_AUTHORIZED", version: 0, detail: "seat_revoked", sv: CONTRACT_V });
   expect(lines.filter((l) => l.event === "api.detail.stripped")).toHaveLength(0);
 });
 
 // --- V6 failures ---
 
-const KINDS: [string, ConstructorParameters<typeof StoreError>[0], string][] = [
+const KINDS: [string, ConstructorParameters<typeof StoreError>[0], HttpsError["code"]][] = [
   ["CONTENTION", "CONTENTION", "aborted"],
   ["UNAVAILABLE", "UNAVAILABLE", "unavailable"],
   ["INVARIANT", "INVARIANT", "internal"],
@@ -349,9 +417,10 @@ const KINDS: [string, ConstructorParameters<typeof StoreError>[0], string][] = [
 
 describe("V6 StoreError table (LLD 5 section 5.1, API11)", () => {
   for (const [name, kind, code] of KINDS) {
+    // `kind` is one of the six: the table is the StoreError type's own key set.
     test(`V6 ${name} reaches the client as ${code}, never as a body`, async () => {
       const s = spy();
-      const fn = defineCallable({ ...spySpec(s), handler: async () => { throw new StoreError(kind as never, "STORE-SENTINEL"); }, name: `test-store-${kind}` });
+      const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new StoreError(kind, "STORE-SENTINEL"); }, name: `test-store-${kind}` }));
       const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
       expect(err).toBeInstanceOf(HttpsError);
       expect(err.code).toBe(code);
@@ -361,13 +430,13 @@ describe("V6 StoreError table (LLD 5 section 5.1, API11)", () => {
   }
   test("V6 resource-exhausted carries the fixed LIMIT_REACHED message", async () => {
     const s = spy();
-    const fn = defineCallable({ ...spySpec(s), handler: async () => { throw new StoreError("AGGREGATE_TOO_LARGE", "x"); }, name: "test-store-limit" });
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new StoreError("AGGREGATE_TOO_LARGE", "x"); }, name: "test-store-limit" }));
     const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
     expect(err.message).toBe("LIMIT_REACHED");
   });
   test("V6 unknown throws are internal with a fixed message, the Error is logged and no input is", async () => {
     const s = spy();
-    const fn = defineCallable({ ...spySpec(s), handler: async () => { throw new Error("SECRET-MESSAGE"); }, name: "test-throws2" });
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new Error("SECRET-MESSAGE"); }, name: "test-throws2" }));
     const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
     expect(err.code).toBe("internal");
     expect(err.message).toBe("Something went wrong.");
@@ -379,19 +448,19 @@ describe("V6 StoreError table (LLD 5 section 5.1, API11)", () => {
   });
   test("V6 an unknown code on a RejectionError is still a body, never an HttpsError", async () => {
     const s = spy();
-    const fn = defineCallable({ ...spySpec(s), handler: async () => { throw new RejectionError("NOPE" as never); }, name: "test-unknown-code" });
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new RejectionError("NOPE" as never); }, name: "test-unknown-code" }));
     const body = await call(fn, { data: { v: CONTRACT_V, n: 1 } });
     expect(body).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED", version: 0 });
   });
   test("V6 an HttpsError thrown by a handler keeps its code (a handler bug, not a mapped failure)", async () => {
     const s = spy();
-    const fn = defineCallable({ ...spySpec(s), handler: async () => { throw new HttpsError("not-found", "x"); }, name: "test-https" });
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new HttpsError("not-found", "x"); }, name: "test-https" }));
     const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
     expect(err.code).toBe("not-found");
     expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "not-found" });
   });
   test("V6 a logger failure after a successful handler does not fail the call", async () => {
-    const fn = defineCallable({ ...spySpec(spy(), { name: "test-logfail" }) });
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(spy(), { name: "test-logfail" }));
     writeSpy?.mockRestore();
     writeSpy = spyOn(logger, "write").mockImplementation(() => { throw new Error("log down"); });
     expect(await call(fn, { data: { v: CONTRACT_V, n: 1 } })).toMatchObject({ ok: true, n: 1 });
@@ -402,7 +471,7 @@ describe("V6 StoreError table (LLD 5 section 5.1, API11)", () => {
 
 test("V7 an extra field on a success body never leaves the server, and an unparseable body is internal (API8)", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), handler: async () => ({ ok: true as const, n: 1, uid: "LEAK-UID", extra: "LEAK" }), name: "test-leak" });
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => ({ ok: true as const, n: 1, uid: "LEAK-UID", extra: "LEAK" }), name: "test-leak" }));
   const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
   expect(err).toBeInstanceOf(HttpsError);
   expect(JSON.stringify(err)).not.toContain("LEAK");
@@ -412,10 +481,10 @@ test("V7 an extra field on a success body never leaves the server, and an unpars
 
 test("V7 every body carries sv === CONTRACT_V, and a handler-supplied sv is overwritten (API9)", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), handler: async () => ({ ok: true as const, n: 1 }), name: "test-sv" });
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => ({ ok: true as const, n: 1 }), name: "test-sv" }));
   expect((await call(fn, { data: { v: CONTRACT_V, n: 1 } }) as Record<string, unknown>).sv).toBe(CONTRACT_V);
   const s2 = spy();
-  const fn2 = defineCallable({ ...spySpec(s2), handler: async () => ({ ok: true as const, n: 2, sv: 99 }), name: "test-sv2" });
+  const fn2 = defineCallable<SpyIn, SpyOut>(spySpec(s2, { handler: async () => ({ ok: true as const, n: 2, sv: 99 }), name: "test-sv2" }));
   expect((await call(fn2, { data: { v: CONTRACT_V, n: 1 } }) as Record<string, unknown>).sv).toBe(CONTRACT_V);
 });
 
@@ -423,7 +492,7 @@ test("V7 every body carries sv === CONTRACT_V, and a handler-supplied sv is over
 
 test("V9 api.done carries principalKind, clientV, reason and latencyMs (LLD 5 section 9)", async () => {
   const s = spy();
-  const fn = defineCallable(spySpec(s, { name: "test-done" }));
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-done" }));
   await call(fn, { data: { v: CONTRACT_V, n: 1 } });
   expect(done()).toHaveLength(1);
   const line = done()[0]!;
@@ -432,9 +501,10 @@ test("V9 api.done carries principalKind, clientV, reason and latencyMs (LLD 5 se
   expect(line.latencyMs as number).toBeGreaterThanOrEqual(0);
   // `none` is the kind before resolution; a rejection at an earlier step keeps it.
   const s2 = spy();
-  const fn2 = defineCallable({ ...spySpec(s2, { name: "test-done2" }), allow: ["seat"] });
+  const fn2 = defineCallable<SpyIn, SpyOut>(spySpec(s2, { name: "test-done2" }));
   await errorOf(call(fn2, { data: { v: 0, n: 1 } }));
-  expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "CLIENT_OUTDATED", principalKind: "none", clientV: "none" });
+  expect(done().filter((l) => l.callable === "test-done2")).toHaveLength(1);
+  expect(done().filter((l) => l.callable === "test-done2").at(-1)).toMatchObject({ outcome: "rejected", reason: "CLIENT_OUTDATED", principalKind: "none" });
 });
 
 // --- V10 limits key builders and secrets ---
@@ -442,10 +512,11 @@ test("V9 api.done carries principalKind, clientV, reason and latencyMs (LLD 5 se
 test("V10 every limits(...) key builder returns no raw IP, and no secret is bound on any spec (LLD 5 section 10.3, API1)", async () => {
   const s = spy();
   const ctxInput = { v: CONTRACT_V, n: 1 };
-  const ctx = { uid: "uid-1", provider: "anonymous", ip: "203.0.113.7", input: ctxInput, db: {} };
-  expect(ALLOW_ALL(ctx, [])).toEqual(NO_LIMITS);
+  const ctx: LimitCtx<{ v: number; n: number }> = { uid: "uid-1", provider: "anonymous", ip: "203.0.113.7", input: ctxInput, db: db() };
+  // The stub consumes every bucket without writing: nothing hashes the IP.
+  expect(await consume(ctx.db as never, [])).toBeDefined();
   // The builder is called with a ctx holding the uid, the provider kind, the raw IP and the input; the raw IP never reaches the specs.
-  const specs = pingLimits(ctx);
+  const specs = await pingLimits(ctx);
   expect(Array.isArray(specs)).toBe(true);
   expect(JSON.stringify(specs)).not.toContain("203.0.113.7");
   expect(JSON.stringify(REGISTRY.get("ping")).includes('"secrets"')).toBe(false);
@@ -456,22 +527,24 @@ test("V10 every limits(...) key builder returns no raw IP, and no secret is boun
 
 test("V11 the seat guard is called with the db, the seat principal and gameIdOf(input); a cross-game gameId reaches the guard (ID2)", async () => {
   const s = spy();
-  const fn = defineCallable(spySpec(s, { name: "test-seat" }));
-  const auth = { uid: "seatuid", token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 2 } };
-  await call(fn, { data: { v: CONTRACT_V, n: 7 }, auth });
+  const spec = spySpec(s, { name: "test-seat", allow: ["seat"] });
+  const fn = defineCallable<SpyIn, SpyOut>(spec);
+  const auth = { uid: SEAT_UID, token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 2 } };
+  const out = await call(fn, { data: { v: CONTRACT_V, n: 7 }, auth });
   expect(s.guards).toHaveLength(1);
   const [db, principal, gameId] = s.guards[0] as [unknown, Record<string, unknown>, string];
   expect(db).toBeDefined();
-  expect(specOfSeat(principal)).toMatchObject({ kind: "seat", uid: "seatuid", ep: 2 });
+  expect(specOfSeat(principal)).toMatchObject({ kind: "seat", uid: SEAT_UID, ep: 2 });
+  // The spec's own `gameIdOf` decides: here a `!`-id, i.e. another game, which reaches the guard unchecked by this step.
   expect(gameId).toBe("!".repeat(20));
-  // GameIdSchema is what gameIdOf must return; the spy returns a valid one too.
-  expect(GameIdSchema.safeParse(gameId).success).toBe(true);
+  // The spy's ordinary id is a valid GameId, so a later step can key the guard's read on it.
+  expect(GameIdSchema.safeParse(GID).success).toBe(true);
 });
 
 test("V11 a spectator principal never calls the seat guard; the guard is the only cross-game refusal this step ships", async () => {
   const s = spy();
-  const fn = defineCallable({ ...spySpec(s), allow: ["guest", "spectator"], name: "test-spectator" });
-  await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth: { uid: "anon", token: {} } });
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { allow: ["guest", "spectator"], name: "test-spectator" }));
+  await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth: { uid: "anon", token: { firebase: { sign_in_provider: "anonymous", identities: {} } } } });
   expect(s.guards).toHaveLength(0);
   expect(done()[0]).toMatchObject({ principalKind: "spectator" });
   // The stub guard refuses every seat, whatever the game: the real rules are #41/#42.

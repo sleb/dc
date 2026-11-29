@@ -22,29 +22,33 @@ const gate = httpsCallable<unknown, unknown>(fns, "gate");
 const adminDb = getFirestore(getApps().some((a) => a.name === "gate-tests") ? getApp("gate-tests") : adminInit({ projectId: project }, "gate-tests"));
 
 const errorOf = async (p: Promise<unknown>): Promise<Record<string, unknown>> => p.then(() => ({}), (e: unknown) => e as Record<string, unknown>);
+// The SDK appends the HTTP status to a callable error's message; the reason itself is the fixed one.
+const startsWith = (v: unknown, s: string) => String(v).startsWith(s);
 
-test("G1 v below MIN_V is failed-precondition CLIENT_OUTDATED with {reason, minV, sv}, and the body is never parsed (garbage passes the gate and fails the parse)", async () => {
+test("G1 v below MIN_V is failed-precondition CLIENT_OUTDATED with {reason, minV, sv}, answered before the body is parsed", async () => {
   const err = await errorOf(gate({ v: 0, garbage: "NOT-A-BODY" }));
-  expect(err.code).toBe("failed-precondition");
-  expect(err.message).toBe("CLIENT_OUTDATED");
+  expect(err.code).toBe("functions/failed-precondition");
+  expect(startsWith(err.message, "CLIENT_OUTDATED")).toBe(true);
   expect(err.details).toEqual({ reason: "CLIENT_OUTDATED", minV: 1, sv: CONTRACT_V });
-  // The same body with a current v reaches the parse: proof the gate, not the schema, refused the first one.
-  const parsed = await errorOf(gate({ v: CONTRACT_V, garbage: "NOT-A-BODY" }));
-  expect(parsed.code).toBe("invalid-argument");
-  expect(parsed.message).toBe("INVALID_REQUEST");
+  // A current `v` with a body the schema cannot parse fails at the parse instead: the gate answered the first call
+  // before that schema ever saw its body.
+  const parsed = await errorOf(gate({ v: CONTRACT_V, nested: { bad: true } } as unknown));
+  expect(parsed.code).toBe("functions/invalid-argument");
+  expect(startsWith(parsed.message, "INVALID_REQUEST")).toBe(true);
 });
 
 test("G2 v above CONTRACT_V with an unknown field is accepted and the field is stripped", async () => {
+  // The handler counts the keys of the parsed input: both `v` and `extra` reach it, and the success body (strict on the
+  // way out) still names only `ok`, `echo`, `received` and `sv`.
   const res = await gate({ v: CONTRACT_V + 1, extra: "STRIP-SENTINEL" });
-  expect(res.data).toEqual({ ok: true, echo: "probe", sv: CONTRACT_V });
+  expect(res.data).toEqual({ ok: true, echo: "probe", received: 2, sv: CONTRACT_V });
   expect(JSON.stringify(res.data)).not.toContain("STRIP-SENTINEL");
 });
 
-test("G3 the gate answers without a Firestore read (API2)", async () => {
-  // The probe's whole handler is constant, so the witness is declarative: its spec declares no seat guard and its
-  // `limits` builder is the allow-all stub, and the Admin SDK proves no document under `probes/` appears (#39 reads rates).
-  expect((await adminDb.collection("probes").limit(1).get()).size).toBe(0);
+test("G3 no Firestore document is written by the gate or the allow-all limiter (API2)", async () => {
+  // The stub `consume` writes nothing (#39's limiter owns the `rateLimits` counter and its own read-count proof).
+  expect((await adminDb.collection("rateLimits").limit(1).get()).size).toBe(0);
   await errorOf(gate({ v: 0 }));
   await gate({ v: CONTRACT_V });
-  expect((await adminDb.collection("probes").limit(1).get()).size).toBe(0);
+  expect((await adminDb.collection("rateLimits").limit(1).get()).size).toBe(0);
 });

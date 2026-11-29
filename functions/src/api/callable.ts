@@ -1,14 +1,40 @@
-import { defineInt } from "firebase-functions/params";
+import { CONTRACT_V, DETAIL_BY_CODE, ERROR_CODES, MIN_V } from "@dc/contracts";
+import type { ErrorCode, GameId, Rejection } from "@dc/contracts";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { CallableFunction, CallableRequest } from "firebase-functions/v2/https";
+import type { Param, SecretParam } from "firebase-functions/params";
+import { defineInt } from "firebase-functions/params";
+import type { z } from "zod";
+import type { Deps } from "../store";
+import { productionDeps } from "../deps";
+import { db } from "../firebase";
 import { log, logError } from "../log";
 import type { LogFields } from "../log";
+import { StoreError } from "../store/errors";
+import type { StoreErrorKind } from "../store";
+import { consume } from "./limits";
+import type { LimitCtx, LimitFn, LimitHandle, LimitSpec } from "./limits";
+import { principalOf } from "./principal";
+import type { Principal, PrincipalKind } from "./principal";
+import { RejectionError } from "./reject";
+import { defaultSeatGuard } from "./seatGuard";
+import type { SeatGuard } from "./seatGuard";
 
-// The minimal wrapper (LLD 5 section 4.2, issue #12): region, service account, App Check, an explicit `allow` with a
-// presence check, REGISTRY, and error mapping plus logging. The version gate, zod input and output, `limits`,
-// `gameIdOf`, `principalOf`, strict output and `sv` arrive with #38.
+// `defineCallable` (LLD 5 sections 4 and 5, issue #38): the whole request pipeline, and the only module that imports
+// `onCall`. The steps, in order (section 4.1): step 1 App Check is the framework's; auth presence (2); version gate,
+// then parse (3); `limits` (4); principal, `allow`, the seat guard (5); the handler (6); strict output, `detail` and
+// `sv` (7). A rejection is a body and never an HttpsError; a failure is a mapped HttpsError and never a body (API11).
+//
+// `limits` and the seat guard are stubs in this step (#39 and #41/#42 replace them), and `principalOf` is deliberately
+// thin; see each module's header.
 
-export type PrincipalKind = "host" | "seat" | "spectator" | "guest";
+export { principalOf } from "./principal";
+export type { Principal, PrincipalKind } from "./principal";
+export type { SeatGuard } from "./seatGuard";
+export type { LimitCtx, LimitFn, LimitHandle, LimitSpec } from "./limits";
+export { reject, RejectionError } from "./reject";
+
+export type Body = { ok: boolean } | Rejection;
 
 export const REGION = "us-central1";
 // The `firebase-tools` deploy rejects a bare account name (`fn-runtime`) and resolves this project-relative form to
@@ -16,7 +42,7 @@ export const REGION = "us-central1";
 // code (P2).
 export const FN_RUNTIME = "fn-runtime@";
 
-/** Runtime shapes (LLD 5 section 3.2). `command` here is the shape under test (decision #6); the real `command` differs (512MiB, 40). */
+/** Runtime shapes (LLD 5 section 3.2). `command` here is the shape under test (decision #6); the 512MiB/40 target is not this step. */
 export const RT = {
   command: {
     memory: "256MiB",
@@ -26,7 +52,7 @@ export const RT = {
     maxInstances: 3,
     concurrency: 80,
   },
-  /** The emulator-only store harness (#33, never deployed): the command shape with room for contention backoff (8 attempts) in the integration suites. */
+  /** The emulator-only store harness (#33, never deployed): the command shape with room for the integration suites. */
   harness: {
     memory: "256MiB",
     cpu: 1,
@@ -35,59 +61,231 @@ export const RT = {
     maxInstances: 3,
     concurrency: 80,
   },
-} as const;
-export type RuntimeShape = (typeof RT)[keyof typeof RT];
+} as const satisfies Record<string, RuntimeShape>;
 
-export interface CallableSpec<O extends { ok: boolean }> {
+export interface RuntimeShape {
+  memory: "256MiB" | "512MiB";
+  cpu: 1;
+  timeoutSeconds: number;
+  minInstances?: number | Param<number>;
+  maxInstances: number;
+  concurrency: number;
+  /** Secrets this function reads; bound by the deploy, never in code (LLD 0 section 7). Nothing binds one until #39. */
+  secrets?: SecretParam[];
+}
+
+export interface CallableSpec<I extends { v: number }, O extends Body> {
   name: string;
-  allow: readonly PrincipalKind[]; // explicit, no default (API1); "guest" lets a request without auth through
+  input: z.ZodType<I, any>;
+  /** Strict: every arm is a strictObject, so a field it does not name never leaves (API8). */
+  output: z.ZodType<O, any>;
+  /** Explicit, no default (API1); `guest` only for the pre-membership callables. */
+  allow: readonly PrincipalKind[];
+  /** Present means seats are checked against this game (LLD 4 section 2.2); absent means the guard is never called. */
+  gameIdOf?: (input: I) => GameId;
+  limits: LimitFn<I>;
+  seatGuard?: SeatGuard;
+  deps?: Deps;
   runtime: RuntimeShape;
-  handler: (c: { req: CallableRequest }) => Promise<O>;
+  /** Returns the body (the wrapper adds `sv`), or throws `RejectionError` / a failure. */
+  handler: (c: { input: I; principal: Principal; deps: Deps; limits: LimitHandle; req: CallableRequest }) => Promise<any>;
 }
 
 export interface RegistryEntry {
   allow: readonly PrincipalKind[];
   options: Readonly<Record<string, unknown>>;
+  input: z.ZodType;
+  output: z.ZodType;
+  limits: LimitFn;
+  runtime: RuntimeShape;
+  seatGuard?: SeatGuard;
+  gameIdOf?: (input: never) => GameId;
 }
 
-/** Every callable defined through defineCallable; the exports.json check and the API1 tests read this. */
+/** Every callable defined through `defineCallable`; the exports.json check and the API1 tests read this. */
 export const REGISTRY = new Map<string, RegistryEntry>();
 
-// HttpsError codes that are the caller's doing: logged as `rejected` (INFO), not `error`.
+/** The version gate's answer: the client's `v`, or that the body carries none this server serves. */
+export function gateVersion(data: unknown): { ok: true; clientV: number } | { ok: false; clientV: number } {
+  const v = typeof data === "object" && data !== null ? (data as { v?: unknown }).v : undefined;
+  // An absent, non-number, non-integer or below-1 `v` is the caller's wire version `0`: old enough to be outdated.
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) return { ok: false, clientV: 0 };
+  return v < MIN_V ? { ok: false, clientV: v } : { ok: true, clientV: v };
+}
+
+// LLD 5 section 5.1: StoreError kinds to HttpsError codes. CONTENTION and UNAVAILABLE are retryable and do not page;
+// the caps say LIMIT_REACHED; every other failure is the fixed message.
+const STORE_CODE: Record<StoreErrorKind, "aborted" | "unavailable" | "internal" | "resource-exhausted"> = {
+  CONTENTION: "aborted",
+  UNAVAILABLE: "unavailable",
+  INVARIANT: "internal",
+  AGGREGATE_TOO_LARGE: "resource-exhausted",
+  TOO_MANY_WRITES: "resource-exhausted",
+  ROOM_CODES_EXHAUSTED: "resource-exhausted",
+};
+const RETRYABLE = new Set<StoreErrorKind>(["CONTENTION", "UNAVAILABLE"]);
 const CLIENT_FAULTS = new Set(["unauthenticated", "invalid-argument", "not-found", "permission-denied", "failed-precondition", "already-exists", "out-of-range"]);
 const INTERNAL_MESSAGE = "Something went wrong.";
+const LIMIT_MESSAGE = "LIMIT_REACHED";
+const INVALID_MESSAGE = "INVALID_REQUEST";
+const GATE_REASONS = new Set(["CLIENT_OUTDATED"]);
 
-export function defineCallable<O extends { ok: boolean }>(s: CallableSpec<O>): CallableFunction<unknown, Promise<O>> {
-  const options = { region: REGION, serviceAccount: FN_RUNTIME, enforceAppCheck: true, consumeAppCheckToken: false, ...s.runtime } as const;
-  if (REGISTRY.has(s.name)) throw new Error(`defineCallable: duplicate callable name ${s.name}`);
-  REGISTRY.set(s.name, { allow: s.allow, options });
-  return onCall(options, async (req) => {
-    const t0 = Date.now();
-    // principalKind is omitted until principalOf exists (#38); a wrong value would be worse than none.
-    const line: LogFields = { event: "api.done", callable: s.name };
-    const finish = (outcome: "ok" | "rejected" | "error", reason?: string) => {
-      try {
-        log({ ...line, outcome, ...(reason ? { reason } : {}), latencyMs: Date.now() - t0 });
-      } catch {
-        // Logging must never change the result of a call.
-      }
-    };
-    let out: O;
-    try {
-      if (!req.auth && !s.allow.includes("guest")) throw new HttpsError("unauthenticated", "Sign in required.");
-      out = await s.handler({ req });
-    } catch (e) {
-      if (e instanceof HttpsError) {
-        finish(CLIENT_FAULTS.has(e.code) ? "rejected" : "error", e.code);
-        throw e;
-      }
-      // Anything else: the cause (message and stack, never the request data) goes to the log for Error Reporting;
-      // the client gets a fixed message.
-      logError(e);
-      finish("error", "internal");
-      throw new HttpsError("internal", INTERNAL_MESSAGE);
-    }
-    finish("ok");
-    return out;
-  });
+const DETAILS: Readonly<Record<string, readonly string[]>> = DETAIL_BY_CODE as Readonly<Record<string, readonly string[]>>;
+
+/** A reason the contracts' closed `ErrorCode` set does not contain is a handler bug: it is a body like any other. */
+const CODES: ReadonlySet<string> = new Set(ERROR_CODES);
+const UNKNOWN_REASON = "NOT_AUTHORIZED";
+
+function knownReason(reason: string): ErrorCode {
+  return CODES.has(reason) ? (reason as ErrorCode) : UNKNOWN_REASON;
 }
+
+// The wrapper's clock (the Engine's is injected; this is the end-to-end latency of a call).
+const now = (): number => Date.now();
+
+function safeLog(fields: LogFields): void {
+  try {
+    log(fields);
+  } catch {
+    // Logging must never change the result of a call.
+  }
+}
+
+/** One body builder for every rejection: `detail` survives only when `DETAIL_BY_CODE` allows it for the reason (API3). */
+function bodyOf(e: RejectionError, callable: string): Rejection {
+  const reason = knownReason(String(e.reason));
+  const allowed = DETAILS[reason] ?? [];
+  let detail = e.detail;
+  if (detail !== undefined && !allowed.includes(detail)) {
+    // A bug signal, not request data: the handler built a detail outside the closed set.
+    safeLog({ event: "api.detail.stripped", callable, reason });
+    detail = undefined;
+  }
+  const body: Rejection = { ok: false, reason, version: 0, sv: CONTRACT_V };
+  if (detail !== undefined) body.detail = detail;
+  if (e.retryAfterMs !== undefined) body.retryAfterMs = e.retryAfterMs;
+  // A RATE_LIMITED body always owes a wait time (section 7.1 rounds the remaining lock up to whole seconds).
+  if (reason === "RATE_LIMITED" && body.retryAfterMs === undefined) body.retryAfterMs = 1000;
+  return body;
+}
+
+/** The outcome lines: one `api.done` per call, carrying how far it got (principalKind `none` and clientV `none` before the gate). */
+class CallLog {
+  readonly t0 = now();
+  private kindNow: PrincipalKind | "none" = "none";
+  private v: number | "none" = "none";
+  constructor(private readonly callable: string) {}
+
+  set principalKind(k: PrincipalKind) {
+    this.kindNow = k;
+  }
+
+  set clientV(v: number) {
+    this.v = v;
+  }
+
+  private get base(): LogFields {
+    // `clientV` is absent before the gate (the logger has no "unknown" value); `principalKind` is `none` until step 5.
+    return { event: "api.done", callable: this.callable, principalKind: this.kindNow, clientV: this.v === "none" ? undefined : this.v, latencyMs: now() - this.t0 } as LogFields;
+  }
+
+  /** A rejection body: logged at WARNING, like every `outcome: "rejected"` line (LLD 5 section 9). */
+  rejected(body: Rejection, reason: string): Rejection {
+    safeLog({ ...this.base, outcome: "rejected", reason });
+    return body;
+  }
+
+  /** A malformed body: the log reason carries the zod paths only, never an issue message or a value. Returns the error to throw. */
+  invalid(paths: readonly (readonly PropertyKey[])[]): HttpsError {
+    safeLog({ ...this.base, outcome: "rejected", reason: `${INVALID_MESSAGE}:${paths.map((p) => p.map(String).join(".")).join(",")}` });
+    return new HttpsError("invalid-argument", INVALID_MESSAGE);
+  }
+
+  error(reason: string, e?: unknown): never {
+    safeLog({ ...this.base, outcome: "error", reason });
+    if (e !== undefined) logError(e);
+    throw new HttpsError("internal", INTERNAL_MESSAGE);
+  }
+
+  /** The mapper of LLD 5 section 5.1. Returns a body, or throws the mapped HttpsError. */
+  fail(e: unknown): Rejection {
+    if (e instanceof RejectionError) return this.rejected(bodyOf(e, this.callable), String(e.reason));
+    if (e instanceof HttpsError) {
+      // An HttpsError from a handler (a bug, or the storeHarness's op errors) or from the gate: keep the framework's answer.
+      // A log-only gate reason is its own message; every other code is its own reason.
+      safeLog({ ...this.base, outcome: CLIENT_FAULTS.has(e.code) ? "rejected" : "error", reason: GATE_REASONS.has(e.message) ? e.message : e.code });
+      throw e;
+    }
+    if (e instanceof StoreError) {
+      const code = STORE_CODE[e.kind];
+      safeLog({ ...this.base, outcome: "error", reason: e.kind });
+      if (!RETRYABLE.has(e.kind)) logError(e);
+      // The StoreError message may carry an id or a payload fragment: the client never sees it.
+      throw new HttpsError(code, code === "resource-exhausted" ? LIMIT_MESSAGE : code === "internal" ? INTERNAL_MESSAGE : code);
+    }
+    return this.error("INTERNAL", e);
+  }
+
+  ok(body: Record<string, unknown>): Record<string, unknown> {
+    safeLog({ ...this.base, outcome: "ok" });
+    return body;
+  }
+}
+
+export function defineCallable<I extends { v: number }, O extends Body>(s: CallableSpec<I, O>): CallableFunction<unknown, Promise<O>> {
+  if (REGISTRY.has(s.name)) throw new Error(`defineCallable: duplicate callable name ${s.name}`);
+  const options = { region: REGION, serviceAccount: FN_RUNTIME, enforceAppCheck: true, consumeAppCheckToken: false, ...s.runtime } as const;
+  REGISTRY.set(s.name, {
+    allow: s.allow,
+    options,
+    input: s.input,
+    output: s.output,
+    limits: s.limits,
+    runtime: s.runtime,
+    ...(s.seatGuard === undefined ? {} : { seatGuard: s.seatGuard }),
+    ...(s.gameIdOf === undefined ? {} : { gameIdOf: s.gameIdOf as (input: never) => GameId }),
+  });
+  const guard = s.seatGuard ?? defaultSeatGuard;
+  const deps = s.deps ?? productionDeps;
+
+  return onCall(options, async (req: CallableRequest) => {
+    const line = new CallLog(s.name);
+    try {
+      // 2. Auth presence.
+      if (!req.auth && !s.allow.includes("guest")) throw new HttpsError("unauthenticated", "Sign in required.");
+      // 3a. Version gate: before anything reads the body.
+      const gate = gateVersion(req.data);
+      if (!gate.ok) {
+        // `HttpsError`'s message is the literal log/gate reason (section 5.1: `CLIENT_OUTDATED`), details carry the rest.
+        throw new HttpsError("failed-precondition", "CLIENT_OUTDATED", { reason: "CLIENT_OUTDATED", minV: MIN_V, sv: CONTRACT_V });
+      }
+      line.clientV = gate.clientV;
+      // 3b. Parse: strips unknown fields (the skew tolerance of API9), never echoes a value.
+      const parsed = s.input.safeParse(req.data);
+      if (!parsed.success) throw line.invalid(parsed.error.issues.map((i) => i.path));
+      const input = parsed.data as I;
+      // 4. Rate limit (the allow-all stub until #39: no read, no hash, no secret).
+      const firestore = db();
+      const provider = (req.auth?.token.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider ?? "";
+      // The plan (a builder can refuse: its `throw reject(...)` is a body), then the stub's consume (no read, no secret
+      // until #39). A `limits(...)` bucket's `limit` is the bucket rule; the refuse decision is `consume`'s (#39).
+      const handle = await consume(firestore, await s.limits({ db: firestore, uid: req.auth?.uid ?? null, provider, ip: null, input }));
+      // 5. Principal, `allow`, then the seat guard for a seat on a game-scoped callable.
+      const principal = principalOf(req.auth);
+      line.principalKind = principal.kind;
+      if (!s.allow.includes(principal.kind)) throw new RejectionError("NOT_AUTHORIZED");
+      if (principal.kind === "seat" && s.gameIdOf !== undefined) await guard.assertSeatLive(firestore, principal, s.gameIdOf(input));
+      // 6. The handler.
+      const out = await s.handler({ input, principal, deps, limits: handle, req });
+      // 7. Strict output: a field the schema does not name never leaves; a body that does not parse is a failure.
+      const strict = s.output.safeParse({ ...out, sv: CONTRACT_V });
+      if (!strict.success) line.error("INTERNAL", new Error("output schema failure"));
+      return line.ok(strict.data as Record<string, unknown>) as O;
+    } catch (e) {
+      return line.fail(e) as O;
+    }
+  }) as CallableFunction<unknown, Promise<O>>;
+}
+
+/** @deprecated The wrapper is `defineCallable` (LLD 5 conflict 1). */
+export const callable = defineCallable;

@@ -104,6 +104,8 @@
     "functions/scripts/firebase-config.test.ts": 4,
     "scripts/seed.test.ts": 4,
     "packages/engine/test/roles.test.ts": 3,
-    "packages/engine/test/leak-guard.test.ts": 2
+    "packages/engine/test/leak-guard.test.ts": 2,
+    "functions/src/api/store-mapping.test.ts": 1,
+    "packages/contracts/test/ping.test.ts": 1
   }
 }

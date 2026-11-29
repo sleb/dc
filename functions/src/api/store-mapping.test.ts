@@ -4,7 +4,7 @@ import { HttpsError } from "firebase-functions/v2/https";
 import type { CallableRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import { z } from "zod";
-import { ROOM_CODES_EXHAUSTED, StoreError, mapStoreError } from "../store";
+import { StoreError, mapStoreError } from "../store";
 import { REGISTRY, RT, defineCallable } from "./callable";
 import type { CallableSpec } from "./callable";
 import { NO_LIMITS } from "./limits";
@@ -31,7 +31,9 @@ afterEach(() => {
 const done = () => lines.filter((l) => l.event === "api.done");
 const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
 
-function throwing(e: unknown): CallableSpec<typeof input, typeof output> {
+type In = { v: number };
+type Out = z.infer<typeof output>;
+function throwing(e: unknown): CallableSpec<In, Out> {
   return {
     name: "test-w5",
     input,
@@ -57,8 +59,8 @@ test("W5 a CONTENTION from the real mapping (ABORTED after the retries) is abort
 });
 
 test("W5 resource-exhausted keeps its own HttpsError message", async () => {
-  const err = (await errorOf(defineCallable(throwing(new StoreError(ROOM_CODES_EXHAUSTED, "x"))).run(req({ v: CONTRACT_V })))) as HttpsError;
+  const err = (await errorOf(defineCallable(throwing(new StoreError("ROOM_CODES_EXHAUSTED", "x"))).run(req({ v: CONTRACT_V })))) as HttpsError;
   expect(err.code).toBe("resource-exhausted");
   expect(err.message).toBe("LIMIT_REACHED");
-  expect(done()[0]).toMatchObject({ outcome: "error", reason: ROOM_CODES_EXHAUSTED });
+  expect(done()[0]).toMatchObject({ outcome: "error", reason: "ROOM_CODES_EXHAUSTED" });
 });

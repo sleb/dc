@@ -15,7 +15,8 @@ const fns = getFunctions(app, "us-central1");
 connectFunctionsEmulator(fns, "127.0.0.1", 5001);
 
 test("I1 ping returns ok and a Node 22 version (P9)", async () => {
-  const res = await httpsCallable<unknown, { ok: boolean; node: string }>(fns, "ping")({});
+  // `ping` runs through the wrapper since #38: it carries the wire version it gates on.
+  const res = await httpsCallable<unknown, { ok: boolean; node: string }>(fns, "ping")({ v: 1 });
   expect(res.data.ok).toBe(true);
   expect(res.data.node.startsWith("v22")).toBe(true);
 });

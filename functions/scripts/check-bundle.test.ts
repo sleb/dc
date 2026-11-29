@@ -137,11 +137,11 @@ describe("check-bundle", () => {
     }
   });
 
-  test("H1 the real lists: exports.emulator.json is exactly storeHarness, disjoint from exports.json", async () => {
+  test("H1 the real lists: exports.emulator.json is exactly storeHarness and gate, disjoint from exports.json", async () => {
     const root = join(import.meta.dir, "..");
     const emulator = JSON.parse(await Bun.file(join(root, "exports.emulator.json")).text()) as string[];
     const deployed = JSON.parse(await Bun.file(join(root, "exports.json")).text()) as string[];
-    expect(emulator).toEqual(["storeHarness"]);
+    expect(emulator).toEqual(["storeHarness", "gate"]);
     expect(deployed.filter((n) => emulator.includes(n))).toEqual([]);
   });
 });
