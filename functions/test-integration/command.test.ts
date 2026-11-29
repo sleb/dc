@@ -7,6 +7,7 @@ import type { RateLimitDoc } from "../src/api/limits";
 import { keyHash } from "../src/api/hash";
 import { idemId } from "../src/store";
 import { EMULATOR_SECRETS } from "../../scripts/write-emulator-secrets";
+import { pid } from "./store/support/ids";
 import {
   anonymousClient,
   db,
@@ -34,10 +35,6 @@ import {
 // App Check presence check are the emulator's; real enforcement stays the staging smoke (LLD 5 section 10.5).
 
 const SALT = EMULATOR_SECRETS.RATE_LIMIT_HASH_SALT;
-const pidOf = (n: number): string => {
-  const B32 = "abcdefghijklmnopqrstuvwxyz234567";
-  return `p_aaaaaa${B32[Math.floor(n / 32) % 32] ?? "a"}${B32[n % 32] ?? "a"}`;
-};
 
 const updateTimeOf = async (gameId: string): Promise<number | null> => (await db.doc(`games/${gameId}`).get()).updateTime?.toMillis() ?? null;
 const idemDoc = (gameId: string, uid: string, key: string) => db.collection(`games/${gameId}/idem`).doc(idemId({ kind: "user", uid }, key));
@@ -230,7 +227,7 @@ describe("V12 the §10.2 rows", () => {
     async () => {
       const t = await setupGame({ seatCount: 2 });
       const seat = t.seats[1]!;
-      const seatDoc = db.doc(`games/${t.gameId}/seats/${pidOf(2)}`);
+      const seatDoc = db.doc(`games/${t.gameId}/seats/${pid(2)}`);
 
       // Revoked: the removal is visible to the next command without waiting for token expiry.
       await seatDoc.update({ revokedAt: Date.now() });
@@ -238,9 +235,15 @@ describe("V12 the §10.2 rows", () => {
       expect(revoked).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 0 });
       await seatDoc.update({ revokedAt: null });
 
-      // A token minted for an older epoch is refused after a reissue (K-B).
-      const older = await seatSession(t.gameId, pidOf(2), 1);
-      expect(expectRejection(await attempt(older, t.gameId, "startGame", {}))).toMatchObject({ reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 0 });
+      // A token minted before a reissue: the seat doc is at epoch 1 and the older token carries `ep: 0` (K-B), so the
+      // reissue killed it whether it was redeemed then or now.
+      await seatDoc.update({ epoch: 1 });
+      const mintedBeforeReissue = await seatSession(t.gameId, pid(2), 0);
+      expect(expectRejection(await attempt(mintedBeforeReissue, t.gameId, "startGame", {}))).toMatchObject({ reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 0 });
+      // The direction a client bug or a forged claim would take: a token ahead of the doc's current epoch is refused too.
+      const aheadOfDoc = await seatSession(t.gameId, pid(2), 2);
+      expect(expectRejection(await attempt(aheadOfDoc, t.gameId, "startGame", {}))).toMatchObject({ reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 0 });
+      await seatDoc.update({ epoch: 0 });
 
       // A sign-in at or before `notBefore` is refused; the comparison is strict and second-granular.
       const claims = await seat.auth.currentUser!.getIdTokenResult();

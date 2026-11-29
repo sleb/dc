@@ -326,7 +326,8 @@ test("V2 a request failing at step N never reaches step N+1 (API2)", async () =>
     expect(s.order).toEqual(["limits"]);
     expect(s.guards).toHaveLength(0);
   }
-  // 5. The seat guard refuses (stub): the handler never runs.
+  // 5. The seat guard refuses (`rejectingGuards`, injected here): the handler never runs. The real default's refusals are
+  // `seatGuard.test.ts`'s serial, and #42 extends the file, not this pipeline.
   {
     const s = spy();
     const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-order-6", allow: ["seat"], seatGuard: rejectingGuards }));
@@ -771,14 +772,13 @@ test("V11 the seat guard is called with the db, the seat principal, gameIdOf(inp
   expect(GameIdSchema.safeParse(GID).success).toBe(true);
 });
 
-test("V11 a spectator principal never calls the seat guard; the guard is the only cross-game refusal this step ships", async () => {
+test("V11 a spectator principal never calls the seat guard", async () => {
   const s = spy();
   const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { allow: ["guest", "spectator"], name: "test-spectator" }));
   await call(fn, { data: { v: CONTRACT_V, n: 1 }, auth: { uid: "anon", token: { firebase: { sign_in_provider: "anonymous", identities: {} } } } });
   expect(s.guards).toHaveLength(0);
   expect(done()[0]).toMatchObject({ principalKind: "spectator" });
-  // The stub guard refuses every seat, whatever the game: the real rules are #41/#42.
-  expect(rejectingGuards.assertSeatLive).toBeFunction();
+  // A spectator is not a seat, so no guard runs; the guard itself is `seatGuard.test.ts` (the real refusals, #42 extends).
 });
 
 // --- the logger surface the wrapper calls ---

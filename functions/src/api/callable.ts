@@ -305,6 +305,12 @@ class CallLog {
   }
 }
 
+/**
+ * The guard a spec runs with: its own, else the real default (LLD 4 section 2.2's refusal half). Exported so a unit test
+ * pins the wrapper's actual resolution, not a copy of it; #42's callables do not pass one either.
+ */
+export const guardFor = (s: { seatGuard?: SeatGuard }): SeatGuard => s.seatGuard ?? defaultSeatGuard;
+
 export function defineCallable<I extends { v: number }, O extends Body>(s: CallableSpec<I, O>): CallableFunction<unknown, Promise<O>> {
   if (REGISTRY.has(s.name)) throw new Error(`defineCallable: duplicate callable name ${s.name}`);
   const options = { region: REGION, serviceAccount: FN_RUNTIME, enforceAppCheck: true, consumeAppCheckToken: false, ...s.runtime } as const;
@@ -318,7 +324,7 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
     ...(s.seatGuard === undefined ? {} : { seatGuard: s.seatGuard }),
     ...(s.gameIdOf === undefined ? {} : { gameIdOf: s.gameIdOf as (input: never) => GameId }),
   });
-  const guard = s.seatGuard ?? defaultSeatGuard;
+  const guard = guardFor(s);
   const deps = s.deps ?? productionDeps;
 
   return onCall(options, async (req: CallableRequest) => {

@@ -54,6 +54,14 @@ describe("V2 CommandResponseSchema", () => {
     expect(ok(success({ principalKind: "host" }))).toBe(false);
   });
 
+  test("a negative version, draftSeq or sv fails on the success arm (matching RejectionSchema.version)", () => {
+    expect(ok(success({ version: -1 }))).toBe(false);
+    expect(ok(success({ draftSeq: -1 }))).toBe(false);
+    expect(ok(success({ sv: -1 }))).toBe(false);
+    // The bounds mirror the rejection arm's, which already refuses a negative decision version.
+    expect(ok({ ok: false, reason: "STALE", version: -1, sv: 1 })).toBe(false);
+  });
+
   test("a missing key on the success arm fails", () => {
     for (const key of ["ok", "version", "view", "replay", "sv"]) {
       const body: Record<string, unknown> = success();

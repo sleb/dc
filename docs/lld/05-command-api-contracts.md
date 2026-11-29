@@ -544,7 +544,7 @@ Window is 1 h unless stated. `lock` 0 means "until the window ends". Limits and 
 | `spectate_ip` | ipHash | 60 | 0 | attempt | `spectate` |
 | `reissue_uid` | uid | 30 | 0 | attempt | `reissueRejoinLink` |
 | `signout_uid` | uid | 5 | 0 | attempt | `signOutEverywhere` |
-| `vote_uid` | uid (spectator `castVote`) | 60 | 0 | attempt | `command` |
+| `vote_uid` | uid (any anonymous caller) | 60 | 0 | attempt | `command` — any anonymous caller (`castVote` intended; a refused spectator `startGame` spends it too, as V10 asserts) |
 | `cmd_uid` | uid | 600 | 5 min | attempt | `command` except `saveDraft` and spectator votes |
 | `draft_uid` | uid | 900 | 5 min | attempt | `command` `saveDraft` |
 | `create_uid` | host uid | 10 | 0 | attempt | `createGame` |

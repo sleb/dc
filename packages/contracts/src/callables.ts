@@ -9,16 +9,16 @@ import { GameViewSchema } from "./view";
 //
 // A text-only `saveDraft` has no new aggregate version; it returns the unchanged `version`/`view` and a new `draftSeq`.
 // On a ledger replay `version` is the original commit and may be lower than `view.version` (LLD 3 section 5.4).
-const Int = z.number().int();
+const NonNegInt = z.number().int().min(0);
 
 export const CommandResponseSchema = z.union([
   z.strictObject({
     ok: z.literal(true),
-    version: Int,
+    version: NonNegInt,
     view: GameViewSchema,
-    draftSeq: Int.optional(),
+    draftSeq: NonNegInt.optional(),
     replay: z.boolean(),
-    sv: Int,
+    sv: NonNegInt,
   }),
   RejectionSchema,
 ]);

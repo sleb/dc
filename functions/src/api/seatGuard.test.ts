@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Firestore } from "firebase-admin/firestore";
 import type { GameId, PlayerId } from "@dc/contracts";
-import { REGISTRY } from "./callable";
+import { guardFor, REGISTRY } from "./callable";
 import type { Seat } from "./seatGuard";
 import { defaultSeatGuard, liveSeats, rejectingGuards } from "./seatGuard";
 // The entry registers `command`, the game-scoped spec V7 checks the default guard against.
@@ -80,11 +80,27 @@ describe("V6 assertSeatLive refusals", () => {
     expect(await liveSeats.assertSeatLive(after.db, seat({ authTime: 1_001 }), GAME, 2_000)).toBeUndefined();
   });
 
-  test("an absent notBefore is 0, and a minimal {uid, epoch} doc is a live seat", async () => {
-    const minimal = fake({ uid: UID, epoch: 0 });
-    expect(await liveSeats.assertSeatLive(minimal.db, seat({ authTime: 1 }), GAME, 2_000)).toBeUndefined();
-    // authTime 0 is not strictly after the absent notBefore's 0.
-    expect(await refusalOf(liveSeats.assertSeatLive(minimal.db, seat({ authTime: 0 }), GAME, 2_000))).toMatchObject(REFUSAL);
+  test("a doc without revokedAt is a refusal: the field is required, not live-by-default", async () => {
+    // A backfill or a partial #42 write that drops the field must not admit a seat (fail closed, as LLD 4 2.2's sketch).
+    const absent = fake({ uid: UID, epoch: 0, notBefore: 0 });
+    expect(await refusalOf(liveSeats.assertSeatLive(absent.db, seat(), GAME, 2_000))).toMatchObject(REFUSAL);
+    const undefinedField = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: undefined });
+    expect(await refusalOf(liveSeats.assertSeatLive(undefinedField.db, seat(), GAME, 2_000))).toMatchObject(REFUSAL);
+    // A non-number (a `Timestamp`, say) is not null either: refuse rather than coerce.
+    const stamp = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: { seconds: 1, nanoseconds: 0 } });
+    expect(await refusalOf(liveSeats.assertSeatLive(stamp.db, seat(), GAME, 2_000))).toMatchObject(REFUSAL);
+    // Only an explicit null passes.
+    const live = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null });
+    expect(await liveSeats.assertSeatLive(live.db, seat(), GAME, 2_000)).toBeUndefined();
+  });
+
+  test("a missing or non-number notBefore is a refusal: the field is required and seconds, never 0", async () => {
+    const absent = fake({ uid: UID, epoch: 0, revokedAt: null });
+    expect(await refusalOf(liveSeats.assertSeatLive(absent.db, seat(), GAME, 2_000))).toMatchObject(REFUSAL);
+    const stamp = fake({ uid: UID, epoch: 0, revokedAt: null, notBefore: { seconds: 1, nanoseconds: 0 } });
+    expect(await refusalOf(liveSeats.assertSeatLive(stamp.db, seat(), GAME, 2_000))).toMatchObject(REFUSAL);
+    const zero = fake({ uid: UID, epoch: 0, revokedAt: null, notBefore: 0 });
+    expect(await liveSeats.assertSeatLive(zero.db, seat({ authTime: 1 }), GAME, 2_000)).toBeUndefined();
   });
 
   test("a pass reads only the seat and writes nothing (firstSignInAt is #42)", async () => {
@@ -107,6 +123,22 @@ describe("V7 the default guard", () => {
       expect(name).toBe("command");
       expect(entry.seatGuard ?? defaultSeatGuard).toBe(defaultSeatGuard);
     }
+  });
+
+  test("a game-scoped spec with no seatGuard resolves to the real guard and refuses a missing seat doc by reading it", async () => {
+    const entry = REGISTRY.get("command");
+    expect(entry).toBeDefined();
+    // `command` declares no override, so the wrapper's own resolution binds the real guard for it.
+    expect(entry?.seatGuard).toBeUndefined();
+    expect(entry?.gameIdOf).toBeFunction();
+    expect(guardFor({})).toBe(liveSeats);
+    const gameId = entry!.gameIdOf!({ gameId: GAME } as never);
+    expect(gameId).toBe(GAME);
+    // Drive a seat through that resolution. A missing doc is a refusal *by a seat read*: an accept-all default passes and
+    // `rejectingGuards` refuses without reading, so both are red here as well as in the emulator suite.
+    const f = fake(null);
+    expect(await refusalOf(guardFor({}).assertSeatLive(f.db, seat(), gameId, 2_000))).toMatchObject(REFUSAL);
+    expect(f.paths).toEqual([SEAT_PATH]);
   });
 
   test("rejectingGuards still refuses with the same body", async () => {

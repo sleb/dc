@@ -27,9 +27,9 @@ export type SeatGuard = {
 interface SeatDoc {
   uid?: unknown;
   epoch?: unknown;
-  /** Seconds since the epoch; `ceilToSecond(now)` at a reissue or revocation. Absent means 0. */
+  /** Seconds since the epoch; `ceilToSecond(now)` at a reissue or revocation. Required as of #40's guard (fail closed). */
   notBefore?: unknown;
-  /** A number once revoked; null or absent while live. */
+  /** `null` while live, a number once revoked. Required as of #40's guard: absent is *not* live (fail closed). */
   revokedAt?: unknown;
 }
 
@@ -42,13 +42,15 @@ export const liveSeats: SeatGuard = {
     if (p.gameId !== gameId) throw reject("NOT_AUTHORIZED");
     const snap = await db.doc(seatPath(gameId, p.playerId)).get();
     const d = snap.data() as SeatDoc | undefined;
-    const notBefore = typeof d?.notBefore === "number" ? d.notBefore : 0;
+    // Fail closed on both time fields, exactly as LLD 4 section 2.2's sketch does: `revokedAt` must be the literal null
+    // (an absent or non-number value is a doc written wrong, not a live seat) and `notBefore` must be a number
+    // (`!(authTime > notBefore)` is true for a missing or non-number field). Both are written by every seat writer.
     if (
       d === undefined ||
-      (d.revokedAt !== null && d.revokedAt !== undefined) ||
+      d.revokedAt !== null ||
       d.uid !== p.uid ||
       d.epoch !== p.ep ||
-      !(p.authTime > notBefore)
+      !(typeof d.notBefore === "number" && p.authTime > d.notBefore)
     ) {
       throw reject("NOT_AUTHORIZED", "seat_revoked");
     }
