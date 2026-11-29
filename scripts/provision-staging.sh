@@ -312,6 +312,11 @@ step_secrets() { # V11. Values are generated and piped; they are never printed o
         done || true
     gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:$FN_SA" \
       --role=roles/secretmanager.secretAccessor --project "$PROJECT" >/dev/null
+    # ci-deployer binds each secret to a function at deploy time, and firebase-tools reads the secret's metadata
+    # (`secretmanager.secrets.get`) to do it. Metadata only: `roles/secretmanager.viewer` cannot read a payload
+    # (`versions.access` stays with fn-runtime), so the "only fn-runtime may read" rule above still holds (#87).
+    gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:$CI_SA" \
+      --role=roles/secretmanager.viewer --project "$PROJECT" >/dev/null
   done
 }
 

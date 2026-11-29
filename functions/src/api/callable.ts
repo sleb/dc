@@ -46,10 +46,12 @@ export type Body = { ok: boolean } | Rejection;
 export type HandlerBody<O> = O extends unknown ? Omit<O, "sv"> : never;
 
 export const REGION = "us-central1";
-// The `firebase-tools` deploy rejects a bare account name (`fn-runtime`) and resolves this project-relative form to
-// `fn-runtime@<projectId>.iam.gserviceaccount.com` (proven by the first deploy, #15); the project id stays out of the
-// code (P2).
-export const FN_RUNTIME = "fn-runtime@";
+// The runtime identity, spelled as a project-id parameter so the id stays out of the source (P2) and the CLI resolves it
+// to the full email at deploy time (`build.js` resolves `{{ params.PROJECT_ID }}` in `serviceAccount`). Two deploys taught
+// this: a bare `fn-runtime` makes the CLI drop the function silently (#15), and the shorthand `fn-runtime@` reaches the
+// function API fine but is passed verbatim to Secret Manager's `setIamPolicy` when a function binds a secret, which
+// rejects it with 400 "Invalid service account (fn-runtime@)" (#87).
+export const FN_RUNTIME = "fn-runtime@{{ params.PROJECT_ID }}.iam.gserviceaccount.com";
 
 /** The two salts `command` (and through the shared shape, `ping`) reads at step 4 (LLD 5 sections 3.2 and 7.1). */
 const LIMIT_SECRETS: SecretParam[] = [RATE_LIMIT_HASH_SALT, LOG_HASH_SALT];
