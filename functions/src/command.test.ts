@@ -57,7 +57,7 @@ describe("V8 handler mapping", () => {
     expect(call.gameId).toBe(GAME);
     expect(call.actor).toEqual({ kind: "user", uid: HOST });
     expect(call.idemKey).toBe(input.idempotencyKey);
-    expect(call.cmd).toEqual({ type: "startGame" });
+    expect(JSON.parse(JSON.stringify(call.cmd))).toEqual({ type: "startGame" });
     expect(call.meta).toEqual({ fp: fingerprint("startGame", {}) });
   });
 

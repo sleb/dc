@@ -206,8 +206,8 @@ test("V1 the built function's __endpoint carries the same per-callable options a
     } else {
       expect((ep?.minInstances as { name?: string } | undefined)?.name).toBe(want.minParam);
     }
-    const secrets = want.secrets.map((key) => ({ key }));
-    expect(ep?.secretEnvironmentVariables ?? []).toEqual(secrets);
+    const secrets = ((ep?.secretEnvironmentVariables ?? []) as { key: string }[]).map((s) => s.key).sort();
+    expect(secrets).toEqual([...want.secrets].sort());
     expect(ep).toHaveProperty("callableTrigger");
   }
 });

@@ -42,7 +42,9 @@ describe("V6 assertSeatLive refusals", () => {
     const f = fake({ uid: UID, epoch: 0 });
     // The claimed game is `gameId`; the seat's token names OTHER. No document may be read.
     const e = await refusalOf(liveSeats.assertSeatLive(f.db, seat({ gameId: OTHER }), GAME, 2_000));
-    expect(e).toMatchObject(REFUSAL);
+    // LLD 4's cross-game refusal is the bare NOT_AUTHORIZED (no `seat_revoked`: no seat of *this* game was involved).
+    expect(e).toMatchObject({ name: "RejectionError", reason: "NOT_AUTHORIZED", version: 0 });
+    expect((e as { detail?: unknown }).detail).toBeUndefined();
     expect(f.paths).toEqual([]);
   });
 

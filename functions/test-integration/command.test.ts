@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CONTRACT_V, CommandResponseSchema } from "@dc/contracts";
-import type { Rejection } from "@dc/contracts";
+import type { CommandResponse, Rejection } from "@dc/contracts";
 import { Timestamp } from "firebase-admin/firestore";
 import { BUCKETS } from "../src/api/limits";
 import type { RateLimitDoc } from "../src/api/limits";
@@ -44,6 +44,11 @@ const idemDoc = (gameId: string, uid: string, key: string) => db.collection(`gam
 const rateDoc = (kind: string, raw: string) => db.collection("rateLimits").doc(`${kind}_${keyHash(SALT, kind, raw)}`);
 const counterOf = async (kind: string, raw: string): Promise<RateLimitDoc | undefined> => (await rateDoc(kind, raw).get()).data() as RateLimitDoc | undefined;
 const rejectionKeys = (b: Rejection): string[] => Object.keys(b).sort();
+const phaseOf = (b: CommandResponse): string => {
+  if (!b.ok) throw new Error(`phaseOf: rejection ${JSON.stringify(b)}`);
+  if (b.view.kind !== "live") throw new Error("phaseOf: a departed view has no phase");
+  return b.view.phase;
+};
 
 describe("V11 the scripted game", () => {
   test(
@@ -64,7 +69,7 @@ describe("V11 the scripted game", () => {
         expect(body.view.version).toBeGreaterThanOrEqual(views.get(uid) ?? 0);
         expect(body.view.version).toBeLessThanOrEqual(body.version);
         views.set(uid, body.view.version);
-        phases.add(body.view.phase);
+        phases.add(phaseOf(body));
       }
       expect(final.phase).toBe("ENDED");
       expect([...phases]).toEqual(expect.arrayContaining(["WRITING", "PLAYING", "FINISHED"]));
@@ -83,7 +88,7 @@ describe("V12 the §10.2 rows", () => {
   test(
     "auth missing, server-only type, v:0, skew and cross-game are answered before any write",
     async () => {
-      const t = await setupGame({ seatCount: 1 });
+      const t = await setupGame({ seatCount: 2 });
       const before = await updateTimeOf(t.gameId);
 
       // Auth missing: App Check present, no ID token.
@@ -106,7 +111,7 @@ describe("V12 the §10.2 rows", () => {
 
       // Skew: `v` above the server's and an unknown field are accepted, and the field never leaves.
       const skew = expectOk(await attempt(t.host, t.gameId, "startGame", {}, { v: CONTRACT_V + 1, extra: { futureField: "STRIP-SENTINEL" } }));
-      expect(skew.view.phase).toBe("WRITING");
+      expect(phaseOf(skew)).toBe("WRITING");
       expect(JSON.stringify(skew)).not.toContain("STRIP-SENTINEL");
 
       // Cross-game: a seat of one game may not act in another, and the other aggregate is never read.
@@ -168,7 +173,7 @@ describe("V12 the §10.2 rows", () => {
       expect(closeStale.reason).toBe("STALE");
       g = await state(t);
       const closed = expectOk(await attempt(t.host, t.gameId, "closeSubmissions", {}, { expectedVersion: g.round!.changedAtVersion }));
-      expect(closed.view.phase).toBe("PLAYING");
+      expect(phaseOf(closed)).toBe("PLAYING");
       g = await state(t);
       expect(g.round?.phase).toBe("JUDGING");
       const judge = g.players.find((p) => p.id === g.round!.judgeId)!;
@@ -255,7 +260,7 @@ describe("V12 the §10.2 rows", () => {
   test(
     "a spectator is refused everything but castVote, and vote_uid is spent either way",
     async () => {
-      const t = await setupGame({ seatCount: 1 });
+      const t = await setupGame({ seatCount: 2 });
       const spectator = await spectatorSession();
       const refused = expectRejection(await attempt(spectator, t.gameId, "startGame", {}));
       expect(refused).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED", version: 0 });
@@ -263,7 +268,8 @@ describe("V12 the §10.2 rows", () => {
       // `castVote` reaches the Engine and returns its answer (guard 0, INVALID_ARGUMENT until M7 registers it), never NOT_AUTHORIZED.
       const vote = expectRejection(await attempt(spectator, t.gameId, "castVote", { round: 1, submissionId: "c_aaaaaaaaaa" }));
       expect(vote.reason).toBe("INVALID_ARGUMENT");
-      expect(vote.version).toBe(0);
+      // Guard 0 still read the aggregate, so the decision version is the game's version (not the wire's 0).
+      expect(vote.version).toBe((await state(t)).version);
       expect(await counterOf("vote_uid", spectator.uid)).toMatchObject({ count: 2 });
     },
     120_000,
@@ -274,7 +280,7 @@ describe("V13 the limiter through the callable", () => {
   test(
     "cmd_uid, draft_uid and vote_uid are consumed under hashed ids, and a crafted limit denies without touching the aggregate",
     async () => {
-      const t = await setupGame({ seatCount: 1 });
+      const t = await setupGame({ seatCount: 2 });
       const spectator = await spectatorSession();
       // One command of each kind: a host command, a draft and a spectator vote.
       expectOk(await attempt(t.host, t.gameId, "startGame", {}));
@@ -295,13 +301,15 @@ describe("V13 the limiter through the callable", () => {
       }
 
       // A crafted counter at the row's limit: the next call is RATE_LIMITED with a whole-second wait and no write.
+      // The limit is §7.3's 600; `Param.value()` is 0 outside the Functions runtime, so the number is restated here (the
+      // function process reads the real 600). The window and lock are plain numbers on the row.
       const row = BUCKETS.cmd_uid;
       const now = Date.now();
       const windowStart = Math.floor(now / row.windowMs) * row.windowMs;
       await rateDoc("cmd_uid", t.host.uid).set({
         kind: "cmd_uid",
         windowStart,
-        count: row.limit.value(),
+        count: 600,
         lockedUntil: null,
         expiresAt: Timestamp.fromMillis(windowStart + 2 * row.windowMs),
       });
