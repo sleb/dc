@@ -133,8 +133,9 @@ describe("V12 the §10.2 rows", () => {
       await toSubmitting(t);
       let g = await state(t);
       const round = g.round!;
-      const seat = t.seats[0]!;
-      const me = g.players.find((p) => p.uid === seat.uid)!;
+      // The judge draw is seeded from the game's CSPRNG, so pick a player who is actually a writer this round.
+      const me = g.players.find((p) => p.status === "active" && round.roster.includes(p.id) && p.id !== round.judgeId && p.hand.length >= 2)!;
+      const seat = sessionOf(t, me.uid);
       const card = me.hand[0]!;
       const otherCard = me.hand[1]!;
 
