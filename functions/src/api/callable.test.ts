@@ -11,7 +11,8 @@ import emulatorList from "../../exports.emulator.json";
 import { log } from "../log";
 import { StoreError } from "../store/errors";
 import { storeHarness } from "../harness/store";
-import { callable, defineCallable, gateVersion, REGISTRY, RT } from "./callable";
+import { gateSpec } from "../gate";
+import { callable, defineCallable, gateVersion, invalidRequest, REGISTRY, RT } from "./callable";
 import type { CallableSpec } from "./callable";
 import { keyHash } from "./hash";
 import type { LimitCtx } from "./limits";
@@ -121,7 +122,7 @@ function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
 test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec declares allow, limits, input, output and runtime (API1)", () => {
   const real = [...REGISTRY.keys()].filter((k) => !k.startsWith("test-") && !EMULATOR_ONLY.has(k));
   expect(real.sort()).toEqual([...callables].filter((n) => n !== "gate").sort());
-  expect(real.sort()).toEqual(["ping"]);
+  expect(real.sort()).toEqual(["command", "ping"]);
   // Every deployed callable: the gate probe when the emulator gate is open, `ping` otherwise.
   for (const name of callables.filter((n) => n !== "gate" || process.env["FUNCTIONS_EMULATOR"] === "true")) {
     const s = REGISTRY.get(name);
@@ -137,7 +138,7 @@ test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec
 test("V1 an emulator-only export is never in the deployed registry or exports.json", () => {
   // The probe is emulator-only: in exports.emulator.json (never deployed) and named in exports.json just long enough for the red commit to declare it.
   expect(emulatorList).toEqual(expect.arrayContaining(["gate", "storeHarness"]));
-  expect(callables.filter((n) => n !== "gate")).toEqual(["ping"]);
+  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "ping"]);
   // The gate probe is registered only when the emulator gate is open (this suite runs without FUNCTIONS_EMULATOR).
   expect(REGISTRY.has("gate")).toBe(process.env["FUNCTIONS_EMULATOR"] === "true");
   expect(REGISTRY.has("test-spy")).toBe(false);
@@ -146,36 +147,67 @@ test("V1 an emulator-only export is never in the deployed registry or exports.js
   expect(storeHarness).toBeUndefined();
 });
 
-test("V1 registry options: region, service account, App Check, the runtime shape and both salts bound (API1, LLD 5 sections 3.2 and 7.1)", () => {
+// V1 (LLD 5 sections 3.1 and 3.2): `command` carries the deploy shape; `ping` (and the emulator `gate` probe) carry the
+// small probe shape with no secrets. The table is per callable so a shape copy-paste cannot pass.
+const SHAPES = {
+  command: { memory: "512MiB", cpu: 1, timeoutSeconds: 30, maxInstances: 20, concurrency: 40, minParam: "COMMAND_MIN_INSTANCES", secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
+  ping: { memory: "256MiB", cpu: 1, timeoutSeconds: 10, maxInstances: 3, concurrency: 20, minParam: null, secrets: [] },
+} as const;
+type Shape = (typeof SHAPES)[keyof typeof SHAPES];
+const shapeOf = (name: string): Shape => {
+  const s = (SHAPES as Record<string, Shape | undefined>)[name];
+  if (s === undefined) throw new Error(`no expected shape for ${name}`);
+  return s;
+};
+
+test("V1 registry options: region, service account, App Check, each callable's runtime shape and its secret bindings (API1, LLD 5 sections 3.2 and 7.1)", () => {
   for (const name of callables.filter((n) => n !== "gate")) {
+    const want = shapeOf(name);
     const o = REGISTRY.get(name)?.options;
     expect(o).toMatchObject({
       region: "us-central1",
       serviceAccount: "fn-runtime@",
       enforceAppCheck: true,
       consumeAppCheckToken: false,
-      cpu: 1,
-      memory: "256MiB",
-      concurrency: 80,
+      cpu: want.cpu,
+      memory: want.memory,
+      timeoutSeconds: want.timeoutSeconds,
+      maxInstances: want.maxInstances,
+      concurrency: want.concurrency,
     });
-    expect((o?.minInstances as { name?: string } | undefined)?.name).toBe("COMMAND_MIN_INSTANCES");
-    // Step 4 reads both salts (the counter key and the log hashes); an unbound salt is a deploy bug (LLD 5 section 7.1).
-    expect((o?.secrets as SecretParam[]).map((p) => p.name).sort()).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
+    if (want.minParam === null) {
+      expect(o?.minInstances).toBe(0);
+    } else {
+      expect((o?.minInstances as { name?: string } | undefined)?.name).toBe(want.minParam);
+    }
+    // `command` reads both salts at step 4; the probe reads none (an unbound salt is a deploy bug for a bucket-bearing callable).
+    const secretNames = ((o?.secrets as SecretParam[] | undefined) ?? []).map((p) => p.name).sort();
+    expect(secretNames).toEqual([...want.secrets]);
   }
-  expect(RT.command.memory).toBe("256MiB");
-  expect(RT.command.concurrency).toBe(80);
-  expect(RT.command.maxInstances).toBe(3);
-  expect(RT.command.timeoutSeconds).toBe(10);
+  // The probe shape itself, and the emulator-only gate's copy of it (the gate is undefined outside the emulator, so its
+  // spec object is what this suite can read; `gateSpec` is not a callable and never deploys).
+  expect(RT.probe).toMatchObject({ memory: "256MiB", cpu: 1, timeoutSeconds: 10, minInstances: 0, maxInstances: 3, concurrency: 20 });
+  expect(RT.probe).not.toHaveProperty("secrets");
+  expect(gateSpec.runtime).toBe(RT.probe);
+  expect(RT.command).toMatchObject({ memory: "512MiB", cpu: 1, timeoutSeconds: 30, maxInstances: 20, concurrency: 40 });
+  expect(RT.harness).toMatchObject({ memory: "256MiB", cpu: 1, timeoutSeconds: 300, maxInstances: 3, concurrency: 80 });
 });
 
-test("V1 the built function's __endpoint carries the same options and both secret bindings", async () => {
+test("V1 the built function's __endpoint carries the same per-callable options and secret bindings", async () => {
   const mod = (await import("../index")) as unknown as Record<string, { __endpoint: Record<string, unknown> }>;
   for (const name of callables.filter((n) => n !== "gate")) {
+    const want = shapeOf(name);
     const ep = mod[name]?.__endpoint;
     expect(ep).toBeDefined();
-    expect(ep).toMatchObject({ region: ["us-central1"], serviceAccountEmail: "fn-runtime@", availableMemoryMb: 256, cpu: 1, concurrency: 80 });
-    expect((ep?.minInstances as { name?: string } | undefined)?.name).toBe("COMMAND_MIN_INSTANCES");
-    expect(ep?.secretEnvironmentVariables).toEqual([{ key: "RATE_LIMIT_HASH_SALT" }, { key: "LOG_HASH_SALT" }]);
+    expect(ep).toMatchObject({ region: ["us-central1"], serviceAccountEmail: "fn-runtime@", cpu: want.cpu, concurrency: want.concurrency, timeoutSeconds: want.timeoutSeconds, maxInstances: want.maxInstances });
+    expect(ep?.availableMemoryMb).toBe(want.memory === "512MiB" ? 512 : 256);
+    if (want.minParam === null) {
+      expect(ep?.minInstances).toBe(0);
+    } else {
+      expect((ep?.minInstances as { name?: string } | undefined)?.name).toBe(want.minParam);
+    }
+    const secrets = want.secrets.map((key) => ({ key }));
+    expect(ep?.secretEnvironmentVariables ?? []).toEqual(secrets);
     expect(ep).toHaveProperty("callableTrigger");
   }
 });
@@ -456,7 +488,47 @@ test("V5 a valid detail is kept", async () => {
   expect(lines.filter((l) => l.event === "api.detail.stripped")).toHaveLength(0);
 });
 
-// --- V6 failures ---
+// --- V4 invalidRequest and V5 api.done.replay ---
+
+test("V4 invalidRequest() is invalid-argument INVALID_REQUEST, keeps the fixed message, drops details and logs one api.done at INVALID_REQUEST", async () => {
+  const s = spy();
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw invalidRequest(); }, name: "test-invalid-request" }));
+  const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
+  expect(err).toBeInstanceOf(HttpsError);
+  expect(err.code).toBe("invalid-argument");
+  expect(err.message).toBe("INVALID_REQUEST");
+  expect(err.details).toBeUndefined();
+  const mine = done().filter((l) => l.callable === "test-invalid-request");
+  expect(mine).toHaveLength(1);
+  expect(mine[0]).toMatchObject({ outcome: "rejected", principalKind: "guest", reason: "INVALID_REQUEST" });
+  // The fixed message is what the client sees, never a value.
+  expect(JSON.stringify([err.message, err.details])).not.toContain("INVALID_REQUEST:");
+});
+
+test("V5 api.done carries replay:true on a replayed success body and nothing when replay is false or absent (LLD 5 section 9)", async () => {
+  const replayOut = z.union([okSchema, z.strictObject({ ok: z.literal(true), n: z.number().int(), replay: z.literal(true), sv: z.number().int() })]);
+  const fn = defineCallable<SpyIn, z.infer<typeof replayOut>>({
+    name: "test-replay-line",
+    input: inputShape,
+    output: replayOut,
+    allow: ["guest"],
+    limits: () => NO_LIMITS,
+    runtime: RT.command,
+    handler: async () => ({ ok: true as const, n: 1, replay: true as const }),
+  });
+  await call(fn, { data: { v: CONTRACT_V, n: 1 } });
+  expect(done().filter((l) => l.callable === "test-replay-line")).toHaveLength(1);
+  expect(done().filter((l) => l.callable === "test-replay-line")[0]).toMatchObject({ outcome: "ok", replay: true });
+  // A body with replay:false (or none, like `ping`) has no `replay` field on the line.
+  const s = spy();
+  const plain = defineCallable<SpyIn, SpyOut>(spySpec(s, { name: "test-no-replay-line" }));
+  await call(plain, { data: { v: CONTRACT_V, n: 1 } });
+  expect(done().filter((l) => l.callable === "test-no-replay-line")[0]).not.toHaveProperty("replay");
+  await call((await import("../index")).ping, { data: { v: CONTRACT_V } });
+  expect(lines.filter((l) => l.event === "api.done" && l.callable === "ping").at(-1)).not.toHaveProperty("replay");
+});
+
+
 
 const KINDS: [string, ConstructorParameters<typeof StoreError>[0], HttpsError["code"]][] = [
   ["CONTENTION", "CONTENTION", "aborted"],
@@ -661,17 +733,18 @@ test("V10 every registry builder returns a hashed key with no raw IP, and every 
   const ctx: LimitCtx<{ v: number }> = { uid: "uid-1", provider: "anonymous", ipHash: "a".repeat(32), input: ctxInput, db: db() };
   expect("ip" in ctx).toBe(false);
   expect(await consume(ctx.db as never, [])).toBeDefined();
-  const entries = [...REGISTRY.values()];
+  const entries = [...REGISTRY.entries()];
   expect(entries.length).toBeGreaterThan(0);
-  for (const entry of entries) {
+  for (const [name, entry] of entries) {
     const specs = await entry.limits(ctx);
     expect(Array.isArray(specs)).toBe(true);
     for (const spec of specs) {
       expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
       expect(JSON.stringify(spec)).not.toContain(RAW_IP);
     }
-    // Step 4 reads both salts for every deployed callable: the rate key and the log hashes.
-    expect(((entry.options.secrets as SecretParam[] | undefined) ?? []).map((p) => p.name).sort()).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
+    // Only the bucket-bearing callable binds the salts: `ping` must not need one (LLD 5 section 7.1).
+    const secrets = ((entry.options.secrets as SecretParam[] | undefined) ?? []).map((p) => p.name).sort();
+    expect(secrets).toEqual(name === "command" ? ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] : []);
   }
 });
 
