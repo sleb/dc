@@ -1,6 +1,11 @@
-// The seat guard (LLD 5 section 4.2 step 5, LLD 4 section 2.2 `assertSeatLive`). This is a STUB: `#41`/`#42` own the real
-// rules (the `seats/{playerId}` read, the epoch and `authTime > notBefore` checks, the `firstSignInAt` stamp) and replace
-// this file. The stub refuses every seat, so nothing that ships in #38 trusts a seat without a live check.
+// The seat guard (LLD 5 section 4.2 step 5, LLD 4 section 2.2 `assertSeatLive`). #40 ships the refusal half as the real
+// default for every game-scoped callable: cross-game, missing doc, `revokedAt`, a uid mismatch, a token `ep` that is not the
+// seat's current epoch, and an `authTime` not strictly after `notBefore`. Minting, the join/replay flow, reissue,
+// revocation and the `firstSignInAt` stamp stay #42, which extends this file (and adds the stamp, the only write here).
+//
+// One point read, outside the command transaction (ID3). The guard never reads or writes anything else: the aggregate is
+// not touched, so a revoked session is refused before the game is read (ID2), and `firstSignInAt` is untouched (#40's
+// ruling). `rejectingGuards` stays exported for the suites that need a guard that admits nothing.
 
 import type { Firestore } from "firebase-admin/firestore";
 import type { GameId } from "@dc/contracts";
@@ -18,13 +23,42 @@ export type SeatGuard = {
   assertSeatLive(db: Firestore, p: Seat, gameId: GameId, now: number): Promise<void>;
 };
 
-/** Refuses every seat: an honest stub that cannot let a stale seat through. */
+/** The fields the guard reads from `games/{gameId}/seats/{playerId}` (LLD 3 section 2.3, LLD 4 section 6.4). */
+interface SeatDoc {
+  uid?: unknown;
+  epoch?: unknown;
+  /** Seconds since the epoch; `ceilToSecond(now)` at a reissue or revocation. Absent means 0. */
+  notBefore?: unknown;
+  /** A number once revoked; null or absent while live. */
+  revokedAt?: unknown;
+}
+
+const seatPath = (gameId: GameId, playerId: string): string => `games/${gameId}/seats/${playerId}`;
+
+/** The real guard: the six refusals of LLD 4 section 2.2, in the order that reads least. No I/O beyond the one seat read. */
+export const liveSeats: SeatGuard = {
+  async assertSeatLive(db, p, gameId, _now) {
+    // A seat uid is game-scoped; a token for another game is refused before any document is read (ID2).
+    if (p.gameId !== gameId) throw reject("NOT_AUTHORIZED");
+    const snap = await db.doc(seatPath(gameId, p.playerId)).get();
+    const d = snap.data() as SeatDoc | undefined;
+    const notBefore = typeof d?.notBefore === "number" ? d.notBefore : 0;
+    if (
+      d === undefined ||
+      (d.revokedAt !== null && d.revokedAt !== undefined) ||
+      d.uid !== p.uid ||
+      d.epoch !== p.ep ||
+      !(p.authTime > notBefore)
+    ) {
+      throw reject("NOT_AUTHORIZED", "seat_revoked");
+    }
+  },
+};
+
+/** Refuses every seat: kept for the suites that need a guard that admits nothing (and for a rollback lever). */
 export const rejectingGuards: SeatGuard = {
   assertSeatLive: () => Promise.reject(reject("NOT_AUTHORIZED", "seat_revoked")),
 };
 
-/**
- * The spec default: no seat-admitting guard is trusted yet. A spec without a `gameIdOf` never calls it (there is no game
- * to check the seat against); a spec with one refuses every seat until #41/#42 inject the real rules.
- */
-export const defaultSeatGuard: SeatGuard = rejectingGuards;
+/** The spec default: the real guard for every game-scoped callable (LLD 4 section 2.2's refusal half). */
+export const defaultSeatGuard: SeatGuard = liveSeats;
