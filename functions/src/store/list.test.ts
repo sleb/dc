@@ -1,0 +1,57 @@
+import { describe, expect, test } from "bun:test";
+import { hostGameRowOf, hostPageOf } from "./list";
+
+// H5 (LLD 5 sections 3.1 and 3.3, LLD 3 ST8/ST9): the pure half of `listGamesByHost`. A row derives `roomCode` from
+// the aggregate (only LOBBY/WRITING/PLAYING hold a code), `playerCount` from the roster, and a `store.deleting` game is
+// filtered out — but `next` comes from the last *raw* document read, so a filtered row cannot make a page loop. The
+// emulator query itself is H11 (`functions/test-integration/host/list.test.ts`).
+
+type Doc = { id: string; data(): Record<string, unknown>; get(field: string): unknown };
+const doc = (id: string, data: Record<string, unknown>): Doc => ({ id, data: () => data, get: (f) => data[f] });
+const game = (over: Record<string, unknown> = {}) => ({
+  phase: "LOBBY",
+  roomCode: "BCDF",
+  createdAt: 100,
+  players: [{ id: "p_a" }, { id: "p_b" }],
+  store: { deleting: null },
+  ...over,
+});
+const G1 = "a".repeat(20);
+const G2 = "b".repeat(20);
+
+describe("H5 hostGameRowOf", () => {
+  test("H5 roomCode is present only in LOBBY, WRITING and PLAYING", () => {
+    for (const phase of ["LOBBY", "WRITING", "PLAYING"]) expect(hostGameRowOf(G1, game({ phase }))?.roomCode).toBe("BCDF");
+    for (const phase of ["FINISHED", "ENDED"]) expect(hostGameRowOf(G1, game({ phase }))?.roomCode).toBeNull();
+  });
+
+  test("H5 a deleting game is filtered out even in LOBBY", () => {
+    expect(hostGameRowOf(G1, game({ store: { deleting: { at: 1, by: "host" } } }))).toBeNull();
+  });
+
+  test("H5 playerCount is the roster length and createdAt is the aggregate's", () => {
+    expect(hostGameRowOf(G1, game({ players: [{}, {}, {}], createdAt: 42 }))).toEqual({ gameId: G1, roomCode: "BCDF", phase: "LOBBY", playerCount: 3, createdAt: 42 });
+  });
+});
+
+describe("H5 hostPageOf", () => {
+  test("H5 newest-first rows and a short page has next null", () => {
+    const page = hostPageOf([doc(G1, game({ createdAt: 200 }))], 2);
+    expect(page.games.map((g) => g.gameId)).toEqual([G1]);
+    expect(page.next).toBeNull();
+  });
+
+  test("H5 a full raw page yields next from the last raw document, even when that row is filtered", () => {
+    const raw = [doc(G1, game({ createdAt: 200 })), doc(G2, game({ createdAt: 100, store: { deleting: { at: 1, by: "host" } } }))];
+    const page = hostPageOf(raw, 2);
+    expect(page.games.map((g) => g.gameId)).toEqual([G1]);
+    // The cursor is the filtered document: the next page starts after it, so no row is skipped or repeated.
+    expect(page.next).toEqual({ createdAt: 100, gameId: G2 });
+  });
+
+  test("H5 the cursor round-trips as {createdAt, gameId}", () => {
+    const page = hostPageOf([doc(G1, game({ createdAt: 200 })), doc(G2, game({ createdAt: 100 }))], 2);
+    expect(page.next).toEqual({ createdAt: 100, gameId: G2 });
+    expect(JSON.parse(JSON.stringify(page.next))).toEqual({ createdAt: 100, gameId: G2 });
+  });
+});

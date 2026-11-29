@@ -122,7 +122,7 @@ function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
 test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec declares allow, limits, input, output and runtime (API1)", () => {
   const real = [...REGISTRY.keys()].filter((k) => !k.startsWith("test-") && !EMULATOR_ONLY.has(k));
   expect(real.sort()).toEqual([...callables].filter((n) => n !== "gate").sort());
-  expect(real.sort()).toEqual(["command", "ping"]);
+  expect(real.sort()).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "ping", "signOutEverywhere"]);
   // Every deployed callable: the gate probe when the emulator gate is open, `ping` otherwise.
   for (const name of callables.filter((n) => n !== "gate" || process.env["FUNCTIONS_EMULATOR"] === "true")) {
     const s = REGISTRY.get(name);
@@ -138,7 +138,7 @@ test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec
 test("V1 an emulator-only export is never in the deployed registry or exports.json", () => {
   // The probe is emulator-only: in exports.emulator.json (never deployed) and named in exports.json just long enough for the red commit to declare it.
   expect(emulatorList).toEqual(expect.arrayContaining(["gate", "storeHarness"]));
-  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "ping"]);
+  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "ping", "signOutEverywhere"]);
   // The gate probe is registered only when the emulator gate is open (this suite runs without FUNCTIONS_EMULATOR).
   expect(REGISTRY.has("gate")).toBe(process.env["FUNCTIONS_EMULATOR"] === "true");
   expect(REGISTRY.has("test-spy")).toBe(false);
@@ -149,9 +149,14 @@ test("V1 an emulator-only export is never in the deployed registry or exports.js
 
 // V1 (LLD 5 sections 3.1 and 3.2): `command` carries the deploy shape; `ping` (and the emulator `gate` probe) carry the
 // small probe shape with no secrets. The table is per callable so a shape copy-paste cannot pass.
+const HOST_SHAPE = { memory: "256MiB", cpu: 1, timeoutSeconds: 10, maxInstances: 3, concurrency: 20, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] } as const;
 const SHAPES = {
   command: { memory: "512MiB", cpu: 1, timeoutSeconds: 30, maxInstances: 20, concurrency: 40, minParam: "COMMAND_MIN_INSTANCES", secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
   ping: { memory: "256MiB", cpu: 1, timeoutSeconds: 10, maxInstances: 3, concurrency: 20, minParam: null, secrets: [] },
+  createGame: HOST_SHAPE,
+  hostProfile: HOST_SHAPE,
+  listGamesByHost: HOST_SHAPE,
+  signOutEverywhere: HOST_SHAPE,
 } as const;
 type Shape = (typeof SHAPES)[keyof typeof SHAPES];
 const shapeOf = (name: string): Shape => {
@@ -209,6 +214,30 @@ test("V1 the built function's __endpoint carries the same per-callable options a
     const secrets = ((ep?.secretEnvironmentVariables ?? []) as { key: string }[]).map((s) => s.key).sort();
     expect(secrets).toEqual([...want.secrets].sort());
     expect(ep).toHaveProperty("callableTrigger");
+  }
+});
+
+test("H2 beforeEmailSent is exported and listed, and its built endpoint is us-central1 with both salts", async () => {
+  expect(exportsList).toContain("beforeEmailSent");
+  expect(NON_CALLABLE.has("beforeEmailSent")).toBe(true);
+  expect(callables).not.toContain("beforeEmailSent");
+  const mod = (await import("../index")) as unknown as Record<string, { __endpoint?: Record<string, unknown> } | undefined>;
+  const ep = mod["beforeEmailSent"]?.__endpoint;
+  expect(ep).toBeDefined();
+  expect(ep).toMatchObject({ region: ["us-central1"] });
+  const secrets = ((ep?.secretEnvironmentVariables ?? []) as { key: string }[]).map((s) => s.key).sort();
+  expect(secrets).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
+});
+
+test("H2 each new host spec declares allow [host], limits, input, output and runtime (API1)", () => {
+  for (const name of ["createGame", "hostProfile", "listGamesByHost", "signOutEverywhere"]) {
+    const s = REGISTRY.get(name);
+    expect(s).toBeDefined();
+    expect(s?.allow).toEqual(["host"]);
+    expect(typeof s?.limits).toBe("function");
+    expect(s?.input).toBeDefined();
+    expect(s?.output).toBeDefined();
+    expect(s?.runtime).toBe(RT.host);
   }
 });
 
@@ -775,9 +804,9 @@ test("V10 every registry builder returns a hashed key with no raw IP, and every 
       expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
       expect(JSON.stringify(spec)).not.toContain(RAW_IP);
     }
-    // Only the bucket-bearing callable binds the salts: `ping` must not need one (LLD 5 section 7.1).
+    // Every bucket-bearing callable binds the salts; `ping` must not need one (LLD 5 section 7.1).
     const secrets = ((entry.options.secrets as SecretParam[] | undefined) ?? []).map((p) => p.name).sort();
-    expect(secrets).toEqual(name === "command" ? ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] : []);
+    expect(secrets).toEqual(name === "ping" ? [] : ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
   }
 });
 

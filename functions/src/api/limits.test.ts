@@ -194,7 +194,6 @@ const ROWS: readonly Row[] = [
   ["list_uid", "uid", "RATE_LIMIT_LIST_UID", 60, 0, "attempt", false],
   ["profile_uid", "uid", "RATE_LIMIT_PROFILE_UID", 60, 0, "attempt", false],
   ["push_uid", "uid", "RATE_LIMIT_PUSH_UID", 20, 0, "attempt", false],
-  ["email_addr", "email", "RATE_LIMIT_EMAIL_ADDR", 5, HOUR, "attempt", false],
   ["email_ip", "ip", "RATE_LIMIT_EMAIL_IP", 20, HOUR, "attempt", false],
 ];
 
@@ -202,10 +201,10 @@ const ROWS: readonly Row[] = [
 // the test does the same for every row below; `options.default` is asserted separately as the pinned default.
 for (const [, , param, limit] of ROWS) process.env[param] = String(limit);
 
-describe("V4 the 22-row bucket table", () => {
+describe("V4 the 21-row bucket table", () => {
   test("V4 every row of section 7.3 is present, with its key kind, param name, default, lock, mode and refund flag", () => {
-    expect(ROWS).toHaveLength(22);
-    expect(Object.keys(BUCKETS)).toHaveLength(22);
+    expect(ROWS).toHaveLength(21);
+    expect(Object.keys(BUCKETS)).toHaveLength(21);
     for (const [kind, key, param, limit, lockMs, mode, refund] of ROWS) {
       const row = BUCKETS[kind as keyof typeof BUCKETS];
       expect(row).toBeDefined();
@@ -250,6 +249,35 @@ describe("V4 the 22-row bucket table", () => {
     expect(env.get("TRUSTED_HOPS")).toBe("0");
     // A typo'd param name silently adds a param; the file and the table must name the same set.
     expect([...env.keys()].filter((k) => k.startsWith("RATE_LIMIT_")).sort()).toEqual(ROWS.map((r) => r[2]).sort());
+    // R8: the per-email cap is not enforceable (the blocking event carries no recipient), so its row and env key are gone.
+    expect(env.has("RATE_LIMIT_EMAIL_ADDR")).toBe(false);
+  });
+
+  test("H3 the demo emulator env sets APP_ORIGIN only and never opens the emulator gate (R5)", async () => {
+    const text = await Bun.file(join(import.meta.dir, "../../.env.demo-deepcuts")).text();
+    const env = new Map<string, string>();
+    for (const line of text.split("\n")) {
+      const t = line.trim();
+      if (t === "" || t.startsWith("#")) continue;
+      const i = t.indexOf("=");
+      if (i > 0) env.set(t.slice(0, i), t.slice(i + 1));
+    }
+    expect([...env.keys()]).toEqual(["APP_ORIGIN"]);
+    expect(env.get("APP_ORIGIN")).toMatch(/^https?:\/\//);
+    expect(text).not.toMatch(/^\s*(export\s+)?FUNCTIONS_EMULATOR\s*=/m);
+  });
+
+  test("H3 each host builder returns its §7.3 rows and no raw IP", async () => {
+    const { createLimits, listLimits, profileLimits, signOutLimits } = await import("../identity/host");
+    const ctx: LimitCtx<{ v: number }> = { db: {} as never, uid: "uid-sentinel-1", provider: "password", ipHash: "f".repeat(32), input: { v: 1 } };
+    expect(await profileLimits(ctx)).toEqual([{ kind: "profile_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await listLimits(ctx)).toEqual([{ kind: "list_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await signOutLimits(ctx)).toEqual([{ kind: "signout_uid", raw: "uid-sentinel-1", limit: 5, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await createLimits(ctx)).toEqual([
+      { kind: "create_uid", raw: "uid-sentinel-1", limit: 10, windowMs: HOUR, lockMs: 0, mode: "attempt" },
+      { kind: "create_ip", raw: "f".repeat(32), limit: 30, windowMs: HOUR, lockMs: HOUR, mode: "attempt" },
+    ]);
+    for (const spec of [...(await createLimits(ctx)), ...(await listLimits(ctx))]) expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
   });
 });
 
