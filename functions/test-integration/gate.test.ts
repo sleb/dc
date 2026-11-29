@@ -38,10 +38,11 @@ test("G1 v below MIN_V is failed-precondition CLIENT_OUTDATED with {reason, minV
 });
 
 test("G2 v above CONTRACT_V with an unknown field is accepted and the field is stripped", async () => {
-  // The handler counts the keys of the parsed input: both `v` and `extra` reach it, and the success body (strict on the
-  // way out) still names only `ok`, `echo`, `received` and `sv`.
+  // The handler counts the keys of the *parsed* input (never `req.data`): only `v` reaches it, so the parse stripped
+  // `extra` before the handler ran, and the success body (strict on the way out) names only `ok`, `echo`, `received`
+  // and `sv` (API9).
   const res = await gate({ v: CONTRACT_V + 1, extra: "STRIP-SENTINEL" });
-  expect(res.data).toEqual({ ok: true, echo: "probe", received: 2, sv: CONTRACT_V });
+  expect(res.data).toEqual({ ok: true, echo: "probe", received: 1, sv: CONTRACT_V });
   expect(JSON.stringify(res.data)).not.toContain("STRIP-SENTINEL");
 });
 

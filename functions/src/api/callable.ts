@@ -1,5 +1,5 @@
 import { CONTRACT_V, DETAIL_BY_CODE, ERROR_CODES, MIN_V } from "@dc/contracts";
-import type { ErrorCode, GameId, Rejection } from "@dc/contracts";
+import type { GameId, Rejection } from "@dc/contracts";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { CallableFunction, CallableRequest } from "firebase-functions/v2/https";
 import type { Param, SecretParam } from "firebase-functions/params";
@@ -35,6 +35,13 @@ export type { LimitCtx, LimitFn, LimitHandle, LimitSpec } from "./limits";
 export { reject, RejectionError } from "./reject";
 
 export type Body = { ok: boolean } | Rejection;
+
+/**
+ * The body a handler returns: the output type minus `sv` (the wrapper adds it), distributed over a union output so the
+ * success arm and `Rejection` each lose only their own `sv`. #40's `command` returns a success arm here, and a handler
+ * that names a field the output schema does not is a compile error.
+ */
+export type HandlerBody<O> = O extends unknown ? Omit<O, "sv"> : never;
 
 export const REGION = "us-central1";
 // The `firebase-tools` deploy rejects a bare account name (`fn-runtime`) and resolves this project-relative form to
@@ -88,7 +95,13 @@ export interface CallableSpec<I extends { v: number }, O extends Body> {
   deps?: Deps;
   runtime: RuntimeShape;
   /** Returns the body (the wrapper adds `sv`), or throws `RejectionError` / a failure. */
-  handler: (c: { input: I; principal: Principal; deps: Deps; limits: LimitHandle; req: CallableRequest }) => Promise<any>;
+  handler: (c: { input: I; principal: Principal; deps: Deps; limits: LimitHandle; req: CallableRequest }) => Promise<HandlerBody<O>>;
+  /**
+   * Emulator-only: rethrow a handler-built `HttpsError` as it is instead of sanitising it (LLD 5 section 5.2). The store
+   * harness's suites read its `details` (`kind`, `stage`, `point`); it never deploys (`exports.emulator.json` plus its
+   * own gate). Never set on a deployed callable.
+   */
+  passthroughErrors?: boolean;
 }
 
 export interface RegistryEntry {
@@ -128,17 +141,32 @@ const CLIENT_FAULTS = new Set(["unauthenticated", "invalid-argument", "not-found
 const INTERNAL_MESSAGE = "Something went wrong.";
 const LIMIT_MESSAGE = "LIMIT_REACHED";
 const INVALID_MESSAGE = "INVALID_REQUEST";
+const AUTH_MESSAGE = "Sign in required.";
 const GATE_REASONS = new Set(["CLIENT_OUTDATED"]);
 
 const DETAILS: Readonly<Record<string, readonly string[]>> = DETAIL_BY_CODE as Readonly<Record<string, readonly string[]>>;
 
-/** A reason the contracts' closed `ErrorCode` set does not contain is a handler bug: it is a body like any other. */
+/** The contracts' closed `ErrorCode` set: a reason outside it is a handler bug (the `internal` path), never a body. */
 const CODES: ReadonlySet<string> = new Set(ERROR_CODES);
-const UNKNOWN_REASON = "NOT_AUTHORIZED";
 
-function knownReason(reason: string): ErrorCode {
-  return CODES.has(reason) ? (reason as ErrorCode) : UNKNOWN_REASON;
+/**
+ * LLD 5 section 5.2: `HttpsError` messages come from a fixed table. These are the wrapper's own messages (the four
+ * fixed ones plus the wire reasons), so a handler-built message that is not one of them is replaced.
+ */
+const FIXED_MESSAGES: ReadonlySet<string> = new Set<string>([AUTH_MESSAGE, INVALID_MESSAGE, LIMIT_MESSAGE, INTERNAL_MESSAGE, ...ERROR_CODES, ...GATE_REASONS]);
+
+/** The fixed message for an error code: the code itself, except the three the table words differently. */
+function messageFor(code: string): string {
+  return code === "resource-exhausted" ? LIMIT_MESSAGE : code === "internal" ? INTERNAL_MESSAGE : code;
 }
+
+/** Marks an `HttpsError` whose `api.done` line is already written, so `fail` does not log the same call twice. */
+const LOGGED = Symbol("api.done logged");
+type MaybeLogged = HttpsError & { [LOGGED]?: true };
+const marked = (e: HttpsError): HttpsError => {
+  (e as MaybeLogged)[LOGGED] = true;
+  return e;
+};
 
 // The wrapper's clock (the Engine's is injected; this is the end-to-end latency of a call).
 const now = (): number => Date.now();
@@ -153,7 +181,7 @@ function safeLog(fields: LogFields): void {
 
 /** One body builder for every rejection: `detail` survives only when `DETAIL_BY_CODE` allows it for the reason (API3). */
 function bodyOf(e: RejectionError, callable: string): Rejection {
-  const reason = knownReason(String(e.reason));
+  const reason = e.reason;
   const allowed = DETAILS[reason] ?? [];
   let detail = e.detail;
   if (detail !== undefined && !allowed.includes(detail)) {
@@ -161,11 +189,13 @@ function bodyOf(e: RejectionError, callable: string): Rejection {
     safeLog({ event: "api.detail.stripped", callable, reason });
     detail = undefined;
   }
-  const body: Rejection = { ok: false, reason, version: 0, sv: CONTRACT_V };
+  const body: Rejection = { ok: false, reason, version: e.version, sv: CONTRACT_V };
   if (detail !== undefined) body.detail = detail;
-  if (e.retryAfterMs !== undefined) body.retryAfterMs = e.retryAfterMs;
-  // A RATE_LIMITED body always owes a wait time (section 7.1 rounds the remaining lock up to whole seconds).
-  if (reason === "RATE_LIMITED" && body.retryAfterMs === undefined) body.retryAfterMs = 1000;
+  // `retryAfterMs` appears on RATE_LIMITED only (sections 2.3 and 5.1); every other rejection drops a handler's value.
+  if (reason === "RATE_LIMITED") {
+    // A RATE_LIMITED body always owes a wait time (section 7.1 rounds the remaining lock up to whole seconds).
+    body.retryAfterMs = e.retryAfterMs ?? 1000;
+  }
   return body;
 }
 
@@ -174,7 +204,7 @@ class CallLog {
   readonly t0 = now();
   private kindNow: PrincipalKind | "none" = "none";
   private v: number | "none" = "none";
-  constructor(private readonly callable: string) {}
+  constructor(private readonly callable: string, private readonly passthrough = false) {}
 
   set principalKind(k: PrincipalKind) {
     this.kindNow = k;
@@ -198,23 +228,34 @@ class CallLog {
   /** A malformed body: the log reason carries the zod paths only, never an issue message or a value. Returns the error to throw. */
   invalid(paths: readonly (readonly PropertyKey[])[]): HttpsError {
     safeLog({ ...this.base, outcome: "rejected", reason: `${INVALID_MESSAGE}:${paths.map((p) => p.map(String).join(".")).join(",")}` });
-    return new HttpsError("invalid-argument", INVALID_MESSAGE);
+    return marked(new HttpsError("invalid-argument", INVALID_MESSAGE));
   }
 
   error(reason: string, e?: unknown): never {
     safeLog({ ...this.base, outcome: "error", reason });
     if (e !== undefined) logError(e);
-    throw new HttpsError("internal", INTERNAL_MESSAGE);
+    throw marked(new HttpsError("internal", INTERNAL_MESSAGE));
   }
 
   /** The mapper of LLD 5 section 5.1. Returns a body, or throws the mapped HttpsError. */
   fail(e: unknown): Rejection {
-    if (e instanceof RejectionError) return this.rejected(bodyOf(e, this.callable), String(e.reason));
+    if (e instanceof RejectionError) {
+      // A reason outside the closed set is a handler bug, not a client-facing refusal: the `internal` path, never a body.
+      if (!CODES.has(e.reason)) return this.error("INTERNAL", new Error(`unknown rejection reason: ${String(e.reason)}`));
+      return this.rejected(bodyOf(e, this.callable), e.reason);
+    }
     if (e instanceof HttpsError) {
-      // An HttpsError from a handler (a bug, or the storeHarness's op errors) or from the gate: keep the framework's answer.
-      // A log-only gate reason is its own message; every other code is its own reason.
-      safeLog({ ...this.base, outcome: CLIENT_FAULTS.has(e.code) ? "rejected" : "error", reason: GATE_REASONS.has(e.message) ? e.message : e.code });
-      throw e;
+      // Already logged where it was raised (`invalid`, `error`): one `api.done` per call, rethrow as it is.
+      if ((e as MaybeLogged)[LOGGED] === true) throw e;
+      // An HttpsError from a handler (a bug) or from the gate. A log-only gate reason is its own message; every other code
+      // is its own reason.
+      const gate = GATE_REASONS.has(e.message);
+      safeLog({ ...this.base, outcome: CLIENT_FAULTS.has(e.code) ? "rejected" : "error", reason: gate ? e.message : e.code });
+      // The store harness is emulator-only and its suites read its diagnostics; it never deploys.
+      if (this.passthrough) throw e;
+      // LLD 5 section 5.2: the code survives, the message comes from the fixed table, and `details` survive only for the
+      // gate's `{reason, minV, sv}` (never a handler's own).
+      throw new HttpsError(e.code, FIXED_MESSAGES.has(e.message) ? e.message : messageFor(e.code), gate ? { reason: e.message, minV: MIN_V, sv: CONTRACT_V } : undefined);
     }
     if (e instanceof StoreError) {
       const code = STORE_CODE[e.kind];
@@ -229,6 +270,19 @@ class CallLog {
   ok(body: Record<string, unknown>): Record<string, unknown> {
     safeLog({ ...this.base, outcome: "ok" });
     return body;
+  }
+
+  /**
+   * A parsed output body. A rejection body (`ok:false`) is logged as `rejected` with its `reason`: LLD 5 section 6.1's
+   * `command` handler *returns* Engine rejections, so classifying it as `ok` would feed `dc_api_total{outcome=ok}`.
+   */
+  finish(body: Record<string, unknown>): Record<string, unknown> {
+    const reason = body["reason"];
+    if (body["ok"] === false && typeof reason === "string") {
+      safeLog({ ...this.base, outcome: "rejected", reason });
+      return body;
+    }
+    return this.ok(body);
   }
 }
 
@@ -249,10 +303,10 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
   const deps = s.deps ?? productionDeps;
 
   return onCall(options, async (req: CallableRequest) => {
-    const line = new CallLog(s.name);
+    const line = new CallLog(s.name, s.passthroughErrors === true);
     try {
       // 2. Auth presence.
-      if (!req.auth && !s.allow.includes("guest")) throw new HttpsError("unauthenticated", "Sign in required.");
+      if (!req.auth && !s.allow.includes("guest")) throw new HttpsError("unauthenticated", AUTH_MESSAGE);
       // 3a. Version gate: before anything reads the body.
       const gate = gateVersion(req.data);
       if (!gate.ok) {
@@ -269,18 +323,21 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
       const provider = (req.auth?.token.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider ?? "";
       // The plan (a builder can refuse: its `throw reject(...)` is a body), then the stub's consume (no read, no secret
       // until #39). A `limits(...)` bucket's `limit` is the bucket rule; the refuse decision is `consume`'s (#39).
-      const handle = await consume(firestore, await s.limits({ db: firestore, uid: req.auth?.uid ?? null, provider, ip: null, input }));
-      // 5. Principal, `allow`, then the seat guard for a seat on a game-scoped callable.
+      // `ipHash` is null until #39 derives it from `req.rawRequest` with `TRUSTED_HOPS`: no per-IP bucket can fire yet,
+      // which is honest while the limiter is allow-all (the unit tests of `consume` cannot see it until #39).
+      const handle = await consume(firestore, await s.limits({ db: firestore, uid: req.auth?.uid ?? null, provider, ipHash: null, input }));
+      // 5. Principal, `allow`, then the seat guard for a seat on a game-scoped callable (LLD 4 2.2 takes the wrapper's clock).
       const principal = principalOf(req.auth);
       line.principalKind = principal.kind;
       if (!s.allow.includes(principal.kind)) throw new RejectionError("NOT_AUTHORIZED");
-      if (principal.kind === "seat" && s.gameIdOf !== undefined) await guard.assertSeatLive(firestore, principal, s.gameIdOf(input));
+      if (principal.kind === "seat" && s.gameIdOf !== undefined) await guard.assertSeatLive(firestore, principal, s.gameIdOf(input), now());
       // 6. The handler.
       const out = await s.handler({ input, principal, deps, limits: handle, req });
       // 7. Strict output: a field the schema does not name never leaves; a body that does not parse is a failure.
       const strict = s.output.safeParse({ ...out, sv: CONTRACT_V });
       if (!strict.success) line.error("INTERNAL", new Error("output schema failure"));
-      return line.ok(strict.data as Record<string, unknown>) as O;
+      // A returned rejection body is logged as `rejected` (never `ok`); the wrapper writes the one `api.done` line.
+      return line.finish(strict.data as Record<string, unknown>) as O;
     } catch (e) {
       return line.fail(e) as O;
     }

@@ -24,8 +24,8 @@ export interface LimitCtx<I = unknown> {
   uid: string | null;
   /** `auth.token.firebase.sign_in_provider`, or `""` without auth. */
   provider: string;
-  /** The normalized client IP for the request only; a builder returns hashes or null, never this value (API7). */
-  ip: string | null;
+  /** The HMAC of the client IP (never the address itself: API7); `null` when there is none to key on. */
+  ipHash: string | null;
   input: I;
 }
 

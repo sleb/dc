@@ -215,5 +215,7 @@ const HARNESS_REQ = z.object({ v: z.number().int().min(1) }).passthrough();
 const HARNESS_RES = z.object({ ok: z.literal(true) }).passthrough();
 
 export const storeHarness = isEmulator()
-  ? defineCallable({ name: "storeHarness", input: HARNESS_REQ, output: HARNESS_RES, allow: ["guest"], limits: noLimits, runtime: RT.harness, handler: async ({ req }) => handleStoreHarness(req.data) })
+  // `passthroughErrors`: the suites read this handler's `details` (`kind`, `stage`, `point`); emulator-only and never
+  // deployed, so the LLD 5 section 5.2 sanitising of a deployed callable's HttpsError is not what it exercises.
+  ? defineCallable({ name: "storeHarness", input: HARNESS_REQ, output: HARNESS_RES, allow: ["guest"], limits: noLimits, runtime: RT.harness, passthroughErrors: true, handler: async ({ req }) => handleStoreHarness(req.data) })
   : undefined;

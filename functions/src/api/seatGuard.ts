@@ -9,9 +9,13 @@ import { reject } from "./reject";
 
 export type Seat = Extract<Principal, { kind: "seat" }>;
 
-/** The wrapper's step 5: throws `NOT_AUTHORIZED` (detail `seat_revoked`) when the seat may not act on this game. */
+/**
+ * The wrapper's step 5: throws `NOT_AUTHORIZED` (detail `seat_revoked`) when the seat may not act on this game.
+ * LLD 4 section 2.2's signature carries `now`, the wrapper's clock (#38), so the `notBefore`/`auth_time` boundary is
+ * testable without a guard reading its own clock.
+ */
 export type SeatGuard = {
-  assertSeatLive(db: Firestore, p: Seat, gameId: GameId): Promise<void>;
+  assertSeatLive(db: Firestore, p: Seat, gameId: GameId, now: number): Promise<void>;
 };
 
 /** Refuses every seat: an honest stub that cannot let a stale seat through. */

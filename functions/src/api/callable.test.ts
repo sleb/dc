@@ -13,9 +13,9 @@ import { storeHarness } from "../harness/store";
 import { callable, defineCallable, gateVersion, REGISTRY, RT } from "./callable";
 import type { CallableSpec } from "./callable";
 import type { LimitCtx } from "./limits";
-import { consume, NO_LIMITS, pingLimits } from "./limits";
+import { consume, NO_LIMITS } from "./limits";
 import { db } from "../firebase";
-import { RejectionError, reject } from "./reject";
+import { RejectionError, recall, reject } from "./reject";
 import { rejectingGuards } from "./seatGuard";
 import type { SeatGuard } from "./seatGuard";
 // Importing the entry registers the exported callables (after this file's own imports, so its logger is the mocked one).
@@ -67,6 +67,9 @@ const okSchema = z.strictObject({ ok: z.literal(true), n: z.number().int(), sv: 
 type SpyIn = { v: number; n: number };
 type SpyOut = z.infer<typeof okSchema>;
 type SpySpec = CallableSpec<SpyIn, SpyOut>;
+// The body a handler returns: the output type minus `sv`. The two casts below deliberately return a body the type
+// forbids, because the runtime (not the compiler) is what V7 proves.
+type SpyBody = Omit<SpyOut, "sv">;
 function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
   const base: SpySpec = {
     name: "test-spy",
@@ -84,10 +87,11 @@ function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
       return i.n === 7 ? "!".repeat(20) : GID;
     },
     runtime: RT.command,
+    // No `sv`: the wrapper adds it (and `HandlerBody` keeps a handler from supplying one).
     handler: async (c) => {
       s.order.push("handler");
       s.specs.push([c]);
-      return { ok: true as const, n: c.input.n, sv: CONTRACT_V };
+      return { ok: true as const, n: c.input.n };
     },
   };
   // Per-key (not spread): a typed literal per key keeps each override assignable.
@@ -346,6 +350,8 @@ test("V4 a shape failure is invalid-argument INVALID_REQUEST, and the log carrie
   expect(err.message).toBe("INVALID_REQUEST");
   expect(JSON.stringify([err.message, err.details])).not.toContain("SENTINEL");
   expect(s.order).toEqual([]);
+  // One `api.done` for the call: `invalid` logs it and the thrown HttpsError is not logged again by `fail`.
+  expect(done()).toHaveLength(1);
   const invalid = done().filter((l) => l.callable === "test-spy" && String(l.reason).startsWith("INVALID_REQUEST"));
   expect(invalid).toHaveLength(1);
   expect(invalid[0]).toMatchObject({ outcome: "rejected" });
@@ -386,6 +392,43 @@ test("V5 RATE_LIMITED is a strict body with version 0 and a positive retryAfterM
   expect(RejectionSchema.parse(body)).toEqual(body);
   expect(s.specs).toHaveLength(0);
   expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "RATE_LIMITED" });
+});
+
+test("V5 a rejection carries the version the handler decided against, and recall() preserves a returned outcome's (LLD 5 section 5.1, LLD 4 ID20)", async () => {
+  const s = spy();
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw reject("STALE", undefined, undefined, 7); }, name: "test-version" }));
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
+  expect(body).toEqual({ ok: false, reason: "STALE", version: 7, sv: CONTRACT_V });
+  // A returned Engine/Store outcome keeps its version, and one without a version is the wire's 0.
+  expect(recall({ code: "STALE", version: 9 }).version).toBe(9);
+  expect(recall({ code: "NOT_FOUND" }).version).toBe(0);
+});
+
+test("V5 a handler-returned rejection body logs outcome rejected with its reason, never ok (LLD 5 section 6.1)", async () => {
+  const outSchema = z.union([okSchema, RejectionSchema]);
+  type RetOut = z.infer<typeof outSchema>;
+  // No spy spec: its output is success-only, and this case needs the output schema's Rejection arm.
+  const fn = defineCallable<SpyIn, RetOut>({
+    name: "test-returned",
+    input: inputShape,
+    output: outSchema,
+    allow: ["guest"],
+    limits: () => NO_LIMITS,
+    runtime: RT.command,
+    handler: async () => ({ ok: false as const, reason: "STALE" as const, version: 7 }),
+  });
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
+  expect(body).toEqual({ ok: false, reason: "STALE", version: 7, sv: CONTRACT_V });
+  expect(done()).toHaveLength(1);
+  expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "STALE" });
+});
+
+test("V5 retryAfterMs survives only on RATE_LIMITED (LLD 5 sections 2.3 and 5.1)", async () => {
+  const s = spy();
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw reject("NOT_AUTHORIZED", undefined, 5000); }, name: "test-retry-drop" }));
+  const body = await rejection(await call(fn, { data: { v: CONTRACT_V, n: 1 } }));
+  expect(body).toEqual({ ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: CONTRACT_V });
+  expect(body).not.toHaveProperty("retryAfterMs");
 });
 
 test("V5 a rejection with a detail outside DETAIL_BY_CODE is stripped and logged as api.detail.stripped (API3)", async () => {
@@ -446,18 +489,33 @@ describe("V6 StoreError table (LLD 5 section 5.1, API11)", () => {
     expect(String(errLines[0]?.message)).toContain("SECRET-MESSAGE");
     expect(JSON.stringify(lines)).not.toContain('"n":1');
   });
-  test("V6 an unknown code on a RejectionError is still a body, never an HttpsError", async () => {
+  test("V6 an unknown reason on a RejectionError is a handler bug: internal, never a NOT_AUTHORIZED body", async () => {
     const s = spy();
     const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new RejectionError("NOPE" as never); }, name: "test-unknown-code" }));
-    const body = await call(fn, { data: { v: CONTRACT_V, n: 1 } });
-    expect(body).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED", version: 0 });
+    // A client must not be asked to sign in because our code was wrong: the closed ErrorCode set is enforced as a failure.
+    const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
+    expect(err.code).toBe("internal");
+    expect(err.message).toBe("Something went wrong.");
+    expect(done()).toHaveLength(1);
+    expect(done()[0]).toMatchObject({ outcome: "error", reason: "INTERNAL" });
   });
-  test("V6 an HttpsError thrown by a handler keeps its code (a handler bug, not a mapped failure)", async () => {
+  test("V6 a handler-built HttpsError keeps its code and loses its message and details (LLD 5 section 5.2)", async () => {
     const s = spy();
-    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new HttpsError("not-found", "x"); }, name: "test-https" }));
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new HttpsError("not-found", "x", { secret: "DETAIL-SENTINEL" }); }, name: "test-https" }));
     const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
     expect(err.code).toBe("not-found");
+    // Messages come from the fixed table, never from a handler; details survive only for the gate.
+    expect(err.message).toBe("not-found");
+    expect(err.details).toBeUndefined();
+    expect(JSON.stringify([err.message, err.details])).not.toContain("DETAIL-SENTINEL");
     expect(done()[0]).toMatchObject({ outcome: "rejected", reason: "not-found" });
+  });
+  test("V6 a handler-built HttpsError with a fixed-table message keeps it", async () => {
+    const s = spy();
+    const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => { throw new HttpsError("resource-exhausted", "LIMIT_REACHED"); }, name: "test-https-fixed" }));
+    const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
+    expect(err.code).toBe("resource-exhausted");
+    expect(err.message).toBe("LIMIT_REACHED");
   });
   test("V6 a logger failure after a successful handler does not fail the call", async () => {
     const fn = defineCallable<SpyIn, SpyOut>(spySpec(spy(), { name: "test-logfail" }));
@@ -471,11 +529,13 @@ describe("V6 StoreError table (LLD 5 section 5.1, API11)", () => {
 
 test("V7 an extra field on a success body never leaves the server, and an unparseable body is internal (API8)", async () => {
   const s = spy();
-  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => ({ ok: true as const, n: 1, uid: "LEAK-UID", extra: "LEAK" }), name: "test-leak" }));
+  const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => ({ ok: true as const, n: 1, uid: "LEAK-UID", extra: "LEAK" } as unknown as SpyBody), name: "test-leak" }));
   const err = (await errorOf(call(fn, { data: { v: CONTRACT_V, n: 1 } }))) as HttpsError;
   expect(err).toBeInstanceOf(HttpsError);
   expect(JSON.stringify(err)).not.toContain("LEAK");
   expect(err.code).toBe("internal");
+  // One `api.done` per call: the output-parse failure is logged once, not again by `fail` (LLD 5 section 9).
+  expect(done()).toHaveLength(1);
   expect(done()[0]).toMatchObject({ outcome: "error", reason: "INTERNAL" });
 });
 
@@ -484,7 +544,8 @@ test("V7 every body carries sv === CONTRACT_V, and a handler-supplied sv is over
   const fn = defineCallable<SpyIn, SpyOut>(spySpec(s, { handler: async () => ({ ok: true as const, n: 1 }), name: "test-sv" }));
   expect((await call(fn, { data: { v: CONTRACT_V, n: 1 } }) as Record<string, unknown>).sv).toBe(CONTRACT_V);
   const s2 = spy();
-  const fn2 = defineCallable<SpyIn, SpyOut>(spySpec(s2, { handler: async () => ({ ok: true as const, n: 2, sv: 99 }), name: "test-sv2" }));
+  // A handler that tries to supply `sv` anyway: the wrapper overwrites it.
+  const fn2 = defineCallable<SpyIn, SpyOut>(spySpec(s2, { handler: async () => ({ ok: true as const, n: 2, sv: 99 } as unknown as SpyBody), name: "test-sv2" }));
   expect((await call(fn2, { data: { v: CONTRACT_V, n: 1 } }) as Record<string, unknown>).sv).toBe(CONTRACT_V);
 });
 
@@ -509,34 +570,48 @@ test("V9 api.done carries principalKind, clientV, reason and latencyMs (LLD 5 se
 
 // --- V10 limits key builders and secrets ---
 
-test("V10 every limits(...) key builder returns no raw IP, and no secret is bound on any spec (LLD 5 section 10.3, API1)", async () => {
-  const s = spy();
-  const ctxInput = { v: CONTRACT_V, n: 1 };
-  const ctx: LimitCtx<{ v: number; n: number }> = { uid: "uid-1", provider: "anonymous", ip: "203.0.113.7", input: ctxInput, db: db() };
+test("V10 every registry spec's limits(...) builder returns no raw IP in `raw`, and no spec binds a secret (structural; the real builders and their no-raw-IP proof are #39 section 7.4)", async () => {
+  const RAW_IP = "203.0.113.7";
+  const ctxInput = { v: CONTRACT_V };
+  // The builder sees a hash, never the address: `LimitCtx` has no `ip`. (`#39` computes `ipHash` from `TRUSTED_HOPS`.)
+  const ctx: LimitCtx<{ v: number }> = { uid: "uid-1", provider: "anonymous", ipHash: "a".repeat(64), input: ctxInput, db: db() };
+  expect("ip" in ctx).toBe(false);
   // The stub consumes every bucket without writing: nothing hashes the IP.
   expect(await consume(ctx.db as never, [])).toBeDefined();
-  // The builder is called with a ctx holding the uid, the provider kind, the raw IP and the input; the raw IP never reaches the specs.
-  const specs = await pingLimits(ctx);
-  expect(Array.isArray(specs)).toBe(true);
-  expect(JSON.stringify(specs)).not.toContain("203.0.113.7");
-  expect(JSON.stringify(REGISTRY.get("ping")).includes('"secrets"')).toBe(false);
-  expect(s.order).toEqual([]);
+  const entries = [...REGISTRY.values()];
+  expect(entries.length).toBeGreaterThan(0);
+  for (const entry of entries) {
+    const specs = await entry.limits(ctx);
+    expect(Array.isArray(specs)).toBe(true);
+    for (const spec of specs) {
+      // Structural until #39: whatever a builder returns, `raw` carries no dotted-quad address and never the sentinel.
+      expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
+      expect(JSON.stringify(spec)).not.toContain(RAW_IP);
+    }
+    // `ping` is the only deployed spec this step: nothing binds a secret.
+    expect(JSON.stringify(entry.options)).not.toContain('"secrets"');
+  }
 });
 
 // --- V11 seat cross-check ---
 
-test("V11 the seat guard is called with the db, the seat principal and gameIdOf(input); a cross-game gameId reaches the guard (ID2)", async () => {
+test("V11 the seat guard is called with the db, the seat principal, gameIdOf(input) and the wrapper's clock; a cross-game gameId reaches the guard (ID2)", async () => {
   const s = spy();
   const spec = spySpec(s, { name: "test-seat", allow: ["seat"] });
   const fn = defineCallable<SpyIn, SpyOut>(spec);
   const auth = { uid: SEAT_UID, token: { firebase: { sign_in_provider: "custom", identities: {} }, ep: 2 } };
+  const before = Date.now();
   const out = await call(fn, { data: { v: CONTRACT_V, n: 7 }, auth });
   expect(s.guards).toHaveLength(1);
-  const [db, principal, gameId] = s.guards[0] as [unknown, Record<string, unknown>, string];
+  // LLD 4 section 2.2's signature: `assertSeatLive(db, p, gameId, now)`, so the freshness boundary is the wrapper's clock.
+  const [db, principal, gameId, at] = s.guards[0] as [unknown, Record<string, unknown>, string, number];
   expect(db).toBeDefined();
   expect(specOfSeat(principal)).toMatchObject({ kind: "seat", uid: SEAT_UID, ep: 2 });
+  expect(typeof at).toBe("number");
+  expect(at).toBeGreaterThanOrEqual(before);
   // The spec's own `gameIdOf` decides: here a `!`-id, i.e. another game, which reaches the guard unchecked by this step.
   expect(gameId).toBe("!".repeat(20));
+  expect(out).toMatchObject({ ok: true, n: 7 });
   // The spy's ordinary id is a valid GameId, so a later step can key the guard's read on it.
   expect(GameIdSchema.safeParse(GID).success).toBe(true);
 });
