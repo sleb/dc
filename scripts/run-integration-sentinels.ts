@@ -22,14 +22,20 @@ export interface HarnessOptions {
 }
 
 /** Values of at least 16 chars; shorter ones are too likely to collide with ordinary log text. */
-async function literalsOf(path: string | undefined): Promise<string[]> {
+export async function literalsOf(path: string | undefined): Promise<string[]> {
   if (path === undefined) return [];
   const text = await readFile(path, "utf8").catch(() => "");
   return text.split("\n").map((s) => s.trim()).filter((s) => s.length >= 16);
 }
 
-function literalHits(text: string, file: string, literals: string[]): Hit[] {
-  return literals.flatMap((value) => (text.includes(value) ? [{ file, line: 1, kind: "VALUE-SENTINEL" }] : []));
+export function literalHits(text: string, file: string, literals: string[]): Hit[] {
+  const lines = text.split("\n");
+  const hits: Hit[] = [];
+  for (const value of literals) {
+    const index = lines.findIndex((line) => line.includes(value));
+    if (index >= 0) hits.push({ file, line: index + 1, kind: "VALUE-SENTINEL" });
+  }
+  return hits;
 }
 
 export async function runHarness(o: HarnessOptions): Promise<{ code: number; hits: Hit[] }> {

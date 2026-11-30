@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { expect, test } from "bun:test";
 import { tmp } from "../functions/scripts/fixtures";
 import { findSentinels, scanFiles } from "./log-sentinels";
-import { runHarness } from "./run-integration-sentinels";
+import { literalHits, literalsOf, runHarness } from "./run-integration-sentinels";
 
 // L1 (issue #16, LLD 0 P19): the sentinel harness. `findSentinels` is the detector, `runHarness` runs the integration
 // suite, captures everything the emulators print and fails if a sentinel is in it. The detector is proven here against
@@ -36,10 +36,12 @@ test("L1c the sentinels the integration tests send are all detected", () => {
   const source = [
     readFileSync(join(import.meta.dir, "../functions/test-integration/sentinels.test.ts"), "utf8"),
     readFileSync(join(import.meta.dir, "../functions/test-integration/store/support/cascade.ts"), "utf8"),
+    readFileSync(join(import.meta.dir, "../functions/test-integration/identity/join.test.ts"), "utf8"),
   ].join("\n");
-  const sent = [...source.matchAll(/(?:(?:NAME|CARD|SEAT|DECK)-SENTINEL-\w+|(?:PUSH|NOTIF)-SENTINEL\w*|sentinel@example\.test)/g)].map((m) => m[0]);
-  expect(sent.length).toBeGreaterThanOrEqual(8);
+  const sent = [...source.matchAll(/(?:(?:NAME|CARD|SEAT|DECK)-SENTINEL-\w+|(?:PUSH|NOTIF)-SENTINEL\w*|sentinel@example\.test|00000000-0000-4000-8000-000000000042)/g)].map((m) => m[0]);
+  expect(sent.length).toBeGreaterThanOrEqual(9);
   for (const s of sent) expect([s, findSentinels(`x ${s} y`).length]).toEqual([s, 1]);
+  expect(findSentinels("x 00000000-0000-4000-8000-000000000042 y").map((h) => h.kind)).toEqual(["JOINKEY-SENTINEL"]);
 });
 
 test("L1d scanFiles reads every file and ignores one that does not exist yet", async () => {
@@ -98,4 +100,32 @@ test("L1k a sentinel split across chunks of one stream is found even when the ot
   const r = await runHarness({ command: ["sh", "-c", cmd], extraLogs: [], out: quiet });
   expect(r.code).toBe(1);
   expect(r.hits.length).toBe(1);
+});
+
+test("L1l the file-driven literals keep only values of at least 16 chars, and a missing file is empty", async () => {
+  const dir = await tmp("sentinel-values");
+  const file = join(dir, "values.txt");
+  await writeFile(file, "short\nthis-value-is-long-enough\n  another-long-value-here  \n");
+  expect(await literalsOf(file)).toEqual(["this-value-is-long-enough", "another-long-value-here"]);
+  expect(await literalsOf(join(dir, "missing.txt"))).toEqual([]);
+  expect(await literalsOf(undefined)).toEqual([]);
+});
+
+test("L1m a literal hit reports the real line; a clean text has none", () => {
+  const literals = ["a-derived-secret-value", "a-custom-token-value"];
+  const text = "ok\nclean\nprefix a-derived-secret-value suffix\nclean";
+  expect(literalHits(text, "emulator.log", literals)).toEqual([{ file: "emulator.log", line: 3, kind: "VALUE-SENTINEL" }]);
+  expect(literalHits("ok\nclean", "emulator.log", literals)).toEqual([]);
+});
+
+test("L1n the harness finds a file-driven literal in stdout and stderr, and a clean run has none", async () => {
+  const dir = await tmp("sentinel-values");
+  const file = join(dir, "values.txt");
+  await writeFile(file, "a-derived-secret-value\na-custom-token-value\n");
+  const hit = await runHarness({ command: ["sh", "-c", "echo prefix a-derived-secret-value suffix"], extraLogs: [], literalValuesFile: file, out: quiet });
+  expect([hit.code, hit.hits.map((h) => [h.kind, h.line])]).toEqual([1, [["VALUE-SENTINEL", 1]]]);
+  const err = await runHarness({ command: ["sh", "-c", "echo a-custom-token-value >&2"], extraLogs: [], literalValuesFile: file, out: quiet });
+  expect([err.code, err.hits.length]).toEqual([1, 1]);
+  const clean = await runHarness({ command: ["sh", "-c", "echo all good"], extraLogs: [], literalValuesFile: file, out: quiet });
+  expect([clean.code, clean.hits]).toEqual([0, []]);
 });
