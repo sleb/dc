@@ -77,6 +77,17 @@ export const RT = {
     maxInstances: 3,
     concurrency: 20,
   },
+  /** The host shape (LLD 5 section 3.2): `hostProfile`, `listGamesByHost`, `signOutEverywhere` and `createGame`; both
+   * salts for their uid/IP buckets. */
+  host: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 10,
+    minInstances: 0,
+    maxInstances: 3,
+    concurrency: 20,
+    secrets: LIMIT_SECRETS,
+  },
   /** The emulator-only store harness (#33, never deployed): room for the integration suites. */
   harness: {
     memory: "256MiB",
