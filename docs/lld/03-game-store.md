@@ -28,7 +28,7 @@ Extends tech-stack section 5. Items marked **new** are additions to that list (o
 | `games/{gameId}/seats/{playerId}` **new** | `playerId` | Identity (LLD 4), atomically with `join` via `extraWrites` | never | none |
 | `games/{gameId}/notifLog/{eventId}_{uid}` **new** | per N1 | Notifications (LLD 6) | never | `expiresAt`, 30 days |
 | `roomCodes/{code}` | 4 letters, uppercase | `createGame`; deleted at FINISHED/ENDED/delete | never | none |
-| `joinIdem/{keyHash}` **new** | hex `sha256(idempotencyKey)` of a join (K-C) | Identity's pure `extraWrites`, in the `join` transaction | never | `expiresAt`, 7 days |
+| `joinIdem/{keyHash}` **new** | base64url `sha256(idempotencyKey)` of a join (K-C; the same form `idemId` uses, amended by #42) | Identity's pure `extraWrites`, in the `join` transaction | never | `expiresAt`, 7 days |
 | `deletions/{gameId}` **new** | `gameId` | `runCommand` (phase 0), deletion runner | never | `expiresAt` set when done, +7 days |
 | `hosts/{hostUid}` | Auth uid | Identity (LLD 4) | never | none |
 | `hosts/{hostUid}/decks/{deckId}` | auto-id | Deck Library (functions) | that host only | none |

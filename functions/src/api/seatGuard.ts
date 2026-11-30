@@ -58,6 +58,8 @@ export const liveSeats: SeatGuard = {
     }
     // The first live resolution ends the join-key replay window (K-C, ID19). Null or absent means never signed in; any
     // other value is left alone. The write is outside the transaction and a lost write is retried by the next call.
+    // The first live resolution ends the join-key replay window (K-C, ID19). Null or absent means never signed in; any
+    // other value is left alone. The write is outside the transaction and a lost write is retried by the next call.
     if (d.firstSignInAt === null || d.firstSignInAt === undefined) {
       await ref.update({ firstSignInAt: now }).catch(() => {});
     }
