@@ -12,6 +12,8 @@ import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
 export const PROJECT = "demo-deepcuts";
+/** The emulator origin: keep in step with `APP_ORIGIN` in `functions/.env.demo-deepcuts` (hosting port 5002). */
+export const APP_ORIGIN = "http://127.0.0.1:5002";
 export const AUTH_EMULATOR = "http://127.0.0.1:9099";
 export const FUNCTIONS_PORT = 5001;
 

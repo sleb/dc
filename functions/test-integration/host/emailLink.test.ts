@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { isSignInWithEmailLink, sendSignInLinkToEmail, signInWithEmailLink } from "firebase/auth";
-import { errorOf, freshClient, oobCodes } from "./support";
+import { APP_ORIGIN, errorOf, freshClient, oobCodes } from "./support";
 
 // H8 (LLD 4 sections 3.1 and 12.2, I3; H14/P19): the host email-link contract through the Auth emulator's `oobCodes`
 // API. The send and redeem are the Client SDK's (there is no requestHostSignIn callable); the test proves the same-page
@@ -8,7 +8,6 @@ import { errorOf, freshClient, oobCodes } from "./support";
 // rejoin fragment. The flow address is a random `host-<uuid>@example.test`, so the Auth emulator's own
 // `To sign in as …` line (it prints the recipient and the link by design) is not a sentinel and needs no exclusion.
 
-const APP_ORIGIN = "http://127.0.0.1:5002";
 const settings = { url: `${APP_ORIGIN}/host/finish?next=%2Fhost`, handleCodeInApp: true };
 const codeFor = async (email: string) => {
   const found = (await oobCodes()).find((c) => c.email === email && c.requestType === "EMAIL_SIGNIN");
@@ -43,5 +42,8 @@ test("H8 send, cross-device redeem, single use, wrong email, and a clean continu
   await sendSignInLinkToEmail(sender.auth, other, settings);
   const otherCode = await codeFor(other);
   const wrong = await errorOf(signInWithEmailLink(freshClient().auth, `wrong-${crypto.randomUUID()}@example.test`, otherCode.oobLink));
-  expect(wrong?.code).toMatch(/invalid-email|invalid-action-code/);
+  expect(wrong?.code).toBe("auth/invalid-email");
+  // The wrong-email attempt did not consume the code: the right address still redeems it.
+  const redeemed = await signInWithEmailLink(freshClient().auth, other, otherCode.oobLink);
+  expect(redeemed.user.email).toBe(other);
 });

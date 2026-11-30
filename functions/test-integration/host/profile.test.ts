@@ -21,6 +21,16 @@ test("H9 hostProfile creates hosts/{uid} once and returns {hostId, createdAt}", 
   expect(await profileOf(host.uid)).toEqual({ schema: 1, createdAt: first.createdAt });
 });
 
+test("H9 concurrent first hostProfile calls create one profile and agree on createdAt", async () => {
+  const host = await hostSession();
+  const [one, two] = await Promise.all([host.call("hostProfile", { v: CONTRACT_V }), host.call("hostProfile", { v: CONTRACT_V })]);
+  const a = HostProfileResponseSchema.parse(one);
+  const b = HostProfileResponseSchema.parse(two);
+  expect(a.ok && b.ok && a.createdAt === b.createdAt).toBe(true);
+  if (!a.ok) throw new Error("unreachable");
+  expect(await profileOf(host.uid)).toEqual({ schema: 1, createdAt: a.createdAt });
+});
+
 test("H9 createGame and listGamesByHost create the profile too, and keep the same createdAt", async () => {
   const created = await hostSession();
   const create = await created.call("createGame", { v: CONTRACT_V, idempotencyKey: crypto.randomUUID(), hostName: "HOST-SENTINEL-profile" });

@@ -1,15 +1,33 @@
 import { describe, expect, test } from "bun:test";
 import { HttpsError } from "firebase-functions/v2/https";
 import type { LogFields } from "../log";
-import { emailGuardHandler } from "./emailGuard";
+import { emailGuardHandler, emailIpBucket } from "./emailGuard";
+import { keyHash } from "./hash";
 import { reject } from "./reject";
 
 // H6 (LLD 5 section 8.1, LLD 4 section 3.3): `beforeEmailSent` fails open on infrastructure errors, closed only on the
 // cap, and never reads or logs the recipient. The event's `data` carries the user record (and its email); the handler's
 // signature takes only `ipAddress`, so the address is not reachable from the code path at all.
 
+process.env["RATE_LIMIT_HASH_SALT"] = "unit-rate-salt";
+process.env["RATE_LIMIT_EMAIL_IP"] = "20";
 const event = (over: Record<string, unknown> = {}) => ({ ipAddress: "203.0.113.7", ...over });
 const reasonOf = async (p: Promise<unknown>): Promise<{ code?: string; message?: string } | null> => p.then(() => null, (e: unknown) => e as { code?: string; message?: string });
+
+describe("H6 production IP -> email_ip mapping", () => {
+  test("H6 emailIpBucket normalizes, hashes once for the bucket key, and never carries the raw address", () => {
+    const b = emailIpBucket("::ffff:203.0.113.7");
+    expect(b?.ip).toBe("203.0.113.7");
+    expect(b?.spec).toEqual({ kind: "email_ip", raw: keyHash("unit-rate-salt", "ip", "203.0.113.7"), limit: 20, windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000, mode: "attempt" });
+    expect(JSON.stringify(b?.spec)).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
+    // The counter id is the second hash: email_ip_{keyHash(salt, kind, ipHash)}.
+    expect(b?.spec.raw).toMatch(/^[0-9a-f]{32}$/);
+    expect(`email_ip_${keyHash("unit-rate-salt", "email_ip", b?.spec.raw ?? "")}`).toMatch(/^email_ip_[0-9a-f]{32}$/);
+    // Nothing to key on: no bucket, and the guard allows the send.
+    expect(emailIpBucket("")).toBeNull();
+    expect(emailIpBucket("not-an-ip")).toBeNull();
+  });
+});
 
 describe("H6 emailGuardHandler", () => {
   test("H6 under the cap the send is allowed", async () => {

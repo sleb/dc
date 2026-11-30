@@ -12,6 +12,7 @@ import { log, safeLog } from "../log";
 import { db } from "../firebase";
 import { normalizeIp } from "./ip";
 import { bucket, consume as consumeBuckets, hashIp, LOG_HASH_SALT, productionLimiter, RATE_LIMIT_HASH_SALT } from "./limits";
+import type { LimitSpec } from "./limits";
 import { RejectionError } from "./reject";
 import { REGION } from "./callable";
 
@@ -22,13 +23,23 @@ export interface EmailGuardDeps {
   log(fields: LogFields): void;
 }
 
+/**
+ * The production IP -> bucket mapping (LLD 5 sections 7.3 and 8.1): normalize, hash once for the bucket key, and leave
+ * the counter's second hash to `consume` (`email_ip_{keyHash(salt, kind, ipHash)}`). Exported so the mapping — the bucket
+ * name, its limit and the absence of a raw address — is tested without the emulator's blocking-function IP.
+ */
+export function emailIpBucket(rawIp: string): { ip: string; spec: LimitSpec } | null {
+  const ip = normalizeIp(rawIp);
+  if (ip === null) return null;
+  return { ip, spec: bucket("email_ip", hashIp(ip)) };
+}
+
 /** Production: normalize the address, hash it with the counter salt, consume `email_ip`; no recipient is read. */
 export const productionEmailGuard: EmailGuardDeps = {
-  async consume(ip) {
-    const normalized = normalizeIp(ip);
-    if (normalized === null) return; // nothing to key on: no cap, never a failed send
-    const ipHash = hashIp(normalized);
-    await consumeBuckets(db(), [bucket("email_ip", ipHash)], productionLimiter({ callable: "beforeEmailSent", ip: normalized, uid: null }));
+  async consume(rawIp) {
+    const b = emailIpBucket(rawIp);
+    if (b === null) return; // nothing to key on: no cap, never a failed send
+    await consumeBuckets(db(), [b.spec], productionLimiter({ callable: "beforeEmailSent", ip: b.ip, uid: null }));
   },
   log,
 };

@@ -3,13 +3,12 @@ import { CONTRACT_V, CreateGameResponseSchema, RejectionSchema } from "@dc/contr
 import { Timestamp } from "firebase-admin/firestore";
 import { keyHash } from "../../src/api/hash";
 import { EMULATOR_SECRETS } from "../../../scripts/write-emulator-secrets";
-import { callHttp, db, hostSession } from "./support";
+import { APP_ORIGIN, callHttp, db, hostSession } from "./support";
 
 // H10 (LLD 5 section 3.1, LLD 3 section 6.1): createGame accepted writes the six Store documents, the host's player is
 // under `hostId`, the invite URL is `{APP_ORIGIN}/g/{gameId}`, the same key replays with the same ids, a bad name is a
 // typed rejection body, and the two create buckets deny at N+1.
 
-const APP_ORIGIN = "http://127.0.0.1:5002";
 const HOUR = 60 * 60 * 1000;
 const body = (host: { uid: string }, key = crypto.randomUUID(), hostName = "HOST-SENTINEL-create") => ({ v: CONTRACT_V, idempotencyKey: key, hostName });
 const gamesOf = async (uid: string) => (await db.collection("games").where("hostId", "==", uid).get()).docs;
