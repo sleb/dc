@@ -19,5 +19,6 @@ export const ping = defineCallable({
 
 // `command` (LLD 5 section 6, #40): every in-game command; the deploy shape of section 3.2 and both limiter salts.
 export { command } from "./command";
+export { createGame, hostProfile, listGamesByHost, signOutEverywhere } from "./identity/host";
 export { gate } from "./gate";
 export { storeHarness } from "./harness/store";
