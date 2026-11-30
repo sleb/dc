@@ -128,11 +128,14 @@ if (isSignInWithEmailLink(auth, location.href)) {
 - **I3.** Single-use and short expiry are Firebase's. We do not depend on the exact expiry; the UI says "the link expires soon" and offers resend.
 - **Host principal.** A host call is accepted when the ID token has a verified email and is neither anonymous nor custom (`principalOf`). Only email link is enabled at the project (LLD 0 section 2), so this is exactly an email-link user.
 
+**As built (#41).** No `apps/web` code is written here; LLD 7 (M5 step 5.4) owns `/host/finish`, the `localStorage` email and the prompt. 4.4 proves the SDK contract against the Auth emulator's `oobCodes` API: a send, a redeem from a fresh client that holds no stored email (cross-device), a second redeem of the same code failing (I3), a wrong email failing, and a continue URL that carries neither the address nor a `#k` fragment. The emulator prints the recipient and the full sign-in link by design (section 12.2); the test's address is a random `host-<uuid>@example.test`, so that line is not a sentinel.
+
 ### 3.2 Host profile, session, sign-out
 
-- `hosts/{hostUid}` is created lazily and idempotently by `ensureHostProfile(uid)`, called by the `createGame` and `listGamesByHost` handlers before their work (`create()` ignoring `ALREADY_EXISTS`). Fields: `{ schema: 1, createdAt: number }`. The email is **not** copied (Auth owns it; fewer places to leak, HLD 4.5).
+- `hosts/{hostUid}` is created lazily and idempotently by `ensureHostProfile(uid)`, called by the `hostProfile`, `createGame` and `listGamesByHost` handlers before their work (`create()` ignoring `ALREADY_EXISTS`). Fields: `{ schema: 1, createdAt: number }`. The email is **not** copied (Auth owns it; fewer places to leak, HLD 4.5).
 - **Session persistence.** Firebase default (IndexedDB) on the default app instance; the refresh token does not expire. A host stays signed in until `signOut`, revocation, or cleared storage.
 - **Sign-out.** `signOut(auth)` on this device. `signOutEverywhere` (host callable) calls `revokeRefreshTokens(hostUid)`: refresh stops at once, issued ID tokens live up to 1 h. `deleteGame` additionally compares `auth_time` with `getUser(uid).tokensValidAfterTime` so a revoked session cannot run the one irreversible command (ID12).
+- **As built (#41).** `functions/src/identity/host.ts` exports `ensureHostProfile` and the four host callables. All three creating call sites (`hostProfile`, `createGame`, `listGamesByHost`) return the original `createdAt`; a concurrent first call loses `create()` with `ALREADY_EXISTS` and reads the winner. `signOutEverywhere` calls `revokeRefreshTokens` on the caller's own uid and is idempotent; the Auth emulator supports it and advances `tokensValidAfterTime` (the Phase 0 spike and H12), so the callable contract is proven there and real revocation is not deferred. The email-link sign-in itself is the Client SDK's; no 4.4 code path holds the recipient address.
 - **Account lifecycle.** The cascade never deletes the host's Auth user (LLD 3 6.4). There is no self-service account deletion in v1. The same email always maps to the same uid (one account per email is the Auth default); if the Auth user were deleted by an admin, a new sign-in yields a new uid and the old games become unmanageable (`hostId` mismatch). Admin procedure: do not delete host users with live games (open question 9).
 
 ### 3.3 Email-link throttling and abuse (A4)
@@ -141,7 +144,10 @@ Per-email and per-IP caps on `sendSignInLinkToEmail` cannot be enforced by our c
 1. Firebase's own per-project email quota and per-IP throttles on the Auth endpoints (infrastructure level, tech-stack 7).
 2. After the Identity Platform upgrade: App Check enforcement on Auth, which blocks scripted callers that are not our app.
 3. Client cooldown of 60 s per send and 5 sends per hour per browser (UX only, not a control).
-4. Alerting on the Auth sign-in-email volume metric (LLD 0 `ops/`), and the option of a `beforeEmailSent` blocking function if it is available for email-link emails on the pinned SDK (to be verified; it would let us apply the per-email counter of section 9).
+4. Alerting on the Auth sign-in-email volume metric (LLD 0 `ops/`).
+5. `beforeEmailSent` (built in #41) applies the per-IP cap (`email_ip`, 20/h) with `limits.consume` and fails open on infrastructure errors; it is registered in `us-central1` and listed in `exports.json`.
+
+**As built (#41): the per-email cap is not enforceable on the pinned SDK.** `firebase-functions` 7.4.0's `beforeSendEmail` event carries `ipAddress`, `userAgent` and `emailType` but **no recipient address**; the per-email `email_addr` bucket is therefore removed from §9/LLD 5 §7.3 and only `email_ip` is wired. The residual is Firebase's own per-project quota and per-IP throttles plus the LLD 0 alert; §8.1 of LLD 5 records the evidence and the fail-open posture.
 
 The abuse that remains is spamming a third party's inbox with a Firebase-branded sign-in email. Accepted for v1 (open question 1).
 
@@ -660,7 +666,7 @@ HLD I1 to I5 and A1, A4 map as follows; new invariants are ID1 onward.
 | Cross-game | Seat token for g1 on `command` for g2 rejected |
 | Rate limits | Each row of section 9 trips at N+1; keys hashed |
 | Code window | 71 h resolves, 73 h does not; `lobbyInfo` bodies identical for unknown, expired, full |
-| Host email link | Using the Auth emulator's `GET /emulator/v1/projects/{p}/oobCodes`: send, redeem on the same page, second redeem fails (I3), cross-device with email prompt, wrong email fails; `ensureHostProfile` idempotent |
+| Host email link | Using the Auth emulator's `GET /emulator/v1/projects/{p}/oobCodes`: send, redeem on the same page, second redeem fails (I3), cross-device with email prompt, wrong email fails; `ensureHostProfile` idempotent. **As built (#41):** `functions/test-integration/host/emailLink.test.ts` proves send, cross-device redeem, single use, wrong email and a clean continue URL; `profile.test.ts` proves the idempotent profile. The emulator prints the recipient and the full link (`To sign in as …`); that line is documented here, not excluded from the sentinel scan, and the flow's address is a random `host-<uuid>@example.test`. No 4.4 code path holds the address; the real sender is Firebase's. |
 | Disabled-user enforcement | If the emulator does not reject disabled users on custom-token sign-in, mark the test as staging-smoke only: this step's own `scripts/smoke.ts` case (LLD 0 `scripts/smoke.ts`). #15 proved the surrounding seam there — a real custom token signs in on staging and the user is deleted again |
 | Sentinel scan | Secrets, tokens, emails, names never appear in emulator logs (ID4, ID15) |
 
@@ -694,14 +700,15 @@ Join by code, close the tab, reopen (session persists), open the rejoin link in 
 | Function params | `APP_ORIGIN` (per env), `CODE_WINDOW_MS` (default 72 h), `CODE_LOOKUP_ENABLED` | section 7 params |
 | `callable()` options | `allow: Principal["kind"][]` (default signed-in; contains `"guest"` for the three pre-membership callables), no body logging | P12 |
 | Hosting headers | Add `Referrer-Policy: no-referrer` for all paths in `firebase.json` | section 4 |
-| `functions/exports.json` | `lobbyInfo`, `joinGame`, `rejoin`, `spectate`, `reissueRejoinLink`, `signOutEverywhere`, `identityOutbox` | section 4 check-bundle |
+| `functions/exports.json` | `lobbyInfo`, `joinGame`, `rejoin`, `spectate`, `reissueRejoinLink`, `signOutEverywhere`, `identityOutbox`; #41 added `createGame`, `hostProfile`, `listGamesByHost` and `beforeEmailSent` | section 4 check-bundle |
+| `beforeEmailSent` | Blocking function in `us-central1`; per-IP `email_ip` only (the pinned event has no recipient); fails open, logs `email.guard.error`; registered on Identity Platform after the first staging deploy (LLD 0 section 11) | section 11 |
 | Firestore TTL | `joinIdem` on `expiresAt` (the sixth TTL group, LLD 3) | TTL group list |
 | Probe for the identity step | The plain `diag` probe (mint, sign in, delete the user) ran in #15 and was then removed. This step owns the extended probe: mint a token with `{ ep: 0 }`, sign in, confirm the ID token carries `ep`, `updateUser` disabled, a second custom-token sign-in fails, `deleteUsers`. Extend the staging smoke (`scripts/smoke.ts`) rather than resurrecting `diag` | section 11, `scripts/README.md` |
 | Metrics | `auth.join`, `auth.rejoin`, `auth.reissue`, `auth.revoke`, `auth.purge.partial`, `rate.limited` counters; alert on revoke retries over 5 and on global lookup-miss rate | section 9 |
 
 ## Open questions / conflicts
 
-1. **HLD 3.3 interface versus the Client SDK.** `requestHostSignIn(email)` and `redeemHostSignIn(token)` do not exist as server functions: the SDK sends and redeems the link (tech-stack 4). Consequently tech-stack section 7's "host sign-in requests per email" counter in a callable cannot exist, and A4 for sign-in rests on Firebase's own throttling, App Check on Auth (needs the Identity Platform upgrade), and possibly a `beforeEmailSent` blocking function (availability for email-link emails to verify). Needs sign-off that this weaker per-email control is acceptable.
+1. **HLD 3.3 interface versus the Client SDK. Partly resolved (issue #41).** `requestHostSignIn(email)` and `redeemHostSignIn(token)` do not exist as server functions: the SDK sends and redeems the link (tech-stack 4). `beforeEmailSent` exists on the pinned SDK and is built, but its event carries no recipient address, so the per-email cap is **not enforceable**; only `email_ip` is applied. A4 rests on Firebase's throttling, App Check on Auth after the Identity Platform upgrade, and the per-IP guard. The per-email residual is accepted and recorded in §3.3 and LLD 5 §8.1.
 2. **`resolveSession`, `issueRejoinLink`, `revoke` renamed.** HLD names map to `principalOf`/`assertSeatLive`, `reissueRejoinLink` (host callable, no Engine command) and internal `revokeSeat`/`purgeSeats`. The HLD's "spectator token" and "seat token" are Firebase custom/anonymous sessions, not opaque bearer tokens.
 3. **"Delete the Auth user" on removal (HLD I2, tech-stack 4, LLD 1 interface table).** This LLD disables (or creates a disabled tombstone) and revokes tokens at removal, and deletes users only in the `deleteGame` cascade, because a deleted user can be recreated by a still-valid custom token for up to 1 h. Costs up to 50 dormant users per game until deletion. If a delayed hard delete is preferred, LLD 6's sweep could delete tombstones older than 2 h.
 4. **Host can read a reissued secret.** The host's browser receives the new link and could use it to see the player's hand and act as them, which exceeds gameplay.md's host powers and strains E9's intent. A claim-once link (rotating on first redemption) was rejected because retry-safety conflicts with the host being unable to reuse it. Needs a product decision; the cheap alternative is to tell players that the host can do this.
