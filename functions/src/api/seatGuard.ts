@@ -56,9 +56,11 @@ export const liveSeats: SeatGuard = {
     ) {
       throw reject("NOT_AUTHORIZED", "seat_revoked");
     }
-    // The first live resolution ends the join-key replay window (K-C, ID19). Null or absent means never signed in; any
-    // other value is left alone. The write is outside the transaction and a lost write is retried by the next call.
-    if (d.firstSignInAt === null || d.firstSignInAt === undefined) {
+    // The first live resolution ends the join-key replay window (K-C, ID19) when the field is literally null. An absent
+    // field is left alone: the replay refuses it (fail closed), so a partial writer cannot re-open the window. The write
+    // is outside the transaction; two concurrent first calls may both write a non-null stamp and the later one wins, which
+    // is benign because any non-null value ends the window.
+    if (d.firstSignInAt === null) {
       await ref.update({ firstSignInAt: now }).catch(() => {});
     }
   },

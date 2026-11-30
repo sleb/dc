@@ -44,6 +44,7 @@ export const HostGameRowSchema = z.strictObject({
   /** Null once the game no longer holds a code (FINISHED, ENDED). */
   roomCode: RoomCodeSchema.nullable(),
   phase: PhaseSchema,
+  /** Seated players only (writing, ready or active), the same meaning as `lobbyInfo`'s count. */
   playerCount: Int,
   createdAt: Int,
 });

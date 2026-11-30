@@ -106,17 +106,21 @@ describe("V6 assertSeatLive refusals", () => {
     expect(await liveSeats.assertSeatLive(zero.db, seat({ authTime: 1 }), GAME, 2_000)).toBeUndefined();
   });
 
-  test("a pass reads only the seat and stamps firstSignInAt once when it is null", async () => {
+  test("a pass reads only the seat and stamps when firstSignInAt is null; a concurrent second call may move the stamp", async () => {
     const f = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null });
     expect(await liveSeats.assertSeatLive(f.db, seat(), GAME, 2_000)).toBeUndefined();
     expect(f.paths).toEqual([SEAT_PATH]);
     expect(f.updates).toEqual([{ path: SEAT_PATH, data: { firstSignInAt: 2_000 } }]);
+    // A second first call that read null before the first write lands also stamps; the later value wins. Any non-null
+    // value ends the replay window, so the race is benign (LLD 4 2.2).
+    expect(await liveSeats.assertSeatLive(f.db, seat(), GAME, 3_000)).toBeUndefined();
+    expect(f.updates).toEqual([{ path: SEAT_PATH, data: { firstSignInAt: 2_000 } }, { path: SEAT_PATH, data: { firstSignInAt: 3_000 } }]);
   });
 
-  test("a pass stamps an absent firstSignInAt but never restamps a number", async () => {
+  test("a pass leaves an absent firstSignInAt alone and never restamps a number (the replay refuses absent)", async () => {
     const absent = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null });
     expect(await liveSeats.assertSeatLive(absent.db, seat(), GAME, 2_000)).toBeUndefined();
-    expect(absent.updates).toEqual([{ path: SEAT_PATH, data: { firstSignInAt: 2_000 } }]);
+    expect(absent.updates).toEqual([]);
 
     const stamped = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: 1_500 });
     expect(await liveSeats.assertSeatLive(stamped.db, seat(), GAME, 2_000)).toBeUndefined();

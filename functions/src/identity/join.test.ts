@@ -72,6 +72,12 @@ describe("J4 replayJoin", () => {
     expect(await replayJoin(f.db, GAME, PLAYER, UUID, KEY, ORIGIN, mint)).toEqual({ ok: false, reason: "NOT_FOUND", version: 0 });
   });
 
+  test("an absent firstSignInAt is refused (fail closed), not treated as never signed in", async () => {
+    const { firstSignInAt: _omit, ...withoutStamp } = seat();
+    const f = fakeDb({ [`games/${GAME}/seats/${PLAYER}`]: withoutStamp, [`games/${GAME}`]: game() });
+    expect(await replayJoin(f.db, GAME, PLAYER, UUID, KEY, ORIGIN, mint)).toEqual({ ok: false, reason: "NOT_FOUND", version: 0 });
+  });
+
   test("a missing seat, missing game, deleting game or unseated player is NOT_FOUND with no detail", async () => {
     for (const docs of [
       { [`games/${GAME}`]: game() },

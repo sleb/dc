@@ -13,10 +13,16 @@ export const SEAT_DERIVATION_KEY = defineSecret("SEAT_DERIVATION_KEY");
 
 const PLAYER_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 
-/** The decoded key. A wrong length is a deploy bug: fail closed, as an unbound salt does (LLD 4 4.2, Q1). */
-export function seatKeyFromText(text: string): Buffer {
+/**
+ * The decoded key. The value must be canonical base64 of exactly 32 bytes: 44 chars, one `=` of padding, and a round trip
+ * to the same text. A trailing newline from `openssl rand -base64 32` is trimmed; anything else is a deploy bug and fails
+ * closed, as an unbound salt does (LLD 4 4.2, Q1).
+ */
+export function seatKeyFromText(raw: string): Buffer {
+  const text = raw.trim();
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(text)) throw new Error("SEAT_DERIVATION_KEY must be 32 base64-encoded bytes");
   const key = Buffer.from(text, "base64");
-  if (key.length !== 32) throw new Error("SEAT_DERIVATION_KEY must be 32 base64-encoded bytes");
+  if (key.length !== 32 || key.toString("base64") !== text) throw new Error("SEAT_DERIVATION_KEY must be 32 base64-encoded bytes");
   return key;
 }
 

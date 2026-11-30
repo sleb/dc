@@ -82,6 +82,22 @@ test("H11 equal createdAt pages by document id without skipping or repeating", a
   expect(seen.sort()).toEqual([a.gameId, b.gameId, c.gameId].sort());
 });
 
+test("H11 playerCount counts seated players, not departed or removed records", async () => {
+  const host = await hostSession();
+  const a = await create(host);
+  await patch(a.gameId, {
+    players: [
+      { id: "p_aaaaaaa1", uid: "seat:g1:p_aaaaaaa1", status: "writing" },
+      { id: "p_aaaaaaa2", uid: "seat:g1:p_aaaaaaa2", status: "left" },
+      { id: "p_aaaaaaa3", uid: "seat:g1:p_aaaaaaa3", status: "removed" },
+      { id: "p_aaaaaaa4", uid: "seat:g1:p_aaaaaaa4", status: "active" },
+    ],
+  });
+  const page = await list(host, {});
+  if (!page.ok) throw new Error("unreachable");
+  expect(page.games.find((g) => g.gameId === a.gameId)?.playerCount).toBe(2);
+});
+
 test("H11 limit 51 is invalid-argument, not a body", async () => {
   const host = await hostSession();
   const err = await errorOf(host.call("listGamesByHost", { v: CONTRACT_V, limit: 51 }));

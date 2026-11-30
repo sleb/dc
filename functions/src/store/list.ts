@@ -39,6 +39,11 @@ export interface HostListQuery {
 /** The three phases that still hold a room code (ST8); FINISHED and ENDED release it. */
 const LIVE_PHASES: ReadonlySet<Phase> = new Set<Phase>(["LOBBY", "WRITING", "PLAYING"]);
 
+/** The seated statuses (LLD 1 3.2): a departed or removed record is not a player the list should count. */
+const SEATED: ReadonlySet<unknown> = new Set(["writing", "ready", "active"]);
+const seatedCount = (players: unknown): number =>
+  Array.isArray(players) ? players.filter((p) => p !== null && typeof p === "object" && SEATED.has((p as { status?: unknown }).status)).length : 0;
+
 /** One row, or null for a `store.deleting` game. Pure: the row's semantics are proved without the emulator. */
 export function hostGameRowOf(gameId: GameId, data: Record<string, unknown>): HostGameRow | null {
   const store = data["store"] as { deleting?: unknown } | undefined;
@@ -50,7 +55,7 @@ export function hostGameRowOf(gameId: GameId, data: Record<string, unknown>): Ho
     gameId,
     roomCode: LIVE_PHASES.has(phase) && typeof rawCode === "string" ? rawCode : null,
     phase,
-    playerCount: Array.isArray(players) ? players.length : 0,
+    playerCount: seatedCount(players),
     createdAt: data["createdAt"] as number,
   };
 }

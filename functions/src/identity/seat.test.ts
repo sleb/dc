@@ -54,17 +54,24 @@ describe("J1 derivation", () => {
 });
 
 describe("J2 the derivation key", () => {
-  test("a 32-byte base64 value decodes to exactly 32 bytes", () => {
+  test("a canonical 32-byte base64 value decodes to exactly 32 bytes; a trailing newline is trimmed", () => {
     const text = KEY.toString("base64");
+    expect(text).toHaveLength(44);
     expect(seatKeyFromText(text).length).toBe(32);
     expect(seatKeyFromText(text).equals(KEY)).toBe(true);
+    expect(seatKeyFromText(`${text}\n`).equals(KEY)).toBe(true);
   });
 
-  test("an empty, malformed or wrong-length value fails closed", () => {
+  test("empty, non-canonical, padded wrongly or wrong-length values fail closed", () => {
+    const text = KEY.toString("base64");
     expect(() => seatKeyFromText("")).toThrow(/32/);
     expect(() => seatKeyFromText("not base64 !!")).toThrow(/32/);
     expect(() => seatKeyFromText(Buffer.from("too short").toString("base64"))).toThrow(/32/);
     expect(() => seatKeyFromText(Buffer.alloc(33, 1).toString("base64"))).toThrow(/32/);
+    // A valid 32-byte prefix followed by junk, and a 44-char value with the padding replaced, are not canonical.
+    expect(() => seatKeyFromText(`${text}AAAA`)).toThrow(/32/);
+    expect(() => seatKeyFromText(`${text.slice(0, 43)}A`)).toThrow(/32/);
+    expect(() => seatKeyFromText(`${text.slice(0, 42)}=A`)).toThrow(/32/);
   });
 });
 

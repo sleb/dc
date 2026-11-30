@@ -15,7 +15,7 @@ const game = (over: Record<string, unknown> = {}) => ({
   phase: "LOBBY",
   roomCode: "BCDF",
   createdAt: 100,
-  players: [{ id: "p_a" }, { id: "p_b" }],
+  players: [{ id: "p_a", status: "writing" }, { id: "p_b", status: "active" }],
   store: { deleting: null },
   ...over,
 });
@@ -39,8 +39,13 @@ describe("H5 hostGameRowOf", () => {
     expect(hostGameRowOf(G1, game({ store: { deleting: { at: 1, by: "host" } } }))).toBeNull();
   });
 
-  test("H5 playerCount is the roster length and createdAt is the aggregate's", () => {
-    expect(hostGameRowOf(G1, game({ players: [{}, {}, {}], createdAt: 42 }))).toEqual({ gameId: G1, roomCode: "BCDF", phase: "LOBBY", playerCount: 3, createdAt: 42 });
+  test("H5 playerCount is the seated count and createdAt is the aggregate's", () => {
+    expect(hostGameRowOf(G1, game({ players: [{ status: "writing" }, { status: "ready" }, { status: "active" }], createdAt: 42 }))).toEqual({ gameId: G1, roomCode: "BCDF", phase: "LOBBY", playerCount: 3, createdAt: 42 });
+  });
+
+  test("H5 departed and removed records are not counted", () => {
+    const players = [{ status: "writing" }, { status: "left" }, { status: "removed" }, { status: "active" }];
+    expect(hostGameRowOf(G1, game({ players }))?.playerCount).toBe(2);
   });
 });
 
