@@ -70,12 +70,14 @@ if (import.meta.main) {
   // The identity suite writes the derived secret and custom token here at run time; they cannot be static patterns.
   const valuesFile = join(tmpdir(), `dc-sentinel-values-${process.pid}.txt`);
   process.env["DC_SENTINEL_VALUES"] = valuesFile;
+  let code = 1;
   try {
-    const { code, hits } = await runHarness({ command: ["bun", "run", "test:integration"], extraLogs: ["firebase-debug.log"], literalValuesFile: valuesFile });
-    console.log(hits.length === 0 ? "log-sentinels: ok (integration output and firebase-debug.log hold no sentinel)" : `log-sentinels: FAILED (${hits.length} hit(s))`);
-    process.exit(code);
+    const result = await runHarness({ command: ["bun", "run", "test:integration"], extraLogs: ["firebase-debug.log"], literalValuesFile: valuesFile });
+    code = result.code;
+    console.log(result.hits.length === 0 ? "log-sentinels: ok (integration output and firebase-debug.log hold no sentinel)" : `log-sentinels: FAILED (${result.hits.length} hit(s))`);
   } finally {
     await rm(valuesFile, { force: true });
     delete process.env["DC_SENTINEL_VALUES"];
   }
+  process.exit(code);
 }

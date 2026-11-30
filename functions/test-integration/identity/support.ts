@@ -38,9 +38,23 @@ export interface Created {
   host: Session;
 }
 
+// The Auth emulator invokes `beforeEmailSent` on every sign-in, and its per-IP bucket is global to the run. A small host
+// pool keeps the identity suite well under `email_ip` (20/h) and under each host's `create_uid` (10/h); a fresh host per
+// game would exhaust both and turn this suite into an email-guard test.
+const HOST_POOL = 3;
+const hosts: Session[] = [];
+let nextHost = 0;
+async function identityHost(): Promise<Session> {
+  if (hosts.length === 0) for (let i = 0; i < HOST_POOL; i += 1) hosts.push(await hostSession());
+  const host = hosts[nextHost % hosts.length];
+  nextHost += 1;
+  if (host === undefined) throw new Error("the identity host pool is empty");
+  return host;
+}
+
 /** createGame through the real callable, so the join suites start from the production creation path. */
 export async function createGame(hostName = "Host"): Promise<Created> {
-  const host = await hostSession();
+  const host = await identityHost();
   const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName }));
   if (!res.ok) throw new Error(`createGame rejected: ${JSON.stringify(res)}`);
   return { gameId: res.gameId, roomCode: res.roomCode, inviteUrl: res.inviteUrl, host };
@@ -138,7 +152,7 @@ export async function recordSentinels(values: string[]): Promise<void> {
 }
 
 /** The identity buckets, cleared once per suite file so a prior file's counters cannot decide this one. */
-const KINDS = ["code_ip", "code_code", "invite_ip", "join_ip", "join_game_code", "join_game_invite"] as const;
+const KINDS = ["code_ip", "code_code", "invite_ip", "join_ip", "join_game_code", "join_game_invite", "email_ip"] as const;
 beforeAll(async () => {
   const snap = await db.collection("rateLimits").where("kind", "in", [...KINDS]).get();
   await Promise.all(snap.docs.map((d) => d.ref.delete()));

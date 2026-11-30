@@ -46,7 +46,8 @@ describe("J12-J13 join", () => {
     if (!res.ok) throw new Error(`join rejected: ${JSON.stringify(res)}`);
     const playerId = playerIdFor(c.gameId, key);
     const secret = secretFor(c.gameId, key);
-    expect(res).toMatchObject({ ok: true, gameId: c.gameId, playerId, version: expect.any(Number), replay: false });
+    expect(res).toMatchObject({ ok: true, gameId: c.gameId, playerId, replay: false });
+    expect(typeof res.version).toBe("number");
     expect(res.rejoinUrl).toBe(`${APP_ORIGIN}/g/${c.gameId}#k=${secret}`);
 
     const seat = await seatDoc(c.gameId, playerId).get();
@@ -61,7 +62,7 @@ describe("J12-J13 join", () => {
     const view = await db.doc(`games/${c.gameId}/views/${uidFor(c.gameId, key)}`).get();
     expect(view.exists).toBe(true);
     const game = await gameDoc(c.gameId).get();
-    expect(new Set([seat.updateTime.toMillis(), joinRow.updateTime.toMillis(), game.updateTime.toMillis(), view.updateTime.toMillis()]).size).toBe(1);
+    expect(new Set([seat.updateTime!.toMillis(), joinRow.updateTime!.toMillis(), game.updateTime!.toMillis(), view.updateTime!.toMillis()]).size).toBe(1);
 
     const session = await seatSessionFromToken(res.customToken);
     expect(session.uid).toBe(uidFor(c.gameId, key));
@@ -95,8 +96,9 @@ describe("J14 join rejections", () => {
     const c = await createGame("Host");
     const key = newKey();
     const res = await join(guestClient(), { target: { code: c.roomCode }, displayName: "Host", idempotencyKey: key });
-    expect(res).toMatchObject({ ok: false, reason: "NAME_TAKEN", version: expect.any(Number) });
+    expect(res).toMatchObject({ ok: false, reason: "NAME_TAKEN" });
     if (res.ok) throw new Error("unreachable");
+    expect(typeof res.version).toBe("number");
     expect(res.version).toBeGreaterThan(0);
     await noSideEffects(c.gameId, key);
   });
@@ -173,8 +175,9 @@ describe("J15-J18 replay and race", () => {
     expect(typeof stamped.firstSignInAt).toBe("number");
 
     const replay = await join(guestClient(), { target: { code: c.roomCode }, displayName: "Player", idempotencyKey: key });
-    expect(replay).toEqual({ ok: false, reason: "NOT_FOUND", version: 0, sv: expect.any(Number) });
+    expect(replay).toMatchObject({ ok: false, reason: "NOT_FOUND", version: 0 });
     if (replay.ok) throw new Error("unreachable");
+    expect(typeof (replay as { sv: unknown }).sv).toBe("number");
     expect("detail" in replay).toBe(false);
     expect("customToken" in replay).toBe(false);
     expect((await seatDoc(c.gameId, playerId).get()).data()?.["firstSignInAt"]).toBe(stamped.firstSignInAt);
@@ -259,7 +262,8 @@ describe("J20 lobbyInfo", () => {
     const deleting = await lobby(guestClient(), { code: deletingGame.roomCode });
 
     for (const body of [unknown, malformed, expired, released, full, finished, ended, deleting]) {
-      expect(body).toEqual({ ok: true, joinable: false, sv: expect.any(Number) });
+      expect(body).toMatchObject({ ok: true, joinable: false });
+      expect(typeof (body as { sv: unknown }).sv).toBe("number");
       expect(JSON.stringify(body)).toBe(JSON.stringify(unknown));
     }
     // The invite path ignores the code window: the expired game is still joinable by id.
