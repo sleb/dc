@@ -68,8 +68,13 @@ export interface MintAuth {
 export async function mintSeatToken(uid: Uid, epoch: number, auth: MintAuth = getAuth()): Promise<string> {
   try {
     return await auth.createCustomToken(uid, { ep: epoch });
-  } catch {
-    throw new HttpsError("unavailable", "unavailable");
+  } catch (e) {
+    // Only an Auth failure is retryable `unavailable` (LLD 4 4.4, LLD 5 6.5). A programming error must be `internal`,
+    // not a permanently retryable body; `getAuth()` is outside the try, so an app-init failure is `internal` too.
+    if (e instanceof HttpsError) throw e;
+    const code = (e as { code?: unknown } | null)?.code;
+    if (typeof code === "string" && code.startsWith("auth/")) throw new HttpsError("unavailable", "unavailable");
+    throw e;
   }
 }
 

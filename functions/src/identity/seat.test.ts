@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { HttpsError } from "firebase-functions/v2/https";
 import { derivePlayerId, deriveSecret, hashSecret, joinKeyHash, mintSeatToken, safeEqual, seatKeyFromText } from "./seat";
 
 // J1-J3 (LLD 4 sections 2.2, 4.2 and 12.1; ID12): deterministic derivation, the hash, the base64 key contract and the one
@@ -75,9 +76,16 @@ describe("J3 the one mint", () => {
     expect(calls).toEqual([{ uid: "seat:g:p_abcdef27", claims: { ep: 7 } }]);
   });
 
-  test("a throwing mint is unavailable, never internal", async () => {
-    const auth = { createCustomToken: async () => { throw new Error("IAM denied"); } };
-    const e = await errOf(mintSeatToken("seat:g:p_abcdef27", 0, auth));
-    expect(e).toMatchObject({ code: "unavailable", message: "unavailable" });
+  test("an Auth failure is unavailable; a programming error is rethrown for the wrapper's internal", async () => {
+    const authFailure = { createCustomToken: async () => { throw Object.assign(new Error("IAM denied"), { code: "auth/insufficient-permission" }); } };
+    expect(await errOf(mintSeatToken("seat:g:p_abcdef27", 0, authFailure))).toMatchObject({ code: "unavailable", message: "unavailable" });
+
+    const alreadyHttp = new HttpsError("failed-precondition", "a-fixed-message");
+    const http = { createCustomToken: async () => { throw alreadyHttp; } };
+    expect(await errOf(mintSeatToken("seat:g:p_abcdef27", 0, http))).toBe(alreadyHttp);
+
+    const bug = new TypeError("not an Auth error");
+    const programming = { createCustomToken: async () => { throw bug; } };
+    expect(await errOf(mintSeatToken("seat:g:p_abcdef27", 0, programming))).toBe(bug);
   });
 });
