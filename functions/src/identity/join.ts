@@ -26,6 +26,9 @@ export type JoinBody = HandlerBody<JoinResponse>;
 export type LobbyBody = HandlerBody<LobbyResponse>;
 export type Mint = (uid: Uid, epoch: number) => Promise<string>;
 
+/** The join key is valid only inside its 7-day window; Firestore TTL is a sweep, not a boundary (LLD 4 4.4). */
+export const joinIdemLive = (prior: Pick<JoinIdemDoc, "expiresAt">, now: number): boolean => prior.expiresAt.toMillis() > now;
+
 const LIVE_PHASES: ReadonlySet<string> = new Set(["LOBBY", "WRITING", "PLAYING"]);
 
 /**
@@ -93,7 +96,9 @@ export async function replayJoin(
     return { ok: false, reason: "NOT_FOUND", version: 0 }; // no detail: the key no longer yields credentials
   }
   const secret = deriveSecret(keyBytes, gameId, idempotencyKey);
-  if (seat.revokedAt !== null || seat.secretHash === null || !safeEqual(seat.secretHash, hashSecret(gameId, secret))) {
+  const stored = seat.secretHash;
+  // Fail closed like #40's guard: only a string is a live hash; null (revoked/reissuing) or a partial write is replaced.
+  if (seat.revokedAt !== null || typeof stored !== "string" || !safeEqual(stored, hashSecret(gameId, secret))) {
     return { ok: false, reason: "NOT_FOUND", version: 0, detail: "seat_replaced" }; // reissued or revoked before first sign-in
   }
   const customToken = await mint(seat.uid, seat.epoch);
@@ -127,6 +132,9 @@ export const joinGame = defineCallable({
     const prior = (await firestore.doc(joinIdemPath(keyHash)).get()).data() as JoinIdemDoc | undefined;
     if (prior !== undefined) {
       if ("gameId" in input.target && input.target.gameId !== prior.gameId) return { ok: false, reason: "NOT_FOUND", version: 0 };
+      if (!joinIdemLive(prior, now)) return { ok: false, reason: "NOT_FOUND", version: 0 }; // the key no longer yields credentials
+      // A code-target replay performed no lookup: refund the miss counter the wrapper charged (LLD 5 7.1's refund-on-hit).
+      if ("code" in input.target) await limits.refund("code_ip");
       return replayJoin(firestore, prior.gameId, prior.playerId, input.idempotencyKey, keyBytes, appOrigin());
     }
     const gameId =

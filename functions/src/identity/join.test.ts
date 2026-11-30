@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { Timestamp } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
-import { replayJoin, resolveCode } from "./join";
+import { joinIdemLive, replayJoin, resolveCode } from "./join";
 import { deriveSecret, hashSecret } from "./seat";
 import type { SeatDoc } from "./seat";
 
@@ -83,7 +84,7 @@ describe("J4 replayJoin", () => {
   });
 
   test("a revoked, null-hash or rotated seat is NOT_FOUND seat_replaced", async () => {
-    for (const s of [seat({ revokedAt: 5 }), seat({ secretHash: null }), seat({ secretHash: hashSecret(GAME, "another-secret") })]) {
+    for (const s of [seat({ revokedAt: 5 }), seat({ secretHash: null }), seat({ secretHash: undefined as unknown as string }), seat({ secretHash: hashSecret(GAME, "another-secret") })]) {
       expect(await replayJoin(fakeDb({ [`games/${GAME}/seats/${PLAYER}`]: s, [`games/${GAME}`]: game() }).db, GAME, PLAYER, UUID, KEY, ORIGIN, mint)).toEqual({
         ok: false,
         reason: "NOT_FOUND",
@@ -120,3 +121,10 @@ describe("J5 resolveCode", () => {
 // The replay path logs `auth.join`; silence the logger in this suite so the unit output stays about assertions.
 const spy = spyOn(logger, "write").mockImplementation(() => undefined);
 afterAll(() => spy.mockRestore());
+
+test("J4 joinIdemLive is strict at the 7-day boundary", () => {
+  const prior = { expiresAt: Timestamp.fromMillis(NOW) };
+  expect(joinIdemLive(prior, NOW)).toBe(false);
+  expect(joinIdemLive(prior, NOW - 1)).toBe(true);
+  expect(joinIdemLive({ expiresAt: Timestamp.fromMillis(NOW + 1) }, NOW)).toBe(true);
+});

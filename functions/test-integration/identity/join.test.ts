@@ -161,6 +161,16 @@ describe("J15-J18 replay and race", () => {
     await roomCodeDoc(released.roomCode).delete();
     expect(await join(guestClient(), { target: { code: released.roomCode }, displayName: "Player", idempotencyKey: releasedKey })).toMatchObject({ ok: true, replay: true });
     expect(await join(guestClient(), { target: { code: released.roomCode }, displayName: "Player", idempotencyKey: newKey() })).toMatchObject({ ok: false, reason: "NOT_FOUND" });
+
+    // TTL is a sweep, not a boundary: a row older than 7 days must not replay, and it is not a miss (the seat exists).
+    const stale = await createGame();
+    const staleKey = newKey();
+    await join(guestClient(), { target: { code: stale.roomCode }, displayName: "Player", idempotencyKey: staleKey });
+    await joinIdemDoc(keyHashFor(staleKey)).update({ expiresAt: Timestamp.fromMillis(Date.now() - 1) });
+    const staleReplay = await join(guestClient(), { target: { code: stale.roomCode }, displayName: "Player", idempotencyKey: staleKey });
+    expect(staleReplay).toMatchObject({ ok: false, reason: "NOT_FOUND", version: 0 });
+    if (staleReplay.ok) throw new Error("unreachable");
+    expect("detail" in staleReplay).toBe(false);
   });
 
   test("J17 the first seat command stamps firstSignInAt, and the key replay then returns NOT_FOUND with no detail", async () => {
@@ -188,9 +198,12 @@ describe("J15-J18 replay and race", () => {
     const key = newKey();
     const body = { target: { code: c.roomCode }, displayName: "Player", idempotencyKey: key } as const;
     const [a, b] = await Promise.all([join(guestClient(), body), join(guestClient(), body)]);
-    if (!a.ok || !b.ok) throw new Error(`race rejected: ${JSON.stringify([a, b])}`);
+    // Never stringify a success arm here: it carries the custom token and `#k=` secret. The summary is assertion-shaped.
+    const summary = (r: typeof a) => (r.ok ? { ok: true, playerId: r.playerId, replay: r.replay } : { ok: false, reason: r.reason, version: r.version });
+    if (!a.ok || !b.ok) throw new Error(`race rejected: ${JSON.stringify([summary(a), summary(b)])}`);
     expect(a.playerId).toBe(b.playerId);
     expect(a.rejoinUrl).toBe(b.rejoinUrl);
+    await recordSentinels([secretFor(c.gameId, key), a.customToken, b.customToken]);
     expect((await db.collection(`games/${c.gameId}/seats`).get()).size).toBe(1);
     expect((await db.collection("joinIdem").where("gameId", "==", c.gameId).get()).size).toBe(1);
   });

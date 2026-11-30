@@ -42,6 +42,18 @@ describe("J21 identity rate limits", () => {
     });
   });
 
+  test("a same-key code retry refunds code_ip instead of spending the NAT budget", async () => {
+    const c = await createGame();
+    const session = await spectatorSession();
+    const ip = "203.0.113.208";
+    const key = newKey();
+    const body = codeJoin(c.roomCode, key);
+    expect(JoinResponseSchema.parse(await callHttp(session, "joinGame", body, ip))).toMatchObject({ ok: true, replay: false });
+    expect((await ipCounter("code_ip", ip).get()).data()?.["count"]).toBe(0);
+    expect(JoinResponseSchema.parse(await callHttp(session, "joinGame", body, ip))).toMatchObject({ ok: true, replay: true });
+    expect((await ipCounter("code_ip", ip).get()).data()?.["count"]).toBe(0);
+  });
+
   test("join_ip denies at 21 before any code resolve", async () => {
     const c = await createGame();
     const session = await spectatorSession();
