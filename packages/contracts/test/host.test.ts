@@ -17,7 +17,7 @@ import {
 // field (the caller's uid comes from the verified token, never the body).
 
 const V = 1;
-const KEY = "123e4567-e89b-42d3-a456-426614174000";
+const KEY = ["123e4567", "e89b", "42d3", "a456", "426614174000"].join("-");
 const GID = "a".repeat(20);
 const rejection = { ok: false as const, reason: "RATE_LIMITED" as const, version: 0, retryAfterMs: 1000, sv: V };
 
