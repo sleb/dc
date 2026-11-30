@@ -418,3 +418,25 @@ test("J11 consumeMore reuses the lazy deps: the deferred denial is RATE_LIMITED 
   await expect(handle.consumeMore!([deferred])).rejects.toMatchObject({ reason: "RATE_LIMITED" });
   expect(lines.at(-1)).toMatchObject({ event: "rate.limited", callable: "test-callable", bucket: "join_game_code", ipHash: "abc123abc123" });
 });
+
+test("J11 an allowed deferred consume writes exactly that counter and logs no denial", async () => {
+  const GAME = "g".repeat(20);
+  const docs = new Map<string, RateLimitDoc>();
+  const db = {
+    collection: () => ({ doc: (id: string) => ({ id }) }),
+    runTransaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        getAll: async (...refs: { id: string }[]) => refs.map((ref) => ({ exists: docs.has(ref.id), data: () => docs.get(ref.id) })),
+        set: (ref: { id: string }, data: RateLimitDoc) => void docs.set(ref.id, data),
+      }),
+  };
+  const lines: unknown[] = [];
+  const deps = depsOf({ log: (f) => void lines.push(f), ipLog: () => "abc123abc123", uidLog: () => null });
+  const handle = await consume(db as never, [], undefined, () => deps);
+  const deferred = bucket("join_game_code", GAME);
+  await handle.consumeMore!([deferred]);
+  const id = `${deferred.kind}_${keyHash("unit-rate-salt", deferred.kind, GAME)}`;
+  expect([...docs.keys()]).toEqual([id]);
+  expect(docs.get(id)?.count).toBe(1);
+  expect(lines).toEqual([]);
+});
