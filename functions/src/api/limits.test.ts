@@ -395,3 +395,26 @@ test("V8 a #40-shaped builder using bucket() works unmodified", async () => {
   // The builder saw a hash, never an address, and the spec carries only the uid it was handed.
   for (const spec of specs) expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
 });
+
+// --- J11 the deferred consume ---
+
+test("J11 consumeMore reuses the lazy deps: the deferred denial is RATE_LIMITED and its log line carries ipHash", async () => {
+  const GAME = "g".repeat(20);
+  const docs = new Map<string, RateLimitDoc>();
+  const db = {
+    collection: () => ({ doc: (id: string) => ({ id }) }),
+    runTransaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        getAll: async (...refs: { id: string }[]) => refs.map((ref) => ({ exists: docs.has(ref.id), data: () => docs.get(ref.id) })),
+        set: (ref: { id: string }, data: RateLimitDoc) => void docs.set(ref.id, data),
+      }),
+  };
+  const lines: unknown[] = [];
+  const deps = depsOf({ log: (f) => void lines.push(f), ipLog: () => "abc123abc123", uidLog: () => null });
+  const handle = await consume(db as never, [], undefined, () => deps);
+  const deferred = bucket("join_game_code", GAME);
+  const id = `${deferred.kind}_${keyHash("unit-rate-salt", deferred.kind, GAME)}`;
+  docs.set(id, { kind: deferred.kind, windowStart: WS, count: 15, lockedUntil: null, expiresAt: at(WS + 2 * HOUR) });
+  await expect(handle.consumeMore!([deferred])).rejects.toMatchObject({ reason: "RATE_LIMITED" });
+  expect(lines.at(-1)).toMatchObject({ event: "rate.limited", callable: "test-callable", bucket: "join_game_code", ipHash: "abc123abc123" });
+});

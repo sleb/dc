@@ -52,7 +52,7 @@ export interface Session {
   call(name: string, data: unknown): Promise<unknown>;
 }
 
-function sessionOf(uid: string, auth: Auth, fns: ReturnType<typeof getFunctions>): Session {
+export function sessionOf(uid: string, auth: Auth, fns: ReturnType<typeof getFunctions>): Session {
   return { uid, auth, call: async (name, data) => (await httpsCallable<unknown, unknown>(fns, name)(data)).data };
 }
 
