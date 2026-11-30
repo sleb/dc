@@ -804,7 +804,7 @@ test("V10 every registry builder returns a hashed key with no raw IP, and every 
   expect(entries.length).toBeGreaterThan(0);
   // The identity builders read `target`; every other builder ignores the body. A valid sample keeps the table honest.
   const LIMIT_INPUT: Record<string, unknown> = {
-    joinGame: { v: CONTRACT_V, target: { gameId: GID }, displayName: "n", idempotencyKey: "123e4567-e89b-42d3-a456-426614174000" },
+    joinGame: { v: CONTRACT_V, target: { gameId: GID }, displayName: "n", idempotencyKey: crypto.randomUUID() },
     lobbyInfo: { v: CONTRACT_V, target: { gameId: GID } },
   };
   for (const [name, entry] of entries) {

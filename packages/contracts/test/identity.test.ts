@@ -13,7 +13,7 @@ import {
 // valid room code is still a string on the wire (a miss in the handler), while a structurally wrong target is invalid.
 
 const GAME = "a".repeat(20);
-const KEY = "123e4567-e89b-42d3-a456-426614174000";
+const KEY = crypto.randomUUID();
 const join = (over: Record<string, unknown> = {}) => ({ v: 1, target: { code: "BCDF" }, displayName: "Player", idempotencyKey: KEY, ...over });
 const success = (over: Record<string, unknown> = {}) => ({
   ok: true,
