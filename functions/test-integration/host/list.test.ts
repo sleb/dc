@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CONTRACT_V, ListGamesResponseSchema } from "@dc/contracts";
+import { CONTRACT_V, ListGamesByHostResponseSchema } from "@dc/contracts";
 import type { Session } from "./support";
 import { db, errorOf, hostSession } from "./support";
 
@@ -14,7 +14,7 @@ const create = async (host: Session, name = "HOST-SENTINEL-list"): Promise<{ gam
   return { gameId: res.gameId, roomCode: res.roomCode };
 };
 const patch = async (gameId: string, data: Record<string, unknown>) => db.doc(`games/${gameId}`).update(data);
-const list = async (host: Session, body: Record<string, unknown>) => ListGamesResponseSchema.parse(await host.call("listGamesByHost", { v: CONTRACT_V, ...body }));
+const list = async (host: Session, body: Record<string, unknown>) => ListGamesByHostResponseSchema.parse(await host.call("listGamesByHost", { v: CONTRACT_V, ...body }));
 
 test("H11 only the caller's games, newest first, with a released code shown as null", async () => {
   const host = await hostSession();
