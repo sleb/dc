@@ -53,6 +53,11 @@ export interface LimitCtx<I = unknown> {
 export interface LimitHandle {
   refund(kind: string): Promise<void>;
   fail(kind: string): Promise<void>;
+  /**
+   * A second consume for a bucket whose key is only known after work (`joinGame`'s `join_game_code` needs the resolved
+   * game id). It reuses the call's lazy limiter deps, so a denial's `rate.limited` line still carries `ipHash` (§7.1).
+   */
+  consumeMore?(specs: readonly LimitSpec[]): Promise<void>;
 }
 
 /** A spec's `limits` function. Throwing `reject(...)` from it refuses the call as that body. */
@@ -219,10 +224,10 @@ const wholeSeconds = (ms: number): number => Math.max(1000, Math.ceil(ms / 1000)
  * are `handle.fail`'s). No spec with a key writes nothing and reads no secret, and then `deps` may be omitted; as soon as
  * one spec has a key it is required, so no `rate.limited` line is unattributed and no salt is read implicitly.
  */
-export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?: LimiterDeps): Promise<LimitHandle> {
+export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?: LimiterDeps, later?: () => LimiterDeps): Promise<LimitHandle> {
   const counted = specs.flatMap((spec) => (spec.raw === null ? [] : [{ spec, raw: spec.raw }]));
   const countedKinds = new Set(counted.map((c) => c.spec.kind));
-  if (counted.length === 0) return handleOf(db, undefined, specs, countedKinds);
+  if (counted.length === 0) return handleOf(db, undefined, specs, countedKinds, later);
   if (deps === undefined) throw new Error("consume: deps are required when a spec has a key");
   const d = deps;
   if (d.salt === "") throw new Error("RATE_LIMIT_HASH_SALT is empty: refusing to write unsalted counters");
@@ -264,7 +269,7 @@ export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?:
     );
     throw reject("RATE_LIMITED", undefined, retryAfterMs);
   }
-  return handleOf(db, d, specs, countedKinds);
+  return handleOf(db, d, specs, countedKinds, later);
 }
 
 /**
@@ -272,7 +277,7 @@ export async function consume(db: Firestore, specs: readonly LimitSpec[], deps?:
  * no-op — #42 declares `code_ip` with no IP and still refunds it on a hit — while one the call never declared is a
  * handler bug, thrown loudly. `d` is undefined only when nothing was counted, so no skipped kind reaches the db.
  */
-function handleOf(db: Firestore, d: LimiterDeps | undefined, declared: readonly LimitSpec[], countedKinds: ReadonlySet<string>): LimitHandle {
+function handleOf(db: Firestore, d: LimiterDeps | undefined, declared: readonly LimitSpec[], countedKinds: ReadonlySet<string>, later?: () => LimiterDeps): LimitHandle {
   const byKind = new Map(declared.map((s) => [s.kind, s]));
   const need = (kind: string): LimitSpec | null => {
     const spec = byKind.get(kind);
@@ -294,6 +299,13 @@ function handleOf(db: Firestore, d: LimiterDeps | undefined, declared: readonly 
         if (doc.windowStart !== windowStart(d.clock(), spec.windowMs) || doc.count <= 0) return;
         tx.set(ref, { ...doc, count: doc.count - 1 });
       }, { maxAttempts: 10 });
+    },
+    // A deferred bucket: build the deps lazily (the wrapper's raw IP is only needed on a denial line) and run the same
+    // transactional consume. The returned handle is discarded: a deferred bucket is attempt-counted, not refunded.
+    consumeMore: async (more) => {
+      const moreDeps = d ?? later?.();
+      if (moreDeps === undefined) throw new Error("consumeMore: a keyed bucket needs limiter deps");
+      await consume(db, more, moreDeps);
     },
     // A failure-counted bucket: `step` in attempt mode after the failed lookup, so the N + 1th failure locks it.
     fail: async (kind) => {
