@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { CommandEnvelopeSchema } from "./commands";
 import { RejectionSchema } from "./errors";
+import {
+  CreateGameRequestSchema,
+  CreateGameResponseSchema,
+  HostProfileRequestSchema,
+  HostProfileResponseSchema,
+  ListGamesByHostRequestSchema,
+  ListGamesByHostResponseSchema,
+  SignOutEverywhereRequestSchema,
+  SignOutEverywhereResponseSchema,
+} from "./host";
 import { GameViewSchema } from "./view";
 
 // The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
@@ -30,4 +40,8 @@ export type CommandResponse = z.infer<typeof CommandResponseSchema>;
  */
 export const CALLABLES = {
   command: { req: CommandEnvelopeSchema, res: CommandResponseSchema },
+  createGame: { req: CreateGameRequestSchema, res: CreateGameResponseSchema },
+  hostProfile: { req: HostProfileRequestSchema, res: HostProfileResponseSchema },
+  listGamesByHost: { req: ListGamesByHostRequestSchema, res: ListGamesByHostResponseSchema },
+  signOutEverywhere: { req: SignOutEverywhereRequestSchema, res: SignOutEverywhereResponseSchema },
 } as const;

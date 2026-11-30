@@ -1,5 +1,5 @@
 // The rate limiter (LLD 5 section 7, issue #39): the pure decision, the transactional multi-bucket consume, the refund
-// and failure-counted handle, the 22-row bucket table and the two salts. Counters live at `rateLimits/{kind}_{hash}`
+// and failure-counted handle, the 21-row bucket table and the two salts. Counters live at `rateLimits/{kind}_{hash}`
 // (`RateLimitDoc`, LLD 3 section 2.1) with the hashes of `api/hash.ts`: no raw IP, code, gameId, uid or email reaches a
 // document, a field or a log line. Windows are aligned and the counter is read and written in one transaction; if any
 // bucket denies, only that bucket's lock is written and no other bucket is incremented (section 7.1, API7).
@@ -110,7 +110,7 @@ export function step(d: RateLimitDoc | undefined, s: LimitSpec, now: number): St
 
 // --- the bucket table (LLD 5 section 7.3) ---
 
-export type BucketKey = "ip" | "uid" | "code" | "gameId" | "email";
+export type BucketKey = "ip" | "uid" | "code" | "gameId";
 
 /** One row of section 7.3. The limit is a `defineInt` param, so an incident needs a redeploy of params, not code. */
 export interface Bucket {
@@ -150,11 +150,10 @@ const ROWS = {
   list_uid: { key: "uid", limit: int("RATE_LIMIT_LIST_UID", 60), windowMs: HOUR, lockMs: 0, mode: "attempt", refund: false },
   profile_uid: { key: "uid", limit: int("RATE_LIMIT_PROFILE_UID", 60), windowMs: HOUR, lockMs: 0, mode: "attempt", refund: false },
   push_uid: { key: "uid", limit: int("RATE_LIMIT_PUSH_UID", 20), windowMs: HOUR, lockMs: 0, mode: "attempt", refund: false },
-  email_addr: { key: "email", limit: int("RATE_LIMIT_EMAIL_ADDR", 5), windowMs: HOUR, lockMs: HOUR, mode: "attempt", refund: false },
   email_ip: { key: "ip", limit: int("RATE_LIMIT_EMAIL_IP", 20), windowMs: HOUR, lockMs: HOUR, mode: "attempt", refund: false },
 } as const satisfies Record<string, Bucket>;
 
-/** The 22 rows of section 7.3, keyed by bucket name. */
+/** The 21 rows of section 7.3, keyed by bucket name. */
 export const BUCKETS: Readonly<Record<keyof typeof ROWS, Bucket>> = ROWS;
 export type BucketName = keyof typeof BUCKETS;
 

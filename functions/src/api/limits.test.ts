@@ -6,7 +6,7 @@ import { defineCallable, REGISTRY } from "./callable";
 import type { CallableSpec } from "./callable";
 import { keyHash, logHash } from "./hash";
 import { NO_LIMITS, BUCKETS, bucket, consume, LOG_HASH_SALT, productionLimiter, RATE_LIMIT_HASH_SALT, step } from "./limits";
-import type { LimitCtx, LimiterDeps, RateLimitDoc } from "./limits";
+import type { LimitCtx, LimitFn, LimiterDeps, RateLimitDoc } from "./limits";
 
 // V1, V2, V4, V7 (unit half) and V8 of issue #39 (LLD 5 sections 7.1 to 7.4). `step` is pure and table-driven; the
 // hashes are HMACs over sentinel payloads; the bucket table is pinned row by row against LLD 5 section 7.3; the
@@ -147,7 +147,7 @@ describe("V2 keyHash and logHash", () => {
   });
 
   test("V2 a counter's document id carries the kind and the hash, never the raw value", () => {
-    for (const kind of ["code_ip", "code_code", "join_game_invite", "cmd_uid", "email_addr"]) {
+    for (const kind of ["code_ip", "code_code", "join_game_invite", "cmd_uid", "email_ip"]) {
       for (const raw of sentinels) {
         const id = `${kind}_${keyHash(SALT, kind, raw)}`;
         expect(id).toMatch(/^[a-z_]+_[0-9a-f]{32}$/);
@@ -172,7 +172,7 @@ describe("V2 keyHash and logHash", () => {
 
 // --- V4 the bucket table (LLD 5 section 7.3) ---
 
-type Row = readonly [kind: string, key: "ip" | "uid" | "code" | "gameId" | "email", param: string, limit: number, lockMs: number, mode: "attempt" | "failure", refund: boolean];
+type Row = readonly [kind: string, key: "ip" | "uid" | "code" | "gameId", param: string, limit: number, lockMs: number, mode: "attempt" | "failure", refund: boolean];
 const ROWS: readonly Row[] = [
   ["code_ip", "ip", "RATE_LIMIT_CODE_IP", 30, HOUR, "attempt", true],
   ["code_code", "code", "RATE_LIMIT_CODE_CODE", 120, 15 * MIN, "attempt", false],
@@ -270,14 +270,14 @@ describe("V4 the 21-row bucket table", () => {
   test("H3 each host builder returns its §7.3 rows and no raw IP", async () => {
     const { createLimits, listLimits, profileLimits, signOutLimits } = await import("../identity/host");
     const ctx: LimitCtx<{ v: number }> = { db: {} as never, uid: "uid-sentinel-1", provider: "password", ipHash: "f".repeat(32), input: { v: 1 } };
-    expect(await profileLimits(ctx)).toEqual([{ kind: "profile_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
-    expect(await listLimits(ctx)).toEqual([{ kind: "list_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
-    expect(await signOutLimits(ctx)).toEqual([{ kind: "signout_uid", raw: "uid-sentinel-1", limit: 5, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
-    expect(await createLimits(ctx)).toEqual([
+    expect(await (profileLimits as LimitFn<{ v: number }>)(ctx)).toEqual([{ kind: "profile_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await (listLimits as LimitFn<{ v: number }>)(ctx)).toEqual([{ kind: "list_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await (signOutLimits as LimitFn<{ v: number }>)(ctx)).toEqual([{ kind: "signout_uid", raw: "uid-sentinel-1", limit: 5, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await (createLimits as LimitFn<{ v: number }>)(ctx)).toEqual([
       { kind: "create_uid", raw: "uid-sentinel-1", limit: 10, windowMs: HOUR, lockMs: 0, mode: "attempt" },
       { kind: "create_ip", raw: "f".repeat(32), limit: 30, windowMs: HOUR, lockMs: HOUR, mode: "attempt" },
     ]);
-    for (const spec of [...(await createLimits(ctx)), ...(await listLimits(ctx))]) expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
+    for (const spec of [...(await (createLimits as LimitFn<{ v: number }>)(ctx)), ...(await (listLimits as LimitFn<{ v: number }>)(ctx))]) expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
   });
 });
 

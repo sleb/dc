@@ -6,8 +6,8 @@ import {
   HostGameRowSchema,
   HostProfileRequestSchema,
   HostProfileResponseSchema,
-  ListGamesRequestSchema,
-  ListGamesResponseSchema,
+  ListGamesByHostRequestSchema,
+  ListGamesByHostResponseSchema,
   SignOutEverywhereRequestSchema,
   SignOutEverywhereResponseSchema,
 } from "../src/host";
@@ -28,8 +28,8 @@ describe("H1 host request/response pairs", () => {
     expect(CALLABLES.createGame.res).toBe(CreateGameResponseSchema);
     expect(CALLABLES.hostProfile.req).toBe(HostProfileRequestSchema);
     expect(CALLABLES.hostProfile.res).toBe(HostProfileResponseSchema);
-    expect(CALLABLES.listGamesByHost.req).toBe(ListGamesRequestSchema);
-    expect(CALLABLES.listGamesByHost.res).toBe(ListGamesResponseSchema);
+    expect(CALLABLES.listGamesByHost.req).toBe(ListGamesByHostRequestSchema);
+    expect(CALLABLES.listGamesByHost.res).toBe(ListGamesByHostResponseSchema);
     expect(CALLABLES.signOutEverywhere.req).toBe(SignOutEverywhereRequestSchema);
     expect(CALLABLES.signOutEverywhere.res).toBe(SignOutEverywhereResponseSchema);
 
@@ -38,8 +38,8 @@ describe("H1 host request/response pairs", () => {
     expect(SignOutEverywhereResponseSchema.safeParse({ ok: true, sv: V }).success).toBe(true);
     const row = { gameId: GID, roomCode: "BCDF" as string | null, phase: "LOBBY", playerCount: 3, createdAt: 7 };
     expect(HostGameRowSchema.safeParse(row).success).toBe(true);
-    expect(ListGamesResponseSchema.safeParse({ ok: true, games: [row], next: { createdAt: 7, gameId: GID }, sv: V }).success).toBe(true);
-    expect(ListGamesResponseSchema.safeParse({ ok: true, games: [], next: null, sv: V }).success).toBe(true);
+    expect(ListGamesByHostResponseSchema.safeParse({ ok: true, games: [row], next: { createdAt: 7, gameId: GID }, sv: V }).success).toBe(true);
+    expect(ListGamesByHostResponseSchema.safeParse({ ok: true, games: [], next: null, sv: V }).success).toBe(true);
   });
 
   test("H1 every success arm is strict: an extra field fails", () => {
@@ -47,43 +47,43 @@ describe("H1 host request/response pairs", () => {
       [CreateGameResponseSchema, { ok: true, gameId: GID, roomCode: "BCDF", inviteUrl: "u", replay: false, sv: V, extra: 1 }],
       [HostProfileResponseSchema, { ok: true, hostId: "h", createdAt: 1, sv: V, extra: 1 }],
       [SignOutEverywhereResponseSchema, { ok: true, sv: V, extra: 1 }],
-      [ListGamesResponseSchema, { ok: true, games: [], next: null, sv: V, extra: 1 }],
+      [ListGamesByHostResponseSchema, { ok: true, games: [], next: null, sv: V, extra: 1 }],
     ] as const;
     for (const [schema, body] of cases) expect(schema.safeParse(body).success).toBe(false);
   });
 
   test("H1 the rejection arm is RejectionSchema on all four", () => {
     expect(RejectionSchema.safeParse(rejection).success).toBe(true);
-    for (const schema of [CreateGameResponseSchema, HostProfileResponseSchema, ListGamesResponseSchema, SignOutEverywhereResponseSchema]) {
+    for (const schema of [CreateGameResponseSchema, HostProfileResponseSchema, ListGamesByHostResponseSchema, SignOutEverywhereResponseSchema]) {
       expect(schema.safeParse(rejection).success).toBe(true);
     }
   });
 
   test("H1 list `after` is the strict {createdAt, gameId} cursor and round-trips", () => {
     const body = { v: V, limit: 10, after: { createdAt: 7, gameId: GID } };
-    const parsed = ListGamesRequestSchema.parse(body);
+    const parsed = ListGamesByHostRequestSchema.parse(body);
     expect(parsed.after).toEqual({ createdAt: 7, gameId: GID });
-    expect(ListGamesRequestSchema.safeParse({ ...body, after: { createdAt: 7, gameId: GID, extra: 1 } }).success).toBe(false);
-    expect(ListGamesRequestSchema.safeParse({ ...body, after: { createdAt: 7 } }).success).toBe(false);
-    expect(ListGamesRequestSchema.safeParse({ ...body, after: { gameId: GID } }).success).toBe(false);
+    expect(ListGamesByHostRequestSchema.safeParse({ ...body, after: { createdAt: 7, gameId: GID, extra: 1 } }).success).toBe(false);
+    expect(ListGamesByHostRequestSchema.safeParse({ ...body, after: { createdAt: 7 } }).success).toBe(false);
+    expect(ListGamesByHostRequestSchema.safeParse({ ...body, after: { gameId: GID } }).success).toBe(false);
     // The response's `next` is the same shape, or null.
-    const page = ListGamesResponseSchema.parse({ ok: true, games: [], next: { createdAt: 7, gameId: GID }, sv: V });
+    const page = ListGamesByHostResponseSchema.parse({ ok: true, games: [], next: { createdAt: 7, gameId: GID }, sv: V });
     expect(page.ok && page.next).toEqual({ createdAt: 7, gameId: GID });
-    expect(ListGamesResponseSchema.safeParse({ ok: true, games: [], next: { createdAt: 7 }, sv: V }).success).toBe(false);
+    expect(ListGamesByHostResponseSchema.safeParse({ ok: true, games: [], next: { createdAt: 7 }, sv: V }).success).toBe(false);
   });
 
   test("H1 limit is at most 50 and at least 1", () => {
-    expect(ListGamesRequestSchema.safeParse({ v: V, limit: 50 }).success).toBe(true);
-    expect(ListGamesRequestSchema.safeParse({ v: V, limit: 51 }).success).toBe(false);
-    expect(ListGamesRequestSchema.safeParse({ v: V, limit: 0 }).success).toBe(false);
-    expect(ListGamesRequestSchema.safeParse({ v: V, limit: 1.5 }).success).toBe(false);
+    expect(ListGamesByHostRequestSchema.safeParse({ v: V, limit: 50 }).success).toBe(true);
+    expect(ListGamesByHostRequestSchema.safeParse({ v: V, limit: 51 }).success).toBe(false);
+    expect(ListGamesByHostRequestSchema.safeParse({ v: V, limit: 0 }).success).toBe(false);
+    expect(ListGamesByHostRequestSchema.safeParse({ v: V, limit: 1.5 }).success).toBe(false);
   });
 
   test("H1 no request carries an authority field: hostId/uid are stripped, not trusted", () => {
     const create = CreateGameRequestSchema.parse({ v: V, idempotencyKey: KEY, hostName: "Host", hostId: "somebody-else", uid: "x" });
     expect(create).toEqual({ v: V, idempotencyKey: KEY, hostName: "Host" });
     for (const schema of [HostProfileRequestSchema, SignOutEverywhereRequestSchema]) expect(schema.parse({ v: V, hostId: "x" })).toEqual({ v: V });
-    expect(ListGamesRequestSchema.parse({ v: V, hostId: "x" })).toEqual({ v: V });
+    expect(ListGamesByHostRequestSchema.parse({ v: V, hostId: "x" })).toEqual({ v: V });
   });
 
   test("H1 createGame accepts an optional settings patch and keeps only its keys", () => {
