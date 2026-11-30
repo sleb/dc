@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { hostGameRowOf, hostPageOf } from "./list";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { FieldPath, getFirestore } from "firebase-admin/firestore";
+import { hostGameRowOf, hostListQuery, hostPageOf } from "./list";
+import { registryQuery } from "./registry-query";
 
 // H5 (LLD 5 sections 3.1 and 3.3, LLD 3 ST8/ST9): the pure half of `listGamesByHost`. A row derives `roomCode` from
 // the aggregate (only LOBBY/WRITING/PLAYING hold a code), `playerCount` from the roster, and a `store.deleting` game is
@@ -18,6 +21,13 @@ const game = (over: Record<string, unknown> = {}) => ({
 });
 const G1 = "a".repeat(20);
 const G2 = "b".repeat(20);
+
+// Query equality (the waiting.test.ts pattern): `hostListQuery` is exactly the registry's `gamesByHost` entry plus the
+// limit and the two-value cursor. The explicit `__name__` DESC is the direction Firestore already implies after
+// createdAt DESC (and the committed index serves it); ASC would need an uncommitted index.
+const app = getApps().find((a) => a.name === "list-test") ?? initializeApp({ projectId: "demo-deepcuts" }, "list-test");
+const fs = getFirestore(app);
+const expected = (hostId: string, limit: number) => registryQuery(fs, "gamesByHost", { values: { hostId } }).orderBy(FieldPath.documentId(), "desc").limit(limit);
 
 describe("H5 hostGameRowOf", () => {
   test("H5 roomCode is present only in LOBBY, WRITING and PLAYING", () => {
@@ -53,5 +63,17 @@ describe("H5 hostPageOf", () => {
     const page = hostPageOf([doc(G1, game({ createdAt: 200 })), doc(G2, game({ createdAt: 100 }))], 2);
     expect(page.next).toEqual({ createdAt: 100, gameId: G2 });
     expect(JSON.parse(JSON.stringify(page.next))).toEqual({ createdAt: 100, gameId: G2 });
+  });
+});
+
+describe("H5 hostListQuery", () => {
+  test("H5 is the registry gamesByHost query plus limit and startAfter(createdAt, gameId)", () => {
+    const hostId = "host-1";
+    expect(hostListQuery(fs, { hostId, limit: 10 }).isEqual(expected(hostId, 10))).toBe(true);
+    expect(hostListQuery(fs, { hostId, limit: 10 }).isEqual(expected(hostId, 9))).toBe(false);
+    expect(hostListQuery(fs, { hostId }).isEqual(expected(hostId, 50))).toBe(true);
+    const after = { createdAt: 2000, gameId: G1 };
+    expect(hostListQuery(fs, { hostId, limit: 10, after }).isEqual(expected(hostId, 10).startAfter(after.createdAt, after.gameId))).toBe(true);
+    expect(hostListQuery(fs, { hostId, limit: 10, after }).isEqual(expected(hostId, 10).startAfter(2000, G2))).toBe(false);
   });
 });

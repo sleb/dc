@@ -61,6 +61,27 @@ test("H11 paging crosses a filtered deleting game without skipping or repeating"
   expect(second.next).toBeNull();
 });
 
+test("H11 equal createdAt pages by document id without skipping or repeating", async () => {
+  const host = await hostSession();
+  const a = await create(host);
+  const b = await create(host);
+  const c = await create(host);
+  for (const g of [a, b, c]) await patch(g.gameId, { createdAt: 2000 });
+
+  const seen: string[] = [];
+  let after: { createdAt: number; gameId: string } | undefined;
+  for (let i = 0; i < 4; i += 1) {
+    const page = await list(host, { limit: 1, ...(after === undefined ? {} : { after }) });
+    if (!page.ok) throw new Error("unreachable");
+    seen.push(...page.games.map((g) => g.gameId));
+    if (page.next === null) break;
+    after = page.next;
+  }
+  expect(seen).toHaveLength(3);
+  expect(new Set(seen).size).toBe(3);
+  expect(seen.sort()).toEqual([a.gameId, b.gameId, c.gameId].sort());
+});
+
 test("H11 limit 51 is invalid-argument, not a body", async () => {
   const host = await hostSession();
   const err = await errorOf(host.call("listGamesByHost", { v: CONTRACT_V, limit: 51 }));

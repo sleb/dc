@@ -76,9 +76,10 @@ export function hostPageOf(docs: readonly HostDoc[], limit: number): HostListPag
 /** The registry's `gamesByHost` query plus the limit and keyset cursor. Building a query connects to nothing. */
 export function hostListQuery(db: Firestore, o: HostListQuery): Query {
   const limit = o.limit ?? DEFAULT_HOST_LIST_LIMIT;
-  // The declared query orders by createdAt DESC; the explicit document-id tiebreaker makes the two-value keyset cursor
-  // legal (and is the order Firestore already implies, so the registry entry needs no change).
-  let q = registryQuery(db, "gamesByHost", { values: { hostId: o.hostId } }).orderBy(FieldPath.documentId(), "asc").limit(limit);
+  // The declared `gamesByHost` query (hostId equality, createdAt DESC) plus the limit and cursor. The two-value
+  // `startAfter` needs the document-id orderBy spelled out (the SDK counts only explicit orderBys), and DESC is the
+  // direction Firestore already implies after createdAt DESC, so the committed hostId ASC, createdAt DESC index serves it.
+  let q = registryQuery(db, "gamesByHost", { values: { hostId: o.hostId } }).orderBy(FieldPath.documentId(), "desc").limit(limit);
   if (o.after !== undefined) q = q.startAfter(o.after.createdAt, o.after.gameId);
   return q;
 }
