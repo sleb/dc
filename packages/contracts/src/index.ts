@@ -2,6 +2,7 @@ export * from "./commands";
 export * from "./callables";
 export * from "./errors";
 export * from "./host";
+export * from "./identity";
 export * from "./ids";
 export * from "./limits";
 export * from "./ping";

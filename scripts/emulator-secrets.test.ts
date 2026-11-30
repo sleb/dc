@@ -10,15 +10,19 @@ import { EMULATOR_SECRETS, writeEmulatorSecrets } from "./write-emulator-secrets
 
 const ROOT = join(import.meta.dir, "..");
 
-test("V7 the dummy secrets land in functions/dist/.secret.local, carry the two salts and never a real value", async () => {
+test("V7 the dummy secrets land in functions/dist/.secret.local, carry the two salts and the 32-byte derivation key", async () => {
   const root = await mkdtemp(join(tmpdir(), "dc-emulator-secrets-"));
   const first = await writeEmulatorSecrets(root);
   expect(first.path).toBe(join(root, "functions", "dist", ".secret.local"));
   expect(first.changed).toBe(true);
   const lines = (await readFile(first.path, "utf8")).split("\n").filter(Boolean);
   expect(lines.sort()).toEqual(Object.entries(EMULATOR_SECRETS).map(([k, v]) => `${k}=${v}`).sort());
-  expect(Object.keys(EMULATOR_SECRETS).sort()).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
-  for (const v of Object.values(EMULATOR_SECRETS)) expect(v).toMatch(/^emulator-/);
+  expect(Object.keys(EMULATOR_SECRETS).sort()).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT", "SEAT_DERIVATION_KEY"]);
+  expect(EMULATOR_SECRETS.RATE_LIMIT_HASH_SALT).toMatch(/^emulator-/);
+  expect(EMULATOR_SECRETS.LOG_HASH_SALT).toMatch(/^emulator-/);
+  // The code decodes and requires exactly 32 bytes (LLD 0 section 7, LLD 4 4.2); the dummy is computed from an obvious phrase.
+  expect(Buffer.from(EMULATOR_SECRETS.SEAT_DERIVATION_KEY, "base64").length).toBe(32);
+  expect(Buffer.from(EMULATOR_SECRETS.SEAT_DERIVATION_KEY, "base64").toString("utf8")).toMatch(/^emulator-/);
 });
 
 test("V7 writing the dummy again changes nothing (the harness runs on every integration run)", async () => {

@@ -1,0 +1,191 @@
+// Player join and the pre-join peek (LLD 4 sections 4 and 8, LLD 5 sections 3.1 and 3.3; #42). `joinGame` reads the
+// `joinIdem` recovery index before it resolves a code, derives every random-looking value from `(key, gameId, idempotencyKey)`
+// and writes the seat plus the index inside the join transaction, then mints the one custom token. `lobbyInfo` is a read:
+// it never returns a game id and gives one body for every not-joinable reason.
+import { MAX_SEATED, MAX_TOTAL_JOINS } from "@dc/contracts";
+import type { GameId, JoinRequest, JoinResponse, LobbyRequest, LobbyResponse, PlayerId, Uid } from "@dc/contracts";
+import { JoinRequestSchema, JoinResponseSchema, LobbyRequestSchema, LobbyResponseSchema } from "@dc/contracts";
+import { seated, seatUid } from "@dc/engine";
+import { Timestamp } from "firebase-admin/firestore";
+import type { Firestore } from "firebase-admin/firestore";
+import { defineCallable, RT } from "../api/callable";
+import type { HandlerBody } from "../api/callable";
+import { bucket } from "../api/limits";
+import type { LimitFn } from "../api/limits";
+import { reject } from "../api/reject";
+import { CODE_LOOKUP_ENABLED, CODE_WINDOW_MS, appOrigin } from "../config";
+import { db } from "../firebase";
+import { log } from "../log";
+import { findByRoomCode, IDEM_TTL_MS, runCommand } from "../store";
+import { joinIdemPath, seatPath } from "../store/refs";
+import type { GameDoc } from "../store/types";
+import { derivePlayerId, deriveSecret, hashSecret, joinKeyHash, mintSeatToken, safeEqual, seatKey } from "./seat";
+import type { JoinIdemDoc, SeatDoc } from "./seat";
+
+export type JoinBody = HandlerBody<JoinResponse>;
+export type LobbyBody = HandlerBody<LobbyResponse>;
+export type Mint = (uid: Uid, epoch: number) => Promise<string>;
+
+const LIVE_PHASES: ReadonlySet<string> = new Set(["LOBBY", "WRITING", "PLAYING"]);
+
+/**
+ * `findByRoomCode` plus Identity's two rules (LLD 4 8.1, 8.3): the 72 h window and the kill switch. A malformed code is
+ * a miss because the Store validates before reading; the switch reads nothing.
+ */
+export async function resolveCode(firestore: Firestore, code: string, now: number, windowMs: number, enabled: boolean): Promise<GameId | null> {
+  if (!enabled) return null;
+  const found = await findByRoomCode(firestore, code);
+  if (found === null || now - found.createdAt > windowMs) return null;
+  return found.gameId;
+}
+
+/** The uniform `lobbyInfo` body (LLD 4 8.2; ID10, ID14): seated count, both caps, never a game id. */
+export function lobbyBody(data: Record<string, unknown> | undefined): LobbyBody {
+  if (data === undefined) return { ok: true, joinable: false };
+  const game = data as unknown as GameDoc;
+  if (!Array.isArray(game.players)) return { ok: true, joinable: false };
+  if ((game.store?.deleting ?? null) !== null) return { ok: true, joinable: false };
+  if (!LIVE_PHASES.has(game.phase)) return { ok: true, joinable: false };
+  const count = seated(game).length;
+  if (count >= MAX_SEATED || game.totalJoins >= MAX_TOTAL_JOINS) return { ok: true, joinable: false };
+  return { ok: true, joinable: true, playerCount: count };
+}
+
+export interface LobbyOptions {
+  now: number;
+  windowMs: number;
+  enabled: boolean;
+  refundCodeIp: () => Promise<void>;
+}
+
+/** The lobby read, with the seams the unit table needs. A code hit refunds `code_ip`; the kill switch is `NOT_FOUND`. */
+export async function lobbyInfoBody(firestore: Firestore, target: JoinRequest["target"], o: LobbyOptions): Promise<LobbyBody> {
+  if ("code" in target) {
+    if (!o.enabled) throw reject("NOT_FOUND");
+    const gameId = await resolveCode(firestore, target.code, o.now, o.windowMs, true);
+    if (gameId === null) return { ok: true, joinable: false };
+    await o.refundCodeIp();
+    const snap = await firestore.doc(`games/${gameId}`).get();
+    return lobbyBody(snap.exists ? snap.data() : undefined);
+  }
+  const snap = await firestore.doc(`games/${target.gameId}`).get();
+  return lobbyBody(snap.exists ? snap.data() : undefined);
+}
+
+/**
+ * The replay (LLD 4 4.4; K-C, ID19): credentials only while the seat has never been signed in, and never after a rotation
+ * or revocation. The seat doc and the aggregate are the authority; the room code is not read.
+ */
+export async function replayJoin(
+  firestore: Firestore,
+  gameId: GameId,
+  playerId: PlayerId,
+  idempotencyKey: string,
+  keyBytes: Buffer,
+  origin: string,
+  mint: Mint = mintSeatToken,
+): Promise<JoinBody> {
+  const snaps = await firestore.getAll(firestore.doc(seatPath(gameId, playerId)), firestore.doc(`games/${gameId}`));
+  const seat = snaps[0]?.data() as SeatDoc | undefined;
+  const game = snaps[1]?.data() as GameDoc | undefined;
+  const me = game?.players.find((x) => x.id === playerId);
+  if (seat === undefined || game === undefined || (game.store?.deleting ?? null) !== null || me === undefined || !seated(game).some((p) => p.id === playerId) || seat.firstSignInAt !== null) {
+    return { ok: false, reason: "NOT_FOUND", version: 0 }; // no detail: the key no longer yields credentials
+  }
+  const secret = deriveSecret(keyBytes, gameId, idempotencyKey);
+  if (seat.revokedAt !== null || seat.secretHash === null || !safeEqual(seat.secretHash, hashSecret(gameId, secret))) {
+    return { ok: false, reason: "NOT_FOUND", version: 0, detail: "seat_replaced" }; // reissued or revoked before first sign-in
+  }
+  const customToken = await mint(seat.uid, seat.epoch);
+  log({ event: "auth.join", gameId, playerId, version: game.version, replay: true });
+  return { ok: true, gameId, playerId, customToken, rejoinUrl: `${origin}/g/${gameId}#k=${secret}`, version: game.version, replay: true };
+}
+
+/** Step 4's join buckets (LLD 5 7.3): a code shares `code_ip`; an invite is keyed by the claimed game id. */
+export const joinLimits: LimitFn<JoinRequest> = ({ input, ipHash }) =>
+  "code" in input.target
+    ? [bucket("code_ip", ipHash), bucket("join_ip", ipHash)]
+    : [bucket("invite_ip", ipHash), bucket("join_ip", ipHash), bucket("join_game_invite", input.target.gameId)];
+
+/** Step 4's lobby buckets: a code also counts per code; an invite only per IP. */
+export const lobbyLimits: LimitFn<LobbyRequest> = ({ input, ipHash }) =>
+  "code" in input.target ? [bucket("code_ip", ipHash), bucket("code_code", input.target.code)] : [bucket("invite_ip", ipHash)];
+
+export const joinGame = defineCallable({
+  name: "joinGame",
+  input: JoinRequestSchema,
+  output: JoinResponseSchema,
+  allow: ["guest", "spectator", "host", "seat"],
+  limits: joinLimits,
+  runtime: RT.join,
+  handler: async ({ input, deps, limits }): Promise<JoinBody> => {
+    const firestore = db();
+    const now = deps.clock();
+    const keyBytes = seatKey();
+    const keyHash = joinKeyHash(input.idempotencyKey);
+    // The recovery index is read BEFORE the code is resolved (K-C): a retry survives an expired or released code.
+    const prior = (await firestore.doc(joinIdemPath(keyHash)).get()).data() as JoinIdemDoc | undefined;
+    if (prior !== undefined) {
+      if ("gameId" in input.target && input.target.gameId !== prior.gameId) return { ok: false, reason: "NOT_FOUND", version: 0 };
+      return replayJoin(firestore, prior.gameId, prior.playerId, input.idempotencyKey, keyBytes, appOrigin());
+    }
+    const gameId =
+      "gameId" in input.target
+        ? input.target.gameId
+        : await resolveCode(firestore, input.target.code, now, CODE_WINDOW_MS.value(), CODE_LOOKUP_ENABLED.value());
+    if (gameId === null) return { ok: false, reason: "NOT_FOUND", version: 0 };
+    if ("code" in input.target) {
+      // The code was a hit: refund the miss counter, then consume the per-game bucket now that its key is known.
+      await limits.refund("code_ip");
+      if (limits.consumeMore === undefined) throw new Error("joinGame: the wrapper did not provide consumeMore");
+      await limits.consumeMore([bucket("join_game_code", gameId)]);
+    }
+    const playerId = derivePlayerId(keyBytes, gameId, input.idempotencyKey);
+    const uid = seatUid(gameId, playerId);
+    const secret = deriveSecret(keyBytes, gameId, input.idempotencyKey);
+    const secretHash = hashSecret(gameId, secret);
+    const out = await runCommand(firestore, deps, {
+      gameId,
+      cmd: { type: "join", playerId, name: input.displayName },
+      actor: { kind: "user", uid },
+      idemKey: keyHash,
+      meta: { playerId },
+      extraWrites: () => [
+        {
+          op: "create",
+          path: seatPath(gameId, playerId),
+          data: { uid, secretHash, createdAt: now, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null } satisfies SeatDoc,
+        },
+        {
+          op: "create",
+          path: joinIdemPath(keyHash),
+          data: { gameId, playerId, uid, createdAt: now, expiresAt: Timestamp.fromMillis(now + IDEM_TTL_MS) } satisfies JoinIdemDoc,
+        },
+      ],
+    });
+    if (out.kind === "rejected") {
+      return { ok: false, reason: out.rejection.code, version: out.version, ...(out.rejection.detail === undefined ? {} : { detail: out.rejection.detail }) };
+    }
+    if (out.kind === "deleting") return { ok: false, reason: "NOT_FOUND", version: 0 };
+    if (out.replay) return replayJoin(firestore, gameId, playerId, input.idempotencyKey, keyBytes, appOrigin());
+    const customToken = await mintSeatToken(uid, 0);
+    log({ event: "auth.join", gameId, playerId, version: out.version });
+    return { ok: true, gameId, playerId, customToken, rejoinUrl: `${appOrigin()}/g/${gameId}#k=${secret}`, version: out.version, replay: false };
+  },
+});
+
+export const lobbyInfo = defineCallable({
+  name: "lobbyInfo",
+  input: LobbyRequestSchema,
+  output: LobbyResponseSchema,
+  allow: ["guest", "spectator", "host", "seat"],
+  limits: lobbyLimits,
+  runtime: RT.lobby,
+  handler: async ({ input, deps, limits }): Promise<LobbyBody> =>
+    lobbyInfoBody(db(), input.target, {
+      now: deps.clock(),
+      windowMs: CODE_WINDOW_MS.value(),
+      enabled: CODE_LOOKUP_ENABLED.value(),
+      refundCodeIp: () => limits.refund("code_ip"),
+    }),
+});

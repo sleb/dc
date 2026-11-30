@@ -11,6 +11,7 @@ import {
   SignOutEverywhereRequestSchema,
   SignOutEverywhereResponseSchema,
 } from "./host";
+import { JoinRequestSchema, JoinResponseSchema, LobbyRequestSchema, LobbyResponseSchema } from "./identity";
 import { GameViewSchema } from "./view";
 
 // The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
@@ -36,7 +37,8 @@ export type CommandResponse = z.infer<typeof CommandResponseSchema>;
 
 /**
  * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate
- * from. One row now: `command`. `joinGame`, `lobbyInfo`, `rejoin`, the push pair and the host callables are #42/#44.
+ * from. `command` (#40), the four host pairs (#41) and `joinGame`/`lobbyInfo` (#42); `rejoin`, the push pair and the rest
+ * of LLD 4 arrive with #44/#43.
  */
 export const CALLABLES = {
   command: { req: CommandEnvelopeSchema, res: CommandResponseSchema },
@@ -44,4 +46,6 @@ export const CALLABLES = {
   hostProfile: { req: HostProfileRequestSchema, res: HostProfileResponseSchema },
   listGamesByHost: { req: ListGamesByHostRequestSchema, res: ListGamesByHostResponseSchema },
   signOutEverywhere: { req: SignOutEverywhereRequestSchema, res: SignOutEverywhereResponseSchema },
+  joinGame: { req: JoinRequestSchema, res: JoinResponseSchema },
+  lobbyInfo: { req: LobbyRequestSchema, res: LobbyResponseSchema },
 } as const;
