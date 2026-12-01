@@ -38,23 +38,13 @@ export interface Created {
   host: Session;
 }
 
-// `beforeEmailSent` fires on email-link sends, not password sign-in, so this suite spends no `email_ip`. The pool is for
-// each host's `create_uid` (10/h): a small pool amortises the cap. The whole identity directory runs together at the
-// step gate, so the pool must cover every game the identity suites create in one run (12 hosts x 10 = 120 creates).
-const HOST_POOL = 12;
-const hosts: Session[] = [];
-let nextHost = 0;
-async function identityHost(): Promise<Session> {
-  if (hosts.length === 0) for (let i = 0; i < HOST_POOL; i += 1) hosts.push(await hostSession());
-  const host = hosts[nextHost % hosts.length];
-  nextHost += 1;
-  if (host === undefined) throw new Error("the identity host pool is empty");
-  return host;
-}
-
+// `beforeEmailSent` fires on email-link sends, not password sign-in, so this suite spends no `email_ip`. A fresh host per
+// `createGame` keeps every call under the per-host `create_uid` cap (10/h). A pooled set was exhausted when the whole
+// identity directory ran in one CI emulator (the #43 suites together); the create cap belongs to the host create tests,
+// not to every identity fixture.
 /** createGame through the real callable, so the join suites start from the production creation path. */
 export async function createGame(hostName = "Host", settings?: Record<string, unknown>): Promise<Created> {
-  const host = await identityHost();
+  const host = await hostSession();
   const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName, ...(settings === undefined ? {} : { settings }) }));
   if (!res.ok) throw new Error(`createGame rejected: ${JSON.stringify(res)}`);
   return { gameId: res.gameId, roomCode: res.roomCode, inviteUrl: res.inviteUrl, host };
