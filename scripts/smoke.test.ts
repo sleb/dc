@@ -61,6 +61,7 @@ function harness(o: Options = {}) {
     rejoinHeaders: [] as (Record<string, string> | undefined)[],
     signed: [] as { signer: string; message: Uint8Array }[],
     signIns: [] as string[],
+    signInAppCheck: [] as string[],
     disables: [] as string[],
     lookups: [] as string[],
     deletes: [] as string[],
@@ -144,9 +145,10 @@ function harness(o: Options = {}) {
       rec.keyIds.push(keyId);
       return { keyId, signature: new Uint8Array([1, 2, 3]) };
     },
-    signInWithCustomToken: async (customToken) => {
+    signInWithCustomToken: async (customToken, appCheckToken) => {
       rec.events.push("signin");
       rec.signIns.push(customToken);
+      rec.signInAppCheck.push(appCheckToken);
       if (o.identity?.signIn) return o.identity.signIn(customToken, rec.signIns.length);
       if (rec.disables.length > 0) throw new Error("POST accounts:signInWithCustomToken answered 400 USER_DISABLED");
       return { idToken: idTokenFor({ uid: o.identity?.uid ?? UID, ep: 0 }) };
@@ -475,19 +477,27 @@ test("S2 a null value under any operator but == is refused, not rewritten to ano
 const okResult = (result: unknown): CallResult => ({ ok: true, result });
 const ROOM_CODE = /^[BCDFGHJKLMNPQRSTVWXZ]{4}$/;
 
-test("S3 lobbyInfo with the token is ok:true, joinable:false, with exactly {v, target:{code}} and a valid random code", async () => {
-  const { deps, rec } = harness();
-  expect(await smoke({ project: PROJECT, deps })).toEqual({ ok: true, reasons: [] });
-  expect(rec.lobbyBodies).toHaveLength(2);
-  const [withToken, withoutToken] = rec.lobbyBodies as { v: number; target: { code: string } }[];
-  expect(withToken).toEqual(withoutToken);
-  if (!withToken) throw new Error("no lobbyInfo body");
-  const body = withToken;
-  expect(body.v).toBe(CONTRACT_V);
-  expect(Object.keys(body).sort()).toEqual(["target", "v"]);
-  expect(Object.keys(body.target)).toEqual(["code"]);
-  expect(body.target.code).toMatch(ROOM_CODE);
-  expect(rec.lines).toContain("lobbyInfo: ok (joinable false)");
+test("S3 lobbyInfo with the token is ok:true, joinable:false, with exactly {v, target:{code}} and a code that is random, not fixed", async () => {
+  // Three runs: a hard-coded code (the pre-#44 `BBBB`) collides with a real game and accumulates `code_code`, so the
+  // property under test is that every run draws a fresh code, not merely that the code uses the alphabet.
+  const codes: string[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    const { deps, rec } = harness();
+    expect(await smoke({ project: PROJECT, deps })).toEqual({ ok: true, reasons: [] });
+    expect(rec.lobbyBodies).toHaveLength(2);
+    const [withToken, withoutToken] = rec.lobbyBodies as { v: number; target: { code: string } }[];
+    expect(withToken).toEqual(withoutToken);
+    if (!withToken) throw new Error("no lobbyInfo body");
+    const body = withToken;
+    expect(body.v).toBe(CONTRACT_V);
+    expect(Object.keys(body).sort()).toEqual(["target", "v"]);
+    expect(Object.keys(body.target)).toEqual(["code"]);
+    expect(body.target.code).toMatch(ROOM_CODE);
+    expect(body.target.code).not.toBe("BBBB");
+    expect(rec.lines).toContain("lobbyInfo: ok (joinable false)");
+    codes.push(body.target.code);
+  }
+  expect(new Set(codes).size).toBeGreaterThan(1);
 });
 
 test("S4 the same lobbyInfo without an App Check token is rejected in TOKENLESS_CODES; success fails the run", async () => {
@@ -554,12 +564,24 @@ test("S7 a 12th call that is NOT_FOUND fails, naming the last-entry assumption a
   expect(text.toLowerCase()).toContain("append");
 });
 
-test("S8 a first call already RATE_LIMITED is one inconclusive line, no reason, and no further calls", async () => {
-  const { deps, rec } = harness({ rejoin: () => okResult({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 60000, sv: CONTRACT_V }) });
-  const out = await smoke({ project: PROJECT, deps });
+test("S8 a call before the 12th that is already RATE_LIMITED is one inconclusive line, no reason, and no further calls", async () => {
+  const first = harness({ rejoin: () => okResult({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 60000, sv: CONTRACT_V }) });
+  const out = await smoke({ project: PROJECT, deps: first.deps });
   expect(out).toEqual({ ok: true, reasons: [] });
-  expect(rec.rejoinBodies).toHaveLength(1);
-  expect(rec.lines.filter((l) => l.includes("inconclusive"))).toHaveLength(1);
+  expect(first.rec.rejoinBodies).toHaveLength(1);
+  expect(first.rec.lines.filter((l) => l.includes("inconclusive"))).toHaveLength(1);
+
+  // A partial bucket from a run that failed part-way (or shared-runner traffic) locks before call 12: that is a
+  // residual count, not the front-end assumption failing.
+  const residual = harness({
+    rejoin: (index) => okResult({ ok: false, reason: index === 5 ? "RATE_LIMITED" : "NOT_FOUND", version: 0, retryAfterMs: 60000, sv: CONTRACT_V }),
+  });
+  const partial = await smoke({ project: PROJECT, deps: residual.deps });
+  expect(partial).toEqual({ ok: true, reasons: [] });
+  expect(residual.rec.rejoinBodies).toHaveLength(5);
+  const lines = residual.rec.lines.filter((l) => l.includes("inconclusive"));
+  expect(lines).toHaveLength(1);
+  expect((lines[0] ?? "").toLowerCase()).toContain("residual");
 });
 
 test("S9 any of calls 1 to 11 not NOT_FOUND fails the run", async () => {
@@ -669,6 +691,23 @@ test("S13 a failure mid-probe still deletes the user and the App Check debug tok
   expect(refused.rec.tokenDeletes).toBe(1);
 });
 
+test("S13 a first sign-in that may have created the user still deletes it, even when the response is unusable", async () => {
+  // The account exists server-side as soon as the sign-in is attempted: a 2xx without `idToken` and a dropped
+  // connection both leave a user whose deletion the old `created` flag skipped.
+  for (const boom of ["signInWithCustomToken returned no idToken", "fetch failed: connection reset"]) {
+    const unusable = harness({
+      env: { SMOKE_IDENTITY_SIGNER: SIGNER },
+      identity: { signIn: async () => Promise.reject(new Error(boom)) },
+    });
+    const out = await smoke({ project: PROJECT, deps: unusable.deps });
+    expect(out.ok).toBe(false);
+    expect(out.reasons.join(" ")).toContain(boom.slice(0, 20));
+    expect(unusable.rec.deletes).toEqual([UID]);
+    expect(unusable.rec.lookups).toEqual([UID]);
+    expect(unusable.rec.tokenDeletes).toBe(1);
+  }
+});
+
 test("S14 a failed delete fails the run, with the uid redacted", async () => {
   const { deps } = harness({ env: { SMOKE_IDENTITY_SIGNER: SIGNER }, identity: { delete: async (uid) => Promise.reject(new Error(`batchDelete ${uid} failed`)) } });
   const out = await smoke({ project: PROJECT, deps });
@@ -707,4 +746,19 @@ test("S15 JWT assembly is base64url and pure: no locally computed signature and 
   const printed = [...leak.rec.lines, ...out.reasons].join("\n");
   expect(printed).not.toContain(leak.rec.signIns[0] ?? "");
   expect(printed).toContain("<redacted>");
+});
+
+test("S16 both identity sign-ins send the App Check token, because Identity Toolkit is App Check-enforced", async () => {
+  const { deps, rec } = harness({ env: identityEnv });
+  expect(await smoke({ project: PROJECT, deps })).toEqual({ ok: true, reasons: [] });
+  expect(rec.signIns).toHaveLength(2);
+  expect(rec.signInAppCheck).toEqual([APP_CHECK, APP_CHECK]);
+  // The header the real sign-in sets; the debug token would be rejected, so it must be the exchanged JWT.
+  expect(smokeModule.signInHeaders(APP_CHECK)).toEqual({ "X-Firebase-AppCheck": APP_CHECK });
+
+  const failed = harness({ env: identityEnv, exchangeError: new Error("INVALID_DEBUG_TOKEN") });
+  const out = await smoke({ project: PROJECT, deps: failed.deps });
+  expect(out.ok).toBe(false);
+  expect(failed.rec.signIns).toEqual([]);
+  expect(failed.rec.lines.some((l) => l.includes("identity probe: skipped (no App Check token"))).toBe(true);
 });

@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
-import { BigIntSchema, DefaultedObjectSchema, ReusedObjectSchema } from "../packages/contracts/test/fixtures/json-schema";
+import { BigIntSchema, DefaultedObjectSchema, DiscriminatedUnionSchema, ReusedObjectSchema } from "../packages/contracts/test/fixtures/json-schema";
 import {
   COMPAT_DIR,
+  SCHEMA_OPTIONS,
   compareSnapshots,
   checkCompat,
   exportViolations,
@@ -60,13 +61,22 @@ test("CT1 every shipped callable has a contract pair, ping is the only exemption
   expect(unshipped.join("\n")).toContain("exports.json");
 });
 
-test("CT2 the committed v1 baseline names CONTRACT_V and zod 4.6.7 and equals a fresh generation", () => {
+test("CT2 the committed v1 baseline is byte-identical to a fresh generation and a stale snapshot fails", () => {
   const path = snapshotPath(COMPAT_DIR, CONTRACT_V);
-  const base = JSON.parse(readFileSync(path, "utf8")) as Snapshot;
+  const text = readFileSync(path, "utf8");
+  const base = JSON.parse(text) as Snapshot;
   expect(base.contractV).toBe(CONTRACT_V);
   expect(base.zod).toBe(ZOD);
-  expect(compare(base, generateSnapshot())).toEqual([]);
+  // Byte-identical, not merely compatible: the committed file is the frozen baseline, so any drift is stale.
+  expect(text).toBe(serializeSnapshot(generateSnapshot()));
   expect(Object.keys(base.callables).sort()).toEqual(Object.keys(generateSnapshot().callables).sort());
+
+  // An additive change that forgot `contracts:snapshot` is stale; CT3 to CT13 stay the diagnostic for what changed.
+  const { dir } = baseline(one(obj({ v: int() })));
+  const stale = checkCompat({ dir, contractV: 1, generate: () => one(obj({ v: int(), note: str() }, ["v"])) });
+  expect(stale.ok).toBe(false);
+  expect(stale.violations.join("\n")).toContain("stale");
+  expect(stale.violations.join("\n")).toContain("contracts:snapshot");
 });
 
 test("CT3 a request may gain an optional property", () => {
@@ -184,21 +194,53 @@ test("CT12 a snapshot above CONTRACT_V fails (a rollback needs its own bump)", (
   expect(out.violations.join("\n")).toContain("CONTRACT_V");
 });
 
-test("CT13 anyOf arms are a set: reordering passes, every old arm must fit some new arm, a new arm passes", () => {
+test("CT13 anyOf and oneOf arms are a set, side-aware: a request may gain an arm, a response may not", () => {
   const a = obj({ kind: { const: "a" }, v: int() });
   const b = obj({ kind: { const: "b" }, v: int() });
-  const union = (...arms: JsonSchema[]): JsonSchema => ({ $schema: DRAFT, anyOf: arms });
+  const union = (keyword: "anyOf" | "oneOf", ...arms: JsonSchema[]): JsonSchema => ({ $schema: DRAFT, [keyword]: arms });
 
-  expect(compare(one(union(a, b)), one(union(b, a)))).toEqual([]);
-  expect(compare(one(union(a)), one(union(a, b)))).toEqual([]);
-  expect(messages(one(union(a, b)), one(union(a)))).toContain("arm");
-  // A widened new arm still fits the old one (an added optional property).
-  const wider = obj({ kind: { const: "a" }, v: int(), note: str() }, ["kind", "v"]);
-  expect(compare(one(union(a)), one(union(wider)))).toEqual([]);
-  expect(messages(one(union(a)), one(union(obj({ kind: { const: "a" }, v: str() }))))).not.toBe("");
+  for (const keyword of ["anyOf", "oneOf"] as const) {
+    // Reordering is not a change.
+    expect(compare(one(union(keyword, a, b)), one(union(keyword, b, a)))).toEqual([]);
+    // Request: a new arm passes (an old client only sends shapes it already knows) ...
+    expect(compare(one(union(keyword, a)), one(union(keyword, a, b)))).toEqual([]);
+    // ... and a removed arm fails, naming the keyword.
+    const removed = compare(one(union(keyword, a, b)), one(union(keyword, a)));
+    expect(removed.join("\n")).toContain(keyword);
+    expect(removed.join("\n")).toContain("arm");
+    // A widened new arm still fits the old one (an added optional property).
+    const wider = obj({ kind: { const: "a" }, v: int(), note: str() }, ["kind", "v"]);
+    expect(compare(one(union(keyword, a)), one(union(keyword, wider)))).toEqual([]);
+    expect(messages(one(union(keyword, a)), one(union(keyword, obj({ kind: { const: "a" }, v: str() }))))).not.toBe("");
+
+    // Response: old clients are the ones parsing, so the rule runs the other way. An added arm can emit a shape no
+    // old client can parse; a removed arm only narrows what the server emits, and an arm may gain a response field.
+    const before = obj({ v: int() });
+    expect(compare(one(before, union(keyword, a, b)), one(before, union(keyword, b, a)))).toEqual([]);
+    const added = compare(one(before, union(keyword, a)), one(before, union(keyword, a, b)));
+    expect(added.join("\n")).toContain("arm");
+    expect(added.join("\n")).toContain("response");
+    expect(compare(one(before, union(keyword, a, b)), one(before, union(keyword, a)))).toEqual([]);
+    expect(compare(one(before, union(keyword, a)), one(before, union(keyword, wider)))).toEqual([]);
+  }
+
+  // A request union that becomes oneOf narrows: a value matching two arms is refused by oneOf and accepted by anyOf.
+  expect(messages(one(union("anyOf", a, b)), one(union("oneOf", a, b)))).toContain("oneOf");
+
+  // zod emits `oneOf` for a discriminated union; the generator's own output proves the keyword is the real one.
+  const generated = generateJsonSchema(DiscriminatedUnionSchema, "input");
+  expect(Array.isArray(generated["oneOf"])).toBe(true);
+  const arms = generated["oneOf"] as JsonSchema[];
+  expect(arms).toHaveLength(2);
+  expect(compare(one(generated), one(generated))).toEqual([]);
+  expect(messages(one(generated), one({ ...generated, oneOf: arms.slice(0, 1) }))).toContain("oneOf");
 });
 
 test("CT14 the generator is pinned: draft 2020-12, no $ref/$defs, throw on unrepresentable, io per side", () => {
+  // The option object itself, not only its current effects: `reused:"inline"` and `unrepresentable:"throw"` already
+  // happen to be zod's defaults, so a weakened or dropped option would pass the assertions below.
+  expect(SCHEMA_OPTIONS).toEqual({ target: "draft-2020-12", unrepresentable: "throw", reused: "inline" });
+
   const generated = generateJsonSchema(DefaultedObjectSchema, "input");
   expect(generated["$schema"]).toBe(DRAFT);
   const text = JSON.stringify(generated);
@@ -240,4 +282,45 @@ test("CT16 contracts:snapshot is idempotent: a second write changes no byte and 
   expect(second.path).toBe(first.path);
   expect(readFileSync(second.path, "utf8")).toBe(bytes);
   expect(bytes).toBe(serializeSnapshot(generateSnapshot()));
+});
+
+test("CT18 a schema keyword the comparator does not implement fails closed on either side", () => {
+  const cases: [string, unknown][] = [
+    ["allOf", [int()]],
+    ["not", int()],
+    ["prefixItems", [int()]],
+    ["if", int()],
+    ["patternProperties", { "^a": int() }],
+    ["$ref", "#/$defs/thing"],
+    ["$defs", { thing: int() }],
+  ];
+  for (const [keyword, value] of cases) {
+    const request = messages(one(obj({ v: int() })), one({ ...obj({ v: int() }), [keyword]: value }));
+    expect([keyword, request.includes(keyword)]).toEqual([keyword, true]);
+    expect([keyword, request.includes("not implemented")]).toEqual([keyword, true]);
+
+    const response = messages(one(obj({ v: int() })), one(obj({ v: int() }), { ...obj({ ok: { type: "boolean", const: true } }), [keyword]: value }));
+    expect([keyword, response.includes(keyword)]).toEqual([keyword, true]);
+  }
+
+  // A tuple-form `items` (draft-07) is not compared either.
+  const tuple = messages(one(obj({ v: int() })), one(obj({ v: { type: "array", items: [int()] } })));
+  expect(tuple).toContain("items");
+  expect(tuple).toContain("not implemented");
+
+  // The guard is fail-closed, not fail-loud-on-known-good: supported nodes pass.
+  expect(compare(one(obj({ v: int() })), one(obj({ v: int() })))).toEqual([]);
+});
+
+test("CT19 a response array that loses its items schema is a violation", () => {
+  const array = (items?: JsonSchema): JsonSchema => (items === undefined ? { type: "array" } : { type: "array", items });
+  const response = (list: JsonSchema) => one(obj({ v: int() }), obj({ ok: { type: "boolean", const: true }, list }));
+
+  const dropped = messages(response(array(str())), response(array()));
+  expect(dropped).toContain("items");
+  expect(dropped).toContain("response");
+  expect(compare(response(array(str())), response(array(int())))).not.toEqual([]);
+
+  // A request gaining an items schema narrows the accepted values (the pre-existing rule, still true).
+  expect(messages(one(obj({ v: array() })), one(obj({ v: array(str()) })))).toContain("items");
 });

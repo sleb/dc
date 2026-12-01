@@ -12,3 +12,9 @@ export const DefaultedObjectSchema = z.object({ a: z.string().default("x") });
 /** One object used twice: `reused: "inline"` must inline both uses, never emit `$ref`/`$defs`. */
 const shared = z.object({ a: z.string() });
 export const ReusedObjectSchema = z.object({ x: shared, y: shared });
+
+/** `z.discriminatedUnion` is how the contracts emit `oneOf`; the compat comparator must treat it as a union. */
+export const DiscriminatedUnionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("a"), v: z.number() }),
+  z.object({ kind: z.literal("b"), v: z.number() }),
+]);
