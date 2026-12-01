@@ -116,6 +116,10 @@ export const deletionRunner = onDocumentCreated(
   async (event) => {
     const gameId = (event.params as { gameId?: string }).gameId;
     if (gameId === undefined) throw new Error("deletionRunner: missing gameId");
-    await runDeletion(db(), { clock: () => Date.now(), identity: { purgeSeats } }, gameId);
+    const firestore = db();
+    // The Store suites create games through the emulator-only harness and drive this cascade themselves with fault hooks
+    // (#43). In the emulator only, a harness-marked game is left to them; a production game never carries the marker.
+    if (process.env["FUNCTIONS_EMULATOR"] === "true" && (await firestore.doc(`harnessGames/${gameId}`).get()).exists) return;
+    await runDeletion(firestore, { clock: () => Date.now(), identity: { purgeSeats } }, gameId);
   },
 );

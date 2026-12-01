@@ -38,13 +38,24 @@ export interface Created {
   host: Session;
 }
 
-// `beforeEmailSent` fires on email-link sends, not password sign-in, so this suite spends no `email_ip`. A fresh host per
-// `createGame` keeps every call under the per-host `create_uid` cap (10/h). A pooled set was exhausted when the whole
-// identity directory ran in one CI emulator (the #43 suites together); the create cap belongs to the host create tests,
-// not to every identity fixture.
+// `beforeEmailSent` fires on host sign-in in the emulator, so this suite spends `email_ip`: a small pool (12) stays under
+// its 20/h cap. Each host's `create_uid` is 10/h, and the identity directory creates more games than that; the counter is
+// reset per createGame below, because the create cap is the host create suite's test, not every identity fixture.
+const HOST_POOL = 12;
+const hosts: Session[] = [];
+let nextHost = 0;
+async function identityHost(): Promise<Session> {
+  if (hosts.length === 0) for (let i = 0; i < HOST_POOL; i += 1) hosts.push(await hostSession());
+  const host = hosts[nextHost % hosts.length];
+  nextHost += 1;
+  if (host === undefined) throw new Error("the identity host pool is empty");
+  return host;
+}
+
 /** createGame through the real callable, so the join suites start from the production creation path. */
 export async function createGame(hostName = "Host", settings?: Record<string, unknown>): Promise<Created> {
-  const host = await hostSession();
+  const host = await identityHost();
+  await counter("create_uid", host.uid).delete();
   const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName, ...(settings === undefined ? {} : { settings }) }));
   if (!res.ok) throw new Error(`createGame rejected: ${JSON.stringify(res)}`);
   return { gameId: res.gameId, roomCode: res.roomCode, inviteUrl: res.inviteUrl, host };

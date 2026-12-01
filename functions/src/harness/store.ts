@@ -125,6 +125,10 @@ async function createOp(r: CreateRequest): Promise<{ ok: true; outcome: unknown;
   };
   try {
     const x = await executeCreate(db(), deps, input);
+    // Mark the game as harness-owned so the deployment-only triggers (`identityOutbox`, `deletionRunner`) do not race the
+    // Store suites that drive the cascade and outbox themselves with faults (#43). A side document, not a game write: the
+    // suite asserts the create's exact write set and updateTime. Emulator-only, like the harness.
+    if (x.outcome.kind === "accepted") await db().doc(`harnessGames/${x.outcome.gameId}`).set({ at: r.now ?? Date.now() });
     return { ok: true, outcome: x.outcome, attempts: x.attempts, seeds };
   } catch (e) {
     if (e instanceof StoreError) throw new HttpsError(HTTPS_CODE[e.kind], e.kind, { kind: e.kind });

@@ -31,6 +31,8 @@ export async function seedCraftedGame(db: Firestore, game: Game, o: CraftedOptio
   const now = game.createdAt;
   const batch = db.batch();
   batch.set(db.doc(`games/${game.id}`), { ...game, store: { schema: 1, viewsRev: PROJECTOR_REV, updatedAt: now, deleting: null } });
+  // The Store suites' harness marker (#43): the deployment-only triggers leave a harness-owned game to the suites.
+  batch.set(db.doc(`harnessGames/${game.id}`), { at: now });
   for (const w of fanOut(null, game, { now, storedRev: 0 })) batch.set(db.doc(`games/${game.id}/views/${w.docId}`), w.doc);
   for (const [playerId, d] of Object.entries(o.drafts ?? {})) batch.set(db.doc(`games/${game.id}/drafts/${playerId}`), { red: d.red, green: d.green, seq: 1, updatedAt: now });
   batch.set(db.doc(`roomCodes/${game.roomCode}`), { gameId: game.id, createdAt: game.createdAt });

@@ -133,6 +133,10 @@ export const identityOutbox = onDocumentCreated(
   async (event) => {
     const params = event.params as { gameId?: string; rowId?: string };
     if (params.gameId === undefined || params.rowId === undefined) throw new Error("identityOutbox: missing document params");
-    await handleIdentityRow(firestoreRowStore(db()), productionDeps(), params.gameId as GameId, params.rowId, Date.now());
+    const firestore = db();
+    // The Store suites drive identity rows themselves through the emulator-only harness (#43); in the emulator only, a
+    // harness-marked game is left to them. Production games never carry the marker.
+    if (process.env["FUNCTIONS_EMULATOR"] === "true" && (await firestore.doc(`harnessGames/${params.gameId}`).get()).exists) return;
+    await handleIdentityRow(firestoreRowStore(firestore), productionDeps(), params.gameId as GameId, params.rowId, Date.now());
   },
 );
