@@ -120,6 +120,8 @@ export async function registerSub(db: Firestore, now: number, p: { uid: Uid; gam
 | Dead token on send | Remove that device only (section 4.4) | this LLD |
 | Reissue | `clearSeatPush` | LLD 4 calls this LLD |
 
+**As built (#43).** `clearSeatPush` exists in `functions/src/notify/subs.ts` as `clearSeatPush(gameId, uid)` (built on `clearSeatPushWith`, which takes the one delete so its unit test records the path). It deletes `pushSubs/{uid}_{gameId}` after the reissue transaction commits; a second call is silent. The rest of this module — `registerPush`, `unregisterPush`, token pruning, the fan-out, the dedupe/claim and the identity-row cleanup — is M6, and no `pushSubs` writer exists yet. `identity` rows still get their push cleanup from this LLD's `notifyOutbox` in M6; #43 does not write `notifDoneAt`.
+
 ## 3. Fan-out
 
 ### 3.1 Trigger and flow
