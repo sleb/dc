@@ -26,13 +26,13 @@ test("C9a a bundle that loads under plain Node passes", async () => {
 
 test("C9b a bundle that touches the Bun global fails", async () => {
   const r = run(await functionsDir("exports.v = Bun.version;\n"));
-  expect(r.exitCode).toBe(1);
+  expect(r.exitCode, r.stderr.toString()).toBe(1);
   expect(r.stderr.toString()).toContain("does not load under Node");
 });
 
 test("C9c a bundle that shells out to bun fails because bun is not on PATH", async () => {
   const r = run(await functionsDir('exports.v = require("node:child_process").execSync("bun --version").toString();\n'));
-  expect(r.exitCode).toBe(1);
+  expect(r.exitCode, r.stderr.toString()).toBe(1);
   expect(r.stderr.toString()).toContain("does not load under Node");
 });
 
@@ -42,6 +42,13 @@ test("C9d a PATH that still reaches bun is refused", async () => {
   const r = run(await functionsDir("exports.ping = 1;\n"), { CLEAN_PATH: `${bin}:/usr/bin:/bin` });
   expect(r.exitCode).toBe(1);
   expect(r.stderr.toString()).toContain("bun is still on PATH");
+});
+
+test("C9f a failing bundle's output is capped without a SIGPIPE exit", async () => {
+  const r = run(await functionsDir('for (let i = 0; i < 20; i += 1) console.log("y".repeat(100000)); throw new Error("boom");\n'));
+  expect(r.exitCode, r.stderr.toString()).toBe(1);
+  expect(r.stderr.toString()).toContain("does not load under Node");
+  expect(r.stderr.toString().split("\n").filter((l) => l !== "").length).toBeLessThanOrEqual(10);
 });
 
 test("C9e a missing bundle fails", async () => {
