@@ -64,4 +64,15 @@ describe("V8 purgeSeats", () => {
     // A rerun after the failure succeeds: the failed stage is re-invoked, not poisoned.
     await expect(purge({ gameId: G1, uids: [uid(G1, 1)] })).resolves.toEqual({ requested: 1, deleted: 1 });
   });
+
+  test("a throwing log sink never changes the outcome: only failureCount decides", async () => {
+    const sink = () => {
+      throw new Error("sink down");
+    };
+    const failing = purgeSeatsWith({ deleteUsers: async (uids) => ({ failureCount: 2, successCount: uids.length }) }, sink);
+    // Not the sink's Error: the failures after every chunk are what the stage retries on.
+    await expect(failing({ gameId: G1, uids: [uid(G1, 1)] })).rejects.toBeInstanceOf(IdentityPurgeError);
+    const clean = purgeSeatsWith({ deleteUsers: async (uids) => ({ failureCount: 0, successCount: uids.length }) }, sink);
+    await expect(clean({ gameId: G1, uids: [uid(G1, 1)] })).resolves.toEqual({ requested: 1, deleted: 1 });
+  });
 });

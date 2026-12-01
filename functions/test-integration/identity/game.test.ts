@@ -70,6 +70,7 @@ describe("V23 the M4 exit demo", () => {
     const freshSeat = await seatSessionFromToken(fresh.customToken);
     const body = CommandResponseSchema.parse(await freshSeat.call("command", { v: CONTRACT_V, gameId: c.gameId, idempotencyKey: crypto.randomUUID(), type: "saveDraft", payload: { red: [], green: [] } }));
     expect(body.sv).toBe(CONTRACT_V);
-    expect(body.ok ? true : body.detail).not.toBe("seat_revoked");
+    // A live session in an ENDED game reaches the Engine and is refused by the phase rule, never by the seat guard.
+    expect(body).toMatchObject({ ok: false, reason: "WRONG_PHASE" });
   }, 180_000);
 });

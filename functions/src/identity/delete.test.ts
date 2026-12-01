@@ -66,6 +66,35 @@ describe("V10 deleteGame body", () => {
     expect(await reason(deleteGameBody(older, input, { uid: "host", authTime: 9_999 }, DEPS))).toBe("NOT_AUTHORIZED:0");
   });
 
+  test("a replay of a key this host already spent is NOT_FOUND, never a success", async () => {
+    // `idemId` does not include the command type, so a key already spent on any command for this game reaches
+    // planCommand's replay branch (`kind: "accepted"`, `replay: true`). A deleteGame must never replay another
+    // command's outcome: it answers the Store's NOT_FOUND body like a repeat (LLD 5 3.1, API15).
+    const { seam: s, calls } = seam({ kind: "accepted", version: 1, view: null, replay: true });
+    expect(await reason(deleteGameBody(s, input, { uid: "host", authTime: 10_000 }, DEPS))).toBe("NOT_FOUND:0");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a host whose Auth user is gone is a refused session, not internal", async () => {
+    const { seam: s, calls } = seam({ kind: "deleting" });
+    const gone: DeleteGameSeam = {
+      ...s,
+      hostSession: async () => {
+        throw Object.assign(new Error("no user record"), { code: "auth/user-not-found" });
+      },
+    };
+    expect(await reason(deleteGameBody(gone, input, { uid: "host", authTime: 10_000 }, DEPS))).toBe("NOT_AUTHORIZED:0");
+    expect(calls).toEqual([]);
+    // Any other Auth failure is still the call's failure, not a refusal.
+    const broken: DeleteGameSeam = {
+      ...s,
+      hostSession: async () => {
+        throw Object.assign(new Error("auth backend down"), { code: "auth/internal-error" });
+      },
+    };
+    expect(await reason(deleteGameBody(broken, input, { uid: "host", authTime: 10_000 }, DEPS))).toMatch(/^other:/);
+  });
+
   test("it runs the deleteGame command with the caller's uid and the wire key", async () => {
     const { seam: s, calls } = seam({ kind: "deleting" });
     await deleteGameBody(s, input, { uid: "host", authTime: 10_000 }, DEPS);

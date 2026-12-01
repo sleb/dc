@@ -62,10 +62,17 @@ describe("V16 reissue", () => {
     if (!unredeemed.ok) throw new Error("rejoin failed");
 
     await db.doc(`pushSubs/${g.uid}_${g.gameId}`).set({ uid: g.uid, gameId: g.gameId, devices: {} });
-    const before = await Promise.all([gameDoc(g.gameId).get(), db.doc(`games/${g.gameId}/views/${g.uid}`).get(), authAdmin.getUser(g.uid)]);
+    const before = await Promise.all([gameDoc(g.gameId).get(), db.doc(`games/${g.gameId}/views/${g.uid}`).get()]);
+    const beforeUser = await authAdmin.getUser(g.uid);
+    // The record's `tokensValidAfterTime` and the emulator's `auth_time` both have second granularity. Wait out the
+    // sign-in's second so the revoke's stamp is strictly later and the comparison below can prove it advanced.
+    await Bun.sleep(1_100);
     const res = await reissue(g.host, g.gameId, g.playerId);
     if (!res.ok) throw new Error(`reissue rejected: ${JSON.stringify(res)}`);
     expect(res.rejoinUrl.startsWith(`${APP_ORIGIN}/g/${g.gameId}#k=`)).toBe(true);
+    const afterUser = await authAdmin.getUser(g.uid);
+    if (beforeUser.tokensValidAfterTime === undefined || afterUser.tokensValidAfterTime === undefined) throw new Error("no tokensValidAfterTime");
+    expect(Date.parse(afterUser.tokensValidAfterTime)).toBeGreaterThan(Date.parse(beforeUser.tokensValidAfterTime));
 
     expect(await rejoin(guestClient(), g.gameId, g.secret)).toMatchObject({ ok: false, reason: "NOT_FOUND" });
     seatRefusal(await cmd(oldSeat, g.gameId, "saveDraft", { red: [], green: [] }));
@@ -75,16 +82,23 @@ describe("V16 reissue", () => {
 
     const newSecret = secretOf(res.rejoinUrl);
     await recordSentinels([newSecret, res.rejoinUrl]);
+
+    const after = await Promise.all([gameDoc(g.gameId).get(), db.doc(`games/${g.gameId}/views/${g.uid}`).get()]);
+    expect(after[0]?.get("version")).toBe(before[0]?.get("version"));
+    expect(after[1]?.updateTime?.toMillis()).toBe(before[1]?.updateTime?.toMillis());
+
+    // The new secret mints a live session, not merely a signed-in one. The emulator keeps one `auth_time` per Auth user
+    // (the first sign-in's), so redeeming the new token as the same user would replay the pre-reissue second and be
+    // refused `seat_revoked` for the same reason the old token is. Delete the user (the demo's "retry after a second")
+    // and sign in fresh, then assert the command is a domain answer, never a seat refusal.
+    await Bun.sleep(2_100);
+    await authAdmin.deleteUser(g.uid);
     const again = await rejoin(guestClient(), g.gameId, newSecret);
     expect(again.ok).toBe(true);
     if (!again.ok) throw new Error("unreachable");
     const newSeat = await seatSessionFromToken(again.customToken);
-    expect((await cmd(newSeat, g.gameId, "saveDraft", { red: [], green: [] })).ok).toBe(false); // WRONG_PHASE in LOBBY, not a seat refusal
+    expect(await cmd(newSeat, g.gameId, "saveDraft", { red: [], green: [] })).toMatchObject({ ok: false, reason: "WRONG_PHASE" });
 
-    const after = await Promise.all([gameDoc(g.gameId).get(), db.doc(`games/${g.gameId}/views/${g.uid}`).get(), authAdmin.getUser(g.uid)]);
-    expect(after[0]?.get("version")).toBe(before[0]?.get("version"));
-    expect(after[1]?.updateTime?.toMillis()).toBe(before[1]?.updateTime?.toMillis());
-    expect(after[2].tokensValidAfterTime).toBeDefined();
     expect((await seatDoc(g.gameId, g.playerId).get()).get("epoch")).toBe(1);
     expect((await seatDoc(g.gameId, g.playerId).get()).get("notBefore")).toBeGreaterThan(0);
     expect((await db.doc(`pushSubs/${g.uid}_${g.gameId}`).get()).exists).toBe(false);
@@ -121,8 +135,7 @@ describe("V18 the same-second boundary", () => {
     const fresh = await rejoin(guestClient(), g.gameId, secretOf(out.rejoinUrl));
     if (!fresh.ok) throw new Error("rejoin failed");
     const freshSession = await seatSessionFromToken(fresh.customToken);
-    const body = await cmd(freshSession, g.gameId, "saveDraft", { red: [], green: [] });
-    expect(body.ok ? true : body.detail).not.toBe("seat_revoked");
+    expect(await cmd(freshSession, g.gameId, "saveDraft", { red: [], green: [] })).toMatchObject({ ok: false, reason: "WRONG_PHASE" });
   }, 30_000);
 });
 

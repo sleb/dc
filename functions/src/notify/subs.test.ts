@@ -12,11 +12,11 @@ describe("V9 clearSeatPush", () => {
     expect(deleted).toEqual(["pushSubs/seat:gameaaaaaaaaaaaaaaaa:p_abcdef27_gameaaaaaaaaaaaaaaaa"]);
   });
 
-  test("a second call is silent", async () => {
+  test("a second call deletes the same path again without throwing", async () => {
     const deleted: string[] = [];
     const clear = clearSeatPushWith({ delete: async (path) => void deleted.push(path) });
-    await clear("gameaaaaaaaaaaaaaaaa", "seat:gameaaaaaaaaaaaaaaaa:p_abcdef27");
-    await clear("gameaaaaaaaaaaaaaaaa", "seat:gameaaaaaaaaaaaaaaaa:p_abcdef27");
+    await expect(clear("gameaaaaaaaaaaaaaaaa", "seat:gameaaaaaaaaaaaaaaaa:p_abcdef27")).resolves.toBeUndefined();
+    await expect(clear("gameaaaaaaaaaaaaaaaa", "seat:gameaaaaaaaaaaaaaaaa:p_abcdef27")).resolves.toBeUndefined();
     expect(deleted).toEqual([
       "pushSubs/seat:gameaaaaaaaaaaaaaaaa:p_abcdef27_gameaaaaaaaaaaaaaaaa",
       "pushSubs/seat:gameaaaaaaaaaaaaaaaa:p_abcdef27_gameaaaaaaaaaaaaaaaa",

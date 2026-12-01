@@ -53,8 +53,12 @@ describe("V21 deleteGame", () => {
     const g = await gameWithPlayers();
     // Seed the side rows the cascade must remove.
     await db.doc(`pushSubs/${g.aUid}_${g.gameId}`).set({ uid: g.aUid, gameId: g.gameId, devices: {} });
-    const first = await del(g.host, g.gameId);
+    const key = crypto.randomUUID();
+    const first = await del(g.host, g.gameId, key);
     expect(first).toEqual({ ok: true, deleting: true, sv: CONTRACT_V });
+    // The same key again: `idemId` has no command type, so the store finds its own ledger row and replays it. A deleteGame
+    // must answer NOT_FOUND like any repeat, never a 500.
+    expect(await del(g.host, g.gameId, key)).toMatchObject({ ok: false, reason: "NOT_FOUND", version: 0 });
     expect(await del(g.host, g.gameId)).toMatchObject({ ok: false, reason: "NOT_FOUND", version: 0 });
     expect(await del(g.host, "z".repeat(20))).toMatchObject({ ok: false, reason: "NOT_FOUND", version: 0 });
 

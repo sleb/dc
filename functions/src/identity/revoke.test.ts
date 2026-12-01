@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import type { Firestore } from "firebase-admin/firestore";
 import type { OutboxRow } from "../store/types";
-import { handleIdentityRow, revokeSeat } from "./revoke";
+import { firestoreRevokeStore, firestoreRowStore, handleIdentityRow, revokeSeat } from "./revoke";
 import type { RevokeAuth, RevokeStore, RowStore } from "./revoke";
 
 // V6-V7 (LLD 4 sections 6.2 and 12.1; ID8, ID18): the seat update first, then the Auth disable (or a disabled
@@ -92,6 +93,28 @@ describe("V6 revokeSeat", () => {
     await expect(revokeSeat(store, auth, GAME, PID, 1)).rejects.toThrow(/invariant/i);
     expect(log.calls).toEqual(["getSeat"]);
     expect(alog.calls).toEqual([]);
+  });
+});
+
+// The real stores, not the fakes: a cascade that deletes the row or the seat between this handler's read and its write
+// must be a completed no-op, not a retryable failure (ID18).
+const firestoreStub = (update: () => Promise<void>): Firestore => ({ doc: () => ({ update }) }) as unknown as Firestore;
+const firestoreNotFound = () => Object.assign(new Error("5 NOT_FOUND: no entity to update"), { code: 5 });
+const firestoreInternal = () => Object.assign(new Error("13 INTERNAL: backend down"), { code: 13 });
+
+describe("V6b a row or seat the cascade already deleted is a no-op", () => {
+  test("updateSeat tolerates Firestore not-found and still fails on any other error", async () => {
+    const gone = firestoreRevokeStore(firestoreStub(async () => Promise.reject(firestoreNotFound())));
+    await expect(gone.updateSeat(GAME, PID, { revokedAt: 1, secretHash: null, notBefore: 1 })).resolves.toBeUndefined();
+    const broken = firestoreRevokeStore(firestoreStub(async () => Promise.reject(firestoreInternal())));
+    await expect(broken.updateSeat(GAME, PID, { revokedAt: 1, secretHash: null, notBefore: 1 })).rejects.toThrow(/INTERNAL/);
+  });
+
+  test("setProcessedAt tolerates Firestore not-found and still fails on any other error", async () => {
+    const gone = firestoreRowStore(firestoreStub(async () => Promise.reject(firestoreNotFound())));
+    await expect(gone.setProcessedAt(GAME, "v2_0", 7)).resolves.toBeUndefined();
+    const broken = firestoreRowStore(firestoreStub(async () => Promise.reject(firestoreInternal())));
+    await expect(broken.setProcessedAt(GAME, "v2_0", 7)).rejects.toThrow(/INTERNAL/);
   });
 });
 

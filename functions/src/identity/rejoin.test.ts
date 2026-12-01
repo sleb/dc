@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { RejoinRequestSchema } from "@dc/contracts";
 import type { GameDoc } from "../store/types";
 import { BUCKETS } from "../api/limits";
 import type { LimitSpec } from "../api/limits";
@@ -91,7 +92,9 @@ describe("V1 the uniform NOT_FOUND body", () => {
     ["an unknown game (no seat match)", { row: null }],
     ["a rotated hash", { row: { playerId: PID, seat: seat() }, afterMint: seat({ secretHash: "x".repeat(43) }) }],
     ["a revoked seat", { row: { playerId: PID, seat: seat({ revokedAt: 9 }) } }],
-    ["a departed player", { row: null }],
+    ["a departed player (left)", { row: { playerId: PID, seat: seat() }, game: game({ players: [{ id: PID, uid: UID, status: "left" }] }) }],
+    ["a removed player", { row: { playerId: PID, seat: seat() }, game: game({ players: [{ id: PID, uid: UID, status: "removed" }] }) }],
+    ["a player record that is gone", { row: { playerId: PID, seat: seat() }, game: game({ players: [] }) }],
     ["a deleting game", { game: game({ store: { schema: 1, viewsRev: 1, updatedAt: 1, deleting: { at: 1, by: "host" } } as unknown as GameDoc["store"] }) }],
     ["a seat whose uid the player record does not own", { game: game({ players: [{ id: PID, uid: "seat:other", status: "writing" } as never] }) }],
   ];
@@ -143,6 +146,12 @@ describe("V2 the failure counter", () => {
     // A long claimed id is sliced, as the handler does, so the counter cannot hold an unbounded string.
     const long = rejoinLimits({ db: {} as never, uid: null, provider: "custom", ipHash: null, input: { v: 1, gameId: "g".repeat(80), secret: SECRET } }) as readonly LimitSpec[];
     expect(long[1]?.raw).toBe("g".repeat(64));
+    // A non-string `gameId` parses to `""` (the wire schema's `.catch`), so every malformed request counts the same `""`
+    // bucket. Pinned here so the documented behaviour cannot drift (LLD 4 9, LLD 5 7.3).
+    const parsed = RejoinRequestSchema.parse({ v: 1, gameId: 123, secret: SECRET });
+    expect(parsed.gameId).toBe("");
+    const malformed = rejoinLimits({ db: {} as never, uid: null, provider: "custom", ipHash: "ip-hash", input: parsed }) as readonly LimitSpec[];
+    expect(malformed[1]?.raw).toBe("");
   });
 });
 

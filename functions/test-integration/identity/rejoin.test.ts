@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CONTRACT_V, RejectionSchema, RejoinResponseSchema } from "@dc/contracts";
+import { CommandResponseSchema, CONTRACT_V, RejectionSchema, RejoinResponseSchema } from "@dc/contracts";
 import { guestClient, spectatorSession } from "../host/support";
 import { callHttp } from "../host/support";
 import type { Session } from "../host/support";
@@ -26,6 +26,9 @@ import {
 const rejoin = async (h: { call(name: string, data: unknown): Promise<unknown> }, gameId: string, secret: string, v = CONTRACT_V) =>
   RejoinResponseSchema.parse(await h.call("rejoin", { v, gameId, secret }));
 
+const cmd = async (session: Session, gameId: string, type: string, payload: Record<string, unknown> = {}) =>
+  CommandResponseSchema.parse(await session.call("command", { v: CONTRACT_V, gameId, idempotencyKey: crypto.randomUUID(), type, payload }));
+
 async function joined(): Promise<{ gameId: string; secret: string; key: string; token: string }> {
   const c = await createGame();
   const key = newKey();
@@ -51,8 +54,9 @@ describe("V13 rejoin over HTTP", () => {
     expect(fresh.uid).toBe(uid);
     const claims = await fresh.auth.currentUser?.getIdTokenResult();
     expect(claims?.claims["ep"]).toBe(0);
-    // The first device's session is untouched by a rejoin.
-    expect(seat.uid).toBe(uid);
+    // The first device's session is untouched by a rejoin: a real command still reaches the Engine and is answered by a
+    // domain rule (saveDraft is WRITING/PLAYING only), not refused as a revoked seat.
+    expect(await cmd(seat, j.gameId, "saveDraft", { red: [], green: [] })).toMatchObject({ ok: false, reason: "WRONG_PHASE" });
 
     const after = await Promise.all([gameDoc(j.gameId).get(), db.doc(`games/${j.gameId}/views/${uid}`).get()]);
     expect(after[0]?.updateTime?.toMillis()).toBe(before[0]?.updateTime?.toMillis());
@@ -73,9 +77,15 @@ describe("V13 rejoin over HTTP", () => {
 describe("V14 rejoin failures", () => {
   test("wrong secret, unknown game, departed, malformed and wrong-typed bodies share one body", async () => {
     const j = await joined();
+    // A departed player: the player record is gone (the seat row survives until the identity trigger runs), so the
+    // "departed" branch answers the same NOT_FOUND as a wrong secret.
+    const d = await joined();
+    const departedSeat = await seatSessionFromToken(d.token);
+    expect(await cmd(departedSeat, d.gameId, "leave")).toMatchObject({ ok: true });
     const bodies = [
       await rejoin(guestClient(), j.gameId, "x".repeat(22)),
       await rejoin(guestClient(), "z".repeat(20), j.secret),
+      await rejoin(guestClient(), d.gameId, d.secret),
       await rejoin(guestClient(), "short", ""),
       await rejoin(guestClient(), j.gameId, ""),
       RejoinResponseSchema.parse(await guestClient().call("rejoin", { v: CONTRACT_V, gameId: 123, secret: [] })),
