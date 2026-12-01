@@ -293,8 +293,19 @@ describe("C8 verify (P7, P8, P13)", () => {
   });
 });
 
-describe("C9 Bun off PATH (P7)", () => {
-  test("after build:functions, a step loads the bundle under Node with no Bun on PATH, before the web build", () => {
+describe("C13 the client/server compat gate (#44)", () => {
+  test("verify runs bun run test:compat once, before git diff --exit-code", () => {
+    const compat = indexOfRun("verify", "bun run test:compat");
+    expect(compat).toBeGreaterThanOrEqual(0);
+    expect(compat).toBeLessThan(indexOfRun("verify", "git diff --exit-code"));
+    expect(runs("verify").filter((r) => r.trim() === "bun run test:compat")).toHaveLength(1);
+  });
+  test("the compat gate adds no secret or variable to verify", () => {
+    expect(text("verify")).not.toMatch(/\$\{\{\s*(secrets|vars)\./);
+  });
+});
+
+describe("C9 Bun off PATH (P7)", () => {  test("after build:functions, a step loads the bundle under Node with no Bun on PATH, before the web build", () => {
     const build = indexOfRun("verify", "bun run build:functions");
     const check = indexOfRun("verify", "scripts/check-bundle-no-bun.sh");
     expect(check).toBeGreaterThan(build);
