@@ -23,6 +23,7 @@ export { createGame, hostProfile, listGamesByHost, signOutEverywhere } from "./i
 export { joinGame, lobbyInfo } from "./identity/join";
 export { rejoin } from "./identity/rejoin";
 export { reissueRejoinLink } from "./identity/reissue";
+export { identityOutbox } from "./identity/revoke";
 export { beforeEmailSent } from "./api/emailGuard";
 export { gate } from "./gate";
 export { storeHarness } from "./harness/store";
