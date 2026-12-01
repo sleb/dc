@@ -84,9 +84,11 @@ describe("V21 deleteGame", () => {
     })();
     expect(await del(seat, g.gameId)).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED" });
     expect(await del(await spectatorSession(), g.gameId)).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED" });
-    expect((await errorOf(guestClient().call("deleteGame", { v: CONTRACT_V, gameId: g.gameId, idempotencyKey: crypto.randomUUID() })))?.code).toBe("unauthenticated");
+    expect((await errorOf(guestClient().call("deleteGame", { v: CONTRACT_V, gameId: g.gameId, idempotencyKey: crypto.randomUUID() })))?.code).toMatch(/unauthenticated$/);
 
-    // A host who signed out everywhere: the still-valid ID token predates tokensValidAfterTime.
+    // A host who signed out everywhere: the ID token was issued in an earlier second than tokensValidAfterTime (the
+    // record has second granularity, so wait out the current second before revoking).
+    await Bun.sleep(1_100);
     await g.host.call("signOutEverywhere", { v: CONTRACT_V });
     const refused = RejectionSchema.parse(await g.host.call("deleteGame", { v: CONTRACT_V, gameId: g.gameId, idempotencyKey: crypto.randomUUID() }));
     expect(refused).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED" });

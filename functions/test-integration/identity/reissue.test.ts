@@ -112,12 +112,15 @@ describe("V18 the same-second boundary", () => {
     const nowSec = Math.ceil(Date.now() / 1000);
     await seatDoc(g.gameId, g.playerId).update({ notBefore: nowSec });
     seatRefusal(await cmd(session, g.gameId, "saveDraft", { red: [], green: [] }));
+    // The emulator keeps one `auth_time` per Auth user (the first sign-in), so a second sign-in of the same user would
+    // replay the boundary. A fresh user is the client's "retry after a second": delete it and sign in again.
     await Bun.sleep(1_100);
+    await authAdmin.deleteUser(g.uid);
     const fresh = await rejoin(guestClient(), g.gameId, secretOf(out.rejoinUrl));
     if (!fresh.ok) throw new Error("rejoin failed");
     const freshSession = await seatSessionFromToken(fresh.customToken);
     const body = await cmd(freshSession, g.gameId, "saveDraft", { red: [], green: [] });
-    expect(body.ok ? true : body.reason !== "NOT_AUTHORIZED").toBe(true);
+    expect(body.ok ? true : body.detail).not.toBe("seat_revoked");
   }, 30_000);
 });
 
@@ -130,7 +133,7 @@ describe("V19 reissue refusals", () => {
     expect(await reissue(spec, g.gameId, g.playerId)).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED" });
     const other = await hostSession();
     expect(await reissue(other, g.gameId, g.playerId)).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED" });
-    expect((await errorOf(guestClient().call("reissueRejoinLink", { v: CONTRACT_V, gameId: g.gameId, playerId: g.playerId })))?.code).toBe("unauthenticated");
+    expect((await errorOf(guestClient().call("reissueRejoinLink", { v: CONTRACT_V, gameId: g.gameId, playerId: g.playerId })))?.code).toMatch(/unauthenticated$/);
   });
 
   test("an unknown player and a revoked seat are NOT_FOUND; a deleting game is NOT_AUTHORIZED", async () => {

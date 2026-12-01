@@ -35,11 +35,15 @@ const productionSeam: DeleteGameSeam = {
   hostSession: (uid) => getAuth().getUser(uid),
 };
 
-/** `tokensValidAfterTime` is an ISO string on the Admin record; a session is accepted only if it signed in after it. */
+/**
+ * `tokensValidAfterTime` is an ISO string on the Admin record and has second granularity (the Auth emulator also sets it
+ * at sign-in, to that sign-in's second). A session is refused only when it is *older* than that instant; equality is the
+ * session that signed in at it, not a revoked one (`auth_time` has the same granularity).
+ */
 function sessionLive(tokensValidAfterTime: string | undefined, authTime: number): boolean {
   if (tokensValidAfterTime === undefined) return true;
   const seconds = Math.floor(Date.parse(tokensValidAfterTime) / 1000);
-  return Number.isFinite(seconds) ? authTime > seconds : false;
+  return Number.isFinite(seconds) ? authTime >= seconds : false;
 }
 
 /**

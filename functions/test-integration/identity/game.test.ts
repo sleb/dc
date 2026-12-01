@@ -4,7 +4,7 @@ import { APP_ORIGIN, guestClient } from "../host/support";
 import type { Session as IdentitySession } from "../host/support";
 import { scriptedGame } from "../command/support/play";
 import type { Game as Table } from "../command/support/sessions";
-import { createGame, join, newKey, playerIdFor, seatSessionFromToken, secretFor, uidFor } from "./support";
+import { authAdmin, createGame, join, newKey, playerIdFor, seatSessionFromToken, secretFor, uidFor } from "./support";
 
 // V23 (LLD 4 section 12.2, LLD 5 section 10.2): the M4 exit demo. A game from LOBBY to ENDED driven entirely over the
 // callables, with seats minted by the real `joinGame` and signed in; every body is strict-parsed with `sv`; then a second
@@ -60,6 +60,10 @@ describe("V23 the M4 exit demo", () => {
     const refused = CommandResponseSchema.parse(await oldSeat.call("command", { v: CONTRACT_V, gameId: c.gameId, idempotencyKey: crypto.randomUUID(), type: "saveDraft", payload: { red: [], green: [] } }));
     expect(refused).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED", detail: "seat_revoked", sv: CONTRACT_V });
 
+    // The emulator keeps one `auth_time` per Auth user, so a re-sign-in of the same user in the reissue's second would
+    // replay the same-second boundary. Delete the seat's user (the demo's "retry after a second") and sign in fresh.
+    await Bun.sleep(1_100);
+    await authAdmin.deleteUser(uidFor(c.gameId, first.key));
     const fresh = await rejoin(c.gameId, newSecret);
     if (!fresh.ok) throw new Error("new secret rejected");
     const freshSeat = await seatSessionFromToken(fresh.customToken);

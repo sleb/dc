@@ -53,17 +53,17 @@ describe("V10 deleteGame body", () => {
   });
 
   test("a host session older than tokensValidAfterTime is NOT_AUTHORIZED before the store runs", async () => {
-    const { seam: s, calls } = seam({ kind: "deleting" }, { validAfter: new Date(10_000_000).toISOString() });
-    expect(await reason(deleteGameBody(s, input, { uid: "host", authTime: 10_000 }, DEPS))).toBe("NOT_AUTHORIZED:0");
+    const { seam: s, calls } = seam({ kind: "deleting" }, { validAfter: new Date(10_000 * 1000).toISOString() });
+    expect(await reason(deleteGameBody(s, input, { uid: "host", authTime: 9_000 }, DEPS))).toBe("NOT_AUTHORIZED:0");
     expect(calls).toEqual([]);
   });
 
-  test("a session exactly at the boundary is refused (strictly newer is required)", async () => {
-    const validAfter = new Date(10_000_000).toISOString();
-    const { seam: s } = seam({ kind: "deleting" }, { validAfter });
-    expect(await reason(deleteGameBody(s, input, { uid: "host", authTime: 10_000 }, DEPS))).toBe("NOT_AUTHORIZED:0");
+  test("a session exactly at the boundary is live; one a second older is refused", async () => {
+    const validAfter = new Date(10_000 * 1000).toISOString();
     const { seam: ok } = seam({ kind: "deleting" }, { validAfter });
-    expect(await deleteGameBody(ok, input, { uid: "host", authTime: 10_001 }, DEPS)).toEqual({ ok: true, deleting: true });
+    expect(await deleteGameBody(ok, input, { uid: "host", authTime: 10_000 }, DEPS)).toEqual({ ok: true, deleting: true });
+    const { seam: older } = seam({ kind: "deleting" }, { validAfter });
+    expect(await reason(deleteGameBody(older, input, { uid: "host", authTime: 9_999 }, DEPS))).toBe("NOT_AUTHORIZED:0");
   });
 
   test("it runs the deleteGame command with the caller's uid and the wire key", async () => {

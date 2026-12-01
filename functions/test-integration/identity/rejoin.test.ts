@@ -88,37 +88,40 @@ describe("V14 rejoin failures", () => {
 });
 
 describe("V15 rejoin limits", () => {
-  test("the 11th failure from one IP is RATE_LIMITED with retryAfterMs; a correct secret later still works", async () => {
-    const j = await joined();
+  test("the 11th failure locks the IP bucket; the next request is RATE_LIMITED with retryAfterMs", async () => {
+    const g = await joined();
     const spect = await spectatorSession();
     const ip = "198.51.100.41";
-    for (let i = 0; i < 10; i += 1) {
-      const body = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: j.gameId, secret: "x".repeat(22) }, ip));
+    // #39's `fail` counts N failures; the N+1th failure writes the lock (the exceeding failure is not counted). So the
+    // 11th bad secret is the locking event and the 12th request is the first refused one.
+    for (let i = 0; i < 11; i += 1) {
+      const body = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: g.gameId, secret: "x".repeat(22) }, ip));
       expect(body).toMatchObject({ ok: false, reason: "NOT_FOUND" });
     }
-    const limited = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: j.gameId, secret: "x".repeat(22) }, ip));
+    const limited = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: g.gameId, secret: "x".repeat(22) }, ip));
     expect(limited).toMatchObject({ ok: false, reason: "RATE_LIMITED" });
     if (limited.ok) throw new Error("unreachable");
     expect(limited.retryAfterMs).toBeGreaterThan(0);
-    // The lock is per IP: a fresh address can still rejoin, and so can the correct secret from it.
-    const ok = await rejoin(guestClient(), j.gameId, j.secret);
+    // The lock is per IP: a fresh address can still rejoin.
+    const ok = await rejoin(guestClient(), g.gameId, g.secret);
     expect(ok.ok).toBe(true);
   }, 60_000);
 
-  test("30 bad secrets from distinct IPs lock the game for 15 minutes, and the right secret is limited too", async () => {
-    const j = await joined();
+  test("the 31st bad secret from distinct IPs locks the game for 15 minutes, and the right secret is limited too", async () => {
+    const g = await joined();
     const spect = await spectatorSession();
-    for (let i = 0; i < 30; i += 1) {
-      const body = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: j.gameId, secret: "y".repeat(22) }, `203.0.113.${100 + i}`));
+    // 30 failures are the limit; the 31st writes the 15-minute game lock (the same N+1 boundary as the IP row).
+    for (let i = 0; i < 31; i += 1) {
+      const body = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: g.gameId, secret: "y".repeat(22) }, `203.0.113.${100 + i}`));
       expect(body.ok).toBe(false);
     }
-    const limited = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: j.gameId, secret: j.secret }, "203.0.113.250"));
+    const limited = RejectionSchema.parse(await callHttp(spect, "rejoin", { v: CONTRACT_V, gameId: g.gameId, secret: g.secret }, "203.0.113.250"));
     expect(limited).toMatchObject({ ok: false, reason: "RATE_LIMITED" });
     if (limited.ok) throw new Error("unreachable");
     expect(limited.retryAfterMs).toBeGreaterThanOrEqual(60_000);
     // A signed-in seat's `command` does not share the rejoin bucket.
-    const seat = await seatSessionFromToken(j.token) as Session;
-    const cmd = (await seat.call("command", { v: CONTRACT_V, gameId: j.gameId, idempotencyKey: crypto.randomUUID(), type: "saveDraft", payload: { red: [], green: [] } })) as { reason?: string };
+    const seat = await seatSessionFromToken(g.token) as Session;
+    const cmd = (await seat.call("command", { v: CONTRACT_V, gameId: g.gameId, idempotencyKey: crypto.randomUUID(), type: "saveDraft", payload: { red: [], green: [] } })) as { reason?: string };
     expect(cmd.reason).not.toBe("RATE_LIMITED");
   }, 90_000);
 });

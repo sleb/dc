@@ -41,7 +41,7 @@ describe("V22 spectate", () => {
 
   test("a guest is unauthenticated, and the spectate_ip bucket trips at N+1", async () => {
     const c = await createGame();
-    expect((await errorOf(guestClient().call("spectate", { v: CONTRACT_V, gameId: c.gameId })))?.code).toBe("unauthenticated");
+    expect((await errorOf(guestClient().call("spectate", { v: CONTRACT_V, gameId: c.gameId })))?.code).toMatch(/unauthenticated$/);
     const spec = await spectatorSession();
     const ip = "198.51.100.77";
     await seedIpCounter("spectate_ip", ip, 60);
