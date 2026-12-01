@@ -193,6 +193,24 @@ describe("J15-J18 replay and race", () => {
     expect((await seatDoc(c.gameId, playerId).get()).data()?.["firstSignInAt"]).toBe(stamped.firstSignInAt);
   });
 
+  test("J18b a reused key with another game's live code is refused; its own code still replays", async () => {
+    const a = await createGame();
+    const key = newKey();
+    const first = await join(guestClient(), { target: { code: a.roomCode }, displayName: "Player", idempotencyKey: key });
+    if (!first.ok) throw new Error(`join rejected: ${JSON.stringify({ ok: false, reason: first.reason, version: first.version })}`);
+    // A client bug reuses the key with game B's live code: never hand back A's seat and credentials.
+    const b = await createGame();
+    expect(await join(guestClient(), { target: { code: b.roomCode }, displayName: "Player", idempotencyKey: key })).toMatchObject({ ok: false, reason: "NOT_FOUND", version: 0 });
+    expect((await seatDoc(b.gameId, playerIdFor(b.gameId, key)).get()).exists).toBe(false);
+    // The key's own game still replays (the comparison refused only the mismatch).
+    expect(await join(guestClient(), { target: { code: a.roomCode }, displayName: "Player", idempotencyKey: key })).toMatchObject({
+      ok: true,
+      gameId: a.gameId,
+      playerId: first.playerId,
+      replay: true,
+    });
+  });
+
   test("J18 two concurrent same-key joins make one seat and one joinIdem row with the same credentials", async () => {
     const c = await createGame();
     const key = newKey();

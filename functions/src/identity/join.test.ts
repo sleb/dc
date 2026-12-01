@@ -2,8 +2,8 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { Timestamp } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
-import { joinIdemLive, replayJoin, resolveCode } from "./join";
-import { deriveSecret, hashSecret } from "./seat";
+import { joinIdemLive, joinStart, replayJoin, resolveCode } from "./join";
+import { deriveSecret, hashSecret, joinKeyHash } from "./seat";
 import type { SeatDoc } from "./seat";
 
 // J4/J5 (LLD 4 sections 4.4 and 8.1; ID6, ID14, ID19): the replay gate and the 72 h code window. Both run against a fake
@@ -44,7 +44,13 @@ function fakeDb(docs: Record<string, unknown>): Fake {
   const reads: string[] = [];
   const db = {
     doc(path: string) {
-      return { path, get: async () => ({ exists: path in docs, data: () => docs[path] }) };
+      return {
+        path,
+        get: async () => {
+          reads.push(path);
+          return { exists: path in docs, data: () => docs[path] };
+        },
+      };
     },
     async getAll(...refs: { path: string }[]) {
       for (const r of refs) reads.push(r.path);
@@ -106,6 +112,72 @@ describe("J4 replayJoin", () => {
         detail: "seat_replaced",
       });
     }
+  });
+});
+
+describe("J3 joinStart", () => {
+  // The pre-commit stage: the `joinIdem` read before the code resolves, the code-target comparison and the bucket refunds.
+  const IDEM = `joinIdem/${joinKeyHash(UUID)}`;
+  const NOW2 = NOW;
+  const opts = () => {
+    const refunds: string[] = [];
+    return { refunds, o: { now: NOW2, windowMs: 72 * HOUR, enabled: true, refund: async (kind: string) => void refunds.push(kind) } };
+  };
+  const prior = { gameId: GAME, playerId: PLAYER, uid: UID, createdAt: NOW, expiresAt: Timestamp.fromMillis(NOW + 7 * 24 * HOUR) };
+  const code = (createdAt = NOW - HOUR, gameId = GAME) => ({ [`roomCodes/BCDF`]: { gameId, createdAt } });
+
+  test("a code target replays its own game and refunds the lookup the wrapper charged", async () => {
+    const { o, refunds } = opts();
+    const out = await joinStart(fakeDb({ [IDEM]: prior, ...code() }).db, { code: "BCDF" }, UUID, o);
+    expect(out).toEqual({ kind: "replay", gameId: GAME, playerId: PLAYER });
+    expect(refunds).toEqual(["code_ip"]);
+  });
+
+  test("a still-live code naming another game is refused, never another game's seat", async () => {
+    const { o, refunds } = opts();
+    expect(await joinStart(fakeDb({ [IDEM]: prior, ...code(NOW - HOUR, OTHER) }).db, { code: "BCDF" }, UUID, o)).toEqual({ kind: "not_found" });
+    expect(refunds).toEqual(["code_ip"]);
+  });
+
+  test("a code that no longer resolves (released or expired) still replays the key's own seat", async () => {
+    for (const docs of [{ [IDEM]: prior }, { [IDEM]: prior, ...code(NOW - 73 * HOUR) }]) {
+      const { o, refunds } = opts();
+      expect(await joinStart(fakeDb(docs).db, { code: "BCDF" }, UUID, o)).toEqual({ kind: "replay", gameId: GAME, playerId: PLAYER });
+      expect(refunds).toEqual(["code_ip"]);
+    }
+  });
+
+  test("an invite target replays its own game, refuses another, and never refunds a code bucket", async () => {
+    const own = opts();
+    expect(await joinStart(fakeDb({ [IDEM]: prior }).db, { gameId: GAME }, UUID, own.o)).toEqual({ kind: "replay", gameId: GAME, playerId: PLAYER });
+    expect(own.refunds).toEqual([]);
+    const other = opts();
+    expect(await joinStart(fakeDb({ [IDEM]: prior }).db, { gameId: OTHER }, UUID, other.o)).toEqual({ kind: "not_found" });
+    expect(other.refunds).toEqual([]);
+  });
+
+  test("a key past its 7-day window is NOT_FOUND before any code lookup", async () => {
+    const { o, refunds } = opts();
+    const stale = { ...prior, expiresAt: Timestamp.fromMillis(NOW) };
+    const f = fakeDb({ [IDEM]: stale, ...code() });
+    expect(await joinStart(f.db, { code: "BCDF" }, UUID, o)).toEqual({ kind: "not_found" });
+    // Only the joinIdem read: the expired key performs no code lookup.
+    expect(f.reads).toEqual([IDEM]);
+    expect(refunds).toEqual([]);
+  });
+
+  test("a fresh key joins the resolved code (refund on hit) or the claimed invite, and a miss is NOT_FOUND", async () => {
+    const hit = opts();
+    expect(await joinStart(fakeDb(code()).db, { code: "BCDF" }, UUID, hit.o)).toEqual({ kind: "join", gameId: GAME });
+    expect(hit.refunds).toEqual(["code_ip"]);
+
+    const miss = opts();
+    expect(await joinStart(fakeDb({}).db, { code: "BCDF" }, UUID, miss.o)).toEqual({ kind: "not_found" });
+    expect(miss.refunds).toEqual([]);
+
+    const invite = opts();
+    expect(await joinStart(fakeDb({}).db, { gameId: GAME }, UUID, invite.o)).toEqual({ kind: "join", gameId: GAME });
+    expect(invite.refunds).toEqual([]);
   });
 });
 

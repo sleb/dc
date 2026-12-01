@@ -118,6 +118,44 @@ export const joinLimits: LimitFn<JoinRequest> = ({ input, ipHash }) =>
 export const lobbyLimits: LimitFn<LobbyRequest> = ({ input, ipHash }) =>
   "code" in input.target ? [bucket("code_ip", ipHash), bucket("code_code", input.target.code)] : [bucket("invite_ip", ipHash)];
 
+/** What `joinStart` decided before the commit: replay the key's seat, join a resolved game, or the uniform miss. */
+export type JoinStart = { kind: "replay"; gameId: GameId; playerId: PlayerId } | { kind: "join"; gameId: GameId } | { kind: "not_found" };
+
+export interface JoinStartOptions {
+  now: number;
+  windowMs: number;
+  enabled: boolean;
+  refund: (kind: string) => Promise<void>;
+}
+
+/**
+ * The pre-commit stage of `joinGame` (LLD 4 4.4, 8.3; ID6, ID19): the `joinIdem` read before the code resolves, the
+ * target check and the code buckets' accounting.
+ */
+export async function joinStart(firestore: Firestore, target: JoinRequest["target"], idempotencyKey: string, o: JoinStartOptions): Promise<JoinStart> {
+  const prior = (await firestore.doc(joinIdemPath(joinKeyHash(idempotencyKey))).get()).data() as JoinIdemDoc | undefined;
+  if (prior !== undefined) {
+    if (!joinIdemLive(prior, o.now)) return { kind: "not_found" }; // the key no longer yields credentials
+    if ("gameId" in target) {
+      return target.gameId === prior.gameId ? { kind: "replay", gameId: prior.gameId, playerId: prior.playerId } : { kind: "not_found" };
+    }
+    // A code-target replay performed no lookup: refund the miss counter the wrapper charged (LLD 5 7.1's refund-on-hit).
+    await o.refund("code_ip");
+    // A reused key with a live code that names another game is a client bug, not this key's join: refuse rather than hand
+    // back the earlier game's seat. A code that no longer resolves keeps the blind replay (it can expire or be released
+    // inside the 7-day key window, and the seat is still the key's own).
+    const live = await resolveCode(firestore, target.code, o.now, o.windowMs, o.enabled);
+    if (live !== null && live !== prior.gameId) return { kind: "not_found" };
+    return { kind: "replay", gameId: prior.gameId, playerId: prior.playerId };
+  }
+  if ("gameId" in target) return { kind: "join", gameId: target.gameId };
+  const gameId = await resolveCode(firestore, target.code, o.now, o.windowMs, o.enabled);
+  if (gameId === null) return { kind: "not_found" };
+  // The code was a hit: refund the miss counter (the per-game bucket is consumed by the handler once its key is known).
+  await o.refund("code_ip");
+  return { kind: "join", gameId };
+}
+
 export const joinGame = defineCallable({
   name: "joinGame",
   input: JoinRequestSchema,
@@ -131,22 +169,17 @@ export const joinGame = defineCallable({
     const keyBytes = seatKey();
     const keyHash = joinKeyHash(input.idempotencyKey);
     // The recovery index is read BEFORE the code is resolved (K-C): a retry survives an expired or released code.
-    const prior = (await firestore.doc(joinIdemPath(keyHash)).get()).data() as JoinIdemDoc | undefined;
-    if (prior !== undefined) {
-      if ("gameId" in input.target && input.target.gameId !== prior.gameId) return { ok: false, reason: "NOT_FOUND", version: 0 };
-      if (!joinIdemLive(prior, now)) return { ok: false, reason: "NOT_FOUND", version: 0 }; // the key no longer yields credentials
-      // A code-target replay performed no lookup: refund the miss counter the wrapper charged (LLD 5 7.1's refund-on-hit).
-      if ("code" in input.target) await limits.refund("code_ip");
-      return replayJoin(firestore, prior.gameId, prior.playerId, input.idempotencyKey, keyBytes, appOrigin());
-    }
-    const gameId =
-      "gameId" in input.target
-        ? input.target.gameId
-        : await resolveCode(firestore, input.target.code, now, CODE_WINDOW_MS.value(), CODE_LOOKUP_ENABLED.value());
-    if (gameId === null) return { ok: false, reason: "NOT_FOUND", version: 0 };
+    const start = await joinStart(firestore, input.target, input.idempotencyKey, {
+      now,
+      windowMs: CODE_WINDOW_MS.value(),
+      enabled: CODE_LOOKUP_ENABLED.value(),
+      refund: (kind) => limits.refund(kind),
+    });
+    if (start.kind === "not_found") return { ok: false, reason: "NOT_FOUND", version: 0 };
+    if (start.kind === "replay") return replayJoin(firestore, start.gameId, start.playerId, input.idempotencyKey, keyBytes, appOrigin());
+    const { gameId } = start;
     if ("code" in input.target) {
-      // The code was a hit: refund the miss counter, then consume the per-game bucket now that its key is known.
-      await limits.refund("code_ip");
+      // The code was a hit: consume the per-game bucket now that its key is known.
       if (limits.consumeMore === undefined) throw new Error("joinGame: the wrapper did not provide consumeMore");
       await limits.consumeMore([bucket("join_game_code", gameId)]);
     }
