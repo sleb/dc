@@ -6,7 +6,6 @@ import { IdentityPurgeError, purgeSeatsWith } from "./accounts";
 
 const G1 = "g".repeat(20);
 const G2 = "h".repeat(20);
-const seatUid = (game: string, n: number) => `seat:${game}:p_${String(n).padStart(7, "0")}`.replace(/0/g, "a").replace(/[1-9]/g, (d) => "abcdefghij"[Number(d) - 1] ?? "a");
 const pid = (n: number) => `p_${"abcdefghij"[n % 10] ?? "a"}${"abcdefghij"[Math.floor(n / 10) % 10] ?? "a"}${"abcdefghij"[Math.floor(n / 100) % 10] ?? "a"}${"abcdefghij"[Math.floor(n / 1000) % 10] ?? "a"}${"abcdefghij"[Math.floor(n / 10000) % 10] ?? "a"}${"abcdefghij"[Math.floor(n / 100000) % 10] ?? "a"}${"abcdefghij"[Math.floor(n / 1000000) % 10] ?? "a"}${"abcdefghij"[Math.floor(n / 10000000) % 10] ?? "a"}`;
 const uid = (game: string, n: number) => `seat:${game}:${pid(n)}`;
 
@@ -62,6 +61,7 @@ describe("V8 purgeSeats", () => {
     await expect(p).rejects.toBeInstanceOf(IdentityPurgeError);
     expect(sizes).toEqual([1000, 500]);
     expect(logs).toEqual([{ event: "auth.purge.partial", gameId: G1, failed: 2 }]);
-    await expect(purge({ gameId: G1, uids: [uid(G1, 1)] })).rejects.toMatchObject({ gameId: G1, failed: 1 });
+    // A rerun after the failure succeeds: the failed stage is re-invoked, not poisoned.
+    await expect(purge({ gameId: G1, uids: [uid(G1, 1)] })).resolves.toEqual({ requested: 1, deleted: 1 });
   });
 });
