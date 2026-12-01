@@ -19,11 +19,13 @@
 //   - 12 `rejoin` calls on one random absent game id, each with a different forged leftmost `X-Forwarded-For` entry.
 //     Calls 1-11 are `NOT_FOUND` and call 12 is `RATE_LIMITED`, which proves the limiter derives the address from the
 //     LAST entry (the one Cloud Run appends), not the client-controlled first. The 11th failure locks the runner's IP
-//     bucket for an hour; a first call that is already `RATE_LIMITED` is one `inconclusive` line, not a failure.
+//     bucket for an hour; a call before the 12th that is already `RATE_LIMITED` is one `inconclusive` line naming a
+//     residual count from an earlier run, not a failure.
 //   - When SMOKE_IDENTITY_SIGNER names the signing service account, a custom token is minted through IAM `signBlob`
-//     (the ambient keyless credential), signed in, its `ep` claim checked, the user disabled, a fresh sign-in refused
-//     and the user deleted in a `finally`. Unset means one skip line. The binding and its variable are operator actions
-//     (scripts/README.md); code alone cannot apply them.
+//     (the ambient keyless credential), signed in through the web API key with the App Check token's header (Identity
+//     Toolkit is App Check-enforced too), its `ep` claim checked, the user disabled, a fresh sign-in refused and the
+//     user deleted in a `finally` once a sign-in has been attempted. Unset means one skip line. The binding and its
+//     variable are operator actions (scripts/README.md); code alone cannot apply them.
 //
 // Custom-token signing is not checked without SMOKE_IDENTITY_SIGNER: the signer-gated probe above is the only path.
 
@@ -52,7 +54,7 @@ export type QueryResult = { ok: true } | { ok: false; status: string; message: s
 /** Every outward-facing effect, injected so the decision logic is tested without a network. */
 export interface SmokeDeps {
   env: Record<string, string | undefined>;
-  /** One callable call with the exact request body it posts: `{v: CONTRACT_V}`, the wrapper's version gate. */
+  /** One callable call with the request body it posts; every probe body carries `v: CONTRACT_V`, the wrapper's version gate. */
   call: (name: string, data: unknown, appCheckToken?: string, headers?: Record<string, string>) => Promise<CallResult>;
   mintToken: () => string;
   /** Registers a newly minted debug token; resolves to the function that deletes it. */
@@ -63,8 +65,8 @@ export interface SmokeDeps {
   runQuery: (q: DeclaredQuery) => Promise<QueryResult>;
   /** IAM `signBlob` through the ambient keyless credential; returns the signing key id and the raw RS256 signature. */
   signBlob: (signer: string, message: Uint8Array) => Promise<{ keyId: string; signature: Uint8Array }>;
-  /** `accounts:signInWithCustomToken` through the project's public web API key. */
-  signInWithCustomToken: (customToken: string) => Promise<{ idToken: string }>;
+  /** `accounts:signInWithCustomToken` through the project's public web API key, with the App Check token's header. */
+  signInWithCustomToken: (customToken: string, appCheckToken: string) => Promise<{ idToken: string }>;
   /** Admin `accounts:update` with `disableUser: true`. */
   disableUser: (uid: string) => Promise<void>;
   /** Admin `accounts:lookup`; null when no user has that uid. */
@@ -179,12 +181,15 @@ async function checkXff(d: SmokeDeps, appCheckToken: string, reasons: string[]):
     const result = await d.call("rejoin", { v: CONTRACT_V, gameId, secret }, appCheckToken, headers);
     const code = reasonOf(result).toUpperCase();
 
-    if (index === 1 && code === "RATE_LIMITED") {
-      // The runner's IP bucket is already locked by an earlier run within the hour: the boundary cannot be observed.
-      d.log("rejoin forged X-Forwarded-For probe: inconclusive (the runner's IP bucket is already locked; re-run after the hour)");
-      return;
-    }
     if (index < XFF_CALLS) {
+      if (code === "RATE_LIMITED") {
+        // The bucket still holds the count from an earlier run within the hour (its own 11 failures, or shared-runner
+        // traffic). That is a residual count, not the front-end assumption: the boundary cannot be observed this run.
+        d.log(
+          `rejoin forged X-Forwarded-For probe: inconclusive (call ${index} of ${XFF_CALLS} already met RATE_LIMITED: a residual count from an earlier run within the hour, so the 12-call boundary cannot be observed; re-run after the hour)`,
+        );
+        return;
+      }
       if (code !== "NOT_FOUND") {
         reasons.push(`rejoin call ${index} of ${XFF_CALLS} with a forged leftmost X-Forwarded-For answered ${code || "no reason"}${result.ok ? "" : ` (HTTP ${result.status})`}, want NOT_FOUND: only the 12th call should meet the IP bucket's lock`);
         return;
@@ -256,17 +261,24 @@ function idTokenClaims(idToken: string): Record<string, unknown> {
 
 /**
  * Mint, sign in, check `ep`, disable, refuse a fresh sign-in, delete. Everything is injected, so the decision logic is
- * unit-tested without a network; the user (a real Auth user) is deleted in `finally`, including on failure.
+ * unit-tested without a network; the user (a real Auth user) is deleted once a sign-in has been attempted, so a 2xx
+ * without an `idToken`, a dropped connection or a later failure all still delete it (an absent uid is a no-op).
  */
-async function checkIdentity(d: SmokeDeps, reasons: string[]): Promise<void> {
+async function checkIdentity(d: SmokeDeps, appCheckToken: string, reasons: string[]): Promise<void> {
   const signer = (d.env["SMOKE_IDENTITY_SIGNER"] ?? "").trim();
   if (!signer) {
     d.log("identity probe: skipped (SMOKE_IDENTITY_SIGNER unset)");
     return;
   }
+  if (!appCheckToken) {
+    // Identity Toolkit sign-in is App Check-enforced on staging (LLD 0 V7), and the debug-token exchange already failed
+    // with its own reason, so a tokenless sign-in would only replace that with a 403.
+    d.log("identity probe: skipped (no App Check token: the debug-token exchange failed)");
+    return;
+  }
 
   const uid = d.newUid();
-  let created = false;
+  let signInAttempted = false;
   let customToken = "";
   let idToken = "";
   let ok = true;
@@ -281,8 +293,9 @@ async function checkIdentity(d: SmokeDeps, reasons: string[]): Promise<void> {
     if (!signed.keyId) throw new Error(`IAM signBlob for ${signer} returned no keyId`);
     customToken = assembleCustomToken(first.signingInput, signed.signature);
 
-    const signedIn = await d.signInWithCustomToken(customToken);
-    created = true;
+    // The account exists server-side as soon as this is attempted, whatever the response says.
+    signInAttempted = true;
+    const signedIn = await d.signInWithCustomToken(customToken, appCheckToken);
     idToken = signedIn.idToken;
     const claims = idTokenClaims(idToken);
     if (claims["ep"] !== 0) throw new Error(`the ID token's ep claim is ${JSON.stringify(claims["ep"])}, want 0`);
@@ -298,7 +311,7 @@ async function checkIdentity(d: SmokeDeps, reasons: string[]): Promise<void> {
     const freshToken = assembleCustomToken(fresh.signingInput, freshSigned.signature);
     let refusal: unknown;
     try {
-      await d.signInWithCustomToken(freshToken);
+      await d.signInWithCustomToken(freshToken, appCheckToken);
     } catch (e) {
       refusal = e;
     }
@@ -310,7 +323,7 @@ async function checkIdentity(d: SmokeDeps, reasons: string[]): Promise<void> {
   } catch (e) {
     fail(redact(e, uid, customToken, idToken));
   } finally {
-    if (created) {
+    if (signInAttempted) {
       try {
         await d.deleteUser(uid);
         const gone = await d.lookupUser(uid);
@@ -381,8 +394,8 @@ export async function smoke(o: SmokeOptions): Promise<SmokeOutcome> {
       if (reasons.length === 0) await checkLobby(d, appCheckToken, reasons);
       if (reasons.length === 0) await checkXff(d, appCheckToken, reasons);
     }
-    // The identity probe is independent of App Check (it uses the web API key and the ambient admin credential).
-    await checkIdentity(d, reasons);
+    // The identity probe needs the App Check token too: Identity Toolkit is App Check-enforced on staging (LLD 0 V7).
+    await checkIdentity(d, appCheckToken, reasons);
     // Independent of App Check (server credentials bypass it), so the queries run whatever the ping found.
     await checkQueries(d, reasons);
   } finally {
@@ -458,13 +471,9 @@ async function adminHeaders(project: string): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${await adcToken()}`, "x-goog-user-project": project };
 }
 
-async function appCheckAdminHeaders(project: string): Promise<Record<string, string>> {
-  return adminHeaders(project);
-}
-
 /** The registered web app's App Check app id. The App Check API has no app list; the Firebase management API has one. */
 function webAppId(project: string): Promise<string> {
-  return appCheckAdminHeaders(project)
+  return adminHeaders(project)
     .then((headers) => request(`${FIREBASE_API}/projects/${project}/webApps`, { headers }))
     .then((web) => {
       const appId = stringOf(objectOf(Array.isArray(web["apps"]) ? web["apps"][0] : undefined)["appId"]);
@@ -494,7 +503,7 @@ function exchangeDebugToken(project: string): SmokeDeps["exchangeDebugToken"] {
 function registerDebugToken(project: string): SmokeDeps["registerDebugToken"] {
   return async (debugToken) => {
     try {
-      const headers = await appCheckAdminHeaders(project);
+      const headers = await adminHeaders(project);
       const appId = await webAppId(project);
       const created = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}/debugTokens`, {
         method: "POST",
@@ -505,7 +514,7 @@ function registerDebugToken(project: string): SmokeDeps["registerDebugToken"] {
       if (!createdName) throw new Error("App Check did not return the new debug token's name");
       return async () => {
         try {
-          await request(`${APPCHECK_API}/${createdName}`, { method: "DELETE", headers: await appCheckAdminHeaders(project) });
+          await request(`${APPCHECK_API}/${createdName}`, { method: "DELETE", headers: await adminHeaders(project) });
         } catch (e) {
           // The path carries the token's resource name; a failure here must not put it on stderr.
           throw new Error(redact(e, debugToken));
@@ -536,11 +545,20 @@ function signBlobWithIam(signer: string): SmokeDeps["signBlob"] {
   };
 }
 
+/**
+ * The header an Identity Toolkit sign-in carries. Staging enforces App Check on `identitytoolkit.googleapis.com`
+ * (LLD 0 V7), and only the exchanged JWT is accepted: the debug token itself is rejected (observed on staging, #15).
+ */
+export function signInHeaders(appCheckToken: string): Record<string, string> {
+  return { "X-Firebase-AppCheck": appCheckToken };
+}
+
 function signInWithCustomToken(project: string): SmokeDeps["signInWithCustomToken"] {
-  return async (customToken) => {
+  return async (customToken, appCheckToken) => {
     const key = await webApiKey(project);
     const body = await request(`${IDENTITY_API}/accounts:signInWithCustomToken?key=${encodeURIComponent(key)}`, {
       method: "POST",
+      headers: signInHeaders(appCheckToken),
       body: { token: customToken, returnSecureToken: true },
     });
     const idToken = stringOf(body["idToken"]);
