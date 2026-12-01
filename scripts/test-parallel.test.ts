@@ -33,6 +33,21 @@ describe("bun run test runs its files in parallel, slowest first", () => {
     expect(words(scripts["test:timings"])).toEqual([...words(scripts.test), "--update-timings"]);
   });
 
+  test("test:changed is the same roots plus --changed, and test:policy covers the fs-reading policies --changed misses", () => {
+    expect(scripts["test:changed"]).toBe((scripts.test ?? "").replace("bun test ", "bun test --changed=${BASE:-main} "));
+    expect(scripts["test:changed:web"]).toBe(scripts["test:web"]?.replace("bun test ", "bun test --changed=${BASE:-main} "));
+    for (const f of [
+      "scripts/test-parallel.test.ts",
+      "scripts/skills.test.ts",
+      "scripts/firestore-indexes.test.ts",
+      "scripts/ci-policy.test.ts",
+      "scripts/emulator-secrets.test.ts",
+      "scripts/rules-coverage.test.ts",
+      "functions/scripts/firebase-config.test.ts",
+    ])
+      expect(words(scripts["test:policy"])).toContain(f);
+  });
+
   test("test-timings.json is bun's format and lists every test file of the suite, and nothing else (else run bun run test:timings)", () => {
     expect(existsSync(join(ROOT, TIMINGS)), TIMINGS).toBe(true);
     const t = JSON.parse(readFileSync(join(ROOT, TIMINGS), "utf8")) as { version: unknown; files: Record<string, unknown> };

@@ -18,6 +18,7 @@
     "packages/engine/test/project/project.test.ts": 3557,
     "packages/engine/test/game.test.ts": 3172,
     "packages/engine/test/project/viewer.test.ts": 2618,
+    "scripts/emulators.test.ts": 2500,
     "functions/scripts/check-bundle.test.ts": 2080,
     "lint-test/meta.test.ts": 1772,
     "packages/engine/test/membership.test.ts": 1449,

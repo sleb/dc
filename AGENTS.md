@@ -24,6 +24,7 @@ The skills live in `.agents/skills/` (the Agent Skills layout; `.claude/skills/`
 ## Conventions
 
 - **Strict TDD.** No production change without a failing test or check first. Code steps: a failing `bun test` / emulator / rules / Playwright test. Infra and setup steps: a read-only verification script that fails for a stated reason against the empty state. Include a "test the test" pass; for scripts, re-run and prove idempotence.
+- **Gate ladder.** README's "Gate levels" is the source of truth: run the narrowest level that proves the change, and do not run the full suite per commit or per step.
 - **One step, one PR.** Branch `step/N.M-short-name` off `main`; never commit to `main`. Leave neighbouring steps and other environments alone, and say so in the PR. A batch run (`dc-ship-milestone`) is the exception: one `batch/M<n>-<slug>` branch and one PR, one commit range per step, the PR's `Closes` list firing when the slice merges, and the human's review at the end.
 - **Keep the docs current in the same PR.** If reality differs from an LLD, amend the LLD, note the deviation in the PR body, and mark resolved open questions with the issue that proved them. State plainly what is not proven and which later step proves it.
 - **Never claim a seam is proven** that only a later step can prove.

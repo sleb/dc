@@ -16,12 +16,19 @@ bun install --frozen-lockfile   # exact versions from bun.lock
 bun run lint                    # ESLint, warnings are errors
 bun run typecheck               # tsc for every package, every test config and lint-test
 bun run test                    # engine and contracts, functions unit and script tests, and the lint-policy tests; files run in parallel, one worker per core, slowest first
+BASE=<sha> bun run test:changed  # only the test files affected by changes since <sha>, same paths and runner as `test`
+BASE=<sha> bun run test:changed:web  # the web half of the same selection, under happy-dom
+bun run test:policy             # policy tests that read repo files from disk; --changed cannot select them
 bun run test:timings            # the same run, rewriting test-timings.json (the order of that run); needed when a test file is added, removed or renamed (that run still reports the policy test red, since it reads the old file; the next run is green)
 bun run test:lint               # just the policy tests (they prove each lint and tsconfig rule fires); also part of `test`
 bun run test:web                # web tests under happy-dom, in a separate process
 bun run fixtures:views          # re-export the 43 committed view fixtures (LLD 7 section 11.1); CI runs it before git diff --exit-code
 bun run test:rules              # Firestore emulator; the LLD 3 section 3.3 rules matrix against firestore.rules
 bun run test:integration        # rebuild the bundle, run the Auth, Firestore and Functions emulators against it (ping, Admin write/read, and #33/#34/#36's 18 LLD 3 section 10.3 store suites in functions/test-integration/store through the emulator-only storeHarness (fresh lobbies come from the real createGame); the slowest gate, 300 s per-test timeouts)
+bun run emulators:start         # persistent harness for step-level integration checks; builds the bundle, starts Auth, Firestore and Functions once
+bun run emulators:rebuild       # after a functions/ change, rebuild the bundle under the running harness and wait for the emulator reload
+bun scripts/emulators.ts exec -- bun test functions/test-integration/store/create.test.ts --timeout 30000  # one file against the running harness
+bun run emulators:stop          # stop the harness; run the isolated test:integration:logs without it at the slice gate
 bun run test:hosting            # build apps/web in emulator mode, serve it on the Hosting emulator, assert headers, cache and the SPA rewrite
 bun run test:integration:logs   # test:integration plus the P19 log-sentinel harness (what CI runs)
 bun scripts/scan-secrets.ts     # P13 secret scan over the source tree (betterleaks 1.10.1; scripts/install-betterleaks.sh installs it)
@@ -36,6 +43,28 @@ bun run build:web               # vite build --mode staging into apps/web/dist (
 bun scripts/check-web-size.ts   # gzip budgets for the built apps/web/dist (run build:web first)
 bun scripts/ops-apply.ts --project <id>   # apply and verify the ops/ tree (metrics, dashboard, alert policies; LLD 0 section 9, P20)
 ```
+
+### Gate levels
+
+The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest level that proves the change:
+
+| Level | When | What runs |
+|---|---|---|
+| Red/green | every TDD cycle | the test file(s) the plan names, for example `bun test functions/src/api/ip.test.ts` or `bun test packages/engine/test/... -t "<name>"` |
+| Step | before a step report, and after its review fixes | `BASE=<step-base> bun run test:changed && bun run test:policy`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks below |
+| Slice / PR | once, after the cross-step review and its fixes | `bun run test`, `test:web`, `test:rules`, `test:integration:logs`, `test:hosting`, `build:web`, `fixtures:views`, `check-web-size`, `scan-secrets` |
+
+`--changed` follows the import graph, so it misses policy tests that read `package.json`, `test-timings.json`, `firebase.json`, `firestore.indexes.json`, the LLDs or the skills from disk; `test:policy` runs those roots every step.
+
+Conditional step checks:
+
+- `apps/web` changed: `BASE=<step-base> bun run test:changed:web`
+- `firestore.rules` or `rules-test` changed: `bun run test:rules`
+- a test file was added, removed or renamed: `bun run test:timings`
+- the projector's committed views changed: `bun run fixtures:views && git diff --exit-code`
+- `functions/src`, `functions/test-integration`, `firestore.rules` or `firebase.json` changed: `bun scripts/emulators.ts exec -- bun test --changed=<step-base> functions/test-integration --timeout 30000`
+
+If a step's acceptance is an emulator behaviour, start the persistent harness once (`bun run emulators:start` with Node 22 on `PATH`), rebuild after a functions change (`bun run emulators:rebuild`), and run one red and one green file with `bun scripts/emulators.ts exec -- bun test <file> --timeout 30000`. Stop it before the slice gate (`bun run emulators:stop`); the isolated `test:integration:logs` remains the authoritative run. The harness state and log live in `functions/dist/` and are not committed.
 
 Dependencies are the latest stable at the time they were added, exact-pinned (`bunfig.toml` sets `exact = true`); `bun.lock` is committed.
 
