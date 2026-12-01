@@ -10,6 +10,7 @@ import { productionDeps } from "../deps";
 import { db } from "../firebase";
 import { logError, safeLog } from "../log";
 import type { LogFields } from "../log";
+import { SEAT_DERIVATION_KEY } from "../identity/seat";
 import { StoreError } from "../store/errors";
 import type { StoreErrorKind } from "../store";
 import { clientIp, TRUSTED_HOPS } from "./ip";
@@ -76,6 +77,37 @@ export const RT = {
     minInstances: 0,
     maxInstances: 3,
     concurrency: 20,
+  },
+  /** The host shape (LLD 5 section 3.2): `hostProfile`, `listGamesByHost`, `signOutEverywhere` and `createGame`; both
+   * salts for their uid/IP buckets. */
+  host: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 10,
+    minInstances: 0,
+    maxInstances: 3,
+    concurrency: 20,
+    secrets: LIMIT_SECRETS,
+  },
+  /** The join shape (LLD 5 section 3.2): `joinGame`; the derivation key plus both salts. */
+  join: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 20,
+    minInstances: 0,
+    maxInstances: 10,
+    concurrency: 40,
+    secrets: [SEAT_DERIVATION_KEY, ...LIMIT_SECRETS],
+  },
+  /** The lobby shape (LLD 5 section 3.2): `lobbyInfo`; both salts, no derivation key. */
+  lobby: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 10,
+    minInstances: 0,
+    maxInstances: 10,
+    concurrency: 80,
+    secrets: [...LIMIT_SECRETS],
   },
   /** The emulator-only store harness (#33, never deployed): room for the integration suites. */
   harness: {
@@ -378,7 +410,9 @@ export function defineCallable<I extends { v: number }, O extends Body>(s: Calla
       if (ip === null && specs.some((x) => isIpBucket(x.kind))) safeLog({ event: "ip.unresolved", callable: s.name });
       // A call with nothing to count (all raws null, or no specs) writes nothing and reads no secret.
       const counts = specs.some((x) => x.raw !== null);
-      const handle = await consume(firestore, specs, counts ? productionLimiter({ callable: s.name, ip, uid }) : undefined);
+      // The `later` factory keeps the raw IP in the wrapper: a handler's deferred `consumeMore` denial still logs `ipHash`
+      // (LLD 5 section 7.1). It is only built when that handler asks.
+      const handle = await consume(firestore, specs, counts ? productionLimiter({ callable: s.name, ip, uid }) : undefined, () => productionLimiter({ callable: s.name, ip, uid }));
       // 5. Principal, `allow`, then the seat guard for a seat on a game-scoped callable (LLD 4 2.2 takes the wrapper's clock).
       const principal = principalOf(req.auth);
       line.principalKind = principal.kind;

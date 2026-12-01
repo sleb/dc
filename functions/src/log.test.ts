@@ -13,7 +13,7 @@ beforeEach(() => void (spy = spyOn(logger, "write").mockImplementation((entry) =
 afterEach(() => (written.length = 0));
 afterAll(() => spy.mockRestore());
 
-/** The 26 events of LLD 0 section 9, spelled out so a rename or a dropped event fails here too. */
+/** The 27 events of LLD 0 section 9, spelled out so a rename or a dropped event fails here too. */
 const EVENTS = [
   "command.done",
   "command.rejected",
@@ -26,6 +26,7 @@ const EVENTS = [
   "rate.limited",
   "ip.unresolved",
   "api.error",
+  "seat.stamp.error",
   "auth.join",
   "auth.rejoin",
   "auth.reissue",

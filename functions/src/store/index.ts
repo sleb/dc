@@ -21,6 +21,8 @@ export * as paths from "./refs";
 export { MAX_ATTEMPTS, execute, runCommand } from "./run";
 export type { Execution } from "./run";
 export { HARD_BYTES, WARN_BYTES, estimateBytes, guardSize } from "./size";
+export { listGamesByHost, hostGameRowOf, hostListQuery, hostPageOf } from "./list";
+export type { HostGameRow, HostGamesCursor, HostListPage, HostListQuery } from "./list";
 export { listWaitingOn, pageOf, waitingPageQuery } from "./waiting";
 export type { WaitingGame, WaitingPage, WaitingQuery } from "./waiting";
 export type { CommandInput, CommandOutcome, CreateLedgerDoc, Deps, DraftDoc, EventDoc, FaultHooks, FaultPoint, GameDoc, IdemDoc, Json, OutboxRow, RoomCodeDoc, StoreMeta } from "./types";

@@ -1,14 +1,16 @@
-// The seat guard (LLD 5 section 4.2 step 5, LLD 4 section 2.2 `assertSeatLive`). #40 ships the refusal half as the real
+// The seat guard (LLD 5 section 4.2 step 5, LLD 4 section 2.2 `assertSeatLive`). #40 shipped the refusal half as the real
 // default for every game-scoped callable: cross-game, missing doc, `revokedAt`, a uid mismatch, a token `ep` that is not the
-// seat's current epoch, and an `authTime` not strictly after `notBefore`. Minting, the join/replay flow, reissue,
-// revocation and the `firstSignInAt` stamp stay #42, which extends this file (and adds the stamp, the only write here).
+// seat's current epoch, and an `authTime` not strictly after `notBefore`. #42 adds the `firstSignInAt` stamp, the only write
+// here (null only; a lost write is logged as `seat.stamp.error`, never thrown). Reissue and revocation stay 4.6.
 //
-// One point read, outside the command transaction (ID3). The guard never reads or writes anything else: the aggregate is
-// not touched, so a revoked session is refused before the game is read (ID2), and `firstSignInAt` is untouched (#40's
-// ruling). `rejectingGuards` stays exported for the suites that need a guard that admits nothing.
+// One point read plus at most one stamp, outside the command transaction (ID3, ID19). The aggregate is not touched, so a
+// revoked session is refused before the game is read (ID2). `rejectingGuards` stays exported for the suites that need a
+// guard that admits nothing.
 
 import type { Firestore } from "firebase-admin/firestore";
 import type { GameId } from "@dc/contracts";
+import { safeLog } from "../log";
+import { seatPath } from "../store/refs";
 import type { Principal } from "./principal";
 import { reject } from "./reject";
 
@@ -31,16 +33,17 @@ interface SeatDoc {
   notBefore?: unknown;
   /** `null` while live, a number once revoked. Required as of #40's guard: absent is *not* live (fail closed). */
   revokedAt?: unknown;
+  /** `null` or absent until the first seat call; a number afterwards (K-C, ID19). */
+  firstSignInAt?: unknown;
 }
 
-const seatPath = (gameId: GameId, playerId: string): string => `games/${gameId}/seats/${playerId}`;
-
-/** The real guard: the six refusals of LLD 4 section 2.2, in the order that reads least. No I/O beyond the one seat read. */
+/** The real guard: the six refusals of LLD 4 section 2.2, then the one write 4.5 owns. */
 export const liveSeats: SeatGuard = {
-  async assertSeatLive(db, p, gameId, _now) {
+  async assertSeatLive(db, p, gameId, now) {
     // A seat uid is game-scoped; a token for another game is refused before any document is read (ID2).
     if (p.gameId !== gameId) throw reject("NOT_AUTHORIZED");
-    const snap = await db.doc(seatPath(gameId, p.playerId)).get();
+    const ref = db.doc(seatPath(gameId, p.playerId));
+    const snap = await ref.get();
     const d = snap.data() as SeatDoc | undefined;
     // Fail closed on both time fields, exactly as LLD 4 section 2.2's sketch does: `revokedAt` must be the literal null
     // (an absent or non-number value is a doc written wrong, not a live seat) and `notBefore` must be a number
@@ -53,6 +56,16 @@ export const liveSeats: SeatGuard = {
       !(typeof d.notBefore === "number" && p.authTime > d.notBefore)
     ) {
       throw reject("NOT_AUTHORIZED", "seat_revoked");
+    }
+    // The first live resolution ends the join-key replay window (K-C, ID19) when the field is literally null. An absent
+    // field is left alone: the replay refuses it (fail closed), so a partial writer cannot re-open the window. The write
+    // is outside the transaction; two concurrent first calls may both write a non-null stamp and the later one wins, which
+    // is benign because any non-null value ends the window. A failed write is logged, not thrown: the seat is live either
+    // way, but a stamp that always fails leaves the key a credential, so the line is what makes that visible.
+    if (d.firstSignInAt === null) {
+      await ref.update({ firstSignInAt: now }).catch(() => {
+        safeLog({ event: "seat.stamp.error", gameId, playerId: p.playerId });
+      });
     }
   },
 };

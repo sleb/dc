@@ -1,9 +1,7 @@
-// Principal resolution (LLD 4 section 2.2, LLD 5 section 4.2 step 5). DELIBERATELY THIN: `#41`/`#42` own the real
-// `principalOf` and replace this file. What is here is only enough for the pipeline to classify a caller and run the
-// `allow` check: guest, seat (any `custom` token whose uid looks like a seat uid, with an integer `ep`), spectator
-// (anonymous), host (a verified email). It does NOT implement LLD 4's rules: no uid/provider closure, no `auth_time`
-// checks, no `assertSeatLive` (the injected guard), and a `custom` token we never minted is refused only when its uid is
-// not a seat uid or its `ep` is not a non-negative safe integer.
+// Principal resolution (LLD 4 section 2.2, LLD 5 section 4.2 step 5). Pinned as built by #41's ID1 table: guest, seat
+// (a `custom` token whose uid matches the seat pattern, with a non-negative integer `ep`), spectator (anonymous), host
+// (a verified email, any non-custom provider). It is pure and does no I/O; `assertSeatLive` is the injected guard. 4.5
+// owns the seat half (the join flow and its first-sign-in stamp); 4.4 only proves the classification and the host branch.
 
 import type { CallableRequest } from "firebase-functions/v2/https";
 import type { GameId, PlayerId, Uid } from "@dc/contracts";

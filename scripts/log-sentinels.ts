@@ -13,6 +13,9 @@ export const SENTINELS: { kind: string; pattern: RegExp }[] = [
   { kind: "PUSH-SENTINEL", pattern: /PUSH-SENTINEL\w*/ },
   { kind: "NOTIF-SENTINEL", pattern: /NOTIF-SENTINEL\w*/ },
   { kind: "DECK-SENTINEL", pattern: /DECK-SENTINEL-\w+/ },
+  // The join idempotency key is a credential (LLD 4 ID19): a fixed valid UUIDv4 used by the identity suite. A literal, not
+  // a UUID-shaped pattern, so an unrelated key cannot make the scan noisy.
+  { kind: "JOINKEY-SENTINEL", pattern: /00000000-0000-4000-8000-000000000042/ },
 ];
 
 export interface Hit {

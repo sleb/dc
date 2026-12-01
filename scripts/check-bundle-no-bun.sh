@@ -20,7 +20,8 @@ fi
 LOAD='const m = require("./dist/index.cjs"); console.log("node " + process.versions.node + " loaded the bundle; exports: " + Object.keys(m).filter((k) => k !== "__esModule").join(","));'
 if ! OUT="$(cd "$ROOT" && env -i PATH="$CLEAN_PATH" HOME="${HOME:-/}" GCLOUD_PROJECT=demo-deepcuts "$NODE" -e "$LOAD" 2>&1)"; then
   echo "check-bundle-no-bun: the bundle does not load under Node without Bun on PATH:" >&2
-  echo "$OUT" | head -8 >&2
+  # No pipe: under `set -o pipefail`, `head` closing early can send SIGPIPE to `echo` and make this exit 141.
+  sed -n '1,8p' <<<"$OUT" >&2
   exit 1
 fi
 echo "check-bundle-no-bun: ok. $OUT"

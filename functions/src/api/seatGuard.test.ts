@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import type { Firestore } from "firebase-admin/firestore";
+import * as logger from "firebase-functions/logger";
 import type { GameId, PlayerId } from "@dc/contracts";
 import { guardFor, REGISTRY } from "./callable";
 import type { Seat } from "./seatGuard";
@@ -7,10 +8,9 @@ import { defaultSeatGuard, liveSeats, rejectingGuards } from "./seatGuard";
 // The entry registers `command`, the game-scoped spec V7 checks the default guard against.
 await import("../index");
 
-// V6 and V7 (LLD 4 section 2.2, ID2/ID3): the seat guard's refusal half as the real `defaultSeatGuard`. The fake
-// Firestore records the `doc()` calls and exposes only `get()`, so a guard that stamped `firstSignInAt` (or read any
-// document other than the seat) fails loudly instead of pretending the write happened. Minting, join replay, reissue,
-// revocation and the stamp are #42; this file proves the six refusals and the live pass.
+// V6 and V7 (LLD 4 section 2.2, ID2/ID3, ID19): the seat guard's refusal half and the one write it owns, the
+// `firstSignInAt` stamp. The fake Firestore records the `doc()` calls and the `update()` payloads, so a guard that reads
+// any other document or restamps is caught. Minting, join replay, reissue and revocation stay #42/4.6.
 
 const GAME = "g".repeat(20) as GameId;
 const OTHER = "h".repeat(20) as GameId;
@@ -21,18 +21,22 @@ const SEAT_PATH = `games/${GAME}/seats/${PLAYER}`;
 const seat = (over: Partial<Seat> = {}): Seat => ({ kind: "seat", uid: UID, gameId: GAME, playerId: PLAYER, authTime: 1_000, ep: 0, ...over });
 const REFUSAL = { name: "RejectionError", reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 0 };
 
-interface Fake { db: Firestore; paths: string[] }
-/** A Firestore with one readable seat doc and no write surface: `get()` returns the frozen map. */
+interface Fake { db: Firestore; paths: string[]; updates: { path: string; data: Record<string, unknown> }[] }
+/** A Firestore with one readable seat doc: `get()` returns the frozen map, `update()` records the stamp. */
 function fake(data: Record<string, unknown> | null): Fake {
   const frozen = data === null ? null : Object.freeze({ ...data });
   const paths: string[] = [];
+  const updates: { path: string; data: Record<string, unknown> }[] = [];
   const db = {
     doc(path: string) {
       paths.push(path);
-      return { get: async () => ({ data: () => frozen ?? undefined }) };
+      return {
+        get: async () => ({ data: () => frozen ?? undefined }),
+        update: async (d: Record<string, unknown>) => void updates.push({ path, data: d }),
+      };
     },
   } as unknown as Firestore;
-  return { db, paths };
+  return { db, paths, updates };
 }
 
 const refusalOf = async (p: Promise<unknown>): Promise<unknown> => p.then(() => null, (e: unknown) => e);
@@ -103,13 +107,50 @@ describe("V6 assertSeatLive refusals", () => {
     expect(await liveSeats.assertSeatLive(zero.db, seat({ authTime: 1 }), GAME, 2_000)).toBeUndefined();
   });
 
-  test("a pass reads only the seat and writes nothing (firstSignInAt is #42)", async () => {
-    const doc = Object.freeze({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null });
-    const f = fake(doc);
+  test("a pass reads only the seat and stamps when firstSignInAt is null; a concurrent second call may move the stamp", async () => {
+    const f = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null });
     expect(await liveSeats.assertSeatLive(f.db, seat(), GAME, 2_000)).toBeUndefined();
     expect(f.paths).toEqual([SEAT_PATH]);
-    // The frozen doc is unchanged; a guard that reloaded or stamped it would have thrown above.
-    expect(doc.firstSignInAt).toBeNull();
+    expect(f.updates).toEqual([{ path: SEAT_PATH, data: { firstSignInAt: 2_000 } }]);
+    // A second first call that read null before the first write lands also stamps; the later value wins. Any non-null
+    // value ends the replay window, so the race is benign (LLD 4 2.2).
+    expect(await liveSeats.assertSeatLive(f.db, seat(), GAME, 3_000)).toBeUndefined();
+    expect(f.updates).toEqual([{ path: SEAT_PATH, data: { firstSignInAt: 2_000 } }, { path: SEAT_PATH, data: { firstSignInAt: 3_000 } }]);
+  });
+
+  test("a pass leaves an absent firstSignInAt alone and never restamps a number (the replay refuses absent)", async () => {
+    const absent = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null });
+    expect(await liveSeats.assertSeatLive(absent.db, seat(), GAME, 2_000)).toBeUndefined();
+    expect(absent.updates).toEqual([]);
+
+    const stamped = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: 1_500 });
+    expect(await liveSeats.assertSeatLive(stamped.db, seat(), GAME, 2_000)).toBeUndefined();
+    expect(stamped.updates).toEqual([]);
+  });
+
+  test("a failed stamp is logged as seat.stamp.error and the seat is live either way", async () => {
+    // The join key is a credential until the stamp lands (K-C, ID19), so a persistent write failure must be visible.
+    // The call still succeeds: a seat read must not fail because its one bookkeeping write did.
+    const written: Record<string, unknown>[] = [];
+    const spy = spyOn(logger, "write").mockImplementation((entry) => void written.push({ ...entry }));
+    try {
+      const db = {
+        doc: () => ({ get: async () => ({ data: () => ({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null }) }), update: async () => { throw new Error("lost write"); } }),
+      } as unknown as Firestore;
+      expect(await liveSeats.assertSeatLive(db, seat(), GAME, 2_000)).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(written.map((w) => w["event"])).toEqual(["seat.stamp.error"]);
+    // Only the ids: no token, secret or seat document value (P19's rule for log lines).
+    expect(Object.keys(written[0] ?? {}).sort()).toEqual(["event", "gameId", "message", "playerId", "severity"]);
+    expect(written[0]).toMatchObject({ event: "seat.stamp.error", gameId: GAME, playerId: PLAYER });
+  });
+
+  test("a refusal never writes, even when firstSignInAt is null", async () => {
+    const f = fake({ uid: UID, epoch: 0, notBefore: 0, revokedAt: 1_500, firstSignInAt: null });
+    expect(await refusalOf(liveSeats.assertSeatLive(f.db, seat(), GAME, 2_000))).toMatchObject(REFUSAL);
+    expect(f.updates).toEqual([]);
   });
 });
 

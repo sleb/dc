@@ -6,7 +6,7 @@ import { defineCallable, REGISTRY } from "./callable";
 import type { CallableSpec } from "./callable";
 import { keyHash, logHash } from "./hash";
 import { NO_LIMITS, BUCKETS, bucket, consume, LOG_HASH_SALT, productionLimiter, RATE_LIMIT_HASH_SALT, step } from "./limits";
-import type { LimitCtx, LimiterDeps, RateLimitDoc } from "./limits";
+import type { LimitCtx, LimitFn, LimiterDeps, RateLimitDoc } from "./limits";
 
 // V1, V2, V4, V7 (unit half) and V8 of issue #39 (LLD 5 sections 7.1 to 7.4). `step` is pure and table-driven; the
 // hashes are HMACs over sentinel payloads; the bucket table is pinned row by row against LLD 5 section 7.3; the
@@ -147,7 +147,7 @@ describe("V2 keyHash and logHash", () => {
   });
 
   test("V2 a counter's document id carries the kind and the hash, never the raw value", () => {
-    for (const kind of ["code_ip", "code_code", "join_game_invite", "cmd_uid", "email_addr"]) {
+    for (const kind of ["code_ip", "code_code", "join_game_invite", "cmd_uid", "email_ip"]) {
       for (const raw of sentinels) {
         const id = `${kind}_${keyHash(SALT, kind, raw)}`;
         expect(id).toMatch(/^[a-z_]+_[0-9a-f]{32}$/);
@@ -172,7 +172,7 @@ describe("V2 keyHash and logHash", () => {
 
 // --- V4 the bucket table (LLD 5 section 7.3) ---
 
-type Row = readonly [kind: string, key: "ip" | "uid" | "code" | "gameId" | "email", param: string, limit: number, lockMs: number, mode: "attempt" | "failure", refund: boolean];
+type Row = readonly [kind: string, key: "ip" | "uid" | "code" | "gameId", param: string, limit: number, lockMs: number, mode: "attempt" | "failure", refund: boolean];
 const ROWS: readonly Row[] = [
   ["code_ip", "ip", "RATE_LIMIT_CODE_IP", 30, HOUR, "attempt", true],
   ["code_code", "code", "RATE_LIMIT_CODE_CODE", 120, 15 * MIN, "attempt", false],
@@ -194,7 +194,6 @@ const ROWS: readonly Row[] = [
   ["list_uid", "uid", "RATE_LIMIT_LIST_UID", 60, 0, "attempt", false],
   ["profile_uid", "uid", "RATE_LIMIT_PROFILE_UID", 60, 0, "attempt", false],
   ["push_uid", "uid", "RATE_LIMIT_PUSH_UID", 20, 0, "attempt", false],
-  ["email_addr", "email", "RATE_LIMIT_EMAIL_ADDR", 5, HOUR, "attempt", false],
   ["email_ip", "ip", "RATE_LIMIT_EMAIL_IP", 20, HOUR, "attempt", false],
 ];
 
@@ -202,10 +201,10 @@ const ROWS: readonly Row[] = [
 // the test does the same for every row below; `options.default` is asserted separately as the pinned default.
 for (const [, , param, limit] of ROWS) process.env[param] = String(limit);
 
-describe("V4 the 22-row bucket table", () => {
+describe("V4 the 21-row bucket table", () => {
   test("V4 every row of section 7.3 is present, with its key kind, param name, default, lock, mode and refund flag", () => {
-    expect(ROWS).toHaveLength(22);
-    expect(Object.keys(BUCKETS)).toHaveLength(22);
+    expect(ROWS).toHaveLength(21);
+    expect(Object.keys(BUCKETS)).toHaveLength(21);
     for (const [kind, key, param, limit, lockMs, mode, refund] of ROWS) {
       const row = BUCKETS[kind as keyof typeof BUCKETS];
       expect(row).toBeDefined();
@@ -250,6 +249,35 @@ describe("V4 the 22-row bucket table", () => {
     expect(env.get("TRUSTED_HOPS")).toBe("0");
     // A typo'd param name silently adds a param; the file and the table must name the same set.
     expect([...env.keys()].filter((k) => k.startsWith("RATE_LIMIT_")).sort()).toEqual(ROWS.map((r) => r[2]).sort());
+    // R8: the per-email cap is not enforceable (the blocking event carries no recipient), so its row and env key are gone.
+    expect(env.has("RATE_LIMIT_EMAIL_ADDR")).toBe(false);
+  });
+
+  test("H3 the demo emulator env sets APP_ORIGIN only and never opens the emulator gate (R5)", async () => {
+    const text = await Bun.file(join(import.meta.dir, "../../.env.demo-deepcuts")).text();
+    const env = new Map<string, string>();
+    for (const line of text.split("\n")) {
+      const t = line.trim();
+      if (t === "" || t.startsWith("#")) continue;
+      const i = t.indexOf("=");
+      if (i > 0) env.set(t.slice(0, i), t.slice(i + 1));
+    }
+    expect([...env.keys()]).toEqual(["APP_ORIGIN"]);
+    expect(env.get("APP_ORIGIN")).toMatch(/^https?:\/\//);
+    expect(text).not.toMatch(/^\s*(export\s+)?FUNCTIONS_EMULATOR\s*=/m);
+  });
+
+  test("H3 each host builder returns its §7.3 rows and no raw IP", async () => {
+    const { createLimits, listLimits, profileLimits, signOutLimits } = await import("../identity/host");
+    const ctx: LimitCtx<{ v: number }> = { db: {} as never, uid: "uid-sentinel-1", provider: "password", ipHash: "f".repeat(32), input: { v: 1 } };
+    expect(await (profileLimits as LimitFn<{ v: number }>)(ctx)).toEqual([{ kind: "profile_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await (listLimits as LimitFn<{ v: number }>)(ctx)).toEqual([{ kind: "list_uid", raw: "uid-sentinel-1", limit: 60, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await (signOutLimits as LimitFn<{ v: number }>)(ctx)).toEqual([{ kind: "signout_uid", raw: "uid-sentinel-1", limit: 5, windowMs: HOUR, lockMs: 0, mode: "attempt" }]);
+    expect(await (createLimits as LimitFn<{ v: number }>)(ctx)).toEqual([
+      { kind: "create_uid", raw: "uid-sentinel-1", limit: 10, windowMs: HOUR, lockMs: 0, mode: "attempt" },
+      { kind: "create_ip", raw: "f".repeat(32), limit: 30, windowMs: HOUR, lockMs: HOUR, mode: "attempt" },
+    ]);
+    for (const spec of [...(await (createLimits as LimitFn<{ v: number }>)(ctx)), ...(await (listLimits as LimitFn<{ v: number }>)(ctx))]) expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
   });
 });
 
@@ -366,4 +394,49 @@ test("V8 a #40-shaped builder using bucket() works unmodified", async () => {
   expect(specs).toEqual([{ kind: "cmd_uid", raw: "uid-sentinel-1", limit: 600, windowMs: HOUR, lockMs: 5 * MIN, mode: "attempt" }]);
   // The builder saw a hash, never an address, and the spec carries only the uid it was handed.
   for (const spec of specs) expect(String(spec.raw ?? "")).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
+});
+
+// --- J11 the deferred consume ---
+
+test("J11 consumeMore reuses the lazy deps: the deferred denial is RATE_LIMITED and its log line carries ipHash", async () => {
+  const GAME = "g".repeat(20);
+  const docs = new Map<string, RateLimitDoc>();
+  const db = {
+    collection: () => ({ doc: (id: string) => ({ id }) }),
+    runTransaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        getAll: async (...refs: { id: string }[]) => refs.map((ref) => ({ exists: docs.has(ref.id), data: () => docs.get(ref.id) })),
+        set: (ref: { id: string }, data: RateLimitDoc) => void docs.set(ref.id, data),
+      }),
+  };
+  const lines: unknown[] = [];
+  const deps = depsOf({ log: (f) => void lines.push(f), ipLog: () => "abc123abc123", uidLog: () => null });
+  const handle = await consume(db as never, [], undefined, () => deps);
+  const deferred = bucket("join_game_code", GAME);
+  const id = `${deferred.kind}_${keyHash("unit-rate-salt", deferred.kind, GAME)}`;
+  docs.set(id, { kind: deferred.kind, windowStart: WS, count: 15, lockedUntil: null, expiresAt: at(WS + 2 * HOUR) });
+  await expect(handle.consumeMore!([deferred])).rejects.toMatchObject({ reason: "RATE_LIMITED" });
+  expect(lines.at(-1)).toMatchObject({ event: "rate.limited", callable: "test-callable", bucket: "join_game_code", ipHash: "abc123abc123" });
+});
+
+test("J11 an allowed deferred consume writes exactly that counter and logs no denial", async () => {
+  const GAME = "g".repeat(20);
+  const docs = new Map<string, RateLimitDoc>();
+  const db = {
+    collection: () => ({ doc: (id: string) => ({ id }) }),
+    runTransaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        getAll: async (...refs: { id: string }[]) => refs.map((ref) => ({ exists: docs.has(ref.id), data: () => docs.get(ref.id) })),
+        set: (ref: { id: string }, data: RateLimitDoc) => void docs.set(ref.id, data),
+      }),
+  };
+  const lines: unknown[] = [];
+  const deps = depsOf({ log: (f) => void lines.push(f), ipLog: () => "abc123abc123", uidLog: () => null });
+  const handle = await consume(db as never, [], undefined, () => deps);
+  const deferred = bucket("join_game_code", GAME);
+  await handle.consumeMore!([deferred]);
+  const id = `${deferred.kind}_${keyHash("unit-rate-salt", deferred.kind, GAME)}`;
+  expect([...docs.keys()]).toEqual([id]);
+  expect(docs.get(id)?.count).toBe(1);
+  expect(lines).toEqual([]);
 });

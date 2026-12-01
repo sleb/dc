@@ -78,11 +78,13 @@ export async function assertSeatLive(db: Firestore, p: Extract<Principal, { kind
       || !(p.authTime > d.notBefore))                                            // strict: auth_time has 1 s resolution
     throw reject("NOT_AUTHORIZED", "seat_revoked");                              // detail per LLD 5 DETAIL_BY_CODE
   if (d.firstSignInAt === null)                                                  // first resolution of this seat: ends join replay (K-C, ID19)
-    await ref.update({ firstSignInAt: now }).catch(() => {});                    // idempotent; a lost write is retried by the next call
+    await ref.update({ firstSignInAt: now })                                     // idempotent; a lost write is logged below, not thrown
+      .catch(() => safeLog({ event: "seat.stamp.error", gameId, playerId: p.playerId }));  // a stamp that always fails keeps the key live
 }
 ```
 
 - **Where `firstSignInAt` is set.** `principalOf` is pure, so the write sits in `assertSeatLive`, the I/O half of seat resolution: the first seat call that resolves the seat stamps `firstSignInAt`. `rejoin` stamps it too (section 5). A seat session that only listens and never calls `command` leaves `firstSignInAt` null, so a same-key join replay can still return a token until the first seat call; the key lives only in the joining tab's `sessionStorage` until the response is persisted (section 4.1), which bounds that residual (threat table, open question 19).
+- **As built (#42): the stamp.** `functions/src/api/seatGuard.ts` writes `firstSignInAt: now` after the six checks only when the field is literally `null`. An absent field is left alone: the replay refuses it (fail closed), so a partial or legacy writer cannot re-open the window. Any non-null value is never overwritten, and a failed write is logged as `seat.stamp.error` (`gameId`, `playerId`; no secret or token) and still lets the call through — the seat is live, but a stamp that always fails leaves the join key a credential, so the line is the alert. The write is outside the command transaction; a refusal writes nothing. Two concurrent first calls may both read `null` and both write a non-null stamp; the later `now` wins, which is benign because any non-null value ends the window. The `#40` test that asserted "a pass writes nothing" was replaced by the stamp cases.
 - **`notBefore` is strict and second-granular.** Firebase `auth_time` is whole seconds, so reissue and revocation set `notBefore = ceilToSecond(now)` (`Math.ceil(now / 1000)`) and sessions need `auth_time > notBefore`. A legitimate client whose fresh sign-in lands in the same second as a reissue is rejected once with `seat_revoked`; if that rejection arrives within 3 s of its own `signInWithCustomToken`, the client waits 1 s, signs in again with the same (still valid, correct-`ep`) custom token and retries once before showing the Gone screen (LLD 7).
 
 - **Role resolution stays in the Engine.** `command` passes `toActor(principal)` to `runCommand`; the Engine's `actorRole` maps the uid to `playerId` through `game.players[].uid`, so the host's powers and the host's seat share one identity (tech-stack 4). `Principal` carries no roles, so a client cannot assert one (A2).
@@ -128,20 +130,26 @@ if (isSignInWithEmailLink(auth, location.href)) {
 - **I3.** Single-use and short expiry are Firebase's. We do not depend on the exact expiry; the UI says "the link expires soon" and offers resend.
 - **Host principal.** A host call is accepted when the ID token has a verified email and is neither anonymous nor custom (`principalOf`). Only email link is enabled at the project (LLD 0 section 2), so this is exactly an email-link user.
 
+**As built (#41).** No `apps/web` code is written here; LLD 7 (M5 step 5.4) owns `/host/finish`, the `localStorage` email and the prompt. 4.4 proves the SDK contract against the Auth emulator's `oobCodes` API: a send, a redeem from a fresh client that holds no stored email (cross-device), a second redeem of the same code failing (I3), a wrong email failing, and a continue URL that carries neither the address nor a `#k` fragment. The emulator prints the recipient and the full sign-in link by design (section 12.2); the test's address is a random `host-<uuid>@example.test`, so that line is not a sentinel.
+
 ### 3.2 Host profile, session, sign-out
 
-- `hosts/{hostUid}` is created lazily and idempotently by `ensureHostProfile(uid)`, called by the `createGame` and `listGamesByHost` handlers before their work (`create()` ignoring `ALREADY_EXISTS`). Fields: `{ schema: 1, createdAt: number }`. The email is **not** copied (Auth owns it; fewer places to leak, HLD 4.5).
+- `hosts/{hostUid}` is created lazily and idempotently by `ensureHostProfile(uid)`, called by the `hostProfile`, `createGame` and `listGamesByHost` handlers before their work (`create()` ignoring `ALREADY_EXISTS`). Fields: `{ schema: 1, createdAt: number }`. The email is **not** copied (Auth owns it; fewer places to leak, HLD 4.5).
 - **Session persistence.** Firebase default (IndexedDB) on the default app instance; the refresh token does not expire. A host stays signed in until `signOut`, revocation, or cleared storage.
 - **Sign-out.** `signOut(auth)` on this device. `signOutEverywhere` (host callable) calls `revokeRefreshTokens(hostUid)`: refresh stops at once, issued ID tokens live up to 1 h. `deleteGame` additionally compares `auth_time` with `getUser(uid).tokensValidAfterTime` so a revoked session cannot run the one irreversible command (ID12).
+- **As built (#41).** `functions/src/identity/host.ts` exports `ensureHostProfile` and the four host callables. All three creating call sites (`hostProfile`, `createGame`, `listGamesByHost`) return the original `createdAt`; a concurrent first call loses `create()` with `ALREADY_EXISTS` and reads the winner. `signOutEverywhere` calls `revokeRefreshTokens` on the caller's own uid and is idempotent; the Auth emulator supports it and advances `tokensValidAfterTime` (the Phase 0 spike and H12), so the callable contract and the `tokensValidAfterTime` advance are proven there; actual refresh-token rejection is the staging smoke (`scripts/smoke.ts`), not this row. The email-link sign-in itself is the Client SDK's; no 4.4 code path holds the recipient address.
 - **Account lifecycle.** The cascade never deletes the host's Auth user (LLD 3 6.4). There is no self-service account deletion in v1. The same email always maps to the same uid (one account per email is the Auth default); if the Auth user were deleted by an admin, a new sign-in yields a new uid and the old games become unmanageable (`hostId` mismatch). Admin procedure: do not delete host users with live games (open question 9).
 
 ### 3.3 Email-link throttling and abuse (A4)
 
-Per-email and per-IP caps on `sendSignInLinkToEmail` cannot be enforced by our code, because the client calls Firebase directly. Controls, in order:
+The per-email cap on `sendSignInLinkToEmail` cannot be enforced by our code, because the client calls Firebase directly; the per-IP cap is enforced by the `beforeEmailSent` blocking function below. Controls, in order:
 1. Firebase's own per-project email quota and per-IP throttles on the Auth endpoints (infrastructure level, tech-stack 7).
 2. After the Identity Platform upgrade: App Check enforcement on Auth, which blocks scripted callers that are not our app.
 3. Client cooldown of 60 s per send and 5 sends per hour per browser (UX only, not a control).
-4. Alerting on the Auth sign-in-email volume metric (LLD 0 `ops/`), and the option of a `beforeEmailSent` blocking function if it is available for email-link emails on the pinned SDK (to be verified; it would let us apply the per-email counter of section 9).
+4. Alerting on the Auth sign-in-email volume metric (LLD 0 `ops/`).
+5. `beforeEmailSent` (built in #41) applies the per-IP cap (`email_ip`, 20/h) with `limits.consume` and fails open on infrastructure errors; it is registered in `us-central1` and listed in `exports.json`.
+
+**As built (#41): the per-email cap is not enforceable on the pinned SDK.** `firebase-functions` 7.4.0's `beforeSendEmail` event carries `ipAddress`, `userAgent` and `emailType` but **no recipient address**; the per-email `email_addr` bucket is therefore removed from §9/LLD 5 §7.3 and only `email_ip` is wired. The residual is Firebase's own per-project quota and per-IP throttles plus the LLD 0 alert; §8.1 of LLD 5 records the evidence and the fail-open posture.
 
 The abuse that remains is spamming a third party's inbox with a Firebase-branded sign-in email. Accepted for v1 (open question 1).
 
@@ -161,6 +169,7 @@ type JoinResult =
 
 - **The join `idempotencyKey` is a credential (K-C).** Until the seat's first sign-in, anyone holding it can replay the join and receive the seat's custom token and rejoin secret. So: the client generates it, keeps it only in `sessionStorage` until the join response is persisted (secret stored, LLD 7), then deletes it; it is never logged by the client or the server (the logger redacts the field, LLD 5). The server keeps only `keyHash = sha256(idempotencyKey)` (base64url): the join ledger doc id is derived from `keyHash` (passed as the Store's `idemKey`), and the recovery index is `joinIdem/{keyHash}`. The raw key is used in memory only, as the HMAC input of 4.2, so a database read plus a leaked derivation key still cannot compute a secret.
 - **`joinIdem/{keyHash}`** (top-level, server-only, rules deny all; LLD 3 owns the data-model row): `{ gameId, playerId, uid, createdAt, expiresAt }`, created in the join transaction (as an `extraWrites` entry next to the seat doc), with a Firestore TTL on `expiresAt = createdAt + 7 days` (the sixth TTL group). `joinGame` reads it **before** resolving the room code, so a same-key retry recovers the committed seat even after the code expired or was released.
+- **As built (#42).** `keyHash = sha256(idempotencyKey)` is **base64url** (43 chars, no `/` or `+`), the same form `idemId` uses; LLD 3's "hex" wording was amended. `expiresAt` is a Firestore `Timestamp` (`Timestamp.fromMillis(createdAt + IDEM_TTL_MS)`), not a number, because TTL reads it; the handler's `now` is used for both the seat's `createdAt` and `expiresAt`, so the 7-day equality is exact. The raw key is used only in memory as the HMAC input; `joinIdem` and the ledger id derive from `keyHash`.
 - **Replay only before first sign-in.** A replay (from `joinIdem` or from a Store ledger replay) returns the custom token and the rejoin secret only while `seats/{playerId}.firstSignInAt == null`. After the seat has been signed in once (stamped by `assertSeatLive` or `rejoin`, section 2.2), a replay returns `NOT_FOUND` with no detail, and the player must use their rejoin link.
 
 ### 4.2 Deterministic minting (LLD 3 5.5 and 6.2)
@@ -168,9 +177,14 @@ type JoinResult =
 `runCommand`'s callback may rerun; `extraWrites` must be pure. So every random-looking value is derived from a server key and the client's `(gameId, idempotencyKey)`, never drawn inside the call:
 
 ```ts
-const K = defineSecret("SEAT_DERIVATION_KEY");          // 32 random bytes, Secret Manager (section 13)
+const K = defineSecret("SEAT_DERIVATION_KEY");          // base64 text in Secret Manager (section 13)
+const key = (): Buffer => {                             // exactly 32 bytes; a wrong length is a deploy bug
+  const b = Buffer.from(K.value(), "base64");
+  if (b.length !== 32) throw new Error("SEAT_DERIVATION_KEY must be 32 base64-encoded bytes");
+  return b;
+};
 const mac = (label: string, gameId: GameId, idempotencyKey: string) =>
-  createHmac("sha256", K.value()).update(`${label}\0${gameId}\0${idempotencyKey}`).digest();
+  createHmac("sha256", key()).update(`${label}\0${gameId}\0${idempotencyKey}`).digest();
 
 export const derivePlayerId = (g: GameId, k: string): PlayerId => "p_" + base32lower(mac("pid", g, k).subarray(0, 5));   // 40 bits -> 8 chars
 export const deriveSecret   = (g: GameId, k: string): string   => mac("secret", g, k).subarray(0, 16).toString("base64url"); // 128 bits -> 22 chars
@@ -179,6 +193,7 @@ export const hashSecret = (g: GameId, secret: string): string =>      // no play
 ```
 
 - The HMAC key is what makes the secret unpredictable: knowing an `idempotencyKey` does not let anyone compute the secret offline. It is still a credential, because the server hands the secret to anyone who replays the key before the seat's first sign-in (4.1, ID19); hence hash-only storage, `sessionStorage`-only on the client, and no logging. The HMAC key lives in Secret Manager, readable by `fn-runtime` only, bound only to `joinGame`.
+- **As built (#42).** `functions/src/identity/seat.ts` holds `seatKeyFromText` (trim a trailing newline, require canonical base64 — 44 chars, one `=`, a round trip — of exactly 32 bytes; anything else fails closed like an unbound salt), `derivePlayerId`, `deriveSecret`, `hashSecret`, `joinKeyHash`, `safeEqual` and `mintSeatToken`. The key is read at call time, never at import. The 32-byte check is a deploy bug: a wrong-length value fails every `joinGame` rather than deriving weak ids. `mintSeatToken` is the only `createCustomToken` call and passes exactly `{ ep }`; only an Auth failure (`auth/...` or an `HttpsError`) becomes `unavailable` (LLD 4 4.4, LLD 5 6.5), and any other throw is `internal`. A missing `serviceAccountTokenCreator` self-grant surfaces as `auth/insufficient-permission`, so it reads as `unavailable` until the grant exists (LLD 0 section 6).
 - **Hash choice.** The secret is 128 uniformly random bits. At 10^12 guesses per second an exhaustive search of 2^128 takes about 10^19 years, so a salt (no two secrets share a value), a pepper, or a slow KDF (bcrypt, argon2: tens of ms per rejoin for no security) add nothing. SHA-256 is used because the lookup is by hash (section 5), which a salted or slow scheme would break. The domain-separation prefix and the `gameId` binding stop a hash copied between games from validating; the seat binding comes from the document's location and `uid`.
 - Two joins with the same `idempotencyKey` are the same join (`joinIdem` hit, or ledger replay ST3 when two same-key calls race past the `joinIdem` read); two honest clients draw UUIDs, so collisions are negligible. `playerId` collisions inside a game (40 bits, at most 50 joins) are about 10^-9; the `create()` of the `seats` doc fails, the Store maps it to `INVARIANT`, and the client retries with a new key.
 
@@ -244,6 +259,7 @@ sequenceDiagram
 - **Orphaned Auth users.** Auth users exist only after a successful client sign-in, which can only follow a committed join. A user can lack a live seat in three cases: (a) the player was removed and then redeemed a token minted before removal (prevented by the disabled tombstone, 6.2); (b) the game was deleted (purged by the cascade, which covers LOBBY leavers too, 6.3); (c) **late redeem**: a custom token minted at join (valid 1 h) is redeemed after `purgeSeats` ran (the player left or the game was deleted within that hour), which recreates an enabled Auth user nobody purges. Mitigation chosen: `assertSeatLive` refuses any seat whose `seats/{playerId}` doc is gone or revoked (it already does: `!d` rejects), the game's `views` and `seats` are deleted by then so rules and commands give such a user no capability, and the user is inert. The residual is one dormant enabled Auth user per late redeem (at most one per join in the last hour before a purge). No sweep is built (open question 16).
 - **No orphaned seats.** A seat whose client never received the response (page closed after commit) is a lobby entry nobody controls. The player's retry from the same tab fixes it for 7 days (`joinIdem` and ledger TTL), even after the room code expired; closing the tab drops the `sessionStorage` key, so the retry must come from that tab session. The host can remove the ghost at any time. A replay older than the TTL is not repairable by key; the player joins again under a new name or the host removes the ghost. Accepted (open question 6).
 - **Replay after rotation or first sign-in.** On any replay (`joinIdem` hit or ledger `replay: true`) Identity reads `seats/{playerId}`. If `firstSignInAt !== null` it returns `NOT_FOUND` with no detail (K-C: the key no longer yields credentials; use the rejoin link). Otherwise it re-derives the hash and compares it with `secretHash`; if the seat was reissued or revoked in between, it returns `NOT_FOUND` (detail `seat_replaced`) instead of a secret that no longer works (ID6).
+- **A code-target retry names its own game.** A `joinIdem` hit by code re-resolves the code only to compare it with the row's `gameId`: a code that still resolves and names a different game is `NOT_FOUND` (a reused key must not replay another game's seat and credentials), while a code that no longer resolves keeps the blind replay — it can expire or be released inside the key window, and the seat is still the key's own. The comparison read is not an attempt; the handler refunds the `code_ip` the wrapper charged, because the replay performed no lookup.
 - **Same-uid caveat.** Because `actor.uid` is derived server-side, the unauthenticated caller of `joinGame` never asserts a uid; the Engine's check `actor.uid === seatUid(game.id, playerId)` (LLD 1 section 6) is then true by construction and guards against a bug, not an attacker.
 
 ```ts
@@ -255,6 +271,11 @@ export async function joinGame(db: Firestore, req: CallableRequest<JoinInput>, d
   const prior = (await db.doc(`joinIdem/${keyHash}`).get()).data() as JoinIdemDoc | undefined;   // BEFORE code resolution
   if (prior) {                                                             // retry of a committed join; code may have expired or been released
     if ("gameId" in i.target && i.target.gameId !== prior.gameId) return { ok: false, reason: "NOT_FOUND", version: 0 };
+    if ("code" in i.target) {
+      await limits.refund("code_ip");                                      // a replay performs no lookup
+      const live = await resolveCode(db, i.target.code);                   // compare only: a live code for another game is a reused key
+      if (live && live !== prior.gameId) return { ok: false, reason: "NOT_FOUND", version: 0 };
+    }
     return replayJoin(db, prior.gameId, prior.playerId, i.idempotencyKey);
   }
   const gameId = "gameId" in i.target ? i.target.gameId : await resolveCode(db, i.target.code);   // NOT_FOUND if null or past 72 h
@@ -270,7 +291,7 @@ export async function joinGame(db: Firestore, req: CallableRequest<JoinInput>, d
       { op: "create", path: `games/${gameId}/seats/${playerId}`,
         data: { uid, secretHash, createdAt: now, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null } satisfies SeatDoc },
       { op: "create", path: `joinIdem/${keyHash}`,
-        data: { gameId, playerId, uid, createdAt: now, expiresAt: now + 7 * DAY_MS } satisfies JoinIdemDoc },
+        data: { gameId, playerId, uid, createdAt: now, expiresAt: Timestamp.fromMillis(now + 7 * DAY_MS) } satisfies JoinIdemDoc },
     ],
   });
   if (out.kind === "rejected") return { ok: false, reason: out.rejection.code, version: out.version, detail: out.rejection.detail };
@@ -297,7 +318,9 @@ async function replayJoin(db: Firestore, gameId: GameId, playerId: PlayerId, key
 }
 ```
 
-`SeatDoc = { uid: Uid; secretHash: string | null; createdAt: number; epoch: number /* = the token claim ep */; notBefore: number /* seconds; sessions need auth_time > notBefore */; revokedAt: number | null; firstSignInAt: number | null }`. `notBefore` and `firstSignInAt` are this LLD's additions to LLD 3's required fields. `JoinIdemDoc = { gameId: GameId; playerId: PlayerId; uid: Uid; createdAt: number; expiresAt: number }`.
+`SeatDoc = { uid: Uid; secretHash: string | null; createdAt: number; epoch: number /* = the token claim ep */; notBefore: number /* seconds; sessions need auth_time > notBefore */; revokedAt: number | null; firstSignInAt: number | null }`. `notBefore` and `firstSignInAt` are this LLD's additions to LLD 3's required fields. `JoinIdemDoc = { gameId: GameId; playerId: PlayerId; uid: Uid; createdAt: number; expiresAt: Timestamp }`.
+
+**As built (#42).** `functions/src/identity/join.ts` writes the seat and the `joinIdem` row in one `extraWrites` closure from the handler's `now`; the join ledger's `idemKey` is `keyHash`. A fresh join mints `{ ep: 0 }` after the commit; a ledger replay (`out.replay`) and a `joinIdem` hit both go through `replayJoin`, which re-derives the secret and compares the hash before minting. An Auth failure from `createCustomToken` is `unavailable` (any other throw is `internal`), and the same-key retry recovers through `joinIdem`. A `joinIdem` row whose `expiresAt` is at or before `now` is `NOT_FOUND` with no detail: Firestore TTL is a sweep, not a boundary, and treating it as a miss would collide on the seat's `create`. A seat whose `secretHash` is not a string (a partial write) is `seat_replaced`, not a crash. A partial aggregate whose `players` is not an array is `NOT_FOUND` (the typed body), not the wrapper's `internal`. A code-target `joinIdem` hit refunds `code_ip` (the lookup the wrapper charged was never performed) and compares a still-live code's game with the row's: a mismatch is `NOT_FOUND`, while a code that no longer resolves still replays the key's own seat. The seat's `firstSignInAt` is stamped by `assertSeatLive` (2.2) only when it is literally `null`; an absent field is refused by the replay, not treated as never signed in. `rejoin` (4.6) stamps it too.
 
 - **Why the replay reads the seat doc, not the ledger.** A `joinIdem` hit skips `runCommand`, so it needs no room code and no ledger; the seat doc and aggregate are the authority for "still seated, not rotated, never signed in". `version` is the aggregate's current version (the decision was read against it); `replay: true` tells the client it is a recovery. The `seat_replaced` detail is kept only for a rotation before first sign-in, so it reveals nothing to a key holder that the seat's owner had not already lost.
 
@@ -516,9 +539,10 @@ interface LobbyInput  { code: string } | { gameId: GameId }
 type LobbyResult = { joinable: false } | { joinable: true; playerCount: number };
 ```
 
-- Returns `{ joinable: false }` for an unknown, malformed, expired, released, full (10 seated), finished, ended or deleting game. The wrong-code and full-room cases are deliberately indistinguishable (UI copy: "Check the code. The game may also be full."). The actual join still yields `ROOM_FULL` once a code hit is proven by a lookup the attacker already made.
+- Returns `{ joinable: false }` for an unknown, malformed, expired, released, full, finished, ended or deleting game. "Full" is the Engine's two `ROOM_FULL` paths: 10 seated **or** `totalJoins >= MAX_TOTAL_JOINS` (LLD 5 8.2's `join_cap`). The count in the joinable body is the **seated** players, not every player record (the same meaning as `listGamesByHost`'s `playerCount`). A code that is not a valid room code is a miss, not `invalid-argument`; a structurally wrong `target` is still a validation error. With `CODE_LOOKUP_ENABLED=false` a code lookup is `NOT_FOUND` (the operator kill switch) and refunds the `code_ip`/`code_code` buckets the wrapper charged, because no lookup happened — an incident must not keep a NAT locked out after the switch comes back on; a normal miss keeps its charge. Invite lookups keep working. The wrong-code and full-room cases are deliberately indistinguishable (UI copy: "Check the code. The game may also be full."). The actual join still yields `ROOM_FULL` once a code hit is proven by a lookup the attacker already made.
 - It never returns `gameId`, host name, phase or any player name. A code is thus never a path to the game id except through `joinGame`, which hands out a seat (and therefore the id) only after the Engine accepts the join.
 - Cost: one `roomCodes` get, plus one aggregate get only on a hit.
+- **As built (#42).** `functions/src/identity/join.ts`'s `lobbyInfoBody` applies `CODE_WINDOW_MS` (default 72 h) and the kill switch before any read, refunds `code_ip` on a live code hit, and returns the same `{ ok: true, joinable: false }` body for every not-joinable cause. The switch itself refunds both `code_ip` and `code_code` (no lookup happened), and `joinGame`'s disabled path refunds `code_ip`; a normal miss keeps its charge. The wire schemas are in `@dc/contracts` and `CALLABLES`; the body never carries a `gameId`.
 
 ### 8.3 R2 guessing analysis
 
@@ -660,9 +684,11 @@ HLD I1 to I5 and A1, A4 map as follows; new invariants are ID1 onward.
 | Cross-game | Seat token for g1 on `command` for g2 rejected |
 | Rate limits | Each row of section 9 trips at N+1; keys hashed |
 | Code window | 71 h resolves, 73 h does not; `lobbyInfo` bodies identical for unknown, expired, full |
-| Host email link | Using the Auth emulator's `GET /emulator/v1/projects/{p}/oobCodes`: send, redeem on the same page, second redeem fails (I3), cross-device with email prompt, wrong email fails; `ensureHostProfile` idempotent |
+| Host email link | Using the Auth emulator's `GET /emulator/v1/projects/{p}/oobCodes`: send, redeem on the same page, second redeem fails (I3), cross-device with email prompt, wrong email fails; `ensureHostProfile` idempotent. **As built (#41):** `functions/test-integration/host/emailLink.test.ts` proves send, cross-device redeem, single use, wrong email and a clean continue URL; `profile.test.ts` proves the idempotent profile. The emulator prints the recipient and the full link (`To sign in as …`); that line is documented here, not excluded from the sentinel scan, and the flow's address is a random `host-<uuid>@example.test`. No 4.4 code path holds the address; the real sender is Firebase's. |
 | Disabled-user enforcement | If the emulator does not reject disabled users on custom-token sign-in, mark the test as staging-smoke only: this step's own `scripts/smoke.ts` case (LLD 0 `scripts/smoke.ts`). #15 proved the surrounding seam there — a real custom token signs in on staging and the user is deleted again |
 | Sentinel scan | Secrets, tokens, emails, names never appear in emulator logs (ID4, ID15) |
+
+**As built (#42).** `functions/test-integration/identity/join.test.ts` (J12-J20, including the lobby cases) and `functions/test-integration/identity/limits.test.ts` (J21) prove the join happy path by code and invite, the four Engine rejections, the lost-response retry (also after the code expired or was released), the replay after the first `command`, the same-key race, the key-never-stored sentinel, the `joinIdem` `Timestamp`/TTL field (including a patched-past row), the uniform `lobbyInfo` bodies (unknown, malformed, expired, released, full, finished, ended, deleting), the seated count and the identity buckets (including `code_ip` refunds and the deferred `join_game_code`). The **Join, reissue, retry** row (`NOT_FOUND seat_replaced`) and **replay after rejoin** are 4.6; the **disabled-user enforcement** row is 4.6 plus the staging smoke; the P19 secret/token literals are scanned by `bun run test:integration:logs`.
 
 ### 12.3 Security rules (extends LLD 3 section 3.3, same `rules-test/` harness)
 
@@ -689,19 +715,20 @@ Join by code, close the tab, reopen (session persists), open the rejoin link in 
 | Identity Platform upgrade | Upgrade each project (Blaze; free tier covers this scale, to confirm) to get **automatic anonymous-account cleanup** and **App Check enforcement for Auth endpoints**; enable both | add to section 2 and the walkthrough |
 | Auth email sender and action URL | Custom sender domain and `authDomain` on the custom domain before launch (tech-stack section 10); SPF and DKIM records | walkthrough step 4, plus a launch checklist |
 | `fn-runtime` roles | `roles/firebaseauth.admin` covers `createUser`, `updateUser`, `revokeRefreshTokens`, `deleteUsers`, `getUser`; `serviceAccountTokenCreator` self-grant and `iamcredentials.googleapis.com` already present | section 2 (confirms open question 6 there) |
-| Secret `SEAT_DERIVATION_KEY` | 32 random bytes; created out of band like the other secrets; bound only to `joinGame` | section 7 secrets table |
+| Secret `SEAT_DERIVATION_KEY` | 32 random bytes, stored base64-encoded as text and decoded with a 32-byte check (a wrong length fails every `joinGame` closed); created out of band like the other secrets; bound only to `joinGame`. The emulator writes a dummy; the first deploy after #42 needs the real secret to exist (V11) | section 7 secrets table |
 | Existing secrets used | `RATE_LIMIT_HASH_SALT`, `LOG_HASH_SALT` | section 7 |
-| Function params | `APP_ORIGIN` (per env), `CODE_WINDOW_MS` (default 72 h), `CODE_LOOKUP_ENABLED` | section 7 params |
+| Function params | `APP_ORIGIN` (per env), `CODE_WINDOW_MS` (default 72 h), `CODE_LOOKUP_ENABLED` (default true); read at call time by `joinGame`/`lobbyInfo` (#42) | section 7 params |
 | `callable()` options | `allow: Principal["kind"][]` (default signed-in; contains `"guest"` for the three pre-membership callables), no body logging | P12 |
 | Hosting headers | Add `Referrer-Policy: no-referrer` for all paths in `firebase.json` | section 4 |
-| `functions/exports.json` | `lobbyInfo`, `joinGame`, `rejoin`, `spectate`, `reissueRejoinLink`, `signOutEverywhere`, `identityOutbox` | section 4 check-bundle |
+| `functions/exports.json` | `lobbyInfo`, `joinGame` (added #42), `rejoin`, `spectate`, `reissueRejoinLink`, `signOutEverywhere`, `identityOutbox`; #41 added `createGame`, `hostProfile`, `listGamesByHost` and `beforeEmailSent` | section 4 check-bundle |
+| `beforeEmailSent` | Blocking function in `us-central1`; per-IP `email_ip` only (the pinned event has no recipient); fails open, logs `email.guard.error`; registered on Identity Platform after the first staging deploy (LLD 0 section 11) | section 11 |
 | Firestore TTL | `joinIdem` on `expiresAt` (the sixth TTL group, LLD 3) | TTL group list |
-| Probe for the identity step | The plain `diag` probe (mint, sign in, delete the user) ran in #15 and was then removed. This step owns the extended probe: mint a token with `{ ep: 0 }`, sign in, confirm the ID token carries `ep`, `updateUser` disabled, a second custom-token sign-in fails, `deleteUsers`. Extend the staging smoke (`scripts/smoke.ts`) rather than resurrecting `diag` | section 11, `scripts/README.md` |
+| Probe for the identity step | The plain `diag` probe (mint, sign in, delete the user) ran in #15 and was then removed. The extended probe (mint `{ ep: 0 }`, sign in, confirm `ep`, `updateUser` disabled, a second custom-token sign-in fails, `deleteUsers`) is 4.7's smoke case; #42 proves the mint/sign-in/`ep` half in the emulator and does not extend `scripts/smoke.ts` | section 11, `scripts/README.md` |
 | Metrics | `auth.join`, `auth.rejoin`, `auth.reissue`, `auth.revoke`, `auth.purge.partial`, `rate.limited` counters; alert on revoke retries over 5 and on global lookup-miss rate | section 9 |
 
 ## Open questions / conflicts
 
-1. **HLD 3.3 interface versus the Client SDK.** `requestHostSignIn(email)` and `redeemHostSignIn(token)` do not exist as server functions: the SDK sends and redeems the link (tech-stack 4). Consequently tech-stack section 7's "host sign-in requests per email" counter in a callable cannot exist, and A4 for sign-in rests on Firebase's own throttling, App Check on Auth (needs the Identity Platform upgrade), and possibly a `beforeEmailSent` blocking function (availability for email-link emails to verify). Needs sign-off that this weaker per-email control is acceptable.
+1. **HLD 3.3 interface versus the Client SDK. Partly resolved (issue #41).** `requestHostSignIn(email)` and `redeemHostSignIn(token)` do not exist as server functions: the SDK sends and redeems the link (tech-stack 4). `beforeEmailSent` exists on the pinned SDK and is built, but its event carries no recipient address, so the per-email cap is **not enforceable**; only `email_ip` is applied. A4 rests on Firebase's throttling, App Check on Auth after the Identity Platform upgrade, and the per-IP guard. The per-email residual is accepted and recorded in §3.3 and LLD 5 §8.1.
 2. **`resolveSession`, `issueRejoinLink`, `revoke` renamed.** HLD names map to `principalOf`/`assertSeatLive`, `reissueRejoinLink` (host callable, no Engine command) and internal `revokeSeat`/`purgeSeats`. The HLD's "spectator token" and "seat token" are Firebase custom/anonymous sessions, not opaque bearer tokens.
 3. **"Delete the Auth user" on removal (HLD I2, tech-stack 4, LLD 1 interface table).** This LLD disables (or creates a disabled tombstone) and revokes tokens at removal, and deletes users only in the `deleteGame` cascade, because a deleted user can be recreated by a still-valid custom token for up to 1 h. Costs up to 50 dormant users per game until deletion. If a delayed hard delete is preferred, LLD 6's sweep could delete tombstones older than 2 h.
 4. **Host can read a reissued secret.** The host's browser receives the new link and could use it to see the player's hand and act as them, which exceeds gameplay.md's host powers and strains E9's intent. A claim-once link (rotating on first redemption) was rejected because retry-safety conflicts with the host being unable to reuse it. Needs a product decision; the cheap alternative is to tell players that the host can do this.
