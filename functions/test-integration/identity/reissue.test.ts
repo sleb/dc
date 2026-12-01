@@ -116,7 +116,7 @@ describe("V18 the same-second boundary", () => {
     seatRefusal(await cmd(session, g.gameId, "saveDraft", { red: [], green: [] }));
     // The emulator keeps one `auth_time` per Auth user (the first sign-in), so a second sign-in of the same user would
     // replay the boundary. A fresh user is the client's "retry after a second": delete it and sign in again.
-    await Bun.sleep(1_100);
+    await Bun.sleep(2_100);
     await authAdmin.deleteUser(g.uid);
     const fresh = await rejoin(guestClient(), g.gameId, secretOf(out.rejoinUrl));
     if (!fresh.ok) throw new Error("rejoin failed");

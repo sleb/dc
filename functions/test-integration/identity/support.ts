@@ -39,8 +39,9 @@ export interface Created {
 }
 
 // `beforeEmailSent` fires on email-link sends, not password sign-in, so this suite spends no `email_ip`. The pool is for
-// each host's `create_uid` (10/h): a fresh host per game would exhaust that and turn this suite into a rate-limit test.
-const HOST_POOL = 3;
+// each host's `create_uid` (10/h): a small pool amortises the cap. The whole identity directory runs together at the
+// step gate, so the pool must cover every game the identity suites create in one run (12 hosts x 10 = 120 creates).
+const HOST_POOL = 12;
 const hosts: Session[] = [];
 let nextHost = 0;
 async function identityHost(): Promise<Session> {
@@ -155,4 +156,7 @@ const KINDS = ["code_ip", "code_code", "invite_ip", "join_ip", "join_game_code",
 beforeAll(async () => {
   const snap = await db.collection("rateLimits").where("kind", "in", [...KINDS]).get();
   await Promise.all(snap.docs.map((d) => d.ref.delete()));
+  // J15/J20 use a fixed idempotency key for a deterministic sentinel secret. Its `joinIdem` row is global, so a rerun
+  // against the persistent harness would replay the previous run's game. Clear just that key's row for repeatability.
+  await db.doc(`joinIdem/${joinKeyHash("00000000-0000-4000-8000-000000000042")}`).delete();
 });

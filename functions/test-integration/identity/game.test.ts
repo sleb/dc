@@ -63,7 +63,7 @@ describe("V23 the M4 exit demo", () => {
 
     // The emulator keeps one `auth_time` per Auth user, so a re-sign-in of the same user in the reissue's second would
     // replay the same-second boundary. Delete the seat's user (the demo's "retry after a second") and sign in fresh.
-    await Bun.sleep(1_100);
+    await Bun.sleep(2_100);
     await authAdmin.deleteUser(uidFor(c.gameId, first.key));
     const fresh = await rejoin(c.gameId, newSecret);
     if (!fresh.ok) throw new Error("new secret rejected");
