@@ -2,7 +2,8 @@
 // outbox row with `topic: "identity"` is handled by `handleIdentityRow`: it revokes the seat, disables the Auth user (or
 // leaves a disabled tombstone for a player who never signed in) and revokes refresh tokens, then writes `processedAt` —
 // the one field only this handler writes on identity rows (ID18). Every step is idempotent and the seat update comes
-// first, so a crash at any boundary is safe to redeliver. The trigger is at-least-once; M6's hourly redrive imports the
+// first, so a crash at any boundary is safe to redeliver; a seat or row the cascade has already deleted is a completed
+// no-op (Firestore NOT_FOUND on the write), never a retry. The trigger is at-least-once; M6's hourly redrive imports the
 // exported handler and never calls `revokeSeat` directly.
 import type { GameId, PlayerId, Uid } from "@dc/contracts";
 import { seatUid } from "@dc/engine";
@@ -34,9 +35,25 @@ export const firestoreRevokeStore = (firestore: Firestore): RevokeStore => ({
     return snap.exists ? (snap.data() as SeatDoc) : undefined;
   },
   async updateSeat(gameId, playerId, patch) {
-    await firestore.doc(`games/${gameId}/seats/${playerId}`).update(patch);
+    // The cascade's later stages delete `seats/*`; a delivery that loses that race has already completed its effect.
+    try {
+      await firestore.doc(`games/${gameId}/seats/${playerId}`).update(patch);
+    } catch (e) {
+      if (!isNotFound(e)) throw e;
+    }
   },
 });
+
+/**
+ * Firestore's NOT_FOUND for a write whose document is already gone. The Admin SDK throws a `GoogleError` (gRPC code 5,
+ * message "5 NOT_FOUND: ..."); a wrapper may surface the `not-found` code string instead. Only this code is a no-op: any
+ * other failure is still the delivery's failure and must retry (ID18).
+ */
+function isNotFound(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (code === 5 || code === "5" || code === "not-found") return true;
+  return e instanceof Error && /\bNOT_FOUND\b/.test(e.message);
+}
 
 /**
  * Revoke one seat. A missing seat doc is a no-op: the host's own seat has none (LLD 4 6.2). The uid must be exactly
@@ -76,7 +93,12 @@ export const firestoreRowStore = (firestore: Firestore): RowStore => ({
     return snap.exists ? (snap.data() as OutboxRow) : undefined;
   },
   async setProcessedAt(gameId, rowId, now) {
-    await firestore.doc(`games/${gameId}/outbox/${rowId}`).update({ processedAt: now });
+    // `history` deletes `outbox/*`; a delivery after that is a completed no-op, not a forever-retrying failure.
+    try {
+      await firestore.doc(`games/${gameId}/outbox/${rowId}`).update({ processedAt: now });
+    } catch (e) {
+      if (!isNotFound(e)) throw e;
+    }
   },
 });
 

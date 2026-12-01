@@ -1,10 +1,10 @@
 // `purgeSeats` (LLD 4 section 6.3; #43): the real Identity half of the deleteGame cascade. It deletes exactly the seat
 // uids of one game, never the host and never another game's seat (ID9), dedupes, chunks at the Admin SDK's 1,000-user
 // limit, and throws after every chunk has run if any deletion failed so the cascade stage retries. Unknown uids are
-// success; a second run deletes nothing.
+// success; a second run deletes nothing; a fault in the log sink never changes the stage's outcome.
 import { getAuth } from "firebase-admin/auth";
 import type { GameId } from "@dc/contracts";
-import { log } from "../log";
+import { log, safeLog } from "../log";
 import type { LogFields } from "../log";
 import type { IdentityPort } from "../store/types";
 
@@ -32,7 +32,8 @@ export type PurgeLog = (fields: LogFields) => void;
 
 /**
  * The port factory. `auth` and the log sink are injected so the filter, chunking and failure path are a unit table; the
- * production export below is the same function with the Admin Auth instance.
+ * production export below is the same function with the Admin Auth instance. Every line goes through `safeLog`, so only
+ * `failureCount` decides whether the stage retries: logging is observability, never control flow (LLD 5 9).
  */
 export function purgeSeatsWith(auth: PurgeAuth, logLine: PurgeLog = log, chunk = PURGE_CHUNK): IdentityPort["purgeSeats"] {
   return async ({ gameId, uids }) => {
@@ -42,7 +43,7 @@ export function purgeSeatsWith(auth: PurgeAuth, logLine: PurgeLog = log, chunk =
     for (let i = 0; i < targets.length; i += chunk) {
       const r = await auth.deleteUsers(targets.slice(i, i + chunk));
       failed += r.failureCount;
-      if (r.failureCount > 0) logLine({ event: "auth.purge.partial", gameId, failed: r.failureCount });
+      if (r.failureCount > 0) safeLog({ event: "auth.purge.partial", gameId, failed: r.failureCount }, logLine);
     }
     if (failed > 0) throw new IdentityPurgeError(gameId, failed);
     return { requested: uids.length, deleted: targets.length };

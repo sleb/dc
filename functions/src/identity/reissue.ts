@@ -6,6 +6,8 @@
 import { randomBytes } from "node:crypto";
 import { ReissueRejoinLinkRequestSchema, ReissueRejoinLinkResponseSchema } from "@dc/contracts";
 import type { GameId, PlayerId, ReissueRejoinLinkResponse, Uid } from "@dc/contracts";
+import { seated } from "@dc/engine";
+import type { Game } from "@dc/engine";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
@@ -23,8 +25,6 @@ import { hashSecret } from "./seat";
 import type { SeatDoc } from "./seat";
 
 export type ReissueBody = HandlerBody<ReissueRejoinLinkResponse>;
-
-const SEATED: ReadonlySet<string> = new Set(["writing", "ready", "active"]);
 
 /** The patch one rotation writes. `epoch` is the increment (the transaction passes it to `FieldValue.increment`). */
 export interface RotationPatch {
@@ -51,12 +51,13 @@ interface SeatLike {
 /**
  * The refusal table (LLD 4 6.1, LLD 5 3.1): only the game's host may rotate, and only for a seated live seat. A deleting
  * game is `NOT_AUTHORIZED` (the host cannot see it any more); an unknown or non-seated player and a missing/revoked seat
- * are `NOT_FOUND`.
+ * are `NOT_FOUND`. "Seated" is the Engine's derived set (LLD 1 3.2), never a copy here: `rejoin` and the guard accept
+ * exactly the statuses it returns, so a future seated status cannot split them.
  */
 export function reissueVerdict(game: GameLike | undefined, seat: SeatLike | undefined, playerId: PlayerId, hostUid: Uid): void {
   if (game === undefined || (game.store?.deleting ?? null) !== null || game.hostId !== hostUid) throw reject("NOT_AUTHORIZED");
-  const player = game.players.find((p) => p.id === playerId);
-  if (player === undefined || !SEATED.has(player.status) || seat === undefined || seat.revokedAt !== null) throw reject("NOT_FOUND");
+  const player = seated(game as unknown as Game).find((p) => p.id === playerId);
+  if (player === undefined || seat === undefined || seat.revokedAt !== null) throw reject("NOT_FOUND");
 }
 
 /** `revokeRefreshTokens` on the seat's user; a seat that never signed in has no user, which is success (LLD 4 6.1). */

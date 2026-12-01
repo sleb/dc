@@ -56,7 +56,15 @@ export async function deleteGameBody(
   caller: { uid: Uid; authTime: number },
   deps: Deps,
 ): Promise<DeleteGameBody> {
-  const session = await seam.hostSession(caller.uid);
+  let session: { tokensValidAfterTime?: string };
+  try {
+    session = await seam.hostSession(caller.uid);
+  } catch (e) {
+    // A host whose Auth record is gone is a session that is no longer live, not an internal failure: the table's answer is
+    // NOT_AUTHORIZED, and a 500 would invite retries of an irreversible-adjacent call (LLD 5 3.1, ID12).
+    if ((e as { code?: unknown } | null)?.code !== "auth/user-not-found") throw e;
+    throw reject("NOT_AUTHORIZED");
+  }
   if (!sessionLive(session.tokensValidAfterTime, caller.authTime)) throw reject("NOT_AUTHORIZED");
   const out = await seam.run(seam.db(), deps, {
     gameId: input.gameId,
@@ -66,7 +74,10 @@ export async function deleteGameBody(
   });
   if (out.kind === "deleting") return { ok: true, deleting: true };
   if (out.kind === "rejected") throw reject(out.rejection.code, out.rejection.detail, undefined, out.version);
-  throw new Error("deleteGame: the Store accepted a server-only deleteGame as a client command");
+  // The Store's third arm is `accepted` with `replay: true`: `idemId` carries no command type, so a key this host already
+  // spent on any command for this game reaches the ledger hit. A deleteGame never replays another command's outcome, and a
+  // replay is never `{deleting:true}` either; it is the same NOT_FOUND body as a repeat (LLD 5 3.1, API15).
+  throw reject("NOT_FOUND");
 }
 
 export const deleteLimits: LimitFn<{ v: number }> = ({ uid }) => [bucket("delete_uid", uid)];
