@@ -61,6 +61,20 @@ export interface SmokeDeps {
   exchangeDebugToken: (debugToken: string) => Promise<string>;
   /** Runs one declared query (limit 1) against the deployed database. */
   runQuery: (q: DeclaredQuery) => Promise<QueryResult>;
+  /** IAM `signBlob` through the ambient keyless credential; returns the signing key id and the raw RS256 signature. */
+  signBlob: (signer: string, message: Uint8Array) => Promise<{ keyId: string; signature: Uint8Array }>;
+  /** `accounts:signInWithCustomToken` through the project's public web API key. */
+  signInWithCustomToken: (customToken: string) => Promise<{ idToken: string }>;
+  /** Admin `accounts:update` with `disableUser: true`. */
+  disableUser: (uid: string) => Promise<void>;
+  /** Admin `accounts:lookup`; null when no user has that uid. */
+  lookupUser: (uid: string) => Promise<{ disabled: boolean } | null>;
+  /** Admin `accounts:batchDelete`. */
+  deleteUser: (uid: string) => Promise<void>;
+  /** Wall clock in seconds, for the custom token's `iat`/`exp`. */
+  now: () => number;
+  /** A fresh uid for the probe user. */
+  newUid: () => string;
   log: (line: string) => void;
 }
 
@@ -192,6 +206,124 @@ async function checkXff(d: SmokeDeps, appCheckToken: string, reasons: string[]):
   }
 }
 
+// ---------------------------------------------------------------------------
+// The signer-gated identity probe (LLD 4 section 13, LLD 5 section 10.5)
+// ---------------------------------------------------------------------------
+
+const IDENTITY_TOOLKIT_AUDIENCE = "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit";
+const CUSTOM_TOKEN_TTL_SECONDS = 3600;
+const IDENTITY_API = "https://identitytoolkit.googleapis.com/v1";
+
+const encodeJsonSegment = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString("base64url");
+const base64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
+const decodeSegment = (segment: string): Record<string, unknown> => {
+  try {
+    return objectOf(JSON.parse(Buffer.from(segment, "base64url").toString("utf8")));
+  } catch {
+    throw new Error("a JWT segment is not base64url JSON");
+  }
+};
+
+/**
+ * The unsigned custom token: base64url header and payload. The header carries no `kid`, matching firebase-admin's
+ * `FirebaseTokenGenerator`: the header is signed before IAM returns the key id, so the key that signs cannot be named
+ * inside the signed bytes without signing twice. The probe asserts `signBlob` returns a key id; it does not insert it.
+ */
+export function customTokenSegments(o: { signer: string; uid: string; now: number }): { header: Record<string, unknown>; payload: Record<string, unknown>; signingInput: string } {
+  const header = { alg: "RS256", typ: "JWT" };
+  const payload = {
+    aud: IDENTITY_TOOLKIT_AUDIENCE,
+    iat: o.now,
+    exp: o.now + CUSTOM_TOKEN_TTL_SECONDS,
+    iss: o.signer,
+    sub: o.signer,
+    uid: o.uid,
+    claims: { ep: 0 },
+  };
+  return { header, payload, signingInput: `${encodeJsonSegment(header)}.${encodeJsonSegment(payload)}` };
+}
+
+/** Append the IAM signature. The only signature is the injected one: nothing is computed locally. */
+export function assembleCustomToken(signingInput: string, signature: Uint8Array): string {
+  return `${signingInput}.${base64url(signature)}`;
+}
+
+function idTokenClaims(idToken: string): Record<string, unknown> {
+  const parts = idToken.split(".");
+  if (parts.length !== 3 || !parts[1]) throw new Error("the signed-in ID token is not a three-segment JWT");
+  return decodeSegment(parts[1]);
+}
+
+/**
+ * Mint, sign in, check `ep`, disable, refuse a fresh sign-in, delete. Everything is injected, so the decision logic is
+ * unit-tested without a network; the user (a real Auth user) is deleted in `finally`, including on failure.
+ */
+async function checkIdentity(d: SmokeDeps, reasons: string[]): Promise<void> {
+  const signer = (d.env["SMOKE_IDENTITY_SIGNER"] ?? "").trim();
+  if (!signer) {
+    d.log("identity probe: skipped (SMOKE_IDENTITY_SIGNER unset)");
+    return;
+  }
+
+  const uid = d.newUid();
+  let created = false;
+  let customToken = "";
+  let idToken = "";
+  let ok = true;
+  const fail = (reason: string): void => {
+    ok = false;
+    reasons.push(`identity probe failed: ${reason}`);
+  };
+
+  try {
+    const first = customTokenSegments({ signer, uid, now: d.now() });
+    const signed = await d.signBlob(signer, Buffer.from(first.signingInput, "utf8"));
+    if (!signed.keyId) throw new Error(`IAM signBlob for ${signer} returned no keyId`);
+    customToken = assembleCustomToken(first.signingInput, signed.signature);
+
+    const signedIn = await d.signInWithCustomToken(customToken);
+    created = true;
+    idToken = signedIn.idToken;
+    const claims = idTokenClaims(idToken);
+    if (claims["ep"] !== 0) throw new Error(`the ID token's ep claim is ${JSON.stringify(claims["ep"])}, want 0`);
+    d.log("identity probe: signed in (ep 0)");
+
+    await d.disableUser(uid);
+    d.log("identity probe: user disabled");
+
+    // A fresh token and a fresh sign-in: a disabled user must be refused even with a freshly signed credential.
+    const fresh = customTokenSegments({ signer, uid, now: d.now() });
+    const freshSigned = await d.signBlob(signer, Buffer.from(fresh.signingInput, "utf8"));
+    if (!freshSigned.keyId) throw new Error(`IAM signBlob for ${signer} returned no keyId`);
+    const freshToken = assembleCustomToken(fresh.signingInput, freshSigned.signature);
+    let refusal: unknown;
+    try {
+      await d.signInWithCustomToken(freshToken);
+    } catch (e) {
+      refusal = e;
+    }
+    if (refusal === undefined) throw new Error("a fresh custom-token sign-in succeeded for a disabled user; the disabled-user refusal is not enforced");
+    customToken = freshToken;
+    const text = message(refusal);
+    if (!text.includes("USER_DISABLED")) throw new Error(`a fresh sign-in for a disabled user was refused with ${text}, want USER_DISABLED`);
+    d.log("identity probe: fresh sign-in refused (USER_DISABLED)");
+  } catch (e) {
+    fail(redact(e, uid, customToken, idToken));
+  } finally {
+    if (created) {
+      try {
+        await d.deleteUser(uid);
+        const gone = await d.lookupUser(uid);
+        if (gone !== null) throw new Error(`the user is still present after deletion`);
+        d.log("identity probe: user deleted");
+      } catch (e) {
+        fail(`could not delete the user it created: ${redact(e, uid)}`);
+      }
+    }
+  }
+  if (ok) d.log("identity probe: ok");
+}
+
 /** The likely missing permission when the caller may not query; granting it is the project owner's call. */
 const QUERY_PERMISSION = "datastore.entities.list (for example roles/datastore.viewer)";
 
@@ -249,6 +381,8 @@ export async function smoke(o: SmokeOptions): Promise<SmokeOutcome> {
       if (reasons.length === 0) await checkLobby(d, appCheckToken, reasons);
       if (reasons.length === 0) await checkXff(d, appCheckToken, reasons);
     }
+    // The identity probe is independent of App Check (it uses the web API key and the ambient admin credential).
+    await checkIdentity(d, reasons);
     // Independent of App Check (server credentials bypass it), so the queries run whatever the ping found.
     await checkQueries(d, reasons);
   } finally {
@@ -320,8 +454,12 @@ function callCallable(project: string): SmokeDeps["call"] {
   };
 }
 
-async function appCheckAdminHeaders(project: string): Promise<Record<string, string>> {
+async function adminHeaders(project: string): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${await adcToken()}`, "x-goog-user-project": project };
+}
+
+async function appCheckAdminHeaders(project: string): Promise<Record<string, string>> {
+  return adminHeaders(project);
 }
 
 /** The registered web app's App Check app id. The App Check API has no app list; the Firebase management API has one. */
@@ -376,6 +514,71 @@ function registerDebugToken(project: string): SmokeDeps["registerDebugToken"] {
     } catch (e) {
       throw new Error(redact(e, debugToken));
     }
+  };
+}
+
+const SIGN_BLOB_API = "https://iamcredentials.googleapis.com/v1";
+
+/** IAM `signBlob`: the caller needs `roles/iam.serviceAccountTokenCreator` on the signing account. */
+function signBlobWithIam(signer: string): SmokeDeps["signBlob"] {
+  return async (account, message) => {
+    const url = `${SIGN_BLOB_API}/projects/-/serviceAccounts/${encodeURIComponent(account)}:signBlob`;
+    const body = await request(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await adcToken()}` },
+      body: { payload: Buffer.from(message).toString("base64") },
+    });
+    const keyId = stringOf(body["keyId"]);
+    const signedBlob = stringOf(body["signedBlob"]);
+    if (!keyId) throw new Error("IAM signBlob returned no keyId");
+    if (!signedBlob) throw new Error("IAM signBlob returned no signedBlob");
+    return { keyId, signature: new Uint8Array(Buffer.from(signedBlob, "base64")) };
+  };
+}
+
+function signInWithCustomToken(project: string): SmokeDeps["signInWithCustomToken"] {
+  return async (customToken) => {
+    const key = await webApiKey(project);
+    const body = await request(`${IDENTITY_API}/accounts:signInWithCustomToken?key=${encodeURIComponent(key)}`, {
+      method: "POST",
+      body: { token: customToken, returnSecureToken: true },
+    });
+    const idToken = stringOf(body["idToken"]);
+    if (!idToken) throw new Error("signInWithCustomToken returned no idToken");
+    return { idToken };
+  };
+}
+
+function disableUser(project: string): SmokeDeps["disableUser"] {
+  return async (uid) => {
+    await request(`${IDENTITY_API}/projects/${project}/accounts:update`, {
+      method: "POST",
+      headers: await adminHeaders(project),
+      body: { localId: uid, disableUser: true },
+    });
+  };
+}
+
+function lookupUser(project: string): SmokeDeps["lookupUser"] {
+  return async (uid) => {
+    const body = await request(`${IDENTITY_API}/projects/${project}/accounts:lookup`, {
+      method: "POST",
+      headers: await adminHeaders(project),
+      body: { localIds: [uid] },
+    });
+    const users = Array.isArray(body["users"]) ? body["users"] : [];
+    if (users.length === 0) return null;
+    return { disabled: objectOf(users[0])["disabled"] === true };
+  };
+}
+
+function deleteUser(project: string): SmokeDeps["deleteUser"] {
+  return async (uid) => {
+    await request(`${IDENTITY_API}/projects/${project}/accounts:batchDelete`, {
+      method: "POST",
+      headers: await adminHeaders(project),
+      body: { localIds: [uid], force: true },
+    });
   };
 }
 
@@ -461,6 +664,13 @@ export function realDeps(project: string): SmokeDeps {
     registerDebugToken: registerDebugToken(project),
     exchangeDebugToken: exchangeDebugToken(project),
     runQuery: runQueryRest(project, { fetch: (url, init) => fetch(url, init), token: () => accessToken(makeGcloud(process.env)) }),
+    signBlob: signBlobWithIam(project),
+    signInWithCustomToken: signInWithCustomToken(project),
+    disableUser: disableUser(project),
+    lookupUser: lookupUser(project),
+    deleteUser: deleteUser(project),
+    now: () => Math.floor(Date.now() / 1000),
+    newUid: () => `smoke-${randomUUID()}`,
     log: (line) => console.log(line),
   };
 }

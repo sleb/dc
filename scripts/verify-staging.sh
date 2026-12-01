@@ -243,6 +243,18 @@ v8() {
         | grep -qx "serviceAccount:$CI_SA" || bad "ci-deployer lacks roles/iam.serviceAccountUser on fn-runtime"
     fi
   fi
+  # #44: the smoke's identity probe is enabled by a GitHub variable naming the signing account. When it is set (and
+  # non-empty), ci-deployer must be able to ask IAM to sign as that account. Unset means the probe logs a skip line.
+  if have gh; then
+    local signer
+    signer="$(gh variable list --repo "$REPO" --json name,value --jq ".[] | select(.name == \"SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX\") | .value" 2>/dev/null)"
+    if [ -n "$signer" ]; then
+      [ "$signer" = "$FN_SA" ] || bad "GitHub variable SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX is '$signer', not $FN_SA (the smoke signs as fn-runtime)"
+      gcloud iam service-accounts get-iam-policy "$FN_SA" --format=json 2>/dev/null \
+        | jqr '.bindings[]? | select(.role == "roles/iam.serviceAccountTokenCreator") | .members[]' \
+        | grep -qx "serviceAccount:$CI_SA" || bad "ci-deployer lacks roles/iam.serviceAccountTokenCreator on fn-runtime, but SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX enables the smoke identity probe"
+    fi
+  fi
   # The functions deploy attaches the App Engine default service account to the Cloud Functions it touches, so the
   # deployer needs ActAs on that one account (found in #16's first CI deploy). Service-account level, not project-wide.
   gcloud iam service-accounts get-iam-policy "$PROJECT@appspot.gserviceaccount.com" --format=json 2>/dev/null \

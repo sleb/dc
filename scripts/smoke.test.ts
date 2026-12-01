@@ -629,7 +629,7 @@ test("S12 without SMOKE_IDENTITY_SIGNER nothing is minted or called: one skip li
 });
 
 test("S13 a failure mid-probe still deletes the user and the App Check debug token", async () => {
-  const disabled = harness({ env: {}, identity: { disable: async () => Promise.reject(new Error("disable boom")) } });
+  const disabled = harness({ env: { SMOKE_IDENTITY_SIGNER: SIGNER }, identity: { disable: async () => Promise.reject(new Error("disable boom")) } });
   const out = await smoke({ project: PROJECT, deps: disabled.deps });
   expect(out.ok).toBe(false);
   expect(out.reasons.join(" ")).toContain("disable boom");
@@ -637,7 +637,7 @@ test("S13 a failure mid-probe still deletes the user and the App Check debug tok
   expect(disabled.rec.tokenDeletes).toBe(1);
 
   const refused = harness({
-    env: {},
+    env: { SMOKE_IDENTITY_SIGNER: SIGNER },
     identity: {
       signIn: async (_token, index) => {
         if (index === 1) return { idToken: idTokenFor({ uid: UID, ep: 0 }) };
@@ -653,7 +653,7 @@ test("S13 a failure mid-probe still deletes the user and the App Check debug tok
 });
 
 test("S14 a failed delete fails the run, with the uid redacted", async () => {
-  const { deps } = harness({ identity: { delete: async (uid) => Promise.reject(new Error(`batchDelete ${uid} failed`)) } });
+  const { deps } = harness({ env: { SMOKE_IDENTITY_SIGNER: SIGNER }, identity: { delete: async (uid) => Promise.reject(new Error(`batchDelete ${uid} failed`)) } });
   const out = await smoke({ project: PROJECT, deps });
   expect(out.ok).toBe(false);
   const text = out.reasons.join(" ");
@@ -672,7 +672,7 @@ test("S15 JWT assembly is base64url and pure: no locally computed signature and 
     expect(segment).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(segment).not.toContain("=");
   }
-  expect(rec.keyIds).toEqual(["key-id-sentinel"]);
+  expect(rec.keyIds).toEqual(["key-id-sentinel", "key-id-sentinel"]);
   const token = rec.signIns[0] ?? "";
   const parts = token.split(".");
   expect(parts).toHaveLength(3);

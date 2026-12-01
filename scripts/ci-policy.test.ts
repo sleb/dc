@@ -184,6 +184,12 @@ describe("C5 deploy-staging order (P16)", () => {
     const smoke = steps("deploy-staging").find((s) => s.run?.includes("scripts/smoke.ts"));
     expect(smoke?.env?.["APPCHECK_DEBUG_TOKEN"]).toBe("${{ secrets.APPCHECK_DEBUG_TOKEN }}");
   });
+  // #44: the identity probe is gated on a variable, not a secret, so a fork or preview can never enable it.
+  test("the smoke's identity probe is gated on vars.SMOKE_IDENTITY_SIGNER_STAGING", () => {
+    const smoke = steps("deploy-staging").find((s) => s.run?.includes("scripts/smoke.ts"));
+    expect(smoke?.env?.["SMOKE_IDENTITY_SIGNER"]).toBe("${{ vars.SMOKE_IDENTITY_SIGNER_STAGING }}");
+    expect(JSON.stringify(smoke?.env ?? {})).not.toContain("secrets.SMOKE_IDENTITY");
+  });
   test("ops-apply is one step in deploy-staging, and no other job runs it", () => {
     const holders = jobNames.flatMap((n) => runs(n).filter((r) => r.includes("ops-apply")).map((r) => [n, r.trim()] as const));
     expect(holders).toEqual([["deploy-staging", "bun scripts/ops-apply.ts --project deepcuts-staging"]]);
