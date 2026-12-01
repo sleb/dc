@@ -50,6 +50,8 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
+      # #44: regenerate every CALLABLES schema and compare it with the frozen snapshot; a break needs a CONTRACT_V bump.
+      - run: bun run test:compat
       - run: bun run test:web
       - run: bun run build:functions
       - name: Bundle loads under Node with Bun off PATH (P7)

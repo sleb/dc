@@ -35,7 +35,7 @@ const obj = (properties: Record<string, JsonSchema>, required: string[] = Object
 });
 const pair = (req: JsonSchema, res: JsonSchema = obj({ ok: { type: "boolean", const: true } })): { req: JsonSchema; res: JsonSchema } => ({ req, res });
 const one = (req: JsonSchema, res?: JsonSchema): Snapshot => ({ contractV: 1, zod: ZOD, callables: { thing: pair(req, res) } });
-const two = (a: JsonSchema, b: JsonSchema): Snapshot => ({ contractV: 1, zod: ZOD, callables: { a: pair(a), b: pair(b) } });
+const named = (callables: Record<string, { req: JsonSchema; res: JsonSchema }>): Snapshot => ({ contractV: 1, zod: ZOD, callables });
 const compare = (base: Snapshot, next: Snapshot): string[] => compareSnapshots(base, next);
 const messages = (base: Snapshot, next: Snapshot): string => compare(base, next).join("\n");
 
@@ -136,7 +136,7 @@ test("CT8 a narrowed request bound fails and a widened one passes", () => {
     [int({ minimum: 1 }), int({ minimum: 0 })],
     [int({ maximum: 9 }), int({ maximum: 10 })],
     [str({ maxLength: 9 }), str({ maxLength: 10 })],
-    [str(), str({ maxLength: 10 })],
+    [str({ maxLength: 10 }), str()],
   ];
   for (const [base, next] of widened) expect(messages(one(obj({ v: base })), one(obj({ v: next })))).toBe("");
 
@@ -161,8 +161,10 @@ test("CT9 a response may gain a property; removing one or changing additionalPro
 test("CT10 removing a callable fails; adding one passes", () => {
   const a = obj({ v: int() });
   const b = obj({ v: str() });
-  expect(compare(two(a, b), one(a))).toContain("b");
-  expect(compare(one(a), two(a, b))).toEqual([]);
+  const removed = compare(named({ a: pair(a), b: pair(b) }), named({ a: pair(a) }));
+  expect(removed.join("\n")).toContain('"b"');
+  expect(removed.join("\n")).toContain("removed");
+  expect(compare(named({ a: pair(a) }), named({ a: pair(a), b: pair(b) }))).toEqual([]);
 });
 
 test("CT11 CONTRACT_V bumped with no snapshot fails, naming contracts:snapshot", () => {
