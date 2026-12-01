@@ -290,7 +290,6 @@ test("CT18 a schema keyword the comparator does not implement fails closed on ei
     ["not", int()],
     ["prefixItems", [int()]],
     ["if", int()],
-    ["patternProperties", { "^a": int() }],
     ["$ref", "#/$defs/thing"],
     ["$defs", { thing: int() }],
   ];
@@ -310,6 +309,11 @@ test("CT18 a schema keyword the comparator does not implement fails closed on ei
 
   // The guard is fail-closed, not fail-loud-on-known-good: supported nodes pass.
   expect(compare(one(obj({ v: int() })), one(obj({ v: int() })))).toEqual([]);
+
+  // `propertyNames` is implemented (zod emits it for a record's key), so it is compared rather than refused.
+  const record = (names: JsonSchema): JsonSchema => ({ type: "object", propertyNames: names, additionalProperties: { type: "string" } });
+  expect(compare(one(obj({ v: record({ type: "string" }) })), one(obj({ v: record({ type: "string" }) })))).toEqual([]);
+  expect(messages(one(obj({ v: record({ type: "string", pattern: "^[1-9][0-9]*$" }) })), one(obj({ v: record({ type: "string", pattern: "^[0-9]+$" }) })))).toContain("propertyNames");
 });
 
 test("CT19 a response array that loses its items schema is a violation", () => {

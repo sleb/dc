@@ -7,10 +7,20 @@
 //   response  may gain properties only; nothing is removed or retyped.
 //   both      enum members may be added, never removed; no retype, const, pattern, format or default change.
 //   callables may be added, never removed.
-//   anyOf     arms are a set: reordering passes, and every old arm must fit some new arm.
+//   anyOf/oneOf  arms are a set: reordering passes. The rule is side-aware, because the side that parses is the side
+//              that can break: a request may gain an arm (an old client only sends shapes it already knows), and every
+//              old request arm must still fit some new arm; a response may not gain an arm (an old client cannot parse
+//              it), and every new response arm must fit some old arm.
+//
+// A keyword the comparator does not implement is a violation, never a silent pass: `allOf`, `not`, `prefixItems`,
+// `if`, `patternProperties`, `$ref`, `$defs` and the tuple form of `items` all fail closed with the path and a request
+// to add support. Ignoring a keyword would leave the two largest contracts (`command`'s request envelope and the
+// `GameView` union) unguarded without saying so.
 //
 // Snapshots are per wire version (`compat/v{CONTRACT_V}.json`), so a `CONTRACT_V` bump must commit its own file. The
-// gate never writes; `--write` (`bun run contracts:snapshot`) is the only writer and is byte-idempotent.
+// committed file must be byte-identical to a fresh generation: an additive change that forgot `contracts:snapshot` is
+// stale and fails (the additive comparison then names what changed). The gate never writes; `--write`
+// (`bun run contracts:snapshot`) is the only writer and is byte-idempotent.
 //
 // Zod cannot represent `superRefine` (the `detail`-to-`reason` coupling in `RejectionSchema`) or a transform. That is a
 // known structural gap: the coupling stays a contracts test (CT17), and `unrepresentable: "throw"` keeps any new
@@ -124,8 +134,65 @@ export function exportViolations(options: { exports?: string[] } = {}): string[]
 }
 
 // ---------------------------------------------------------------------------
-// The additive comparison (CT3 to CT10, CT13)
+// The additive comparison (CT3 to CT10, CT13, CT18, CT19)
 // ---------------------------------------------------------------------------
+
+/** JSON Schema keywords the comparator does not implement. A comparator that ignores one is worse than no gate. */
+export const UNIMPLEMENTED_KEYWORDS = [
+  "allOf",
+  "not",
+  "prefixItems",
+  "contains",
+  "if",
+  "then",
+  "else",
+  "dependentRequired",
+  "dependentSchemas",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+  "$ref",
+  "$dynamicRef",
+  "$defs",
+  "definitions",
+] as const;
+
+const SCHEMA_CHILD_NODES = ["items", "not", "contains", "if", "then", "else", "additionalProperties", "propertyNames", "unevaluatedItems", "unevaluatedProperties"] as const;
+const SCHEMA_CHILD_ARRAYS = ["oneOf", "anyOf", "allOf", "prefixItems"] as const;
+
+/** Visit every schema node reachable from `schema`; values (`default`, `enum`, `const`) are never treated as schemas. */
+function walkSchemas(schema: unknown, path: string, visit: (node: JsonSchema, at: string) => void): void {
+  if (Array.isArray(schema)) {
+    schema.forEach((entry, index) => walkSchemas(entry, child(path, index), visit));
+    return;
+  }
+  if (schema === null || typeof schema !== "object") return;
+  const node = schema as JsonSchema;
+  visit(node, path);
+  for (const [key, entry] of Object.entries(objectOf(node["properties"]))) walkSchemas(entry, child(child(path, "properties"), key), visit);
+  for (const key of SCHEMA_CHILD_ARRAYS) {
+    const arms = node[key];
+    if (Array.isArray(arms)) arms.forEach((entry, index) => walkSchemas(entry, child(child(path, key), index), visit));
+  }
+  for (const key of SCHEMA_CHILD_NODES) {
+    const entry = node[key];
+    if (entry !== null && typeof entry === "object") walkSchemas(entry, child(path, key), visit);
+  }
+}
+
+/** Every node carrying a keyword this comparator does not compare. Empty means every keyword in play is compared. */
+function unimplementedKeywords(name: string, side: Side, schema: JsonSchema): string[] {
+  const out: string[] = [];
+  const at = (path: string): string => `${side} ${name}${path ? ` at ${path}` : ""}`;
+  walkSchemas(schema, "", (node, path) => {
+    for (const keyword of UNIMPLEMENTED_KEYWORDS) {
+      if (Object.prototype.hasOwnProperty.call(node, keyword) && node[keyword] !== undefined) {
+        out.push(`${at(path)}: schema keyword "${keyword}" is not implemented by the compat comparator; a keyword it ignores passes as compatible, so add support (and a case) before this ships`);
+      }
+    }
+    if (Array.isArray(node["items"])) out.push(`${at(child(path, "items"))}: the tuple (array) form of "items" is not implemented by the compat comparator; add support (and a case) before this ships`);
+  });
+  return out;
+}
 
 type Side = "request" | "response";
 interface CompareContext {
@@ -142,6 +209,10 @@ const objectOf = (value: unknown): Record<string, JsonSchema> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, JsonSchema>) : {};
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+type UnionKeyword = "anyOf" | "oneOf";
+/** Zod emits `anyOf` for a loose union and `oneOf` for `z.discriminatedUnion`; both are a set of arms here. */
+const unionOf = (schema: JsonSchema): UnionKeyword | undefined => (Array.isArray(schema["oneOf"]) ? "oneOf" : Array.isArray(schema["anyOf"]) ? "anyOf" : undefined);
 
 function compareEnum(oldSchema: JsonSchema, newSchema: JsonSchema, ctx: CompareContext, path: string): boolean {
   const oldEnum = Array.isArray(oldSchema["enum"]) ? oldSchema["enum"] : undefined;
@@ -206,18 +277,34 @@ function compareRequestBounds(oldSchema: JsonSchema, newSchema: JsonSchema, ctx:
 }
 
 function compareSchema(oldSchema: JsonSchema, newSchema: JsonSchema, ctx: CompareContext, path: string): void {
-  // A union is a set of arms: order is not meaningful, and every old arm must still fit some new arm.
-  if (Array.isArray(oldSchema["anyOf"]) || Array.isArray(newSchema["anyOf"])) {
-    const oldArms = Array.isArray(oldSchema["anyOf"]) ? (oldSchema["anyOf"] as JsonSchema[]) : [oldSchema];
-    const newArms = Array.isArray(newSchema["anyOf"]) ? (newSchema["anyOf"] as JsonSchema[]) : [newSchema];
-    oldArms.forEach((arm, index) => {
-      const fits = newArms.some((candidate) => {
-        const scratch: string[] = [];
-        compareSchema(arm, candidate, { ...ctx, out: scratch }, path);
-        return scratch.length === 0;
+  // A union is a set of arms: order is not meaningful. Which direction the arms must fit depends on who parses the
+  // value, so the rule is side-aware (LLD 5 section 2.6): the old client is the request sender on one side and the
+  // response parser on the other.
+  const oldUnion = unionOf(oldSchema);
+  const newUnion = unionOf(newSchema);
+  if (oldUnion !== undefined || newUnion !== undefined) {
+    const keyword = newUnion ?? oldUnion ?? "anyOf";
+    const oldArms = oldUnion === undefined ? [oldSchema] : (oldSchema[oldUnion] as JsonSchema[]);
+    const newArms = newUnion === undefined ? [newSchema] : (newSchema[newUnion] as JsonSchema[]);
+    const fits = (baseline: JsonSchema, candidate: JsonSchema): boolean => {
+      const scratch: string[] = [];
+      compareSchema(baseline, candidate, { ...ctx, out: scratch }, path);
+      return scratch.length === 0;
+    };
+    if (ctx.side === "request") {
+      // `oneOf` rejects a value that matches two arms, so the same arms under a stricter keyword narrow the requests
+      // an old client sends.
+      if (oldUnion === "anyOf" && newUnion === "oneOf") fail(ctx, path, "the union keyword changed from anyOf to oneOf; oneOf rejects a value matching two arms, which narrows the accepted request");
+      oldArms.forEach((arm, index) => {
+        if (!newArms.some((candidate) => fits(arm, candidate))) fail(ctx, child(path, `${keyword}[${index}]`), "old union arm no longer fits any new arm; removing an arm is a breaking change (bump CONTRACT_V and keep an adapter)");
       });
-      if (!fits) fail(ctx, child(path, `anyOf[${index}]`), "old anyOf arm no longer fits any new arm");
-    });
+    } else {
+      // A rejection arm is a response shape too: adding one (for example a new `reason` arm) is a new variant an old
+      // client's union cannot parse. A removed arm only narrows what the server emits, and an arm may gain a field.
+      newArms.forEach((arm, index) => {
+        if (!oldArms.some((candidate) => fits(candidate, arm))) fail(ctx, child(path, `${keyword}[${index}]`), "a new union arm does not fit any old arm; a response union must not gain a variant an old client cannot parse");
+      });
+    }
     return;
   }
 
@@ -273,6 +360,16 @@ function compareSchema(oldSchema: JsonSchema, newSchema: JsonSchema, ctx: Compar
     const newItems = objectOf(newSchema["items"]);
     if (oldSchema["items"] !== undefined && newSchema["items"] !== undefined) compareSchema(oldItems, newItems, ctx, child(path, "items"));
     else if (ctx.side === "request" && oldSchema["items"] === undefined) fail(ctx, child(path, "items"), "array items were constrained; that narrows the accepted request");
+    else if (ctx.side === "response" && newSchema["items"] === undefined) fail(ctx, child(path, "items"), "the response's array items schema was removed; an element schema may not be dropped");
+  }
+
+  // `propertyNames` is a key schema (zod emits it for a record's key type): the same side rules as `items`.
+  const oldNames = oldSchema["propertyNames"];
+  const newNames = newSchema["propertyNames"];
+  if (oldNames !== undefined || newNames !== undefined) {
+    if (oldNames !== undefined && newNames !== undefined) compareSchema(objectOf(oldNames), objectOf(newNames), ctx, child(path, "propertyNames"));
+    else if (ctx.side === "request" && oldNames === undefined) fail(ctx, child(path, "propertyNames"), "property names were constrained; that narrows the accepted request");
+    else if (ctx.side === "response" && newNames === undefined) fail(ctx, child(path, "propertyNames"), "the response's property name schema was removed; new keys can now reach old clients");
   }
 
   compareRequestBounds(oldSchema, newSchema, ctx, path);
@@ -289,6 +386,9 @@ export function compareSnapshots(base: Snapshot, next: Snapshot): string[] {
       out.push(`callable "${name}" was removed from CALLABLES; removing a callable is a breaking change (bump CONTRACT_V and keep an adapter)`);
       continue;
     }
+    // Fail closed before comparing: the walk covers every node of both sides, including a node only the new side has.
+    out.push(...unimplementedKeywords(name, "request", before.req), ...unimplementedKeywords(name, "request", after.req));
+    out.push(...unimplementedKeywords(name, "response", before.res), ...unimplementedKeywords(name, "response", after.res));
     compareSchema(before.req, after.req, { side: "request", name, out }, "");
     compareSchema(before.res, after.res, { side: "response", name, out }, "");
   }
@@ -360,6 +460,10 @@ export function checkCompat(options: SnapshotTarget & { generate?: () => Snapsho
   }
   if (base.contractV !== contractV) violations.push(`${displayPath(dir, contractV)} names CONTRACT_V=${String(base.contractV)}, not ${contractV}`);
   if (base.zod !== zodVersion()) violations.push(`${displayPath(dir, contractV)} was generated with zod ${String(base.zod)}, but packages/contracts pins ${zodVersion()}; regenerate it with bun run contracts:snapshot`);
+  // The committed file is the frozen baseline, so the comparison is byte-identical, not merely additive: a change that
+  // forgot `contracts:snapshot` leaves a stale file that would hide the next removal or retype behind an old baseline.
+  const fresh = serializeSnapshot({ ...generate(), contractV });
+  if (text !== fresh) violations.push(`${displayPath(dir, contractV)} is stale: it is not byte-identical to a fresh generation with the pinned zod; run bun run contracts:snapshot and commit the result (a contract change inside CONTRACT_V needs a CONTRACT_V bump and its own snapshot)`);
 
   violations.push(...compareSnapshots(base, generate()));
   return { ok: violations.length === 0, violations };
