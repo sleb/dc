@@ -64,15 +64,17 @@ describe("V16 reissue", () => {
     await db.doc(`pushSubs/${g.uid}_${g.gameId}`).set({ uid: g.uid, gameId: g.gameId, devices: {} });
     const before = await Promise.all([gameDoc(g.gameId).get(), db.doc(`games/${g.gameId}/views/${g.uid}`).get()]);
     const beforeUser = await authAdmin.getUser(g.uid);
-    // The record's `tokensValidAfterTime` and the emulator's `auth_time` both have second granularity. Wait out the
-    // sign-in's second so the revoke's stamp is strictly later and the comparison below can prove it advanced.
-    await Bun.sleep(1_100);
+    const reissueAt = Math.floor(Date.now() / 1000);
     const res = await reissue(g.host, g.gameId, g.playerId);
     if (!res.ok) throw new Error(`reissue rejected: ${JSON.stringify(res)}`);
     expect(res.rejoinUrl.startsWith(`${APP_ORIGIN}/g/${g.gameId}#k=`)).toBe(true);
+    // The Auth record carries no `tokensValidAfterTime` until a revoke writes one: the reissue's revoke is the first, and
+    // its stamp cannot be older than the second the reissue ran in. (The emulator also leaves it unset at sign-in, so
+    // "defined and not before" is the strongest comparison this record supports.)
     const afterUser = await authAdmin.getUser(g.uid);
-    if (beforeUser.tokensValidAfterTime === undefined || afterUser.tokensValidAfterTime === undefined) throw new Error("no tokensValidAfterTime");
-    expect(Date.parse(afterUser.tokensValidAfterTime)).toBeGreaterThan(Date.parse(beforeUser.tokensValidAfterTime));
+    expect(beforeUser.tokensValidAfterTime).toBeUndefined();
+    if (afterUser.tokensValidAfterTime === undefined) throw new Error("the reissue's revoke wrote no tokensValidAfterTime");
+    expect(Date.parse(afterUser.tokensValidAfterTime)).toBeGreaterThanOrEqual(reissueAt * 1000);
 
     expect(await rejoin(guestClient(), g.gameId, g.secret)).toMatchObject({ ok: false, reason: "NOT_FOUND" });
     seatRefusal(await cmd(oldSeat, g.gameId, "saveDraft", { red: [], green: [] }));
