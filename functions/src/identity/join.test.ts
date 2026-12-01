@@ -89,6 +89,14 @@ describe("J4 replayJoin", () => {
     }
   });
 
+  test("a partial game doc whose players is not an array is NOT_FOUND, not a TypeError", async () => {
+    // A partly written or migrated aggregate must fail closed with the typed body, as `lobbyBody` already does.
+    for (const players of [undefined, null, "nope", {}]) {
+      const out = await replayJoin(fakeDb({ [`games/${GAME}/seats/${PLAYER}`]: seat(), [`games/${GAME}`]: game({ players }) }).db, GAME, PLAYER, UUID, KEY, ORIGIN, mint);
+      expect(out).toEqual({ ok: false, reason: "NOT_FOUND", version: 0 });
+    }
+  });
+
   test("a revoked, null-hash or rotated seat is NOT_FOUND seat_replaced", async () => {
     for (const s of [seat({ revokedAt: 5 }), seat({ secretHash: null }), seat({ secretHash: undefined as unknown as string }), seat({ secretHash: hashSecret(GAME, "another-secret") })]) {
       expect(await replayJoin(fakeDb({ [`games/${GAME}/seats/${PLAYER}`]: s, [`games/${GAME}`]: game() }).db, GAME, PLAYER, UUID, KEY, ORIGIN, mint)).toEqual({

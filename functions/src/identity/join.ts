@@ -77,7 +77,8 @@ export async function lobbyInfoBody(firestore: Firestore, target: JoinRequest["t
 
 /**
  * The replay (LLD 4 4.4; K-C, ID19): credentials only while the seat has never been signed in, and never after a rotation
- * or revocation. The seat doc and the aggregate are the authority; the room code is not read.
+ * or revocation. The seat doc and the aggregate are the authority; the room code is not read. A partial aggregate (no
+ * `players` array) is `NOT_FOUND`, the typed body, not the wrapper's `internal`.
  */
 export async function replayJoin(
   firestore: Firestore,
@@ -91,7 +92,8 @@ export async function replayJoin(
   const snaps = await firestore.getAll(firestore.doc(seatPath(gameId, playerId)), firestore.doc(`games/${gameId}`));
   const seat = snaps[0]?.data() as SeatDoc | undefined;
   const game = snaps[1]?.data() as GameDoc | undefined;
-  const me = game?.players.find((x) => x.id === playerId);
+  const players = Array.isArray(game?.players) ? game.players : [];
+  const me = players.find((x) => x.id === playerId);
   if (seat === undefined || game === undefined || (game.store?.deleting ?? null) !== null || me === undefined || !seated(game).some((p) => p.id === playerId) || seat.firstSignInAt !== null) {
     return { ok: false, reason: "NOT_FOUND", version: 0 }; // no detail: the key no longer yields credentials
   }
