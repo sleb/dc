@@ -1,1 +1,1 @@
-["beforeEmailSent", "command", "createGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "rejoin", "signOutEverywhere"]
+["beforeEmailSent", "command", "createGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "signOutEverywhere"]
