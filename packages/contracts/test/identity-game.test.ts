@@ -55,7 +55,7 @@ describe("V11 the four identity/host contracts", () => {
   });
 
   test("deleteGame carries gameId and an idempotency key, never an authority field", () => {
-    const body = { v: 1, gameId: "g".repeat(20), idempotencyKey: "123e4567-e89b-42d3-a456-426614174000" };
+    const body = { v: 1, gameId: "g".repeat(20), idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
     expect(DeleteGameRequestSchema.safeParse(body).success).toBe(true);
     expect(DeleteGameRequestSchema.safeParse({ ...body, hostId: "h" }).success).toBe(true); // z.object strips; see A2 below
     const parsed = DeleteGameRequestSchema.parse({ ...body, hostId: "h" });

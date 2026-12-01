@@ -37,7 +37,7 @@ const reason = async (p: Promise<unknown>): Promise<string> => {
 };
 
 describe("V10 deleteGame body", () => {
-  const input = { v: 1, gameId: GAME, idempotencyKey: "123e4567-e89b-42d3-a456-426614174000" } as const;
+  const input = { v: 1, gameId: GAME, idempotencyKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } as const;
 
   test("phase 0 answers deleting:true and carries no replay field", async () => {
     const { seam: s } = seam({ kind: "deleting" });
