@@ -507,7 +507,7 @@ export function step(d: RateLimitDoc | undefined, s: LimitSpec, now: number): { 
 - **Response.** `{ok:false, reason:"RATE_LIMITED", version:0, retryAfterMs, sv}`, same shape for every callable, HTTP success. It reveals the bucket's remaining lock, nothing about the game, code or other callers.
 - **TTL.** `expiresAt = windowEnd + windowMs` (or lock end + window for locked docs), on the TTL policy of LLD 3. TTL deletion lags up to a day, so `step` never trusts a stale doc: a document whose `windowStart` is older than the current window is reset, and a `lockedUntil` in the past is ignored.
 - **Clock.** `deps.clock()` (LLD 0 P9), so tests control time.
-- **Refund on hit.** Buckets marked "refund on hit" count a lookup before the work (ID11) and `handle.refund(kind)` decrements by one (floor 0) when the lookup **hits** a live game, so the bucket measures *misses*, the guessing signal. Cost: one extra write per hit.
+- **Refund on hit.** Buckets marked "refund on hit" count a lookup before the work (ID11) and `handle.refund(kind)` decrements by one (floor 0) when the lookup **hits** a live game, so the bucket measures *misses*, the guessing signal. Cost: one extra write per hit. A code lookup the `CODE_LOOKUP_ENABLED=false` kill switch skipped performs no attempt either, so `lobbyInfo` refunds both `code_ip` and `code_code` and `joinGame` refunds `code_ip` on that path; an operator incident must not keep a NAT locked out after the switch comes back on. A normal miss keeps its charge.
 - **Failure-counted buckets** (`rejoin_*`): `consume` only checks the lock; `handle.fail` runs `step` in `attempt` mode after a failed lookup. Successes are free.
 
 **As built (#39).** `api/limits.ts` is this section, and the parts worth pinning:
@@ -543,7 +543,7 @@ Window is 1 h unless stated. `lock` 0 means "until the window ends". Limits and 
 | Bucket | Key | Limit | Lock | Mode | Used by |
 |---|---|---|---|---|---|
 | `code_ip` | ipHash | 30 | 1 h | attempt, **refund on hit** (LLD 4: "30/h, all lookups"; see conflict 4) | `lobbyInfo`(code), `joinGame`(code) |
-| `code_code` | code | 120 | 15 min | attempt | `lobbyInfo`(code) |
+| `code_code` | code | 120 | 15 min | attempt (refunded only on the `CODE_LOOKUP_ENABLED=false` kill switch) | `lobbyInfo`(code) |
 | `invite_ip` | ipHash | 60 | 1 h | attempt | `lobbyInfo`(gameId), `joinGame`(gameId) |
 | `join_ip` | ipHash | 20 | 1 h | attempt | `joinGame` |
 | `join_game_code` | gameId, **only after resolve** | 15 | 0 | attempt | `joinGame`(code) |

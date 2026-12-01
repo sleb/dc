@@ -54,6 +54,13 @@ describe("J21 identity rate limits", () => {
     expect((await ipCounter("code_ip", ip).get()).data()?.["count"]).toBe(0);
   });
 
+  test("a normal code miss spends code_ip (the charge the kill switch refunds)", async () => {
+    const session = await spectatorSession();
+    const ip = "203.0.113.209";
+    expect(RejectionSchema.parse(await callHttp(session, "joinGame", codeJoin("ZZZZ"), ip))).toMatchObject({ ok: false, reason: "NOT_FOUND" });
+    expect((await ipCounter("code_ip", ip).get()).data()?.["count"]).toBe(1);
+  });
+
   test("join_ip denies at 21 before any code resolve", async () => {
     const c = await createGame();
     const session = await spectatorSession();

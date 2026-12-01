@@ -179,6 +179,18 @@ describe("J3 joinStart", () => {
     expect(await joinStart(fakeDb({}).db, { gameId: GAME }, UUID, invite.o)).toEqual({ kind: "join", gameId: GAME });
     expect(invite.refunds).toEqual([]);
   });
+
+  test("the code kill switch spends nothing; a normal miss keeps its charge", async () => {
+    // The wrapper charged code_ip before the handler. With CODE_LOOKUP_ENABLED=false no lookup happened, so the charge is
+    // refunded; an operator incident must not keep a NAT locked out after the switch comes back on.
+    const off = opts();
+    expect(await joinStart(fakeDb(code()).db, { code: "BCDF" }, UUID, { ...off.o, enabled: false })).toEqual({ kind: "not_found" });
+    expect(off.refunds).toEqual(["code_ip"]);
+
+    const on = opts();
+    expect(await joinStart(fakeDb({}).db, { code: "BCDF" }, UUID, on.o)).toEqual({ kind: "not_found" });
+    expect(on.refunds).toEqual([]);
+  });
 });
 
 describe("J5 resolveCode", () => {

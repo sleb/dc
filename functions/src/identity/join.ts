@@ -59,12 +59,19 @@ export interface LobbyOptions {
   windowMs: number;
   enabled: boolean;
   refundCodeIp: () => Promise<void>;
+  refundCodeCode: () => Promise<void>;
 }
 
 /** The lobby read, with the seams the unit table needs. A code hit refunds `code_ip`; the kill switch is `NOT_FOUND`. */
 export async function lobbyInfoBody(firestore: Firestore, target: JoinRequest["target"], o: LobbyOptions): Promise<LobbyBody> {
   if ("code" in target) {
-    if (!o.enabled) throw reject("NOT_FOUND");
+    if (!o.enabled) {
+      // The wrapper charged both code buckets before the handler; the switch performed no lookup, so refund them.
+      // An incident must not keep a NAT locked out (code_ip locks for an hour at 30).
+      await o.refundCodeIp();
+      await o.refundCodeCode();
+      throw reject("NOT_FOUND");
+    }
     const gameId = await resolveCode(firestore, target.code, o.now, o.windowMs, true);
     if (gameId === null) return { ok: true, joinable: false };
     await o.refundCodeIp();
@@ -150,7 +157,11 @@ export async function joinStart(firestore: Firestore, target: JoinRequest["targe
   }
   if ("gameId" in target) return { kind: "join", gameId: target.gameId };
   const gameId = await resolveCode(firestore, target.code, o.now, o.windowMs, o.enabled);
-  if (gameId === null) return { kind: "not_found" };
+  if (gameId === null) {
+    // The kill switch performed no lookup; refund the charge so an incident does not lock a NAT out. A real miss keeps it.
+    if (!o.enabled) await o.refund("code_ip");
+    return { kind: "not_found" };
+  }
   // The code was a hit: refund the miss counter (the per-game bucket is consumed by the handler once its key is known).
   await o.refund("code_ip");
   return { kind: "join", gameId };
@@ -230,5 +241,6 @@ export const lobbyInfo = defineCallable({
       windowMs: CODE_WINDOW_MS.value(),
       enabled: CODE_LOOKUP_ENABLED.value(),
       refundCodeIp: () => limits.refund("code_ip"),
+      refundCodeCode: () => limits.refund("code_code"),
     }),
 });

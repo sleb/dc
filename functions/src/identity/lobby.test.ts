@@ -65,21 +65,27 @@ describe("J5/J9 lobbyInfoBody", () => {
       },
     }) as unknown as Firestore;
 
-  const opts = (over: Record<string, unknown> = {}) => ({ now: NOW, windowMs: 72 * HOUR, enabled: true, refundCodeIp: async () => undefined, ...over });
+  const opts = (over: Record<string, unknown> = {}) => ({ now: NOW, windowMs: 72 * HOUR, enabled: true, refundCodeIp: async () => undefined, refundCodeCode: async () => undefined, ...over });
 
-  test("the kill switch is NOT_FOUND and reads nothing", async () => {
+  test("the kill switch is NOT_FOUND, reads nothing and refunds both code buckets", async () => {
     const reads: string[] = [];
     const refunds: string[] = [];
-    const e = await errOf(lobbyInfoBody(fakeDb({}, reads), { code: "BCDF" }, opts({ enabled: false, refundCodeIp: async () => void refunds.push("code_ip") })));
+    const e = await errOf(
+      lobbyInfoBody(
+        fakeDb({}, reads),
+        { code: "BCDF" },
+        opts({ enabled: false, refundCodeIp: async () => void refunds.push("code_ip"), refundCodeCode: async () => void refunds.push("code_code") }),
+      ),
+    );
     expect(e).toMatchObject({ name: "RejectionError", reason: "NOT_FOUND", version: 0 });
     expect(reads).toEqual([]);
-    expect(refunds).toEqual([]);
+    expect(refunds).toEqual(["code_ip", "code_code"]);
   });
 
   test("a malformed code is a miss, with no refund", async () => {
     const reads: string[] = [];
     const refunds: string[] = [];
-    const body = await lobbyInfoBody(fakeDb({}, reads), { code: "abc" }, opts({ refundCodeIp: async () => void refunds.push("code_ip") }));
+    const body = await lobbyInfoBody(fakeDb({}, reads), { code: "abc" }, opts({ refundCodeIp: async () => void refunds.push("code_ip"), refundCodeCode: async () => void refunds.push("code_code") }));
     expect(body).toEqual({ ok: true, joinable: false });
     expect(reads).toEqual([]);
     expect(refunds).toEqual([]);
