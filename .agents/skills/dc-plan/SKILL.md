@@ -24,6 +24,8 @@ Every plan must:
 
 In batch mode the plan assumes that base, not `main`: a `Blocked by` issue counts as delivered only when its commits are on the batch branch and the step is not parked (a parked step's work is on `attempt/N.M`, not on the branch). An earlier step in the same slice counts once its commits are there; a step whose blocker is parked is parked with it, not planned. Never plan on the assumption that `main` has the blocker. Phase 0 checks out the base the orchestrator names and does not branch from `main`. The posted plan comment opens with `Base: <branch> @ <sha>`, and the step's PR is the batch PR, so say that instead of promising its own. Do not edit the issue footer that says one step is one PR; the batch comment states the arrangement.
 
+Planning stays read-only. Do not run the full suite or an emulator sweep to validate the plan; one targeted check is the exception, not a gate run.
+
 ## 1. Gather context (read-only)
 
 - `gh issue view N --json title,body,labels,comments`. If `gh` returns nothing, retry with `2>&1`. If you hit the API rate limit, stop and report when the limit resets; don't loop.
@@ -53,7 +55,7 @@ Sections, in this order:
 
 1. **How TDD applies** (the mapping above).
 2. **Acceptance criteria** (current and proposed).
-3. **Verification matrix**: ID, what is asserted, how it is checked, how it is created. For code steps this is the list of tests or properties and the LLD clause each covers.
+3. **Verification matrix**: ID, what is asserted, how it is checked, how it is created. For code steps this is the list of tests or properties and the LLD clause each covers. Name the **step gate** (the affected tests plus `typecheck`, `lint` and the secret scan) and the **slice gate** (the full suite, emulator suites and builds) separately. A phase gate is the narrowest check that proves that phase; do not plan a full `bun run test` per phase or per commit. The full suite runs once at the slice gate, after the cross-step review.
 4. **Phases**, each with a gate and a commit message:
    - Phase 0 preflight (branch `step/N.M-short-name` off `main`, or the batch branch the orchestrator names; prerequisites, tool versions)
    - Phase 1 red

@@ -23,6 +23,7 @@
     "packages/engine/test/membership.test.ts": 1449,
     "packages/engine/test/round-commands.test.ts": 1407,
     "scripts/scan-secrets.test.ts": 1132,
+    "scripts/emulators.test.ts": 2500,
     "functions/src/store/plan.test.ts": 947,
     "scripts/ops-apply.test.ts": 926,
     "packages/engine/test/support/harness.test.ts": 909,

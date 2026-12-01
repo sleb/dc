@@ -38,40 +38,52 @@ Ask only what the user must decide. Do not start until they say go, and ship exa
 
 - `git status` clean, then a dedicated worktree so the user's checkout is untouched: `git worktree add ../dc-batch-<m> -b batch/M<n>-<slug> main`, and record the base SHA.
 - Push the branch and open a **draft** PR as soon as the first step has a commit, with the ledger skeleton in the body. Until then the ledger is the run plan plus the issue comments.
-- **Ledger**: the PR body, rewritten after every step and before the next one starts. A step table (step, issue, commit range, plan-comment link, rulings, red/green, deviations, review threads, "not proven"), the question queue, the parked steps, and the step you are on. It is the only durable state.
+- **Ledger**: the PR body, rewritten after every step and before the next one starts. A step table (step, issue, commit range, plan-comment link, rulings, red/green, step-gate result, deviations, review threads, "not proven"), the question queue, the parked steps, and the step you are on. It is the only durable state.
+- If the slice has an integration-facing step, start the persistent emulator harness once for the run: `bun run emulators:start` with Node 22 on `PATH`. It builds the bundle and serves Auth, Firestore and Functions; `bun run emulators:rebuild` after a functions change and `bun run emulators:stop` at the slice gate. The isolated `test:integration:logs` run remains the slice gate.
 
 ## 4. Loop over the slice
 
-For each step in slice order, with the batch tip green. A step whose blocker is parked is parked with it, not attempted:
+For each step in slice order, with the step gate green. A step whose blocker is parked is parked with it, not attempted:
 
 1. **Plan.** One `general-purpose` sub-agent running `dc-plan` in batch mode: brief it with the issue, the base branch and SHA, and the batch constraints (names, data shapes, interfaces, doc and PR conventions the slice has already settled). Autonomous: no artifact, no review wait; it returns the draft and its open questions, you rule, then you resume it to post the plan comment. Check the posted comment for the base line, TDD mapping, verification matrix, phases, docs table and "Not proven here". Do not let it branch or implement.
 2. **Implement.** A second sub-agent running `dc-implement` in batch mode: its base is the batch tip, its commits are prefixed `#N:`, it opens no PR and closes nothing, and it parks instead of leaving the branch red. It returns the short report. It does not review.
-3. **Review.** A fresh sub-agent reviews only this step's range (`code-review` at high effort on `<base>..<head>`, or your agent's review tooling) and posts threads that start `Step <N.M> — <title>`. Rule on each, fix or decline with the reason, re-run the gates, resolve. This is the per-step cadence, and it happens before the next step starts.
-4. **Gate.** On the batch tip: `bun run lint`, `bun run typecheck`, `bun run test`, whichever of `test:rules`, `test:web`, `test:hosting`, `test:integration` the slice touches, and `bun scripts/scan-secrets.ts`. A red tip stops the run; never start the next step on top of it.
+3. **Review.** A fresh sub-agent reviews only this step's range (`code-review` at high effort on `<base>..<head>`, or your agent's review tooling) and posts threads that start `Step <N.M> — <title>`. Rule on each, fix or decline with the reason, re-run the step gate, resolve. This is the per-step cadence, and it happens before the next step starts.
+4. **Step gate.** On the batch tip, run only what proves this step: `BASE=<step-base> bun run test:changed`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks the plan names (`BASE=<step-base> bun run test:changed:web` for `apps/web`, `bun run test:rules` for `firestore.rules`, `bun run test:timings` when a test file was added, removed or renamed, `bun run fixtures:views` when the projector's committed views moved). If the step's own acceptance is an emulator behaviour, use the running harness for one red and one green run of the named file (`bun scripts/emulators.ts exec -- bun test <file> --timeout 30000`), not the whole integration suite. Do not run the full suite here; the slice gate runs it once. A red step gate stops the run; never start the next step on top of it.
 5. **Ledger.** Record the step. Re-read the next step's issue and plan: if an earlier ruling or deviation invalidates it (a data shape, a public interface, a name), re-plan it now and say why, or stop if that decision is the user's.
 
-Budget: two review rounds per step and three gate attempts; past that, stop the run and report rather than thrash.
+Budget: two review rounds per step and three step-gate attempts; past that, stop the run and report rather than thrash. The slice gate runs once after the cross-step review.
 
-## 5. Integration phase
+## 5. Cross-step review
 
-On the final tip, before the report:
+One fresh sub-agent reviews the whole diff, not just one step; the seams between steps are what it is for. Rule on every finding, fix or decline with the reason, and re-run the affected tests (`BASE=<batch-base> bun run test:changed`) plus `typecheck`, `lint` and `scan-secrets`. Do not run the full suite yet.
 
-- the automatable part of the milestone's exit demo against the emulators (`test:integration`, `test:hosting`, `test:web` as the slice applies) — the demo itself is the human's job after merge, so this is the honest half;
-- `bun run build:web` for staging mode;
-- a short written manual script for the human: after merge, on which URL, what to do, what to expect, and which observations the tests cannot make.
+## 6. Slice gate
 
-## 6. Finalise
+After the cross-step review and its fixes, on the final tip, run the full gate set once:
 
-- One cross-step review of the whole diff, by a fresh sub-agent; the seams between steps are what it is for. Rule, fix, resolve.
+- `bun run lint`, `bun run typecheck`, `bun run test`, `bun run test:web`;
+- `bun run test:rules`;
+- `bun run test:integration:logs` (it includes `test:integration`);
+- `bun run test:hosting`;
+- `bun run build:web` after `test:hosting` (which builds web in emulator mode);
+- `bun run fixtures:views && git diff --exit-code`;
+- `bun scripts/check-web-size.ts`;
+- `bun scripts/scan-secrets.ts`;
+- the automatable part of the milestone's exit demo against the emulators, and a short written manual script for the human: after merge, on which URL, what to do, what to expect, and which observations the tests cannot make.
+
+A red slice gate stops the run. This is the only full suite and emulator sweep in the run; after it, push and let CI repeat it on the ready PR. Stop the persistent harness first (`bun run emulators:stop`) so the isolated run has the ports.
+
+## 7. Finalise
+
 - Reconcile the docs across the slice: every LLD section touched, open questions resolved, interface tables. The PR body carries the docs table and the deviations.
 - Rewrite the PR body as the delivery document: what shipped per step, the step table with links, the rulings, the questions and how each was settled or left, the review threads, what is not proven and which step proves it, the human-only steps, the manual script, and the revert note per step (a step can be dropped only if nothing after it depends on it).
 - Mark the PR ready; update the tracking issue once; comment on each step issue: `Implemented on <branch> as <range>; the batch PR #P closes it.` Do not close them. Leave the worktree in place for the review and say where it is.
 
-## 7. Report
+## 8. Report
 
-Short, mirroring `dc-ship`: the PR link and checks; **the rulings most worth a look** (a table: step, question, ruling, reason); escalations and parked steps with what is needed; the step table with statuses; what is not proven and which step proves it; what was skipped as human-only and the manual script; the re-evaluation note — if two or more steps were parked, propose the harder stop rule (stop the run at the first user-owned question) for the next run. Offer the merge; do not merge.
+Short, mirroring `dc-ship`: the PR link and checks; **the rulings most worth a look** (a table: step, question, ruling, reason); escalations and parked steps with what is needed; the step table with statuses and step-gate results; the slice-gate result; what is not proven and which step proves it; what was skipped as human-only and the manual script; the re-evaluation note — if two or more steps were parked, propose the harder stop rule (stop the run at the first user-owned question) for the next run. Offer the merge; do not merge.
 
-## 8. Merge
+## 9. Merge
 
 On the user's word: `gh pr merge <P> --squash --delete-branch`, confirm every issue in the step table closed, remove the worktree (`git worktree remove ../dc-batch-<m>`), comment once on the tracking issue, and say what CI's staging deploy now proves and what the human's exit demo still needs.
 
