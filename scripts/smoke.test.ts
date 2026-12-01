@@ -469,8 +469,11 @@ const ROOM_CODE = /^[BCDFGHJKLMNPQRSTVWXZ]{4}$/;
 test("S3 lobbyInfo with the token is ok:true, joinable:false, with exactly {v, target:{code}} and a valid random code", async () => {
   const { deps, rec } = harness();
   expect(await smoke({ project: PROJECT, deps })).toEqual({ ok: true, reasons: [] });
-  expect(rec.lobbyBodies).toHaveLength(1);
-  const body = rec.lobbyBodies[0] as { v: number; target: { code: string } };
+  expect(rec.lobbyBodies).toHaveLength(2);
+  const [withToken, withoutToken] = rec.lobbyBodies as { v: number; target: { code: string } }[];
+  expect(withToken).toEqual(withoutToken);
+  if (!withToken) throw new Error("no lobbyInfo body");
+  const body = withToken;
   expect(body.v).toBe(CONTRACT_V);
   expect(Object.keys(body).sort()).toEqual(["target", "v"]);
   expect(Object.keys(body.target)).toEqual(["code"]);

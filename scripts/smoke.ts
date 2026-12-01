@@ -13,10 +13,21 @@
 // emulator ignores composite indexes, so this is where a missing one is caught: `FAILED_PRECONDITION` fails the run
 // naming the query, and `PERMISSION_DENIED` is reported separately, as a missing role on the caller, not an index.
 //
-// Custom-token signing is not checked here: that probe (`diag`) was removed in #15 after it passed on staging, and the
-// extended sign-in probe (epoch claim, disabled user, `deleteUsers`) belongs to the identity step, LLD 4 section 13.
+// The probes (LLD 5 sections 7.2, 10.4 and 10.5):
+//   - `ping` with an App Check token is `ok:true` on Node 22; without one it is rejected.
+//   - `lobbyInfo` for an unused random room code is `ok:true, joinable:false` with a token, rejected without one.
+//   - 12 `rejoin` calls on one random absent game id, each with a different forged leftmost `X-Forwarded-For` entry.
+//     Calls 1-11 are `NOT_FOUND` and call 12 is `RATE_LIMITED`, which proves the limiter derives the address from the
+//     LAST entry (the one Cloud Run appends), not the client-controlled first. The 11th failure locks the runner's IP
+//     bucket for an hour; a first call that is already `RATE_LIMITED` is one `inconclusive` line, not a failure.
+//   - When SMOKE_IDENTITY_SIGNER names the signing service account, a custom token is minted through IAM `signBlob`
+//     (the ambient keyless credential), signed in, its `ep` claim checked, the user disabled, a fresh sign-in refused
+//     and the user deleted in a `finally`. Unset means one skip line. The binding and its variable are operator actions
+//     (scripts/README.md); code alone cannot apply them.
+//
+// Custom-token signing is not checked without SMOKE_IDENTITY_SIGNER: the signer-gated probe above is the only path.
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { CONTRACT_V } from "../packages/contracts/src/version";
@@ -42,7 +53,7 @@ export type QueryResult = { ok: true } | { ok: false; status: string; message: s
 export interface SmokeDeps {
   env: Record<string, string | undefined>;
   /** One callable call with the exact request body it posts: `{v: CONTRACT_V}`, the wrapper's version gate. */
-  call: (name: string, data: { v: number }, appCheckToken?: string) => Promise<CallResult>;
+  call: (name: string, data: unknown, appCheckToken?: string, headers?: Record<string, string>) => Promise<CallResult>;
   mintToken: () => string;
   /** Registers a newly minted debug token; resolves to the function that deletes it. */
   registerDebugToken: (token: string) => Promise<() => Promise<void>>;
@@ -88,6 +99,97 @@ async function checkPing(d: SmokeDeps, appCheckToken: string, reasons: string[])
   if (noToken.ok) reasons.push("a call with no App Check token succeeded; App Check is not enforced on the callable");
   else if (!TOKENLESS_CODES.has(noToken.code)) reasons.push(`a call with no App Check token answered ${noToken.code} (HTTP ${noToken.status}), want unauthenticated or failed-precondition`);
   else d.log(`no App Check token: rejected (${noToken.code})`);
+}
+
+/** The reason a call answered with: an HTTP-level code, or a typed body rejection's `reason`. Empty when it succeeded. */
+export function reasonOf(result: CallResult): string {
+  if (!result.ok) return result.code;
+  return stringOf(objectOf(result.result)["reason"]);
+}
+
+const ROOM_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"; // LLD 3 section 2.4, the RoomCode alphabet
+const GAME_ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"; // GameId: 20 alphanumeric
+
+function randomFrom(alphabet: string, length: number): string {
+  let out = "";
+  for (let i = 0; i < length; i += 1) out += alphabet[randomInt(alphabet.length)];
+  return out;
+}
+
+/** A random valid room code with no game behind it: a real code cannot collide and `code_code` does not accumulate. */
+const randomRoomCode = (): string => randomFrom(ROOM_CODE_ALPHABET, 4);
+/** A random, absent GameId: uniform `NOT_FOUND` either way, so the probe never names a real game. */
+const randomGameId = (): string => randomFrom(GAME_ID_ALPHABET, 20);
+/** 22 base64url characters, so `rejoin` takes its hash path instead of the malformed-input path. */
+const randomSecret = (): string => randomBytes(16).toString("base64url");
+
+async function checkLobby(d: SmokeDeps, appCheckToken: string, reasons: string[]): Promise<void> {
+  const body = { v: CONTRACT_V, target: { code: randomRoomCode() } };
+
+  const withToken = await d.call("lobbyInfo", body, appCheckToken);
+  if (!withToken.ok) {
+    reasons.push(`lobbyInfo with an App Check token failed: ${withToken.code} (HTTP ${withToken.status}); the pre-join peek must be reachable from the web client`);
+    return;
+  }
+  const result = objectOf(withToken.result);
+  if (result["ok"] !== true) {
+    reasons.push(`lobbyInfo with an App Check token was rejected: ${reasonOf(withToken) || "unknown reason"}; an unused valid room code must answer ok:true, joinable:false`);
+    return;
+  }
+  if (result["joinable"] !== false) {
+    reasons.push(`lobbyInfo for an unused room code answered joinable ${JSON.stringify(result["joinable"])}, want false`);
+    return;
+  }
+  d.log("lobbyInfo: ok (joinable false)");
+
+  const noToken = await d.call("lobbyInfo", body);
+  if (noToken.ok) {
+    reasons.push("a lobbyInfo call with no App Check token succeeded; App Check is not enforced on the callable");
+  } else if (!TOKENLESS_CODES.has(noToken.code)) {
+    reasons.push(`a lobbyInfo call with no App Check token answered ${noToken.code} (HTTP ${noToken.status}), want unauthenticated or failed-precondition`);
+  } else {
+    d.log(`lobbyInfo without App Check token: rejected (${noToken.code})`);
+  }
+}
+
+/** Exactly 12 calls: the 11th failure sets the lock, the 12th is refused, and no retry loop can extend it. */
+const XFF_CALLS = 12;
+
+async function checkXff(d: SmokeDeps, appCheckToken: string, reasons: string[]): Promise<void> {
+  const gameId = randomGameId();
+  const secret = randomSecret();
+  for (let index = 1; index <= XFF_CALLS; index += 1) {
+    // TEST-NET-2, distinct per call. Each header carries only the forged value: it is the leftmost entry a client can
+    // set, and Cloud Run appends the address it observed after it.
+    const headers = { "X-Forwarded-For": `198.51.100.${index}` };
+    const result = await d.call("rejoin", { v: CONTRACT_V, gameId, secret }, appCheckToken, headers);
+    const code = reasonOf(result).toUpperCase();
+
+    if (index === 1 && code === "RATE_LIMITED") {
+      // The runner's IP bucket is already locked by an earlier run within the hour: the boundary cannot be observed.
+      d.log("rejoin forged X-Forwarded-For probe: inconclusive (the runner's IP bucket is already locked; re-run after the hour)");
+      return;
+    }
+    if (index < XFF_CALLS) {
+      if (code !== "NOT_FOUND") {
+        reasons.push(`rejoin call ${index} of ${XFF_CALLS} with a forged leftmost X-Forwarded-For answered ${code || "no reason"}${result.ok ? "" : ` (HTTP ${result.status})`}, want NOT_FOUND: only the 12th call should meet the IP bucket's lock`);
+        return;
+      }
+      continue;
+    }
+    if (code === "RATE_LIMITED") {
+      d.log("rejoin forged X-Forwarded-For probe: ok (12 calls, the 12th locked the IP bucket: the last entry is the real address)");
+      return;
+    }
+    if (code === "NOT_FOUND") {
+      reasons.push(
+        `rejoin call ${XFF_CALLS} of ${XFF_CALLS} with a distinct forged leftmost X-Forwarded-For answered NOT_FOUND, not RATE_LIMITED: the limiter assumes Cloud Run appends the real address as the LAST X-Forwarded-For entry. If the front end did not append (or the limiter reads the first entry), every forged call looked like a different IP.`,
+      );
+      return;
+    }
+    reasons.push(`rejoin call ${XFF_CALLS} of ${XFF_CALLS} answered ${code || "no reason"}${result.ok ? "" : ` (HTTP ${result.status})`}, want RATE_LIMITED`);
+    return;
+  }
 }
 
 /** The likely missing permission when the caller may not query; granting it is the project owner's call. */
@@ -142,7 +244,11 @@ export async function smoke(o: SmokeOptions): Promise<SmokeOutcome> {
   }
 
   try {
-    if (reasons.length === 0) await checkPing(d, appCheckToken, reasons);
+    if (reasons.length === 0) {
+      await checkPing(d, appCheckToken, reasons);
+      if (reasons.length === 0) await checkLobby(d, appCheckToken, reasons);
+      if (reasons.length === 0) await checkXff(d, appCheckToken, reasons);
+    }
     // Independent of App Check (server credentials bypass it), so the queries run whatever the ping found.
     await checkQueries(d, reasons);
   } finally {
@@ -192,11 +298,13 @@ async function request(url: string, init: { method?: string; headers?: Record<st
 }
 
 function callCallable(project: string): SmokeDeps["call"] {
-  return async (name, data, appCheckToken) => {
-    const headers: Record<string, string> = appCheckToken === undefined ? {} : { "X-Firebase-AppCheck": appCheckToken };
+  return async (name, data, appCheckToken, headers) => {
+    const requestHeaders: Record<string, string> = { "Content-Type": "application/json" };
+    if (appCheckToken !== undefined) requestHeaders["X-Firebase-AppCheck"] = appCheckToken;
+    if (headers) Object.assign(requestHeaders, headers);
     const res = await fetch(`https://${REGION}-${project}.cloudfunctions.net/${name}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: requestHeaders,
       body: JSON.stringify({ data }),
     });
     const text = await res.text();
