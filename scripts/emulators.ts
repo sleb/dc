@@ -1,3 +1,4 @@
+import { spawn as spawnProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -23,6 +24,8 @@ export interface EmulatorState {
   project: string;
   log: string;
   startedAt: number;
+  /** The command the pid should be running, so a reused pid is not mistaken for the harness. */
+  command: string[];
 }
 
 /** The environment `emulators:exec` gives its child, reduced to what these suites read. */
@@ -94,7 +97,8 @@ export async function readState(path: string): Promise<EmulatorState | null> {
     const parsed = JSON.parse(await readFile(path, "utf8")) as Partial<EmulatorState>;
     if (typeof parsed.pid !== "number" || !Number.isInteger(parsed.pid) || parsed.pid <= 0) return null;
     if (typeof parsed.project !== "string" || typeof parsed.log !== "string" || typeof parsed.startedAt !== "number") return null;
-    return { pid: parsed.pid, project: parsed.project, log: parsed.log, startedAt: parsed.startedAt };
+    if (!Array.isArray(parsed.command) || parsed.command.length === 0 || !parsed.command.every((c) => typeof c === "string")) return null;
+    return { pid: parsed.pid, project: parsed.project, log: parsed.log, startedAt: parsed.startedAt, command: parsed.command };
   } catch {
     return null;
   }
@@ -104,9 +108,26 @@ export function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch (e) {
-    return (e as { code?: string }).code === "EPERM";
+  } catch {
+    return false;
   }
+}
+
+/** The command line of `pid`, or null when the process does not exist or `ps` is unavailable. */
+export function processCommand(pid: number): string | null {
+  const p = Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  if (p.exitCode !== 0) return null;
+  const text = p.stdout.toString().trim();
+  return text === "" ? null : text;
+}
+
+/** True when `pid` is still the process the state file recorded, not a pid the OS reused after a reboot. */
+export function commandMatches(pid: number, command: string[]): boolean {
+  const actual = processCommand(pid);
+  if (actual === null) return false;
+  const executable = command[0] ?? "";
+  const marker = executable.includes("bun") ? "emulators:start" : executable;
+  return marker !== "" && actual.includes(marker);
 }
 
 interface Deps {
@@ -151,14 +172,28 @@ function makeDeps(root: string): Deps {
     spawn: (command, opts) => {
       const fd = openSync(opts.logPath, "w");
       try {
-        const proc = Bun.spawn(command, { cwd: opts.cwd, env: opts.env, stdin: "ignore", stdout: fd, stderr: fd });
+        const proc = spawnProcess(command[0] ?? "", command.slice(1), {
+          cwd: opts.cwd,
+          env: opts.env,
+          detached: true,
+          stdio: ["ignore", fd, fd],
+        });
         proc.unref();
+        if (proc.pid === undefined) throw new Error("emulators: failed to start the emulator process");
         return { pid: proc.pid };
       } finally {
         closeSync(fd);
       }
     },
-    kill: (pid, signal) => process.kill(pid, signal),
+    kill: (pid, signal) => {
+      try {
+        // The child is a process-group leader (detached); signal the group so firebase and Java go with it.
+        process.kill(-pid, signal);
+      } catch (e) {
+        if ((e as { code?: string }).code !== "ESRCH") throw e;
+        process.kill(pid, signal);
+      }
+    },
     alive: isAlive,
     sleep,
     now: () => Date.now(),
@@ -208,7 +243,7 @@ export interface StartOptions {
 export async function start(o: StartOptions): Promise<{ started: boolean; state: EmulatorState }> {
   const d: Deps = { ...makeDeps(o.root), ...o.deps };
   const existing = await readState(o.statePath);
-  if (existing && d.alive(existing.pid)) {
+  if (existing && d.alive(existing.pid) && commandMatches(existing.pid, existing.command)) {
     d.log(`emulators: already running (pid ${existing.pid}); ${existing.log}`);
     return { started: false, state: existing };
   }
@@ -217,18 +252,28 @@ export async function start(o: StartOptions): Promise<{ started: boolean; state:
   if (o.build) {
     requireNode22();
     await d.build();
-    await d.writeSecrets();
   }
+  await d.writeSecrets();
   const project = o.project ?? PROJECT;
-  const { pid } = d.spawn(startCommand(project), { cwd: o.root, env: process.env, logPath: o.logPath });
+  const command = startCommand(project);
+  const { pid } = d.spawn(command, { cwd: o.root, env: process.env, logPath: o.logPath });
   const ready = await waitForReady({ logPath: o.logPath, pid, timeoutMs: o.timeoutMs, deps: { read: d.read, alive: d.alive, sleep: d.sleep, now: d.now } });
   if (!ready.ok) {
-    d.kill(pid, "SIGINT");
-    await d.sleep(300);
-    if (d.alive(pid)) d.kill(pid, "SIGKILL");
+    const signal = (s: NodeJS.Signals) => {
+      try {
+        d.kill(pid, s);
+      } catch (e) {
+        if ((e as { code?: string }).code !== "ESRCH" && (e as { code?: string }).code !== "EPERM") throw e;
+      }
+    };
+    signal("SIGINT");
+    for (let i = 0; i < 8 && d.alive(pid); i += 1) await d.sleep(POLL_MS);
+    signal("SIGTERM");
+    for (let i = 0; i < 8 && d.alive(pid); i += 1) await d.sleep(POLL_MS);
+    signal("SIGKILL");
     throw new Error(ready.reason);
   }
-  const state: EmulatorState = { pid, project, log: o.logPath, startedAt: d.now() };
+  const state: EmulatorState = { pid, project, log: o.logPath, startedAt: d.now(), command };
   await d.write(o.statePath, `${JSON.stringify(state)}\n`);
   d.log(`emulators: ready (pid ${pid}) auth :${PORT.auth}, firestore :${PORT.firestore}, functions :${PORT.functions}`);
   return { started: true, state };
@@ -246,14 +291,26 @@ export async function stop(o: StopOptions): Promise<{ stopped: boolean }> {
     d.log("emulators: not running");
     return { stopped: false };
   }
-  if (d.alive(state.pid)) {
-    d.kill(state.pid, "SIGINT");
-    for (let i = 0; i < 40 && d.alive(state.pid); i += 1) await d.sleep(POLL_MS);
-    if (d.alive(state.pid)) {
-      d.kill(state.pid, "SIGTERM");
-      for (let i = 0; i < 20 && d.alive(state.pid); i += 1) await d.sleep(POLL_MS);
-    }
-    if (d.alive(state.pid)) d.kill(state.pid, "SIGKILL");
+  const ours = d.alive(state.pid) && commandMatches(state.pid, state.command);
+  if (ours) {
+    const signal = (s: NodeJS.Signals) => {
+      try {
+        d.kill(state.pid, s);
+      } catch (e) {
+        // The process can exit between the liveness check and the signal, or belong to another user after a pid
+        // reuse; either way it is not ours to keep retrying.
+        if ((e as { code?: string }).code !== "ESRCH" && (e as { code?: string }).code !== "EPERM") throw e;
+      }
+    };
+    signal("SIGINT");
+    for (let i = 0; i < 20 && d.alive(state.pid); i += 1) await d.sleep(POLL_MS);
+    // Signal the group again even when the parent has exited: a non-interactive shell leaves background jobs that
+    // ignored SIGINT, and the Firebase CLI/Java are exactly those children.
+    signal("SIGTERM");
+    for (let i = 0; i < 20 && d.alive(state.pid); i += 1) await d.sleep(POLL_MS);
+    signal("SIGKILL");
+  } else {
+    d.log(`emulators: stale state (pid ${state.pid} is not the harness); removing`);
   }
   await d.remove(o.statePath);
   d.log(`emulators: stopped (pid ${state.pid})`);
@@ -268,17 +325,24 @@ export interface RebuildOptions {
   deps?: Partial<Deps>;
 }
 
+/** A generated `dist/.env.local` is restored after a build; a developer's `functions/.env.local` is not overwritten. */
+export const generatedEnvToRestore = (source: string | null, snapshot: string | null): string | null => (source === null ? snapshot : null);
+
 /** Rebuilds `functions/dist` under a running emulator, restores the generated env files and waits for the reload. */
 export async function rebuild(o: RebuildOptions): Promise<void> {
   const d: Deps = { ...makeDeps(o.root), ...o.deps };
   const state = await readState(o.statePath);
-  if (!state || !d.alive(state.pid)) throw new Error("emulators are not running; run `bun run emulators:start` first");
+  if (!state || !d.alive(state.pid) || !commandMatches(state.pid, state.command))
+    throw new Error("emulators are not running; run `bun run emulators:start` first");
   requireNode22();
   const envLocal = join(o.root, "functions/dist/.env.local");
+  const sourceEnvLocal = join(o.root, "functions/.env.local");
   const snapshot = await d.read(envLocal);
+  const source = await d.read(sourceEnvLocal);
   const before = (await d.read(o.logPath))?.length ?? 0;
   await d.build();
-  if (snapshot !== null) await d.write(envLocal, snapshot);
+  const restore = generatedEnvToRestore(source, snapshot);
+  if (restore !== null) await d.write(envLocal, restore);
   await d.writeSecrets();
   const timeoutMs = o.timeoutMs ?? 30_000;
   const startedAt = d.now();
@@ -313,14 +377,15 @@ if (import.meta.main) {
       await rebuild({ root, statePath, logPath });
     } else if (parsed.kind === "status") {
       const state = await readState(statePath);
-      if (!state || !isAlive(state.pid)) {
+      if (!state || !isAlive(state.pid) || !commandMatches(state.pid, state.command)) {
         console.log("emulators: not running");
         process.exit(1);
       }
       console.log(`emulators: running (pid ${state.pid}) auth :${PORT.auth}, firestore :${PORT.firestore}, functions :${PORT.functions}; ${state.log}`);
     } else {
       const state = await readState(statePath);
-      if (!state || !isAlive(state.pid)) throw new Error("emulators are not running; run `bun run emulators:start` first");
+      if (!state || !isAlive(state.pid) || !commandMatches(state.pid, state.command))
+        throw new Error("emulators are not running; run `bun run emulators:start` first");
       if (parsed.rebuild) await rebuild({ root, statePath, logPath });
       const proc = Bun.spawn(parsed.command, { cwd: root, env: emulatorEnv(process.env, state.project), stdin: "inherit", stdout: "inherit", stderr: "inherit" });
       process.exit(await proc.exited);

@@ -55,7 +55,7 @@ Sections, in this order:
 
 1. **How TDD applies** (the mapping above).
 2. **Acceptance criteria** (current and proposed).
-3. **Verification matrix**: ID, what is asserted, how it is checked, how it is created. For code steps this is the list of tests or properties and the LLD clause each covers. Name the **step gate** (the affected tests plus `typecheck`, `lint` and the secret scan) and the **slice gate** (the full suite, emulator suites and builds) separately. A phase gate is the narrowest check that proves that phase; do not plan a full `bun run test` per phase or per commit. The full suite runs once at the slice gate, after the cross-step review.
+3. **Verification matrix**: ID, what is asserted, how it is checked, how it is created. For code steps this is the list of tests or properties and the LLD clause each covers. Name the **step gate** (the affected tests, `test:policy`, `typecheck`, `lint` and the secret scan) and the **slice gate** (the full suite, emulator suites and builds) separately. A phase gate is the narrowest check that proves that phase; do not plan a full `bun run test` per phase or per commit. The full suite runs once at the slice gate, after the cross-step review.
 4. **Phases**, each with a gate and a commit message:
    - Phase 0 preflight (branch `step/N.M-short-name` off `main`, or the batch branch the orchestrator names; prerequisites, tool versions)
    - Phase 1 red

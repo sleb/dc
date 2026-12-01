@@ -18,6 +18,7 @@ bun run typecheck               # tsc for every package, every test config and l
 bun run test                    # engine and contracts, functions unit and script tests, and the lint-policy tests; files run in parallel, one worker per core, slowest first
 BASE=<sha> bun run test:changed  # only the test files affected by changes since <sha>, same paths and runner as `test`
 BASE=<sha> bun run test:changed:web  # the web half of the same selection, under happy-dom
+bun run test:policy             # policy tests that read repo files from disk; --changed cannot select them
 bun run test:timings            # the same run, rewriting test-timings.json (the order of that run); needed when a test file is added, removed or renamed (that run still reports the policy test red, since it reads the old file; the next run is green)
 bun run test:lint               # just the policy tests (they prove each lint and tsconfig rule fires); also part of `test`
 bun run test:web                # web tests under happy-dom, in a separate process
@@ -50,8 +51,10 @@ The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest leve
 | Level | When | What runs |
 |---|---|---|
 | Red/green | every TDD cycle | the test file(s) the plan names, for example `bun test functions/src/api/ip.test.ts` or `bun test packages/engine/test/... -t "<name>"` |
-| Step | before a step report, and after its review fixes | `BASE=<step-base> bun run test:changed`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks below |
+| Step | before a step report, and after its review fixes | `BASE=<step-base> bun run test:changed && bun run test:policy`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks below |
 | Slice / PR | once, after the cross-step review and its fixes | `bun run test`, `test:web`, `test:rules`, `test:integration:logs`, `test:hosting`, `build:web`, `fixtures:views`, `check-web-size`, `scan-secrets` |
+
+`--changed` follows the import graph, so it misses policy tests that read `package.json`, `test-timings.json`, `firebase.json`, `firestore.indexes.json`, the LLDs or the skills from disk; `test:policy` runs those roots every step.
 
 Conditional step checks:
 
@@ -59,6 +62,7 @@ Conditional step checks:
 - `firestore.rules` or `rules-test` changed: `bun run test:rules`
 - a test file was added, removed or renamed: `bun run test:timings`
 - the projector's committed views changed: `bun run fixtures:views && git diff --exit-code`
+- `functions/src`, `functions/test-integration`, `firestore.rules` or `firebase.json` changed: `bun scripts/emulators.ts exec -- bun test --changed=<step-base> functions/test-integration --timeout 30000`
 
 If a step's acceptance is an emulator behaviour, start the persistent harness once (`bun run emulators:start` with Node 22 on `PATH`), rebuild after a functions change (`bun run emulators:rebuild`), and run one red and one green file with `bun scripts/emulators.ts exec -- bun test <file> --timeout 30000`. Stop it before the slice gate (`bun run emulators:stop`); the isolated `test:integration:logs` remains the authoritative run. The harness state and log live in `functions/dist/` and are not committed.
 

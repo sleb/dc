@@ -2,9 +2,9 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { tmp } from "../functions/scripts/fixtures";
-import { PORT, PROJECT, emulatorEnv, parseArgs } from "./emulators";
+import { PORT, PROJECT, emulatorEnv, generatedEnvToRestore, parseArgs } from "./emulators";
 
-// The persistent emulator harness (gate ladder, #92): start the Auth/Firestore/Functions emulators once, run targeted
+// The persistent emulator harness (gate ladder): start the Auth/Firestore/Functions emulators once, run targeted
 // integration files against them, and stop them at the end of the slice. These tests use a fake `emulators:start`
 // process: they prove the lifecycle, the environment it hands to `exec`, and the state file, without binding ports.
 
@@ -108,7 +108,9 @@ test("E3 start is ready and idempotent; exec inherits the emulator environment; 
 
     const status = run(["status"], f.env);
     expect(status.exitCode).toBe(0);
-    expect(status.stdout.toString()).toContain("running");
+    expect(status.stdout.toString()).toContain("emulators: running (pid");
+
+    expect(await Bun.file(join(f.dir, "functions/dist/.secret.local")).exists()).toBe(true);
 
     const exec = run(["exec", "--", "sh", "-c", 'printf %s "$FIRESTORE_EMULATOR_HOST"'], f.env);
     expect(exec.exitCode).toBe(0);
@@ -147,4 +149,66 @@ sleep 10
   const pid = Number((await readFile(f.pidFile, "utf8")).trim());
   await Bun.sleep(300);
   expect(alive(pid)).toBe(false);
+});
+
+test("E6 stop signals the process group, so an emulator child does not survive", async () => {
+  const f = await fakeEmulator(`#!/bin/sh
+sleep 60 & echo $! > "$CHILD_PID_FILE"
+echo "$$" > "$PID_FILE"
+echo "All emulators ready! It is now safe to connect your app."
+trap 'exit 0' INT TERM
+while :; do sleep 0.2; done
+`);
+  f.env["CHILD_PID_FILE"] = join(f.dir, "child.pid");
+  let child = 0;
+  try {
+    expect(run(["start", "--no-build", "--timeout", "5"], f.env).exitCode).toBe(0);
+    child = Number((await readFile(join(f.dir, "child.pid"), "utf8")).trim());
+    expect(alive(child)).toBe(true);
+    expect(run(["stop"], f.env).exitCode).toBe(0);
+    await Bun.sleep(300);
+    expect(alive(child)).toBe(false);
+  } finally {
+    run(["stop"], f.env);
+    if (child > 0) {
+      try {
+        process.kill(child, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  }
+});
+
+test("E7 a state file whose pid is another live process is stale, and its process is not killed", async () => {
+  const f = await fakeEmulator(READY_AND_WAIT);
+  const unrelated = Bun.spawn(["sleep", "30"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  const unrelatedPid = unrelated.pid;
+  if (unrelatedPid === undefined) throw new Error("could not start the unrelated process");
+  await writeFile(
+    join(f.dir, "state.json"),
+    `${JSON.stringify({ pid: unrelatedPid, project: PROJECT, log: join(f.dir, "old.log"), startedAt: 0, command: ["/not-the-emulator"] })}\n`,
+  );
+  try {
+    const started = run(["start", "--no-build", "--timeout", "5"], f.env);
+    expect(started.exitCode).toBe(0);
+    expect(started.stdout.toString()).toContain("emulators: ready");
+    expect((JSON.parse(await readFile(join(f.dir, "state.json"), "utf8")) as { pid: number }).pid).not.toBe(unrelatedPid);
+    expect(run(["stop"], f.env).exitCode).toBe(0);
+    await Bun.sleep(200);
+    expect(alive(unrelatedPid)).toBe(true);
+  } finally {
+    run(["stop"], f.env);
+    try {
+      process.kill(unrelatedPid, "SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+});
+
+test("E8 a developer functions/.env.local is not overwritten by a generated snapshot", () => {
+  expect(generatedEnvToRestore("A=1", "B=2")).toBeNull();
+  expect(generatedEnvToRestore(null, "B=2")).toBe("B=2");
+  expect(generatedEnvToRestore(null, null)).toBeNull();
 });
