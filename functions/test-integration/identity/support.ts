@@ -52,9 +52,9 @@ async function identityHost(): Promise<Session> {
 }
 
 /** createGame through the real callable, so the join suites start from the production creation path. */
-export async function createGame(hostName = "Host"): Promise<Created> {
+export async function createGame(hostName = "Host", settings?: Record<string, unknown>): Promise<Created> {
   const host = await identityHost();
-  const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName }));
+  const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName, ...(settings === undefined ? {} : { settings }) }));
   if (!res.ok) throw new Error(`createGame rejected: ${JSON.stringify(res)}`);
   return { gameId: res.gameId, roomCode: res.roomCode, inviteUrl: res.inviteUrl, host };
 }
@@ -151,7 +151,7 @@ export async function recordSentinels(values: string[]): Promise<void> {
 }
 
 /** The identity buckets, cleared once per suite file so a prior file's counters cannot decide this one. */
-const KINDS = ["code_ip", "code_code", "invite_ip", "join_ip", "join_game_code", "join_game_invite"] as const;
+const KINDS = ["code_ip", "code_code", "invite_ip", "join_ip", "join_game_code", "join_game_invite", "create_uid", "create_ip", "rejoin_fail_ip", "rejoin_fail_game", "reissue_uid", "spectate_ip", "delete_uid"] as const;
 beforeAll(async () => {
   const snap = await db.collection("rateLimits").where("kind", "in", [...KINDS]).get();
   await Promise.all(snap.docs.map((d) => d.ref.delete()));
