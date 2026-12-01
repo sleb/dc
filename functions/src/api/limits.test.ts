@@ -253,7 +253,7 @@ describe("V4 the 21-row bucket table", () => {
     expect(env.has("RATE_LIMIT_EMAIL_ADDR")).toBe(false);
   });
 
-  test("H3 the demo emulator env sets APP_ORIGIN only and never opens the emulator gate (R5)", async () => {
+  test("H3 the demo emulator env sets APP_ORIGIN and the emulator-only email cap, and never opens the emulator gate (R5)", async () => {
     const text = await Bun.file(join(import.meta.dir, "../../.env.demo-deepcuts")).text();
     const env = new Map<string, string>();
     for (const line of text.split("\n")) {
@@ -262,8 +262,11 @@ describe("V4 the 21-row bucket table", () => {
       const i = t.indexOf("=");
       if (i > 0) env.set(t.slice(0, i), t.slice(i + 1));
     }
-    expect([...env.keys()]).toEqual(["APP_ORIGIN"]);
+    // The Auth emulator invokes `beforeEmailSent` on every host creation, and the integration suite creates more hosts
+    // than the staging 20/h cap; the cap itself is H6's unit table and staging keeps its own value.
+    expect([...env.keys()].sort()).toEqual(["APP_ORIGIN", "RATE_LIMIT_EMAIL_IP"]);
     expect(env.get("APP_ORIGIN")).toMatch(/^https?:\/\//);
+    expect(env.get("RATE_LIMIT_EMAIL_IP")).toBe("1000");
     expect(text).not.toMatch(/^\s*(export\s+)?FUNCTIONS_EMULATOR\s*=/m);
   });
 
