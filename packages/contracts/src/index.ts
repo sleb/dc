@@ -4,6 +4,7 @@ export * from "./errors";
 export * from "./host";
 export * from "./identity";
 export * from "./ids";
+export * from "./json-schema";
 export * from "./limits";
 export * from "./ping";
 export * from "./settings";

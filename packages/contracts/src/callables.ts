@@ -50,8 +50,10 @@ export type CommandResponse = z.infer<typeof CommandResponseSchema>;
 
 /**
  * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate
- * from. `command` (#40), the four host pairs (#41) and `joinGame`/`lobbyInfo` (#42); `rejoin`, the push pair and the rest
- * of LLD 4 arrive with #44/#43.
+ * from. All eleven v1 rows are here: `command` (#40), the four host pairs (#41), `joinGame`/`lobbyInfo` (#42) and the
+ * four identity pairs (#43). `packages/contracts/compat/v{CONTRACT_V}.json` is the frozen JSON Schema of every pair,
+ * compared on every PR by `bun run test:compat` under the additive rules of LLD 5 section 2.6; `bun run
+ * contracts:snapshot` regenerates it. The push pair (`registerPush`/`unregisterPush`) stays in M6.
  */
 export const CALLABLES = {
   command: { req: CommandEnvelopeSchema, res: CommandResponseSchema },
