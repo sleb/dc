@@ -25,6 +25,7 @@ export { rejoin } from "./identity/rejoin";
 export { reissueRejoinLink } from "./identity/reissue";
 export { identityOutbox } from "./identity/revoke";
 export { deleteGame, deletionRunner } from "./identity/delete";
+export { spectate } from "./identity/spectate";
 export { beforeEmailSent } from "./api/emailGuard";
 export { gate } from "./gate";
 export { storeHarness } from "./harness/store";
