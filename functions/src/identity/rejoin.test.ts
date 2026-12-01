@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { GameDoc } from "../store/types";
 import { BUCKETS } from "../api/limits";
+import type { LimitSpec } from "../api/limits";
+import { hashSecret } from "./seat";
 import type { SeatDoc } from "./seat";
 import { rejoinBody, rejoinLimits } from "./rejoin";
 import type { RejoinStore } from "./rejoin";
@@ -14,7 +16,7 @@ const OTHER = "h".repeat(20);
 const PID = "p_abcdef27";
 const UID = `seat:${GAME}:${PID}`;
 const SECRET = "a".repeat(22);
-const HASH = "h".repeat(43);
+const HASH = hashSecret(GAME, "a".repeat(22));
 
 const seat = (over: Partial<SeatDoc> = {}): SeatDoc => ({
   uid: UID,
@@ -132,14 +134,14 @@ describe("V2 the failure counter", () => {
   });
 
   test("a hit writes no failure and the buckets are keyed by the claimed gameId and the IP hash only", () => {
-    const specs = rejoinLimits({ db: {} as never, uid: null, provider: "custom", ipHash: "ip-hash", input: { v: 1, gameId: GAME, secret: SECRET } });
+    const specs = rejoinLimits({ db: {} as never, uid: null, provider: "custom", ipHash: "ip-hash", input: { v: 1, gameId: GAME, secret: SECRET } }) as readonly LimitSpec[];
     expect(specs).toEqual([
       { kind: "rejoin_fail_ip", raw: "ip-hash", limit: BUCKETS.rejoin_fail_ip.limit.value(), windowMs: BUCKETS.rejoin_fail_ip.windowMs, lockMs: BUCKETS.rejoin_fail_ip.lockMs, mode: "failure" },
       { kind: "rejoin_fail_game", raw: GAME, limit: BUCKETS.rejoin_fail_game.limit.value(), windowMs: BUCKETS.rejoin_fail_game.windowMs, lockMs: BUCKETS.rejoin_fail_game.lockMs, mode: "failure" },
     ]);
     expect(JSON.stringify(specs)).not.toContain(SECRET);
     // A long claimed id is sliced, as the handler does, so the counter cannot hold an unbounded string.
-    const long = rejoinLimits({ db: {} as never, uid: null, provider: "custom", ipHash: null, input: { v: 1, gameId: "g".repeat(80), secret: SECRET } });
+    const long = rejoinLimits({ db: {} as never, uid: null, provider: "custom", ipHash: null, input: { v: 1, gameId: "g".repeat(80), secret: SECRET } }) as readonly LimitSpec[];
     expect(long[1]?.raw).toBe("g".repeat(64));
   });
 });

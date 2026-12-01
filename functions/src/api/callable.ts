@@ -109,6 +109,46 @@ export const RT = {
     concurrency: 80,
     secrets: [...LIMIT_SECRETS],
   },
+  /** The rejoin shape (LLD 5 section 3.2): 15 s, 40 concurrency, both salts; no derivation key (it verifies a hash). */
+  rejoin: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 15,
+    minInstances: 0,
+    maxInstances: 10,
+    concurrency: 40,
+    secrets: [...LIMIT_SECRETS],
+  },
+  /** The spectator shape: the lobby row of LLD 5 section 3.2. */
+  spectate: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 10,
+    minInstances: 0,
+    maxInstances: 10,
+    concurrency: 80,
+    secrets: [...LIMIT_SECRETS],
+  },
+  /** The reissue shape (LLD 5 section 3.2): 20 s, the host shape's instance caps. */
+  reissue: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 20,
+    minInstances: 0,
+    maxInstances: 3,
+    concurrency: 20,
+    secrets: [...LIMIT_SECRETS],
+  },
+  /** The deleteGame shape (LLD 5 section 3.2): 30 s; phase 0 is one command transaction, not the cascade. */
+  delete: {
+    memory: "256MiB",
+    cpu: 1,
+    timeoutSeconds: 30,
+    minInstances: 0,
+    maxInstances: 5,
+    concurrency: 20,
+    secrets: [...LIMIT_SECRETS],
+  },
   /** The emulator-only store harness (#33, never deployed): room for the integration suites. */
   harness: {
     memory: "256MiB",

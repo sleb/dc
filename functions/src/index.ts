@@ -21,6 +21,7 @@ export const ping = defineCallable({
 export { command } from "./command";
 export { createGame, hostProfile, listGamesByHost, signOutEverywhere } from "./identity/host";
 export { joinGame, lobbyInfo } from "./identity/join";
+export { rejoin } from "./identity/rejoin";
 export { beforeEmailSent } from "./api/emailGuard";
 export { gate } from "./gate";
 export { storeHarness } from "./harness/store";
