@@ -146,6 +146,7 @@ export const UNIMPLEMENTED_KEYWORDS = [
   "if",
   "then",
   "else",
+  "patternProperties",
   "dependentRequired",
   "dependentSchemas",
   "unevaluatedProperties",
@@ -169,6 +170,10 @@ function walkSchemas(schema: unknown, path: string, visit: (node: JsonSchema, at
   const node = schema as JsonSchema;
   visit(node, path);
   for (const [key, entry] of Object.entries(objectOf(node["properties"]))) walkSchemas(entry, child(child(path, "properties"), key), visit);
+  // `patternProperties` is a map of pattern to schema, like `properties` but keyed by a regex. The keyword itself is
+  // unimplemented (so the gate fails closed on any node carrying it), but walking its values still names a nested
+  // unsupported keyword at the exact path instead of only the carrying node.
+  for (const [key, entry] of Object.entries(objectOf(node["patternProperties"]))) walkSchemas(entry, child(child(path, "patternProperties"), key), visit);
   for (const key of SCHEMA_CHILD_ARRAYS) {
     const arms = node[key];
     if (Array.isArray(arms)) arms.forEach((entry, index) => walkSchemas(entry, child(child(path, key), index), visit));

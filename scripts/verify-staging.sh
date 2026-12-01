@@ -226,7 +226,7 @@ v7() {
 
 v8() {
   need_project || return 0
-  local fn ci compute_sa
+  local fn ci compute_sa signer
   fn="$(gcloud iam service-accounts describe "$FN_SA" --format='value(email)' 2>/dev/null)"
   ci="$(gcloud iam service-accounts describe "$CI_SA" --format='value(email)' 2>/dev/null)"
   compute_sa="$(project_number)-compute@developer.gserviceaccount.com"
@@ -242,17 +242,6 @@ v8() {
         | jqr '.bindings[]? | select(.role == "roles/iam.serviceAccountUser") | .members[]' \
         | grep -qx "serviceAccount:$CI_SA" || bad "ci-deployer lacks roles/iam.serviceAccountUser on fn-runtime"
     fi
-  fi
-  # #44: the smoke's identity probe is enabled by a GitHub variable naming the signing account. When it is set (and
-  # non-empty), ci-deployer must be able to ask IAM to sign as that account. Unset means the probe logs a skip line.
-  have gh || { bad "gh not installed; SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX and the I1 ci-deployer->fn-runtime roles/iam.serviceAccountTokenCreator binding were not checked"; return 0; }
-  local signer
-  signer="$(gh variable list --repo "$REPO" --json name,value --jq ".[] | select(.name == \"SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX\") | .value" 2>/dev/null)"
-  if [ -n "$signer" ]; then
-    [ "$signer" = "$FN_SA" ] || bad "GitHub variable SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX is '$signer', not $FN_SA (the smoke signs as fn-runtime)"
-    gcloud iam service-accounts get-iam-policy "$FN_SA" --format=json 2>/dev/null \
-      | jqr '.bindings[]? | select(.role == "roles/iam.serviceAccountTokenCreator") | .members[]' \
-      | grep -qx "serviceAccount:$CI_SA" || bad "ci-deployer lacks roles/iam.serviceAccountTokenCreator on fn-runtime, but SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX enables the smoke identity probe"
   fi
   # The functions deploy attaches the App Engine default service account to the Cloud Functions it touches, so the
   # deployer needs ActAs on that one account (found in #16's first CI deploy). Service-account level, not project-wide.
@@ -272,6 +261,20 @@ v8() {
     bad "default compute service account still has roles/editor"
   fi
   same_set "default compute service account build roles" "$(roles_of "$compute")" $COMPUTE_BUILD_ROLES
+  # #44: the smoke's identity probe is enabled by a GitHub variable naming the signing account. When it is set (and
+  # non-empty), ci-deployer must be able to ask IAM to sign as that account. Unset means the probe logs a skip line.
+  # This block runs last because it needs gh: a gh-less run must still report every check above.
+  if have gh; then
+    signer="$(gh variable list --repo "$REPO" --json name,value --jq ".[] | select(.name == \"SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX\") | .value" 2>/dev/null)"
+    if [ -n "$signer" ]; then
+      [ "$signer" = "$FN_SA" ] || bad "GitHub variable SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX is '$signer', not $FN_SA (the smoke signs as fn-runtime)"
+      gcloud iam service-accounts get-iam-policy "$FN_SA" --format=json 2>/dev/null \
+        | jqr '.bindings[]? | select(.role == "roles/iam.serviceAccountTokenCreator") | .members[]' \
+        | grep -qx "serviceAccount:$CI_SA" || bad "ci-deployer lacks roles/iam.serviceAccountTokenCreator on fn-runtime, but SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX enables the smoke identity probe"
+    fi
+  else
+    bad "gh not installed; SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX and the I1 ci-deployer->fn-runtime roles/iam.serviceAccountTokenCreator binding were not checked"
+  fi
 }
 
 v9() {

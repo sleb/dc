@@ -290,6 +290,7 @@ test("CT18 a schema keyword the comparator does not implement fails closed on ei
     ["not", int()],
     ["prefixItems", [int()]],
     ["if", int()],
+    ["patternProperties", { "^x_": int() }],
     ["$ref", "#/$defs/thing"],
     ["$defs", { thing: int() }],
   ];
@@ -306,6 +307,12 @@ test("CT18 a schema keyword the comparator does not implement fails closed on ei
   const tuple = messages(one(obj({ v: int() })), one(obj({ v: { type: "array", items: [int()] } })));
   expect(tuple).toContain("items");
   expect(tuple).toContain("not implemented");
+
+  // A pattern-keyed record is a value schema per pattern: a change under it must not pass silently.
+  const patterned = (value: JsonSchema): JsonSchema => ({ type: "object", patternProperties: { "^x_": value }, additionalProperties: false });
+  const changedPattern = messages(one(obj({ v: patterned(str()) })), one(obj({ v: patterned(int()) })));
+  expect(changedPattern).toContain("patternProperties");
+  expect(changedPattern).toContain("not implemented");
 
   // The guard is fail-closed, not fail-loud-on-known-good: supported nodes pass.
   expect(compare(one(obj({ v: int() })), one(obj({ v: int() })))).toEqual([]);
