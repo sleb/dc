@@ -13,6 +13,7 @@ import {
   join,
   newKey,
   playerIdFor,
+  recordSentinels,
   seatDoc,
   seatSessionFromToken,
   secretFor,
@@ -73,6 +74,7 @@ describe("V16 reissue", () => {
     seatRefusal(await cmd(fromOldToken, g.gameId, "saveDraft", { red: [], green: [] }));
 
     const newSecret = secretOf(res.rejoinUrl);
+    await recordSentinels([newSecret, res.rejoinUrl]);
     const again = await rejoin(guestClient(), g.gameId, newSecret);
     expect(again.ok).toBe(true);
     if (!again.ok) throw new Error("unreachable");

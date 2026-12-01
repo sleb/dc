@@ -4,7 +4,7 @@ import { APP_ORIGIN, guestClient } from "../host/support";
 import type { Session as IdentitySession } from "../host/support";
 import { scriptedGame } from "../command/support/play";
 import type { Game as Table } from "../command/support/sessions";
-import { authAdmin, createGame, join, newKey, playerIdFor, seatSessionFromToken, secretFor, uidFor } from "./support";
+import { authAdmin, createGame, join, newKey, playerIdFor, recordSentinels, seatSessionFromToken, secretFor, uidFor } from "./support";
 
 // V23 (LLD 4 section 12.2, LLD 5 section 10.2): the M4 exit demo. A game from LOBBY to ENDED driven entirely over the
 // callables, with seats minted by the real `joinGame` and signed in; every body is strict-parsed with `sv`; then a second
@@ -44,6 +44,7 @@ describe("V23 the M4 exit demo", () => {
     const playerId = playerIdFor(c.gameId, first.key);
     const secret = secretFor(c.gameId, first.key);
     const second = await rejoin(c.gameId, secret);
+    await recordSentinels([secret, second.ok ? second.customToken : "no-token"]);
     expect(second).toMatchObject({ ok: true, playerId, sv: CONTRACT_V });
     if (!second.ok) throw new Error("unreachable");
     expect((await seatSessionFromToken(second.customToken)).uid).toBe(uidFor(c.gameId, first.key));

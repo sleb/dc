@@ -12,6 +12,7 @@ import {
   join,
   newKey,
   playerIdFor,
+  recordSentinels,
   seatDoc,
   seatSessionFromToken,
   secretFor,
@@ -46,6 +47,7 @@ describe("V13 rejoin over HTTP", () => {
     expect(res.playerId).toBe(playerId);
 
     const fresh = await seatSessionFromToken(res.customToken);
+    await recordSentinels([j.secret, res.customToken]);
     expect(fresh.uid).toBe(uid);
     const claims = await fresh.auth.currentUser?.getIdTokenResult();
     expect(claims?.claims["ep"]).toBe(0);
