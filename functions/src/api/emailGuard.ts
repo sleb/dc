@@ -14,7 +14,7 @@ import { normalizeIp } from "./ip";
 import { bucket, consume as consumeBuckets, hashIp, LOG_HASH_SALT, productionLimiter, RATE_LIMIT_HASH_SALT } from "./limits";
 import type { LimitSpec } from "./limits";
 import { RejectionError } from "./reject";
-import { REGION } from "./callable";
+import { FN_RUNTIME, REGION } from "./callable";
 
 /** What the handler needs: the per-IP consume and a log sink, both injectable for the unit table. */
 export interface EmailGuardDeps {
@@ -59,6 +59,6 @@ export function emailGuardHandler(d: EmailGuardDeps = productionEmailGuard): (ev
 
 /** LLD 5 section 3.2 and LLD 0 section 11: `us-central1`, both salts, the small host shape. */
 export const beforeEmailSent = onBeforeEmailSent(
-  { region: REGION, memory: "256MiB", cpu: 1, timeoutSeconds: 5, maxInstances: 3, concurrency: 20, secrets: [RATE_LIMIT_HASH_SALT, LOG_HASH_SALT] },
+  { region: REGION, serviceAccount: FN_RUNTIME, memory: "256MiB", cpu: 1, timeoutSeconds: 5, maxInstances: 3, concurrency: 20, secrets: [RATE_LIMIT_HASH_SALT, LOG_HASH_SALT] },
   emailGuardHandler(),
 );

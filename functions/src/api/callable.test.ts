@@ -229,7 +229,7 @@ test("H2 beforeEmailSent is exported and listed, and its built endpoint is us-ce
   expect(ep).toBeDefined();
   // The guard's shape is pinned here so LLD 5 section 3.2's sentence is true: same memory/cpu/concurrency as RT.host,
   // a 5 s timeout (blocking functions cap at 7 s), us-central1 and both salts.
-  expect(ep).toMatchObject({ region: ["us-central1"], availableMemoryMb: 256, cpu: 1, timeoutSeconds: 5, maxInstances: 3, concurrency: 20 });
+  expect(ep).toMatchObject({ region: ["us-central1"], serviceAccountEmail: FN_RUNTIME, availableMemoryMb: 256, cpu: 1, timeoutSeconds: 5, maxInstances: 3, concurrency: 20 });
   const secrets = ((ep?.secretEnvironmentVariables ?? []) as { key: string }[]).map((s) => s.key).sort();
   expect(secrets).toEqual(["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"]);
 });
