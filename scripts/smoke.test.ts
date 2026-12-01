@@ -68,6 +68,11 @@ function harness(o: Options = {}) {
     keyIds: [] as string[],
   };
   const ok = (result: unknown): CallResult => ({ ok: true, result });
+  // The staging model: Cloud Run appends the address it observed, and the limiter derives the bucket from the LAST
+  // entry. The 11th miss is still NOT_FOUND; the 12th meets the lock. A first-entry limiter would see every forged
+  // value as a new IP and never lock, which is exactly what S6 must catch.
+  const realClient = "203.0.113.250";
+  const rejoinCounts = new Map<string, number>();
   const deps: Partial<SmokeDeps> = {
     env: o.env ?? { APPCHECK_DEBUG_TOKEN: TOKEN },
     log: (line) => void rec.lines.push(line),
@@ -107,7 +112,11 @@ function harness(o: Options = {}) {
         rec.rejoinHeaders.push(headers);
         if (o.rejoin) return o.rejoin(index, data);
         // Staging: the 11th failure sets the lock and still answers NOT_FOUND; the 12th is refused.
-        return index < 12
+        const received = `${headers?.["X-Forwarded-For"] ?? ""}, ${realClient}`;
+        const derived = received.split(",").map((entry) => entry.trim()).filter(Boolean).at(-1) ?? "";
+        const count = (rejoinCounts.get(derived) ?? 0) + 1;
+        rejoinCounts.set(derived, count);
+        return count <= 11
           ? ok({ ok: false, reason: "NOT_FOUND", version: 0, sv: CONTRACT_V })
           : ok({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 60000, sv: CONTRACT_V });
       }
@@ -611,7 +620,15 @@ test("S11 the identity probe mints, signs in, checks ep, disables, refuses a fre
 });
 
 test("S11 an ID token whose ep claim is not 0 fails the probe", async () => {
-  const { deps, rec } = harness({ env: identityEnv, identity: { signIn: async () => ({ idToken: idTokenFor({ uid: UID, ep: 1 }) }) } });
+  const { deps, rec } = harness({
+    env: identityEnv,
+    identity: {
+      signIn: async (_token, index) => {
+        if (index === 1) return { idToken: idTokenFor({ uid: UID, ep: 1 }) };
+        throw new Error("USER_DISABLED");
+      },
+    },
+  });
   const out = await smoke({ project: PROJECT, deps });
   expect(out.ok).toBe(false);
   expect(out.reasons.join(" ")).toContain("ep");
