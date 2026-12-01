@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import type { Firestore } from "firebase-admin/firestore";
+import * as logger from "firebase-functions/logger";
 import type { GameId, PlayerId } from "@dc/contracts";
 import { guardFor, REGISTRY } from "./callable";
 import type { Seat } from "./seatGuard";
@@ -127,11 +128,23 @@ describe("V6 assertSeatLive refusals", () => {
     expect(stamped.updates).toEqual([]);
   });
 
-  test("a failed stamp is swallowed: the seat is live either way", async () => {
-    const db = {
-      doc: () => ({ get: async () => ({ data: () => ({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null }) }), update: async () => { throw new Error("lost write"); } }),
-    } as unknown as Firestore;
-    expect(await liveSeats.assertSeatLive(db, seat(), GAME, 2_000)).toBeUndefined();
+  test("a failed stamp is logged as seat.stamp.error and the seat is live either way", async () => {
+    // The join key is a credential until the stamp lands (K-C, ID19), so a persistent write failure must be visible.
+    // The call still succeeds: a seat read must not fail because its one bookkeeping write did.
+    const written: Record<string, unknown>[] = [];
+    const spy = spyOn(logger, "write").mockImplementation((entry) => void written.push({ ...entry }));
+    try {
+      const db = {
+        doc: () => ({ get: async () => ({ data: () => ({ uid: UID, epoch: 0, notBefore: 0, revokedAt: null, firstSignInAt: null }) }), update: async () => { throw new Error("lost write"); } }),
+      } as unknown as Firestore;
+      expect(await liveSeats.assertSeatLive(db, seat(), GAME, 2_000)).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(written.map((w) => w["event"])).toEqual(["seat.stamp.error"]);
+    // Only the ids: no token, secret or seat document value (P19's rule for log lines).
+    expect(Object.keys(written[0] ?? {}).sort()).toEqual(["event", "gameId", "message", "playerId", "severity"]);
+    expect(written[0]).toMatchObject({ event: "seat.stamp.error", gameId: GAME, playerId: PLAYER });
   });
 
   test("a refusal never writes, even when firstSignInAt is null", async () => {

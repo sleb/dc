@@ -15,6 +15,7 @@ export type LogEvent =
   | "rate.limited"
   | "ip.unresolved"
   | "api.error"
+  | "seat.stamp.error"
   | "email.guard.error"
   | "auth.join"
   | "auth.rejoin"
