@@ -4,6 +4,8 @@ import { RejectionSchema } from "./errors";
 import {
   CreateGameRequestSchema,
   CreateGameResponseSchema,
+  DeleteGameRequestSchema,
+  DeleteGameResponseSchema,
   HostProfileRequestSchema,
   HostProfileResponseSchema,
   ListGamesByHostRequestSchema,
@@ -11,7 +13,18 @@ import {
   SignOutEverywhereRequestSchema,
   SignOutEverywhereResponseSchema,
 } from "./host";
-import { JoinRequestSchema, JoinResponseSchema, LobbyRequestSchema, LobbyResponseSchema } from "./identity";
+import {
+  JoinRequestSchema,
+  JoinResponseSchema,
+  LobbyRequestSchema,
+  LobbyResponseSchema,
+  ReissueRejoinLinkRequestSchema,
+  ReissueRejoinLinkResponseSchema,
+  RejoinRequestSchema,
+  RejoinResponseSchema,
+  SpectateRequestSchema,
+  SpectateResponseSchema,
+} from "./identity";
 import { GameViewSchema } from "./view";
 
 // The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
@@ -48,4 +61,8 @@ export const CALLABLES = {
   signOutEverywhere: { req: SignOutEverywhereRequestSchema, res: SignOutEverywhereResponseSchema },
   joinGame: { req: JoinRequestSchema, res: JoinResponseSchema },
   lobbyInfo: { req: LobbyRequestSchema, res: LobbyResponseSchema },
+  rejoin: { req: RejoinRequestSchema, res: RejoinResponseSchema },
+  spectate: { req: SpectateRequestSchema, res: SpectateResponseSchema },
+  reissueRejoinLink: { req: ReissueRejoinLinkRequestSchema, res: ReissueRejoinLinkResponseSchema },
+  deleteGame: { req: DeleteGameRequestSchema, res: DeleteGameResponseSchema },
 } as const;
