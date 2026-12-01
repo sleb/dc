@@ -140,10 +140,17 @@ Root `package.json` (the scripts marked "this step" exist now; the rest arrive w
     "typecheck": "bun run --filter '*' typecheck && tsc --noEmit -p lint-test/tsconfig.json && tsc --noEmit -p rules-test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p hosting-test/tsconfig.json",  // this step; #13 adds rules-test; #14 adds scripts and hosting-test (apps/web's own typecheck also covers vite.config.ts)
     "test:lint": "bun test lint-test",                                    // this step; `test` also runs it (about 6 s); kept for running it alone
     "test": "bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test",   // #13; #14 adds scripts/ (check-web-size and the web build tests; the build tests run `vite build` a few times, about 1 s each); --parallel runs the files in one worker per core, slowest first by test-timings.json (about 214 s in one process, about 70 s on 4 cores)
+    "test:changed": "bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test",   // the step gate: the same roots and runner as `test`, but only the files the import graph reports as affected by changes since BASE
+    "test:changed:web": "bun test --changed=${BASE:-main} --preload ./apps/web/test/setup.ts apps/web/src",   // the web half, same shape
+    "test:policy": "bun test lint-test functions/scripts/firebase-config.test.ts scripts/test-parallel.test.ts scripts/skills.test.ts scripts/firestore-indexes.test.ts scripts/ci-policy.test.ts scripts/emulator-secrets.test.ts scripts/rules-coverage.test.ts",   // policies that read package.json, test-timings.json, firebase.json, firestore.indexes.json, the LLDs or the skills from disk; --changed cannot see those edges, so the step gate always runs them
     "test:timings": "bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test --update-timings",   // the same run, rewriting test-timings.json; run it when a test file is added, removed or renamed (scripts/test-parallel.test.ts fails until then)
     "test:web": "bun test --preload ./apps/web/test/setup.ts apps/web/src",   // #13 (Bun needs the leading ./)
     "test:rules": "firebase emulators:exec --only firestore --project demo-deepcuts 'bun test rules-test'",
     "test:integration": "bun run build:functions && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'bun test functions/test-integration --timeout 30000'",
+    "emulators:start": "bun scripts/emulators.ts start",   // persistent harness for step-level integration checks; see README "Gate levels"
+    "emulators:stop": "bun scripts/emulators.ts stop",
+    "emulators:status": "bun scripts/emulators.ts status",
+    "emulators:rebuild": "bun scripts/emulators.ts rebuild",   // after a functions change; waits for the emulator reload
     "test:hosting": "bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only hosting --project demo-deepcuts 'bun test hosting-test'",   // #14: headers, cache and rewrite served by the Hosting emulator; rebuilds apps/web/dist in emulator mode
     "test:e2e": "echo 'test:e2e: NO SUITE. ...'",   // #13 placeholder: exits 0 and says no suite ran; stays a placeholder until Playwright arrives in 5.1 (#45), which replaces it with the line below
     // "test:e2e": "bun run build:functions && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'bunx playwright test'",
@@ -153,6 +160,8 @@ Root `package.json` (the scripts marked "this step" exist now; the rest arrive w
   }
 }
 ```
+
+Gate levels (README "Gate levels" is the operational copy): red/green runs only the test the plan names; a step gate runs `test:changed` plus `test:policy`, `typecheck`, `lint` and the secret scan, with `test:changed:web`, `test:rules`, `test:timings` and `fixtures:views` when the step touches those areas; the full suite, emulator suites and builds run once at the slice/PR gate after the cross-step review. `test:changed` follows the import graph, so `test:policy` exists to cover the tests that read repo files from disk and would otherwise be skipped.
 
 Dev dependencies are the latest stable at the time each step adds them, exact-pinned in `package.json` and `bun.lock` (`bunfig.toml` sets `exact = true`); this document carries no version numbers. This step adds `eslint`, `typescript-eslint`, `typescript`, `@types/bun` and `@types/node` (the Node 22 line, matching the functions runtime). Later steps add `firebase-tools`, `@firebase/rules-unit-testing`, `@playwright/test`, `happy-dom`, `@testing-library/*` and `@axe-core/playwright`. `typescript` stays on the newest release that typescript-eslint supports: TypeScript 7 is the native compiler and has no JavaScript API for typescript-eslint, so the repo stays on the latest 6.x until typescript-eslint supports 7. The web workspace's own devDependencies (`wouter`, `@tailwindcss/vite`, `vite-plugin-pwa` with its `workbox-*`) are declared in `apps/web/package.json` per LLD 7. Test isolation: `happy-dom`'s global registration (the `--preload`) must not leak into engine and functions tests, so `test` excludes `apps/web/src` and `test:web` runs web tests in a separate Bun process (LLD 7 conflict 10); a guard test in `packages/engine/test` fails if DOM globals ever reach the root `test` run (its workers run each file in a fresh global, `--parallel` implies `--isolate`). `test:web` preloads `@happy-dom/global-registrator` (the package that provides global registration; `happy-dom` itself comes with it). The `fast-check` devDependency of the engine is added to the P5 allowlist (`lint-test/engine-deps.ts`); `FC_SEED` and `FC_NUM_RUNS` are read by `packages/engine/test/support/fc.ts` (P11).
 
@@ -205,7 +214,7 @@ The Firebase CLI uploads the `source` directory and runs `npm install` in Cloud 
     "source": "functions/dist",
     "codebase": "default",
     "runtime": "nodejs22",
-    "ignore": ["node_modules", "*.log", ".install-ok", ".env.local", ".env.*.local"],
+    "ignore": ["node_modules", "*.log", ".install-ok", ".env.local", ".env.*.local", ".secret.local", ".emulator-harness.json"],
     "predeploy": ["bun run build:functions"]
   }],
   "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
@@ -351,6 +360,8 @@ export default [
 | Function integration | `bun run test:integration`; CI runs `bun run test:integration:logs`, which wraps it in the P19 log-sentinel harness | Auth + Firestore + Functions emulators, **Node bundle** (Firestore added in #13; needs Java; one Admin SDK write and read; the real-collection suites are #33's `functions/test-integration/store/`, which drive the Store through the emulator-only `storeHarness`, against the rules and indexes of #32). Since #37 the store fixtures are seeded inside this suite by `scripts/seed.ts` (the workflow is unchanged) | every PR |
 | Hosting config (headers, cache, SPA rewrite, `/__/`) | `bun run test:hosting` | Hosting emulator serving an `--mode emulator` build of `apps/web/dist` (overwrites that directory, so it runs in the `emulator` job, never after a `build:web` in the same job) | every PR (`emulator`, #16) |
 | Web build and size (`vite build` per mode, App Check token guard, `check-web-size`) | `bun test scripts` (in `bun run test`) | Bun, runs `vite build` into temp dirs | every PR |
+| Step gate (affected unit/script tests plus fs-reading policies) | `BASE=<sha> bun run test:changed && bun run test:policy` | Bun | every step of a batch run; not the full suite |
+| Persistent integration harness (step-level integration files) | `bun run emulators:start`, `bun scripts/emulators.ts exec -- bun test ...`, `bun run emulators:stop` | Auth + Firestore + Functions emulators, one process across the slice | integration-facing steps; `test:integration:logs` is the isolated slice gate |
 | End to end (Playwright, chromium) | `bun run test:e2e` (a placeholder that exits 0 and prints "NO SUITE" until Playwright arrives in 5.1, #45) | Same emulators, `vite preview` built with `--mode emulator` (`apps/web/.env.emulator`) | **not in CI until #45** (#16 leaves it out: a no-op that prints NO SUITE proves nothing) |
 | Post-deploy smoke | `bun scripts/smoke.ts` | Real staging or prod | after each deploy |
 
