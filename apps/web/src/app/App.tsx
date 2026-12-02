@@ -1,8 +1,21 @@
-// Placeholder shell. Routes, screens and the error boundary arrive with 5.1 (LLD 7 section 2.2).
+import { Router } from "wouter";
+import { useBlocked } from "../session/sessionStore";
+import { BlockedScreen } from "./BlockedScreen";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { AppRoutes } from "./routes";
+
+/** A hard block replaces everything (LLD 7 section 8.5); otherwise the route table. */
+function Shell() {
+  const blocked = useBlocked();
+  return blocked ? <BlockedScreen reason={blocked} /> : <AppRoutes />;
+}
+
 export function App() {
   return (
-    <main className="p-4">
-      <h1 className="text-2xl font-semibold">Deep Cuts</h1>
-    </main>
+    <ErrorBoundary>
+      <Router>
+        <Shell />
+      </Router>
+    </ErrorBoundary>
   );
 }

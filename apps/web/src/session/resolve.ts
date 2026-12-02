@@ -18,6 +18,11 @@ export type Resolution =
   | { kind: "spectator" }
   | { kind: "invite" }
   | { kind: "needsLink" };
-export async function resolveSession(_gameId: string, _facts: Facts): Promise<Resolution> {
-  throw new Error("not implemented");
+export async function resolveSession(gameId: string, facts: Facts): Promise<Resolution> {
+  const prefix = `seat:${gameId}:`;
+  if (facts.gameUserUid?.startsWith(prefix)) return { kind: "seat", playerId: facts.gameUserUid.slice(prefix.length) };
+  if (facts.hostSignedIn && (facts.registryRole === "host" || (await facts.hostViewDocExists()))) return { kind: "host" };
+  if (facts.gameUserUid === null && facts.registryRole === "seat") return facts.storedSecret ? { kind: "recover", secret: facts.storedSecret } : { kind: "needsLink" };
+  if (facts.gameUserUid !== null && facts.gameUserAnonymous) return { kind: "spectator" };
+  return { kind: "invite" };
 }

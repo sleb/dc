@@ -7,7 +7,7 @@ const deps = (result: () => Promise<unknown>, seen: unknown[] = []): CallDeps =>
 
 test("callCallable adds v, parses the response with the contract schema, and throws a typed CallError otherwise", async () => {
   const seen: unknown[] = [];
-  const ok = { ok: true, playerId: "p_abcdefgh", customToken: "t", sv: 1 };
+  const ok = { ok: true as const, playerId: "p_abcdefgh", customToken: "t", sv: 1 };
   expect(await callCallable("rejoin", { gameId: G, secret: "s" }, deps(async () => ok, seen))).toEqual(ok);
   expect(seen).toEqual([["rejoin", { v: CONTRACT_V, gameId: G, secret: "s" }]]);
   const bad = callCallable("rejoin", { gameId: G, secret: "s" }, deps(async () => ({ nonsense: 1 })));

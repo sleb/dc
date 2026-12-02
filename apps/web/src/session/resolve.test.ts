@@ -3,7 +3,7 @@ import { resolveSession, type Facts } from "./resolve";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
 const facts = (over: Partial<Facts> = {}): Facts & { reads: number } => {
-  const f = {
+  const f: Facts & { reads: number } = {
     gameUserUid: null,
     gameUserAnonymous: false,
     hostSignedIn: false,

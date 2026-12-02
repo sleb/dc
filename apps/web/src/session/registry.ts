@@ -1,6 +1,7 @@
 import type { KeyValueStore } from "../lib/kv";
 export type Role = "host" | "seat" | "spectator";
 export type SeatRecord = { secret: string; playerId: string };
+/** LLD 7 section 6.1: cosmetic; the host list is rebuilt by `listGamesByHost`. */
 export type GameRecord = { role: Role; name?: string; lastOpenedAt: number; lastSeenResolved: number; lastWaitingOnMe: boolean; lastSeenAt: number };
 export type Registry = {
   getSeat(gameId: string): Promise<SeatRecord | undefined>;
@@ -10,6 +11,13 @@ export type Registry = {
   putGame(gameId: string, game: GameRecord): Promise<void>;
   deleteGame(gameId: string): Promise<void>;
 };
-export function createRegistry(_seats: KeyValueStore, _games: KeyValueStore): Registry {
-  throw new Error("not implemented");
+export function createRegistry(seats: KeyValueStore, games: KeyValueStore): Registry {
+  return {
+    getSeat: (id) => seats.get<SeatRecord>(id),
+    putSeat: (id, seat) => seats.set(id, seat),
+    deleteSeat: (id) => seats.delete(id),
+    getGame: (id) => games.get<GameRecord>(id),
+    putGame: (id, game) => games.set(id, game),
+    deleteGame: (id) => games.delete(id),
+  };
 }
