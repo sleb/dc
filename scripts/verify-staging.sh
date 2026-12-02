@@ -36,8 +36,9 @@ roles/secretmanager.secretAccessor roles/logging.logWriter roles/cloudtrace.agen
 CI_ROLES="roles/firebase.admin roles/cloudfunctions.developer roles/cloudscheduler.admin
 roles/artifactregistry.writer roles/serviceusage.serviceUsageConsumer
 roles/monitoring.editor roles/logging.configWriter"
-# The default compute service account builds 2nd gen functions, so it keeps exactly the build roles (#15).
-COMPUTE_BUILD_ROLES="roles/storage.objectViewer roles/artifactregistry.writer roles/logging.logWriter"
+# The default compute service account builds 2nd gen functions and receives the Eventarc/PubSub trigger deliveries, so
+# it keeps exactly the build roles plus the run/eventarc pair (#15, #95).
+COMPUTE_BUILD_ROLES="roles/storage.objectViewer roles/artifactregistry.writer roles/logging.logWriter roles/run.invoker roles/eventarc.eventReceiver"
 WIF_POOL="github"
 WIF_PROVIDER="github"
 SECRETS="RATE_LIMIT_HASH_SALT LOG_HASH_SALT SEAT_DERIVATION_KEY"
@@ -261,6 +262,11 @@ v8() {
     bad "default compute service account still has roles/editor"
   fi
   same_set "default compute service account build roles" "$(roles_of "$compute")" $COMPUTE_BUILD_ROLES
+  # The retry-enabled Eventarc triggers need the PubSub service agent to mint tokens (#95).
+  local pubsub
+  pubsub="serviceAccount:service-$(project_number)@gcp-sa-pubsub.iam.gserviceaccount.com"
+  roles_of "$pubsub" | grep -qx 'roles/iam.serviceAccountTokenCreator' \
+    || bad "the PubSub service agent lacks roles/iam.serviceAccountTokenCreator (the retry-enabled triggers need it; #95)"
   # #44: the smoke's identity probe is enabled by a GitHub variable naming the signing account. When it is set (and
   # non-empty), ci-deployer must be able to ask IAM to sign as that account. Unset means the probe logs a skip line.
   # This block runs last because it needs gh: a gh-less run must still report every check above.

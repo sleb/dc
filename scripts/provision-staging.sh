@@ -34,8 +34,9 @@ CI_ROLES="roles/firebase.admin roles/cloudfunctions.developer roles/cloudschedul
 roles/artifactregistry.writer roles/serviceusage.serviceUsageConsumer
 roles/monitoring.editor roles/logging.configWriter"
 # 2nd gen function builds run as the default compute service account, so it keeps the build roles even though our code
-# never uses it and its roles/editor is removed (#15).
-COMPUTE_BUILD_ROLES="roles/storage.objectViewer roles/artifactregistry.writer roles/logging.logWriter"
+# never uses it and its roles/editor is removed (#15). It also receives the Eventarc/PubSub trigger deliveries for the
+# retry-enabled triggers (identityOutbox, deletionRunner; #95).
+COMPUTE_BUILD_ROLES="roles/storage.objectViewer roles/artifactregistry.writer roles/logging.logWriter roles/run.invoker roles/eventarc.eventReceiver"
 WIF_POOL="github"
 WIF_PROVIDER="github"
 SECRETS="RATE_LIMIT_HASH_SALT LOG_HASH_SALT SEAT_DERIVATION_KEY"
@@ -156,6 +157,12 @@ step_iam() { # V8, V9
   for r in $COMPUTE_BUILD_ROLES; do
     gcloud projects add-iam-policy-binding "$PROJECT" --member="$compute" --role="$r" --condition=None >/dev/null
   done
+  # The retry-enabled Eventarc triggers (`identityOutbox`, `deletionRunner`) need the PubSub service agent to mint
+  # tokens. firebase-tools asks a project owner for it because ci-deployer cannot change project IAM (#95).
+  log "the Eventarc/PubSub service agent may mint tokens for the retry-enabled triggers (#95)"
+  gcloud projects add-iam-policy-binding "$PROJECT" \
+    --member="serviceAccount:service-${number}@gcp-sa-pubsub.iam.gserviceaccount.com" \
+    --role=roles/iam.serviceAccountTokenCreator --condition=None >/dev/null
 }
 
 step_wif() { # V10
