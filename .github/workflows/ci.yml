@@ -171,7 +171,19 @@ jobs:
       # (dashboard, metrics, alert policies: LLD 0 section 9), then the smoke test.
       - run: bunx firebase deploy --only firestore --project deepcuts-staging --non-interactive
       - run: bun scripts/wait-indexes.ts --project deepcuts-staging --timeout-min 30
-      - run: bunx firebase deploy --only functions --project deepcuts-staging --non-interactive
+      # P15: a functions deploy with retry-enabled triggers needs --force to accept the failure policy
+      # non-interactively. Guard that force: it may not silently delete a deployed function, so fail here if the
+      # project holds one that exports.json does not list. A human deletes it with functions:delete.
+      - name: Guard the functions deploy against a silent deletion
+        run: |
+          expected="$(jq -r '.[]' functions/exports.json | sort)"
+          deployed="$(gcloud functions list --project deepcuts-staging --format='value(name)' | awk -F/ '{print $NF}' | sort)"
+          extra="$(comm -13 <(printf '%s\n' "$expected") <(printf '%s\n' "$deployed"))"
+          if [ -n "$extra" ]; then
+            echo "::error::the functions deploy would delete: $(echo "$extra" | tr '\n' ' '); delete manually or add to exports.json"
+            exit 1
+          fi
+      - run: bunx firebase deploy --only functions --project deepcuts-staging --non-interactive --force
       - run: bunx firebase deploy --only hosting --project deepcuts-staging --non-interactive
       # P20: applies ops/ idempotently and fails, naming it, if a declared item is missing afterwards.
       - run: bun scripts/ops-apply.ts --project deepcuts-staging
