@@ -34,7 +34,7 @@ bun run test:integration:logs   # test:integration plus the P19 log-sentinel har
 bun scripts/scan-secrets.ts     # P13 secret scan over the source tree (betterleaks 1.10.1; scripts/install-betterleaks.sh installs it)
 bash scripts/check-bundle-no-bun.sh   # after build:functions: the bundle loads under Node with Bun off PATH
 actionlint                      # lint .github/workflows (1.7.12)
-bun run test:e2e                # placeholder: prints "NO SUITE" and exits 0 until Playwright lands (5.1, #45)
+bun run test:e2e                # placeholder: prints "NO SUITE" and exits 0 until Playwright lands (5.4, #48)
 FC_SEED=<n> bun run test        # replay a failed property test; the seed is printed on failure
 FC_NUM_RUNS=2000 bun run test   # more fast-check runs (CI default 200; the anonymity suite's random run is 40 unless this is set)
 bun test packages/engine/test/project/anonymity.test.ts packages/engine/test/project/mutants.test.ts   # the M2 exit demo: the anonymity suite on the real projector, and its 14 leaky mutants killed

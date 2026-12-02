@@ -1,6 +1,6 @@
 # apps/web
 
-The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Today it is a scaffold: a placeholder `<App/>`, config, App Check and the build; routes, sessions and screens arrive with 5.1.
+The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). The app shell is built (5.1): routing, session resolution and the `#k=` rejoin boot. Screens are placeholders until 5.4.
 
 ## Commands (from the repo root)
 
@@ -26,6 +26,17 @@ Public config is committed as Vite `.env.<mode>` files in this directory and rea
 ## App Check debug token
 
 For preview builds only, set `VITE_APPCHECK_DEBUG_TOKEN` in the build environment (never in a file). It is used only by `staging` builds. `vite build` in any other mode (production, emulator) fails if the variable is non-empty, so the token cannot ship in those bundles. Never paste a token value into docs, issues or commits.
+
+## Module map
+
+| Dir | What |
+|---|---|
+| `src/app` | `App` (error boundary, router, hard-block screen), `routes.tsx` (the route table), `BlockedScreen`, `NotFound`, `blocked.ts` |
+| `src/session` | `boot` (capture `#k=`), `resolve` (LLD 7 section 3.2 order), `redeem`, `registry`, `seatProbe`, `sessionStore`, `live` (the real wiring) |
+| `src/firebase` | `config`, `appcheck`, `apps` (default and per-game apps), `callable` (the only callable transport) |
+| `src/lib`, `src/i18n`, `src/screens` | store helper, IndexedDB and guarded storage, message catalog and `t()`, placeholder screens (`data-screen` attributes) |
+
+Convention: an effectful function takes its dependencies last (`fn(args, deps = realDeps())`); only `realDeps()` and `session/live.ts` touch `window`, `indexedDB` or Firebase. Tests use the fakes in `test/fakes/` and never import a live SDK path. Module state (`sessionStore`) is shared by every test file in the process: reset it in `beforeEach`.
 
 ## Layout notes
 
