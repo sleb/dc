@@ -13,6 +13,8 @@
     "test": "bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test",
     "test:changed": "bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test",
     "test:changed:web": "bun test --changed=${BASE:-main} --preload ./apps/web/test/setup.ts apps/web/src",
+    "test:compat": "bun scripts/compat.ts",
+    "contracts:snapshot": "bun scripts/compat.ts --write",
     "test:policy": "bun test lint-test functions/scripts/firebase-config.test.ts scripts/test-parallel.test.ts scripts/skills.test.ts scripts/firestore-indexes.test.ts scripts/ci-policy.test.ts scripts/emulator-secrets.test.ts scripts/rules-coverage.test.ts",
     "test:timings": "bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test --update-timings",
     "test:lint": "bun test lint-test",

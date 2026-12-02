@@ -1,0 +1,4193 @@
+{
+  "callables": {
+    "command": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "patch": {
+                    "properties": {
+                      "profanity": {
+                        "enum": [
+                          "on",
+                          "off"
+                        ],
+                        "type": "string"
+                      },
+                      "spectators": {
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "vote": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "enabled",
+                          "vote"
+                        ],
+                        "type": "object"
+                      },
+                      "targetOverride": {
+                        "anyOf": [
+                          {
+                            "maximum": 10,
+                            "minimum": 2,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "variants": {
+                        "properties": {
+                          "peoplesChoice": {
+                            "type": "boolean"
+                          },
+                          "pitch": {
+                            "type": "boolean"
+                          },
+                          "redraw": {
+                            "type": "boolean"
+                          },
+                          "writeIn": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "pitch",
+                          "writeIn",
+                          "redraw",
+                          "peoplesChoice"
+                        ],
+                        "type": "object"
+                      },
+                      "writeCountsOverride": {
+                        "anyOf": [
+                          {
+                            "properties": {
+                              "green": {
+                                "maximum": 10,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "red": {
+                                "maximum": 10,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "red",
+                              "green"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "patch"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "updateSettings",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {},
+                "type": "object"
+              },
+              "type": {
+                "const": "leave",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "playerId": {
+                    "pattern": "^p_[a-z2-7]{8}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "playerId"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "removePlayer",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "cardId": {
+                    "pattern": "^c_[a-z0-9]{10}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cardId"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "removeCard",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {},
+                "type": "object"
+              },
+              "type": {
+                "const": "startGame",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "green": {
+                    "items": {
+                      "maxLength": 400,
+                      "type": "string"
+                    },
+                    "maxItems": 40,
+                    "type": "array"
+                  },
+                  "red": {
+                    "items": {
+                      "maxLength": 400,
+                      "type": "string"
+                    },
+                    "maxItems": 40,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "red",
+                  "green"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "saveDraft",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {},
+                "type": "object"
+              },
+              "type": {
+                "const": "finishWriting",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "cardId": {
+                    "pattern": "^c_[a-z0-9]{10}$",
+                    "type": "string"
+                  },
+                  "pitch": {
+                    "maxLength": 400,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cardId"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "confirmSubmission",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "expectedVersion",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "pitch": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "text": {
+                    "maxLength": 400,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "writeIn",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "expectedVersion",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {},
+                "type": "object"
+              },
+              "type": {
+                "const": "redraw",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {},
+                "type": "object"
+              },
+              "type": {
+                "const": "closeSubmissions",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "expectedVersion",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "submissionId": {
+                    "pattern": "^c_[a-z0-9]{10}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "submissionId"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "pickWinner",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "expectedVersion",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {},
+                "type": "object"
+              },
+              "type": {
+                "const": "passJudging",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "expectedVersion",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {
+                  "round": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "submissionId": {
+                    "pattern": "^c_[a-z0-9]{10}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "round",
+                  "submissionId"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "castVote",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
+                "properties": {},
+                "type": "object"
+              },
+              "type": {
+                "const": "endGame",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "draftSeq": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "replay": {
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "view": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "audience": {
+                        "const": "spectator",
+                        "type": "string"
+                      },
+                      "awards": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "peoplesChoice": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "podium": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "cardId": {
+                                      "pattern": "^c_[a-z0-9]{10}$",
+                                      "type": "string"
+                                    },
+                                    "playerId": {
+                                      "pattern": "^p_[a-z2-7]{8}$",
+                                      "type": "string"
+                                    },
+                                    "rank": {
+                                      "anyOf": [
+                                        {
+                                          "const": 1,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "const": 2,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "const": 3,
+                                          "type": "number"
+                                        }
+                                      ]
+                                    },
+                                    "round": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "votes": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "rank",
+                                    "round",
+                                    "cardId",
+                                    "playerId",
+                                    "votes"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "peoplesChoice",
+                              "podium"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "gameId": {
+                        "pattern": "^[A-Za-z0-9]{20}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "const": "live",
+                        "type": "string"
+                      },
+                      "paused": {
+                        "type": "boolean"
+                      },
+                      "phase": {
+                        "enum": [
+                          "LOBBY",
+                          "WRITING",
+                          "PLAYING",
+                          "FINISHED",
+                          "ENDED"
+                        ],
+                        "type": "string"
+                      },
+                      "players": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "cardsLeft": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "green": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "red": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "red",
+                                    "green"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "id": {
+                              "pattern": "^p_[a-z2-7]{8}$",
+                              "type": "string"
+                            },
+                            "isHost": {
+                              "type": "boolean"
+                            },
+                            "joinOrder": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "score": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "status": {
+                              "enum": [
+                                "writing",
+                                "ready",
+                                "active",
+                                "left",
+                                "removed"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "joinOrder",
+                            "status",
+                            "isHost",
+                            "score",
+                            "cardsLeft"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "resolved": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "round": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "expected": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "green": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^c_[a-z0-9]{10}$",
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "text"
+                                ],
+                                "type": "object"
+                              },
+                              "judgeId": {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^p_[a-z2-7]{8}$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "number": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "phase": {
+                                "enum": [
+                                  "SUBMITTING",
+                                  "JUDGING"
+                                ],
+                                "type": "string"
+                              },
+                              "reveal": {
+                                "anyOf": [
+                                  {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "pitch": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "submissionId": {
+                                          "pattern": "^c_[a-z0-9]{10}$",
+                                          "type": "string"
+                                        },
+                                        "text": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "submissionId",
+                                        "text",
+                                        "pitch"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "submittedBy": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "number",
+                              "judgeId",
+                              "phase",
+                              "green",
+                              "expected",
+                              "submittedBy",
+                              "reveal"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "settings": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "profanity": {
+                            "enum": [
+                              "on",
+                              "off"
+                            ],
+                            "type": "string"
+                          },
+                          "spectators": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "vote": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "enabled",
+                              "vote"
+                            ],
+                            "type": "object"
+                          },
+                          "targetOverride": {
+                            "anyOf": [
+                              {
+                                "maximum": 10,
+                                "minimum": 2,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "variants": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "peoplesChoice": {
+                                "type": "boolean"
+                              },
+                              "pitch": {
+                                "type": "boolean"
+                              },
+                              "redraw": {
+                                "type": "boolean"
+                              },
+                              "writeIn": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "pitch",
+                              "writeIn",
+                              "redraw",
+                              "peoplesChoice"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "targetOverride",
+                          "profanity",
+                          "variants",
+                          "spectators"
+                        ],
+                        "type": "object"
+                      },
+                      "target": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "targetFrozen": {
+                        "type": "boolean"
+                      },
+                      "version": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "waitingOn": {
+                        "items": {
+                          "pattern": "^p_[a-z2-7]{8}$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "winnerId": {
+                        "anyOf": [
+                          {
+                            "pattern": "^p_[a-z2-7]{8}$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "writeCounts": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "green": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "red": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "red",
+                              "green"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "gameId",
+                      "version",
+                      "phase",
+                      "paused",
+                      "settings",
+                      "target",
+                      "targetFrozen",
+                      "writeCounts",
+                      "players",
+                      "waitingOn",
+                      "round",
+                      "resolved",
+                      "winnerId",
+                      "awards",
+                      "audience"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "audience": {
+                        "const": "host",
+                        "type": "string"
+                      },
+                      "awards": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "peoplesChoice": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "podium": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "cardId": {
+                                      "pattern": "^c_[a-z0-9]{10}$",
+                                      "type": "string"
+                                    },
+                                    "playerId": {
+                                      "pattern": "^p_[a-z2-7]{8}$",
+                                      "type": "string"
+                                    },
+                                    "rank": {
+                                      "anyOf": [
+                                        {
+                                          "const": 1,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "const": 2,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "const": 3,
+                                          "type": "number"
+                                        }
+                                      ]
+                                    },
+                                    "round": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "votes": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "rank",
+                                    "round",
+                                    "cardId",
+                                    "playerId",
+                                    "votes"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "peoplesChoice",
+                              "podium"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "gameId": {
+                        "pattern": "^[A-Za-z0-9]{20}$",
+                        "type": "string"
+                      },
+                      "host": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "playability": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "gMin": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "meets": {
+                                "type": "boolean"
+                              },
+                              "n": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "rMin": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "target": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "totals": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "green": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "red": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "red",
+                                  "green"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "n",
+                              "target",
+                              "totals",
+                              "rMin",
+                              "gMin",
+                              "meets"
+                            ],
+                            "type": "object"
+                          },
+                          "roomCode": {
+                            "pattern": "^[BCDFGHJKLMNPQRSTVWXZ]{4}$",
+                            "type": "string"
+                          },
+                          "writeCountsOverride": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "green": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "red": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "red",
+                                  "green"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "roomCode",
+                          "playability",
+                          "writeCountsOverride"
+                        ],
+                        "type": "object"
+                      },
+                      "kind": {
+                        "const": "live",
+                        "type": "string"
+                      },
+                      "paused": {
+                        "type": "boolean"
+                      },
+                      "phase": {
+                        "enum": [
+                          "LOBBY",
+                          "WRITING",
+                          "PLAYING",
+                          "FINISHED",
+                          "ENDED"
+                        ],
+                        "type": "string"
+                      },
+                      "players": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "cardsLeft": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "green": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "red": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "red",
+                                    "green"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "id": {
+                              "pattern": "^p_[a-z2-7]{8}$",
+                              "type": "string"
+                            },
+                            "isHost": {
+                              "type": "boolean"
+                            },
+                            "joinOrder": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "score": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "status": {
+                              "enum": [
+                                "writing",
+                                "ready",
+                                "active",
+                                "left",
+                                "removed"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "joinOrder",
+                            "status",
+                            "isHost",
+                            "score",
+                            "cardsLeft"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "resolved": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "round": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "expected": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "green": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^c_[a-z0-9]{10}$",
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "text"
+                                ],
+                                "type": "object"
+                              },
+                              "judgeId": {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^p_[a-z2-7]{8}$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "number": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "phase": {
+                                "enum": [
+                                  "SUBMITTING",
+                                  "JUDGING"
+                                ],
+                                "type": "string"
+                              },
+                              "reveal": {
+                                "anyOf": [
+                                  {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "pitch": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "submissionId": {
+                                          "pattern": "^c_[a-z0-9]{10}$",
+                                          "type": "string"
+                                        },
+                                        "text": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "submissionId",
+                                        "text",
+                                        "pitch"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "submittedBy": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "number",
+                              "judgeId",
+                              "phase",
+                              "green",
+                              "expected",
+                              "submittedBy",
+                              "reveal"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "settings": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "profanity": {
+                            "enum": [
+                              "on",
+                              "off"
+                            ],
+                            "type": "string"
+                          },
+                          "spectators": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "vote": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "enabled",
+                              "vote"
+                            ],
+                            "type": "object"
+                          },
+                          "targetOverride": {
+                            "anyOf": [
+                              {
+                                "maximum": 10,
+                                "minimum": 2,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "variants": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "peoplesChoice": {
+                                "type": "boolean"
+                              },
+                              "pitch": {
+                                "type": "boolean"
+                              },
+                              "redraw": {
+                                "type": "boolean"
+                              },
+                              "writeIn": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "pitch",
+                              "writeIn",
+                              "redraw",
+                              "peoplesChoice"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "targetOverride",
+                          "profanity",
+                          "variants",
+                          "spectators"
+                        ],
+                        "type": "object"
+                      },
+                      "target": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "targetFrozen": {
+                        "type": "boolean"
+                      },
+                      "version": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "waitingOn": {
+                        "items": {
+                          "pattern": "^p_[a-z2-7]{8}$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "winnerId": {
+                        "anyOf": [
+                          {
+                            "pattern": "^p_[a-z2-7]{8}$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "writeCounts": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "green": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "red": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "red",
+                              "green"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "gameId",
+                      "version",
+                      "phase",
+                      "paused",
+                      "settings",
+                      "target",
+                      "targetFrozen",
+                      "writeCounts",
+                      "players",
+                      "waitingOn",
+                      "round",
+                      "resolved",
+                      "winnerId",
+                      "awards",
+                      "audience",
+                      "host"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "audience": {
+                        "const": "player",
+                        "type": "string"
+                      },
+                      "awards": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "peoplesChoice": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "podium": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "cardId": {
+                                      "pattern": "^c_[a-z0-9]{10}$",
+                                      "type": "string"
+                                    },
+                                    "playerId": {
+                                      "pattern": "^p_[a-z2-7]{8}$",
+                                      "type": "string"
+                                    },
+                                    "rank": {
+                                      "anyOf": [
+                                        {
+                                          "const": 1,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "const": 2,
+                                          "type": "number"
+                                        },
+                                        {
+                                          "const": 3,
+                                          "type": "number"
+                                        }
+                                      ]
+                                    },
+                                    "round": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "votes": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "rank",
+                                    "round",
+                                    "cardId",
+                                    "playerId",
+                                    "votes"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "peoplesChoice",
+                              "podium"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "gameId": {
+                        "pattern": "^[A-Za-z0-9]{20}$",
+                        "type": "string"
+                      },
+                      "host": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "playability": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "gMin": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "meets": {
+                                "type": "boolean"
+                              },
+                              "n": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "rMin": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "target": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "totals": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "green": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "red": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "red",
+                                  "green"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "n",
+                              "target",
+                              "totals",
+                              "rMin",
+                              "gMin",
+                              "meets"
+                            ],
+                            "type": "object"
+                          },
+                          "roomCode": {
+                            "pattern": "^[BCDFGHJKLMNPQRSTVWXZ]{4}$",
+                            "type": "string"
+                          },
+                          "writeCountsOverride": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "green": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "red": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "red",
+                                  "green"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "roomCode",
+                          "playability",
+                          "writeCountsOverride"
+                        ],
+                        "type": "object"
+                      },
+                      "kind": {
+                        "const": "live",
+                        "type": "string"
+                      },
+                      "paused": {
+                        "type": "boolean"
+                      },
+                      "phase": {
+                        "enum": [
+                          "LOBBY",
+                          "WRITING",
+                          "PLAYING",
+                          "FINISHED",
+                          "ENDED"
+                        ],
+                        "type": "string"
+                      },
+                      "players": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "cardsLeft": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "green": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "red": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "red",
+                                    "green"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "id": {
+                              "pattern": "^p_[a-z2-7]{8}$",
+                              "type": "string"
+                            },
+                            "isHost": {
+                              "type": "boolean"
+                            },
+                            "joinOrder": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "score": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "status": {
+                              "enum": [
+                                "writing",
+                                "ready",
+                                "active",
+                                "left",
+                                "removed"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "joinOrder",
+                            "status",
+                            "isHost",
+                            "score",
+                            "cardsLeft"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "resolved": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "round": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "expected": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "green": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^c_[a-z0-9]{10}$",
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "text"
+                                ],
+                                "type": "object"
+                              },
+                              "judgeId": {
+                                "anyOf": [
+                                  {
+                                    "pattern": "^p_[a-z2-7]{8}$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "number": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "phase": {
+                                "enum": [
+                                  "SUBMITTING",
+                                  "JUDGING"
+                                ],
+                                "type": "string"
+                              },
+                              "reveal": {
+                                "anyOf": [
+                                  {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "pitch": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "submissionId": {
+                                          "pattern": "^c_[a-z0-9]{10}$",
+                                          "type": "string"
+                                        },
+                                        "text": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "submissionId",
+                                        "text",
+                                        "pitch"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "submittedBy": {
+                                "items": {
+                                  "pattern": "^p_[a-z2-7]{8}$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "number",
+                              "judgeId",
+                              "phase",
+                              "green",
+                              "expected",
+                              "submittedBy",
+                              "reveal"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "settings": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "profanity": {
+                            "enum": [
+                              "on",
+                              "off"
+                            ],
+                            "type": "string"
+                          },
+                          "spectators": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "vote": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "enabled",
+                              "vote"
+                            ],
+                            "type": "object"
+                          },
+                          "targetOverride": {
+                            "anyOf": [
+                              {
+                                "maximum": 10,
+                                "minimum": 2,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "variants": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "peoplesChoice": {
+                                "type": "boolean"
+                              },
+                              "pitch": {
+                                "type": "boolean"
+                              },
+                              "redraw": {
+                                "type": "boolean"
+                              },
+                              "writeIn": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "pitch",
+                              "writeIn",
+                              "redraw",
+                              "peoplesChoice"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "targetOverride",
+                          "profanity",
+                          "variants",
+                          "spectators"
+                        ],
+                        "type": "object"
+                      },
+                      "target": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "targetFrozen": {
+                        "type": "boolean"
+                      },
+                      "version": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "waitingOn": {
+                        "items": {
+                          "pattern": "^p_[a-z2-7]{8}$",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "winnerId": {
+                        "anyOf": [
+                          {
+                            "pattern": "^p_[a-z2-7]{8}$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "writeCounts": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "green": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "red": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "red",
+                              "green"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "you": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cardsLeft": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "green": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "red": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "red",
+                                  "green"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "hand": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "pattern": "^c_[a-z0-9]{10}$",
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "text"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "isHost": {
+                            "type": "boolean"
+                          },
+                          "isJudge": {
+                            "type": "boolean"
+                          },
+                          "myVotes": {
+                            "additionalProperties": {
+                              "pattern": "^c_[a-z0-9]{10}$",
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "pattern": "^[1-9][0-9]*$",
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
+                          "playerId": {
+                            "pattern": "^p_[a-z2-7]{8}$",
+                            "type": "string"
+                          },
+                          "powerUsage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "redraw": {
+                                "type": "boolean"
+                              },
+                              "writeIn": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "writeIn",
+                              "redraw"
+                            ],
+                            "type": "object"
+                          },
+                          "roomCode": {
+                            "pattern": "^[BCDFGHJKLMNPQRSTVWXZ]{4}$",
+                            "type": "string"
+                          },
+                          "score": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": [
+                              "writing",
+                              "ready",
+                              "active",
+                              "left",
+                              "removed"
+                            ],
+                            "type": "string"
+                          },
+                          "turn": {
+                            "enum": [
+                              "lobby",
+                              "write",
+                              "ready",
+                              "submit",
+                              "submitted",
+                              "judge",
+                              "wait",
+                              "sit_out",
+                              "paused",
+                              "over"
+                            ],
+                            "type": "string"
+                          },
+                          "writeTarget": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "green": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "red": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "red",
+                                  "green"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "yourSubmission": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cardId": {
+                                    "pattern": "^c_[a-z0-9]{10}$",
+                                    "type": "string"
+                                  },
+                                  "pitch": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "cardId",
+                                  "text",
+                                  "pitch"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "playerId",
+                          "status",
+                          "isHost",
+                          "isJudge",
+                          "turn",
+                          "score",
+                          "roomCode",
+                          "hand",
+                          "writeTarget",
+                          "cardsLeft",
+                          "powerUsage",
+                          "yourSubmission",
+                          "myVotes"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "gameId",
+                      "version",
+                      "phase",
+                      "paused",
+                      "settings",
+                      "target",
+                      "targetFrozen",
+                      "writeCounts",
+                      "players",
+                      "waitingOn",
+                      "round",
+                      "resolved",
+                      "winnerId",
+                      "awards",
+                      "audience",
+                      "you"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "audience": {
+                        "const": "departed",
+                        "type": "string"
+                      },
+                      "gameId": {
+                        "pattern": "^[A-Za-z0-9]{20}$",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "const": "departed",
+                        "type": "string"
+                      },
+                      "reason": {
+                        "enum": [
+                          "left",
+                          "removed",
+                          "gone"
+                        ],
+                        "type": "string"
+                      },
+                      "version": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "audience",
+                      "gameId",
+                      "version",
+                      "reason"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "version",
+              "view",
+              "replay",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "createGame": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "hostName": {
+            "maxLength": 400,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "settings": {
+            "properties": {
+              "profanity": {
+                "enum": [
+                  "on",
+                  "off"
+                ],
+                "type": "string"
+              },
+              "spectators": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "vote": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "vote"
+                ],
+                "type": "object"
+              },
+              "targetOverride": {
+                "anyOf": [
+                  {
+                    "maximum": 10,
+                    "minimum": 2,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "variants": {
+                "properties": {
+                  "peoplesChoice": {
+                    "type": "boolean"
+                  },
+                  "pitch": {
+                    "type": "boolean"
+                  },
+                  "redraw": {
+                    "type": "boolean"
+                  },
+                  "writeIn": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "pitch",
+                  "writeIn",
+                  "redraw",
+                  "peoplesChoice"
+                ],
+                "type": "object"
+              },
+              "writeCountsOverride": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "green": {
+                        "maximum": 10,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "red": {
+                        "maximum": 10,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "red",
+                      "green"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "idempotencyKey",
+          "hostName"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "inviteUrl": {
+                "type": "string"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "replay": {
+                "type": "boolean"
+              },
+              "roomCode": {
+                "pattern": "^[BCDFGHJKLMNPQRSTVWXZ]{4}$",
+                "type": "string"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "gameId",
+              "roomCode",
+              "inviteUrl",
+              "replay",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "deleteGame": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "gameId": {
+            "pattern": "^[A-Za-z0-9]{20}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "gameId",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "deleting": {
+                "const": true,
+                "type": "boolean"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "deleting",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "hostProfile": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "createdAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "hostId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "hostId",
+              "createdAt",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "joinGame": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "displayName": {
+            "maxLength": 400,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "maxLength": 400,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "gameId": {
+                    "pattern": "^[A-Za-z0-9]{20}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "gameId"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "target",
+          "displayName",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "customToken": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "playerId": {
+                "pattern": "^p_[a-z2-7]{8}$",
+                "type": "string"
+              },
+              "rejoinUrl": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "replay": {
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "gameId",
+              "playerId",
+              "customToken",
+              "rejoinUrl",
+              "version",
+              "replay",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "listGamesByHost": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "after": {
+            "additionalProperties": false,
+            "properties": {
+              "createdAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "gameId"
+            ],
+            "type": "object"
+          },
+          "limit": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "games": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "createdAt": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "gameId": {
+                      "pattern": "^[A-Za-z0-9]{20}$",
+                      "type": "string"
+                    },
+                    "phase": {
+                      "enum": [
+                        "LOBBY",
+                        "WRITING",
+                        "PLAYING",
+                        "FINISHED",
+                        "ENDED"
+                      ],
+                      "type": "string"
+                    },
+                    "playerCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "roomCode": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[BCDFGHJKLMNPQRSTVWXZ]{4}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "gameId",
+                    "roomCode",
+                    "phase",
+                    "playerCount",
+                    "createdAt"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "next": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "createdAt": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "gameId": {
+                        "pattern": "^[A-Za-z0-9]{20}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "createdAt",
+                      "gameId"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "games",
+              "next",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "lobbyInfo": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "maxLength": 400,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "gameId": {
+                    "pattern": "^[A-Za-z0-9]{20}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "gameId"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "target"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "joinable": {
+                "const": false,
+                "type": "boolean"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "joinable",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "joinable": {
+                "const": true,
+                "type": "boolean"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "playerCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "joinable",
+              "playerCount",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "reissueRejoinLink": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "gameId": {
+            "pattern": "^[A-Za-z0-9]{20}$",
+            "type": "string"
+          },
+          "playerId": {
+            "pattern": "^p_[a-z2-7]{8}$",
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "gameId",
+          "playerId"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "rejoinUrl": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "rejoinUrl",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "rejoin": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "gameId": {
+            "default": "",
+            "maxLength": 400,
+            "type": "string"
+          },
+          "secret": {
+            "default": "",
+            "maxLength": 400,
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "gameId",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "customToken": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "playerId": {
+                "pattern": "^p_[a-z2-7]{8}$",
+                "type": "string"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "playerId",
+              "customToken",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "signOutEverywhere": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "spectate": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "gameId": {
+            "pattern": "^[A-Za-z0-9]{20}$",
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "gameId"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "vote": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "available",
+              "vote",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    }
+  },
+  "contractV": 1,
+  "zod": "4.6.7"
+}

@@ -184,6 +184,12 @@ describe("C5 deploy-staging order (P16)", () => {
     const smoke = steps("deploy-staging").find((s) => s.run?.includes("scripts/smoke.ts"));
     expect(smoke?.env?.["APPCHECK_DEBUG_TOKEN"]).toBe("${{ secrets.APPCHECK_DEBUG_TOKEN }}");
   });
+  // #44: the identity probe is gated on a variable, not a secret, so a fork or preview can never enable it.
+  test("the smoke's identity probe is gated on vars.SMOKE_IDENTITY_SIGNER_STAGING", () => {
+    const smoke = steps("deploy-staging").find((s) => s.run?.includes("scripts/smoke.ts"));
+    expect(smoke?.env?.["SMOKE_IDENTITY_SIGNER"]).toBe("${{ vars.SMOKE_IDENTITY_SIGNER_STAGING }}");
+    expect(JSON.stringify(smoke?.env ?? {})).not.toContain("secrets.SMOKE_IDENTITY");
+  });
   test("ops-apply is one step in deploy-staging, and no other job runs it", () => {
     const holders = jobNames.flatMap((n) => runs(n).filter((r) => r.includes("ops-apply")).map((r) => [n, r.trim()] as const));
     expect(holders).toEqual([["deploy-staging", "bun scripts/ops-apply.ts --project deepcuts-staging"]]);
@@ -293,8 +299,19 @@ describe("C8 verify (P7, P8, P13)", () => {
   });
 });
 
-describe("C9 Bun off PATH (P7)", () => {
-  test("after build:functions, a step loads the bundle under Node with no Bun on PATH, before the web build", () => {
+describe("C13 the client/server compat gate (#44)", () => {
+  test("verify runs bun run test:compat once, before git diff --exit-code", () => {
+    const compat = indexOfRun("verify", "bun run test:compat");
+    expect(compat).toBeGreaterThanOrEqual(0);
+    expect(compat).toBeLessThan(indexOfRun("verify", "git diff --exit-code"));
+    expect(runs("verify").filter((r) => r.trim() === "bun run test:compat")).toHaveLength(1);
+  });
+  test("the compat gate adds no secret or variable to verify", () => {
+    expect(text("verify")).not.toMatch(/\$\{\{\s*(secrets|vars)\./);
+  });
+});
+
+describe("C9 Bun off PATH (P7)", () => {  test("after build:functions, a step loads the bundle under Node with no Bun on PATH, before the web build", () => {
     const build = indexOfRun("verify", "bun run build:functions");
     const check = indexOfRun("verify", "scripts/check-bundle-no-bun.sh");
     expect(check).toBeGreaterThan(build);

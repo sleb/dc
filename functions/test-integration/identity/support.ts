@@ -38,9 +38,10 @@ export interface Created {
   host: Session;
 }
 
-// `beforeEmailSent` fires on email-link sends, not password sign-in, so this suite spends no `email_ip`. The pool is for
-// each host's `create_uid` (10/h): a fresh host per game would exhaust that and turn this suite into a rate-limit test.
-const HOST_POOL = 3;
+// `beforeEmailSent` fires on host sign-in in the emulator, so this suite spends `email_ip`: a small pool (12) stays under
+// its 20/h cap. Each host's `create_uid` is 10/h, and the identity directory creates more games than that; the counter is
+// reset per createGame below, because the create cap is the host create suite's test, not every identity fixture.
+const HOST_POOL = 12;
 const hosts: Session[] = [];
 let nextHost = 0;
 async function identityHost(): Promise<Session> {
@@ -52,9 +53,10 @@ async function identityHost(): Promise<Session> {
 }
 
 /** createGame through the real callable, so the join suites start from the production creation path. */
-export async function createGame(hostName = "Host"): Promise<Created> {
+export async function createGame(hostName = "Host", settings?: Record<string, unknown>): Promise<Created> {
   const host = await identityHost();
-  const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName }));
+  await counter("create_uid", host.uid).delete();
+  const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName, ...(settings === undefined ? {} : { settings }) }));
   if (!res.ok) throw new Error(`createGame rejected: ${JSON.stringify(res)}`);
   return { gameId: res.gameId, roomCode: res.roomCode, inviteUrl: res.inviteUrl, host };
 }
@@ -151,8 +153,11 @@ export async function recordSentinels(values: string[]): Promise<void> {
 }
 
 /** The identity buckets, cleared once per suite file so a prior file's counters cannot decide this one. */
-const KINDS = ["code_ip", "code_code", "invite_ip", "join_ip", "join_game_code", "join_game_invite"] as const;
+const KINDS = ["code_ip", "code_code", "invite_ip", "join_ip", "join_game_code", "join_game_invite", "create_uid", "create_ip", "rejoin_fail_ip", "rejoin_fail_game", "reissue_uid", "spectate_ip", "delete_uid"] as const;
 beforeAll(async () => {
   const snap = await db.collection("rateLimits").where("kind", "in", [...KINDS]).get();
   await Promise.all(snap.docs.map((d) => d.ref.delete()));
+  // J15/J20 use a fixed idempotency key for a deterministic sentinel secret. Its `joinIdem` row is global, so a rerun
+  // against the persistent harness would replay the previous run's game. Clear just that key's row for repeatability.
+  await db.doc(`joinIdem/${joinKeyHash("00000000-0000-4000-8000-000000000042")}`).delete();
 });

@@ -24,7 +24,8 @@ export type PrincipalId =
   | "gone"
   | "specLiteral"
   | "seatAnoEp"
-  | "seatAstrEp";
+  | "seatAstrEp"
+  | "seatOther";
 
 /** `uid: null` is the unauthenticated context. `claims` are custom token claims (`ep`, K-B). */
 export interface Principal {
@@ -50,6 +51,7 @@ export const PRINCIPALS: readonly Principal[] = [
   { id: "specLiteral", uid: "spectator", note: "row 20: a user whose uid is the literal `spectator`" },
   { id: "seatAnoEp", uid: "seat:g1:pA", note: "row 21: player A's uid with no `ep` claim" },
   { id: "seatAstrEp", uid: "seat:g1:pA", claims: { ep: "1" }, note: "row 21: player A's uid with a string `ep`" },
+  { id: "seatOther", uid: "seat:g2:pA", claims: { ep: 1 }, note: "LLD 4 12.3 ID-R1: the same player id in another game" },
 ];
 
 /** The principal ids the LLD 3 section 3.3 principals table defines (the extras are named by rows 20 and 21). */
@@ -75,6 +77,8 @@ export type SpectatorState = "enabled" | "disabled" | "missing";
 export interface Row {
   n: number;
   title: string;
+  /** LLD 4 section 12.3 invariant ids this row proves, where it has one (a comment only). */
+  traces?: readonly string[];
   targets: readonly Target[];
   /** The only cells that must succeed. */
   allow: Partial<Record<Op, readonly PrincipalId[]>>;
@@ -89,11 +93,11 @@ export const ROWS: readonly Row[] = [
   { n: 1, title: "the aggregate", targets: [doc("games/g1")], allow: {} },
   { n: 2, title: "a draft, even its author's", targets: [doc("games/g1/drafts/pA")], allow: {} },
   { n: 3, title: "resolved rounds: get and list for every signed-in principal, no writes", targets: [doc("games/g1/rounds/1")], allow: { get: SIGNED_IN, list: SIGNED_IN } },
-  { n: 4, title: "seat A's view: its own epoch-current session only", targets: [doc("games/g1/views/seat:g1:pA")], allow: { get: ["seatA"] } },
+  { n: 4, title: "seat A's view: its own epoch-current session only", targets: [doc("games/g1/views/seat:g1:pA")], allow: { get: ["seatA"] }, traces: ["ID-R1"] },
   { n: 5, title: "seat B's view", targets: [doc("games/g1/views/seat:g1:pB")], allow: { get: ["seatB"] } },
   { n: 6, title: "a removed player's tombstone", targets: [doc("games/g1/views/seat:g1:pR")], allow: { get: ["gone"] } },
   { n: 7, title: "the host's view", targets: [doc("games/g1/views/hostUid")], allow: { get: ["host"] } },
-  { n: 8, title: "the spectator view while enabled", targets: [doc("games/g1/views/spectator")], allow: { get: SIGNED_IN }, spectator: "enabled" },
+  { n: 8, title: "the spectator view while enabled", targets: [doc("games/g1/views/spectator")], allow: { get: SIGNED_IN }, spectator: "enabled", traces: ["ID-R2"] },
   { n: 9, title: "the spectator view while disabled", targets: [doc("games/g1/views/spectator")], allow: {}, spectator: "disabled" },
   { n: 10, title: "the spectator view, document missing", targets: [{ kind: "doc", path: "games/g1/views/spectator", missing: true }], allow: {}, spectator: "missing" },
   {
@@ -128,8 +132,8 @@ export const ROWS: readonly Row[] = [
   },
   { n: 18, title: "a games query by host", targets: [{ kind: "collection", path: "games", where: { field: "hostId", op: "==", value: HOST_UID } }], allow: {} },
   { n: 19, title: "unlisted paths", targets: [doc("foo/bar"), doc("games/g1/unknown/x")], allow: {}, unlisted: true },
-  { n: 20, title: "the literal `spectator` uid on a disabled spectator view (the uid != 'spectator' guard)", targets: [doc("games/g1/views/spectator")], allow: {}, spectator: "disabled" },
-  { n: 21, title: "seat A's view with no `ep` claim or a string `ep` (K-B)", targets: [doc("games/g1/views/seat:g1:pA")], allow: { get: ["seatA"] } },
+  { n: 20, title: "the literal `spectator` uid on a disabled spectator view (the uid != 'spectator' guard)", targets: [doc("games/g1/views/spectator")], allow: {}, spectator: "disabled", traces: ["ID-R5"] },
+  { n: 21, title: "seat A's view with no `ep` claim or a string `ep` (K-B)", targets: [doc("games/g1/views/seat:g1:pA")], allow: { get: ["seatA"] }, traces: ["ID-R6"] },
 ];
 
 /** Documents seeded (rules disabled) before any case runs. `seats/*.epoch` is what the `ep` check compares. */

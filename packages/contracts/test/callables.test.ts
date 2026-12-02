@@ -78,8 +78,8 @@ describe("V2 CommandResponseSchema", () => {
 });
 
 describe("V2 CALLABLES", () => {
-  test("CALLABLES has the command pair, the four host pairs and the join/lobby pairs, and command's request is the envelope", () => {
-    expect(Object.keys(CALLABLES)).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "signOutEverywhere", "joinGame", "lobbyInfo"]);
+  test("CALLABLES has the command pair, the four host pairs, the join/lobby pairs and #43's four pairs, and command's request is the envelope", () => {
+    expect(Object.keys(CALLABLES)).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "signOutEverywhere", "joinGame", "lobbyInfo", "rejoin", "spectate", "reissueRejoinLink", "deleteGame"]);
     expect(CALLABLES.command.req).toBe(CommandEnvelopeSchema);
     expect(CALLABLES.command.res).toBe(CommandResponseSchema);
     expect(CALLABLES.command.req.safeParse(envelope).success).toBe(true);

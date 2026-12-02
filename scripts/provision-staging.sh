@@ -127,6 +127,13 @@ step_iam() { # V8, V9
   log "ci-deployer may act as fn-runtime"
   gcloud iam service-accounts add-iam-policy-binding "$FN_SA" --member="serviceAccount:$CI_SA" \
     --role=roles/iam.serviceAccountUser --project "$PROJECT" >/dev/null
+  # #44: the staging smoke's signer-gated identity probe assembles a custom token and has IAM sign it as fn-runtime.
+  # Scoped to that one account. The GitHub variable is set by the operator after this binding exists; the smoke logs a
+  # skip line until then.
+  log "ci-deployer may sign as fn-runtime (the staging smoke identity probe; #44)"
+  gcloud iam service-accounts add-iam-policy-binding "$FN_SA" --member="serviceAccount:$CI_SA" \
+    --role=roles/iam.serviceAccountTokenCreator --project "$PROJECT" >/dev/null
+  log "to enable the smoke identity probe: gh variable set SMOKE_IDENTITY_SIGNER_$ENV_SUFFIX --repo $REPO --body $FN_SA"
   log "ci-deployer may act as the App Engine default service account (the functions deploy needs it; #16)"
   gcloud iam service-accounts add-iam-policy-binding "$PROJECT@appspot.gserviceaccount.com" --member="serviceAccount:$CI_SA" \
     --role=roles/iam.serviceAccountUser --project "$PROJECT" >/dev/null

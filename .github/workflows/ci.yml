@@ -50,6 +50,8 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
+      # #44: regenerate every CALLABLES schema and compare it with the frozen snapshot; a break needs a CONTRACT_V bump.
+      - run: bun run test:compat
       - run: bun run test:web
       - run: bun run build:functions
       - name: Bundle loads under Node with Bun off PATH (P7)
@@ -176,6 +178,9 @@ jobs:
       - run: bun scripts/smoke.ts --project deepcuts-staging
         env:
           APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}
+          # The identity probe is enabled only when the operator has set this variable after applying the IAM binding
+          # (provision-staging.sh iam, #44). Empty or unset means the probe logs one skip line.
+          SMOKE_IDENTITY_SIGNER: ${{ vars.SMOKE_IDENTITY_SIGNER_STAGING }}
 
   check-tag:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'

@@ -65,3 +65,13 @@ export const SignOutEverywhereRequestSchema = z.object({ ...V });
 export const SignOutEverywhereResponseSchema = z.union([z.strictObject({ ok: z.literal(true), sv: Int }), RejectionSchema]);
 export type SignOutEverywhereRequest = z.infer<typeof SignOutEverywhereRequestSchema>;
 export type SignOutEverywhereResponse = z.infer<typeof SignOutEverywhereResponseSchema>;
+
+/** `deleteGame` (LLD 3 6.4, LLD 5 3.1; #43): the host's phase-0 request. The success arm has no `replay`; a repeat returns
+ * the strict rejection with `NOT_FOUND`, which the client maps to success (API15). */
+export const DeleteGameRequestSchema = z.object({ ...V, gameId: GameIdSchema, idempotencyKey: IdempotencyKeySchema });
+export const DeleteGameResponseSchema = z.union([
+  z.strictObject({ ok: z.literal(true), deleting: z.literal(true), sv: Int }),
+  RejectionSchema,
+]);
+export type DeleteGameRequest = z.infer<typeof DeleteGameRequestSchema>;
+export type DeleteGameResponse = z.infer<typeof DeleteGameResponseSchema>;

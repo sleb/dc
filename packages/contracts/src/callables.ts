@@ -4,6 +4,8 @@ import { RejectionSchema } from "./errors";
 import {
   CreateGameRequestSchema,
   CreateGameResponseSchema,
+  DeleteGameRequestSchema,
+  DeleteGameResponseSchema,
   HostProfileRequestSchema,
   HostProfileResponseSchema,
   ListGamesByHostRequestSchema,
@@ -11,7 +13,18 @@ import {
   SignOutEverywhereRequestSchema,
   SignOutEverywhereResponseSchema,
 } from "./host";
-import { JoinRequestSchema, JoinResponseSchema, LobbyRequestSchema, LobbyResponseSchema } from "./identity";
+import {
+  JoinRequestSchema,
+  JoinResponseSchema,
+  LobbyRequestSchema,
+  LobbyResponseSchema,
+  ReissueRejoinLinkRequestSchema,
+  ReissueRejoinLinkResponseSchema,
+  RejoinRequestSchema,
+  RejoinResponseSchema,
+  SpectateRequestSchema,
+  SpectateResponseSchema,
+} from "./identity";
 import { GameViewSchema } from "./view";
 
 // The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
@@ -37,8 +50,10 @@ export type CommandResponse = z.infer<typeof CommandResponseSchema>;
 
 /**
  * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate
- * from. `command` (#40), the four host pairs (#41) and `joinGame`/`lobbyInfo` (#42); `rejoin`, the push pair and the rest
- * of LLD 4 arrive with #44/#43.
+ * from. All eleven v1 rows are here: `command` (#40), the four host pairs (#41), `joinGame`/`lobbyInfo` (#42) and the
+ * four identity pairs (#43). `packages/contracts/compat/v{CONTRACT_V}.json` is the frozen JSON Schema of every pair,
+ * compared on every PR by `bun run test:compat` under the additive rules of LLD 5 section 2.6; `bun run
+ * contracts:snapshot` regenerates it. The push pair (`registerPush`/`unregisterPush`) stays in M6.
  */
 export const CALLABLES = {
   command: { req: CommandEnvelopeSchema, res: CommandResponseSchema },
@@ -48,4 +63,8 @@ export const CALLABLES = {
   signOutEverywhere: { req: SignOutEverywhereRequestSchema, res: SignOutEverywhereResponseSchema },
   joinGame: { req: JoinRequestSchema, res: JoinResponseSchema },
   lobbyInfo: { req: LobbyRequestSchema, res: LobbyResponseSchema },
+  rejoin: { req: RejoinRequestSchema, res: RejoinResponseSchema },
+  spectate: { req: SpectateRequestSchema, res: SpectateResponseSchema },
+  reissueRejoinLink: { req: ReissueRejoinLinkRequestSchema, res: ReissueRejoinLinkResponseSchema },
+  deleteGame: { req: DeleteGameRequestSchema, res: DeleteGameResponseSchema },
 } as const;

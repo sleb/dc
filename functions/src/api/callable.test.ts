@@ -122,7 +122,7 @@ function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
 test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec declares allow, limits, input, output and runtime (API1)", () => {
   const real = [...REGISTRY.keys()].filter((k) => !k.startsWith("test-") && !EMULATOR_ONLY.has(k));
   expect(real.sort()).toEqual([...callables].filter((n) => n !== "gate").sort());
-  expect(real.sort()).toEqual(["command", "createGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "signOutEverywhere"]);
+  expect(real.sort()).toEqual(["command", "createGame", "deleteGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "signOutEverywhere", "spectate"]);
   // Every deployed callable: the gate probe when the emulator gate is open, `ping` otherwise.
   for (const name of callables.filter((n) => n !== "gate" || process.env["FUNCTIONS_EMULATOR"] === "true")) {
     const s = REGISTRY.get(name);
@@ -138,7 +138,7 @@ test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec
 test("V1 an emulator-only export is never in the deployed registry or exports.json", () => {
   // The probe is emulator-only: in exports.emulator.json (never deployed) and named in exports.json just long enough for the red commit to declare it.
   expect(emulatorList).toEqual(expect.arrayContaining(["gate", "storeHarness"]));
-  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "createGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "signOutEverywhere"]);
+  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "createGame", "deleteGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "signOutEverywhere", "spectate"]);
   // The gate probe is registered only when the emulator gate is open (this suite runs without FUNCTIONS_EMULATOR).
   expect(REGISTRY.has("gate")).toBe(process.env["FUNCTIONS_EMULATOR"] === "true");
   expect(REGISTRY.has("test-spy")).toBe(false);
@@ -160,6 +160,11 @@ const SHAPES = {
   // LLD 5 section 3.2: joinGame carries the derivation key as well as both salts; lobbyInfo carries the salts only.
   joinGame: { memory: "256MiB", cpu: 1, timeoutSeconds: 20, maxInstances: 10, concurrency: 40, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT", "SEAT_DERIVATION_KEY"] },
   lobbyInfo: { memory: "256MiB", cpu: 1, timeoutSeconds: 10, maxInstances: 10, concurrency: 80, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
+  // LLD 5 section 3.2: rejoin 15 s / 40; spectate shares the lobby row; reissue 20 s / 3; deleteGame 30 s / 5.
+  rejoin: { memory: "256MiB", cpu: 1, timeoutSeconds: 15, maxInstances: 10, concurrency: 40, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
+  spectate: { memory: "256MiB", cpu: 1, timeoutSeconds: 10, maxInstances: 10, concurrency: 80, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
+  reissueRejoinLink: { memory: "256MiB", cpu: 1, timeoutSeconds: 20, maxInstances: 3, concurrency: 20, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
+  deleteGame: { memory: "256MiB", cpu: 1, timeoutSeconds: 30, maxInstances: 5, concurrency: 20, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
 } as const;
 type Shape = (typeof SHAPES)[keyof typeof SHAPES];
 const shapeOf = (name: string): Shape => {
