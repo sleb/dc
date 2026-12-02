@@ -146,14 +146,27 @@ describe("C3 actions are pinned (P18)", () => {
 });
 
 describe("C4 deploy commands (P15)", () => {
-  test("every firebase deploy is non-interactive, names its project and never forces", () => {
+  test("every firebase deploy is non-interactive, names its project, and only the functions deploy forces", () => {
     const lines = firebaseDeploys();
     expect(lines.length).toBeGreaterThanOrEqual(4);
     for (const l of lines) {
       expect([l, l.includes("--non-interactive")]).toEqual([l, true]);
       expect([l, /--project\s+deepcuts-staging\b/.test(l)]).toEqual([l, true]);
-      expect([l, /--force\b|\s-f\b/.test(l)]).toEqual([l, false]);
+      // P15: `--force` is needed to accept a new retry failure policy non-interactively, so exactly the functions
+      // deploy carries it; every other deploy must not, and the guard below keeps it from deleting a function.
+      const functions = l.includes("--only functions");
+      expect([l, /--force\b|\s-f\b/.test(l)]).toEqual([l, functions]);
     }
+  });
+  test("the functions deploy forces only behind the deletion guard (P15)", () => {
+    const s = steps("deploy-staging");
+    const fn = s.findIndex((x) => x.run?.includes("--only functions"));
+    expect(fn).toBeGreaterThan(0);
+    const guard = s[fn - 1];
+    if (guard === undefined) throw new Error("the functions deploy has no preceding step");
+    expect(guard.run).toContain("gcloud functions list");
+    expect(guard.run).toContain("functions/exports.json");
+    expect(guard.run).toContain("would delete");
   });
   test("no step runs firebase functions:delete or a bare deploy", () => {
     for (const n of jobNames) for (const r of runs(n)) expect(r).not.toMatch(/functions:delete|firebase\s+deploy\s*$/m);
