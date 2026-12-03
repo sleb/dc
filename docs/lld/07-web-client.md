@@ -231,7 +231,7 @@ export function applyCommandResult(s: GameState, r: { view: GameViewLoose; versi
 | Command response | Apply `response.view` immediately through `applyCommandResult` (4.2) |
 | Hidden tab | Listener stays (the SDK manages it); no polling |
 
-**A server read is a transaction `get`** (`firebase/serverRead.ts`: `runTransaction(db, (tx) => tx.get(ref))`), not `getDocFromServer`. While a listener on the document is active, `getDocFromServer` is answered from that listener's snapshot, marked `fromCache: false`, and nothing is sent, so it cannot back up a stale listener. Observed against the Firestore emulator with this repo's rules (issue #46; Node build of firebase 13.4.0, the connection frozen while the server moved on): `getDocFromServer` returned the old version with 0 bytes sent; the transaction waited for the server and then returned the new one. The same rules allow the transaction for a seat's and a non-seat's own view, the spectator view and rounds, report a missing doc as missing, and still deny what a `get` denies; with the server unreachable it rejected `unavailable` after about 7.5 s. A connection that hangs without failing leaves the read pending, so it does not show `offline`. The same stale answer and the same fix were then seen in a browser build in headless Chrome. 5.4 repeats the check end to end (E4).
+**A server read is a transaction `get`** (`firebase/serverRead.ts`: `runTransaction(db, (tx) => tx.get(ref))`), not `getDocFromServer`. While a listener on the document is active, `getDocFromServer` is answered from that listener's snapshot, marked `fromCache: false`, and nothing is sent, so it cannot back up a stale listener. Observed against the Firestore emulator with this repo's rules (issue #46; Node build of firebase 13.4.0, the connection frozen while the server moved on): `getDocFromServer` returned the old version with 0 bytes sent; the transaction waited for the server and then returned the new one. The same rules allow the transaction for a seat's and a non-seat's own view, the spectator view and rounds, report a missing doc as missing, and still deny what a `get` denies; with the server unreachable it rejected `unavailable` after about 7.5 s. A connection that hangs without failing leaves the read pending, so it does not show `offline`. The same stale answer and the same fix were then seen in a browser build in headless Chrome. Those checks were probes; no end-to-end test has made them. E4, with the stalled stream, is listed for 5.4 (#48), and its join flow alone does not exercise it.
 
 C2 holds because nothing depends on having seen an earlier snapshot: a tab closed for days boots, reads one view doc and at most the latest round doc.
 
@@ -294,7 +294,7 @@ Rules (binding table of LLD 5 section 6.5, specialized):
 
 | Outcome | Client action |
 |---|---|
-| `ok:true` | Discard the key, then apply `view` via `applyCommandResult` (4.2): a `leave` tombstone disposes the session inside the apply, so the intent is settled first. A `replay: true` is treated the same |
+| `ok:true` | Discard the key, then apply `view` via `applyCommandResult` (4.2): a `leave` tombstone disposes the session inside the apply, so the intent is settled first. A `replay: true` is treated the same. The listener can also deliver that tombstone before the response (below) |
 | `ok:false` | Definitive: copy for `reason` and `detail`; never auto-retry; discard key; side effects in section 9.4 |
 | `RATE_LIMITED` | The slot is `limited` until `retryAfterMs` (1000 ms if the body has none) has passed; a send meanwhile gets the same rejection (remaining time) without a call |
 | `aborted`, `unavailable`, `deadline-exceeded` | Backoff with the same key (timeout is 35 s client side on every callable, LLD 5 section 6.4) |
@@ -305,7 +305,11 @@ Rules (binding table of LLD 5 section 6.5, specialized):
 | `resource-exhausted` (`LIMIT_REACHED`) | Definitive: "This game has reached its limit." |
 | `deleteGame` `NOT_FOUND` | Treated as success (LLD 3 section 6.4, LLD 5 table). Not a `command`; 5.7 (#51) |
 
-When the retries are exhausted the promise stays pending until a definitive answer, a supersede, dispose or a hard block, so a screen drives its spinner from the slot state, not from the promise. Dispose and a hard block cancel every timer, resolve every pending send `unconfirmed` and ignore a late response.
+When the retries are exhausted the promise stays pending until a definitive answer, a supersede, dispose or a hard block, so a screen drives its spinner from the slot state, not from the promise. Dispose and a hard block cancel every timer, resolve every pending send `unconfirmed` and ignore a late response. A session is disposed 30 s after the last `/g/:id*` route releases it (3.1), so that is as long as a retry loop lives; what was unsent or unconfirmed is then dropped without notice, and the next tap uses a new key, as after a reload.
+
+One exception: a pending `leave` when the session becomes `departed`. The server writes the tombstone in the command's transaction, so the listener can deliver it before the callable answers. The player is out either way, so the intent key is removed, and the outcome follows the tombstone's reason. `left` is written only by the player's own leave, and `gone` is what a lobby leave leaves behind: `applied` (`replay: false`), the view showing the effect. A host removal in the lobby also reads `gone` and cannot be told apart; the end state and the follow-up are the same. `removed` means the host removed the player before the leave committed: `unconfirmed`, never success.
+
+Proven with fake deps only. Real callable error codes, the 35 s timeout, the App Check and ID token refresh and the real listener ordering are unproven; they are listed for 5.4 (#48), whose join flow need not send a `command` at all.
 
 An unknown outcome is **never** rendered as success (WC4): the UI reads "Couldn't confirm" until a view shows the effect (for example `you.yourSubmission` is set) or a definitive response arrives. A reload with an unresolved intent simply shows the current view; the user acts again with a new key, and `expectedVersion` plus the ledger keep that safe.
 
@@ -373,7 +377,7 @@ export function merge3(base: string[], local: string[], remote: string[]): strin
 | Situation | Behavior |
 |---|---|
 | Offline open | Precached shell loads; Firestore cache paints the last view, chip "Saved copy", commands disabled until a server snapshot (WC14); History from cache; "Copy my link" works; drafts editable and mirrored locally |
-| Offline command | Not queued across reloads. A tap while offline starts the retry loop; the UI says "Waiting for a connection. Not played yet." The loop continues while the page is open and restarts on `online`; the same key and frozen `expectedVersion` make it safe |
+| Offline command | Not queued across reloads. A tap while offline starts the retry loop; the UI says "Waiting for a connection. Not played yet." The loop lasts while the game session is held (the `/g/:id*` routes plus 30 s, section 3.1) and restarts on `online`; the same key and frozen `expectedVersion` make it safe. After that the intent is dropped, and the next tap uses a new key, as after a reload (5.2) |
 | Reconnect | `online` triggers: poll, draft flush, intent resume, token refresh |
 | Two tabs, same seat | One Firestore cache and listener fan-out via the multi-tab manager; each tab has its own selection (sessionStorage) and its own command client. Races end as `ALREADY_SUBMITTED` or `STALE`. Push registration and the `receipts` write are serialized with `navigator.locks` |
 | Two devices, same seat (rejoin link) | Independent sessions on one uid and one view doc; both receive every snapshot; each registers its own `deviceId` for push (LLD 6, up to 5); a host reissue kills both (they land in `NeedsLink`); drafts converge via `draftSeq` and `merge3` |

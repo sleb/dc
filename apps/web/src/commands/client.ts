@@ -171,11 +171,18 @@ export function createCommandClient(game: Game, deps: GameDeps) {
     },
     retry: (slot: Slot) => held.get(slot)?.loop?.kick(),
     online: () => held.forEach((intent) => intent.loop?.kick()),
-    /** Dispose or a hard block: every timer cancelled, every pending send settled as unknown. */
+    /**
+     * Dispose or a hard block: every timer cancelled, every pending send settled as unknown. Except a `leave` once the game
+     * is `departed`: the listener can deliver the tombstone before the response. The player is out, so its key is dropped,
+     * and it is applied unless the host `removed` them, which only happens when the leave had not.
+     */
     halt() {
-      for (const intent of held.values()) {
+      const session = sessionStore.get().sessions[gameId];
+      for (const [slot, intent] of held) {
         intent.loop?.cancel();
-        intent.settle({ kind: "unconfirmed" });
+        const departed = intent.type === "leave" && session?.status === "departed" ? session.reason : undefined;
+        if (departed !== undefined) deps.session.remove(keys.intent(gameId, slot));
+        intent.settle(departed !== undefined && departed !== "removed" ? { kind: "applied", replay: false } : { kind: "unconfirmed" });
       }
       held.clear();
       for (const limit of limits.values()) limit.cancel();
