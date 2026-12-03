@@ -199,6 +199,20 @@ describe("retries (A2, LLD 7 section 5.2)", () => {
     r.game.dispose();
   });
 
+  test("T6 disposed while the App Check probe is pending: no block", async () => {
+    const r = await start();
+    let answer!: () => void;
+    r.f.appCheckGate = new Promise<void>((done) => (answer = done));
+    r.f.appCheckError = new Error("blocked");
+    void r.send("startGame", {});
+    await r.failWith(err("unauthenticated"));
+    await r.failWith(err("unauthenticated"));
+    r.game.dispose();
+    answer();
+    await flush();
+    expect([blocked(), r.outcomes]).toEqual([null, [{ kind: "unconfirmed" }]]);
+  });
+
   test("T6 disposed during the token refresh: no second call", async () => {
     const r = await start();
     let done!: () => void;
