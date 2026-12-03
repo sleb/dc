@@ -17,3 +17,12 @@ test("registry: seats and games round-trip, delete, and stay separate stores", a
   expect(await r.getSeat("g")).toBeUndefined();
   expect(await r.getGame("g")).toBeUndefined();
 });
+
+test("registry: forgetSecret drops the seat only while it still holds that secret", async () => {
+  const r = createRegistry(memoryKv(), memoryKv());
+  await r.putSeat("g", { secret: "new", playerId: "p_abcdefgh" });
+  await r.forgetSecret("g", "old");
+  expect(await r.getSeat("g")).toEqual({ secret: "new", playerId: "p_abcdefgh" });
+  await r.forgetSecret("g", "new");
+  expect(await r.getSeat("g")).toBeUndefined();
+});

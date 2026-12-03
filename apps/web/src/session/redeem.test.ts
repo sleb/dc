@@ -32,7 +32,7 @@ function rig(responses: (RejoinResponse | Error)[], over: Partial<RedeemDeps> = 
     clearPending: () => void log.push("clear"),
     wait: async (ms) => void (log.push("wait"), waits.push(ms)),
     rememberSeat: async () => void log.push("remember"),
-    deleteSeat: async () => void log.push("deleteSeat"),
+    deleteSeat: async (_g, secret) => void log.push(`deleteSeat ${secret}`),
     appCheckOk: async () => (log.push("appCheck"), true),
     online: () => true,
     ...over,
@@ -141,15 +141,18 @@ describe("session/redeem", () => {
     expect(other.log).toEqual(["rejoin"]);
   });
 
-  test("a storage failure after sign-in still gives the seat, strips, and does not call rejoin again", async () => {
-    const r = rig([OK], { putSeat: async () => Promise.reject(new Error("quota")) });
-    expect(await redeem(G, SECRET, true, r.deps)).toMatchObject({ kind: "seat" });
-    expect(r.log).toEqual(["rejoin", "signIn", "remember", "strip", "clear"]);
+  test("a storage failure after sign-in still gives the seat, without calling rejoin again, and keeps the link", async () => {
+    const noSeat = rig([OK], { putSeat: async () => Promise.reject(new Error("quota")) });
+    expect(await redeem(G, SECRET, true, noSeat.deps)).toMatchObject({ kind: "seat" });
+    expect(noSeat.log).toEqual(["rejoin", "signIn", "remember"]);
+    const noRole = rig([OK], { rememberSeat: async () => Promise.reject(new Error("quota")) });
+    expect(await redeem(G, SECRET, true, noRole.deps)).toMatchObject({ kind: "seat" });
+    expect(noRole.log).toEqual(["rejoin", "signIn", "putSeat"]);
   });
 
   test("a silent recover answered NOT_FOUND drops the dead secret; a link answered NOT_FOUND leaves storage alone", async () => {
     const r = rig([NOT_FOUND]);
     await redeem(G, SECRET, false, r.deps);
-    expect(r.log).toEqual(["rejoin", "deleteSeat"]);
+    expect(r.log).toEqual(["rejoin", `deleteSeat ${SECRET}`]);
   });
 });

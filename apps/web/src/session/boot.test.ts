@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { fakeLocation } from "../../test/fakes/fakeLocation";
-import { captureBoot, clearPendingRejoin, getPendingRejoin, parseRejoinLink } from "./boot";
+import { captureBoot, clearPendingRejoin, getPendingRejoin, parseRejoinLink, reloadOnRejoinLink } from "./boot";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
 const K = "abcdefghij_klmnopq-rst".slice(0, 22);
@@ -48,4 +48,20 @@ describe("session/boot", () => {
     expect(getPendingRejoin()).toBeNull();
     expect(f.calls).toEqual([]);
   });
+});
+
+test("a rejoin link pasted into the open tab (hash change only) reloads, so boot handles it; other hashes do not", () => {
+  const f = fakeLocation(`/g/${G}`);
+  let reloads = 0;
+  let onHash = () => {};
+  reloadOnRejoinLink({
+    location: Object.assign(f.location, { reload: () => void reloads++ }),
+    addEventListener: (_type, cb) => void (onHash = cb),
+  });
+  f.history.replaceState(null, "", `/g/${G}#top`);
+  onHash();
+  expect(reloads).toBe(0);
+  f.history.replaceState(null, "", `/g/${G}#k=${K}`);
+  onHash();
+  expect(reloads).toBe(1);
 });

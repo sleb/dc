@@ -41,7 +41,7 @@ describe("app/routes (LLD 7 section 2.2)", () => {
 
   test("T16 isSafeNext: starts with / and not //", () => {
     for (const ok of ["/host", "/g/abc?x=1"]) expect(isSafeNext(ok)).toBe(true);
-    for (const bad of ["//evil.test", "https://evil.test", "host", "", null, undefined, "/\\evil"]) expect(isSafeNext(bad)).toBe(false);
+    for (const bad of ["//evil.test", "https://evil.test", "host", "", null, undefined, "/\\evil", "/\t/evil.test", "/\n/evil.test", "/\r\\evil.test"]) expect(isSafeNext(bad)).toBe(false);
   });
 
   test("T17 an unknown path, and a malformed game id, render Not found linking home", () => {
