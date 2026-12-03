@@ -377,6 +377,25 @@ describe("outcomes (A3, A4, LLD 7 sections 5.3, 9.4, WC2, WC4)", () => {
     expect(r.f.stored.size).toBe(0);
   });
 
+  test("T9 a leave whose tombstone arrives from the listener first ends by its reason and drops its key", async () => {
+    // `left` and `gone` (a lobby leave) show the leave's effect; `removed` means the host got there first.
+    for (const [reason, outcome] of [["left", { kind: "applied", replay: false }], ["gone", { kind: "applied", replay: false }], ["removed", { kind: "unconfirmed" }]] as const) {
+      resetSessions();
+      const r = await start();
+      void r.send("leave", {});
+      void r.send("redraw", {});
+      r.f.listener().next(snap(variant(`departed__${reason}`, { version: 10 })));
+      await flush();
+      expect([reason, state()?.status, r.outcomes.length]).toEqual([reason, "departed", 2]);
+      expect(r.outcomes).toContainEqual(outcome);
+      expect(r.outcomes).toContainEqual({ kind: "unconfirmed" }); // the other send stays unknown
+      expect([...r.f.stored.keys()]).toEqual([key("submit")]);
+      r.call(0).reply(applied(11)); // the late response changes nothing
+      await flush();
+      expect(r.outcomes).toHaveLength(2);
+    }
+  });
+
   test("T10 ok:false is never resent, STALE included, and carries its copy", async () => {
     const r = await start();
     const reads = r.f.reads.length;
