@@ -52,7 +52,7 @@ export class GameSession {
   private unlisten: (() => void) | undefined;
   private retryTimer: (() => void) | undefined;
   private pollTimer: (() => void) | undefined;
-  private readonly confirmTimer: () => void;
+  private confirmTimer: (() => void) | undefined;
   private readonly offs: (() => void)[];
   private readonly rounds: ReturnType<typeof createRoundWatcher>;
   private attempt = 0;
@@ -74,7 +74,6 @@ export class GameSession {
       deps.on("online", () => (this.publish(), this.pollIfVisible())),
       deps.on("offline", () => this.publish()),
     ];
-    this.confirmTimer = deps.after(CONFIRM_MS, () => void this.confirm());
     this.armPoll();
     void this.start();
   }
@@ -87,13 +86,8 @@ export class GameSession {
   }
 
   /** One server read through the poll path. Never rejects: the listener is what reports denials and outages. */
-  async resync(): Promise<void> {
-    if (this.signal.aborted || !this.path) return;
-    try {
-      this.read(await this.deps.read(this.appName, this.path), "poll");
-    } catch {
-      // Nothing to apply.
-    }
+  resync(): Promise<void> {
+    return this.poll().catch(() => {});
   }
 
   dispose(): void {
@@ -123,6 +117,17 @@ export class GameSession {
       (s) => this.read(s, s.fromCache ? "cache" : "server"),
       (e) => void this.onListenError(e),
     );
+    // The 8 s run from the first attach, not from construction: until then there is nothing to read.
+    if (!this.heard && !this.confirmTimer) this.armConfirm();
+  }
+
+  private async poll(): Promise<void> {
+    if (this.signal.aborted || !this.path) return;
+    this.read(await this.deps.read(this.appName, this.path), "poll");
+  }
+
+  private armConfirm(): void {
+    this.confirmTimer = this.deps.after(CONFIRM_MS, () => void this.confirm());
   }
 
   /** Every view read: envelope, then the loose parse, then the version rule. `server` is a listener delivery. */
@@ -136,7 +141,7 @@ export class GameSession {
     if (src !== "cache") {
       this.heard = true;
       this.conn.confirmFailed = false;
-      this.confirmTimer();
+      this.confirmTimer?.();
       this.armPoll();
     }
     if (!snap.exists) return src === "cache" ? this.publish() : markGone(this.gameId); // missing from the server: deleted
@@ -177,13 +182,17 @@ export class GameSession {
     this.pollTimer = this.deps.after(this.conn.errored ? ERRORED_POLL_MS : IDLE_POLL_MS, () => (this.armPoll(), this.pollIfVisible()));
   }
 
-  /** No server read within 8 s: ask for one; if that fails too, say offline. */
+  /** No server read within 8 s: ask for one; if that fails too, say offline. A denial is an answer, not offline. */
   private async confirm(): Promise<void> {
-    if (this.heard || !this.path || !this.deps.visible()) return;
-    await this.resync();
     if (this.heard) return;
-    this.conn.confirmFailed = true;
-    this.publish();
+    if (!this.deps.visible()) return this.armConfirm(); // a hidden tab does not poll: try again later
+    try {
+      await this.poll();
+    } catch (e) {
+      if (isDenied(e) || this.heard) return;
+      this.conn.confirmFailed = true;
+      this.publish();
+    }
   }
 
   private markErrored(): void {
@@ -199,7 +208,9 @@ export class GameSession {
     this.unlisten?.();
     this.markErrored();
     if (isDenied(error)) {
-      if (!(await probeAppCheck(() => this.deps.appCheckToken(this.appName)))) return; // the probe raised the block
+      // Disposed meanwhile: raise no block, and probe nothing, which would re-create a deleted app.
+      const token = () => this.deps.appCheckToken(this.appName).catch((e: unknown) => (this.signal.aborted ? undefined : Promise.reject(e)));
+      if (!(await probeAppCheck(token)) || this.signal.aborted) return; // a failed probe raised the block
       if (this.kind === "seat" && (await probeSeat(this.appName, this.deps.probe)) === "revoked") {
         if (!this.signal.aborted) markNeedsLink(this.gameId, "revoked");
         return;

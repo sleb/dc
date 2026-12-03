@@ -47,8 +47,8 @@ export function applyCommandResult(s: GameState, r: { view: GameViewLoose; versi
 
 export type ConnFacts = { online: boolean; confirmFailed: boolean; errored: boolean; hasView: boolean; fromCache: boolean };
 export function connState(f: ConnFacts): ConnState {
+  if (!f.hasView) return "connecting"; // no chip before the first view
   if (!f.online || f.confirmFailed) return "offline";
   if (f.errored) return "reconnecting";
-  if (!f.hasView) return "connecting";
   return f.fromCache ? "saved" : "live";
 }

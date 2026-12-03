@@ -2,8 +2,9 @@
 // session counterpart. Unit tests inject fakes instead: the first proof of this wiring is the 5.4 end-to-end flow.
 import { getToken } from "firebase/app-check";
 import { getAuth } from "firebase/auth";
-import { doc, getDocFromServer, getFirestore, onSnapshot, type DocumentSnapshot } from "firebase/firestore";
+import { doc, getFirestore, onSnapshot, type DocumentSnapshot } from "firebase/firestore";
 import { appCheckOf, defaultApp, deleteGameApp, gameApp } from "../firebase/apps";
+import { serverGet } from "../firebase/serverRead";
 import { realProbeDeps } from "../session/live";
 import { DEFAULT_APP_NAME } from "../session/resolve";
 import type { GameDeps, Snap } from "./GameSession";
@@ -19,7 +20,7 @@ export const realGameDeps = (): GameDeps => ({
     return auth.currentUser?.uid ?? null;
   },
   listen: (appName, path, next, error) => onSnapshot(ref(appName, path), { includeMetadataChanges: true }, (s) => next(toSnap(s)), error),
-  read: async (appName, path) => toSnap(await getDocFromServer(ref(appName, path))),
+  read: async (appName, path) => toSnap(await serverGet(ref(appName, path))),
   async appCheckToken(appName) {
     const check = appCheckOf(appFor(appName));
     if (check) await getToken(check);
