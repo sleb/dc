@@ -4,7 +4,7 @@ import type { RedeemResult } from "./redeem";
 import { DEFAULT_APP_NAME, gameAppName, resolveSession, type Facts } from "./resolve";
 
 export type BlockReason = "outdated" | "schema" | "appcheck";
-export type NeedsLinkReason = "missing" | "notFound" | "rateLimited" | "revoked";
+export type NeedsLinkReason = "missing" | "notFound" | "rateLimited" | "revoked" | "failed";
 export type SessionState =
   | { status: "resolving" }
   | { status: "redeeming" }
@@ -34,7 +34,9 @@ export function resetSessions(): void {
 function fromRedeem(gameId: string, r: RedeemResult): SessionState {
   if (r.kind === "seat") return { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId: r.playerId };
   if (r.kind === "rateLimited") return { status: "needsLink", gameId, reason: "rateLimited", retryAfterSec: r.retryAfterSec };
-  return { status: "needsLink", gameId, reason: "notFound" };
+  if (r.kind === "notFound") return { status: "needsLink", gameId, reason: "notFound" };
+  if (r.kind === "blocked") blockApp(r.reason);
+  return { status: "needsLink", gameId, reason: "failed" };
 }
 
 async function resolve(gameId: string, deps: SessionDeps): Promise<void> {
@@ -54,13 +56,15 @@ async function resolve(gameId: string, deps: SessionDeps): Promise<void> {
   }
 }
 
-/** Idempotent per gameId, so a StrictMode double effect redeems once. */
+/** Idempotent per gameId, so a StrictMode double effect redeems once. A `failed` session may be started again. */
 export function startSession(gameId: string, deps: SessionDeps): Promise<void> {
+  const state = sessionStore.get().sessions[gameId];
+  const failed = state?.status === "needsLink" && state.reason === "failed";
   const existing = started.get(gameId);
-  if (existing) return existing;
-  if (sessionStore.get().sessions[gameId]) return Promise.resolve(); // already known (seeded, or set by markNeedsLink)
+  if (existing && !failed) return existing;
+  if (state && !failed) return Promise.resolve(); // already known (seeded, or set by markNeedsLink)
   put(gameId, { status: "resolving" });
-  const p = resolve(gameId, deps);
+  const p = resolve(gameId, deps).catch(() => markNeedsLink(gameId, "failed"));
   started.set(gameId, p);
   return p;
 }

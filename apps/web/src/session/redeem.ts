@@ -1,39 +1,70 @@
 import type { RejoinResponse } from "@dc/contracts";
+import { CallError } from "../firebase/callable";
 import type { SeatRecord } from "./registry";
-export type RedeemResult = { kind: "seat"; playerId: string } | { kind: "notFound" } | { kind: "rateLimited"; retryAfterSec: number };
+export type RedeemResult =
+  | { kind: "seat"; playerId: string }
+  | { kind: "notFound" }
+  | { kind: "rateLimited"; retryAfterSec: number }
+  | { kind: "blocked"; reason: "outdated" | "appcheck" }
+  | { kind: "failed" };
 export type RedeemDeps = {
   rejoin(gameId: string, secret: string): Promise<RejoinResponse>;
   signIn(gameId: string, customToken: string): Promise<void>;
   putSeat(gameId: string, seat: SeatRecord): Promise<void>;
+  /** Marks the game as one this device holds a seat in, which is what makes the silent recover possible. */
+  rememberSeat(gameId: string): Promise<void>;
+  deleteSeat(gameId: string): Promise<void>;
+  /** False when the App Check probe fails (the probe raises the block itself). */
+  appCheckOk(gameId: string): Promise<boolean>;
+  online(): boolean;
   strip(gameId: string): void;
   clearPending(): void;
   wait(ms: number): Promise<void>;
 };
 
+const TRANSIENT = new Set(["functions/unavailable", "functions/deadline-exceeded", "functions/aborted", "auth/network-request-failed"]);
+const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && "code" in e ? String((e as { code: unknown }).code) : "");
+const isOutdated = (e: unknown): boolean =>
+  e instanceof CallError && e.code === "functions/failed-precondition" && (e.details as { reason?: unknown } | undefined)?.reason === "CLIENT_OUTDATED";
+/** A storage failure never undoes or repeats a definitive answer (LLD 7 section 6.1: storage renders as empty). */
+const bestEffort = (op: () => Promise<void>): Promise<void> => op().catch(() => {});
+
 /**
  * `rejoin` through the game's app (LLD 7 section 2.4). `fromLink`: the secret came from a `#k=` fragment, which is stripped
- * and the module variable cleared only after a definitive answer and, on success, after sign-in and persisting the seat.
- * Transient failures (a throw) keep both and retry with exponential backoff (1 s, 2 s, ... capped at 30 s).
+ * and the module variable cleared only after a definitive answer and, on success, after sign-in. Only transient failures
+ * retry, with exponential backoff (1 s, 2 s, ... capped at 30 s); `blocked` and `failed` keep the fragment for a reload.
  */
 export async function redeem(gameId: string, secret: string, fromLink: boolean, deps: RedeemDeps): Promise<RedeemResult> {
   const done = (r: RedeemResult): RedeemResult => {
     if (fromLink) (deps.strip(gameId), deps.clearPending());
     return r;
   };
+  let retriedOnce = false;
   for (let attempt = 0; ; attempt++) {
     let res: RejoinResponse;
     try {
       res = await deps.rejoin(gameId, secret);
-      if (res.ok) {
-        await deps.signIn(gameId, res.customToken);
-        await deps.putSeat(gameId, { secret, playerId: res.playerId });
-      }
-    } catch {
+      if (res.ok) await deps.signIn(gameId, res.customToken);
+    } catch (e) {
+      const code = codeOf(e);
+      if (isOutdated(e)) return { kind: "blocked", reason: "outdated" };
+      if (code === "functions/unauthenticated" && !(await deps.appCheckOk(gameId))) return { kind: "blocked", reason: "appcheck" };
+      // `internal` is also how the SDK reports a failed fetch (LLD 7 section 5.2).
+      const once = code === "functions/unauthenticated" || (code === "functions/internal" && deps.online());
+      const retry = TRANSIENT.has(code) || (code === "functions/internal" && !deps.online()) || (once && !retriedOnce);
+      if (!retry) return { kind: "failed" };
+      if (once) retriedOnce = true;
       await deps.wait(Math.min(1000 * 2 ** attempt, 30_000));
       continue;
     }
-    if (res.ok) return done({ kind: "seat", playerId: res.playerId });
+    if (res.ok) {
+      const { playerId } = res;
+      await bestEffort(() => deps.putSeat(gameId, { secret, playerId }));
+      await bestEffort(() => deps.rememberSeat(gameId));
+      return done({ kind: "seat", playerId });
+    }
     if (res.reason === "RATE_LIMITED") return done({ kind: "rateLimited", retryAfterSec: Math.ceil((res.retryAfterMs ?? 0) / 1000) });
+    if (!fromLink) await bestEffort(() => deps.deleteSeat(gameId));
     return done({ kind: "notFound" });
   }
 }

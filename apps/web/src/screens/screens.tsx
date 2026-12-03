@@ -33,8 +33,8 @@ function useOpenSession(gameId: string) {
 }
 
 /** The real NeedsLink screen is 5.4's; this one already carries the recovery copy and the reason. */
-export function NeedsLink({ reason, retryAfterSec }: { reason: "missing" | "notFound" | "rateLimited" | "revoked"; retryAfterSec?: number }) {
-  const detail = reason === "notFound" ? t("needsLink.notFound") : reason === "revoked" ? t("needsLink.revoked") : reason === "rateLimited" ? t("needsLink.rateLimited", { sec: retryAfterSec ?? 0 }) : null;
+export function NeedsLink({ reason, retryAfterSec }: { reason: "missing" | "notFound" | "rateLimited" | "revoked" | "failed"; retryAfterSec?: number }) {
+  const detail = reason === "notFound" ? t("needsLink.notFound") : reason === "revoked" ? t("needsLink.revoked") : reason === "failed" ? t("needsLink.failed") : reason === "rateLimited" ? t("needsLink.rateLimited", { sec: retryAfterSec ?? 0 }) : null;
   return (
     <Screen id="needs-link">
       <h1 className="text-2xl font-semibold">{t("needsLink.title")}</h1>

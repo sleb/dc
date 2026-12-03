@@ -57,6 +57,26 @@ describe("session/seatProbe (LLD 7 section 3.3)", () => {
     expect(needsLink()).toBeUndefined();
   });
 
+  test("a probe still in flight when the watcher is disposed cannot revoke the session", async () => {
+    const stop = watchSeat(G, APP, rig("auth/user-token-expired").deps);
+    stop();
+    await flush();
+    expect(needsLink()).toBeUndefined();
+  });
+
+  test("an older probe answering after a newer one is ignored", async () => {
+    let rejectFirst: (e: unknown) => void = () => {};
+    let n = 0;
+    const r = rig();
+    r.deps.forceRefresh = () => (n++ === 0 ? new Promise((_, reject) => (rejectFirst = reject)) : Promise.resolve("token"));
+    watchSeat(G, APP, r.deps);
+    r.handlers.visible[0]!();
+    await flush();
+    rejectFirst(Object.assign(new Error("old"), { code: "auth/user-token-expired" }));
+    await flush();
+    expect(needsLink()).toBeUndefined();
+  });
+
   test("T15 NOT_AUTHORIZED/seat_revoked goes to needsLink without probing", async () => {
     const r = rig();
     await onNotAuthorized(G, APP, "seat_revoked", r.deps);

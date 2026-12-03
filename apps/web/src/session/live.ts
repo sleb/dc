@@ -1,8 +1,10 @@
+import { getToken } from "firebase/app-check";
 import { getAuth, signInWithCustomToken } from "firebase/auth";
 import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import type { FirebaseApp } from "firebase/app";
-import { gameApp, defaultApp } from "../firebase/apps";
+import { probeAppCheck } from "../app/blocked";
+import { appCheckOf, gameApp, defaultApp } from "../firebase/apps";
 import { callCallable } from "../firebase/callable";
 import { readConfig } from "../firebase/config";
 import { idbKv } from "../lib/kv";
@@ -34,6 +36,17 @@ const redeemDeps = (): RedeemDeps => ({
   rejoin: (gameId, secret) => callOn(gameApp(gameId), "rejoin", { gameId, secret }),
   signIn: async (gameId, token) => void (await signInWithCustomToken(getAuth(gameApp(gameId)), token)),
   putSeat: (gameId, seat) => getRegistry().putSeat(gameId, seat),
+  rememberSeat: async (gameId) => {
+    const known = await getRegistry().getGame(gameId);
+    const fresh = { lastOpenedAt: Date.now(), lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 };
+    await getRegistry().putGame(gameId, { ...fresh, ...known, role: "seat" });
+  },
+  deleteSeat: (gameId) => getRegistry().deleteSeat(gameId),
+  appCheckOk: async (gameId) => {
+    const check = appCheckOf(gameApp(gameId));
+    return check ? probeAppCheck(() => getToken(check)) : true;
+  },
+  online: () => navigator.onLine,
   strip: (gameId) => window.history.replaceState(null, "", `/g/${gameId}`),
   clearPending: clearPendingRejoin,
   wait,
@@ -45,7 +58,8 @@ export const realSessionDeps = (): SessionDeps => ({
   async facts(gameId) {
     const [game, host] = [getAuth(gameApp(gameId)), getAuth(defaultApp())];
     await Promise.all([game.authStateReady(), host.authStateReady()]);
-    const [record, seat] = await Promise.all([getRegistry().getGame(gameId), getRegistry().getSeat(gameId)]);
+    // Blocked or broken IndexedDB reads as "nothing stored" (section 6.1), never as a stuck session.
+    const [record, seat] = await Promise.all([getRegistry().getGame(gameId).catch(() => undefined), getRegistry().getSeat(gameId).catch(() => undefined)]);
     return {
       gameUserUid: game.currentUser?.uid ?? null,
       gameUserAnonymous: game.currentUser?.isAnonymous ?? false,

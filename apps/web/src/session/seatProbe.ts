@@ -23,10 +23,18 @@ export async function probeSeat(appName: string, deps: ProbeDeps): Promise<Probe
 
 /** LLD 7 section 3.3(a): Firebase never calls the `onIdTokenChanged` error callback for a failed refresh, so probe explicitly. */
 export function watchSeat(gameId: string, appName: string, deps: ProbeDeps): () => void {
-  const run = () => void probeSeat(appName, deps).then((r) => r === "revoked" && markNeedsLink(gameId, "revoked"));
+  // Only the newest probe of a live watcher may act: an old answer must not revoke a session redeemed since.
+  let latest = 0;
+  const run = () => {
+    const mine = ++latest;
+    void probeSeat(appName, deps).then((r) => mine === latest && r === "revoked" && markNeedsLink(gameId, "revoked"));
+  };
   run();
   const offs = [deps.onVisible(run), deps.onOnline(run)];
-  return () => offs.forEach((off) => off());
+  return () => {
+    latest++;
+    offs.forEach((off) => off());
+  };
 }
 
 /** LLD 7 section 3.3(b): `seat_revoked` goes straight to NeedsLink; no detail probes; any other detail is an ordinary rejection. */

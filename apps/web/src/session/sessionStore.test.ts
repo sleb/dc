@@ -73,4 +73,19 @@ describe("session/sessionStore", () => {
     markNeedsLink(G, "revoked");
     expect(state()).toEqual({ status: "needsLink", gameId: G, reason: "revoked" });
   });
+
+  test("a blocked redeem raises the app-wide block", async () => {
+    await startSession(G, rig({ pending: { gameId: G, secret: "k" }, redeem: { kind: "blocked", reason: "outdated" } }).deps);
+    expect(sessionStore.get().blocked).toBe("outdated");
+    expect(state()).toEqual({ status: "needsLink", gameId: G, reason: "failed" });
+  });
+
+  test("a rejected facts() ends in a failed state, not resolving, and a later start tries again", async () => {
+    const broken = rig().deps;
+    broken.facts = async () => Promise.reject(new Error("indexedDB blocked"));
+    await startSession(G, broken);
+    expect(state()).toEqual({ status: "needsLink", gameId: G, reason: "failed" });
+    await startSession(G, rig().deps);
+    expect(state()).toEqual({ status: "invite", gameId: G });
+  });
 });

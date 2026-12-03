@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { RejoinResponse } from "@dc/contracts";
 import { fakeLocation } from "../../test/fakes/fakeLocation";
 import { memoryKv } from "../../test/fakes/fakeKv";
+import { CallError } from "../firebase/callable";
 import { captureBoot, clearPendingRejoin, getPendingRejoin } from "./boot";
 import { redeem, type RedeemDeps } from "./redeem";
 import { createRegistry } from "./registry";
@@ -11,7 +12,9 @@ const SECRET = "s3cretValue_abcdefghij";
 const OK: RejoinResponse = { ok: true, playerId: "p_abcdefgh", customToken: "tok", sv: 1 };
 const NOT_FOUND: RejoinResponse = { ok: false, reason: "NOT_FOUND", version: 0, sv: 1 };
 
-function rig(responses: (RejoinResponse | Error)[]) {
+const transient = () => new CallError("functions/unavailable");
+
+function rig(responses: (RejoinResponse | Error)[], over: Partial<RedeemDeps> = {}) {
   const log: string[] = [];
   const waits: number[] = [];
   const seats: unknown[] = [];
@@ -28,6 +31,11 @@ function rig(responses: (RejoinResponse | Error)[]) {
     strip: () => void log.push("strip"),
     clearPending: () => void log.push("clear"),
     wait: async (ms) => void (log.push("wait"), waits.push(ms)),
+    rememberSeat: async () => void log.push("remember"),
+    deleteSeat: async () => void log.push("deleteSeat"),
+    appCheckOk: async () => (log.push("appCheck"), true),
+    online: () => true,
+    ...over,
   };
   return { deps, log, waits, seats };
 }
@@ -36,14 +44,14 @@ describe("session/redeem", () => {
   test("T10 ok: sign in, persist {secret, playerId}, then strip the fragment, then clear memory", async () => {
     const r = rig([OK]);
     expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh" });
-    expect(r.log).toEqual(["rejoin", "signIn", "putSeat", "strip", "clear"]);
+    expect(r.log).toEqual(["rejoin", "signIn", "putSeat", "remember", "strip", "clear"]);
     expect(r.seats).toEqual([{ secret: SECRET, playerId: "p_abcdefgh" }]);
   });
 
   test("T10 a silent recover (no fragment) never strips or clears", async () => {
     const r = rig([OK]);
     await redeem(G, SECRET, false, r.deps);
-    expect(r.log).toEqual(["rejoin", "signIn", "putSeat"]);
+    expect(r.log).toEqual(["rejoin", "signIn", "putSeat", "remember"]);
   });
 
   test("T11 NOT_FOUND strips and clears; RATE_LIMITED too, carrying the wait in seconds", async () => {
@@ -56,9 +64,9 @@ describe("session/redeem", () => {
   });
 
   test("T12 a transient failure keeps the fragment and retries with backoff until a definitive answer", async () => {
-    const r = rig([new Error("unavailable"), new Error("offline"), OK]);
+    const r = rig([transient(), new CallError("functions/deadline-exceeded"), OK]);
     expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh" });
-    expect(r.log).toEqual(["rejoin", "wait", "rejoin", "wait", "rejoin", "signIn", "putSeat", "strip", "clear"]);
+    expect(r.log).toEqual(["rejoin", "wait", "rejoin", "wait", "rejoin", "signIn", "putSeat", "remember", "strip", "clear"]);
     expect(r.waits).toEqual([1000, 2000]);
   });
 
@@ -71,7 +79,7 @@ describe("session/redeem", () => {
       expect(pending.secret).toBe(SECRET);
       const kv = memoryKv();
       const registry = createRegistry(kv, memoryKv());
-      const r = rig([new Error("unavailable"), OK]);
+      const r = rig([transient(), OK]);
       r.deps.putSeat = (g, seat) => registry.putSeat(g, seat);
       r.deps.strip = (g) => f.history.replaceState(null, "", `/g/${g}`);
       r.deps.clearPending = clearPendingRejoin;
@@ -84,5 +92,64 @@ describe("session/redeem", () => {
     } finally {
       for (const s of spies) s.mockRestore();
     }
+  });
+
+  test("a client below MIN_V blocks as outdated, without retrying and keeping the fragment for the reload", async () => {
+    const r = rig([new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" })]);
+    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "blocked", reason: "outdated" });
+    expect(r.log).toEqual(["rejoin"]);
+  });
+
+  test("unauthenticated probes App Check: a failed probe blocks; a good one retries once and then fails", async () => {
+    const bad = rig([new CallError("functions/unauthenticated")], { appCheckOk: async () => false });
+    expect(await redeem(G, SECRET, true, bad.deps)).toEqual({ kind: "blocked", reason: "appcheck" });
+    expect(bad.log).toEqual(["rejoin"]);
+    const good = rig([new CallError("functions/unauthenticated")]);
+    expect(await redeem(G, SECRET, true, good.deps)).toEqual({ kind: "failed" });
+    expect(good.log).toEqual(["rejoin", "appCheck", "wait", "rejoin", "appCheck"]);
+  });
+
+  test("internal retries once when online and keeps retrying while offline", async () => {
+    const internal = () => new CallError("functions/internal");
+    const on = rig([internal()]);
+    expect(await redeem(G, SECRET, true, on.deps)).toEqual({ kind: "failed" });
+    expect(on.log).toEqual(["rejoin", "wait", "rejoin"]);
+    const off = rig([internal(), internal(), internal(), OK], { online: () => false });
+    expect(await redeem(G, SECRET, true, off.deps)).toMatchObject({ kind: "seat" });
+    expect(off.waits).toEqual([1000, 2000, 4000]);
+  });
+
+  test("an error that is not transient fails at once and keeps the fragment", async () => {
+    for (const e of [new CallError("invalid_response"), new CallError("functions/invalid-argument"), new Error("boom")]) {
+      const r = rig([e]);
+      expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "failed" });
+      expect(r.log).toEqual(["rejoin"]);
+    }
+  });
+
+  test("a sign-in network error retries; any other sign-in error fails", async () => {
+    let n = 0;
+    const net = rig([OK], {
+      signIn: async () => {
+        if (n++ === 0) throw Object.assign(new Error("net"), { code: "auth/network-request-failed" });
+      },
+    });
+    expect(await redeem(G, SECRET, true, net.deps)).toMatchObject({ kind: "seat" });
+    expect(net.waits).toEqual([1000]);
+    const other = rig([OK], { signIn: async () => Promise.reject(Object.assign(new Error("no"), { code: "auth/invalid-custom-token" })) });
+    expect(await redeem(G, SECRET, true, other.deps)).toEqual({ kind: "failed" });
+    expect(other.log).toEqual(["rejoin"]);
+  });
+
+  test("a storage failure after sign-in still gives the seat, strips, and does not call rejoin again", async () => {
+    const r = rig([OK], { putSeat: async () => Promise.reject(new Error("quota")) });
+    expect(await redeem(G, SECRET, true, r.deps)).toMatchObject({ kind: "seat" });
+    expect(r.log).toEqual(["rejoin", "signIn", "remember", "strip", "clear"]);
+  });
+
+  test("a silent recover answered NOT_FOUND drops the dead secret; a link answered NOT_FOUND leaves storage alone", async () => {
+    const r = rig([NOT_FOUND]);
+    await redeem(G, SECRET, false, r.deps);
+    expect(r.log).toEqual(["rejoin", "deleteSeat"]);
   });
 });

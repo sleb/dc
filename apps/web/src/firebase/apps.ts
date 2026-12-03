@@ -1,4 +1,5 @@
 import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
+import type { AppCheck } from "firebase/app-check";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { DEFAULT_APP_NAME, gameAppName } from "../session/resolve";
 import { initAppCheck } from "./appcheck";
@@ -11,12 +12,19 @@ export type AppsDeps = {
   firestore(app: FirebaseApp): void;
 };
 
+const appChecks = new WeakMap<FirebaseApp, AppCheck>();
+/** The App Check instance of an app created here, for the probe of section 3.1; undefined in the emulator build. */
+export const appCheckOf = (app: FirebaseApp): AppCheck | undefined => appChecks.get(app);
+
 export const realAppsDeps = (): AppsDeps => {
   const config = readConfig(import.meta.env);
   return {
     find: (name) => getApps().find((a) => a.name === name),
     create: (name) => initializeApp(config.firebase, name === DEFAULT_APP_NAME ? undefined : name),
-    appCheck: (app) => void initAppCheck(app, { appEnv: config.appEnv, recaptchaSiteKey: config.recaptchaSiteKey, debugToken: import.meta.env.VITE_APPCHECK_DEBUG_TOKEN }),
+    appCheck: (app) => {
+      const check = initAppCheck(app, { appEnv: config.appEnv, recaptchaSiteKey: config.recaptchaSiteKey, debugToken: import.meta.env.VITE_APPCHECK_DEBUG_TOKEN });
+      if (check) appChecks.set(app, check);
+    },
     firestore: (app) => void initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }),
   };
 };
