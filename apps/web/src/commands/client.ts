@@ -26,15 +26,18 @@ export type Outcome =
   | { kind: "unavailable" };
 
 type Game = Pick<GameSession, "gameId" | "kind" | "appName" | "signal" | "store" | "applyCommandResult" | "resync">;
-type Held = { type: ClientCommandType; payload: unknown; promise: Promise<Outcome>; settle(o: Outcome): void; loop?: ReturnType<typeof retryLoop> };
+type Held = { type: ClientCommandType; payload: unknown; version: number; promise: Promise<Outcome>; settle(o: Outcome): void; loop?: ReturnType<typeof retryLoop> };
 type Rejected = Extract<CommandResponseLoose, { ok: false }>;
 
 /** A `NOT_FOUND` from these means the card or player on screen is gone. */
 const CARD_COMMANDS: ReadonlySet<ClientCommandType> = new Set(["pickWinner", "castVote", "removeCard", "removePlayer"]);
 const FAILURE_COPY: Record<Failure, MessageKey> = { auth: "command.signIn", bug: "command.bug", limit: "command.limit", outdated: "blocked.outdated.title" };
 
+/** The server's shortest wait, used when a `RATE_LIMITED` body names none (the loose schema allows that). */
+const MIN_RETRY_AFTER_MS = 1000;
+
 function rejection(type: ClientCommandType, { reason, detail, retryAfterMs }: Omit<Rejected, "ok" | "version" | "sv">): Outcome {
-  const key = errorCopy(reason, detail, type === "removeCard" ? "removeCard" : undefined);
+  const key = errorCopy(reason, detail, type === "removeCard" || type === "removePlayer" ? type : undefined);
   const params = retryAfterMs === undefined ? undefined : { seconds: Math.ceil(retryAfterMs / 1000) };
   return {
     kind: "rejected", reason, message: { key, ...(params && { params }) },
@@ -73,14 +76,15 @@ export function createCommandClient(game: Game, deps: GameDeps) {
 
   function start<T extends ClientCommandType>(slot: Slot, type: T, payload: PayloadOf<T>, version: number): Promise<Outcome> {
     const key = deps.uuid();
-    // Copied: what is sent again must be what was sent first, whatever the caller does with its objects.
+    // Copied: what is sent again must be what was sent first, whatever the caller does with its objects. A JSON copy also
+    // drops `undefined` values, which the SDK would send as `null` and the server refuse.
     const request = {
-      gameId, idempotencyKey: key, type, payload: structuredClone(payload),
+      gameId, idempotencyKey: key, type, payload: JSON.parse(JSON.stringify(payload)) as unknown,
       ...(REQUIRES_EXPECTED.has(type) && { expectedVersion: version }),
     } as Parameters<GameDeps["command"]>[1];
     let settle!: Held["settle"];
     const promise = new Promise<Outcome>((resolve) => (settle = resolve));
-    const intent: Held = { type, payload: request.payload, promise, settle };
+    const intent: Held = { type, payload: request.payload, version, promise, settle };
     held.set(slot, intent);
     deps.session.set(keys.intent(gameId, slot), key); // written, never read back (LLD 7 conflict 14)
     const current = () => held.get(slot) === intent;
@@ -97,7 +101,8 @@ export function createCommandClient(game: Game, deps: GameDeps) {
       try {
         return await deps.command(appName, request);
       } catch (e) {
-        if (refreshed || classify(e) !== "auth") throw e;
+        // A disposed game refreshes nothing: that would re-create its deleted Firebase app.
+        if (!current() || refreshed || classify(e) !== "auth") throw e;
         refreshed = true;
         await deps.refreshTokens(appName).catch(() => {}); // the second call says whether it helped
         if (!current()) throw e;
@@ -110,9 +115,10 @@ export function createCommandClient(game: Game, deps: GameDeps) {
         finish({ kind: "applied", replay: res.replay, ...(res.draftSeq !== undefined && { draftSeq: res.draftSeq }) });
         return game.applyCommandResult(res);
       }
-      const { reason, detail, retryAfterMs } = res;
-      finish(rejection(type, res));
-      if (reason === "RATE_LIMITED" && retryAfterMs !== undefined) lock(slot, type, retryAfterMs);
+      const { reason, detail } = res;
+      const retryAfterMs = reason === "RATE_LIMITED" ? (res.retryAfterMs ?? MIN_RETRY_AFTER_MS) : undefined;
+      finish(rejection(type, { reason, detail, retryAfterMs }));
+      if (retryAfterMs !== undefined) lock(slot, type, retryAfterMs);
       const stale = detail === undefined && (reason === "NOT_AUTHORIZED" || reason === "WRONG_PHASE");
       if (stale || (reason === "NOT_FOUND" && CARD_COMMANDS.has(type))) void game.resync();
       if (reason === "NOT_AUTHORIZED") seatRefused(detail);
@@ -149,12 +155,13 @@ export function createCommandClient(game: Game, deps: GameDeps) {
       if (wait > 0) return Promise.resolve(rejection(type, { reason: "RATE_LIMITED", retryAfterMs: wait }));
       const existing = held.get(slot);
       if (existing) {
-        const stuck = store.get().slots[slot]?.phase === "still_trying";
-        if (existing.type === type && samePayload(existing.payload, payload)) {
-          if (stuck) existing.loop?.kick();
+        const same = existing.type === type && samePayload(existing.payload, payload);
+        if (store.get().slots[slot]?.phase !== "still_trying") return same ? existing.promise : Promise.resolve({ kind: "busy" });
+        // The same tap on a moved view is a new intent: an empty payload would otherwise resend an old round's command.
+        if (same && existing.version === view.version) {
+          existing.loop?.kick();
           return existing.promise;
         }
-        if (!stuck) return Promise.resolve({ kind: "busy" });
         existing.loop?.cancel();
         release(slot);
         existing.settle({ kind: "unconfirmed" });

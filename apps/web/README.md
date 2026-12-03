@@ -1,6 +1,6 @@
 # apps/web
 
-The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Built: the app shell (5.1: routing, session resolution, the `#k=` rejoin boot) the data layer (5.2: view and round listeners, polling, the version rule, probes, the connection chip) and the command layer (5.3: `session.send`, retries, typed error copy). Screens are placeholders until 5.4.
+The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Built: the app shell (5.1: routing, session resolution, the `#k=` rejoin boot), the data layer (5.2: view and round listeners, polling, the version rule, probes, the connection chip) and the command layer (5.3: `session.send`, retries, typed error copy). Screens are placeholders until 5.4.
 
 ## Commands (from the repo root)
 

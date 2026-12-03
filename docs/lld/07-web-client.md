@@ -269,9 +269,9 @@ readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get
 
 The map is a `Record` over the command types, so a new type is a compile error.
 
-- **Minted once** (WC3): the key (a lowercase UUIDv4), a copy of the payload and, for `REQUIRES_EXPECTED = {confirmSubmission, writeIn, closeSubmissions, pickWinner, passJudging}` (LLD 5 section 2.4), `expectedVersion = view.version` at the tap. Retries send that same request (LLD 5 section 6.2).
+- **Minted once** (WC3): the key (a lowercase UUIDv4), a JSON copy of the payload (which also drops `undefined` values: the SDK would send them as `null`) and, for `REQUIRES_EXPECTED = {confirmSubmission, writeIn, closeSubmissions, pickWinner, passJudging}` (LLD 5 section 2.4), `expectedVersion = view.version` at the tap. Retries send that same request (LLD 5 section 6.2).
 - **Stored key:** `dc.intent.{gameId}.{slot}` is written at mint and removed on a definitive answer. Nothing reads it (conflict 14).
-- **A second send on a held slot.** While `pending` or `backoff`: the same type and payload returns the same promise and sends nothing; anything else is `busy`. In `still_trying`: the same command retries with its key; a different one supersedes it (the old send resolves `unconfirmed`, the new one has a new key).
+- **A second send on a held slot.** While `pending` or `backoff`: the same type and payload returns the same promise and sends nothing; anything else is `busy`. In `still_trying`: the same type and payload retries with its key only while `view.version` is what it was at mint; otherwise, as for a different command, the new tap supersedes it (the old send resolves `unconfirmed`, the new one has a new key and the current `expectedVersion`). Without the version check an empty payload (`redraw`, `closeSubmissions`, `passJudging`) would resend an earlier round's command. A superseding tap is guarded the same way a reload is (5.2): `expectedVersion` and the ledger. The manual `retry(slot)` and the `online` event still resend the held request with its key.
 
 ### 5.2 Lifecycle and retries
 
@@ -296,7 +296,7 @@ Rules (binding table of LLD 5 section 6.5, specialized):
 |---|---|
 | `ok:true` | Discard the key, then apply `view` via `applyCommandResult` (4.2): a `leave` tombstone disposes the session inside the apply, so the intent is settled first. A `replay: true` is treated the same |
 | `ok:false` | Definitive: copy for `reason` and `detail`; never auto-retry; discard key; side effects in section 9.4 |
-| `RATE_LIMITED` | The slot is `limited` until `retryAfterMs` has passed; a send meanwhile gets the same rejection (remaining time) without a call |
+| `RATE_LIMITED` | The slot is `limited` until `retryAfterMs` (1000 ms if the body has none) has passed; a send meanwhile gets the same rejection (remaining time) without a call |
 | `aborted`, `unavailable`, `deadline-exceeded` | Backoff with the same key (timeout is 35 s client side on every callable, LLD 5 section 6.4) |
 | `internal`, an unparseable response, any unrecognised code | The Functions web SDK reports a failed `fetch` as `internal` as well (conflict 7): if `navigator.onLine === false` use the full backoff schedule, else retry once after 1 s, then `still_trying`, keeping the key |
 | `unauthenticated` | Refresh the App Check token and ID token once, retry with the same key. Again: probe App Check (a failure blocks); otherwise `failed` ("Please sign in again."), and a seat is probed (`onNotAuthorized` with no detail; a revoked one goes to `NeedsLink`). A host is never probed as a seat |
@@ -663,7 +663,7 @@ English only in v1, but no hard-coded strings: all copy lives in `i18n/en.ts` (`
 
 ### 9.4 Typed error copy (WC13)
 
-`commands/errorCopy.ts` holds a table over `ErrorCode` of `@dc/contracts`, with per-`detail` entries typed from `DETAIL_BY_CODE`, so adding a code or detail is a compile error until copy exists. A test also iterates both tables at runtime. `errorCopy(reason, detail?, context?: "join" | "removeCard")` returns a message key; an unknown reason is the generic error, an unknown detail its code's copy. Codes with only detail rows below also have a bare fallback (`CONTENT_REJECTED` "That text can't be used. Change it and try again.", `NOT_PLAYABLE` "That can't be done right now."), and a bare `NOT_FOUND` is the pick, vote and remove copy.
+`commands/errorCopy.ts` holds a table over `ErrorCode` of `@dc/contracts`, with per-`detail` entries typed from `DETAIL_BY_CODE`, so adding a code or detail is a compile error until copy exists. A test also iterates both tables at runtime. `errorCopy(reason, detail?, context?: "join" | "removeCard" | "removePlayer")` returns a message key; an unknown reason is the generic error, an unknown detail its code's copy. Codes with only detail rows below also have a bare fallback (`CONTENT_REJECTED` "That text can't be used. Change it and try again.", `NOT_PLAYABLE` "That can't be done right now."), and a bare `NOT_FOUND` with no context is the pick, vote and remove card copy.
 
 Of the recovery column the command client (5.3) does: the re-sync (`NOT_AUTHORIZED` and `WRONG_PHASE` without a detail; `NOT_FOUND` from `pickWinner`, `castVote`, `removeCard`, `removePlayer`), the seat's `NOT_AUTHORIZED` (`seat_revoked` straight to `NeedsLink`, no detail probes) and the `RATE_LIMITED` slot lock. The rest belongs to whoever renders the screen: field focus, navigation and hiding or highlighting controls to the screen that sends the command (#48 to #50), selection to #50, clearing the seat registry entry and cache of a revoked seat (WC15) to #51.
 
@@ -690,7 +690,8 @@ Of the recovery column the command client (5.3) does: the re-sync (`NOT_AUTHORIZ
 | `NOT_FOUND` (join) | "We couldn't find that game. Check the code, or ask for the invite link. It may also be full." | Edit code |
 | `NOT_FOUND` (rejoin link) | "This link doesn't work any more. Ask the host for a new one." | `NeedsLink` |
 | `NOT_FOUND` (`seat_replaced`) | "Your link was replaced. Ask the host for the latest one." | `NeedsLink` |
-| `NOT_FOUND` (pick, vote, remove) | "That card is no longer in the game." | Re-sync, clear selection |
+| `NOT_FOUND` (pick, vote, remove card) | "That card is no longer in the game." | Re-sync, clear selection |
+| `NOT_FOUND` (remove player) | "That player is no longer in the game." | Re-sync |
 | `NOT_PLAYABLE` (`players`) | "You need at least 3 players to start." | None |
 | `NOT_PLAYABLE` (`minimums`, `below_minimum`) | "The game doesn't have enough cards for that." For `removeCard`: "Removing this would leave too few cards to keep playing. You can end the game instead." | None; host console highlights End game |
 | `NOT_PLAYABLE` (`no_submissions`) | "Nobody has played yet, so there's nothing to reveal." | None |

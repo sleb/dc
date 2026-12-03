@@ -51,6 +51,7 @@ export const en = {
   "reject.paused": "The game is paused until a third player joins.",
   "reject.rateLimited": "Too many tries. Wait {seconds} seconds and try again.",
   "reject.cardGone": "That card is no longer in the game.",
+  "reject.playerGone": "That player is no longer in the game.",
   "reject.joinNotFound": "We couldn't find that game. Check the code, or ask for the invite link. It may also be full.",
   "reject.seatReplaced": "Your link was replaced. Ask the host for the latest one.",
   "reject.notPlayable": "That can't be done right now.",

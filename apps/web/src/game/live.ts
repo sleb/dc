@@ -43,7 +43,8 @@ export const realGameDeps = (): GameDeps => ({
   async refreshTokens(appName) {
     const app = appFor(appName);
     const check = appCheckOf(app);
-    await Promise.all([check && getToken(check, true), authOf(app).currentUser?.getIdToken(true)]);
+    // Both, even if one fails fast: the retry must not leave before the other has finished.
+    await Promise.allSettled([check && getToken(check, true), authOf(app).currentUser?.getIdToken(true)]);
   },
   uuid: () => crypto.randomUUID(),
   random: Math.random,

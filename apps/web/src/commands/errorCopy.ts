@@ -16,7 +16,7 @@ const COPY: Copy = {
   CONTENT_REJECTED: { text: "reject.content", details: { EMPTY: "reject.empty", TOO_LONG: "reject.tooLong", INVALID_CHARS: "reject.invalidChars", PROFANITY: "reject.profanity" } },
   PAUSED: { text: "reject.paused" },
   RATE_LIMITED: { text: "reject.rateLimited" },
-  // The bare code is a command's: pick, vote or remove. Joining has its own copy below.
+  // The bare code is a command's: pick, vote or remove a card. Joining and removing a player have their own copy below.
   NOT_FOUND: { text: "reject.cardGone", details: { seat_replaced: "reject.seatReplaced" } },
   NOT_PLAYABLE: {
     text: "reject.notPlayable",
@@ -30,9 +30,12 @@ const COPY: Copy = {
 };
 
 /** `reason` and `detail` are any string (a newer server): an unknown reason is generic, an unknown detail is its code's copy. */
-export function errorCopy(reason: string, detail?: string, context?: "join" | "removeCard"): MessageKey {
+export function errorCopy(reason: string, detail?: string, context?: "join" | "removeCard" | "removePlayer"): MessageKey {
   if (!Object.hasOwn(COPY, reason)) return "error.generic";
-  if (context === "join" && reason === "NOT_FOUND" && detail === undefined) return "reject.joinNotFound";
+  if (reason === "NOT_FOUND" && detail === undefined) {
+    if (context === "join") return "reject.joinNotFound";
+    if (context === "removePlayer") return "reject.playerGone";
+  }
   if (context === "removeCard" && reason === "NOT_PLAYABLE" && (detail === "minimums" || detail === "below_minimum")) return "reject.removeCardMinimums";
   const copy: { text: MessageKey; details?: Record<string, MessageKey> } = COPY[reason as ErrorCode];
   return detail !== undefined && copy.details && Object.hasOwn(copy.details, detail) ? copy.details[detail]! : copy.text;

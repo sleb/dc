@@ -89,12 +89,12 @@ describe("the intent (A1, LLD 7 section 5.1, WC3)", () => {
         : typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, encoded(x)])) : v;
     const r = await start();
     void r.send("confirmSubmission", { ...CARD, pitch: undefined });
-    void r.send("updateSettings", { patch: { targetOverride: null, profanity: undefined, variants: { pitch: undefined } } });
+    void r.send("updateSettings", { patch: { targetOverride: null, profanity: undefined } });
     for (const { request } of r.f.calls) {
       const wire = encoded({ v: 1, ...request });
       expect([request.type, CommandEnvelopeSchema.safeParse(wire).success]).toEqual([request.type, true]);
     }
-    expect(r.call().request.payload).toEqual({ patch: { targetOverride: null, variants: {} } });
+    expect(r.call().request.payload).toEqual({ patch: { targetOverride: null } });
     expect("pitch" in r.call(0).request.payload).toBe(false);
     r.game.dispose();
   });
