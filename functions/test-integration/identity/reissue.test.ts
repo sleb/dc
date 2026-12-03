@@ -167,5 +167,11 @@ describe("V19 reissue refusals", () => {
     await seedCounter("reissue_uid", g.host.uid, 30);
     const body = RejectionSchema.parse(await g.host.call("reissueRejoinLink", { v: CONTRACT_V, gameId: g.gameId, playerId: g.playerId }));
     expect(body).toMatchObject({ ok: false, reason: "RATE_LIMITED" });
-  });
+
+    // The host pool is shared across suite files, so a tripped bucket must not follow the host into a later fixture.
+    let next = await gameWithSeat();
+    for (let i = 0; i < 24 && next.host.uid !== g.host.uid; i += 1) next = await gameWithSeat();
+    expect(next.host.uid).toBe(g.host.uid);
+    expect(await reissue(next.host, next.gameId, next.playerId)).toMatchObject({ ok: true });
+  }, 60_000);
 });

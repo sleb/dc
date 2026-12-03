@@ -39,8 +39,9 @@ export interface Created {
 }
 
 // `beforeEmailSent` fires on host sign-in in the emulator, so this suite spends `email_ip`: a small pool (12) stays under
-// its 20/h cap. Each host's `create_uid` is 10/h, and the identity directory creates more games than that; the counter is
-// reset per createGame below, because the create cap is the host create suite's test, not every identity fixture.
+// its 20/h cap. The pool is shared across suite files, so each createGame below resets the host's per-uid buckets: the
+// directory creates more games than `create_uid` (10/h) allows, and a bucket one suite trips (`reissue_uid`, `delete_uid`)
+// would otherwise refuse a later fixture until the hour turns over.
 const HOST_POOL = 12;
 const hosts: Session[] = [];
 let nextHost = 0;
@@ -55,7 +56,7 @@ async function identityHost(): Promise<Session> {
 /** createGame through the real callable, so the join suites start from the production creation path. */
 export async function createGame(hostName = "Host", settings?: Record<string, unknown>): Promise<Created> {
   const host = await identityHost();
-  await counter("create_uid", host.uid).delete();
+  await Promise.all(["create_uid", "reissue_uid", "delete_uid"].map((kind) => counter(kind, host.uid).delete()));
   const res = CreateGameResponseSchema.parse(await host.call("createGame", { v: CONTRACT_V, idempotencyKey: newKey(), hostName, ...(settings === undefined ? {} : { settings }) }));
   if (!res.ok) throw new Error(`createGame rejected: ${JSON.stringify(res)}`);
   return { gameId: res.gameId, roomCode: res.roomCode, inviteUrl: res.inviteUrl, host };
