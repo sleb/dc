@@ -29,13 +29,14 @@ firestore.googleapis.com firebase.googleapis.com firebasehosting.googleapis.com
 cloudresourcemanager.googleapis.com iam.googleapis.com serviceusage.googleapis.com
 sts.googleapis.com cloudbilling.googleapis.com billingbudgets.googleapis.com"
 FN_ROLES="roles/datastore.user roles/firebaseauth.admin roles/firebasecloudmessaging.admin
-roles/secretmanager.secretAccessor roles/logging.logWriter roles/cloudtrace.agent"
+roles/secretmanager.secretAccessor roles/logging.logWriter roles/cloudtrace.agent
+roles/run.invoker roles/eventarc.eventReceiver"
 CI_ROLES="roles/firebase.admin roles/cloudfunctions.developer roles/cloudscheduler.admin
 roles/artifactregistry.writer roles/serviceusage.serviceUsageConsumer
 roles/monitoring.editor roles/logging.configWriter"
 # 2nd gen function builds run as the default compute service account, so it keeps the build roles even though our code
-# never uses it and its roles/editor is removed (#15). It also receives the Eventarc/PubSub trigger deliveries for the
-# retry-enabled triggers (identityOutbox, deletionRunner; #95).
+# never uses it and its roles/editor is removed (#15). It also keeps the run/eventarc pair added by #95; our triggers
+# (identityOutbox, deletionRunner) run as fn-runtime, which holds its own pair in FN_ROLES.
 COMPUTE_BUILD_ROLES="roles/storage.objectViewer roles/artifactregistry.writer roles/logging.logWriter roles/run.invoker roles/eventarc.eventReceiver"
 WIF_POOL="github"
 WIF_PROVIDER="github"

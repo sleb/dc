@@ -32,12 +32,13 @@ firestore.googleapis.com firebase.googleapis.com firebasehosting.googleapis.com
 cloudresourcemanager.googleapis.com iam.googleapis.com serviceusage.googleapis.com
 sts.googleapis.com cloudbilling.googleapis.com billingbudgets.googleapis.com"
 FN_ROLES="roles/datastore.user roles/firebaseauth.admin roles/firebasecloudmessaging.admin
-roles/secretmanager.secretAccessor roles/logging.logWriter roles/cloudtrace.agent"
+roles/secretmanager.secretAccessor roles/logging.logWriter roles/cloudtrace.agent
+roles/run.invoker roles/eventarc.eventReceiver"
 CI_ROLES="roles/firebase.admin roles/cloudfunctions.developer roles/cloudscheduler.admin
 roles/artifactregistry.writer roles/serviceusage.serviceUsageConsumer
 roles/monitoring.editor roles/logging.configWriter"
-# The default compute service account builds 2nd gen functions and receives the Eventarc/PubSub trigger deliveries, so
-# it keeps exactly the build roles plus the run/eventarc pair (#15, #95).
+# The default compute service account builds 2nd gen functions: it keeps exactly the build roles plus the run/eventarc
+# pair (#15, #95). The deployed triggers run as fn-runtime, so FN_ROLES carries the pair they need.
 COMPUTE_BUILD_ROLES="roles/storage.objectViewer roles/artifactregistry.writer roles/logging.logWriter roles/run.invoker roles/eventarc.eventReceiver"
 WIF_POOL="github"
 WIF_PROVIDER="github"
