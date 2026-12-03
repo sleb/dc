@@ -21,6 +21,8 @@ describe("commands/errorCopy (LLD 7 section 9.4, WC13)", () => {
     expect(text("STALE")).toBe("The round changed while you were choosing. Take another look.");
     expect(text("NOT_AUTHORIZED", "seat_revoked")).toBe("Your link was replaced. Ask the host for the new one.");
     expect(text("NOT_FOUND")).toBe("That card is no longer in the game.");
+    expect(text("NOT_FOUND", undefined, "removePlayer")).toBe("That player is no longer in the game.");
+    expect(text("NOT_FOUND", "seat_replaced", "removePlayer")).toBe(text("NOT_FOUND", "seat_replaced"));
     expect(text("NOT_FOUND", undefined, "join")).toContain("We couldn't find that game.");
     expect(text("NOT_FOUND", "seat_replaced")).toContain("Ask the host for the latest one.");
     for (const detail of ["minimums", "below_minimum"]) {

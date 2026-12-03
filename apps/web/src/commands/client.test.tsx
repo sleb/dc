@@ -1,10 +1,11 @@
 // The command client through a real `GameSession` on fake deps (LLD 7 section 5).
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { ClientCommandType, CommandResponseLoose } from "@dc/contracts";
+import { CommandEnvelopeSchema, type ClientCommandType, type CommandResponseLoose } from "@dc/contracts";
 import { act, render } from "@testing-library/react";
 import { coded, fakeGameDeps, flush, snap } from "../../test/fakes/fakeGameDeps";
 import { parsed, variant } from "../../test/fixtures";
 import { CallError } from "../firebase/callable";
+import { t } from "../i18n/t";
 import { GameContext, GameSession, useCommand } from "../game/GameSession";
 import { blockApp, markNeedsLink, resetSessions, sessionStore, type SessionState } from "../session/sessionStore";
 import type { Outcome } from "./client";
@@ -66,6 +67,35 @@ describe("the intent (A1, LLD 7 section 5.1, WC3)", () => {
     expect(r.call().request.idempotencyKey).not.toBe(r.call(0).request.idempotencyKey);
     void r.send("pickWinner", PICK);
     expect(r.call().request.expectedVersion).toBe(12);
+    r.game.dispose();
+  });
+
+  test("T1 the payload is copied at the tap: later edits to the caller's objects are not sent", async () => {
+    const r = await start();
+    const draft = { red: ["one"], green: [] as string[] };
+    void r.send("saveDraft", draft);
+    draft.red.push("two");
+    draft.green = ["three"];
+    await r.failWith(err("unavailable"));
+    await r.f.advance(500);
+    expect([r.f.calls.length, r.call().request.payload]).toEqual([2, { red: ["one"], green: [] }]);
+    r.game.dispose();
+  });
+
+  test("T1 no undefined value reaches the SDK, which would send it as null", async () => {
+    // What `@firebase/functions` does to a request on the way out.
+    const encoded = (v: unknown): unknown =>
+      v === undefined || v === null ? null : Array.isArray(v) ? v.map(encoded)
+        : typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, encoded(x)])) : v;
+    const r = await start();
+    void r.send("confirmSubmission", { ...CARD, pitch: undefined });
+    void r.send("updateSettings", { patch: { targetOverride: null, profanity: undefined, variants: { pitch: undefined } } });
+    for (const { request } of r.f.calls) {
+      const wire = encoded({ v: 1, ...request });
+      expect([request.type, CommandEnvelopeSchema.safeParse(wire).success]).toEqual([request.type, true]);
+    }
+    expect(r.call().request.payload).toEqual({ patch: { targetOverride: null, variants: {} } });
+    expect("pitch" in r.call(0).request.payload).toBe(false);
     r.game.dispose();
   });
 
@@ -134,6 +164,25 @@ describe("the intent (A1, LLD 7 section 5.1, WC3)", () => {
     expect(r.call().request.idempotencyKey).not.toBe(r.call(0).request.idempotencyKey);
     expect(r.f.stored.get(key("submit"))).toBe(r.call().request.idempotencyKey);
     expect(r.slots().submit).toEqual({ type: "redraw", phase: "pending" });
+    r.game.dispose();
+  });
+});
+
+describe("a still_trying intent after the view has moved", () => {
+  test("T3 the same tap supersedes it: new key, new expectedVersion; in flight it still shares", async () => {
+    const r = await start();
+    r.f.commandResult = () => err("unavailable");
+    const first = r.send("closeSubmissions", {});
+    r.f.listener().next(snap(variant(NAME, { version: 12 })));
+    expect(r.send("closeSubmissions", {})).toBe(first); // still in flight: unchanged
+    await r.f.advance(60_000);
+    expect(r.slots().host?.phase).toBe("still_trying");
+    r.f.commandResult = null;
+    const second = r.send("closeSubmissions", {});
+    expect(second).not.toBe(first);
+    expect(await first).toEqual({ kind: "unconfirmed" });
+    expect(r.call().request.idempotencyKey).not.toBe(r.call(0).request.idempotencyKey);
+    expect([r.call(0).request.expectedVersion, r.call().request.expectedVersion]).toEqual([9, 12]);
     r.game.dispose();
   });
 });
@@ -213,6 +262,14 @@ describe("retries (A2, LLD 7 section 5.2)", () => {
     expect([blocked(), r.outcomes]).toEqual([null, [{ kind: "unconfirmed" }]]);
   });
 
+  test("T6 disposed before the unauthenticated answer: no token refresh and no second call", async () => {
+    const r = await start();
+    void r.send("startGame", {});
+    r.game.dispose();
+    await r.failWith(err("unauthenticated"));
+    expect([r.f.tokenRefreshes, r.f.calls.length]).toEqual([0, 1]);
+  });
+
   test("T6 disposed during the token refresh: no second call", async () => {
     const r = await start();
     let done!: () => void;
@@ -267,6 +324,31 @@ describe("retries (A2, LLD 7 section 5.2)", () => {
     expect(r.slots()).toEqual({});
     void r.send("endGame", {});
     expect(r.f.calls).toHaveLength(2);
+    r.game.dispose();
+  });
+});
+
+describe("rate limit without retryAfterMs", () => {
+  test("T8 the copy has a number and the slot locks for the 1 s floor", async () => {
+    const r = await start();
+    void r.send("startGame", {});
+    await r.reply(rejected("RATE_LIMITED"));
+    const message = { key: "reject.rateLimited" as const, params: { seconds: 1 } };
+    expect(r.outcomes).toEqual([{ kind: "rejected", reason: "RATE_LIMITED", retryAfterMs: 1000, message }]);
+    expect(t(message.key, message.params)).not.toContain("{");
+    expect(r.slots().lifecycle).toEqual({ type: "startGame", phase: "limited", until: 1000 });
+    await r.f.advance(1000);
+    expect(r.slots()).toEqual({});
+    r.game.dispose();
+  });
+});
+
+describe("removePlayer NOT_FOUND", () => {
+  test("T10 says the player is gone, not a card", async () => {
+    const r = await start("host");
+    void r.send("removePlayer", { playerId: "p_aaaaaaaa" });
+    await r.reply(rejected("NOT_FOUND"));
+    expect(r.outcomes.map((o) => o.kind === "rejected" && t(o.message.key))).toEqual(["That player is no longer in the game."]);
     r.game.dispose();
   });
 });
