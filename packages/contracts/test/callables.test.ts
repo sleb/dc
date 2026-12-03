@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { CALLABLES, CommandResponseSchema, CommandEnvelopeSchema, GameViewSchema, RejectionSchema } from "../src/index";
+import { CALLABLES, CommandResponseLooseSchema, CommandResponseSchema, CommandEnvelopeSchema, GameViewSchema, RejectionSchema } from "../src/index";
 import type { CommandResponse } from "../src/index";
 
 // V2 (LLD 5 sections 3.3 and 6.1, API3, API8): the `command` response is a union of a strict success arm and the strict
@@ -85,5 +85,21 @@ describe("V2 CALLABLES", () => {
     expect(CALLABLES.command.req.safeParse(envelope).success).toBe(true);
     // A server-only type never arrives through `command` (API4).
     expect(CALLABLES.command.req.safeParse({ ...envelope, type: "deleteGame" }).success).toBe(false);
+  });
+});
+
+describe("T13 CommandResponseLooseSchema (LLD 5 section 2.6)", () => {
+  const loose = (v: unknown) => CommandResponseLooseSchema.safeParse(v).success;
+
+  test("added fields, unknown enum values, reasons and details parse on both arms", () => {
+    expect(loose(success({ added: 1, view: { ...view(), phase: "NEW_PHASE", added: 2 } }))).toBe(true);
+    expect(loose({ ok: false, reason: "SOMETHING_NEW", version: 0, detail: "odd", sv: 2, added: 1 })).toBe(true);
+  });
+
+  test("the shape is still checked, and CALLABLES keeps the strict response", () => {
+    expect(loose(success({ version: -1 }))).toBe(false);
+    expect(loose({ ok: true, sv: 1 })).toBe(false);
+    expect(loose({ ok: false, version: 0, sv: 1 })).toBe(false);
+    expect(CALLABLES.command.res).toBe(CommandResponseSchema);
   });
 });

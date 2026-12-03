@@ -25,7 +25,7 @@ import {
   SpectateRequestSchema,
   SpectateResponseSchema,
 } from "./identity";
-import { GameViewSchema } from "./view";
+import { GameViewSchema, type GameViewLoose } from "./view";
 
 // The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
 // keys, the caller's own `GameView`) or the strict `Rejection`; the wrapper adds `sv` to every arm (API8, API3). The
@@ -47,6 +47,10 @@ export const CommandResponseSchema = z.union([
   RejectionSchema,
 ]);
 export type CommandResponse = z.infer<typeof CommandResponseSchema>;
+export const CommandResponseLooseSchema: z.ZodType<CommandResponseLoose> = CommandResponseSchema;
+export type CommandResponseLoose =
+  | { ok: true; version: number; view: GameViewLoose; draftSeq?: number | undefined; replay: boolean; sv: number }
+  | { ok: false; reason: string; version: number; detail?: string | undefined; retryAfterMs?: number | undefined; sv: number };
 
 /**
  * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate

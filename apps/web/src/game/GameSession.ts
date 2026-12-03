@@ -1,6 +1,9 @@
-import { RoundDocLooseSchema, ViewDocLooseSchema, type GameViewLoose } from "@dc/contracts";
+import { RoundDocLooseSchema, ViewDocLooseSchema, type ClientCommandType, type CommandEnvelope, type CommandResponseLoose, type GameViewLoose } from "@dc/contracts";
 import { createContext, useContext } from "react";
 import { checkEnvelope, probeAppCheck } from "../app/blocked";
+import type { Outcome } from "../commands/client";
+import type { PayloadOf, Slot, SlotState } from "../commands/intent";
+import type { SafeStorage } from "../lib/storage";
 import { createStore, useStore, type Store } from "../lib/store";
 import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
 import { blockApp, markDeparted, markGone, markNeedsLink, sessionStore } from "../session/sessionStore";
@@ -24,6 +27,15 @@ export type GameDeps = {
   on(event: GameEvent, cb: () => void): () => void;
   /** Deletes `game-{gameId}`, if it exists. */
   dropApp(gameId: string): Promise<void>;
+  /** One `command` call on the named app; the transport adds `v`. Throws `CallError`. */
+  command(appName: string, request: Omit<CommandEnvelope, "v">): Promise<CommandResponseLoose>;
+  /** Forces a new App Check token and ID token. */
+  refreshTokens(appName: string): Promise<unknown>;
+  uuid(): string;
+  random(): number;
+  now(): number;
+  /** The tab's `sessionStorage`, guarded. */
+  session: SafeStorage;
 };
 export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string };
 
@@ -77,6 +89,12 @@ export class GameSession {
     this.armPoll();
     void this.start();
   }
+
+  readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get" | "subscribe"> = createStore({ slots: {} });
+  send<T extends ClientCommandType>(_type: T, _payload: PayloadOf<T>): Promise<Outcome> {
+    return Promise.resolve({ kind: "unavailable" });
+  }
+  retry(_slot: Slot): void {}
 
   /** A command response (section 4.2), with the same side effects as a snapshot. A no-op once disposed. */
   applyCommandResult(r: { view: GameViewLoose; version: number }): void {
@@ -287,6 +305,9 @@ export function useGameSession(): GameSession {
   const session = useContext(GameContext);
   if (!session) throw new Error("no game is open here");
   return session;
+}
+export function useCommand(_slot: Slot): SlotState | undefined {
+  return undefined;
 }
 /** `select` must return a stable value for an unchanged state (`useSyncExternalStore`). */
 export function useGame<T>(select: (s: GameState) => T): T {
