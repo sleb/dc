@@ -21,15 +21,19 @@ export type SessionDeps = {
   redeem(gameId: string, secret: string, fromLink: boolean): Promise<RedeemResult>;
 };
 
-/** Sessions by gameId, plus the app-wide hard block (5.2 adds `gone` and `departed`). */
+/** Sessions by gameId, plus the app-wide hard block. `gone` and `departed` are set by `GameSession` and are final. */
 export const sessionStore = createStore<Root>({ sessions: {}, blocked: null });
 const started = new Map<string, Promise<void>>();
 
 const put = (gameId: string, s: SessionState) => sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [gameId]: s } }));
 export const blockApp = (reason: BlockReason): void => sessionStore.set({ blocked: reason });
-export const markNeedsLink = (gameId: string, reason: NeedsLinkReason): void => put(gameId, { status: "needsLink", gameId, reason });
-export const markGone = (_gameId: string): void => {};
-export const markDeparted = (_gameId: string, _reason: string): void => {};
+/** Ignored once a deleted game or a tombstone view already explains the removal (LLD 7 section 3.3). */
+export function markNeedsLink(gameId: string, reason: NeedsLinkReason): void {
+  const status = sessionStore.get().sessions[gameId]?.status;
+  if (status !== "gone" && status !== "departed") put(gameId, { status: "needsLink", gameId, reason });
+}
+export const markGone = (gameId: string): void => put(gameId, { status: "gone", gameId });
+export const markDeparted = (gameId: string, reason: string): void => put(gameId, { status: "departed", gameId, reason });
 export function resetSessions(): void {
   started.clear();
   sessionStore.set({ sessions: {}, blocked: null });

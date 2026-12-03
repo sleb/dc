@@ -1,8 +1,10 @@
-import type { GameViewLoose } from "@dc/contracts";
+import { ViewDocLooseSchema, type GameViewLoose } from "@dc/contracts";
 import { createContext } from "react";
-import type { ProbeDeps } from "../session/seatProbe";
+import { checkEnvelope, probeAppCheck } from "../app/blocked";
 import { createStore, type Store } from "../lib/store";
-import { initialGameState, type GameState } from "./viewReducer";
+import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
+import { blockApp, markDeparted, markGone, markNeedsLink, sessionStore } from "../session/sessionStore";
+import { applyCommandResult, applyViewDoc, connState, initialGameState, type GameState, type ViewSource } from "./viewReducer";
 
 export type Snap = { exists: boolean; data: unknown; fromCache: boolean };
 export type GameEvent = "visibility" | "pageshow" | "online" | "offline";
@@ -24,22 +26,180 @@ export type GameDeps = {
 };
 export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string };
 
+const CONFIRM_MS = 8_000;
+const IDLE_POLL_MS = 120_000;
+const ERRORED_POLL_MS = 30_000;
+const backoffMs = (attempt: number): number => Math.min(1000 * 2 ** attempt, 30_000);
+const isDenied = (e: unknown): boolean => typeof e === "object" && e !== null && (e as { code?: unknown }).code === "permission-denied";
+
+/**
+ * One open game (LLD 7 sections 2.3, 4): its view listener, server polls, backoff and denial probes, and the only writer of
+ * its store. It disposes itself when its session stops being `live`. Everything outside the process comes from `deps`.
+ */
 export class GameSession {
   readonly gameId: string;
   readonly kind: GameTarget["kind"];
+  /** The Firebase app to call through. */
   readonly appName: string;
-  readonly store: Pick<Store<GameState>, "get" | "subscribe"> = createStore(initialGameState);
-  readonly signal: AbortSignal = new AbortController().signal;
-  constructor(target: GameTarget, _deps: GameDeps) {
+  private readonly writer = createStore(initialGameState);
+  readonly store: Pick<Store<GameState>, "get" | "subscribe"> = this.writer;
+  private readonly controller = new AbortController();
+  /** Aborted on dispose. */
+  readonly signal: AbortSignal = this.controller.signal;
+
+  private path: string | undefined;
+  private unlisten: (() => void) | undefined;
+  private retryTimer: (() => void) | undefined;
+  private pollTimer: (() => void) | undefined;
+  private readonly confirmTimer: () => void;
+  private readonly offs: (() => void)[];
+  private attempt = 0;
+  /** A server read (listener or poll) has arrived. */
+  private heard = false;
+  private conn = { confirmFailed: false, errored: false, fromCache: false };
+
+  constructor(target: GameTarget, private readonly deps: GameDeps) {
     this.gameId = target.gameId;
     this.kind = target.kind;
     this.appName = target.appName;
+    this.offs = [
+      sessionStore.subscribe(() => {
+        if (sessionStore.get().sessions[this.gameId]?.status !== "live") this.dispose();
+      }),
+      deps.on("visibility", this.pollIfVisible),
+      deps.on("pageshow", this.pollIfVisible),
+      deps.on("online", () => (this.publish(), this.pollIfVisible())),
+      deps.on("offline", () => this.publish()),
+    ];
+    this.confirmTimer = deps.after(CONFIRM_MS, () => void this.confirm());
+    this.armPoll();
+    void this.start();
   }
-  applyCommandResult(_r: { view: GameViewLoose; version: number }): void {}
-  resync(): Promise<void> {
-    return Promise.resolve();
+
+  /** A command response (section 4.2), with the same side effects as a snapshot. A no-op once disposed. */
+  applyCommandResult(r: { view: GameViewLoose; version: number }): void {
+    if (this.signal.aborted) return;
+    this.publish(applyCommandResult(this.writer.get(), r));
+    this.afterApply();
   }
-  dispose(): void {}
+
+  /** One server read through the poll path. Never rejects: the listener is what reports denials and outages. */
+  async resync(): Promise<void> {
+    if (this.signal.aborted || !this.path) return;
+    try {
+      this.read(await this.deps.read(this.appName, this.path), "poll");
+    } catch {
+      // Nothing to apply.
+    }
+  }
+
+  dispose(): void {
+    if (this.signal.aborted) return;
+    this.controller.abort();
+    for (const off of [this.unlisten, this.retryTimer, this.pollTimer, this.confirmTimer, ...this.offs]) off?.();
+  }
+
+  /** Nothing is attached or probed before Auth has restored: on a re-created app that would read as revoked. */
+  private async start(): Promise<void> {
+    await this.deps.uid(this.appName).catch(() => null);
+    if (this.signal.aborted) return;
+    if (this.kind === "seat") this.offs.push(watchSeat(this.gameId, this.appName, this.deps.probe));
+    await this.attach();
+    this.pollIfVisible();
+  }
+
+  private async attach(): Promise<void> {
+    const docId = this.kind === "spectator" ? "spectator" : await this.deps.uid(this.appName).catch(() => null);
+    if (this.signal.aborted) return;
+    if (!docId) return (this.markErrored(), this.scheduleRetry());
+    this.path = `games/${this.gameId}/views/${docId}`;
+    this.unlisten = this.deps.listen(
+      this.appName,
+      this.path,
+      (s) => this.read(s, s.fromCache ? "cache" : "server"),
+      (e) => void this.onListenError(e),
+    );
+  }
+
+  /** Every view read: envelope, then the loose parse, then the version rule. `server` is a listener delivery. */
+  private read(snap: Snap, src: ViewSource): void {
+    if (this.signal.aborted) return;
+    if (src === "server") {
+      this.attempt = 0;
+      this.conn.errored = false;
+    }
+    this.conn.fromCache = src === "cache";
+    if (src !== "cache") {
+      this.heard = true;
+      this.conn.confirmFailed = false;
+      this.confirmTimer();
+      this.armPoll();
+    }
+    if (!snap.exists) return src === "cache" ? this.publish() : markGone(this.gameId); // missing from the server: deleted
+    if (checkEnvelope(snap.data)) return blockApp("schema");
+    const doc = ViewDocLooseSchema.safeParse(snap.data);
+    if (!doc.success) return this.publish({ updateNeeded: true }); // keep the last view
+    this.publish(applyViewDoc(this.writer.get(), doc.data, src));
+    this.afterApply();
+  }
+
+  private afterApply(): void {
+    const { view } = this.writer.get();
+    if (view?.audience === "departed") markDeparted(this.gameId, view.reason);
+  }
+
+  private publish(patch: Partial<GameState> = {}): void {
+    if (this.signal.aborted) return;
+    const hasView = (patch.view ?? this.writer.get().view) !== null;
+    this.writer.set({ ...patch, conn: connState({ online: this.deps.online(), hasView, ...this.conn }) });
+  }
+
+  private readonly pollIfVisible = (): void => {
+    if (this.deps.visible()) void this.resync();
+  };
+
+  /** Polls after 120 s without a server read, or every 30 s while the listener is down. */
+  private armPoll(): void {
+    this.pollTimer?.();
+    this.pollTimer = this.deps.after(this.conn.errored ? ERRORED_POLL_MS : IDLE_POLL_MS, () => (this.armPoll(), this.pollIfVisible()));
+  }
+
+  /** No server read within 8 s: ask for one; if that fails too, say offline. */
+  private async confirm(): Promise<void> {
+    if (this.heard || !this.path || !this.deps.visible()) return;
+    await this.resync();
+    if (this.heard) return;
+    this.conn.confirmFailed = true;
+    this.publish();
+  }
+
+  private markErrored(): void {
+    const first = !this.conn.errored;
+    this.conn.errored = true;
+    if (first) this.armPoll(); // only on the change: re-attempts must not keep pushing the poll back
+    this.publish();
+  }
+
+  /** LLD 7 sections 3.1 and 3.3: a denial is App Check, a revoked seat, or an outage to back off from. */
+  private async onListenError(error: unknown): Promise<void> {
+    if (this.signal.aborted) return;
+    this.unlisten?.();
+    this.markErrored();
+    if (isDenied(error)) {
+      if (!(await probeAppCheck(() => this.deps.appCheckToken(this.appName)))) return; // the probe raised the block
+      if (this.kind === "seat" && (await probeSeat(this.appName, this.deps.probe)) === "revoked") {
+        if (!this.signal.aborted) markNeedsLink(this.gameId, "revoked");
+        return;
+      }
+      if (this.kind === "spectator") this.publish({ spectatorUnavailable: true });
+    }
+    this.scheduleRetry();
+  }
+
+  private scheduleRetry(): void {
+    if (this.signal.aborted) return;
+    this.retryTimer = this.deps.after(backoffMs(this.attempt++), () => void this.attach());
+  }
 }
 
 export type GameHolds = { hold(gameId: string): () => void; get(gameId: string): GameSession | null; subscribe(listener: () => void): () => void };
