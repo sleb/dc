@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import * as smokeModule from "./smoke";
-import { exitCodeFor, smoke } from "./smoke";
+import { exitCodeFor, smoke, lookupUser } from "./smoke";
 import type { CallResult, QueryResult, SmokeDeps } from "./smoke";
 import { QUERIES } from "../functions/src/store/queries";
 import type { DeclaredQuery } from "../functions/src/store/queries";
@@ -761,4 +761,16 @@ test("S16 both identity sign-ins send the App Check token, because Identity Tool
   expect(out.ok).toBe(false);
   expect(failed.rec.signIns).toEqual([]);
   expect(failed.rec.lines.some((l) => l.includes("identity probe: skipped (no App Check token"))).toBe(true);
+});
+
+// The field differs per method: `accounts:lookup` takes `localId`, `accounts:batchDelete` takes `localIds`. With the wrong
+// one the lookup sees no selector and answers 400 MISSING_ID_TOKEN (seen on the first live probe).
+test("S15 the admin lookup selects the user by localId", async () => {
+  const bodies: unknown[] = [];
+  const lookup = lookupUser(PROJECT, {
+    headers: async () => ({ Authorization: "Bearer test", "x-goog-user-project": PROJECT }),
+    request: async (_url, init) => (bodies.push(init?.body), {}),
+  });
+  expect(await lookup("smoke-uid")).toBeNull();
+  expect(bodies).toEqual([{ localId: ["smoke-uid"] }]);
 });

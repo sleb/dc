@@ -577,12 +577,12 @@ function disableUser(project: string): SmokeDeps["disableUser"] {
   };
 }
 
-function lookupUser(project: string): SmokeDeps["lookupUser"] {
+export function lookupUser(project: string, http = { request, headers: adminHeaders }): SmokeDeps["lookupUser"] {
   return async (uid) => {
-    const body = await request(`${IDENTITY_API}/projects/${project}/accounts:lookup`, {
+    const body = await http.request(`${IDENTITY_API}/projects/${project}/accounts:lookup`, {
       method: "POST",
-      headers: await adminHeaders(project),
-      body: { localIds: [uid] },
+      headers: await http.headers(project),
+      body: { localId: [uid] },
     });
     const users = Array.isArray(body["users"]) ? body["users"] : [];
     if (users.length === 0) return null;
