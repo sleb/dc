@@ -1,7 +1,7 @@
 import { RoundDocLooseSchema, ViewDocLooseSchema, type GameViewLoose } from "@dc/contracts";
-import { createContext } from "react";
+import { createContext, useContext } from "react";
 import { checkEnvelope, probeAppCheck } from "../app/blocked";
-import { createStore, type Store } from "../lib/store";
+import { createStore, useStore, type Store } from "../lib/store";
 import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
 import { blockApp, markDeparted, markGone, markNeedsLink, sessionStore } from "../session/sessionStore";
 import { createRoundWatcher } from "./rounds";
@@ -215,13 +215,69 @@ export class GameSession {
   }
 }
 
-export type GameHolds = { hold(gameId: string): () => void; get(gameId: string): GameSession | null; subscribe(listener: () => void): () => void };
-export const createGameHolds = (_deps: GameDeps): GameHolds => ({ hold: () => () => {}, get: () => null, subscribe: () => () => {} });
+const HOLD_MS = 30_000;
+export type GameHolds = {
+  /** Keeps the game open until the returned release is called. */
+  hold(gameId: string): () => void;
+  get(gameId: string): GameSession | null;
+  subscribe(listener: () => void): () => void;
+};
+
+/**
+ * The open games, one `GameSession` each while its session is `live` and a route holds it. 30 s after the last release the
+ * session is disposed and the `game-{id}` app deleted (LLD 7 section 3.1); a new hold within that time cancels it.
+ */
+export function createGameHolds(deps: GameDeps): GameHolds {
+  type Entry = { holders: number; session: GameSession | null; unwatch: () => void; cancelExpiry?: (() => void) | undefined };
+  const entries = new Map<string, Entry>();
+  const listeners = new Set<() => void>();
+  const changed = () => listeners.forEach((l) => l());
+
+  const open = (gameId: string) => {
+    const entry = entries.get(gameId);
+    const s = sessionStore.get().sessions[gameId];
+    if (!entry || s?.status !== "live" || (entry.session && !entry.session.signal.aborted)) return;
+    entry.session = new GameSession({ gameId, kind: s.kind, appName: s.appName }, deps);
+    changed();
+  };
+
+  const expire = (gameId: string, entry: Entry) => {
+    entry.unwatch();
+    entry.session?.dispose();
+    entries.delete(gameId);
+    changed();
+    void deps.dropApp(gameId).catch(() => {});
+  };
+
+  return {
+    hold(gameId) {
+      const entry = entries.get(gameId) ?? { holders: 0, session: null, unwatch: sessionStore.subscribe(() => open(gameId)) };
+      entries.set(gameId, entry);
+      entry.holders++;
+      entry.cancelExpiry?.();
+      open(gameId);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        if (--entry.holders === 0) entry.cancelExpiry = deps.after(HOLD_MS, () => expire(gameId, entry));
+      };
+    },
+    get: (gameId) => entries.get(gameId)?.session ?? null,
+    subscribe: (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
+  };
+}
+
+/** Null where there is no data layer (route tests that only seed session states). `App` provides the real one. */
 export const GameHoldsContext = createContext<GameHolds | null>(null);
 export const GameContext = createContext<GameSession | null>(null);
+
 export function useGameSession(): GameSession {
-  throw new Error("not built");
+  const session = useContext(GameContext);
+  if (!session) throw new Error("no game is open here");
+  return session;
 }
-export function useGame<T>(_select: (s: GameState) => T): T {
-  throw new Error("not built");
+/** `select` must return a stable value for an unchanged state (`useSyncExternalStore`). */
+export function useGame<T>(select: (s: GameState) => T): T {
+  return useStore(useGameSession().store, select);
 }

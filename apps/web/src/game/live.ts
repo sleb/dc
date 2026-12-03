@@ -1,0 +1,40 @@
+// The only data-layer module that touches Firestore, Auth, App Check, timers and the window; `session/live.ts` is its
+// session counterpart. Unit tests inject fakes instead: the first proof of this wiring is the 5.4 end-to-end flow.
+import { getToken } from "firebase/app-check";
+import { getAuth } from "firebase/auth";
+import { doc, getDocFromServer, getFirestore, onSnapshot, type DocumentSnapshot } from "firebase/firestore";
+import { appCheckOf, defaultApp, deleteGameApp, gameApp } from "../firebase/apps";
+import { realProbeDeps } from "../session/live";
+import { DEFAULT_APP_NAME } from "../session/resolve";
+import type { GameDeps, Snap } from "./GameSession";
+
+const appFor = (appName: string) => (appName === DEFAULT_APP_NAME ? defaultApp() : gameApp(appName.replace(/^game-/, "")));
+const ref = (appName: string, path: string) => doc(getFirestore(appFor(appName)), path);
+const toSnap = (s: DocumentSnapshot): Snap => ({ exists: s.exists(), data: s.data(), fromCache: s.metadata.fromCache });
+
+export const realGameDeps = (): GameDeps => ({
+  async uid(appName) {
+    const auth = getAuth(appFor(appName));
+    await auth.authStateReady();
+    return auth.currentUser?.uid ?? null;
+  },
+  listen: (appName, path, next, error) => onSnapshot(ref(appName, path), { includeMetadataChanges: true }, (s) => next(toSnap(s)), error),
+  read: async (appName, path) => toSnap(await getDocFromServer(ref(appName, path))),
+  async appCheckToken(appName) {
+    const check = appCheckOf(appFor(appName));
+    if (check) await getToken(check);
+  },
+  probe: realProbeDeps(),
+  after(ms, cb) {
+    const timer = setTimeout(cb, ms);
+    return () => clearTimeout(timer);
+  },
+  visible: () => document.visibilityState === "visible",
+  online: () => navigator.onLine,
+  on(event, cb) {
+    const [target, type] = event === "visibility" ? [document, "visibilitychange"] : [window, event];
+    target.addEventListener(type, cb);
+    return () => target.removeEventListener(type, cb);
+  },
+  dropApp: (gameId) => deleteGameApp(gameId),
+});
