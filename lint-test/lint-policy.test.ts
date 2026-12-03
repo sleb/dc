@@ -218,3 +218,9 @@ describe("L8 Projector rules (LLD 2 section 2, PJ4, PJ5)", () => {
     await reported(PROJECT, "export const v = typeof process;\n", "no-restricted-globals");
   });
 });
+
+// LLD 7 section 3.1: `getAuth` pulls the popup and redirect resolver into the entry bundle; `authOf` is the way in.
+describe("L9 web getAuth ban", () => {
+  test("reports getAuth in web source", () => reported(WEB, 'import { getAuth } from "firebase/auth";\nexport default getAuth;\n', "no-restricted-imports", /authOf/));
+  test("allows the rest of firebase/auth", () => quiet(WEB, 'import { initializeAuth } from "firebase/auth";\nexport default initializeAuth;\n'));
+});
