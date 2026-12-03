@@ -108,6 +108,30 @@ describe("confirmation and polling (LLD 7 sections 4.1, 4.3, WC14)", () => {
     expect(r.f.reads).toHaveLength(before);
   });
 
+  test("T9 a tab hidden at 8 s is confirmed once it is visible", async () => {
+    const r = await start("seat", (f) => (f.isVisible = false));
+    await r.push(raw(NAME), true);
+    await r.f.advance(60_000);
+    expect([r.f.reads.length, r.view().conn]).toEqual([0, "saved"]);
+    r.f.isVisible = true;
+    r.f.emit("visibility");
+    await r.f.advance(8000);
+    expect(r.view().conn).toBe("offline");
+  });
+
+  test("T9 with Auth slower than 8 s, the 8 s run from the listener being attached", async () => {
+    let restore!: () => void;
+    const r = await start("seat", (f) => void (f.uidGate = new Promise<void>((done) => (restore = done))));
+    await r.f.advance(20_000);
+    restore();
+    await flush();
+    await r.push(raw(NAME), true);
+    await r.f.advance(7999);
+    expect(r.view().conn).toBe("saved");
+    await r.f.advance(1);
+    expect(r.view().conn).toBe("offline");
+  });
+
   test("T10 polls on mount, visible, pageshow, online and after 120 s idle, through the envelope check", async () => {
     const r = await start();
     expect(r.f.reads.map((x) => x.path)).toEqual([`games/${G}/views/uid-1`]);
@@ -220,12 +244,38 @@ describe("seat probe and denials (LLD 7 sections 3.1, 3.3)", () => {
       resetSessions();
       const r = await start();
       r.f.refreshError = error;
+      await r.push(raw(NAME));
       await r.fail(denied());
       expect([state()?.status, r.view().conn]).toEqual(["live", "reconnecting"]);
       await r.f.advance(1000);
       expect(r.f.listens).toHaveLength(2);
       expect(r.f.appCheckProbes).toBe(1);
       r.game.dispose();
+    }
+  });
+
+  test("T14 a denied listener stays reconnecting past the 8 s confirm: the server did answer", async () => {
+    const r = await start();
+    await r.push(raw(NAME), true);
+    r.f.readResult = () => denied();
+    await r.fail(denied());
+    await r.f.advance(9000);
+    expect(r.view().conn).toBe("reconnecting");
+  });
+
+  test("T14 disposed while the App Check probe is pending: no seat probe, no retry, no block", async () => {
+    for (const error of [null, new Error("blocked")]) {
+      resetSessions();
+      const r = await start();
+      let answer!: () => void;
+      r.f.appCheckGate = new Promise<void>((done) => (answer = done));
+      r.f.appCheckError = error;
+      await r.fail(denied());
+      r.game.dispose();
+      const refreshes = r.f.refreshes;
+      answer();
+      await flush();
+      expect([r.f.refreshes, r.f.timerCount(), blocked()]).toEqual([refreshes, 0, null]);
     }
   });
 

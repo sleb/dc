@@ -65,11 +65,12 @@ describe("game/viewReducer (LLD 7 section 4.2, WC1)", () => {
     expect(applyViewDoc(s, parsed("lobby__spectator"), "server").spectatorUnavailable).toBe(false);
   });
 
-  test("T9/T11 connection: offline, then reconnecting, then connecting, saved, live", () => {
+  test("T9/T11 connection: connecting until the first view, then offline, reconnecting, saved, live", () => {
     const ok = { online: true, confirmFailed: false, errored: false, hasView: true, fromCache: false };
     expect(connState(ok)).toBe("live");
     expect(connState({ ...ok, fromCache: true })).toBe("saved");
     expect(connState({ ...ok, hasView: false })).toBe("connecting");
+    expect(connState({ online: false, confirmFailed: true, errored: true, hasView: false, fromCache: false })).toBe("connecting"); // no chip before a view
     expect(connState({ ...ok, errored: true, fromCache: true })).toBe("reconnecting");
     expect(connState({ ...ok, errored: true, confirmFailed: true })).toBe("offline");
     expect(connState({ ...ok, online: false, errored: true })).toBe("offline");

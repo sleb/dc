@@ -26,6 +26,8 @@ export function fakeGameDeps() {
     isOnline: true,
     readResult: (_path: string): Snap | Error => coded("unavailable"),
     appCheckError: null as Error | null,
+    /** When set, `appCheckToken` waits for it. */
+    appCheckGate: null as Promise<void> | null,
     refreshError: null as Error | null,
     listens: [] as Listen[],
     reads: [] as { path: string; at: number }[],
@@ -71,6 +73,7 @@ export function fakeGameDeps() {
     },
     appCheckToken: async () => {
       fake.appCheckProbes++;
+      await fake.appCheckGate;
       if (fake.appCheckError) throw fake.appCheckError;
     },
     probe: {
