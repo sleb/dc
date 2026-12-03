@@ -1,9 +1,10 @@
-import { ViewDocLooseSchema, type GameViewLoose } from "@dc/contracts";
+import { RoundDocLooseSchema, ViewDocLooseSchema, type GameViewLoose } from "@dc/contracts";
 import { createContext } from "react";
 import { checkEnvelope, probeAppCheck } from "../app/blocked";
 import { createStore, type Store } from "../lib/store";
 import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
 import { blockApp, markDeparted, markGone, markNeedsLink, sessionStore } from "../session/sessionStore";
+import { createRoundWatcher } from "./rounds";
 import { applyCommandResult, applyViewDoc, connState, initialGameState, type GameState, type ViewSource } from "./viewReducer";
 
 export type Snap = { exists: boolean; data: unknown; fromCache: boolean };
@@ -53,6 +54,7 @@ export class GameSession {
   private pollTimer: (() => void) | undefined;
   private readonly confirmTimer: () => void;
   private readonly offs: (() => void)[];
+  private readonly rounds: ReturnType<typeof createRoundWatcher>;
   private attempt = 0;
   /** A server read (listener or poll) has arrived. */
   private heard = false;
@@ -62,6 +64,7 @@ export class GameSession {
     this.gameId = target.gameId;
     this.kind = target.kind;
     this.appName = target.appName;
+    this.rounds = createRoundWatcher(deps, this.appName, this.gameId, (s) => this.readRound(s));
     this.offs = [
       sessionStore.subscribe(() => {
         if (sessionStore.get().sessions[this.gameId]?.status !== "live") this.dispose();
@@ -97,6 +100,7 @@ export class GameSession {
     if (this.signal.aborted) return;
     this.controller.abort();
     for (const off of [this.unlisten, this.retryTimer, this.pollTimer, this.confirmTimer, ...this.offs]) off?.();
+    this.rounds.stop();
   }
 
   /** Nothing is attached or probed before Auth has restored: on a re-created app that would read as revoked. */
@@ -145,7 +149,16 @@ export class GameSession {
 
   private afterApply(): void {
     const { view } = this.writer.get();
-    if (view?.audience === "departed") markDeparted(this.gameId, view.reason);
+    if (view?.audience === "departed") return markDeparted(this.gameId, view.reason);
+    if (view) this.rounds.follow(view.resolved);
+  }
+
+  private readRound(snap: Snap): void {
+    if (this.signal.aborted) return;
+    if (checkEnvelope(snap.data)) return blockApp("schema");
+    const doc = RoundDocLooseSchema.safeParse(snap.data);
+    if (!doc.success) return this.publish({ updateNeeded: true });
+    this.publish({ rounds: new Map(this.writer.get().rounds).set(doc.data.round, doc.data) });
   }
 
   private publish(patch: Partial<GameState> = {}): void {

@@ -16,6 +16,6 @@ export function variant(name: string, over: { viewsRev?: number; version?: numbe
 }
 
 export const roundDoc = (round: number): RoundDocLoose => ({
-  schema: 1, round, judgeId: "p_aaaaaaaa", winnerId: "p_aaaaaaab", winnerCardId: "c_aaaaaaaa",
-  green: { id: "c_aaaaaaab", text: "Sticky" }, plays: [], absent: [], resolvedAt: 1, redacted: false,
+  schema: 1, round, judgeId: "p_aaaaaaaa", winnerId: "p_aaaaaaab", winnerCardId: "c_aaaaaaaaaa",
+  green: { id: "c_aaaaaaaaab", text: "Sticky" }, plays: [], absent: [], resolvedAt: 1, redacted: false,
 });
