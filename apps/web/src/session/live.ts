@@ -20,8 +20,10 @@ import type { SessionDeps } from "./sessionStore";
 let registry: Registry | undefined;
 export const getRegistry = (): Registry => (registry ??= createRegistry(idbKv("seats"), idbKv("games")));
 
+// 35 s: longer than the function's 30 s, so the server's typed answer wins the race (LLD 5 section 6.4).
 const realCall = (app: FirebaseApp) => ({
-  call: async (name: string, payload: unknown) => (await httpsCallable(getFunctions(app, readConfig(import.meta.env).functionsRegion), name)(payload)).data,
+  call: async (name: string, payload: unknown) =>
+    (await httpsCallable(getFunctions(app, readConfig(import.meta.env).functionsRegion), name, { timeout: 35_000 })(payload)).data,
 });
 /** The command client of 5.3 wraps this, never `httpsCallable` directly. */
 export const callOn = <N extends Parameters<typeof callCallable>[0]>(app: FirebaseApp, name: N, req: Parameters<typeof callCallable<N>>[1]) => callCallable(name, req, realCall(app));

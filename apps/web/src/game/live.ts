@@ -6,7 +6,7 @@ import { appCheckOf, defaultApp, deleteGameApp, gameApp } from "../firebase/apps
 import { authOf } from "../firebase/auth";
 import { safeSession } from "../lib/storage";
 import { serverGet } from "../firebase/serverRead";
-import { realProbeDeps } from "../session/live";
+import { callOn, realProbeDeps } from "../session/live";
 import { DEFAULT_APP_NAME } from "../session/resolve";
 import type { GameDeps, Snap } from "./GameSession";
 
@@ -39,10 +39,14 @@ export const realGameDeps = (): GameDeps => ({
     return () => target.removeEventListener(type, cb);
   },
   dropApp: (gameId) => deleteGameApp(gameId),
-  command: () => Promise.reject(new Error("not built")),
-  refreshTokens: () => Promise.reject(new Error("not built")),
-  uuid: () => "",
-  random: () => 0,
-  now: () => 0,
+  command: (appName, request) => callOn(appFor(appName), "command", request),
+  async refreshTokens(appName) {
+    const app = appFor(appName);
+    const check = appCheckOf(app);
+    await Promise.all([check && getToken(check, true), authOf(app).currentUser?.getIdToken(true)]);
+  },
+  uuid: () => crypto.randomUUID(),
+  random: Math.random,
+  now: Date.now,
   session: safeSession,
 });

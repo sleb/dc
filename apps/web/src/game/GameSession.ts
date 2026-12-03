@@ -1,8 +1,9 @@
-import { RoundDocLooseSchema, ViewDocLooseSchema, type ClientCommandType, type CommandEnvelope, type CommandResponseLoose, type GameViewLoose } from "@dc/contracts";
+import { RoundDocLooseSchema, ViewDocLooseSchema, type ClientCommandType, type CommandResponseLoose, type GameViewLoose } from "@dc/contracts";
 import { createContext, useContext } from "react";
 import { checkEnvelope, probeAppCheck } from "../app/blocked";
-import type { Outcome } from "../commands/client";
+import { createCommandClient, type Outcome } from "../commands/client";
 import type { PayloadOf, Slot, SlotState } from "../commands/intent";
+import type { CallRequest } from "../firebase/callable";
 import type { SafeStorage } from "../lib/storage";
 import { createStore, useStore, type Store } from "../lib/store";
 import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
@@ -28,7 +29,7 @@ export type GameDeps = {
   /** Deletes `game-{gameId}`, if it exists. */
   dropApp(gameId: string): Promise<void>;
   /** One `command` call on the named app; the transport adds `v`. Throws `CallError`. */
-  command(appName: string, request: Omit<CommandEnvelope, "v">): Promise<CommandResponseLoose>;
+  command(appName: string, request: CallRequest<"command">): Promise<CommandResponseLoose>;
   /** Forces a new App Check token and ID token. */
   refreshTokens(appName: string): Promise<unknown>;
   uuid(): string;
@@ -60,6 +61,10 @@ export class GameSession {
   /** Aborted on dispose. */
   readonly signal: AbortSignal = this.controller.signal;
 
+  private readonly client: ReturnType<typeof createCommandClient>;
+  /** What each command slot is doing. */
+  readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get" | "subscribe">;
+
   private path: string | undefined;
   private unlisten: (() => void) | undefined;
   private retryTimer: (() => void) | undefined;
@@ -77,24 +82,34 @@ export class GameSession {
     this.kind = target.kind;
     this.appName = target.appName;
     this.rounds = createRoundWatcher(deps, this.appName, this.gameId, (s) => this.readRound(s));
+    this.client = createCommandClient(this, deps);
+    this.commands = this.client.store;
     this.offs = [
       sessionStore.subscribe(() => {
         if (sessionStore.get().sessions[this.gameId]?.status !== "live") this.dispose();
+        else if (sessionStore.get().blocked) this.client.halt();
       }),
       deps.on("visibility", this.pollIfVisible),
       deps.on("pageshow", this.pollIfVisible),
-      deps.on("online", () => (this.publish(), this.pollIfVisible())),
+      deps.on("online", () => (this.publish(), this.pollIfVisible(), this.client.online())),
       deps.on("offline", () => this.publish()),
     ];
     this.armPoll();
     void this.start();
   }
 
-  readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get" | "subscribe"> = createStore({ slots: {} });
-  send<T extends ClientCommandType>(_type: T, _payload: PayloadOf<T>): Promise<Outcome> {
-    return Promise.resolve({ kind: "unavailable" });
+  /**
+   * Sends one user intent (LLD 7 section 5). Resolves on a definitive answer, or `unconfirmed`; never rejects. It stays
+   * pending while the slot is `still_trying`: drive spinners from `commands`, not from the promise.
+   */
+  send<T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Promise<Outcome> {
+    return this.client.send(type, payload);
   }
-  retry(_slot: Slot): void {}
+
+  /** The manual Retry: sends the slot's request again now, with the same key. */
+  retry(slot: Slot): void {
+    this.client.retry(slot);
+  }
 
   /** A command response (section 4.2), with the same side effects as a snapshot. A no-op once disposed. */
   applyCommandResult(r: { view: GameViewLoose; version: number }): void {
@@ -113,6 +128,7 @@ export class GameSession {
     this.controller.abort();
     for (const off of [this.unlisten, this.retryTimer, this.pollTimer, this.confirmTimer, ...this.offs]) off?.();
     this.rounds.stop();
+    this.client.halt();
   }
 
   /** Nothing is attached or probed before Auth has restored: on a re-created app that would read as revoked. */
@@ -306,8 +322,8 @@ export function useGameSession(): GameSession {
   if (!session) throw new Error("no game is open here");
   return session;
 }
-export function useCommand(_slot: Slot): SlotState | undefined {
-  return undefined;
+export function useCommand(slot: Slot): SlotState | undefined {
+  return useStore(useGameSession().commands, (s) => s.slots[slot]);
 }
 /** `select` must return a stable value for an unchanged state (`useSyncExternalStore`). */
 export function useGame<T>(select: (s: GameState) => T): T {
