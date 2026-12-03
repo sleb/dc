@@ -21,7 +21,7 @@
     "fixtures:views": "bun packages/engine/test/project/export-views.ts",
     "test:web": "bun test --preload ./apps/web/test/setup.ts apps/web/src",
     "test:rules": "firebase emulators:exec --only firestore --project demo-deepcuts 'bun test rules-test'",
-    "test:e2e": "echo 'test:e2e: NO SUITE. No end-to-end tests exist yet (Playwright arrives with 5.1, #45); nothing was run.'",
+    "test:e2e": "echo 'test:e2e: NO SUITE. No end-to-end tests exist yet (Playwright arrives with 5.4, #48); nothing was run.'",
     "build:functions": "bun run --cwd functions build",
     "test:integration": "bun run build:functions && bun scripts/write-emulator-secrets.ts && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'bun test functions/test-integration --timeout 30000'",
     "test:integration:logs": "bun scripts/run-integration-sentinels.ts",

@@ -70,6 +70,8 @@ export default [
       "no-restricted-imports": ["error", { patterns: [...FIREBASE, ...NODE_IO, ...BUN, "@dc/*"] }] } },
   { files: ["apps/web/src/**/*.{ts,tsx}"], ignores: TESTS, rules: {
       "no-restricted-imports": ["error", { patterns: [...BUN, "firebase-admin", "firebase-admin/*", "@dc/engine", "@dc/engine/*", "@dc/functions"] }] } },
+  // WC5 (LLD 7 section 2.1): no console in shipped web code, so view content cannot reach a console.
+  { files: ["apps/web/src/**/*.{ts,tsx}"], ignores: TESTS, rules: { "no-console": "error" } },
 
   { files: ["functions/src/**/*.ts"], ignores: ["functions/src/api/callable.ts", ...TESTS], rules: {
       "no-restricted-imports": ["error", { patterns: FN_IMPORT_PATTERNS, paths: FN_IMPORT_PATHS }],

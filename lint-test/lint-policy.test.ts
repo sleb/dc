@@ -102,6 +102,11 @@ describe("L4b test files may use bun:test in every package (P7)", () => {
   test("still reports bun:test in a shipped web file", () => reported(WEB, imp("bun:test"), "no-restricted-imports"));
 });
 
+describe("L4c no-console in shipped web code (WC5)", () => {
+  test("reports console.log in a shipped web file", () => reported(WEB, "console.log(1);\nexport {};\n", "no-console"));
+  test("allows console in a web test file", () => quiet("apps/web/src/x.test.ts", "console.log(1);\nexport {};\n"));
+});
+
 describe("L5 functions base rules (P7, P12)", () => {
   const API = "functions/src/api/handler.ts";
   test("reports onCall import", () => reported(API, `import { onCall } from "firebase-functions/v2/https";\nexport default onCall;\n`, "no-restricted-imports", /defineCallable/));

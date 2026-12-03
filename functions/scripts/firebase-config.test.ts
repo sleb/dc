@@ -73,7 +73,7 @@ test("W3 the web scripts exist: build:web, test:hosting, and the root test also 
   expect(scripts["build:web"]).toBe("bun run --cwd apps/web build --mode staging");
   expect(scripts["test:hosting"]).toBe("bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only hosting --project demo-deepcuts 'bun test hosting-test'");
   expect(scripts.test).toContain(" scripts ");
-  expect(scripts["test:e2e"]).toContain("#45");
+  expect(scripts["test:e2e"]).toContain("#48");
   const web = await Bun.file(join(import.meta.dir, "../../apps/web/package.json")).json();
   expect(web.scripts.build).toBe("vite build");
 });
