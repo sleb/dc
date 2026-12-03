@@ -7,6 +7,8 @@ export type Registry = {
   getSeat(gameId: string): Promise<SeatRecord | undefined>;
   putSeat(gameId: string, seat: SeatRecord): Promise<void>;
   deleteSeat(gameId: string): Promise<void>;
+  /** Deletes the seat only while it holds `secret` (a read then a delete, not one transaction). */
+  forgetSecret(gameId: string, secret: string): Promise<void>;
   getGame(gameId: string): Promise<GameRecord | undefined>;
   putGame(gameId: string, game: GameRecord): Promise<void>;
   deleteGame(gameId: string): Promise<void>;
@@ -16,6 +18,9 @@ export function createRegistry(seats: KeyValueStore, games: KeyValueStore): Regi
     getSeat: (id) => seats.get<SeatRecord>(id),
     putSeat: (id, seat) => seats.set(id, seat),
     deleteSeat: (id) => seats.delete(id),
+    forgetSecret: async (id, secret) => {
+      if ((await seats.get<SeatRecord>(id))?.secret === secret) await seats.delete(id);
+    },
     getGame: (id) => games.get<GameRecord>(id),
     putGame: (id, game) => games.set(id, game),
     deleteGame: (id) => games.delete(id),

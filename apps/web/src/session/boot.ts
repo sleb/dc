@@ -15,5 +15,11 @@ export function captureBoot(location: BootLocation, history: BootHistory): void 
   pending = parseRejoinLink(location.pathname, location.hash);
   if (location.hash && !pending) history.replaceState(null, "", location.pathname + location.search);
 }
+/** A rejoin link pasted into an open tab changes only the hash, so no page load runs boot: reload to run it. */
+export function reloadOnRejoinLink(win: { location: BootLocation & { reload(): void }; addEventListener(type: "hashchange", cb: () => void): void }): void {
+  win.addEventListener("hashchange", () => {
+    if (parseRejoinLink(win.location.pathname, win.location.hash)) win.location.reload();
+  });
+}
 export const getPendingRejoin = (): PendingRejoin | null => pending;
 export const clearPendingRejoin = (): void => void (pending = null);

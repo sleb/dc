@@ -13,7 +13,8 @@ export type RedeemDeps = {
   putSeat(gameId: string, seat: SeatRecord): Promise<void>;
   /** Marks the game as one this device holds a seat in, which is what makes the silent recover possible. */
   rememberSeat(gameId: string): Promise<void>;
-  deleteSeat(gameId: string): Promise<void>;
+  /** Drops the stored secret only while it is still `secret`: another tab may have stored a newer one. */
+  deleteSeat(gameId: string, secret: string): Promise<void>;
   /** False when the App Check probe fails (the probe raises the block itself). */
   appCheckOk(gameId: string): Promise<boolean>;
   online(): boolean;
@@ -27,12 +28,17 @@ const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && "
 const isOutdated = (e: unknown): boolean =>
   e instanceof CallError && e.code === "functions/failed-precondition" && (e.details as { reason?: unknown } | undefined)?.reason === "CLIENT_OUTDATED";
 /** A storage failure never undoes or repeats a definitive answer (LLD 7 section 6.1: storage renders as empty). */
-const bestEffort = (op: () => Promise<void>): Promise<void> => op().catch(() => {});
+const bestEffort = (op: () => Promise<void>): Promise<boolean> =>
+  op().then(
+    () => true,
+    () => false,
+  );
 
 /**
  * `rejoin` through the game's app (LLD 7 section 2.4). `fromLink`: the secret came from a `#k=` fragment, which is stripped
  * and the module variable cleared only after a definitive answer and, on success, after sign-in. Only transient failures
- * retry, with exponential backoff (1 s, 2 s, ... capped at 30 s); `blocked` and `failed` keep the fragment for a reload.
+ * retry, with exponential backoff (1 s, 2 s, ... capped at 30 s); `blocked` and `failed` keep the fragment for a reload, as
+ * does a success that could not be stored: the link may then be the only copy of the secret on the device.
  */
 export async function redeem(gameId: string, secret: string, fromLink: boolean, deps: RedeemDeps): Promise<RedeemResult> {
   const done = (r: RedeemResult): RedeemResult => {
@@ -59,12 +65,13 @@ export async function redeem(gameId: string, secret: string, fromLink: boolean, 
     }
     if (res.ok) {
       const { playerId } = res;
-      await bestEffort(() => deps.putSeat(gameId, { secret, playerId }));
-      await bestEffort(() => deps.rememberSeat(gameId));
-      return done({ kind: "seat", playerId });
+      const stored = await bestEffort(() => deps.putSeat(gameId, { secret, playerId }));
+      const remembered = await bestEffort(() => deps.rememberSeat(gameId));
+      const seat: RedeemResult = { kind: "seat", playerId };
+      return stored && remembered ? done(seat) : seat;
     }
     if (res.reason === "RATE_LIMITED") return done({ kind: "rateLimited", retryAfterSec: Math.ceil((res.retryAfterMs ?? 0) / 1000) });
-    if (!fromLink) await bestEffort(() => deps.deleteSeat(gameId));
+    if (!fromLink) await bestEffort(() => deps.deleteSeat(gameId, secret));
     return done({ kind: "notFound" });
   }
 }

@@ -19,9 +19,11 @@ const open = () =>
 async function run<T>(name: KvName, mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
-    const req = op(db.transaction(name, mode).objectStore(name));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error("indexedDB request failed"));
+    const tx = db.transaction(name, mode);
+    const req = op(tx.objectStore(name));
+    // Settle on the transaction, not the request: a write can still abort at commit (over quota).
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error ?? new Error("indexedDB transaction aborted"));
   });
 }
 

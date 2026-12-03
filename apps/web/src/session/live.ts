@@ -41,7 +41,7 @@ const redeemDeps = (): RedeemDeps => ({
     const fresh = { lastOpenedAt: Date.now(), lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 };
     await getRegistry().putGame(gameId, { ...fresh, ...known, role: "seat" });
   },
-  deleteSeat: (gameId) => getRegistry().deleteSeat(gameId),
+  deleteSeat: (gameId, secret) => getRegistry().forgetSecret(gameId, secret),
   appCheckOk: async (gameId) => {
     const check = appCheckOf(gameApp(gameId));
     return check ? probeAppCheck(() => getToken(check)) : true;
