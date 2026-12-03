@@ -1,6 +1,6 @@
 # apps/web
 
-The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Built: the app shell (5.1: routing, session resolution, the `#k=` rejoin boot) and the data layer (5.2: view and round listeners, polling, the version rule, probes, the connection chip). Screens are placeholders until 5.4.
+The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Built: the app shell (5.1: routing, session resolution, the `#k=` rejoin boot) the data layer (5.2: view and round listeners, polling, the version rule, probes, the connection chip) and the command layer (5.3: `session.send`, retries, typed error copy). Screens are placeholders until 5.4.
 
 ## Commands (from the repo root)
 
@@ -34,6 +34,7 @@ For preview builds only, set `VITE_APPCHECK_DEBUG_TOKEN` in the build environmen
 | `src/app` | `App` (error boundary, router, hard-block screen), `routes.tsx` (the route table), `BlockedScreen`, `NotFound`, `blocked.ts` |
 | `src/session` | `boot` (capture `#k=`), `resolve` (LLD 7 section 3.2 order), `redeem`, `registry`, `seatProbe`, `sessionStore`, `live` (the real wiring) |
 | `src/game` | `GameSession` (one open game: listeners, poll, backoff, probes, holds, `useGame`), `viewReducer` (pure), `rounds`, `live` (the real wiring) |
+| `src/commands` | `client` (`GameSession.send`, `retry`, `commands`), `intent` (slots), `retry` (the retry loop), `errorCopy` (typed rejection copy) (LLD 7 sections 5 and 9.4) |
 | `src/firebase` | `config`, `appcheck`, `apps` (default and per-game apps), `persistence` (the only `initializeFirestore`), `auth` (`authOf`; `getAuth` is lint-banned), `serverRead` (the server round trip), `callable` (the only callable transport) |
 | `src/ui` | `ConnectionChip` |
 | `src/lib`, `src/i18n`, `src/screens` | store helper, IndexedDB and guarded storage, message catalog and `t()`, placeholder screens (`data-screen` attributes) |
