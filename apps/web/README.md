@@ -1,6 +1,6 @@
 # apps/web
 
-The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). The app shell is built (5.1): routing, session resolution and the `#k=` rejoin boot. Screens are placeholders until 5.4.
+The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Built: the app shell (5.1: routing, session resolution, the `#k=` rejoin boot) and the data layer (5.2: view and round listeners, polling, the version rule, probes, the connection chip). Screens are placeholders until 5.4.
 
 ## Commands (from the repo root)
 
@@ -33,10 +33,12 @@ For preview builds only, set `VITE_APPCHECK_DEBUG_TOKEN` in the build environmen
 |---|---|
 | `src/app` | `App` (error boundary, router, hard-block screen), `routes.tsx` (the route table), `BlockedScreen`, `NotFound`, `blocked.ts` |
 | `src/session` | `boot` (capture `#k=`), `resolve` (LLD 7 section 3.2 order), `redeem`, `registry`, `seatProbe`, `sessionStore`, `live` (the real wiring) |
-| `src/firebase` | `config`, `appcheck`, `apps` (default and per-game apps), `callable` (the only callable transport) |
+| `src/game` | `GameSession` (one open game: listeners, poll, backoff, probes, holds, `useGame`), `viewReducer` (pure), `rounds`, `live` (the real wiring) |
+| `src/firebase` | `config`, `appcheck`, `apps` (default and per-game apps), `persistence` (the only `initializeFirestore`), `callable` (the only callable transport) |
+| `src/ui` | `ConnectionChip` |
 | `src/lib`, `src/i18n`, `src/screens` | store helper, IndexedDB and guarded storage, message catalog and `t()`, placeholder screens (`data-screen` attributes) |
 
-Convention: an effectful function takes its dependencies last (`fn(args, deps = realDeps())`); only `realDeps()` and `session/live.ts` touch `window`, `indexedDB` or Firebase. Tests use the fakes in `test/fakes/` and never import a live SDK path. Module state (`sessionStore`) is shared by every test file in the process: reset it in `beforeEach`.
+Convention: an effectful function takes its dependencies last (`fn(args, deps = realDeps())`); only `realDeps()`, `session/live.ts` and `game/live.ts` touch `window`, `indexedDB` or Firebase. Tests use the fakes in `test/fakes/` (view fixtures through `test/fixtures.ts`) and never import a live SDK path. Module state (`sessionStore`) is shared by every test file in the process: reset it in `beforeEach`.
 
 ## Layout notes
 
