@@ -10,7 +10,9 @@ export type SessionState =
   | { status: "redeeming" }
   | { status: "live"; kind: "seat" | "host" | "spectator"; gameId: string; appName: string; playerId?: string }
   | { status: "invite"; gameId: string }
-  | { status: "needsLink"; gameId: string; reason: NeedsLinkReason; retryAfterSec?: number };
+  | { status: "needsLink"; gameId: string; reason: NeedsLinkReason; retryAfterSec?: number }
+  | { status: "gone"; gameId: string }
+  | { status: "departed"; gameId: string; reason: string };
 type Root = { sessions: Record<string, SessionState>; blocked: BlockReason | null };
 
 export type SessionDeps = {
@@ -26,6 +28,8 @@ const started = new Map<string, Promise<void>>();
 const put = (gameId: string, s: SessionState) => sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [gameId]: s } }));
 export const blockApp = (reason: BlockReason): void => sessionStore.set({ blocked: reason });
 export const markNeedsLink = (gameId: string, reason: NeedsLinkReason): void => put(gameId, { status: "needsLink", gameId, reason });
+export const markGone = (_gameId: string): void => {};
+export const markDeparted = (_gameId: string, _reason: string): void => {};
 export function resetSessions(): void {
   started.clear();
   sessionStore.set({ sessions: {}, blocked: null });

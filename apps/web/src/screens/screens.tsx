@@ -49,6 +49,7 @@ export function Game({ gameId }: { gameId: string }) {
   if (!s || s.status === "resolving" || s.status === "redeeming") return title("loading", t("loading"));
   if (s.status === "needsLink") return <NeedsLink reason={s.reason} {...(s.retryAfterSec === undefined ? {} : { retryAfterSec: s.retryAfterSec })} />;
   if (s.status === "invite") return title("invite", t("screen.invite"));
+  if (s.status === "gone" || s.status === "departed") return null; // placeholder screens follow
   return title("game", t("screen.live", { kind: s.kind }));
 }
 

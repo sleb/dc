@@ -1,4 +1,4 @@
-import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
+import { deleteApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import type { AppCheck } from "firebase/app-check";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { DEFAULT_APP_NAME, gameAppName } from "../session/resolve";
@@ -10,6 +10,8 @@ export type AppsDeps = {
   create(name: string): FirebaseApp;
   appCheck(app: FirebaseApp): void;
   firestore(app: FirebaseApp): void;
+  delete(app: FirebaseApp): Promise<void>;
+  removeNode(id: string): void;
 };
 
 const appChecks = new WeakMap<FirebaseApp, AppCheck>();
@@ -26,6 +28,8 @@ export const realAppsDeps = (): AppsDeps => {
       if (check) appChecks.set(app, check);
     },
     firestore: (app) => void initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }),
+    delete: deleteApp,
+    removeNode: (id) => document.getElementById(id)?.remove(),
   };
 };
 
@@ -48,3 +52,5 @@ export function gameApp(gameId: string, deps: AppsDeps = realAppsDeps()): Fireba
   deps.firestore(app);
   return app;
 }
+
+export const deleteGameApp = (_gameId: string, _deps: AppsDeps = realAppsDeps()): Promise<void> => Promise.resolve();
