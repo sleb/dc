@@ -34,7 +34,7 @@ For preview builds only, set `VITE_APPCHECK_DEBUG_TOKEN` in the build environmen
 | `src/app` | `App` (error boundary, router, hard-block screen), `routes.tsx` (the route table), `BlockedScreen`, `NotFound`, `blocked.ts` |
 | `src/session` | `boot` (capture `#k=`), `resolve` (LLD 7 section 3.2 order), `redeem`, `registry`, `seatProbe`, `sessionStore`, `live` (the real wiring) |
 | `src/game` | `GameSession` (one open game: listeners, poll, backoff, probes, holds, `useGame`), `viewReducer` (pure), `rounds`, `live` (the real wiring) |
-| `src/firebase` | `config`, `appcheck`, `apps` (default and per-game apps), `persistence` (the only `initializeFirestore`), `callable` (the only callable transport) |
+| `src/firebase` | `config`, `appcheck`, `apps` (default and per-game apps), `persistence` (the only `initializeFirestore`), `auth` (`authOf`; `getAuth` is lint-banned), `serverRead` (the server round trip), `callable` (the only callable transport) |
 | `src/ui` | `ConnectionChip` |
 | `src/lib`, `src/i18n`, `src/screens` | store helper, IndexedDB and guarded storage, message catalog and `t()`, placeholder screens (`data-screen` attributes) |
 
@@ -42,5 +42,6 @@ Convention: an effectful function takes its dependencies last (`fn(args, deps = 
 
 ## Layout notes
 
+- `re2js-stub.js` replaces `re2js` in the bundle through the alias in `vite.config.ts` (entry budget). Re-check it on a Firebase upgrade: LLD 7 section 10.1.
 - `tsconfig.json` covers `src` (no Node or Bun types), `tsconfig.test.json` the tests and `test/`, `tsconfig.node.json` only `vite.config.ts`.
 - `test/setup.ts` registers happy-dom and is preloaded by `test:web` only (the root `test` process must stay DOM-free; a leak guard enforces it).

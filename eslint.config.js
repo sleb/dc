@@ -69,7 +69,8 @@ export default [
   { files: ["packages/contracts/src/**/*.ts"], ignores: TESTS, rules: {
       "no-restricted-imports": ["error", { patterns: [...FIREBASE, ...NODE_IO, ...BUN, "@dc/*"] }] } },
   { files: ["apps/web/src/**/*.{ts,tsx}"], ignores: TESTS, rules: {
-      "no-restricted-imports": ["error", { patterns: [...BUN, "firebase-admin", "firebase-admin/*", "@dc/engine", "@dc/engine/*", "@dc/functions"] }] } },
+      "no-restricted-imports": ["error", { patterns: [...BUN, "firebase-admin", "firebase-admin/*", "@dc/engine", "@dc/engine/*", "@dc/functions"],
+        paths: [{ name: "firebase/auth", importNames: ["getAuth"], message: "Use authOf() from firebase/auth.ts: getAuth bundles the popup resolver (LLD 7 section 3.1)." }] }] } },
   // WC5 (LLD 7 section 2.1): no console in shipped web code, so view content cannot reach a console.
   { files: ["apps/web/src/**/*.{ts,tsx}"], ignores: TESTS, rules: { "no-console": "error" } },
 

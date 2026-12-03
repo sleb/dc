@@ -1,10 +1,11 @@
 import { getToken } from "firebase/app-check";
-import { getAuth, signInWithCustomToken } from "firebase/auth";
+import { signInWithCustomToken } from "firebase/auth";
 import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import type { FirebaseApp } from "firebase/app";
 import { probeAppCheck } from "../app/blocked";
 import { appCheckOf, gameApp, defaultApp } from "../firebase/apps";
+import { authOf } from "../firebase/auth";
 import { callCallable } from "../firebase/callable";
 import { readConfig } from "../firebase/config";
 import { idbKv } from "../lib/kv";
@@ -34,7 +35,7 @@ const wait = (ms: number) =>
 
 const redeemDeps = (): RedeemDeps => ({
   rejoin: (gameId, secret) => callOn(gameApp(gameId), "rejoin", { gameId, secret }),
-  signIn: async (gameId, token) => void (await signInWithCustomToken(getAuth(gameApp(gameId)), token)),
+  signIn: async (gameId, token) => void (await signInWithCustomToken(authOf(gameApp(gameId)), token)),
   putSeat: (gameId, seat) => getRegistry().putSeat(gameId, seat),
   rememberSeat: async (gameId) => {
     const known = await getRegistry().getGame(gameId);
@@ -56,7 +57,7 @@ export const realSessionDeps = (): SessionDeps => ({
   getPending: getPendingRejoin,
   redeem: (gameId, secret, fromLink) => redeem(gameId, secret, fromLink, redeemDeps()),
   async facts(gameId) {
-    const [game, host] = [getAuth(gameApp(gameId)), getAuth(defaultApp())];
+    const [game, host] = [authOf(gameApp(gameId)), authOf(defaultApp())];
     await Promise.all([game.authStateReady(), host.authStateReady()]);
     // Blocked or broken IndexedDB reads as "nothing stored" (section 6.1), never as a stuck session.
     const [record, seat] = await Promise.all([getRegistry().getGame(gameId).catch(() => undefined), getRegistry().getSeat(gameId).catch(() => undefined)]);
@@ -80,7 +81,7 @@ export const realSessionDeps = (): SessionDeps => ({
 /** For `watchSeat` (5.2 attaches it once a seat session is live). */
 export const realProbeDeps = (): ProbeDeps => ({
   forceRefresh: (appName) => {
-    const user = getAuth(gameApp(appName.replace(/^game-/, ""))).currentUser;
+    const user = authOf(gameApp(appName.replace(/^game-/, ""))).currentUser;
     return user ? user.getIdToken(true) : Promise.reject(Object.assign(new Error("no user"), { code: "auth/user-not-found" }));
   },
   onVisible: (cb) => {
