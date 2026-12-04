@@ -105,5 +105,15 @@ export function restartSession(gameId: string, deps: SessionDeps): Promise<void>
   return startSession(gameId, deps);
 }
 
+/**
+ * The sessions a host sign-in can change: `needsLink` and `invite`. Final `gone`/`departed` states and live or in-flight
+ * sessions are left alone, so a host sign-in does not create Firebase apps for games it cannot open.
+ */
+export function restartableSessions(sessions: Record<string, SessionState>): string[] {
+  return Object.entries(sessions)
+    .filter(([, s]) => s.status === "needsLink" || s.status === "invite")
+    .map(([id]) => id);
+}
+
 export const useSession = (gameId: string): SessionState | undefined => useStore(sessionStore, (r) => r.sessions[gameId]);
 export const useBlocked = (): BlockReason | null => useStore(sessionStore, (r) => r.blocked);

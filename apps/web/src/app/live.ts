@@ -4,7 +4,7 @@ import { defaultApp } from "../firebase/apps";
 import { authOf } from "../firebase/auth";
 import { safeLocal } from "../lib/storage";
 import { callOn, getRegistry, realJoinDeps, realSessionDeps, remember } from "../session/live";
-import { restartSession, sessionStore } from "../session/sessionStore";
+import { restartableSessions, restartSession, sessionStore } from "../session/sessionStore";
 import type { Services } from "./services";
 
 const hostAuth = () => authOf(defaultApp());
@@ -19,9 +19,7 @@ export const realServices = (): Services => {
   local: safeLocal,
   session,
   restartSessions: async () => {
-    const ids = Object.entries(sessionStore.get().sessions)
-      .filter(([, s]) => s.status !== "live")
-      .map(([id]) => id);
+    const ids = restartableSessions(sessionStore.get().sessions);
     await Promise.all(ids.map((id) => restartSession(id, session)));
   },
   join: realJoinDeps(),

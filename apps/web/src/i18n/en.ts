@@ -14,7 +14,7 @@ export const en = {
   "needsLink.title": "We can't find your seat on this device",
   "needsLink.body": "Open your personal link, or paste it here. Lost it? Ask the host to reissue it.",
   "needsLink.notFound": "This link doesn't work any more. Ask the host for a new one.",
-  "needsLink.failed": "We couldn't confirm your link. Paste it again.",
+  "needsLink.failed": "We couldn't confirm your link. Paste it again, or reload if it came from the address bar.",
   "needsLink.revoked": "Your link was replaced. Open the new link from the host.",
   "needsLink.rateLimited": "Too many tries. Open the link again in {sec} seconds.",
   "conn.saved": "Saved copy",
