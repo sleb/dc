@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./test-support/*": "./test/support/*.ts"
   },
   "dependencies": {
     "@dc/contracts": "workspace:*"

@@ -14,8 +14,9 @@ A Bun workspace: a pure game engine, shared contracts, Firebase Cloud Functions 
 ```sh
 bun install --frozen-lockfile   # exact versions from bun.lock
 bun run lint                    # ESLint, warnings are errors
-bun run typecheck               # tsc for every package, every test config and lint-test
-bun run test                    # engine and contracts, functions unit and script tests, and the lint-policy tests; files run in parallel, one worker per core, slowest first
+bun run typecheck               # tsc for every package, every test config and every standalone test root (lint-test, rules-test, scripts, hosting-test, privacy-test)
+bun run test                    # engine and contracts, functions unit and script tests, the lint-policy tests and the projector privacy proof; files run in parallel, one worker per core, slowest first
+bun run test:privacy            # the projector privacy proof alone (also in `test`, but not in `test:changed`)
 BASE=<sha> bun run test:changed  # only the test files affected by changes since <sha>, same paths and runner as `test`
 BASE=<sha> bun run test:changed:web  # the web half of the same selection, under happy-dom
 bun run test:policy             # policy tests that read repo files from disk; --changed cannot select them
@@ -37,7 +38,7 @@ actionlint                      # lint .github/workflows (1.7.12)
 bun run test:e2e                # placeholder: prints "NO SUITE" and exits 0 until Playwright lands (5.4, #48)
 FC_SEED=<n> bun run test        # replay a failed property test; the seed is printed on failure
 FC_NUM_RUNS=2000 bun run test   # more fast-check runs (CI default 200; the anonymity suite's random run is 40 unless this is set)
-bun test packages/engine/test/project/anonymity.test.ts packages/engine/test/project/mutants.test.ts   # the M2 exit demo: the anonymity suite on the real projector, and its 14 leaky mutants killed
+bun test privacy-test/anonymity.test.ts privacy-test/mutants.test.ts   # the M2 exit demo: the anonymity suite on the real projector, and its 14 leaky mutants killed
 bun run build:functions         # bundle functions into functions/dist and check the bundle (see functions/README.md)
 bun run build:web               # vite build --mode staging into apps/web/dist (see apps/web/README.md)
 bun scripts/check-web-size.ts   # gzip budgets for the built apps/web/dist (run build:web first)
@@ -53,6 +54,7 @@ The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest leve
 | Red/green | every TDD cycle | the test file(s) the plan names, for example `bun test functions/src/api/ip.test.ts` or `bun test packages/engine/test/... -t "<name>"` |
 | Step | before a step report, and after its review fixes | `BASE=<step-base> bun run test:changed && bun run test:policy`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks below |
 | Slice / PR | once, after the cross-step review and its fixes | `bun run test`, `test:web`, `test:rules`, `test:integration:logs`, `test:hosting`, `build:web`, `fixtures:views`, `check-web-size`, `scan-secrets` |
+| Release | before a release tag (M8 step 8.5) | the slice gate, plus the random arm the other levels skip: `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy`; record the seed and scenario count |
 
 `--changed` follows the import graph, so it misses policy tests that read `package.json`, `test-timings.json`, `firebase.json`, `firestore.indexes.json`, the LLDs or the skills from disk; `test:policy` runs those roots every step.
 
@@ -60,6 +62,7 @@ Conditional step checks:
 
 - `apps/web` changed: `BASE=<step-base> bun run test:changed:web`
 - `firestore.rules` or `rules-test` changed: `bun run test:rules`
+- `privacy-test`, `packages/engine/test/support`, `packages/engine/src/project` or `packages/contracts` changed: `bun run test:privacy`
 - a test file was added, removed or renamed: `bun run test:timings`
 - the projector's committed views changed: `bun run fixtures:views && git diff --exit-code`
 - `functions/src`, `functions/test-integration`, `firestore.rules` or `firebase.json` changed: `bun scripts/emulators.ts exec -- bun test --changed=<step-base> functions/test-integration --timeout 30000`
@@ -80,7 +83,8 @@ Dependencies are the latest stable at the time they were added, exact-pinned (`b
 | `scripts` | | environment provisioning and verification, the secret scan, the log-sentinel harness, `check-web-size.ts`, the workflow policy test and the skill-layout check (see `scripts/README.md`) |
 | `.github/workflows` | | `ci.yml`: verify, emulator, preview, deploy-staging, check-tag and a guarded deploy-prod stub (LLD 0 section 8) |
 | `hosting-test` | | bun tests that run against the Hosting emulator (`bun run test:hosting`) |
+| `privacy-test` | | the Projector's privacy proof (LLD 2 section 11): oracle, non-interference and the 14 mutants; own `tsconfig.json`, run by `bun run test:privacy` (and by `bun run test`) |
 
-The Projector's privacy proof is `packages/engine/test/project/` (LLD 2 section 11): a forbidden-values oracle, a non-interference test, fourteen leaky mutants that must each be killed by named detectors alone, and type-level guards (`types.test-d.ts`, run by `bun run typecheck`). `anonymity.test.ts` is the entry point. **The proof is partial**: write-in, redraw and vote behaviour is checked on states a test-side injector models, not on real commands (those arrive in M7), and the `draftSeq` clause and `removeCard` round-doc redaction are proved against the real Store by #33 (`functions/test-integration/store/`), not here; LLD 2 section 11.7 lists what is built, modelled and deferred. Cost: `anonymity.test.ts` about 65 s and `mutants.test.ts` about 21 s of a `bun run test` of about 214 s on a 4-core machine (LLD 2 section 11.1 has the history); the 150-step fallback cap of the plan was not needed (games end at about 130 steps, so the 400-step cap is never reached): the scenario count was cut instead (60 fixed-seed + 40 random).
+The Projector's privacy proof is `privacy-test/` (LLD 2 section 11): a forbidden-values oracle, a non-interference test, fourteen leaky mutants that must each be killed by named detectors alone, and type-level guards (`types.test-d.ts`, run by `bun run typecheck`). `anonymity.test.ts` is the entry point. **The proof is partial**: write-in, redraw and vote behaviour is checked on states a test-side injector models, not on real commands (those arrive in M7), and the `draftSeq` clause and `removeCard` round-doc redaction are proved against the real Store by #33 (`functions/test-integration/store/`), not here; LLD 2 section 11.7 lists what is built, modelled and deferred. Cost: after the test-bloat trim, `anonymity.test.ts` about 48 s and `mutants.test.ts` about 25 s on the dev box (down from about 88 s and 30 s; LLD 2 section 11.1 has the history and the 4-core figures); the 150-step fallback cap of the plan was not needed (games end at about 130 steps, so the 400-step cap is never reached): the scenario count was cut instead (40 fixed-seed, plus a random arm that only runs when `FC_SEED` or `FC_NUM_RUNS` is set).
 
 The dependency direction and the lint rules that enforce it are in LLD 0 sections 3 and 5.
