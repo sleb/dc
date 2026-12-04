@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CardIdSchema, GameIdSchema, PlayerIdSchema, ROOM_CODE_RE } from "./ids";
 import { VIEW_SCHEMA } from "./version";
+import { NonNegInt } from "./wire";
 
 // GameView, ViewDoc and RoundDoc (LLD 2 4.1, 4.2, 7.1 are normative for fields; LLD 5 2.5 for the strict/loose rule).
 
@@ -27,7 +28,7 @@ export const DraftSchema = z.strictObject({ red: z.array(z.string()), green: z.a
 export type Draft = z.infer<typeof DraftSchema>;
 
 const Int = z.number().int();
-const NonNeg = Int.nonnegative();
+const NonNeg = NonNegInt;
 const Pos = Int.positive();
 
 /**

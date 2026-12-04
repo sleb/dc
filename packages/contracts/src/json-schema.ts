@@ -7,12 +7,10 @@ import { z } from "zod";
 
 export type ZodType = z.ZodType;
 
-export interface ToJsonSchemaOptions {
-  io: "input" | "output";
-  target: "draft-2020-12";
-  unrepresentable: "throw";
-  reused: "inline";
-}
+/** The pinned generator options, without the side: the compatibility gate imports this rather than restating it. */
+export const SCHEMA_OPTIONS = { target: "draft-2020-12", unrepresentable: "throw", reused: "inline" } as const;
+
+export type ToJsonSchemaOptions = typeof SCHEMA_OPTIONS & { io: "input" | "output" };
 
 /** JSON Schema for one schema side. Unrepresentable types throw instead of being silently dropped. */
 export function toJsonSchema(schema: ZodType, options: ToJsonSchemaOptions): Record<string, unknown> {

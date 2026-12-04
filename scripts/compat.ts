@@ -29,9 +29,11 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { CALLABLES } from "../packages/contracts/src/callables";
-import { toJsonSchema } from "../packages/contracts/src/json-schema";
+import { SCHEMA_OPTIONS, toJsonSchema } from "../packages/contracts/src/json-schema";
 import type { ZodType } from "../packages/contracts/src/json-schema";
 import { CONTRACT_V } from "../packages/contracts/src/version";
+
+export { SCHEMA_OPTIONS };
 
 const ROOT = join(import.meta.dir, "..");
 export const COMPAT_DIR = join(ROOT, "packages/contracts/compat");
@@ -65,8 +67,6 @@ export const NON_CALLABLE_EXPORTS = ["beforeEmailSent", "deletionRunner", "ident
 
 /** Callables with a contract pair that is not in `CALLABLES` (asserted to be the only exemption, CT1). */
 export const EXEMPT_CALLABLES = ["ping"] as const;
-
-export const SCHEMA_OPTIONS = { target: "draft-2020-12", unrepresentable: "throw", reused: "inline" } as const;
 
 /** The zod version the contracts pin. The snapshot header records it so a generator bump is visible in review. */
 export function zodVersion(): string {

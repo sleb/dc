@@ -27,6 +27,7 @@ import {
   SpectateResponseSchema,
 } from "./identity";
 import { GameViewLooseSchema, GameViewSchema, type GameViewLoose } from "./view";
+import { NonNegInt } from "./wire";
 
 // The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
 // keys, the caller's own `GameView`) or the strict `Rejection`; the wrapper adds `sv` to every arm (API8, API3). The
@@ -34,8 +35,6 @@ import { GameViewLooseSchema, GameViewSchema, type GameViewLoose } from "./view"
 //
 // A text-only `saveDraft` has no new aggregate version; it returns the unchanged `version`/`view` and a new `draftSeq`.
 // On a ledger replay `version` is the original commit and may be lower than `view.version` (LLD 3 section 5.4).
-const NonNegInt = z.number().int().min(0);
-
 export const CommandResponseSchema = z.union([
   z.strictObject({
     ok: z.literal(true),

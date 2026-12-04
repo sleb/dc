@@ -4,14 +4,13 @@ import { GameIdSchema, IdempotencyKeySchema, RoomCodeSchema } from "./ids";
 import { WIRE_TEXT_MAX } from "./limits";
 import { SettingsPatchSchema } from "./settings";
 import { PhaseSchema } from "./view";
+import { NonNegInt as Int, V } from "./wire";
 
 // The host callables (LLD 5 sections 3.1 and 3.3, issue #41): `createGame`, `hostProfile`, `listGamesByHost` and
 // `signOutEverywhere`. Every request carries only `v` plus user input; the caller's uid comes from the verified token,
 // never the body (no authority field). Every success arm is a strictObject and ends in the wrapper's `sv`; every
 // response is the success arm or the strict `Rejection` (API3, API8).
 
-const Int = z.number().int().min(0);
-const V = { v: z.number().int().min(1) };
 /** A Firebase uid (28 chars for a host) or a seat uid; the server only ever returns the caller's own. */
 const HostId = z.string().min(1).max(128);
 

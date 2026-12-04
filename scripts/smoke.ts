@@ -35,6 +35,7 @@ import { join } from "node:path";
 import { CONTRACT_V } from "../packages/contracts/src/version";
 import { QUERIES } from "../functions/src/store/queries";
 import type { DeclaredQuery } from "../functions/src/store/queries";
+import { messageOf as message, objectOf, parseFlags, stringOf } from "./cli";
 import { makeGcloud } from "./gcloud";
 import { accessToken } from "./ops-apply";
 
@@ -87,9 +88,6 @@ export interface SmokeOptions {
 
 export type SmokeOutcome = { ok: boolean; reasons: string[] };
 
-const objectOf = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
-const stringOf = (v: unknown): string => (typeof v === "string" ? v : "");
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** Messages can come back from Google with the value we sent; redact it before it is printed. */
 const redact = (e: unknown, ...values: string[]): string => values.reduce((text, value) => (value ? text.replaceAll(value, "<redacted>") : text), message(e));
 
@@ -697,20 +695,9 @@ const USAGE = "usage: bun scripts/smoke.ts --project <projectId>";
 
 /** `--project` is required. Returns an error message on bad arguments. */
 export function parseArgs(argv: string[]): { project: string } | string {
-  let project = "";
-  for (let i = 0; i < argv.length; i += 1) {
-    const flag = argv[i];
-    if (flag === "--project") {
-      const value = argv[i + 1];
-      if (!value) return "--project needs a value";
-      project = value;
-      i += 1;
-    } else {
-      return `unknown argument: ${flag}`;
-    }
-  }
-  if (!project) return "--project is required";
-  return { project };
+  const flags = parseFlags(argv, { project: { kind: "string", required: true } });
+  if (typeof flags === "string") return flags;
+  return { project: flags.project as string };
 }
 
 if (import.meta.main) {

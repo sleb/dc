@@ -14,6 +14,7 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { lastLineOf as lastLine, messageOf as message, objectOf, parseFlags, stringOf } from "./cli";
 import { makeGcloud } from "./gcloud";
 import type { Gcloud } from "./gcloud";
 
@@ -81,10 +82,6 @@ export interface ApplyOptions {
 
 export type ApplyOutcome = { ok: true; created: number; updated: number } | { ok: false; reason: string };
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const lastLine = (s: string): string => s.trim().split("\n").filter(Boolean).at(-1) ?? "(no message)";
-const objectOf = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
-const stringOf = (v: unknown): string => (typeof v === "string" ? v : "");
 const listOf = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map(objectOf) : []);
 /** `projects/<p>/metrics/dc_x` and `projects/<p>/dashboards/123` -> `dc_x` and `123`. */
 const idOf = (name: string): string => name.split("/").filter(Boolean).pop() ?? "";
@@ -365,25 +362,12 @@ const USAGE = "usage: bun scripts/ops-apply.ts --project <projectId> [--channel-
 
 /** `--project` is required; `--channel-name` defaults to `dc-owner`. Returns an error message on bad arguments. */
 export function parseArgs(argv: string[]): { project: string; channelName: string } | string {
-  let project = "";
-  let channelName = DEFAULT_CHANNEL_NAME;
-  for (let i = 0; i < argv.length; i += 1) {
-    const flag = argv[i];
-    const value = argv[i + 1];
-    if (flag === "--project") {
-      if (!value) return "--project needs a value";
-      project = value;
-      i += 1;
-    } else if (flag === "--channel-name") {
-      if (!value) return "--channel-name needs a value";
-      channelName = value;
-      i += 1;
-    } else {
-      return `unknown argument: ${flag}`;
-    }
-  }
-  if (!project) return "--project is required";
-  return { project, channelName };
+  const flags = parseFlags(argv, {
+    project: { kind: "string", required: true },
+    "channel-name": { kind: "string", default: DEFAULT_CHANNEL_NAME },
+  });
+  if (typeof flags === "string") return flags;
+  return { project: flags.project as string, channelName: flags["channel-name"] as string };
 }
 
 if (import.meta.main) {
