@@ -369,11 +369,12 @@ describe("hold (LLD 7 section 3.1)", () => {
   });
 
   test("T16 a confirmed seat switch while the status stays live replaces the held session", async () => {
-    const { h } = holds({ ...live("seat"), playerId: "p_aaaaaaaa" });
+    const seat = (playerId: string): SessionState => ({ status: "live", kind: "seat", gameId: G, appName: APP, playerId });
+    const { h } = holds(seat("p_aaaaaaaa"));
     h.hold(G);
     const first = h.get(G)!;
     await flush();
-    seed({ ...live("seat"), playerId: "p_bbbbbbbb" });
+    seed(seat("p_bbbbbbbb"));
     expect(h.get(G)).not.toBe(first);
     expect(first.signal.aborted).toBe(true);
     expect(h.get(G)!.signal.aborted).toBe(false);

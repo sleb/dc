@@ -9,8 +9,7 @@ import { resetSessions, sessionStore } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
 
 beforeEach(resetSessions);
-type View = Awaited<ReturnType<typeof renderGame>>;
-const screen = (v: View) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
+const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
 
 describe("GameBody", () => {
   test("a skeleton until the first view, with a retry card after 10 s", async () => {

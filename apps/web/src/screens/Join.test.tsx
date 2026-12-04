@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
-import { fakeServices, resetUuids, G, joined } from "../../test/fakes/fakeServices";
+import { fakeServices, resetUuids, G, joined, SECRET } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
 import { resetUi, uiStore } from "../lib/uiStore";
@@ -73,7 +73,7 @@ describe("Join (invite)", () => {
   test("T12 when storing the seat fails, the save sheet still gets the response's personal link", async () => {
     const v = await open((f) => void (f.services.join.putSeat = async () => Promise.reject(new Error("quota"))));
     await submit(v);
-    expect(uiStore.get().sheet).toEqual({ kind: "saveLink", gameId: G, link: joined.rejoinUrl });
+    expect(uiStore.get().sheet).toEqual({ kind: "saveLink", gameId: G, link: `https://dc.test/g/${G}#k=${SECRET}` });
   });
 
   test("T12 rejections show inline copy", async () => {

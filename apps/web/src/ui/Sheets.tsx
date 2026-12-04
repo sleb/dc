@@ -8,7 +8,7 @@ import { Button, Dialog, Note } from "./kit";
 export function GameSheets({ gameId }: { gameId: string }) {
   const sheet = useSheet();
   if (sheet?.gameId !== gameId) return null;
-  return sheet.kind === "share" ? <ShareSheet gameId={gameId} roomCode={sheet.roomCode} /> : <SaveLinkSheet gameId={gameId} link={sheet.link} />;
+  return sheet.kind === "share" ? <ShareSheet gameId={gameId} roomCode={sheet.roomCode} /> : <SaveLinkSheet gameId={gameId} {...(sheet.link !== undefined && { link: sheet.link })} />;
 }
 
 export function ShareSheet({ gameId, roomCode, onClose = closeSheet }: { gameId: string; roomCode: string; onClose?: () => void }) {
