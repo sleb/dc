@@ -5,11 +5,13 @@
 // the aggregate lock serialises it against the `deleteGame` commit.
 import type { GameId } from "@dc/contracts";
 import { PROJECTOR_REV } from "@dc/engine";
-import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
+import type { Firestore } from "firebase-admin/firestore";
 import { mapStoreError } from "./errors";
 import { planViews, splitStore } from "./plan";
+import { isDeleting } from "./predicates";
 import { gamePath } from "./refs";
 import { MAX_ATTEMPTS } from "./run";
+import { dataOf } from "./snapshot";
 import type { GameDoc } from "./types";
 import { MAX_WRITES, WriteSet, applyWrites } from "./writeset";
 import type { DocWrite } from "./writeset";
@@ -26,8 +28,6 @@ export type RebuildResult =
   | { kind: "deleting" }
   | { kind: "rebuilt"; gameId: GameId; version: number; viewsRev: number; writes: number };
 
-const dataOf = (s: DocumentSnapshot): GameDoc | null => (s.exists ? (s.data() as GameDoc) : null);
-
 /**
  * The pure half: a missing aggregate or a `store.deleting` one writes nothing; otherwise the aggregate's rev and every `viewersOf` doc. It takes the
  * caller's `gameId` and writes `gamePath(gameId)` (like `planCommand`), so the read and write paths are the same by construction rather than trusting
@@ -36,7 +36,7 @@ const dataOf = (s: DocumentSnapshot): GameDoc | null => (s.exists ? (s.data() as
  */
 export function planRebuild(gameId: GameId, doc: GameDoc | null, o: { now: number }): RebuildPlan {
   if (doc === null) return { kind: "missing", writes: [] };
-  if (doc.store.deleting !== null) return { kind: "deleting", writes: [] };
+  if (isDeleting(doc)) return { kind: "deleting", writes: [] };
   const { prev } = splitStore(doc);
   const w = new WriteSet({ max: MAX_WRITES });
   w.update(gamePath(gameId), { "store.viewsRev": PROJECTOR_REV, "store.updatedAt": o.now });

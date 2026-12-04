@@ -14,7 +14,9 @@ import { buildOutbox } from "./outbox";
 import { redact, roundsContaining } from "./redact";
 import { deletionPath, draftPath, eventPath, gamePath, idemPath, outboxPath, roomCodePath, roundPath, viewPath } from "./refs";
 import { newDeletionJob } from "./delete";
+import { isDeleting, isLivePhase } from "./predicates";
 import { guardSize } from "./size";
+import { asData } from "./snapshot";
 import type { CommandInput, CommandOutcome, GameDoc, IdemDoc, Json } from "./types";
 import { MAX_WRITES, WriteSet, increment } from "./writeset";
 import type { DocWrite } from "./writeset";
@@ -29,7 +31,6 @@ export interface Plan { outcome: CommandOutcome; writes: DocWrite[]; sizeWarn: b
 
 const NOT_FOUND: Plan = { outcome: { kind: "rejected", rejection: { code: "NOT_FOUND" }, version: 0 }, writes: [], sizeWarn: false };
 type Data = Record<string, unknown>;
-const data = (x: object): Data => x as Data;
 
 /** `game` without the Store's own map (the Engine never sees `store`, LLD 3 section 2.2). */
 export function splitStore(doc: GameDoc): { prev: Game; store: GameDoc["store"] } {
@@ -50,7 +51,7 @@ export function planViews(gameId: GameId, from: Game | null, to: Game, o: { now:
   const w = new WriteSet({ max: MAX_WRITES });
   for (const vw of fanOut(from, to, o)) {
     const vd = ViewDocSchema.parse(vw.doc); // redundant with fanOut's own strict parse; kept at the Store boundary (5.2)
-    w.merge(viewPath(gameId, vw.docId), data(vd), VIEW_REGION_FIELDS);
+    w.merge(viewPath(gameId, vw.docId), asData(vd), VIEW_REGION_FIELDS);
     if (vw.clearDraft === true) w.merge(viewPath(gameId, vw.docId), { draft: null, draftSeq: increment(1) }, DRAFT_REGION_FIELDS);
   }
   return w.writes();
@@ -63,7 +64,7 @@ export function viewFor(game: Game, actor: Actor): GameView | null {
 
 const actorPlayerId = (game: Game, actor: Actor) => (actor.kind === "user" ? actorRole(game, actor).playerId : null);
 const readsDraft = (i: CommandInput) => i.cmd.type === "saveDraft" || i.cmd.type === "finishWriting";
-const joinable = (g: Game) => g.phase === "LOBBY" || g.phase === "WRITING" || g.phase === "PLAYING";
+const joinable = (g: Game) => isLivePhase(g.phase);
 
 /**
  * Step 1's second `getAll` (LLD 3 section 5.3): the actor's draft (saveDraft, finishWriting) or the round docs holding a removed card (removeCard).
@@ -71,7 +72,7 @@ const joinable = (g: Game) => g.phase === "LOBBY" || g.phase === "WRITING" || g.
  * because a FINISHED or ENDED game may already have released the code to a newer game (ST8, #36).
  */
 export function extraReadPaths(r: Reads, i: CommandInput): string[] {
-  if (r.game === null || r.game.store.deleting !== null || r.idem !== null) return [];
+  if (r.game === null || isDeleting(r.game) || r.idem !== null) return [];
   const { prev } = splitStore(r.game);
   if (i.cmd.type === "deleteGame") return [roomCodePath(prev.roomCode)];
   const me = actorPlayerId(prev, i.actor);
@@ -121,7 +122,7 @@ export function planCommand(r: Reads, extra: ReadonlyMap<string, Data | null>, i
     w.update(gamePath(i.gameId), { "store.deleting": { at: now, by: prev.hostId }, "store.updatedAt": now });
     const code = extra.get(roomCodePath(prev.roomCode)) ?? null;
     if (code !== null && code["gameId"] === i.gameId) w.delete(roomCodePath(prev.roomCode));
-    w.create(deletionPath(i.gameId), data(newDeletionJob(i.gameId, prev, now)));
+    w.create(deletionPath(i.gameId), asData(newDeletionJob(i.gameId, prev, now)));
     return { outcome: { kind: "deleting" }, writes: w.writes(), sizeWarn: false };
   }
   const w = new WriteSet({ max: MAX_WRITES });
@@ -136,16 +137,16 @@ export function planCommand(r: Reads, extra: ReadonlyMap<string, Data | null>, i
     if (next.version !== prev.version + 1) throw new StoreError("INVARIANT", `version contiguity: ${prev.version} to ${next.version} (ST4)`);
     const doc: GameDoc = withStore(next, now);
     sizeWarn = guardSize(doc, r.game, { escape: i.cmd.type === "endGame" }).warn; // ST6; endGame is always allowed (5.9)
-    w.set(gamePath(i.gameId), data(doc)); // full replace: removed keys vanish
-    w.create(eventPath(i.gameId, next.version), data(eventDoc(next.version, now, a, i.cmd, seed, me ?? actorPlayerId(next, i.actor))));
-    for (const rec of a.roundRecords) w.create(roundPath(i.gameId, rec.round), data(RoundDocSchema.parse(toRoundDoc(rec)))); // S3: create() fails if it exists
+    w.set(gamePath(i.gameId), asData(doc)); // full replace: removed keys vanish
+    w.create(eventPath(i.gameId, next.version), asData(eventDoc(next.version, now, a, i.cmd, seed, me ?? actorPlayerId(next, i.actor))));
+    for (const rec of a.roundRecords) w.create(roundPath(i.gameId, rec.round), asData(RoundDocSchema.parse(toRoundDoc(rec)))); // S3: create() fails if it exists
     if (i.cmd.type === "removeCard") {
       for (const n of roundsContaining(prev, i.cmd.cardId)) {
         const rd = extra.get(roundPath(i.gameId, n)) ?? null;
-        if (rd !== null) w.set(roundPath(i.gameId, n), data(redact(rd as unknown as RoundDoc, i.cmd.cardId))); // ST13: the one mutation of a round doc
+        if (rd !== null) w.set(roundPath(i.gameId, n), asData(redact(rd as unknown as RoundDoc, i.cmd.cardId))); // ST13: the one mutation of a round doc
       }
     }
-    for (const row of buildOutbox(prev, next, i.cmd, a, now)) w.create(outboxPath(i.gameId, row.id), data(row));
+    for (const row of buildOutbox(prev, next, i.cmd, a, now)) w.create(outboxPath(i.gameId, row.id), asData(row));
     if (joinable(prev) && !joinable(next)) w.delete(roomCodePath(next.roomCode)); // FINISHED or ENDED releases the code (ST8)
     writeViews(prev, next);
   } else if (store.viewsRev !== PROJECTOR_REV && i.actor.kind === "user") {
@@ -178,7 +179,7 @@ export function planCommand(r: Reads, extra: ReadonlyMap<string, Data | null>, i
 
   const mySeq = readMine && !a.aggregateChanged && a.draftChanges.some((c) => c.playerId === me) ? seq : undefined; // only a draft-only save's absolute seq is returned
   const idem: IdemDoc = { at: now, expiresAt: Timestamp.fromMillis(now + IDEM_TTL_MS), commandType: publicCommandType(i.cmd), version: a.state.version, ...(mySeq === undefined ? {} : { draftSeq: mySeq }), ...(i.meta === undefined ? {} : { meta: i.meta as Json }) };
-  w.create(idemPath(i.gameId, idemId(i.actor, i.idemKey)), data(idem));
+  w.create(idemPath(i.gameId, idemId(i.actor, i.idemKey)), asData(idem));
   return {
     outcome: { kind: "accepted", version: a.state.version, view: viewFor(a.state, i.actor), ...(mySeq === undefined ? {} : { draftSeq: mySeq }), replay: false },
     writes: w.writes(),

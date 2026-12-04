@@ -13,6 +13,7 @@ import { bucket } from "../api/limits";
 import type { LimitFn } from "../api/limits";
 import { db } from "../firebase";
 import { log } from "../log";
+import { isDeleting } from "../store/predicates";
 import type { GameDoc } from "../store/types";
 import { hashSecret, mintSeatToken, safeEqual } from "./seat";
 import type { SeatDoc } from "./seat";
@@ -88,7 +89,7 @@ export async function rejoinBody(store: RejoinStore, input: Pick<RejoinRequest, 
   // Defense in depth: the seat must still belong to a seated player of a game that is not being deleted.
   const game = await store.getGame(gameId as GameId);
   const me = game?.players.find((p) => p.id === playerId);
-  if (game === undefined || (game.store?.deleting ?? null) !== null || me === undefined || me.uid !== seat.uid || !seated(game).some((p) => p.id === playerId)) {
+  if (game === undefined || isDeleting(game) || me === undefined || me.uid !== seat.uid || !seated(game).some((p) => p.id === playerId)) {
     return notFound();
   }
 

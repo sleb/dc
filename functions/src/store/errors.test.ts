@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { EngineInvariantError } from "@dc/engine";
 import { ViewDocSchema } from "@dc/contracts";
-import { StoreError, mapStoreError } from "./errors";
+import { STORE_HTTPS_CODE, StoreError, mapStoreError } from "./errors";
 
 // U7 (LLD 3 section 5.8).
 const coded = (code: number) => Object.assign(new Error(`grpc ${code}`), { code });
@@ -41,6 +41,17 @@ test("U7 the mapped message names the kind and the cause's code, not the cause's
   const e = mapStoreError(Object.assign(new Error("CARD-SENTINEL-leak"), { code: 6 }), 1);
   expect(e.message).not.toContain("SENTINEL");
   expect(e.message).toContain("INVARIANT");
+});
+
+test("U7 STORE_HTTPS_CODE is the one StoreError kind to HttpsError code map (LLD 5 5.1)", () => {
+  expect(STORE_HTTPS_CODE).toEqual({
+    CONTENTION: "aborted",
+    UNAVAILABLE: "unavailable",
+    INVARIANT: "internal",
+    AGGREGATE_TOO_LARGE: "resource-exhausted",
+    TOO_MANY_WRITES: "resource-exhausted",
+    ROOM_CODES_EXHAUSTED: "resource-exhausted",
+  });
 });
 
 test("U7 the SDK-transient codes CANCELLED, UNKNOWN, RESOURCE_EXHAUSTED and INTERNAL give UNAVAILABLE (the commit may have happened); UNAUTHENTICATED stays INVARIANT (review 4714480066)", () => {

@@ -2,8 +2,9 @@
 // seed, and domain-separated hashes of it give the 4-letter code and the host's `p_`+8 player id. The room code is drawn by rejection sampling over the
 // 20-consonant alphabet so no letter is more likely than another (256 is not a multiple of 20).
 import { createHash } from "node:crypto";
-import { PlayerIdSchema, RoomCodeSchema } from "@dc/contracts";
+import { RoomCodeSchema } from "@dc/contracts";
 import type { PlayerId } from "@dc/contracts";
+import { playerIdFromBytes } from "../playerId";
 
 export const ROOM_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
 const ROOM_CODE_LENGTH = 4;
@@ -42,17 +43,7 @@ export function roomCodeFromSeed(seed: string, bytes: ByteSource = hashedBlocks(
   return RoomCodeSchema.parse(out);
 }
 
-const PLAYER_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
-
-/** `playerIdFromSeed(seed)`: `p_` + 8 of [a-z2-7], from the first 40 bits of a domain-separated hash (32 symbols divide 256, so no rejection). */
+/** `playerIdFromSeed(seed)`: the shared encoding of the first 40 bits of a domain-separated hash. */
 export function playerIdFromSeed(seed: string): PlayerId {
-  const digest = createHash("sha256").update(`playerId\u0000${seed}`).digest();
-  let bits = 0n;
-  for (let k = 0; k < 5; k++) bits = (bits << 8n) | BigInt(digest[k] as number);
-  let out = "p_";
-  for (let k = 0; k < 8; k++) {
-    const index = Number((bits >> BigInt(5 * (7 - k))) & 31n);
-    out += PLAYER_ID_ALPHABET[index];
-  }
-  return PlayerIdSchema.parse(out);
+  return playerIdFromBytes(createHash("sha256").update(`playerId\u0000${seed}`).digest().subarray(0, 5));
 }

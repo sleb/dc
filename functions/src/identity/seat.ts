@@ -7,11 +7,10 @@ import type { Timestamp } from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError } from "firebase-functions/v2/https";
 import type { GameId, PlayerId, Uid } from "@dc/contracts";
+import { playerIdFromBytes } from "../playerId";
 
 /** 32 random bytes, stored base64-encoded as text (LLD 0 section 7); bound only to `joinGame`. */
 export const SEAT_DERIVATION_KEY = defineSecret("SEAT_DERIVATION_KEY");
-
-const PLAYER_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 
 /**
  * The decoded key. The value must be canonical base64 of exactly 32 bytes: 44 chars, one `=` of padding, and a round trip
@@ -32,18 +31,9 @@ export const seatKey = (): Buffer => seatKeyFromText(SEAT_DERIVATION_KEY.value()
 const mac = (key: Buffer, label: string, gameId: GameId, idempotencyKey: string): Buffer =>
   createHmac("sha256", key).update(`${label}\u0000${gameId}\u0000${idempotencyKey}`).digest();
 
-/** 5 bytes = 40 bits -> exactly 8 RFC 4648 base32 chars (32 symbols divide 256, so no rejection). */
-function base32Lower(bytes: Uint8Array): string {
-  let bits = 0n;
-  for (let k = 0; k < 5; k += 1) bits = (bits << 8n) | BigInt(bytes[k] as number);
-  let out = "";
-  for (let k = 0; k < 8; k += 1) out += PLAYER_ID_ALPHABET[Number((bits >> BigInt(5 * (7 - k))) & 31n)];
-  return out;
-}
-
-/** `p_` + 8 base32 chars, deterministic in `(key, gameId, idempotencyKey)`. */
+/** `p_` + 8 base32 chars, deterministic in `(key, gameId, idempotencyKey)`; the shared encoding. */
 export const derivePlayerId = (key: Buffer, gameId: GameId, idempotencyKey: string): PlayerId =>
-  `p_${base32Lower(mac(key, "pid", gameId, idempotencyKey).subarray(0, 5))}`;
+  playerIdFromBytes(mac(key, "pid", gameId, idempotencyKey).subarray(0, 5));
 
 /** 128 bits -> 22 base64url chars (LLD 4 4.2). */
 export const deriveSecret = (key: Buffer, gameId: GameId, idempotencyKey: string): string =>

@@ -76,4 +76,10 @@ describe("U3 playerIdFromSeed", () => {
     expect(playerIdFromSeed("a")).not.toBe(playerIdFromSeed("b"));
     expect(new Set(Array.from({ length: 10_000 }, (_, i) => playerIdFromSeed(`spread-${i}`))).size).toBe(10_000);
   });
+
+  test("the encoding is stable: fixed seeds keep their ids", () => {
+    expect(playerIdFromSeed("u3-0")).toBe("p_salii6mu");
+    expect(playerIdFromSeed("alpha")).toBe("p_3mwktff2");
+    expect(playerIdFromSeed("beta")).toBe("p_seqddwk4");
+  });
 });

@@ -18,6 +18,7 @@ import type { LimitFn } from "../api/limits";
 import type { Principal } from "../api/principal";
 import { reject } from "../api/reject";
 import { appOrigin } from "../config";
+import { isDeleting } from "../store/predicates";
 import { db } from "../firebase";
 import { log } from "../log";
 import { clearSeatPush } from "../notify/subs";
@@ -55,7 +56,7 @@ interface SeatLike {
  * exactly the statuses it returns, so a future seated status cannot split them.
  */
 export function reissueVerdict(game: GameLike | undefined, seat: SeatLike | undefined, playerId: PlayerId, hostUid: Uid): void {
-  if (game === undefined || (game.store?.deleting ?? null) !== null || game.hostId !== hostUid) throw reject("NOT_AUTHORIZED");
+  if (game === undefined || isDeleting(game) || game.hostId !== hostUid) throw reject("NOT_AUTHORIZED");
   const player = seated(game as unknown as Game).find((p) => p.id === playerId);
   if (player === undefined || seat === undefined || seat.revokedAt !== null) throw reject("NOT_FOUND");
 }

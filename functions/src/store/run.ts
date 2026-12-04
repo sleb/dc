@@ -1,7 +1,7 @@
 // runCommand (LLD 3 section 5.2): one command is one Firestore transaction. The callback reads (step 1), calls the pure planner (steps 2 and 3,
 // plan.ts) and buffers its writes; it mutates nothing outside `attempts` and performs no side effect (ST2), so the SDK may rerun it on ABORTED.
 // Logging happens after the transaction.
-import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
+import type { Firestore } from "firebase-admin/firestore";
 import { log } from "../log";
 import type { LogFields } from "../log";
 import { StoreError, mapStoreError } from "./errors";
@@ -10,6 +10,7 @@ import { idemId } from "./idem";
 import { extraReadPaths, planCommand } from "./plan";
 import type { Plan } from "./plan";
 import { gamePath, idemPath } from "./refs";
+import { dataOf } from "./snapshot";
 import type { CommandInput, CommandOutcome, Deps, GameDoc, IdemDoc } from "./types";
 import { applyWrites } from "./writeset";
 
@@ -18,8 +19,6 @@ export const META_MAX_BYTES = 1024;
 
 /** One run's outcome plus the diagnostics the emulator-only harness reports (`attempts`, distinct documents written). */
 export interface Execution { outcome: CommandOutcome; attempts: number; writes: number }
-
-const dataOf = (s: DocumentSnapshot): Record<string, unknown> | null => (s.exists ? (s.data() as Record<string, unknown>) : null);
 
 export async function execute(db: Firestore, d: Deps, i: CommandInput): Promise<Execution> {
   const t0 = Date.now();

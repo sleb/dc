@@ -18,6 +18,8 @@ describe("J1 derivation", () => {
     const a = derivePlayerId(KEY, GAME, UUID);
     expect(a).toMatch(/^p_[a-z2-7]{8}$/);
     expect(derivePlayerId(KEY, GAME, UUID)).toBe(a);
+    // The encoding is stable across the shared helper: this id is the same before and after the extraction.
+    expect(a).toBe("p_wi2nx4zz");
   });
 
   test("playerId and secret differ across labels, games and keys", () => {

@@ -10,6 +10,7 @@ import type { HandlerBody } from "../api/callable";
 import { bucket } from "../api/limits";
 import type { LimitFn } from "../api/limits";
 import { db } from "../firebase";
+import { isDeleting } from "../store/predicates";
 import type { GameDoc } from "../store/types";
 
 export type SpectateBody = HandlerBody<SpectateResponse>;
@@ -19,7 +20,7 @@ const OFF: SpectateBody = { ok: true, available: false, vote: false };
 /** Pure, over the one aggregate read: a missing or partial document is off, never a crash. */
 export function spectateBody(data: GameDoc | undefined): SpectateBody {
   if (data === undefined) return OFF;
-  if ((data.store?.deleting ?? null) !== null) return OFF;
+  if (isDeleting(data)) return OFF;
   const spectators = data.settings?.spectators;
   const available = spectators?.enabled === true;
   const vote = available && data.settings?.variants?.peoplesChoice === true && spectators?.vote === true;

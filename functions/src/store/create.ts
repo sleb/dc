@@ -4,7 +4,7 @@ import type { Command, GameId, PlayerId, Settings, Uid } from "@dc/contracts";
 import { decide, makeRng } from "@dc/engine";
 import type { Actor, Rejection } from "@dc/engine";
 import { Timestamp } from "firebase-admin/firestore";
-import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
+import type { Firestore } from "firebase-admin/firestore";
 import { log } from "../log";
 import { playerIdFromSeed, roomCodeFromSeed } from "./codes";
 import { StoreError, mapStoreError } from "./errors";
@@ -12,6 +12,7 @@ import { eventDoc } from "./events";
 import { idemId } from "./idem";
 import { IDEM_TTL_MS, planViews, withStore } from "./plan";
 import { eventPath, gamePath, hostIdemPath, roomCodePath } from "./refs";
+import { asData, dataOf } from "./snapshot";
 import { MAX_ATTEMPTS } from "./run";
 import type { CreateLedgerDoc, Deps, RoomCodeDoc } from "./types";
 import { MAX_WRITES, WriteSet, applyWrites } from "./writeset";
@@ -68,9 +69,6 @@ export interface CreateExecution {
   attempts: number;
 }
 
-const data = (x: object): Record<string, unknown> => x as Record<string, unknown>;
-const dataOf = (s: DocumentSnapshot): Record<string, unknown> | null => (s.exists ? (s.data() as Record<string, unknown>) : null);
-
 /**
  * The pure half of one attempt (LLD 3 section 6.1): from the ledger and code docs step 1 read, decide replay, taken, rejected or accepted and name every
  * write. Replay is decided before the code is judged, so a re-used key wins even when the code now belongs to a newer game (ruling 9).
@@ -96,8 +94,8 @@ export function planCreate(reads: CreateReads, i: CreateAttempt, d: CreatePlanDe
   const a = res.value;
 
   const w = new WriteSet({ max: MAX_WRITES });
-  w.create(gamePath(i.gameId), data(withStore(a.state, d.now)));
-  w.create(eventPath(i.gameId, 1), data(eventDoc(1, d.now, a, cmd, d.seed, i.hostPlayerId)));
+  w.create(gamePath(i.gameId), asData(withStore(a.state, d.now)));
+  w.create(eventPath(i.gameId, 1), asData(eventDoc(1, d.now, a, cmd, d.seed, i.hostPlayerId)));
   for (const x of planViews(i.gameId, null, a.state, { now: d.now, storedRev: 0 })) w.apply(x); // host and spectator, LLD 2 8.2
   w.create(roomCodePath(i.roomCode), { gameId: i.gameId, createdAt: d.now });
   const ledger: CreateLedgerDoc = {
@@ -108,7 +106,7 @@ export function planCreate(reads: CreateReads, i: CreateAttempt, d: CreatePlanDe
     gameId: i.gameId,
     roomCode: i.roomCode,
   };
-  w.create(hostIdemPath(i.hostId, idemId(actor, i.idemKey)), data(ledger));
+  w.create(hostIdemPath(i.hostId, idemId(actor, i.idemKey)), asData(ledger));
   return { kind: "accepted", outcome: { kind: "accepted", gameId: i.gameId, roomCode: i.roomCode, replay: false }, writes: w.writes() };
 }
 

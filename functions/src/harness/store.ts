@@ -13,6 +13,7 @@ import { noLimits } from "../api/limits";
 import { newCardId } from "../deps";
 import { db } from "../firebase";
 import { DELETION_STAGES, StoreError, execute, executeCreate, findByRoomCode, listWaitingOn, load, rebuildViews, runDeletion } from "../store";
+import { STORE_HTTPS_CODE } from "../store/errors";
 import type { CommandInput, CreateInput, DeletionDeps, DeletionResult, DeletionStage, Deps, DocWrite, FaultHooks, FaultPoint, Json } from "../store";
 import type { LogFields } from "../log";
 import { z } from "zod";
@@ -37,7 +38,8 @@ interface DeletionFaultRequest { stage: DeletionStage; point: "work" | "commit" 
 interface DeletionRequest { op: "runDeletion"; gameId: string; now?: number; faults?: { afterStage?: DeletionFaultRequest }; captureLog?: boolean }
 interface PurgeCall { gameId: string; uids: string[]; requested: number; deleted: number }
 
-export const HTTPS_CODE = { CONTENTION: "aborted", UNAVAILABLE: "unavailable", INVARIANT: "internal", AGGREGATE_TOO_LARGE: "resource-exhausted", TOO_MANY_WRITES: "resource-exhausted", ROOM_CODES_EXHAUSTED: "resource-exhausted" } as const;
+/** The production mapping, re-exported for the emulator suites' assertions (never a second copy). */
+export const HTTPS_CODE = STORE_HTTPS_CODE;
 
 function bad(what: string): never {
   throw new HttpsError("invalid-argument", `storeHarness: ${what}`);
