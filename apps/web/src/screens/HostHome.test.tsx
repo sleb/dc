@@ -4,9 +4,10 @@ import { fakeServices, resetUuids, G, gamesPage } from "../../test/fakes/fakeSer
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
 import { resetUi, uiStore } from "../lib/uiStore";
+import { resetSessions, sessionStore } from "../session/sessionStore";
 import { HostHome } from "./HostHome";
 
-beforeEach(() => (resetUi(), resetUuids()));
+beforeEach(() => (resetUi(), resetUuids(), resetSessions()));
 const screen = (c: HTMLElement) => c.querySelector("[data-screen]")?.getAttribute("data-screen");
 const type = (el: Element, value: string) => act(() => void fireEvent.change(el, { target: { value } }));
 type View = Awaited<ReturnType<typeof renderWith>>;
@@ -64,6 +65,15 @@ describe("HostHome: signed out (T5)", () => {
     await type(v.getByLabelText("Sign-in link"), " https://dc.test/host/finish?oobCode=z ");
     await press(v, "Sign in");
     expect(v.fake.calls("signIn")).toEqual([["signIn", "host@example.test", "https://dc.test/host/finish?oobCode=z"]]);
+  });
+
+  test("host sign-in re-resolves the open game sessions without a reload", async () => {
+    const v = await signedOut();
+    await press(v, "Paste a sign-in link");
+    await type(v.getByLabelText("Email"), "host@example.test");
+    await type(v.getByLabelText("Sign-in link"), "https://dc.test/host/finish?oobCode=z");
+    await press(v, "Sign in");
+    expect(v.fake.calls("restartSessions")).toHaveLength(1);
   });
 
   test("paste: something that is no sign-in link is refused without a call", async () => {
@@ -149,5 +159,44 @@ describe("HostHome: signed in (T5, T6)", () => {
     expect(new Set(keys).size).toBe(2);
     expect((v.fake.calls("create")[0]![1] as { settings: unknown }).settings).toEqual({ targetOverride: null, profanity: "on" });
     expect(screen(v.container)).toBe("host-home");
+  });
+
+  test("create: a rate limit says the response's wait, not a fixed minute", async () => {
+    const v = await signedIn((f) => (f.create = { ok: false, reason: "RATE_LIMITED", retryAfterMs: 90_000, version: 0, sv: 1 }));
+    await type(v.getByLabelText("Your name"), "Maya");
+    await press(v, "Create game");
+    expect(v.getByRole("alert").textContent).toBe("Too many tries. Wait 90 seconds and try again.");
+  });
+
+  test("create: an outdated client raises the hard block, and a definitive invalid-argument is not retryable", async () => {
+    const old = await signedIn((f) => (f.create = new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" })));
+    await type(old.getByLabelText("Your name"), "Maya");
+    await press(old, "Create game");
+    expect(sessionStore.get().blocked).toBe("outdated");
+    old.unmount();
+    resetSessions();
+    const bug = await signedIn((f) => (f.create = new CallError("functions/invalid-argument")));
+    await type(bug.getByLabelText("Your name"), "Maya");
+    await press(bug, "Create game");
+    expect(bug.getByRole("alert").textContent).toBe("That value isn't allowed. Check it and try again.");
+    expect(bug.getByRole("alert").textContent).not.toContain("retry");
+  });
+
+  test("the list raises the outdated block too", async () => {
+    const v = await signedIn((f) => (f.games = new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" })));
+    await v.settle();
+    expect(sessionStore.get().blocked).toBe("outdated");
+  });
+
+  test("Show more ignores a second tap while a page is loading", async () => {
+    const v = await signedIn((f) => (f.games = gamesPage([{}], { createdAt: 5, gameId: G })));
+    let release!: (page: ReturnType<typeof gamesPage>) => void;
+    v.fake.games = new Promise((resolve) => (release = resolve));
+    await press(v, "Show more");
+    await press(v, "Show more");
+    expect(v.fake.calls("games").filter((c) => c[1] !== undefined)).toHaveLength(1);
+    release(gamesPage([{ gameId: "BbCdEfGhIjKlMnOpQrSt", roomCode: "GHJK" }]));
+    await v.settle();
+    expect(v.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/g/"))).toHaveLength(2);
   });
 });

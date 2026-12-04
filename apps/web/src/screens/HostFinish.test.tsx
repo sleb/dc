@@ -21,6 +21,11 @@ describe("HostFinish", () => {
     expect(v.at()).toBe("/host");
   });
 
+  test("host sign-in re-resolves the open game sessions without a reload", async () => {
+    const v = await open(stored);
+    expect(v.fake.calls("restartSessions")).toHaveLength(1);
+  });
+
   test("an unsafe next falls back to /host", async () => {
     for (const next of ["%2F%2Fevil.test", "https%3A%2F%2Fevil.test", ""]) {
       const v = await open((f) => (stored(f), (f.href = `https://dc.test/host/finish?next=${next}&oobCode=a`)));
