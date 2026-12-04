@@ -21,7 +21,7 @@ describe("NeedsLink", () => {
       ["missing", "Open your personal link, or paste it here."],
       ["notFound", "This link doesn't work any more. Ask the host for a new one."],
       ["revoked", "Your link was replaced. Open the new link from the host."],
-      ["failed", "We couldn't confirm your link. Paste it again."],
+      ["failed", "We couldn't confirm your link. Paste it again, or reload if it came from the address bar."],
       ["rateLimited", "Open the link again in 30 seconds."],
     ] as const) {
       const v = await open(reason);
