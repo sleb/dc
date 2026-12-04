@@ -392,7 +392,8 @@ export function merge3(base: string[], local: string[], remote: string[]): strin
 // game/screenFor.ts  (pure, exhaustive over contracts enums; the only place that reads view enums to choose a screen)
 export function screenFor(v: GameView): ScreenKey {
   if (v.audience === "departed") return "departed";
-  if (v.audience !== "player") return "board";                       // spectator and unseated host: read-only board (+ host console link)
+  if (v.audience === "host" && v.phase === "LOBBY") return "lobby";  // a host who left the seat keeps the controls
+  if (v.audience !== "player") return "board";                       // spectator, or an unseated host after the lobby
   switch (v.you.turn) {
     case "lobby": return "lobby";        case "write": return "write";       case "ready": return "ready";
     case "submit": return "hand";        case "submitted": return "submitted";
@@ -426,7 +427,7 @@ Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 sectio
 | Sit out (`sitOut`) | `you.turn = sit_out` | `round.green`, progress | none | "You're sitting this round out and will be dealt in next round" |
 | Paused (`paused`) | `you.turn = paused`, `paused` | same as the underlying phase, `players[]` | `leave`; host: `endGame` | "Paused until a third player joins" with invite share; `round.judgeId` may be `null` (LLD 2 4.2), in which case no judge is named |
 | Over (`over`) | FINISHED / ENDED | `winnerId`, `players[].score`, `awards`, `phase` | `castVote`, host `endGame`/`deleteGame` | ENDED: "The host ended this game"; podium card texts come from round docs; History link |
-| Board (spectator, unseated host) | `audience` spectator or host | `LiveViewBase` only | spectator `castVote` (if `vote`) | "Spectating" header; no hand. Disabled spectating: "Spectating isn't available" |
+| Board (spectator, unseated host after the lobby) | `audience` spectator, or host outside LOBBY | `LiveViewBase` only | spectator `castVote` (if `vote`) | "Spectating" header; no hand. Disabled spectating: "Spectating isn't available" |
 | History | `/g/:id/history` | round docs, `players[]`, `awards`, `you.myVotes` | `castVote` | Empty: "No rounds yet"; own card has no vote button (server also rejects `own_card`) |
 | Host console | `/g/:id/host` | `host` (`roomCode`, `playability`, `writeCountsOverride`), `players[]`, `round`, `settings`, `phase` | `updateSettings`, `removePlayer`, `removeCard`, `closeSubmissions`, `passJudging`, `endGame`; `reissueRejoinLink`, `deleteGame` | See 7.5 |
 | Departed | `DepartedView` | `reason` | `spectate` path | "You left" / "The host removed you" / "This game has ended for you"; offers Watch, Home |
@@ -434,7 +435,7 @@ Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 sectio
 | Me | `/g/:id/me` | own `players[]` name, own link from IDB | `leave`; `registerPush`, `unregisterPush` (M6) | A seat: copy personal link (or "ask the host to reissue" when none is stored), Leave (confirm). A host: **no personal link** (a host has none), a note to sign in to get back, and Leave with a confirm saying they cannot sit down again (conflict 9). A host with no seat has no Leave. Notification status and diagnostics are later. Leave sends the command only; the local cleanup of WC15 is 5.7 |
 | Blocked / Update | `CLIENT_OUTDATED`, unknown schema, App Check probe | none | none | Full-screen with Reload / Retry |
 
-**As built in 5.4** (#48): Home, Host, Join, Lobby, Me, NeedsLink, the switch question, the share and save-your-link sheets, and `screenFor`. Every later `screenFor` key renders a placeholder ("The game has started"); Departed and Gone are placeholders until 5.7. **No step owns yet:** "Watch" (on Join and Departed), the Board screen (spectator, unseated host) and host sign-out (`signOutEverywhere` is parsed, nothing calls it). A device that left or was removed shows the departed placeholder; reopened cold it can land on `NeedsLink` (conflict 24), and it can still join again from Home by room code, which replaces its seat session without asking.
+**As built in 5.4** (#48): Home, Host, Join, Lobby, Me, NeedsLink, the switch question, the share and save-your-link sheets, and `screenFor`. A host who leaves the seat while the game is still in LOBBY keeps the lobby and its host controls, with no seat, "You" marker or Me link. Every later `screenFor` key renders a placeholder ("The game has started"); Departed and Gone are placeholders until 5.7. **No step owns yet:** "Watch" (on Join and Departed), the Board screen (spectator, unseated host) and host sign-out (`signOutEverywhere` is parsed, nothing calls it). A device that left or was removed shows the departed placeholder; reopened cold it can land on `NeedsLink` (conflict 24), and it can still join again from Home by room code, which replaces its seat session without asking.
 
 ### 7.3 Wireframes
 
@@ -563,7 +564,7 @@ Phone width, one-handed layout: primary actions in the bottom third inside the c
 - **Spectators-off copy.** The host settings toggle reads "Spectators: off. People can't watch live, but finished rounds stay readable to anyone who has the game link." Resolved rounds are readable by anyone holding the game id (gameplay.md); the UI never promises privacy it cannot give.
 - **Settings in LOBBY** send complete `variants` and `spectators` objects in `updateSettings.patch` (LLD 5 section 2.4). After the lobby only `profanity` is editable; `target` shows `targetFrozen`.
 - **Create game.** Host name + optional settings; success navigates to `/g/{gameId}` and opens the share sheet with the room code, link and `navigator.share` when available. The host seat is a normal `player` view (`you.turn = lobby`).
-- **Removed, left, late joiner, spectator** follow `DepartedView` and sections 3.2 and 7.2; a host who left their seat sees the Board plus console and no "sit down" button (conflict 9).
+- **Removed, left, late joiner, spectator** follow `DepartedView` and sections 3.2 and 7.2; a host who left their seat in LOBBY keeps the lobby and its host controls (Start, target, profanity filter, Remove), with no seat, no "You" marker and no Me link; after the lobby they see the Board plus console and no "sit down" button (conflict 9).
 
 ## 8. Notifications, install onboarding, service worker
 

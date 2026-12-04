@@ -11,10 +11,11 @@ import { playerCount } from "./gameLabels";
 /** The Engine's minimum to start (gameplay.md); the server refuses below it whatever the client shows. */
 const MIN_PLAYERS = 3;
 const TARGETS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
-type PlayerView = Extract<GameViewLoose, { audience: "player" }>;
+type LiveView = Extract<GameViewLoose, { kind: "live" }>;
 
+/** A player's lobby, or the host-audience lobby of a host who left their seat (LLD 7 sections 7.1 and 7.2). */
 export function Lobby() {
-  const view = useGame((s) => s.view) as PlayerView;
+  const view = useGame((s) => s.view) as LiveView;
   const game = useGameSession();
   const [sharing, setSharing] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
@@ -23,7 +24,9 @@ export function Lobby() {
   const startLocked = useLocked("lifecycle");
 
   const seated = view.players.filter((p) => p.status !== "left" && p.status !== "removed");
-  const isHost = view.you.isHost;
+  const player = view.audience === "player" ? view.you : null;
+  const isHost = view.audience === "host" || (player?.isHost ?? false);
+  const roomCode = view.audience === "player" ? view.you.roomCode : view.audience === "host" ? view.host.roomCode : "";
   const short = MIN_PLAYERS - seated.length;
 
   return (
@@ -32,15 +35,15 @@ export function Lobby() {
         <Title>{playerCount(seated.length)}</Title>
         <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       </header>
-      <p>{t("share.code")} <strong className="tracking-widest">{view.you.roomCode}</strong></p>
+      <p>{t("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
       <p>{t("lobby.target", { n: view.target })}</p>
       <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
         {seated.map((p) => (
           <li key={p.id} className="flex min-h-11 items-center gap-2">
             <span data-name className="grow break-all">{p.name}</span>
-            {p.id === view.you.playerId && <span className="text-sm text-muted">{t("lobby.you")}</span>}
+            {player && p.id === player.playerId && <span className="text-sm text-muted">{t("lobby.you")}</span>}
             {p.isHost && <span className="text-sm text-muted">{t("lobby.host")}</span>}
-            {isHost && p.id !== view.you.playerId && (
+            {isHost && p.id !== player?.playerId && (
               <Button look="danger" disabled={hostLocked} aria-label={t("lobby.removeName", { name: p.name })} onClick={() => setRemoving({ id: p.id, name: p.name })}>
                 {t("lobby.remove")}
               </Button>
@@ -75,8 +78,8 @@ export function Lobby() {
       ) : (
         <Note>{t("lobby.waiting")}</Note>
       )}
-      <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
-      {sharing && <ShareSheet gameId={game.gameId} roomCode={view.you.roomCode} onClose={() => setSharing(false)} />}
+      {player && <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>}
+      {sharing && <ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} />}
       {removing && (
         <Confirm
           title={t("lobby.removeName", { name: removing.name })}
