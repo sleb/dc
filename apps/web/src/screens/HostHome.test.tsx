@@ -1,0 +1,202 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { act, fireEvent } from "@testing-library/react";
+import { fakeServices, resetUuids, G, gamesPage } from "../../test/fakes/fakeServices";
+import { renderWith } from "../../test/render";
+import { CallError } from "../firebase/callable";
+import { resetUi, uiStore } from "../lib/uiStore";
+import { resetSessions, sessionStore } from "../session/sessionStore";
+import { HostHome } from "./HostHome";
+
+beforeEach(() => (resetUi(), resetUuids(), resetSessions()));
+const screen = (c: HTMLElement) => c.querySelector("[data-screen]")?.getAttribute("data-screen");
+const type = (el: Element, value: string) => act(() => void fireEvent.change(el, { target: { value } }));
+type View = Awaited<ReturnType<typeof renderWith>>;
+const press = async (v: View, name: string | RegExp) => {
+  await act(async () => void fireEvent.click(v.getByRole("button", { name })));
+  await v.settle();
+};
+const signedIn = (setup?: (f: ReturnType<typeof fakeServices>) => void) => {
+  const fake = fakeServices();
+  fake.user = { uid: `h-${Math.random()}`, email: "host@example.test" };
+  setup?.(fake);
+  return renderWith(<HostHome />, { path: "/host", fake });
+};
+const signedOut = () => {
+  const fake = fakeServices();
+  fake.user = null;
+  return renderWith(<HostHome />, { path: "/host", fake });
+};
+
+describe("HostHome: signed out (T5)", () => {
+  test("a skeleton while Auth restores", async () => {
+    const v = await renderWith(<HostHome />);
+    expect(v.container.querySelector("[aria-busy]")).not.toBeNull();
+    expect(v.queryByLabelText("Email")).toBeNull();
+  });
+
+  test("send a link: the email is kept for this device, the sent state counts down, and a different email goes back", async () => {
+    const v = await signedOut();
+    await type(v.getByLabelText("Email"), " host@example.test ");
+    await press(v, "Send sign-in link");
+    expect(v.fake.calls("sendLink")).toEqual([["sendLink", "host@example.test"]]);
+    expect(v.fake.local.get("dc.hostEmail")).toBe("host@example.test");
+    expect(v.getByRole("heading").textContent).toBe("Check your email");
+    expect((v.getByRole("button", { name: "Resend in 60s" }) as HTMLButtonElement).disabled).toBe(true);
+    await press(v, "Use a different email");
+    expect(v.getByLabelText("Email")).toBeDefined();
+    await press(v, "Send sign-in link");
+    expect(v.fake.calls("sendLink")).toHaveLength(1); // still cooling down
+    expect(v.getByRole("alert").textContent).toContain("60");
+  });
+
+  test("a send that fails shows its copy and stays on the form", async () => {
+    const v = await signedOut();
+    v.fake.sendLinkError = Object.assign(new Error("x"), { code: "auth/too-many-requests" });
+    await type(v.getByLabelText("Email"), "host@example.test");
+    await press(v, "Send sign-in link");
+    expect(v.getByRole("alert").textContent).toContain("Too many");
+    expect(v.getByLabelText("Email")).toBeDefined();
+  });
+
+  test("paste a sign-in link: signs in with that link and the email", async () => {
+    const v = await signedOut();
+    await press(v, "Paste a sign-in link");
+    await type(v.getByLabelText("Email"), "host@example.test");
+    await type(v.getByLabelText("Sign-in link"), " https://dc.test/host/finish?oobCode=z ");
+    await press(v, "Sign in");
+    expect(v.fake.calls("signIn")).toEqual([["signIn", "host@example.test", "https://dc.test/host/finish?oobCode=z"]]);
+  });
+
+  test("host sign-in re-resolves the open game sessions without a reload", async () => {
+    const v = await signedOut();
+    await press(v, "Paste a sign-in link");
+    await type(v.getByLabelText("Email"), "host@example.test");
+    await type(v.getByLabelText("Sign-in link"), "https://dc.test/host/finish?oobCode=z");
+    await press(v, "Sign in");
+    expect(v.fake.calls("restartSessions")).toHaveLength(1);
+  });
+
+  test("paste: something that is no sign-in link is refused without a call", async () => {
+    const v = await signedOut();
+    v.fake.signInLink = false;
+    await press(v, "Paste a sign-in link");
+    await type(v.getByLabelText("Email"), "host@example.test");
+    await type(v.getByLabelText("Sign-in link"), "nonsense");
+    await press(v, "Sign in");
+    expect(v.fake.calls("signIn")).toEqual([]);
+    expect(v.getByRole("alert").textContent).toContain("sign-in link");
+  });
+});
+
+describe("HostHome: signed in (T5, T6)", () => {
+  test("profile once, then the games, with room code, phase and player count linking to each game", async () => {
+    const v = await signedIn((f) => (f.games = gamesPage([{ playerCount: 3 }])));
+    expect(v.fake.calls("profile")).toHaveLength(1);
+    expect(v.fake.calls("games")).toHaveLength(1);
+    const link = v.getByRole("link", { name: /BCDF/ });
+    expect(link.getAttribute("href")).toBe(`/g/${G}`);
+    expect(link.textContent).toContain("3 players");
+    expect(link.textContent).toContain("In the lobby");
+  });
+
+  test("loading, empty and error states of the list", async () => {
+    const loading = await signedIn((f) => void (f.games = new Promise<never>(() => {})));
+    expect(loading.container.querySelector("[aria-busy]")).not.toBeNull();
+    loading.unmount();
+    const empty = await signedIn();
+    expect(empty.container.textContent).toContain("No games yet");
+    empty.unmount();
+    const bad = await signedIn((f) => (f.games = new CallError("functions/unavailable")));
+    expect(bad.getByRole("alert").textContent).toContain("Couldn't load your games");
+    bad.fake.games = gamesPage([{}]);
+    await press(bad, "Retry");
+    expect(bad.getByRole("link", { name: /BCDF/ })).toBeDefined();
+  });
+
+  test("a further page is asked for with the cursor and appended; an unknown phase still renders", async () => {
+    const v = await signedIn((f) => (f.games = gamesPage([{ roomCode: null, phase: "SOMETHING_NEW" }], { createdAt: 5, gameId: G })));
+    v.fake.games = gamesPage([{ gameId: "BbCdEfGhIjKlMnOpQrSt", roomCode: "GHJK" }]);
+    await press(v, "Show more");
+    expect(v.fake.calls("games")[1]).toEqual(["games", { createdAt: 5, gameId: G }]);
+    expect(v.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/g/"))).toHaveLength(2);
+    expect(v.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  test("create: only the target and the profanity filter are offered, and no sign-out", async () => {
+    const v = await signedIn();
+    expect(v.getByLabelText("Your name")).toBeDefined();
+    expect(v.getByLabelText("Score target")).toBeDefined();
+    expect(v.getByRole("checkbox", { name: "Profanity filter" })).toBeDefined();
+    expect(v.getAllByRole("checkbox")).toHaveLength(1);
+    expect(v.container.textContent).not.toMatch(/variant|spectat|sign out/i);
+    expect((v.getByRole("button", { name: "Create game" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("create: one key per intent, the host role is remembered, the share sheet opens and the game is shown", async () => {
+    const v = await signedIn((f) => (f.create = new CallError("functions/unavailable")));
+    await type(v.getByLabelText("Your name"), "Maya");
+    await type(v.getByLabelText("Score target"), "5");
+    await act(async () => void fireEvent.click(v.getByRole("checkbox", { name: "Profanity filter" })));
+    await press(v, "Create game");
+    expect(v.getByRole("alert").textContent).toBe("Couldn't confirm. Tap to retry.");
+    v.fake.create = { ok: true, gameId: G, roomCode: "BCDF", inviteUrl: "x", replay: false, sv: 1 };
+    await press(v, "Create game");
+    const [first, second] = v.fake.calls("create").map((c) => c[1]) as { idempotencyKey: string }[];
+    expect(first).toEqual({ idempotencyKey: "00000000-0000-4000-8000-000000000001", hostName: "Maya", settings: { targetOverride: 5, profanity: "off" } } as never);
+    expect(second).toEqual(first!);
+    expect(v.fake.calls("rememberHost")).toEqual([["rememberHost", G, "Maya"]]);
+    expect(uiStore.get().sheet).toEqual({ kind: "share", gameId: G, roomCode: "BCDF" });
+    expect(v.at()).toBe(`/g/${G}`);
+  });
+
+  test("create: changing the request mints a new key; a rejection shows its copy and drops the key", async () => {
+    const v = await signedIn((f) => (f.create = { ok: false, reason: "CONTENT_REJECTED", detail: "PROFANITY", version: 0, sv: 1 }));
+    await type(v.getByLabelText("Your name"), "Maya");
+    await press(v, "Create game");
+    expect(v.getByRole("alert").textContent).toBe("This word isn't allowed in this game.");
+    await press(v, "Create game");
+    const keys = v.fake.calls("create").map((c) => (c[1] as { idempotencyKey: string }).idempotencyKey);
+    expect(new Set(keys).size).toBe(2);
+    expect((v.fake.calls("create")[0]![1] as { settings: unknown }).settings).toEqual({ targetOverride: null, profanity: "on" });
+    expect(screen(v.container)).toBe("host-home");
+  });
+
+  test("create: a rate limit says the response's wait, not a fixed minute", async () => {
+    const v = await signedIn((f) => (f.create = { ok: false, reason: "RATE_LIMITED", retryAfterMs: 90_000, version: 0, sv: 1 }));
+    await type(v.getByLabelText("Your name"), "Maya");
+    await press(v, "Create game");
+    expect(v.getByRole("alert").textContent).toBe("Too many tries. Wait 90 seconds and try again.");
+  });
+
+  test("create: an outdated client raises the hard block, and a definitive invalid-argument is not retryable", async () => {
+    const old = await signedIn((f) => (f.create = new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" })));
+    await type(old.getByLabelText("Your name"), "Maya");
+    await press(old, "Create game");
+    expect(sessionStore.get().blocked).toBe("outdated");
+    old.unmount();
+    resetSessions();
+    const bug = await signedIn((f) => (f.create = new CallError("functions/invalid-argument")));
+    await type(bug.getByLabelText("Your name"), "Maya");
+    await press(bug, "Create game");
+    expect(bug.getByRole("alert").textContent).toBe("That value isn't allowed. Check it and try again.");
+    expect(bug.getByRole("alert").textContent).not.toContain("retry");
+  });
+
+  test("the list raises the outdated block too", async () => {
+    const v = await signedIn((f) => (f.games = new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" })));
+    await v.settle();
+    expect(sessionStore.get().blocked).toBe("outdated");
+  });
+
+  test("Show more ignores a second tap while a page is loading", async () => {
+    const v = await signedIn((f) => (f.games = gamesPage([{}], { createdAt: 5, gameId: G })));
+    let release!: (page: ReturnType<typeof gamesPage>) => void;
+    v.fake.games = new Promise((resolve) => (release = resolve));
+    await press(v, "Show more");
+    await press(v, "Show more");
+    expect(v.fake.calls("games").filter((c) => c[1] !== undefined)).toHaveLength(1);
+    release(gamesPage([{ gameId: "BbCdEfGhIjKlMnOpQrSt", roomCode: "GHJK" }]));
+    await v.settle();
+    expect(v.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/g/"))).toHaveLength(2);
+  });
+});

@@ -4,22 +4,25 @@ import { memoryLocation } from "wouter/memory-location";
 import { Router } from "wouter";
 import { fakeGameDeps, flush, snap } from "../../test/fakes/fakeGameDeps";
 import { raw } from "../../test/fixtures";
+import { fakeServices } from "../../test/fakes/fakeServices";
+import { ServicesContext } from "./services";
 import { createGameHolds, GameHoldsContext, type GameHolds } from "../game/GameSession";
+import { resetUi } from "../lib/uiStore";
 import { markDeparted, markGone, markNeedsLink, resetSessions, sessionStore } from "../session/sessionStore";
 import { AppRoutes, isSafeNext, ROUTES } from "./routes";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
-beforeEach(resetSessions);
+beforeEach(() => (resetSessions(), resetUi()));
 
 function at(path: string, holds: GameHolds | null = null) {
   const loc = memoryLocation({ path, record: true });
-  const view = render(<GameHoldsContext value={holds}><Router hook={loc.hook}><AppRoutes /></Router></GameHoldsContext>);
+  const view = render(<ServicesContext value={fakeServices().services}><GameHoldsContext value={holds}><Router hook={loc.hook}><AppRoutes /></Router></GameHoldsContext></ServicesContext>);
   return { ...view, loc, screen: () => view.container.querySelector("[data-screen]")?.getAttribute("data-screen") };
 }
 const seed = (s: ReturnType<typeof sessionStore.get>["sessions"][string]) => sessionStore.set((x) => ({ ...x, sessions: { ...x.sessions, [G]: s } }));
 
 describe("app/routes (LLD 7 section 2.2)", () => {
-  test("T16 each route renders its screen", () => {
+  test("T16 each route renders its screen", async () => {
     seed({ status: "invite", gameId: G });
     const expected: [string, string][] = [
       [ROUTES.home, "home"],
@@ -27,13 +30,23 @@ describe("app/routes (LLD 7 section 2.2)", () => {
       [ROUTES.hostFinish, "host-finish"],
       [ROUTES.game(G), "invite"],
       [ROUTES.history(G), "history"],
-      [ROUTES.me(G), "me"],
     ];
     for (const [path, screen] of expected) {
       const v = at(path);
+      await act(flush); // the host screens are lazy chunks
       expect(v.screen()).toBe(screen);
       v.unmount();
     }
+  });
+
+  test("T16 /g/:id/me shows the seat of a live game, and goes back to the game otherwise", () => {
+    seed({ status: "invite", gameId: G });
+    const a = at(ROUTES.me(G));
+    expect(a.loc.history.at(-1)).toBe(ROUTES.game(G));
+    expect(a.screen()).toBe("invite");
+    a.unmount();
+    seed({ status: "live", kind: "seat", gameId: G, appName: `game-${G}` });
+    expect(at(ROUTES.me(G)).screen()).toBe("me");
   });
 
   test("T16 the game route renders by session status; needsLink is real", () => {

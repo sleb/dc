@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { CALLABLES, CommandResponseLooseSchema, CommandResponseSchema, CommandEnvelopeSchema, GameViewSchema, RejectionSchema } from "../src/index";
+import { CALLABLES, CommandResponseLooseSchema, LOOSE_RESPONSES, CommandResponseSchema, CommandEnvelopeSchema, GameViewSchema, RejectionSchema } from "../src/index";
 import type { CommandResponse } from "../src/index";
 
 // V2 (LLD 5 sections 3.3 and 6.1, API3, API8): the `command` response is a union of a strict success arm and the strict
@@ -101,5 +101,49 @@ describe("T13 CommandResponseLooseSchema (LLD 5 section 2.6)", () => {
     expect(loose({ ok: true, sv: 1 })).toBe(false);
     expect(loose({ ok: false, version: 0, sv: 1 })).toBe(false);
     expect(CALLABLES.command.res).toBe(CommandResponseSchema);
+  });
+});
+
+// T1 (LLD 5 section 2.6, LLD 7 section 5.1; #48): the web parses these eight responses leniently. `CALLABLES` stays the
+// server's strict pair (the compat snapshot is built from it).
+describe("T1 LOOSE_RESPONSES", () => {
+  const G = "AbCdEfGhIjKlMnOpQrSt";
+  const bodies: Record<keyof typeof LOOSE_RESPONSES, unknown[]> = {
+    rejoin: [{ ok: true, playerId: "p_abcdefgh", customToken: "t", sv: 1 }],
+    joinGame: [{ ok: true, gameId: G, playerId: "p_abcdefgh", customToken: "t", rejoinUrl: "u", version: 1, replay: false, sv: 1 }],
+    lobbyInfo: [{ ok: true, joinable: false, sv: 1 }, { ok: true, joinable: true, playerCount: 3, sv: 1 }],
+    spectate: [{ ok: true, available: true, vote: false, sv: 1 }],
+    createGame: [{ ok: true, gameId: G, roomCode: "BCDF", inviteUrl: "u", replay: false, sv: 1 }],
+    hostProfile: [{ ok: true, hostId: "h", createdAt: 1, sv: 1 }],
+    listGamesByHost: [{ ok: true, games: [{ gameId: G, roomCode: null, phase: "SOMETHING_NEW", playerCount: 1, createdAt: 1 }], next: null, sv: 1 }],
+    signOutEverywhere: [{ ok: true, sv: 1 }],
+  };
+  const names = Object.keys(bodies) as (keyof typeof LOOSE_RESPONSES)[];
+
+  test("covers exactly the callables the web calls from 5.4's screens and session", () => {
+    expect(Object.keys(LOOSE_RESPONSES).sort()).toEqual([...names].sort());
+  });
+  test("every arm passes with an added field, and keeps it out of the way of the known ones", () => {
+    for (const name of names) {
+      for (const body of bodies[name]) {
+        const added = { ...(body as object), added: 1 };
+        expect([name, LOOSE_RESPONSES[name].safeParse(added).success]).toEqual([name, true]);
+      }
+    }
+  });
+  test("a rejection with an unknown reason, detail and field passes; a body of neither arm does not", () => {
+    for (const name of names) {
+      const no = { ok: false, reason: "SOMETHING_NEW", version: 0, detail: "odd", retryAfterMs: 5, sv: 2, added: "x" };
+      expect([name, LOOSE_RESPONSES[name].safeParse(no).data]).toEqual([name, no]);
+      expect([name, LOOSE_RESPONSES[name].safeParse({ nonsense: 1 }).success]).toEqual([name, false]);
+      expect([name, LOOSE_RESPONSES[name].safeParse({ ok: true }).success]).toEqual([name, false]);
+    }
+  });
+  test("ids and numbers stay exact", () => {
+    expect(LOOSE_RESPONSES.joinGame.safeParse({ ...(bodies.joinGame[0] as object), gameId: "short" }).success).toBe(false);
+    expect(LOOSE_RESPONSES.rejoin.safeParse({ ...(bodies.rejoin[0] as object), playerId: "x" }).success).toBe(false);
+  });
+  test("the server's pairs are still strict", () => {
+    expect(CALLABLES.rejoin.res.safeParse({ ...(bodies.rejoin[0] as object), added: 1 }).success).toBe(false);
   });
 });

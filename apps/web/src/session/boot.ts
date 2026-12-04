@@ -23,3 +23,17 @@ export function reloadOnRejoinLink(win: { location: BootLocation & { reload(): v
 }
 export const getPendingRejoin = (): PendingRejoin | null => pending;
 export const clearPendingRejoin = (): void => void (pending = null);
+/** A pasted link is held like a captured one: in module memory, never in the URL or storage. */
+export const setPendingRejoin = (link: PendingRejoin): void => void (pending = link);
+
+/** A pasted personal link from any origin, or the bare secret when the game is already known. */
+export function parsePastedLink(text: string, gameId?: string): PendingRejoin | null {
+  const value = text.trim();
+  if (gameId && /^[A-Za-z0-9_-]{22}$/.test(value)) return { gameId, secret: value };
+  try {
+    const url = new URL(value);
+    return parseRejoinLink(url.pathname, url.hash);
+  } catch {
+    return null;
+  }
+}

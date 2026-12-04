@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { fakeLocation } from "../../test/fakes/fakeLocation";
-import { captureBoot, clearPendingRejoin, getPendingRejoin, parseRejoinLink, reloadOnRejoinLink } from "./boot";
+import { captureBoot, clearPendingRejoin, getPendingRejoin, parsePastedLink, parseRejoinLink, reloadOnRejoinLink } from "./boot";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
 const K = "abcdefghij_klmnopq-rst".slice(0, 22);
@@ -64,4 +64,10 @@ test("a rejoin link pasted into the open tab (hash change only) reloads, so boot
   f.history.replaceState(null, "", `/g/${G}#k=${K}`);
   onHash();
   expect(reloads).toBe(1);
+});
+
+test("a pasted link gives its game and secret; a bare secret only for a known game", () => {
+  expect(parsePastedLink(` https://any.example/g/${G}#k=${K} `)).toEqual({ gameId: G, secret: K });
+  expect(parsePastedLink(K, G)).toEqual({ gameId: G, secret: K });
+  for (const text of [K, "", "https://any.example/", `/g/${G}#k=${K}`, `${K}x`]) expect(parsePastedLink(text)).toBeNull();
 });

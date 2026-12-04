@@ -7,6 +7,7 @@ A Bun workspace: a pure game engine, shared contracts, Firebase Cloud Functions 
 - [Bun](https://bun.sh), the version in `.bun-version`
 - `firebase-tools` 15.37.0 (a devDependency, run as `bunx firebase` or through the scripts; Java 21 or newer for the Firestore emulator; developed with a newer JDK, CI pins temurin 21)
 - `betterleaks` 1.10.1 and `actionlint` 1.7.12 for the secret scan and the workflow lint (`brew install betterleaks actionlint`, or `scripts/install-betterleaks.sh <dir>`); `jq` for the preview step
+- Chromium for the end-to-end suite: `bunx playwright install chromium` (once per Playwright version)
 - Node 22 and npm (the Functions runtime; `build:functions` runs `npm install` in `functions/dist`; developed with Node 22.23 and npm 10.9)
 
 ## Setup and checks
@@ -35,7 +36,7 @@ bun run test:integration:logs   # test:integration plus the P19 log-sentinel har
 bun scripts/scan-secrets.ts     # P13 secret scan over the source tree (betterleaks 1.10.1; scripts/install-betterleaks.sh installs it)
 bash scripts/check-bundle-no-bun.sh   # after build:functions: the bundle loads under Node with Bun off PATH
 actionlint                      # lint .github/workflows (1.7.12)
-bun run test:e2e                # placeholder: prints "NO SUITE" and exits 0 until Playwright lands (5.4, #48)
+bun run test:e2e                # Playwright (chromium desktop and Pixel 7) against the Auth, Firestore and Functions emulators and vite preview of an emulator-mode build
 FC_SEED=<n> bun run test        # replay a failed property test; the seed is printed on failure
 FC_NUM_RUNS=2000 bun run test   # more fast-check runs (CI default 200; the anonymity suite's random run is 40 unless this is set)
 bun test privacy-test/anonymity.test.ts privacy-test/mutants.test.ts   # the M2 exit demo: the anonymity suite on the real projector, and its 14 leaky mutants killed
@@ -53,7 +54,7 @@ The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest leve
 |---|---|---|
 | Red/green | every TDD cycle | the test file(s) the plan names, for example `bun test functions/src/api/ip.test.ts` or `bun test packages/engine/test/... -t "<name>"` |
 | Step | before a step report, and after its review fixes | `BASE=<step-base> bun run test:changed && bun run test:policy`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks below |
-| Slice / PR | once, after the cross-step review and its fixes | `bun run test`, `test:web`, `test:rules`, `test:integration:logs`, `test:hosting`, `build:web`, `fixtures:views`, `check-web-size`, `scan-secrets` |
+| Slice / PR | once, after the cross-step review and its fixes | `bun run test`, `test:web`, `test:rules`, `test:integration:logs`, `test:hosting`, `test:e2e`, `build:web`, `fixtures:views`, `check-web-size`, `scan-secrets` |
 | Release | before a release tag (M8 step 8.5) | the slice gate, plus the random arm the other levels skip: `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy`; record the seed and scenario count |
 
 `--changed` follows the import graph, so it misses policy tests that read `package.json`, `test-timings.json`, `firebase.json`, `firestore.indexes.json`, the LLDs or the skills from disk; `test:policy` runs those roots every step.
@@ -83,6 +84,7 @@ Dependencies are the latest stable at the time they were added, exact-pinned (`b
 | `scripts` | | environment provisioning and verification, the secret scan, the log-sentinel harness, `check-web-size.ts`, the workflow policy test and the skill-layout check (see `scripts/README.md`) |
 | `.github/workflows` | | `ci.yml`: verify, emulator, preview, deploy-staging, check-tag and a guarded deploy-prod stub (LLD 0 section 8) |
 | `hosting-test` | | bun tests that run against the Hosting emulator (`bun run test:hosting`) |
+| `e2e` | | Playwright specs (`bun run test:e2e`; `playwright.config.ts` at the root) |
 | `privacy-test` | | the Projector's privacy proof (LLD 2 section 11): oracle, non-interference and the 14 mutants; own `tsconfig.json`, run by `bun run test:privacy` (and by `bun run test`) |
 
 The Projector's privacy proof is `privacy-test/` (LLD 2 section 11): a forbidden-values oracle, a non-interference test, fourteen leaky mutants that must each be killed by named detectors alone, and type-level guards (`types.test-d.ts`, run by `bun run typecheck`). `anonymity.test.ts` is the entry point. **The proof is partial**: write-in, redraw and vote behaviour is checked on states a test-side injector models, not on real commands (those arrive in M7), and the `draftSeq` clause and `removeCard` round-doc redaction are proved against the real Store by #33 (`functions/test-integration/store/`), not here; LLD 2 section 11.7 lists what is built, modelled and deferred. Cost: after the test-bloat trim, `anonymity.test.ts` about 48 s and `mutants.test.ts` about 25 s on the dev box (down from about 88 s and 30 s; LLD 2 section 11.1 has the history and the 4-core figures); the 150-step fallback cap of the plan was not needed (games end at about 130 steps, so the 400-step cap is never reached): the scenario count was cut instead (40 fixed-seed, plus a random arm that only runs when `FC_SEED` or `FC_NUM_RUNS` is set).

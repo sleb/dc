@@ -8,6 +8,7 @@ export type NeedsLinkReason = "missing" | "notFound" | "rateLimited" | "revoked"
 export type SessionState =
   | { status: "resolving" }
   | { status: "redeeming" }
+  | { status: "confirmSwitch"; gameId: string; name: string | null }
   | { status: "live"; kind: "seat" | "host" | "spectator"; gameId: string; appName: string; playerId?: string }
   | { status: "invite"; gameId: string }
   | { status: "needsLink"; gameId: string; reason: NeedsLinkReason; retryAfterSec?: number }
@@ -34,8 +35,25 @@ export function markNeedsLink(gameId: string, reason: NeedsLinkReason): void {
 }
 export const markGone = (gameId: string): void => put(gameId, { status: "gone", gameId });
 export const markDeparted = (gameId: string, reason: string): void => put(gameId, { status: "departed", gameId, reason });
+/** A join stored its seat (session/join.ts): the game is live on its own app, whatever it was before. */
+export const markSeated = (gameId: string, playerId: string): void => put(gameId, { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId });
+
+const questions = new Map<string, (yes: boolean) => void>();
+/** The "Switch to this link?" question of a redeem (LLD 7 section 2.4 step 2); `answerSwitch` resolves it once. */
+export function askSwitch(gameId: string, name: string | null): Promise<boolean> {
+  put(gameId, { status: "confirmSwitch", gameId, name });
+  return new Promise((resolve) => questions.set(gameId, resolve));
+}
+export function answerSwitch(gameId: string, yes: boolean): void {
+  const resolve = questions.get(gameId);
+  if (!resolve) return;
+  questions.delete(gameId);
+  put(gameId, { status: "redeeming" });
+  resolve(yes);
+}
 export function resetSessions(): void {
   started.clear();
+  questions.clear();
   sessionStore.set({ sessions: {}, blocked: null });
 }
 
@@ -75,6 +93,26 @@ export function startSession(gameId: string, deps: SessionDeps): Promise<void> {
   const p = resolve(gameId, deps).catch(() => markNeedsLink(gameId, "failed"));
   started.set(gameId, p);
   return p;
+}
+
+/** Forgets what was resolved for a game and resolves it again, for a link pasted into the running app. */
+export function restartSession(gameId: string, deps: SessionDeps): Promise<void> {
+  started.delete(gameId);
+  sessionStore.set((r) => {
+    const { [gameId]: _, ...sessions } = r.sessions;
+    return { ...r, sessions };
+  });
+  return startSession(gameId, deps);
+}
+
+/**
+ * The sessions a host sign-in can change: `needsLink` and `invite`. Final `gone`/`departed` states and live or in-flight
+ * sessions are left alone, so a host sign-in does not create Firebase apps for games it cannot open.
+ */
+export function restartableSessions(sessions: Record<string, SessionState>): string[] {
+  return Object.entries(sessions)
+    .filter(([, s]) => s.status === "needsLink" || s.status === "invite")
+    .map(([id]) => id);
 }
 
 export const useSession = (gameId: string): SessionState | undefined => useStore(sessionStore, (r) => r.sessions[gameId]);

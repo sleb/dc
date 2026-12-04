@@ -3,6 +3,7 @@ import type { AppCheck } from "firebase/app-check";
 import { DEFAULT_APP_NAME, gameAppName } from "../session/resolve";
 import { initAppCheck } from "./appcheck";
 import { readConfig } from "./config";
+import { connectEmulators } from "./emulator";
 import { initPersistence } from "./persistence";
 
 export type AppsDeps = {
@@ -10,12 +11,14 @@ export type AppsDeps = {
   create(name: string): FirebaseApp;
   appCheck(app: FirebaseApp): void;
   firestore(app: FirebaseApp): void;
+  /** The emulator build only: points the new app at the emulators (and gives it its fake App Check). */
+  connect(app: FirebaseApp): void;
   delete(app: FirebaseApp): Promise<void>;
   removeNode(id: string): void;
 };
 
 const appChecks = new WeakMap<FirebaseApp, AppCheck>();
-/** The App Check instance of an app created here, for the probe of section 3.1; undefined in the emulator build. */
+/** The App Check instance of an app created here, for the probe of section 3.1. */
 export const appCheckOf = (app: FirebaseApp): AppCheck | undefined => appChecks.get(app);
 
 export const realAppsDeps = (): AppsDeps => {
@@ -28,6 +31,10 @@ export const realAppsDeps = (): AppsDeps => {
       if (check) appChecks.set(app, check);
     },
     firestore: initPersistence,
+    connect: (app) => {
+      // Static: Vite replaces the variable, so every other build drops the call and the whole module.
+      if (import.meta.env.VITE_APP_ENV === "emulator") appChecks.set(app, connectEmulators(app, config.functionsRegion));
+    },
     delete: deleteApp,
     removeNode: (id) => document.getElementById(id)?.remove(),
   };
@@ -40,6 +47,7 @@ export function defaultApp(deps: AppsDeps = realAppsDeps()): FirebaseApp {
   const app = deps.create(DEFAULT_APP_NAME);
   deps.appCheck(app);
   deps.firestore(app);
+  deps.connect(app);
   return app;
 }
 
@@ -51,6 +59,7 @@ export function gameApp(gameId: string, deps: AppsDeps = realAppsDeps()): Fireba
   const app = deps.create(name);
   deps.appCheck(app);
   deps.firestore(app);
+  deps.connect(app);
   return app;
 }
 

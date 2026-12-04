@@ -1,5 +1,5 @@
 // The only data-layer module that touches Firestore, Auth, App Check, timers and the window; `session/live.ts` is its
-// session counterpart. Unit tests inject fakes instead: the first proof of this wiring is the 5.4 end-to-end flow.
+// session counterpart. Unit tests inject fakes instead; the end-to-end specs in `e2e/` are what prove this wiring.
 import { getToken } from "firebase/app-check";
 import { doc, getFirestore, onSnapshot, type DocumentSnapshot } from "firebase/firestore";
 import { appCheckOf, defaultApp, deleteGameApp, gameApp } from "../firebase/apps";

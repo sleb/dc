@@ -14,6 +14,7 @@ export const safeSession = guarded(() => sessionStorage);
 /** One builder per LLD 7 section 6.1 key, so no later step hand-writes a key string. */
 export const keys = {
   hostEmail: "dc.hostEmail",
+  hostSends: "dc.hostSends",
   theme: "dc.theme",
   joinPending: "dc.join.pending",
   draft: (gameId: string) => `dc.draft.${gameId}`,

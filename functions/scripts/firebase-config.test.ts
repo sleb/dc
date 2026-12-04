@@ -47,7 +47,7 @@ test("W2 the root test scripts match LLD 0 section 6 (#13)", async () => {
   expect(scripts["test:changed"]).toBe("bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test");
   expect(scripts["test:web"]).toBe("bun test --preload ./apps/web/test/setup.ts apps/web/src");
   expect(scripts["test:rules"]).toStartWith("firebase emulators:exec --only firestore --project demo-deepcuts ");
-  expect(scripts["test:e2e"]).toStartWith("echo 'test:e2e: NO SUITE");
+  expect(scripts["test:e2e"]).toStartWith("bun run build:functions && "); // the whole script is asserted by scripts/ci-policy.test.ts (#48)
 });
 
 test("F5 firebase.json deploys firestore.rules and firestore.indexes.json, and nothing else changed (#15)", async () => {
@@ -75,7 +75,6 @@ test("W3 the web scripts exist: build:web, test:hosting, and the root test also 
   expect(scripts["build:web"]).toBe("bun run --cwd apps/web build --mode staging");
   expect(scripts["test:hosting"]).toBe("bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only hosting --project demo-deepcuts 'bun test hosting-test'");
   expect(scripts.test).toContain(" scripts ");
-  expect(scripts["test:e2e"]).toContain("#48");
   const web = await Bun.file(join(import.meta.dir, "../../apps/web/package.json")).json();
   expect(web.scripts.build).toBe("vite build");
 });

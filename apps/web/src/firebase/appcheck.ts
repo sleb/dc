@@ -19,7 +19,7 @@ export type AppCheckOptions = { appEnv: AppEnv; recaptchaSiteKey?: string | unde
 
 /**
  * App Check for one Firebase app (LLD 7 section 3.1); call it before any callable or listener on that app.
- * The emulator build skips it (the emulators do not enforce App Check) and returns undefined. The debug token is
+ * In the emulator build it does nothing and returns undefined: firebase/emulator.ts attaches a fake one instead. The debug token is
  * used only for staging, and only when set; production never sees it (vite.config.ts also refuses to build one).
  */
 export function initAppCheck(app: FirebaseApp, options: AppCheckOptions, deps: AppCheckDeps = realDeps()): AppCheck | undefined {

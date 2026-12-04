@@ -1,10 +1,13 @@
+import { useState } from "react";
 import { Router } from "wouter";
 import { createGameHolds, GameHoldsContext } from "../game/GameSession";
 import { realGameDeps } from "../game/live";
 import { useBlocked } from "../session/sessionStore";
 import { BlockedScreen } from "./BlockedScreen";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { realServices } from "./live";
 import { AppRoutes } from "./routes";
+import { ServicesContext, type Services } from "./services";
 
 const gameHolds = createGameHolds(realGameDeps());
 
@@ -14,14 +17,18 @@ function Shell() {
   return blocked ? <BlockedScreen reason={blocked} /> : <AppRoutes />;
 }
 
-export function App() {
+/** Tests pass fake `services`. */
+export function App({ services }: { services?: Services }) {
+  const [bound] = useState(() => services ?? realServices());
   return (
     <ErrorBoundary>
-      <GameHoldsContext value={gameHolds}>
-        <Router>
-          <Shell />
-        </Router>
-      </GameHoldsContext>
+      <ServicesContext value={bound}>
+        <GameHoldsContext value={gameHolds}>
+          <Router>
+            <Shell />
+          </Router>
+        </GameHoldsContext>
+      </ServicesContext>
     </ErrorBoundary>
   );
 }

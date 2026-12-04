@@ -134,6 +134,7 @@ describe("C3 actions are pinned (P18)", () => {
       "actions/checkout": 7,
       "actions/setup-java": 6,
       "actions/setup-node": 7,
+      "actions/upload-artifact": 7,
       "google-github-actions/auth": 3,
       "oven-sh/setup-bun": 2,
     };
@@ -343,8 +344,29 @@ describe("C10 emulator", () => {
     for (const cmd of ["bun run test:rules", "bun run test:integration:logs", "bun run test:hosting"]) expect([cmd, e().some((r) => r.trim() === cmd)]).toEqual([cmd, true]);
     expect(e().some((r) => /test:integration(?!:logs)\b/.test(r))).toBe(false);
   });
-  test("no Playwright and no test:e2e until #45", () => {
-    expect(raw).not.toMatch(/playwright|test:e2e/);
+  // #48: the end-to-end suite is a step of this job (it needs the same emulators and Java), after the other emulator suites.
+  test("installs chromium alone, then runs test:e2e once, after the other emulator suites", () => {
+    const install = steps("emulator").filter((s) => s.run?.includes("playwright install"));
+    expect(install.map((s) => s.run?.trim())).toEqual(["bunx playwright install --with-deps chromium"]);
+    expect(e().filter((r) => r.trim() === "bun run test:e2e")).toHaveLength(1);
+    const e2e = indexOfRun("emulator", "bun run test:e2e");
+    expect(indexOfRun("emulator", "playwright install")).toBeLessThan(e2e);
+    for (const earlier of ["bun run test:rules", "bun run test:integration:logs", "bun run test:hosting"]) expect([earlier, indexOfRun("emulator", earlier) < e2e]).toEqual([earlier, true]);
+    expect(jobNames.filter((n) => text(n).includes("test:e2e"))).toEqual(["emulator"]);
+    expect(raw).not.toMatch(/webkit|firefox/);
+  });
+  test("the Playwright report is uploaded only when the job failed", () => {
+    const upload = steps("emulator").filter((s) => s.uses?.startsWith("actions/upload-artifact@"));
+    expect(upload).toHaveLength(1);
+    expect(upload[0]?.if).toBe("failure()");
+    expect(upload[0]?.with?.["path"]).toContain("playwright-report");
+    expect(upload[0]?.with?.["path"]).toContain("test-results");
+  });
+  test("bun run test:e2e builds the functions and an emulator-mode web app, then runs Playwright inside the emulators", () => {
+    const script = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["test:e2e"] ?? "";
+    const parts = script.split("&&").map((p) => p.trim());
+    expect(parts.slice(0, 3)).toEqual(["bun run build:functions", "bun scripts/write-emulator-secrets.ts", "bun run --cwd apps/web build --mode emulator"]);
+    expect(parts[3]).toBe("firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'playwright test'");
   });
   test("test:hosting overwrites apps/web/dist, so in any job that also runs build:web it comes first", () => {
     for (const n of jobNames) {
