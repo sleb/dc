@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
-import { fakeServices, G, gamesPage, SECRET } from "../../test/fakes/fakeServices";
+import { fakeServices, resetUuids, G, gamesPage, SECRET } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
 import { resetUi, uiStore } from "../lib/uiStore";
@@ -8,7 +8,7 @@ import { clearPendingRejoin, getPendingRejoin } from "../session/boot";
 import { resetSessions } from "../session/sessionStore";
 import { Home } from "./Home";
 
-beforeEach(() => (resetUi(), resetSessions(), clearPendingRejoin()));
+beforeEach(() => (resetUi(), resetSessions(), clearPendingRejoin(), resetUuids()));
 
 type View = Awaited<ReturnType<typeof renderWith>>;
 const open = (setup: (f: ReturnType<typeof fakeServices>) => void = () => {}) => {

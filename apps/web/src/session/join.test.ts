@@ -13,6 +13,9 @@ const OK: JoinResponseLoose = { ok: true, gameId: G, playerId: "p_abcdefgh", cus
 const rejected = (reason: string, extra: object = {}): JoinResponseLoose => ({ ok: false, reason, version: 0, sv: 1, ...extra });
 const transient = () => new CallError("functions/unavailable");
 
+/** Shared by every rig: a "reload" must not be handed the same UUIDs again, or a re-minted key would look reused. */
+let minted = 0;
+
 function rig(responses: (JoinResponseLoose | Error)[], over: Partial<JoinDeps> = {}) {
   const log: string[] = [];
   const keys: string[] = [];
@@ -20,10 +23,9 @@ function rig(responses: (JoinResponseLoose | Error)[], over: Partial<JoinDeps> =
   const session = memoryStorage();
   const kv = memoryKv();
   let i = 0;
-  let uuids = 0;
   const deps: JoinDeps = {
     session,
-    uuid: () => `00000000-0000-4000-8000-${String(++uuids).padStart(12, "0")}`,
+    uuid: () => `00000000-0000-4000-8000-${String(++minted).padStart(12, "0")}`,
     join: async (_target, _name, key) => {
       keys.push(key);
       log.push("join");

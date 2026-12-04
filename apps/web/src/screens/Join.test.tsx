@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
-import { fakeServices, G } from "../../test/fakes/fakeServices";
+import { fakeServices, resetUuids, G } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
 import { resetUi, uiStore } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { Join } from "./Join";
 
-beforeEach(() => (resetUi(), resetSessions()));
+beforeEach(() => (resetUi(), resetSessions(), resetUuids()));
 
 type View = Awaited<ReturnType<typeof renderWith>>;
 const open = (setup: (f: ReturnType<typeof fakeServices>) => void = () => {}) => {

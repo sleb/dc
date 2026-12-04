@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
-import { fakeServices, G, gamesPage } from "../../test/fakes/fakeServices";
+import { fakeServices, resetUuids, G, gamesPage } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
 import { resetUi, uiStore } from "../lib/uiStore";
 import { HostHome } from "./HostHome";
 
-beforeEach(resetUi);
+beforeEach(() => (resetUi(), resetUuids()));
 const screen = (c: HTMLElement) => c.querySelector("[data-screen]")?.getAttribute("data-screen");
 const type = (el: Element, value: string) => act(() => void fireEvent.change(el, { target: { value } }));
 type View = Awaited<ReturnType<typeof renderWith>>;

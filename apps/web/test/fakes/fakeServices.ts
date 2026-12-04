@@ -21,8 +21,11 @@ const answer = async <T,>(a: Answer<T>): Promise<T> => {
   return a;
 };
 
+/** Shared by every fake: a "reload" under a second fake must not be handed the same UUIDs again. */
+let uuids = 0;
+export const resetUuids = (): void => void (uuids = 0);
+
 export function fakeServices() {
-  let uuids = 0;
   const local = memoryStorage();
   const session = memoryStorage();
   const watchers = new Set<(u: HostUser | null) => void>();
