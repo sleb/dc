@@ -1,0 +1,70 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { act, fireEvent } from "@testing-library/react";
+import { renderGame, rejection } from "../../test/game";
+import { fakeServices, G, SECRET } from "../../test/fakes/fakeServices";
+import { parsed } from "../../test/fixtures";
+import { resetSessions } from "../session/sessionStore";
+import { MeLive } from "./Me";
+
+beforeEach(resetSessions);
+
+type View = Awaited<ReturnType<typeof renderGame>>;
+const press = (v: View, name: string | RegExp) => act(async () => void fireEvent.click(v.getByRole("button", { name })));
+const seat = (setup: (f: ReturnType<typeof fakeServices>) => void = (f) => void f.seats.set(G, { secret: SECRET, playerId: "p_aaaaaaab" })) => {
+  const fake = fakeServices();
+  setup(fake);
+  return renderGame(<MeLive gameId={G} />, "lobby__player", { fake, path: `/g/${G}/me` });
+};
+
+// T9 (LLD 7 section 7.2).
+describe("Me", () => {
+  test("T9 a seat copies its personal link, which is never shown", async () => {
+    const v = await seat();
+    expect(v.container.textContent).toContain("Name1");
+    await press(v, "Copy personal link");
+    expect(v.fake.calls("copy")).toEqual([["copy", `https://dc.test/g/${G}#k=${SECRET}`]]);
+    expect(v.container.innerHTML).not.toContain(SECRET);
+    expect(v.container.textContent).not.toMatch(/sign out/i);
+  });
+
+  test("T9 with no stored link it says to ask the host", async () => {
+    const v = await seat(() => {});
+    expect(v.queryByRole("button", { name: "Copy personal link" })).toBeNull();
+    expect(v.container.textContent).toContain("Ask the host to reissue");
+  });
+
+  test("T9 loading until a view arrives", async () => {
+    const v = await renderGame(<MeLive gameId={G} />, null);
+    expect(v.container.querySelector("[aria-busy]")).not.toBeNull();
+    await v.push(parsed("lobby__player"));
+    expect(v.container.querySelector("[aria-busy]")).toBeNull();
+  });
+
+  test("T9 Leave asks first, sends leave, and goes back to the game; a refusal shows", async () => {
+    const v = await seat();
+    await press(v, "Leave game");
+    expect(v.getByRole("dialog").textContent).toContain("You'll give up your seat");
+    expect(v.sent()).toEqual([]);
+    await press(v, "Leave");
+    expect(v.sent()).toEqual([["leave", {}]]);
+    await v.reply(rejection("WRONG_PHASE"));
+    expect(v.getByRole("alert").textContent).toContain("The game has moved on");
+    await press(v, "Leave game");
+    await press(v, "Leave");
+    await v.reply({ ok: true, version: 5, view: { ...parsed("departed__left").view!, version: 5 }, replay: false, sv: 1 });
+    expect(v.at()).toBe(`/g/${G}`);
+  });
+
+  test("T9 the host has no personal link, is told to sign in, and is warned they cannot sit down again", async () => {
+    const v = await renderGame(<MeLive gameId={G} />, "lobby__host", { kind: "host" });
+    expect(v.queryByRole("button", { name: "Copy personal link" })).toBeNull();
+    expect(v.container.textContent).toContain("sign in to get back");
+    await press(v, "Leave game");
+    expect(v.getByRole("dialog").textContent).toContain("You can't sit down again in this game");
+  });
+
+  test("T9 a host with no seat has nothing to leave", async () => {
+    const v = await renderGame(<MeLive gameId={G} />, "lobby__unseatedHost", { kind: "host" });
+    expect(v.queryByRole("button", { name: "Leave game" })).toBeNull();
+  });
+});
