@@ -59,4 +59,7 @@ test("reload and a second tab restore the lobby, and a personal link moves the s
   await expect(you).toContainText("Ana");
   await sam.reload();
   await expect(you).toContainText("Ana");
+  // Home remembers the name of the seat this device now holds, not the one it switched from.
+  await sam.goto("/");
+  await expect(sam.getByRole("link", { name: "Playing as Ana" })).toBeVisible();
 });

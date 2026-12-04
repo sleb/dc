@@ -18,6 +18,7 @@ function rig(responses: (RejoinResponse | Error)[], over: Partial<RedeemDeps> = 
   const log: string[] = [];
   const waits: number[] = [];
   const seats: unknown[] = [];
+  const remembered: unknown[][] = [];
   let i = 0;
   const deps: RedeemDeps = {
     rejoin: async () => {
@@ -31,7 +32,7 @@ function rig(responses: (RejoinResponse | Error)[], over: Partial<RedeemDeps> = 
     strip: () => void log.push("strip"),
     clearPending: () => void log.push("clear"),
     wait: async (ms) => void (log.push("wait"), waits.push(ms)),
-    rememberSeat: async () => void log.push("remember"),
+    rememberSeat: async (...a) => void (log.push("remember"), remembered.push(a)),
     deleteSeat: async (_g, secret) => void log.push(`deleteSeat ${secret}`),
     appCheckOk: async () => (log.push("appCheck"), true),
     online: () => true,
@@ -39,7 +40,7 @@ function rig(responses: (RejoinResponse | Error)[], over: Partial<RedeemDeps> = 
     confirmSwitch: async () => (log.push("confirm"), true),
     ...over,
   };
-  return { deps, log, waits, seats };
+  return { deps, log, waits, seats, remembered };
 }
 
 describe("session/redeem", () => {
@@ -162,6 +163,12 @@ describe("session/redeem", () => {
 // T4 (LLD 7 section 2.4 step 2; #48): the question is asked only when this device holds a seat as someone else.
 describe("session/redeem: switching seats", () => {
   const other = { currentPlayer: async () => "p_otherone" };
+
+  test("T4 a redeemed seat updates the remembered name for the player it signed in", async () => {
+    const r = rig([OK]);
+    await redeem(G, SECRET, true, r.deps);
+    expect(r.remembered).toEqual([[G, "p_abcdefgh"]]);
+  });
 
   test("T4 no seat, or the same player: no question", async () => {
     for (const current of [null, "p_abcdefgh"]) {
