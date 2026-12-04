@@ -1,6 +1,7 @@
 // The retry table of LLD 7 section 5.2 (LLD 5 section 6.5): one request, repeated until a definitive answer. The loop knows
 // nothing about the request; `attempt` sends the same one every time.
 import { CallError } from "../firebase/callable";
+import { isClientOutdated, TRANSIENT } from "../lib/retryPolicy";
 
 export type Failure = "auth" | "outdated" | "bug" | "limit";
 export type Phase = "pending" | "backoff" | "still_trying";
@@ -8,13 +9,12 @@ export type Settled<R> = { value: R } | { failure: Failure };
 export type RetryDeps = { after(ms: number, cb: () => void): () => void; random(): number; online(): boolean };
 
 const DELAYS = [500, 1000, 2000, 4000, 8000];
-const TRANSIENT = new Set(["functions/aborted", "functions/unavailable", "functions/deadline-exceeded"]);
 const DEFINITIVE: Record<string, Failure> = { "functions/unauthenticated": "auth", "functions/invalid-argument": "bug", "functions/resource-exhausted": "limit" };
 
 /** Anything unrecognised, an unparseable response included, is treated as `internal`: the outcome is unknown. */
 export function classify(error: unknown): Failure | "transient" | "internal" {
   if (!(error instanceof CallError)) return "internal";
-  if (error.code === "functions/failed-precondition" && (error.details as { reason?: unknown } | undefined)?.reason === "CLIENT_OUTDATED") return "outdated";
+  if (isClientOutdated(error)) return "outdated";
   return TRANSIENT.has(error.code) ? "transient" : (DEFINITIVE[error.code] ?? "internal");
 }
 

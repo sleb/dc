@@ -1,5 +1,6 @@
 // The single-document listener on `rounds/{resolved}` and its two server re-reads (LLD 7 section 4.1, F6').
 import type { GameDeps, Snap } from "./GameSession";
+import { roundPath } from "./paths";
 
 const REREAD_MS = [3_000, 10_000];
 
@@ -22,7 +23,7 @@ export function createRoundWatcher(deps: Pick<GameDeps, "listen" | "read" | "aft
       if (n === 0) return;
       current = n;
       const mine = generation;
-      const path = `games/${gameId}/rounds/${n}`;
+      const path = roundPath(gameId, n);
       let delivered = false;
       const deliver = (s: Snap): void => {
         if (mine !== generation || !s.exists) return;
