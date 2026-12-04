@@ -3,13 +3,13 @@ import { lazy, Suspense, useContext, useEffect, useSyncExternalStore, type React
 import { Route, Switch } from "wouter";
 import { GameContext, GameHoldsContext } from "../game/GameSession";
 import { Home } from "../screens/Home";
-import { Game, History, HostConsole, Me } from "../screens/screens";
+import { Game, History, HostConsole, Me } from "../screens/Game";
 import { Loading } from "../ui/kit";
 import { NotFound } from "./NotFound";
 
 export { isSafeNext } from "./safeNext";
 
-/** The single route table (LLD 7 section 2.2); 5.4 swaps screen bodies without changing routing. */
+/** The single route table (LLD 7 section 2.2). */
 export const ROUTES = {
   home: "/",
   host: "/host",
@@ -46,7 +46,7 @@ export function AppRoutes() {
       <Route path="/g/:gameId">{(p) => <WithGame gameId={p.gameId}>{(id) => <Game gameId={id} />}</WithGame>}</Route>
       <Route path="/g/:gameId/history">{(p) => <WithGame gameId={p.gameId}>{() => <History />}</WithGame>}</Route>
       <Route path="/g/:gameId/host">{(p) => <WithGame gameId={p.gameId}>{(id) => <HostConsole gameId={id} />}</WithGame>}</Route>
-      <Route path="/g/:gameId/me">{(p) => <WithGame gameId={p.gameId}>{() => <Me />}</WithGame>}</Route>
+      <Route path="/g/:gameId/me">{(p) => <WithGame gameId={p.gameId}>{(id) => <Me gameId={id} />}</WithGame>}</Route>
       <Route><NotFound /></Route>
     </Switch>
   );

@@ -29,7 +29,6 @@ describe("app/routes (LLD 7 section 2.2)", () => {
       [ROUTES.hostFinish, "host-finish"],
       [ROUTES.game(G), "invite"],
       [ROUTES.history(G), "history"],
-      [ROUTES.me(G), "me"],
     ];
     for (const [path, screen] of expected) {
       const v = at(path);
@@ -37,6 +36,16 @@ describe("app/routes (LLD 7 section 2.2)", () => {
       expect(v.screen()).toBe(screen);
       v.unmount();
     }
+  });
+
+  test("T16 /g/:id/me shows the seat of a live game, and goes back to the game otherwise", () => {
+    seed({ status: "invite", gameId: G });
+    const a = at(ROUTES.me(G));
+    expect(a.loc.history.at(-1)).toBe(ROUTES.game(G));
+    expect(a.screen()).toBe("invite");
+    a.unmount();
+    seed({ status: "live", kind: "seat", gameId: G, appName: `game-${G}` });
+    expect(at(ROUTES.me(G)).screen()).toBe("me");
   });
 
   test("T16 the game route renders by session status; needsLink is real", () => {

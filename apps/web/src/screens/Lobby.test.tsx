@@ -106,8 +106,7 @@ describe("Lobby", () => {
   });
 
   test("T8 a cached lobby enables no command (WC14), and a frozen target cannot be changed", async () => {
-    const v = await renderGame(<Lobby />, null, { kind: "host" });
-    await v.push(parsed("lobby__host"), true);
+    const v = await renderGame(<Lobby />, "lobby__host", { kind: "host", cached: true });
     expect(start(v).disabled).toBe(true);
     expect((v.getByLabelText("Score target") as HTMLSelectElement).disabled).toBe(true);
   });
