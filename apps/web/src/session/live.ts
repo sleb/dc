@@ -115,7 +115,7 @@ const redeemDeps = (): RedeemDeps => ({
   },
   confirmSwitch: async (gameId, playerId) => askSwitch(gameId, await seatNameOf(gameId, playerId)),
   putSeat: (gameId, seat) => getRegistry().putSeat(gameId, seat),
-  rememberSeat: (gameId) => remember(gameId, "seat"),
+  rememberSeat: async (gameId, playerId) => remember(gameId, "seat", (await seatNameOf(gameId, playerId)) ?? ""),
   deleteSeat: (gameId, secret) => getRegistry().forgetSecret(gameId, secret),
   appCheckOk: (gameId) => appCheckOk(gameApp(gameId)),
   online: () => navigator.onLine,

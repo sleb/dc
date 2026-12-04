@@ -10,8 +10,8 @@ export type RedeemDeps = {
   rejoin(gameId: string, secret: string): Promise<CallResponse<"rejoin">>;
   signIn(gameId: string, customToken: string): Promise<void>;
   putSeat(gameId: string, seat: SeatRecord): Promise<void>;
-  /** Marks the game as one this device holds a seat in, which is what makes the silent recover possible. */
-  rememberSeat(gameId: string): Promise<void>;
+  /** Marks the game as one this device holds a seat in, with the name of the player it signed in as. */
+  rememberSeat(gameId: string, playerId: string): Promise<void>;
   /** Drops the stored secret only while it is still `secret`: another tab may have stored a newer one. */
   deleteSeat(gameId: string, secret: string): Promise<void>;
   /** False when the App Check probe fails (the probe raises the block itself). */
@@ -78,7 +78,7 @@ export async function redeem(gameId: string, secret: string, fromLink: boolean, 
     if (res.ok) {
       const { playerId } = res;
       const stored = await bestEffort(() => deps.putSeat(gameId, { secret, playerId }));
-      const remembered = await bestEffort(() => deps.rememberSeat(gameId));
+      const remembered = await bestEffort(() => deps.rememberSeat(gameId, playerId));
       const seat: RedeemResult = { kind: "seat", playerId };
       return stored && remembered ? done(seat) : seat;
     }
