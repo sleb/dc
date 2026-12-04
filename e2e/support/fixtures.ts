@@ -1,4 +1,5 @@
-import { test as base, expect, type BrowserContext } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+import { clearFirestore } from "./game";
 
 export { expect };
 
@@ -8,7 +9,18 @@ const LOCAL = new Set(["127.0.0.1", "localhost"]);
  * Every context of a test is guarded: a request to anything but this machine is aborted and fails the test (an
  * `--mode emulator` build that missed an emulator would otherwise call a real service), and so does an uncaught page error.
  */
-export const test = base.extend<{ guard: (context: BrowserContext) => Promise<void> }>({
+export const test = base.extend<{ guard: (context: BrowserContext) => Promise<void>; device: () => Promise<Page> }>({
+  /** A page of its own browser profile: another person's phone. */
+  device: async ({ browser, guard }, use) => {
+    const contexts: BrowserContext[] = [];
+    await use(async () => {
+      const context = await browser.newContext();
+      contexts.push(context);
+      await guard(context);
+      return context.newPage();
+    });
+    await Promise.all(contexts.map((c) => c.close()));
+  },
   guard: [
     async ({ context }, use) => {
       const outbound: string[] = [];
@@ -17,9 +29,15 @@ export const test = base.extend<{ guard: (context: BrowserContext) => Promise<vo
         c.on("weberror", (e) => errors.push(e.error().message));
         await c.route(
           (url) => (url.protocol === "http:" || url.protocol === "https:") && !LOCAL.has(url.hostname),
-          (route) => (outbound.push(new URL(route.request().url()).host), route.abort()),
+          (route) => {
+            const url = new URL(route.request().url());
+            // Firestore asks this when its stream errors, to tell "offline" apart; aborted like the rest, but not a fault.
+            if (!(url.hostname === "www.google.com" && url.pathname === "/images/cleardot.gif")) outbound.push(url.host);
+            return route.abort();
+          },
         );
       };
+      await clearFirestore();
       await guard(context);
       await use(guard);
       expect(outbound, "requests that left this machine").toEqual([]);
