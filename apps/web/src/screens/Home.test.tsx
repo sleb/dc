@@ -46,6 +46,23 @@ describe("Home", () => {
     expect(uiStore.get().sheet).toEqual({ kind: "saveLink", gameId: G });
   });
 
+  test("T4 a join into a game this device holds asks the switch question as the whole screen", async () => {
+    const v = await open((f) => void (f.services.join.held = async () => ({ kind: "seat", playerId: "p_otherone", name: "Sam" })));
+    await type(v, "Room code", "BCDF");
+    await type(v, "Your name", "Ann");
+    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Join game" })));
+    await v.settle();
+    expect(v.getAllByRole("main")).toHaveLength(1);
+    expect(v.getAllByRole("heading")).toHaveLength(1);
+    expect(v.getByRole("heading").textContent).toBe("Switch to this link?");
+    expect(v.getByText("This device is signed in as Sam in this game. Switch to this link?")).toBeDefined();
+    expect(v.queryByRole("link", { name: "Host a game" })).toBeNull();
+    expect(v.queryByLabelText("Room code")).toBeNull();
+    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Keep this seat" })));
+    await v.settle();
+    expect(v.at()).toBe(`/g/${G}`);
+  });
+
   test("T10 the join button needs four characters and a name; a miss shows the uniform copy", async () => {
     const v = await open((f) => (f.join = { ok: false, reason: "NOT_FOUND", version: 0, sv: 1 }));
     const join = () => v.getByRole("button", { name: "Join game" }) as HTMLButtonElement;
