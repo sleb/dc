@@ -1,6 +1,7 @@
 // Independent inspection for the store suites: a recursive document snapshot with update times, the diff between two snapshots (the oracle for the
 // harness's write count), the PJ11 check that every stored view equals a full projection of the stored aggregate, the sentinel scan, and queries
 // built from the 3.1 registry (functions/src/store/queries.ts), never redeclared.
+import { canonicalJson } from "@dc/contracts";
 import { makeProjector, viewersOf } from "@dc/engine";
 import type { Game } from "@dc/engine";
 import { db } from "./harness";
@@ -36,11 +37,7 @@ export const updateTimeOf = (s: Snapshot, path: string): string | undefined => s
 export const touched = (d: Diff): number => d.created.length + d.changed.length + d.deleted.length;
 
 /** JSON with object keys sorted: Firestore returns map keys in its own order, so plain JSON.stringify would differ on order alone. */
-export function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  if (v !== null && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`;
-  return JSON.stringify(v);
-}
+export const canonical = canonicalJson;
 
 const withoutVersion = (view: unknown): string => {
   if (view === null || typeof view !== "object") return JSON.stringify(view);

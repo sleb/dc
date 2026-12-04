@@ -1,18 +1,11 @@
 // #29: the PROJECTOR_REV pin (LLD 2 8.2). The golden view corpus is fingerprinted (sha256 of the canonical, sorted-key JSON) and `rev-pins.json` maps each revision to the
 // fingerprint it was frozen with. A content change without a bump, or a bump without a new pin, is a problem. Test-side only: nothing here ships.
 import { createHash } from "node:crypto";
+import { canonicalJson } from "@dc/contracts";
 import { CELLS, goldenOf } from "./cells";
 import { ENVELOPE_CELLS } from "./envelope-cells";
 
-/** JSON with object keys sorted at every depth, so key order never moves the fingerprint. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const o = value as Record<string, unknown>;
-    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
+export { canonicalJson };
 
 /** sha256 over `[name, value]` entries, sorted by name. */
 export function fingerprint(entries: readonly (readonly [string, unknown])[]): string {

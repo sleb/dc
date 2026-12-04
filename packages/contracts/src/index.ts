@@ -1,3 +1,4 @@
+export * from "./canonical-json";
 export * from "./commands";
 export * from "./callables";
 export * from "./errors";
@@ -10,3 +11,4 @@ export * from "./ping";
 export * from "./settings";
 export * from "./version";
 export * from "./view";
+export * from "./wire";

@@ -7,6 +7,7 @@
 //
 // Exit codes: 0 ready, 1 not ready, 2 usage. Never prints credentials; `gcloud` uses the ambient ADC.
 
+import { lastLineOf as lastLine, objectOf, parseFlags, stringOf } from "./cli";
 import { makeGcloud } from "./gcloud";
 import type { Gcloud } from "./gcloud";
 
@@ -37,8 +38,6 @@ export type WaitOutcome = { ok: true; polls: number } | { ok: false; reason: str
 /** One poll's verdict: everything ready, or why to retry, or why it will never be ready. */
 type Poll = { done: { composites: number; ttls: number } } | { retry: string[] } | { fail: string };
 
-const lastLine = (s: string) => s.trim().split("\n").filter(Boolean).at(-1) ?? "(no message)";
-
 /** `projects/../collectionGroups/outbox/indexes/ABC` -> `outbox/ABC`; other shapes are printed whole. */
 function indexLabel(name: string): string {
   const m = /collectionGroups\/([^/]+)\/indexes\/([^/]+)$/.exec(name);
@@ -55,9 +54,6 @@ function parseList(stdout: string, what: string): unknown[] | string {
   if (!Array.isArray(parsed)) return `\`gcloud ${what}\` did not print a JSON array`;
   return parsed;
 }
-
-const objectOf = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
-const stringOf = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /**
  * READY/ACTIVE pass. `CREATING` and `STATE_UNSPECIFIED` are retried: a field config or index the deploy has just
@@ -145,26 +141,12 @@ const USAGE = "usage: bun scripts/wait-indexes.ts --project <projectId> [--timeo
 
 /** `--project` is required; `--timeout-min` defaults to 30. Returns an error message on bad arguments. */
 export function parseArgs(argv: string[]): { project: string; timeoutMin: number } | string {
-  let project = "";
-  let timeoutMin = DEFAULT_TIMEOUT_MIN;
-  for (let i = 0; i < argv.length; i += 1) {
-    const flag = argv[i];
-    const value = argv[i + 1];
-    if (flag === "--project") {
-      if (!value) return "--project needs a value";
-      project = value;
-      i += 1;
-    } else if (flag === "--timeout-min") {
-      const minutes = Number(value);
-      if (!value || !Number.isInteger(minutes) || minutes < 0) return "--timeout-min needs a whole number of minutes";
-      timeoutMin = minutes;
-      i += 1;
-    } else {
-      return `unknown argument: ${flag}`;
-    }
-  }
-  if (!project) return "--project is required";
-  return { project, timeoutMin };
+  const flags = parseFlags(argv, {
+    project: { kind: "string", required: true },
+    "timeout-min": { kind: "int", default: DEFAULT_TIMEOUT_MIN, min: 0, unit: "whole number of minutes" },
+  });
+  if (typeof flags === "string") return flags;
+  return { project: flags.project as string, timeoutMin: flags["timeout-min"] as number };
 }
 
 if (import.meta.main) {

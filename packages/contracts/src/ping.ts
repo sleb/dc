@@ -1,12 +1,11 @@
 import { z } from "zod";
+import { V } from "./wire";
 
 // The `ping` probe pair (LLD 5 section 3.1, issue #38): the only request/response schemas this step adds. The rest of
 // `CALLABLES` is #42. Both arms are strict on the way out: an extra field never leaves the server (API8).
 
-const V = z.object({ v: z.number().int().min(1) });
-
 /** `ping` takes nothing but the wire version; any other field is stripped by the parse (API9). */
-export const PingRequestSchema = V;
+export const PingRequestSchema = z.object(V);
 export type PingRequest = z.infer<typeof PingRequestSchema>;
 
 export const PingResponseSchema = z.strictObject({
