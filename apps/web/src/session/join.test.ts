@@ -41,6 +41,8 @@ function rig(responses: (JoinResponseLoose | Error)[], over: Partial<JoinDeps> =
     appCheckOk: async () => true,
     online: () => true,
     wait: async (ms) => void waits.push(ms),
+    held: async () => null,
+    confirmSwitch: async () => (log.push("confirm"), true),
     ...over,
   };
   return { deps, log, keys, waits, session, kv };
@@ -49,7 +51,7 @@ function rig(responses: (JoinResponseLoose | Error)[], over: Partial<JoinDeps> =
 describe("session/join (T3, LLD 7 section 6.1, WC6)", () => {
   test("ok: sign in, store the secret, drop the pending key, then the session goes live and storage is asked to persist", async () => {
     const r = rig([OK]);
-    expect(await joinGame(CODE, "Ann", r.deps)).toEqual({ kind: "joined", gameId: G, playerId: "p_abcdefgh" });
+    expect(await joinGame(CODE, "Ann", r.deps)).toEqual({ kind: "joined", gameId: G, playerId: "p_abcdefgh", rejoinUrl: OK.rejoinUrl, stored: true });
     expect(r.log).toEqual(["join", "signIn", "putSeat pending=true", "remember Ann", "seated pending=false", "persist"]);
     expect(await r.kv.get<unknown>(G)).toEqual({ secret: SECRET, playerId: "p_abcdefgh" });
     expect(r.session.dump()).toBe("[]");
@@ -148,5 +150,49 @@ describe("session/join (T3, LLD 7 section 6.1, WC6)", () => {
       session.set("dc.join.pending", junk);
       expect(readPending(session)).toBeNull();
     }
+  });
+});
+
+// T4 (LLD 7 sections 2.4 and 6.1; #48): joining a game this device already holds must not destroy that seat silently.
+describe("session/join: a game this device already holds", () => {
+  const other = { held: async () => ({ kind: "seat" as const, playerId: "p_otherone", name: "Sam" }) };
+
+  test("asks the switch question before signing in; Cancel keeps the current session and drops the join key", async () => {
+    const asked: unknown[] = [];
+    const r = rig([OK], { ...other, confirmSwitch: async (...a) => (asked.push(a), false) });
+    expect(await joinGame(CODE, "Ann", r.deps)).toEqual({ kind: "kept", gameId: G });
+    expect(asked).toEqual([[G, "Sam"]]);
+    expect(r.log).toEqual(["join"]);
+    expect(readPending(r.session)).toBeNull();
+  });
+
+  test("Switch replaces the seat: sign in, store the new secret and go live", async () => {
+    const r = rig([OK], other);
+    expect(await joinGame(CODE, "Ann", r.deps)).toMatchObject({ kind: "joined", playerId: "p_abcdefgh", stored: true });
+    expect(r.log).toEqual(["join", "confirm", "signIn", "putSeat pending=true", "remember Ann", "seated pending=false", "persist"]);
+  });
+
+  test("a replay of the seat this device already holds asks nothing", async () => {
+    const r = rig([OK], { held: async () => ({ kind: "seat" as const, playerId: "p_abcdefgh", name: "Ann" }) });
+    expect(await joinGame(CODE, "Ann", r.deps)).toMatchObject({ kind: "joined" });
+    expect(r.log).not.toContain("confirm");
+  });
+
+  test("a host session asks with the generic question", async () => {
+    const asked: unknown[] = [];
+    const r = rig([OK], { held: async () => ({ kind: "host" as const }), confirmSwitch: async (...a) => (asked.push(a), true) });
+    expect(await joinGame(CODE, "Ann", r.deps)).toMatchObject({ kind: "joined" });
+    expect(asked).toEqual([[G, null]]);
+  });
+
+  test("a held read that fails does not block the join", async () => {
+    const r = rig([OK], { held: async () => Promise.reject(new Error("idb")) });
+    expect(await joinGame(CODE, "Ann", r.deps)).toMatchObject({ kind: "joined" });
+    expect(r.log).not.toContain("confirm");
+  });
+
+  test("a storage failure still carries the response's personal link", async () => {
+    const r = rig([OK], { putSeat: async () => Promise.reject(new Error("quota")) });
+    expect(await joinGame(CODE, "Ann", r.deps)).toEqual({ kind: "joined", gameId: G, playerId: "p_abcdefgh", rejoinUrl: OK.rejoinUrl, stored: false });
   });
 });

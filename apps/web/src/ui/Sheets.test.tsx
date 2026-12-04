@@ -56,3 +56,13 @@ test("T12 with no stored secret the save-link sheet does not open", async () => 
   await v.settle();
   expect(v.queryByRole("dialog")).toBeNull();
 });
+
+test("T12 when storing the seat failed, the join response's link opens the save sheet", async () => {
+  const fake = fakeServices();
+  const v = await renderWith(<GameSheets gameId={G} />, { fake });
+  await act(async () => openSheet({ kind: "saveLink", gameId: G, link: `https://dc.test/g/${G}#k=${SECRET}` }));
+  await v.settle();
+  expect(v.getByRole("heading").textContent).toBe("Save your personal link");
+  await click(v.getByRole("button", { name: "Copy personal link" }));
+  expect(fake.calls("copy")).toEqual([["copy", `https://dc.test/g/${G}#k=${SECRET}`]]);
+});

@@ -368,6 +368,17 @@ describe("hold (LLD 7 section 3.1)", () => {
     expect(f.dropped).toEqual([G]);
   });
 
+  test("T16 a confirmed seat switch while the status stays live replaces the held session", async () => {
+    const { h } = holds({ ...live("seat"), playerId: "p_aaaaaaaa" });
+    h.hold(G);
+    const first = h.get(G)!;
+    await flush();
+    seed({ ...live("seat"), playerId: "p_bbbbbbbb" });
+    expect(h.get(G)).not.toBe(first);
+    expect(first.signal.aborted).toBe(true);
+    expect(h.get(G)!.signal.aborted).toBe(false);
+  });
+
   test("T16 useGame and useGameSession read the held session, under StrictMode", async () => {
     const { f, h } = holds();
     h.hold(G);
