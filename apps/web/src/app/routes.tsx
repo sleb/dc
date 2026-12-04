@@ -2,7 +2,8 @@ import { GameIdSchema } from "@dc/contracts";
 import { lazy, Suspense, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { Route, Switch } from "wouter";
 import { GameContext, GameHoldsContext } from "../game/GameSession";
-import { Game, History, Home, HostConsole, Me } from "../screens/screens";
+import { Home } from "../screens/Home";
+import { Game, History, HostConsole, Me } from "../screens/screens";
 import { Loading } from "../ui/kit";
 import { NotFound } from "./NotFound";
 

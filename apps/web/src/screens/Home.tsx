@@ -1,0 +1,75 @@
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "wouter";
+import { useHostUser, useServices } from "../app/services";
+import { t } from "../i18n/t";
+import type { GameRecord } from "../session/registry";
+import { Button, ErrorText, Loading, Screen, Title } from "../ui/kit";
+import { hostGameLabel } from "./gameLabels";
+import { JoinForm } from "./JoinForm";
+import { PasteLink } from "./PasteLink";
+
+/** `/` (LLD 7 section 7.2). */
+export function Home() {
+  const [, navigate] = useLocation();
+  const [pasting, setPasting] = useState(false);
+  return (
+    <Screen id="home">
+      <Title>{t("app.name")}</Title>
+      <JoinForm onJoined={(gameId) => navigate(`/g/${gameId}`)} />
+      {pasting ? <PasteLink /> : <Button look="ghost" onClick={() => setPasting(true)}>{t("paste.open")}</Button>}
+      <YourGames />
+      <Link href="/host" className="underline">{t("home.host")}</Link>
+    </Screen>
+  );
+}
+
+type HostRow = Parameters<typeof hostGameLabel>[0] & { gameId: string };
+const rememberedLabel = (g: GameRecord): string => (g.role === "host" ? t("home.hostGame") : g.name ? t("home.playingAs", { name: g.name }) : t("home.seatGame"));
+
+/** The games this device remembers, then any others the signed-in host owns; each once. */
+function YourGames() {
+  const services = useServices();
+  const user = useHostUser();
+  const [remembered, setRemembered] = useState<(GameRecord & { gameId: string })[] | null>(null);
+  const [hosted, setHosted] = useState<HostRow[]>([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    // Blocked or broken storage reads as "nothing remembered" (LLD 7 section 6.1).
+    void services.registry.listGames().then(
+      (games) => stale || setRemembered(games),
+      () => stale || setRemembered([]),
+    );
+    return () => void (stale = true);
+  }, [services]);
+
+  useEffect(() => {
+    if (!user) return;
+    let stale = false;
+    const fail = () => stale || setFailed(true);
+    void services.host.games().then((res) => (res.ok ? void (stale || setHosted(res.games)) : void fail()), fail);
+    return () => void (stale = true);
+  }, [services, user]);
+
+  const rows = new Map<string, string>((remembered ?? []).map((g) => [g.gameId, rememberedLabel(g)]));
+  for (const g of hosted) {
+    // The host list knows more about a hosted game than the registry does; a seat entry keeps the player's name.
+    if (remembered?.find((r) => r.gameId === g.gameId)?.role !== "seat") rows.set(g.gameId, hostGameLabel(g));
+  }
+  if (remembered === null) return <Loading rows={1} />;
+  if (rows.size === 0 && !failed) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xl font-semibold">{t("home.games")}</h2>
+      {failed && <ErrorText>{t("host.listError")}</ErrorText>}
+      <ul className="flex flex-col gap-2">
+        {[...rows].map(([gameId, label]) => (
+          <li key={gameId}>
+            <Link href={`/g/${gameId}`} className="block min-h-11 rounded-lg border border-muted p-3">{label}</Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -16,7 +16,8 @@ const open = (setup: (f: ReturnType<typeof fakeServices>) => void = () => {}) =>
   return renderWith(<Join gameId={G} />, { path: `/g/${G}`, fake });
 };
 const type = (v: View, label: string, value: string) => act(() => void fireEvent.change(v.getByLabelText(label), { target: { value } }));
-const button = (v: View) => v.getByRole("button") as HTMLButtonElement;
+// The join form comes first; the folded "Paste a link" form has its own button.
+const button = (v: View) => v.container.querySelector("form button[type=submit]") as HTMLButtonElement;
 const submit = async (v: View, name = "Ann") => {
   await type(v, "Your name", name);
   await act(async () => void fireEvent.click(button(v)));

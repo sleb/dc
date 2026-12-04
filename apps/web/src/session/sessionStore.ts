@@ -95,5 +95,15 @@ export function startSession(gameId: string, deps: SessionDeps): Promise<void> {
   return p;
 }
 
+/** Forgets what was resolved for a game and resolves it again, for a link pasted into the running app. */
+export function restartSession(gameId: string, deps: SessionDeps): Promise<void> {
+  started.delete(gameId);
+  sessionStore.set((r) => {
+    const { [gameId]: _, ...sessions } = r.sessions;
+    return { ...r, sessions };
+  });
+  return startSession(gameId, deps);
+}
+
 export const useSession = (gameId: string): SessionState | undefined => useStore(sessionStore, (r) => r.sessions[gameId]);
 export const useBlocked = (): BlockReason | null => useStore(sessionStore, (r) => r.blocked);

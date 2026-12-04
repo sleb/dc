@@ -8,6 +8,8 @@ import { realSessionDeps } from "../session/live";
 import { startSession, useSession } from "../session/sessionStore";
 import { SwitchSeat } from "./SwitchSeat";
 import { GameSheets } from "../ui/Sheets";
+import { Join } from "./Join";
+import { NeedsLink } from "./NeedsLink";
 
 // Placeholders: 5.4 swaps the bodies (the `data-screen` attribute is what its tests find) without touching routing.
 const Screen = ({ id, children }: { id: string; children: ReactNode }) => (
@@ -21,29 +23,12 @@ const title = (id: string, text: string) => (
   </Screen>
 );
 
-export const Home = () => (
-  <Screen id="home">
-    <h1 className="text-2xl font-semibold">{t("app.name")}</h1>
-  </Screen>
-);
 export const History = () => title("history", t("screen.history"));
 export const Me = () => title("me", t("screen.me"));
 
 function useOpenSession(gameId: string) {
   useEffect(() => void startSession(gameId, realSessionDeps()), [gameId]);
   return useSession(gameId);
-}
-
-/** The real NeedsLink screen is 5.4's; this one already carries the recovery copy and the reason. */
-export function NeedsLink({ reason, retryAfterSec }: { reason: "missing" | "notFound" | "rateLimited" | "revoked" | "failed"; retryAfterSec?: number }) {
-  const detail = reason === "notFound" ? t("needsLink.notFound") : reason === "revoked" ? t("needsLink.revoked") : reason === "failed" ? t("needsLink.failed") : reason === "rateLimited" ? t("needsLink.rateLimited", { sec: retryAfterSec ?? 0 }) : null;
-  return (
-    <Screen id="needs-link">
-      <h1 className="text-2xl font-semibold">{t("needsLink.title")}</h1>
-      {detail && <p>{detail}</p>}
-      <p>{t("needsLink.body")}</p>
-    </Screen>
-  );
 }
 
 function GameStatus() {
@@ -70,8 +55,14 @@ export function Game({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
   if (!s || s.status === "resolving" || s.status === "redeeming") return title("loading", t("loading"));
   if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-  if (s.status === "needsLink") return <NeedsLink reason={s.reason} {...(s.retryAfterSec === undefined ? {} : { retryAfterSec: s.retryAfterSec })} />;
-  if (s.status === "invite") return title("invite", t("screen.invite"));
+  if (s.status === "needsLink") return <NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec === undefined ? {} : { retryAfterSec: s.retryAfterSec })} />;
+  if (s.status === "invite")
+    return (
+      <>
+        <Join gameId={gameId} />
+        <GameSheets gameId={gameId} />
+      </>
+    );
   // Placeholders: the Gone and Departed screens are 5.7's.
   if (s.status === "gone") return title("gone", t("gone.title"));
   if (s.status === "departed") return title("departed", t(s.reason === "left" ? "departed.left" : s.reason === "removed" ? "departed.removed" : "departed.gone"));
