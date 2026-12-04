@@ -7,15 +7,19 @@ import { Button, ErrorText, Loading, Screen, Title } from "../ui/kit";
 import { hostGameLabel } from "./gameLabels";
 import { JoinForm } from "./JoinForm";
 import { PasteLink } from "./PasteLink";
+import { useJoinSwitch } from "./SwitchSeat";
 
 /** `/` (LLD 7 section 7.2). */
 export function Home() {
   const [, navigate] = useLocation();
   const [pasting, setPasting] = useState(false);
+  const { ask, question } = useJoinSwitch();
+  // The join question is this screen's content while it is open, not a second screen inside Home (LLD 7 section 2.4).
+  if (question) return <Screen id="home">{question}</Screen>;
   return (
     <Screen id="home">
       <Title>{t("app.name")}</Title>
-      <JoinForm onJoined={(gameId) => navigate(`/g/${gameId}`)} />
+      <JoinForm onSwitch={ask} onJoined={(gameId) => navigate(`/g/${gameId}`)} />
       {pasting ? <PasteLink /> : <Button look="ghost" onClick={() => setPasting(true)}>{t("paste.open")}</Button>}
       <YourGames />
       <Link href="/host" className="underline">{t("home.host")}</Link>

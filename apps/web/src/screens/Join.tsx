@@ -5,11 +5,13 @@ import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
 import { JoinForm } from "./JoinForm";
 import { PasteLink } from "./PasteLink";
+import { useJoinSwitch } from "./SwitchSeat";
 
 /** The invite screen: `/g/:id` with nothing known about the game (LLD 7 section 7.2). There is no "Watch" yet. */
 export function Join({ gameId }: { gameId: string }) {
   const services = useServices();
   const [hint, setHint] = useState<string | null>(null);
+  const { ask, question } = useJoinSwitch();
   useEffect(() => {
     let stale = false;
     // Only a hint (LLD 7 conflict 15): a failed peek says nothing, and joining is still offered.
@@ -22,11 +24,12 @@ export function Join({ gameId }: { gameId: string }) {
     );
     return () => void (stale = true);
   }, [services, gameId]);
+  if (question) return <Screen id="invite">{question}</Screen>;
   return (
     <Screen id="invite">
       <Title>{t("join.title")}</Title>
       {hint && <Note>{hint}</Note>}
-      <JoinForm gameId={gameId} />
+      <JoinForm gameId={gameId} onSwitch={ask} />
       <details>
         <summary className="min-h-11 cursor-pointer py-2">{t("paste.open")}</summary>
         <PasteLink gameId={gameId} />
