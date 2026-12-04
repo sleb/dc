@@ -1,0 +1,109 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { act, fireEvent } from "@testing-library/react";
+import { fakeServices, G, gamesPage, SECRET } from "../../test/fakes/fakeServices";
+import { renderWith } from "../../test/render";
+import { CallError } from "../firebase/callable";
+import { resetUi, uiStore } from "../lib/uiStore";
+import { clearPendingRejoin, getPendingRejoin } from "../session/boot";
+import { resetSessions } from "../session/sessionStore";
+import { Home } from "./Home";
+
+beforeEach(() => (resetUi(), resetSessions(), clearPendingRejoin()));
+
+type View = Awaited<ReturnType<typeof renderWith>>;
+const open = (setup: (f: ReturnType<typeof fakeServices>) => void = () => {}) => {
+  const fake = fakeServices();
+  fake.user = null;
+  setup(fake);
+  return renderWith(<Home />, { fake });
+};
+const type = (v: View, label: string, value: string) => act(() => void fireEvent.change(v.getByLabelText(label), { target: { value } }));
+const press = async (v: View, name: string | RegExp) => {
+  await act(async () => void fireEvent.click(v.getByRole("button", { name })));
+  await v.settle();
+};
+const record = (gameId: string, role: "seat" | "host", name?: string) => ({ gameId, role, ...(name && { name }), lastOpenedAt: 1, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 });
+const gameLinks = (v: View) => v.queryAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/g/"));
+
+// T10 (LLD 7 section 7.2).
+describe("Home", () => {
+  test("T10 with no games: the join form, Paste a link and Host a game only", async () => {
+    const v = await open();
+    expect(v.getByRole("heading", { name: "Deep Cuts" })).toBeDefined();
+    expect(v.getByLabelText("Room code")).toBeDefined();
+    expect(v.getByRole("link", { name: "Host a game" }).getAttribute("href")).toBe("/host");
+    expect(v.container.textContent).not.toContain("Your games");
+    expect(v.fake.calls("games")).toEqual([]);
+  });
+
+  test("T10 join by code: upper-cased, then the game and the save-link sheet", async () => {
+    const v = await open();
+    await type(v, "Room code", " bcdf ");
+    await type(v, "Your name", "Ann");
+    await press(v, "Join game");
+    expect(v.fake.calls("join")).toEqual([["join", { code: "BCDF" }, "Ann", "00000000-0000-4000-8000-000000000001"]]);
+    expect(v.at()).toBe(`/g/${G}`);
+    expect(uiStore.get().sheet).toEqual({ kind: "saveLink", gameId: G });
+  });
+
+  test("T10 the join button needs four characters and a name; a miss shows the uniform copy", async () => {
+    const v = await open((f) => (f.join = { ok: false, reason: "NOT_FOUND", version: 0, sv: 1 }));
+    const join = () => v.getByRole("button", { name: "Join game" }) as HTMLButtonElement;
+    await type(v, "Your name", "Ann");
+    await type(v, "Room code", "BCD");
+    expect(join().disabled).toBe(true);
+    await type(v, "Room code", "BCDF");
+    expect(join().disabled).toBe(false);
+    await press(v, "Join game");
+    expect(v.getByRole("alert").textContent).toContain("We couldn't find that game.");
+    expect(v.at()).toBe("/");
+  });
+
+  test("T10 Your games: remembered seats and the signed-in host's list, once each", async () => {
+    const other = "BbCdEfGhIjKlMnOpQrSt";
+    const hosted = "CcCdEfGhIjKlMnOpQrSt";
+    const v = await open((f) => {
+      f.user = { uid: "h", email: null };
+      f.remembered = [record(G, "seat", "Ann"), record(other, "host")];
+      f.games = gamesPage([{ gameId: other, roomCode: "GHJK" }, { gameId: hosted, roomCode: "LMNP" }]);
+    });
+    expect(gameLinks(v).map((l) => l.getAttribute("href"))).toEqual([`/g/${G}`, `/g/${other}`, `/g/${hosted}`]);
+    expect(gameLinks(v)[0]!.textContent).toContain("Playing as Ann");
+    expect(gameLinks(v)[1]!.textContent).toContain("GHJK");
+    expect(gameLinks(v)[2]!.textContent).toContain("LMNP");
+  });
+
+  test("T10 loading and error states of the list; unreadable storage reads as empty", async () => {
+    const loading = await open((f) => (f.services.registry.listGames = () => new Promise<never>(() => {})));
+    expect(loading.container.querySelector("[aria-busy]")).not.toBeNull();
+    loading.unmount();
+    const broken = await open((f) => (f.services.registry.listGames = () => Promise.reject(new Error("idb"))));
+    expect(broken.container.querySelector("[aria-busy]")).toBeNull();
+    broken.unmount();
+    const host = await open((f) => ((f.user = { uid: "h", email: null }), (f.games = new CallError("functions/unavailable"))));
+    expect(host.getByRole("alert").textContent).toBe("Couldn't load your games.");
+  });
+
+  test("T10 paste a link: the secret is held in memory, and never goes into the history", async () => {
+    const v = await open();
+    await press(v, "Paste a link");
+    await type(v, "Personal link", ` https://deep.example/g/${G}#k=${SECRET} `);
+    await press(v, "Open link");
+    expect(getPendingRejoin()).toEqual({ gameId: G, secret: SECRET });
+    expect(v.at()).toBe(`/g/${G}`);
+    expect(JSON.stringify(v.loc.history)).not.toContain(SECRET);
+    expect(v.fake.local.dump() + v.fake.session.dump()).not.toContain(SECRET);
+  });
+
+  test("T10 paste: a bare secret or any other text is refused on Home", async () => {
+    for (const text of [SECRET, `https://deep.example/g/${G}`, "hello"]) {
+      const v = await open();
+      await press(v, "Paste a link");
+      await type(v, "Personal link", text);
+      await press(v, "Open link");
+      expect(v.getByRole("alert").textContent).toContain("isn't a personal link");
+      expect(getPendingRejoin()).toBeNull();
+      v.unmount();
+    }
+  });
+});
