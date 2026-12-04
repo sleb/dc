@@ -3,6 +3,7 @@
 import { initializeApp } from "firebase/app";
 import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/functions";
+import { fakeAppCheck, FUNCTIONS_HOST, FUNCTIONS_PORT } from "../../support/emulator";
 import { getApps, initializeApp as adminInit } from "firebase-admin/app";
 import type { App } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
@@ -12,13 +13,11 @@ import type { Actor, Game } from "@dc/engine";
 import type { CreateOutcome, RebuildResult, RoomCodeDoc, WaitingPage } from "../../../src/store";
 import { harnessProject } from "./fixture-names";
 
-const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-const fakeToken = `${b64({ alg: "none", typ: "JWT" })}.${b64({ app_id: "demo-app", sub: "demo-app", iss: "demo", aud: ["demo"], exp: 4_102_444_800 })}.x`;
 const project = harnessProject(); // the guard's demo- project, so the CLI, the clients and clear() agree (#37)
 const client = initializeApp({ projectId: project, apiKey: "demo", appId: "demo-app" }, "store-harness");
-initializeAppCheck(client, { provider: new CustomProvider({ getToken: async () => ({ token: fakeToken, expireTimeMillis: 4_102_444_800_000 }) }) });
+initializeAppCheck(client, { provider: new CustomProvider({ getToken: async () => ({ token: fakeAppCheck, expireTimeMillis: 4_102_444_800_000 }) }) });
 const fns = getFunctions(client, "us-central1");
-connectFunctionsEmulator(fns, "127.0.0.1", 5001);
+connectFunctionsEmulator(fns, FUNCTIONS_HOST, FUNCTIONS_PORT);
 const callHarness = httpsCallable<unknown, unknown>(fns, "storeHarness", { timeout: 300_000 });
 // The harness runs through the wrapper since #38, so every request carries the wire version it now gates on.
 const call = (data: unknown) => callHarness({ v: CONTRACT_V, ...(data as Record<string, unknown>) });

@@ -114,7 +114,7 @@ dc/
     exports.emulator.json      # emulator-only function names (#33: storeHarness; #38: gate), `undefined` outside the Functions emulator, never deployed
     src/harness/store.ts       # the emulator-only Store harness callable (#33; LLD 3 section 10.1)
     scripts/build.ts  scripts/check-bundle.ts  # exported functions plus a thin `import.meta.main` CLI; tests in scripts/*.test.ts (fixtures, a fake `npm` on PATH)
-    test-integration/          # emulator suites, bun:test, run against dist (P9); store/support/fixture-names.ts names the built catalogue, fixtures.ts builds it, crafted.ts holds only states production cannot produce, ids.ts the shared helpers (#37)
+    test-integration/          # emulator suites, bun:test, run against dist (P9); store/support/fixture-names.ts names the built catalogue, fixtures.ts builds it, crafted.ts holds only states production cannot produce, ids.ts the shared helpers (#37), support/emulator.ts the shared Auth/Functions/App Check wiring and sign-ins
     .env.deepcuts-staging  .env.deepcuts-prod   # non-secret function params, committed; copied into dist by build.ts
     dist/                      # generated, gitignored: index.cjs, package.json, package-lock.json, node_modules, .env.* copies
   packages/
