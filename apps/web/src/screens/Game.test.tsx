@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { ViewDocLoose } from "@dc/contracts";
 import { act } from "@testing-library/react";
 import { renderGame } from "../../test/game";
+import { fakeServices, G } from "../../test/fakes/fakeServices";
+import { renderWith } from "../../test/render";
 import { parsed } from "../../test/fixtures";
-import { resetSessions } from "../session/sessionStore";
-import { GameBody } from "./Game";
+import { resetSessions, sessionStore } from "../session/sessionStore";
+import { Game, GameBody } from "./Game";
 
 beforeEach(resetSessions);
 type View = Awaited<ReturnType<typeof renderGame>>;
@@ -39,5 +41,32 @@ describe("GameBody", () => {
     await v.push({ ...doc, view: { ...view, you: { ...view.you, turn: "new_turn" } } });
     expect(screen(v)).toBe("unknown");
     expect(v.getByRole("alert").textContent).toContain("Update needed");
+  });
+
+  // A host who leaves the seat in LOBBY has a host-audience view (lobby__unseatedHost): the lobby must keep its controls.
+  test("T8 a host-audience LOBBY renders the lobby and its host controls, never the post-lobby placeholder", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "lobby__unseatedHost", { kind: "host" });
+    expect(screen(v)).toBe("lobby");
+    expect(v.container.textContent).not.toContain("The game has started");
+    expect(v.getByRole("button", { name: "Start game" })).toBeDefined();
+    expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
+    expect(v.getByLabelText("Score target")).toBeDefined();
+    expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
+  });
+});
+
+describe("Game router", () => {
+  test("T4 the switch question is rendered by the route", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "confirmSwitch", gameId: G, name: "Sam" } } }));
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(v.getByRole("heading").textContent).toBe("Switch to this link?");
+    expect(v.getByText("This device is signed in as Sam in this game. Switch to this link?")).toBeDefined();
+  });
+
+  test("T7 a departed session renders the departed placeholder", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "departed", gameId: G, reason: "left" } } }));
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(screen(v)).toBe("departed");
+    expect(v.getByRole("heading").textContent).toBe("You left");
   });
 });

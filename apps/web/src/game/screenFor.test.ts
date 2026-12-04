@@ -17,7 +17,7 @@ test("T7 every fixture maps to a screen, none to unknown", () => {
 test("T7 the audience and the turn choose the screen", () => {
   expect(screenFor(view("departed__left"))).toBe("departed");
   expect(screenFor(view("lobby__spectator"))).toBe("board");
-  expect(screenFor(view("lobby__unseatedHost"))).toBe("board");
+  expect(screenFor(view("lobby__unseatedHost"))).toBe("lobby");
   expect(screenFor(view("lobby__host"))).toBe("lobby");
   const base = view("lobby__player") as Extract<GameViewLoose, { audience: "player" }>;
   const at = (turn: string, isJudge = false) => screenFor({ ...base, you: { ...base.you, turn, isJudge } });
