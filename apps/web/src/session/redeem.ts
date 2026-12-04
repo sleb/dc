@@ -1,5 +1,8 @@
-import { CallError, type CallResponse } from "../firebase/callable";
+import type { CallResponse } from "../firebase/callable";
+import { backoffMs, codeOf, isClientOutdated, TRANSIENT } from "../lib/retryPolicy";
 import type { SeatRecord } from "./registry";
+
+export { codeOf, isClientOutdated as isOutdated, TRANSIENT };
 export type RedeemResult =
   | { kind: "seat"; playerId: string }
   | { kind: "notFound" }
@@ -26,10 +29,7 @@ export type RedeemDeps = {
   wait(ms: number): Promise<void>;
 };
 
-export const TRANSIENT = new Set(["functions/unavailable", "functions/deadline-exceeded", "functions/aborted", "auth/network-request-failed"]);
-export const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && "code" in e ? String((e as { code: unknown }).code) : "");
-export const isOutdated = (e: unknown): boolean =>
-  e instanceof CallError && e.code === "functions/failed-precondition" && (e.details as { reason?: unknown } | undefined)?.reason === "CLIENT_OUTDATED";
+
 /** A storage failure never undoes or repeats a definitive answer (LLD 7 section 6.1: storage renders as empty). */
 const bestEffort = (op: () => Promise<void>): Promise<boolean> =>
   op().then(
@@ -65,14 +65,14 @@ export async function redeem(gameId: string, secret: string, fromLink: boolean, 
       if (res.ok) await deps.signIn(gameId, res.customToken);
     } catch (e) {
       const code = codeOf(e);
-      if (isOutdated(e)) return { kind: "blocked", reason: "outdated" };
+      if (isClientOutdated(e)) return { kind: "blocked", reason: "outdated" };
       if (code === "functions/unauthenticated" && !(await deps.appCheckOk(gameId))) return { kind: "blocked", reason: "appcheck" };
       // `internal` is also how the SDK reports a failed fetch (LLD 7 section 5.2).
       const once = code === "functions/unauthenticated" || (code === "functions/internal" && deps.online());
       const retry = TRANSIENT.has(code) || (code === "functions/internal" && !deps.online()) || (once && !retriedOnce);
       if (!retry) return { kind: "failed" };
       if (once) retriedOnce = true;
-      await deps.wait(Math.min(1000 * 2 ** attempt, 30_000));
+      await deps.wait(backoffMs(attempt));
       continue;
     }
     if (res.ok) {

@@ -4,10 +4,12 @@ import { checkEnvelope, probeAppCheck } from "../app/blocked";
 import { createCommandClient, type Outcome } from "../commands/client";
 import type { PayloadOf, Slot, SlotState } from "../commands/intent";
 import type { CallRequest } from "../firebase/callable";
+import { backoffMs } from "../lib/retryPolicy";
 import type { SafeStorage } from "../lib/storage";
 import { createStore, useStore, type Store } from "../lib/store";
 import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
 import { blockApp, markDeparted, markGone, markNeedsLink, sessionStore } from "../session/sessionStore";
+import { viewPath } from "./paths";
 import { createRoundWatcher } from "./rounds";
 import { applyCommandResult, applyViewDoc, connState, initialGameState, type GameState, type ViewSource } from "./viewReducer";
 
@@ -43,7 +45,6 @@ export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; 
 const CONFIRM_MS = 8_000;
 const IDLE_POLL_MS = 120_000;
 const ERRORED_POLL_MS = 30_000;
-const backoffMs = (attempt: number): number => Math.min(1000 * 2 ** attempt, 30_000);
 const isDenied = (e: unknown): boolean => typeof e === "object" && e !== null && (e as { code?: unknown }).code === "permission-denied";
 
 /**
@@ -147,7 +148,7 @@ export class GameSession {
     const docId = this.kind === "spectator" ? "spectator" : await this.deps.uid(this.appName).catch(() => null);
     if (this.signal.aborted) return;
     if (!docId) return (this.markErrored(), this.scheduleRetry());
-    this.path = `games/${this.gameId}/views/${docId}`;
+    this.path = viewPath(this.gameId, docId);
     this.unlisten = this.deps.listen(
       this.appName,
       this.path,

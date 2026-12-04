@@ -40,20 +40,8 @@ export const realAppsDeps = (): AppsDeps => {
   };
 };
 
-/** The host session and pre-membership callables (LLD 7 section 3.1): App Check, then the persistent cache. */
-export function defaultApp(deps: AppsDeps = realAppsDeps()): FirebaseApp {
-  const found = deps.find(DEFAULT_APP_NAME);
-  if (found) return found;
-  const app = deps.create(DEFAULT_APP_NAME);
-  deps.appCheck(app);
-  deps.firestore(app);
-  deps.connect(app);
-  return app;
-}
-
-/** `game-{id}`, created once: App Check BEFORE Auth or Firestore, then the persistent Firestore cache. */
-export function gameApp(gameId: string, deps: AppsDeps = realAppsDeps()): FirebaseApp {
-  const name = gameAppName(gameId);
+/** A named app, created once: App Check BEFORE Auth or Firestore, then the persistent Firestore cache. */
+function appNamed(name: string, deps: AppsDeps): FirebaseApp {
   const found = deps.find(name);
   if (found) return found;
   const app = deps.create(name);
@@ -61,6 +49,16 @@ export function gameApp(gameId: string, deps: AppsDeps = realAppsDeps()): Fireba
   deps.firestore(app);
   deps.connect(app);
   return app;
+}
+
+/** The host session and pre-membership callables (LLD 7 section 3.1): App Check, then the persistent cache. */
+export function defaultApp(deps: AppsDeps = realAppsDeps()): FirebaseApp {
+  return appNamed(DEFAULT_APP_NAME, deps);
+}
+
+/** `game-{id}`, created once: App Check BEFORE Auth or Firestore, then the persistent Firestore cache. */
+export function gameApp(gameId: string, deps: AppsDeps = realAppsDeps()): FirebaseApp {
+  return appNamed(gameAppName(gameId), deps);
 }
 
 /**

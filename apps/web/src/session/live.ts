@@ -8,6 +8,7 @@ import { appCheckOf, gameApp, defaultApp } from "../firebase/apps";
 import { authOf } from "../firebase/auth";
 import { callCallable } from "../firebase/callable";
 import { readConfig } from "../firebase/config";
+import { viewPath } from "../game/paths";
 import { idbKv } from "../lib/kv";
 import { safeSession } from "../lib/storage";
 import { getPendingRejoin, clearPendingRejoin } from "./boot";
@@ -47,7 +48,7 @@ export const appCheckOk = async (app: FirebaseApp): Promise<boolean> => {
 
 /** The name in "This device is signed in as {name} in this game": one read of that seat's own view. */
 const seatNameOf = (gameId: string, playerId: string): Promise<string | null> =>
-  seatName(playerId, async () => (await getDoc(doc(getFirestore(gameApp(gameId)), "games", gameId, "views", `seat:${gameId}:${playerId}`))).data(), wait);
+  seatName(playerId, async () => (await getDoc(doc(getFirestore(gameApp(gameId)), viewPath(gameId, `seat:${gameId}:${playerId}`)))).data(), wait);
 
 /** What the session resolver knows, gathered once (LLD 7 section 3.2); only `hostViewDocExists` may be slow. */
 async function sessionFacts(gameId: string): Promise<Facts> {
@@ -63,7 +64,7 @@ async function sessionFacts(gameId: string): Promise<Facts> {
     storedSecret: seat?.secret ?? null,
     hostViewDocExists: async () => {
       try {
-        return (await getDocFromServer(doc(getFirestore(defaultApp()), "games", gameId, "views", host.currentUser?.uid ?? "-"))).exists();
+        return (await getDocFromServer(doc(getFirestore(defaultApp()), viewPath(gameId, host.currentUser?.uid ?? "-")))).exists();
       } catch {
         return false;
       }
