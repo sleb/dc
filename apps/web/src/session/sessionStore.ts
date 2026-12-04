@@ -8,6 +8,7 @@ export type NeedsLinkReason = "missing" | "notFound" | "rateLimited" | "revoked"
 export type SessionState =
   | { status: "resolving" }
   | { status: "redeeming" }
+  | { status: "confirmSwitch"; gameId: string; name: string | null }
   | { status: "live"; kind: "seat" | "host" | "spectator"; gameId: string; appName: string; playerId?: string }
   | { status: "invite"; gameId: string }
   | { status: "needsLink"; gameId: string; reason: NeedsLinkReason; retryAfterSec?: number }
@@ -34,8 +35,25 @@ export function markNeedsLink(gameId: string, reason: NeedsLinkReason): void {
 }
 export const markGone = (gameId: string): void => put(gameId, { status: "gone", gameId });
 export const markDeparted = (gameId: string, reason: string): void => put(gameId, { status: "departed", gameId, reason });
+/** A join stored its seat (session/join.ts): the game is live on its own app, whatever it was before. */
+export const markSeated = (gameId: string, playerId: string): void => put(gameId, { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId });
+
+const questions = new Map<string, (yes: boolean) => void>();
+/** The "Switch to this link?" question of a redeem (LLD 7 section 2.4 step 2); `answerSwitch` resolves it once. */
+export function askSwitch(gameId: string, name: string | null): Promise<boolean> {
+  put(gameId, { status: "confirmSwitch", gameId, name });
+  return new Promise((resolve) => questions.set(gameId, resolve));
+}
+export function answerSwitch(gameId: string, yes: boolean): void {
+  const resolve = questions.get(gameId);
+  if (!resolve) return;
+  questions.delete(gameId);
+  put(gameId, { status: "redeeming" });
+  resolve(yes);
+}
 export function resetSessions(): void {
   started.clear();
+  questions.clear();
   sessionStore.set({ sessions: {}, blocked: null });
 }
 

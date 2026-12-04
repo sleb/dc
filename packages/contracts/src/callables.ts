@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GameIdSchema, PlayerIdSchema, ROOM_CODE_RE } from "./ids";
 import { CommandEnvelopeSchema } from "./commands";
 import { RejectionSchema } from "./errors";
 import {
@@ -57,6 +58,26 @@ export const CommandResponseLooseSchema = z.union([
 export type CommandResponseLoose =
   | { ok: true; version: number; view: GameViewLoose; draftSeq?: number | undefined; replay: boolean; sv: number }
   | { ok: false; reason: string; version: number; detail?: string | undefined; retryAfterMs?: number | undefined; sv: number };
+
+// The same rule for the other callables the web's screens and session call (LLD 7 section 5.1; #48): added fields pass and
+// `reason`, `detail` and `phase` are any string; ids and numbers stay exact. The two no screen calls yet (`reissueRejoinLink`,
+// `deleteGame`: #51) are still parsed with the strict pair. Not in `CALLABLES`, like the pair above.
+const LooseRejectionSchema = z.looseObject({ ok: z.literal(false), reason: z.string(), version: NonNegInt, detail: z.string().optional(), retryAfterMs: z.number().int().positive().optional(), sv: NonNegInt });
+const success = <S extends z.ZodRawShape>(shape: S) => z.looseObject({ ok: z.literal(true), ...shape, sv: NonNegInt });
+const loose = <S extends z.ZodRawShape>(shape: S) => z.union([success(shape), LooseRejectionSchema]);
+const Seat = { playerId: PlayerIdSchema, customToken: z.string().min(1) };
+const HostGame = z.looseObject({ gameId: GameIdSchema, roomCode: z.string().regex(ROOM_CODE_RE).nullable(), phase: z.string(), playerCount: NonNegInt, createdAt: NonNegInt });
+
+export const LOOSE_RESPONSES = {
+  rejoin: loose(Seat),
+  joinGame: loose({ ...Seat, gameId: GameIdSchema, rejoinUrl: z.string().min(1), version: NonNegInt, replay: z.boolean() }),
+  lobbyInfo: z.union([success({ joinable: z.literal(false) }), success({ joinable: z.literal(true), playerCount: NonNegInt }), LooseRejectionSchema]),
+  spectate: loose({ available: z.boolean(), vote: z.boolean() }),
+  createGame: loose({ gameId: GameIdSchema, roomCode: z.string().regex(ROOM_CODE_RE), inviteUrl: z.string(), replay: z.boolean() }),
+  hostProfile: loose({ hostId: z.string().min(1), createdAt: NonNegInt }),
+  listGamesByHost: loose({ games: z.array(HostGame), next: z.looseObject({ createdAt: NonNegInt, gameId: GameIdSchema }).nullable() }),
+  signOutEverywhere: loose({}),
+} as const;
 
 /**
  * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate

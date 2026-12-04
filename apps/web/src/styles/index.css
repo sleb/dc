@@ -1,1 +1,32 @@
 @import "tailwindcss";
+
+/* The surface, text and focus tokens of LLD 7 section 9.1. The card colours arrive with the cards (5.8). */
+@theme {
+  --color-bg: #fafaf7;
+  --color-fg: #1a1a1a;
+  --color-muted: #5c5c57;
+  --color-focus: #2457d6;
+  --color-danger: #b3261e;
+}
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-bg: #121212;
+      --color-fg: #f2f2ee;
+      --color-muted: #b4b4ae;
+      --color-focus: #8ab4ff;
+      --color-danger: #ffb4ab;
+    }
+  }
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-fg);
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}

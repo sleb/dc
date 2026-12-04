@@ -3,6 +3,7 @@ export type KeyValueStore = {
   get<T>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
+  entries<T>(): Promise<[string, T][]>;
 };
 export type KvName = "seats" | "games" | "meta";
 const NAMES: KvName[] = ["seats", "games", "meta"];
@@ -32,5 +33,18 @@ export function idbKv(name: KvName): KeyValueStore {
     get: <T,>(key: string) => run<T | undefined>(name, "readonly", (s) => s.get(key) as IDBRequest<T | undefined>),
     set: async (key, value) => void (await run(name, "readwrite", (s) => s.put(value, key))),
     delete: async (key) => void (await run(name, "readwrite", (s) => s.delete(key))),
+    entries: async <T,>() => {
+      // A cursor reads keys and values in one transaction.
+      const out: [string, T][] = [];
+      await run(name, "readonly", (s) => {
+        const req = s.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (cursor) (out.push([String(cursor.key), cursor.value as T]), cursor.continue());
+        };
+        return req;
+      });
+      return out;
+    },
   };
 }

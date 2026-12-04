@@ -1,6 +1,6 @@
 import { getToken } from "firebase/app-check";
 import { signInWithCustomToken } from "firebase/auth";
-import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
+import { doc, getDoc, getDocFromServer, getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import type { FirebaseApp } from "firebase/app";
 import { probeAppCheck } from "../app/blocked";
@@ -9,11 +9,14 @@ import { authOf } from "../firebase/auth";
 import { callCallable } from "../firebase/callable";
 import { readConfig } from "../firebase/config";
 import { idbKv } from "../lib/kv";
+import { safeSession } from "../lib/storage";
 import { getPendingRejoin, clearPendingRejoin } from "./boot";
+import type { JoinDeps } from "./join";
 import { redeem, type RedeemDeps } from "./redeem";
 import { createRegistry, type Registry } from "./registry";
 import type { ProbeDeps } from "./seatProbe";
-import type { SessionDeps } from "./sessionStore";
+import { seatName } from "./seatName";
+import { askSwitch, markSeated, type SessionDeps } from "./sessionStore";
 
 // The only module here that touches IndexedDB, Firebase Auth and the callables for a session. Unit tests inject fakes
 // instead; the first proof of this wiring is the 5.4 end-to-end flow (real IndexedDB, Auth, `rejoin` and rules).
@@ -35,20 +38,50 @@ const wait = (ms: number) =>
     window.addEventListener("online", done);
   });
 
+const signInSeat = async (gameId: string, token: string): Promise<void> => void (await signInWithCustomToken(authOf(gameApp(gameId)), token));
+export const appCheckOk = async (app: FirebaseApp): Promise<boolean> => {
+  const check = appCheckOf(app);
+  return check ? probeAppCheck(() => getToken(check)) : true;
+};
+
+/** `joinGame` is a pre-membership call, so it goes through the default app (LLD 7 section 3.1); the seat signs in on its own. */
+export const realJoinDeps = (): JoinDeps => ({
+  session: safeSession,
+  uuid: () => crypto.randomUUID(),
+  join: (target, displayName, idempotencyKey) => callOn(defaultApp(), "joinGame", { target, displayName, idempotencyKey }),
+  signIn: signInSeat,
+  putSeat: (gameId, seat) => getRegistry().putSeat(gameId, seat),
+  remember: (gameId, name) => remember(gameId, "seat", name),
+  seated: markSeated,
+  persist: () => void navigator.storage?.persist?.().catch(() => {}),
+  appCheckOk: () => appCheckOk(defaultApp()),
+  online: () => navigator.onLine,
+  wait,
+});
+
+/** Marks a game as one this device holds a seat in, or hosts; what is already remembered about it stays. */
+export async function remember(gameId: string, role: "seat" | "host", name?: string): Promise<void> {
+  const known = await getRegistry().getGame(gameId);
+  const fresh = { lastOpenedAt: Date.now(), lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 };
+  await getRegistry().putGame(gameId, { ...fresh, ...known, role, lastOpenedAt: Date.now(), ...(name !== undefined && { name }) });
+}
+
 const redeemDeps = (): RedeemDeps => ({
   rejoin: (gameId, secret) => callOn(gameApp(gameId), "rejoin", { gameId, secret }),
-  signIn: async (gameId, token) => void (await signInWithCustomToken(authOf(gameApp(gameId)), token)),
+  signIn: signInSeat,
+  currentPlayer: async (gameId) => {
+    const auth = authOf(gameApp(gameId));
+    await auth.authStateReady();
+    const uid = auth.currentUser?.uid ?? "";
+    const prefix = `seat:${gameId}:`;
+    return uid.startsWith(prefix) ? uid.slice(prefix.length) : null;
+  },
+  confirmSwitch: async (gameId, playerId) =>
+    askSwitch(gameId, await seatName(playerId, async () => (await getDoc(doc(getFirestore(gameApp(gameId)), "games", gameId, "views", `seat:${gameId}:${playerId}`))).data(), wait)),
   putSeat: (gameId, seat) => getRegistry().putSeat(gameId, seat),
-  rememberSeat: async (gameId) => {
-    const known = await getRegistry().getGame(gameId);
-    const fresh = { lastOpenedAt: Date.now(), lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 };
-    await getRegistry().putGame(gameId, { ...fresh, ...known, role: "seat" });
-  },
+  rememberSeat: (gameId) => remember(gameId, "seat"),
   deleteSeat: (gameId, secret) => getRegistry().forgetSecret(gameId, secret),
-  appCheckOk: async (gameId) => {
-    const check = appCheckOf(gameApp(gameId));
-    return check ? probeAppCheck(() => getToken(check)) : true;
-  },
+  appCheckOk: (gameId) => appCheckOk(gameApp(gameId)),
   online: () => navigator.onLine,
   strip: (gameId) => window.history.replaceState(null, "", `/g/${gameId}`),
   clearPending: clearPendingRejoin,

@@ -1,10 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import type { JoinResponseLoose } from "@dc/contracts";
+import type { CallResponse } from "../firebase/callable";
 import { memoryKv } from "../../test/fakes/fakeKv";
 import { memoryStorage } from "../../test/fakes/fakeStorage";
 import { CallError } from "../firebase/callable";
 import { joinGame, readPending, type JoinDeps } from "./join";
 
+type JoinResponseLoose = CallResponse<"joinGame">;
 const G = "AbCdEfGhIjKlMnOpQrSt";
 const SECRET = "s3cretValue_abcdefghij";
 const CODE = { code: "BCDF" };

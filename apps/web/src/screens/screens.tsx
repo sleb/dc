@@ -6,6 +6,7 @@ import { t } from "../i18n/t";
 import { ROUTES } from "../app/routes";
 import { realSessionDeps } from "../session/live";
 import { startSession, useSession } from "../session/sessionStore";
+import { SwitchSeat } from "./SwitchSeat";
 
 // Placeholders: 5.4 swaps the bodies (the `data-screen` attribute is what its tests find) without touching routing.
 const Screen = ({ id, children }: { id: string; children: ReactNode }) => (
@@ -69,6 +70,7 @@ function LiveGame({ kind }: { kind: string }) {
 export function Game({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
   if (!s || s.status === "resolving" || s.status === "redeeming") return title("loading", t("loading"));
+  if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
   if (s.status === "needsLink") return <NeedsLink reason={s.reason} {...(s.retryAfterSec === undefined ? {} : { retryAfterSec: s.retryAfterSec })} />;
   if (s.status === "invite") return title("invite", t("screen.invite"));
   // Placeholders: the Gone and Departed screens are 5.7's.
@@ -80,6 +82,7 @@ export function Game({ gameId }: { gameId: string }) {
 export function HostConsole({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
   if (!s || s.status === "resolving" || s.status === "redeeming") return title("loading", t("loading"));
+  if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
   if (s.status === "live" && s.kind === "host") return title("host-console", t("screen.hostConsole"));
   return <Redirect to={ROUTES.game(gameId)} replace />;
 }
