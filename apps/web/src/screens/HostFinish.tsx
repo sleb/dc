@@ -25,6 +25,7 @@ export function HostFinish() {
       try {
         await services.auth.signIn(address, url);
         services.local.remove(keys.hostEmail);
+        await services.restartSessions().catch(() => {});
         const next = new URL(url).searchParams.get("next");
         navigate(isSafeNext(next) ? next! : "/host", { replace: true }); // replace: the one-time code leaves the history
       } catch (e) {

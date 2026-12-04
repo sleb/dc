@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useLocation } from "wouter";
 import { useHostUser, useServices, type HostUser } from "../app/services";
 import { errorCopy } from "../commands/errorCopy";
-import type { CallResponse } from "../firebase/callable";
+import { CallError, type CallResponse } from "../firebase/callable";
 import type { MessageKey } from "../i18n/en";
 import { t } from "../i18n/t";
 import { keys } from "../lib/storage";
 import { openSheet } from "../lib/uiStore";
 import { authErrorKey, recordSend, sendWaitSec } from "../session/emailLink";
+import { isOutdated } from "../session/redeem";
+import { blockApp } from "../session/sessionStore";
 import { Button, ErrorText, Field, Loading, Note, Screen, Title } from "../ui/kit";
 import { hostGameLabel } from "./gameLabels";
 
@@ -66,6 +68,8 @@ function SignIn() {
     void attempt(async () => {
       await services.auth.signIn(email.trim(), link.trim());
       services.local.remove(keys.hostEmail);
+      // A game opened before this sign-in is still cached as needsLink or invite; resolve it again without a reload.
+      await services.restartSessions().catch(() => {});
     });
   };
 
@@ -117,17 +121,28 @@ function HostGames({ user }: { user: HostUser }) {
   const [games, setGames] = useState<Page["games"] | null>(null);
   const [next, setNext] = useState<Page["next"]>(null);
   const [failed, setFailed] = useState(false);
+  /** A double tap on Show more must not append the same page twice. */
+  const loading = useRef(false);
 
   const load = useCallback(
     async (after?: NonNullable<Page["next"]>) => {
+      if (loading.current) return;
+      loading.current = true;
       setFailed(false);
       try {
         const res = await services.host.games(after);
-        if (!res.ok) return setFailed(true);
+        if (!res.ok) {
+          if (res.reason === "CLIENT_OUTDATED") blockApp("outdated");
+          else setFailed(true);
+          return;
+        }
         setGames((have) => (after && have ? [...have, ...res.games] : res.games));
         setNext(res.next);
-      } catch {
-        setFailed(true);
+      } catch (e) {
+        if (isOutdated(e)) blockApp("outdated");
+        else setFailed(true);
+      } finally {
+        loading.current = false;
       }
     },
     [services],
@@ -137,7 +152,10 @@ function HostGames({ user }: { user: HostUser }) {
     if (!profiled.has(user.uid)) {
       profiled.add(user.uid);
       // Idempotent and also done server-side by the other host calls: a failure is retried on the next visit.
-      services.host.profile().catch(() => profiled.delete(user.uid));
+      services.host.profile().catch((e) => {
+        profiled.delete(user.uid);
+        if (isOutdated(e)) blockApp("outdated");
+      });
     }
     void load();
   }, [services, user.uid, load]);
@@ -179,7 +197,7 @@ function CreateGame() {
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const [filter, setFilter] = useState(true);
-  const [error, setError] = useState<MessageKey | null>(null);
+  const [error, setError] = useState<{ key: MessageKey; seconds?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   /** One idempotency key per intent (LLD 7 section 7.4): kept while the request is unchanged and unanswered. */
   const intent = useRef<{ request: string; key: string } | null>(null);
@@ -201,9 +219,12 @@ function CreateGame() {
         return navigate(`/g/${res.gameId}`);
       }
       if (res.reason !== "RATE_LIMITED") intent.current = null;
-      setError(errorCopy(res.reason, res.detail));
-    } catch {
-      setError("command.unconfirmed");
+      if (res.reason === "CLIENT_OUTDATED") blockApp("outdated");
+      else setError({ key: errorCopy(res.reason, res.detail), ...(res.reason === "RATE_LIMITED" && { seconds: Math.ceil((res.retryAfterMs ?? 0) / 1000) }) });
+    } catch (e) {
+      if (isOutdated(e)) blockApp("outdated");
+      else if (e instanceof CallError && e.code === "functions/invalid-argument") setError({ key: "reject.invalidArgument" });
+      else setError({ key: "command.unconfirmed" });
     }
     setBusy(false);
   };
@@ -223,7 +244,7 @@ function CreateGame() {
         <span>{t("settings.profanity")}</span>
         <input type="checkbox" className="size-6" checked={filter} onChange={(e) => setFilter(e.target.checked)} />
       </label>
-      {error && <ErrorText>{t(error, { seconds: 60 })}</ErrorText>}
+      {error && <ErrorText>{t(error.key, { seconds: error.seconds ?? 0 })}</ErrorText>}
       <Button type="submit" disabled={busy || !name.trim() || length > TEXT_LIMITS.name}>{busy ? t("command.sending") : t("create.submit")}</Button>
     </form>
   );

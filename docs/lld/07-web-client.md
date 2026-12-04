@@ -158,7 +158,7 @@ Resolution order (first match wins), implemented in `session/resolve.ts`:
 4. Game app has an anonymous user: spectator session.
 5. Otherwise `Invite`.
 
-`NeedsLink` is the R4 recovery screen: "We can't find your seat on this device. Open your personal link, or paste it here. Lost it? Ask the host to reissue it." with a paste field (`{origin}/g/{id}#k=...` or the bare secret) and, for a remembered game, the player's name. The **host** recovers by signing in again (`/host`), which repopulates the list from `listGamesByHost`.
+`NeedsLink` is the R4 recovery screen: "We can't find your seat on this device. Open your personal link, or paste it here. Lost it? Ask the host to reissue it." with a paste field (`{origin}/g/{id}#k=...` or the bare secret) and, for a remembered game, the player's name. The **host** recovers by signing in again (`/host`), which repopulates the list from `listGamesByHost` and re-resolves every open game session that is not already live, so a game opened before the sign-in no longer shows the recovery or invite screen (no reload).
 
 ### 3.3 Auth handling details
 
@@ -414,7 +414,7 @@ Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 sectio
 |---|---|---|---|---|
 | Home | `/` | none (registry, `listGamesByHost`) | `joinGame`, `lobbyInfo` (optional), `listGamesByHost`, `hostProfile` | No games: join form and "Host a game" only. List skeleton. `RATE_LIMITED` shows countdown. Not-found copy is uniform for unknown, expired (72 h), full and finished codes |
 | Join (invite) | `/g/:id`, no session | none (`lobbyInfo` result only) | `joinGame`, `lobbyInfo` | Name field with 24-code-point counter; `NAME_TAKEN`, `ROOM_FULL`, `CONTENT_REJECTED`, `WRONG_PHASE` inline; code and name sent together (LLD 5 section 7.3). A response naming a game this device already holds asks "Switch to this link?" before replacing the seat or host session (section 2.4). Transient failures retry with the same `idempotencyKey` from `dc.join.pending` (6.1), so a join that committed but whose response was lost is recovered even after the code expired; a replay answered `NOT_FOUND` (the seat was already signed in somewhere) deletes the pending key and shows the not-found copy with a pointer to the personal link. No "Watch" yet (see below) |
-| Host sign-in / create | `/host` | none | email link, `hostProfile`, `listGamesByHost`, `createGame` | Sent-state with resend cooldown; paste-link path; create form (`hostName`, score target and profanity filter only). No sign-out button yet |
+| Host sign-in / create | `/host` | none | email link, `hostProfile`, `listGamesByHost`, `createGame` | Sent-state with resend cooldown; paste-link path; create form (`hostName`, score target and profanity filter only). A create rate limit shows the response's `retryAfterMs`, not a fixed minute; a definitive `invalid-argument` is not retryable; any host callable raises the outdated block (8.5). Show more ignores a second tap while a page loads. No sign-out button yet |
 | Lobby (`lobby`) | `you.turn = lobby` | `players[]` (`name`, `status`, `isHost`), `target`, `targetFrozen`, `settings`, `you.roomCode` | host: `startGame`, `updateSettings` (target, profanity filter), `removePlayer` (confirm) | Fewer than 3 players: "Need {n} more to start" and Start is off. `startGame` `NOT_PLAYABLE` copy. Share sheet with room code (valid 72 h) and link (no expiry). Link to Me, where `leave` is. No variant or spectator toggles yet |
 | Writing (`write`) | `you.turn = write` (also late joiners in PLAYING) | `you.writeTarget`, `you.cardsLeft`, `draft` region, `players[].cardsLeft`, `waitingOn` | `saveDraft`, `finishWriting`, `leave` | Empty lists show examples. Save state "Saved / Saving / Not saved". Late joiner banner: "You joined a game in progress. Write your cards, then you'll be dealt in next round" |
 | Ready (`ready`) | after `finishWriting`, or late joiner waiting | `players[].cardsLeft` (counts only), `waitingOn`, `phase` | `leave` | Copy differs: WRITING "Waiting for others to finish", PLAYING "You're in. You'll be dealt in at the next round" |
@@ -632,7 +632,7 @@ self.addEventListener("message", (e) => { if (e.data?.type === "SKIP_WAITING") s
 
 | Signal | UI |
 |---|---|
-| `HttpsError` `failed-precondition` with `details.reason === "CLIENT_OUTDATED"` | Full-screen "Update required", stops all calls, runs `registration.update()` and `updateSW(true)`; if the page is still outdated after reload, unregister workers, clear `caches`, reload |
+| `HttpsError` `failed-precondition` with `details.reason === "CLIENT_OUTDATED"` | Full-screen "Update required", stops all calls, runs `registration.update()` and `updateSW(true)`; if the page is still outdated after reload, unregister workers, clear `caches`, reload. Raised by every callable, including the host's `hostProfile`, `listGamesByHost` and `createGame` (5.4) |
 | `ViewDoc.schema > VIEW_SCHEMA` (read from the raw envelope before any parse, section 4.1) | Same screen |
 | Response `sv > CONTRACT_V` | Non-blocking "New version available" banner and `registration.update()` |
 | Unknown enum value (accepted by the loose schema) or other loose parse failure | "Update needed" banner on the affected screen, last good view kept |

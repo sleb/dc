@@ -4,17 +4,26 @@ import { defaultApp } from "../firebase/apps";
 import { authOf } from "../firebase/auth";
 import { safeLocal } from "../lib/storage";
 import { callOn, getRegistry, realJoinDeps, realSessionDeps, remember } from "../session/live";
+import { restartSession, sessionStore } from "../session/sessionStore";
 import type { Services } from "./services";
 
 const hostAuth = () => authOf(defaultApp());
 
-export const realServices = (): Services => ({
+export const realServices = (): Services => {
+  const session = realSessionDeps();
+  return {
   origin: window.location.origin,
   location: () => window.location.href,
   now: Date.now,
   uuid: () => crypto.randomUUID(),
   local: safeLocal,
-  session: realSessionDeps(),
+  session,
+  restartSessions: async () => {
+    const ids = Object.entries(sessionStore.get().sessions)
+      .filter(([, s]) => s.status !== "live")
+      .map(([id]) => id);
+    await Promise.all(ids.map((id) => restartSession(id, session)));
+  },
   join: realJoinDeps(),
   auth: {
     watch: (cb) => onAuthStateChanged(hostAuth(), (user) => cb(user && !user.isAnonymous ? { uid: user.uid, email: user.email } : null)),
@@ -36,4 +45,5 @@ export const realServices = (): Services => ({
   rememberHost: (gameId, name) => remember(gameId, "host", name),
   copy: (text) => navigator.clipboard.writeText(text),
   share: typeof navigator.share === "function" ? (data) => navigator.share(data) : null,
-});
+  };
+};

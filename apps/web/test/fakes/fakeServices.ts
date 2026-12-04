@@ -62,6 +62,7 @@ export function fakeServices() {
     local,
     location: () => fake.href,
     session: { getPending: () => null, facts: async () => new Promise<never>(() => {}), redeem: async () => ({ kind: "failed" }) },
+    restartSessions: async () => log("restartSessions"),
     join: {
       session,
       uuid: () => `00000000-0000-4000-8000-${String(++uuids).padStart(12, "0")}`,

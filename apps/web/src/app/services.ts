@@ -16,6 +16,8 @@ export type Services = {
   uuid(): string;
   local: SafeStorage;
   session: SessionDeps;
+  /** Re-resolves every open game session that is not live (after a host sign-in, without a reload). */
+  restartSessions(): Promise<void>;
   join: JoinDeps;
   /** The default app's Auth: the host's. */
   auth: {
