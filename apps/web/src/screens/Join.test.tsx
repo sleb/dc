@@ -59,6 +59,17 @@ describe("Join (invite)", () => {
     expect(uiStore.get().sheet).toEqual({ kind: "saveLink", gameId: G });
   });
 
+  test("T12 while the join is in flight the button says Sending and is disabled", async () => {
+    let release!: (r: typeof joined) => void;
+    const v = await open((f) => void (f.join = new Promise((resolve) => (release = resolve))));
+    await type(v, "Your name", "Ann");
+    await act(async () => void fireEvent.click(button(v)));
+    expect(button(v).textContent).toBe("Sending...");
+    expect(button(v).disabled).toBe(true);
+    release(joined);
+    await v.settle();
+  });
+
   test("T12 when storing the seat fails, the save sheet still gets the response's personal link", async () => {
     const v = await open((f) => void (f.services.join.putSeat = async () => Promise.reject(new Error("quota"))));
     await submit(v);
@@ -76,7 +87,7 @@ describe("Join (invite)", () => {
       const v = await open((f) => (f.join = no(reason, detail ? { detail } : {})));
       await submit(v);
       expect([reason, v.getByRole("alert").textContent]).toEqual([reason, text]);
-      expect(v.queryByRole("link", { name: "Back to home" })).toBeDefined();
+      expect(v.getByRole("link", { name: "Back to home" })).toBeDefined();
       v.unmount();
     }
   });

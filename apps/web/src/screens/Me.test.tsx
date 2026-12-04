@@ -33,6 +33,15 @@ describe("Me", () => {
     expect(v.container.textContent).toContain("Ask the host to reissue");
   });
 
+  test("T9 the personal link is a skeleton while the seat is read, and a failed read says to ask the host", async () => {
+    const loading = await seat((f) => void (f.services.registry.getSeat = () => new Promise<never>(() => {})));
+    expect(loading.container.querySelector("[aria-busy]")).not.toBeNull();
+    loading.unmount();
+    const broken = await seat((f) => void (f.services.registry.getSeat = () => Promise.reject(new Error("idb"))));
+    expect(broken.queryByRole("button", { name: "Copy personal link" })).toBeNull();
+    expect(broken.container.textContent).toContain("Ask the host to reissue");
+  });
+
   test("T9 loading until a view arrives", async () => {
     const v = await renderGame(<MeLive gameId={G} />, null);
     expect(v.container.querySelector("[aria-busy]")).not.toBeNull();

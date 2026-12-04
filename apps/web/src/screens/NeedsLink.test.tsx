@@ -21,7 +21,7 @@ describe("NeedsLink", () => {
       ["missing", "Open your personal link, or paste it here."],
       ["notFound", "This link doesn't work any more. Ask the host for a new one."],
       ["revoked", "Your link was replaced. Open the new link from the host."],
-      ["failed", "We couldn't confirm your link. Reload to try again."],
+      ["failed", "We couldn't confirm your link. Paste it again."],
       ["rateLimited", "Open the link again in 30 seconds."],
     ] as const) {
       const v = await open(reason);
@@ -34,6 +34,16 @@ describe("NeedsLink", () => {
   test("T10 a remembered game names the player", async () => {
     const v = await open("missing", (f) => (f.remembered = [{ gameId: G, role: "seat", name: "Ann", lastOpenedAt: 1, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 }]));
     expect(v.container.textContent).toContain("You were playing as Ann.");
+  });
+
+  test("T10 while the remembered game is read the screen is usable, and a failed read says nothing", async () => {
+    const loading = await open("missing", (f) => void (f.services.registry.getGame = () => new Promise<never>(() => {})));
+    expect(loading.getByRole("heading").textContent).toBe("We can't find your seat on this device");
+    expect(loading.getByLabelText("Personal link")).toBeDefined();
+    loading.unmount();
+    const broken = await open("missing", (f) => void (f.services.registry.getGame = () => Promise.reject(new Error("idb"))));
+    expect(broken.getByRole("heading").textContent).toBe("We can't find your seat on this device");
+    expect(broken.container.textContent).not.toContain("You were playing as");
   });
 
   test("T10 pasting the link or the bare secret redeems it for this game, restarting the session", async () => {
