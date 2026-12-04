@@ -114,12 +114,16 @@ export async function joinGame(target: JoinTarget, displayName: string, deps: Jo
     }
     const { gameId, playerId } = res;
     const secret = secretOf(res.rejoinUrl);
-    // A storage failure never undoes a join (section 6.1); the key then stays for a reload to find.
-    const stored = await (secret === null ? Promise.reject(new Error("no secret")) : deps.putSeat(gameId, { secret, playerId }).then(() => deps.remember(gameId, displayName))).then(
+    // The seat write is the persistence point (section 6.1): once it succeeds the key is no longer a credential.
+    // The registry write is cosmetic and best effort, so it cannot keep the key or hide the stored link.
+    const stored = await (secret === null ? Promise.reject(new Error("no secret")) : deps.putSeat(gameId, { secret, playerId })).then(
       () => true,
       () => false,
     );
-    if (stored) drop();
+    if (stored) {
+      drop();
+      await deps.remember(gameId, displayName).catch(() => {});
+    }
     deps.seated(gameId, playerId);
     deps.persist();
     return { kind: "joined", gameId, playerId, rejoinUrl: res.rejoinUrl, stored };

@@ -3,6 +3,8 @@ import { Link, useLocation } from "wouter";
 import { useHostUser, useServices } from "../app/services";
 import { t } from "../i18n/t";
 import type { GameRecord } from "../session/registry";
+import { isOutdated } from "../session/redeem";
+import { blockApp } from "../session/sessionStore";
 import { Button, ErrorText, Loading, Screen, Title } from "../ui/kit";
 import { hostGameLabel } from "./gameLabels";
 import { JoinForm } from "./JoinForm";
@@ -51,8 +53,16 @@ function YourGames() {
   useEffect(() => {
     if (!user) return;
     let stale = false;
-    const fail = () => stale || setFailed(true);
-    void services.host.games().then((res) => (res.ok ? void (stale || setHosted(res.games)) : void fail()), fail);
+    const fail = (e?: unknown) => {
+      if (isOutdated(e)) blockApp("outdated");
+      else if (!stale) setFailed(true);
+    };
+    void services.host.games().then((res) => {
+      if (res.ok) {
+        if (!stale) setHosted(res.games);
+      } else if (res.reason === "CLIENT_OUTDATED") blockApp("outdated");
+      else fail();
+    }, fail);
     return () => void (stale = true);
   }, [services, user]);
 
