@@ -19,7 +19,7 @@ import { seatName } from "./seatName";
 import { askSwitch, markSeated, type SessionDeps } from "./sessionStore";
 
 // The only module here that touches IndexedDB, Firebase Auth and the callables for a session. Unit tests inject fakes
-// instead; the first proof of this wiring is the 5.4 end-to-end flow (real IndexedDB, Auth, `rejoin` and rules).
+// instead; the end-to-end specs in `e2e/` are what prove this wiring (real IndexedDB, Auth, `rejoin` and rules).
 let registry: Registry | undefined;
 export const getRegistry = (): Registry => (registry ??= createRegistry(idbKv("seats"), idbKv("games")));
 

@@ -1,4 +1,4 @@
-/** The seam over IndexedDB: tests use an in-memory fake, only `idbKv` touches `indexedDB` (first proven by the 5.4 e2e). */
+/** The seam over IndexedDB: tests use an in-memory fake, only `idbKv` touches `indexedDB` (proven by the end-to-end specs). */
 export type KeyValueStore = {
   get<T>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
