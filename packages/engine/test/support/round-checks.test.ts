@@ -7,10 +7,9 @@ import type { Accepted, Draft, Game } from "../../src/types";
 import { checkAggregateChanged, checkConservation, checkFinished, checkJudges, checkNoAuthorship, checkOwnerHidden, checkPlayable, checkRevealOrder, checkRoundMoves, checkScoring, checkTopUp, checkers } from "./checks";
 import type { Step } from "./checks";
 import { GAME_ID, HOST_UID, cid, counterMintId, ctxFor, makeGame, makePlayer, pid, seatUidOf, userActor } from "./factories";
+import { cmd, seat } from "./run";
 import { roundGame } from "./round-fixtures";
 
-const seat = (n: number) => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
-const cmd = (c: object): Command => c as unknown as Command;
 
 /** A real accepted step of `c` by player `who` on `g`. */
 function stepOf(g: Game, c: object, who: number, drafts: Record<string, Draft> = {}): Step & { value: Accepted } {

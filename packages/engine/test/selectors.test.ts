@@ -209,6 +209,29 @@ describe("SEL4 awards and votesFor on fabricated votes (fixture-proven only: cas
   });
 });
 
+describe("SEL6 the seated and departed status predicates", () => {
+  test("seated is writing, ready or active; departed is left or removed", () => {
+    for (const s of ["writing", "ready", "active"] as const) expect(sel.isSeatedStatus(s)).toBe(true);
+    for (const s of ["left", "removed"] as const) expect(sel.isSeatedStatus(s)).toBe(false);
+    for (const s of ["left", "removed"] as const) expect(sel.isDepartedStatus(s)).toBe(true);
+    for (const s of ["writing", "ready", "active"] as const) expect(sel.isDepartedStatus(s)).toBe(false);
+  });
+
+  test("seated() is exactly the players whose status the predicate accepts", () => {
+    const g = makeGame({
+      players: [
+        makePlayer(1, { status: "writing" }),
+        makePlayer(2, { status: "ready" }),
+        makePlayer(3, { status: "active" }),
+        makePlayer(4, { status: "left" }),
+        makePlayer(5, { status: "removed" }),
+      ],
+    });
+    expect(sel.seated(g).map((p) => p.id)).toEqual([pid(1), pid(2), pid(3)]);
+    expect(g.players.filter((p) => sel.isSeatedStatus(p.status)).map((p) => p.id)).toEqual([pid(1), pid(2), pid(3)]);
+  });
+});
+
 describe("SEL5 the public export list is pinned; two selectors are server-only", () => {
   test("index exports every selector but exportPools (M9), and the server-only ones are named so in their doc comment", async () => {
     const names = Object.keys(engine);

@@ -1,6 +1,7 @@
 // The Projector (LLD 2): the only function that turns a `Game` into something a client may read (V1). Split out of index.ts in #29 so that fanout.ts can use it without a cycle.
 import type { GameView } from "@dc/contracts";
 import { EngineInvariantError } from "../errors";
+import { isSeatedStatus } from "../selectors";
 import type { Game } from "../types";
 import { buildBase } from "./base";
 import { hostPanel } from "./host";
@@ -21,7 +22,7 @@ export function makeProjector(game: Game): (viewer: Viewer) => GameView {
       if (viewer.uid !== game.hostId) throw new EngineInvariantError("project: a host viewer whose uid is not the host's");
       return { audience: "host", ...base, host: hostPanel(game) };
     }
-    const me = game.players.find((p) => p.id === viewer.playerId && (p.status === "writing" || p.status === "ready" || p.status === "active"));
+    const me = game.players.find((p) => p.id === viewer.playerId && isSeatedStatus(p.status));
     if (me === undefined) throw new EngineInvariantError(`project: ${viewer.playerId} is not a seated player`);
     if (me.uid !== viewer.uid) throw new EngineInvariantError(`project: viewer uid does not match seat ${viewer.playerId}`);
     const isHost = me.uid === game.hostId; // the game's word, not the viewer's, decides who gets the host panel

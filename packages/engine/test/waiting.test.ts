@@ -7,6 +7,7 @@ import { REMINDER_INTERVAL_MS, waitingFields } from "../src/rules/waiting";
 import type { Accepted, Actor, Ctx, Draft, Game, Rejection } from "../src/types";
 import { checkAll } from "./support/checks";
 import { GAME_ID, HOST_UID, cid, ctxFor, deepFreeze, gameWithDeck, makeGame, makePlayer, makeRound, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { roundGame } from "./support/round-fixtures";
 
 const DAY = 86_400_000;
@@ -140,8 +141,6 @@ describe("V7 episode clock", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 // #24 (1.7) through the real REGISTRY and `decide`
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const system: Actor = { kind: "system" };
 const run = (g: Game | null, c: object, actor: Actor, ctx: Partial<Ctx> = {}) => decide(g === null ? null : deepFreeze(structuredClone(g)), cmd(c), ctxFor({ actor, ...ctx }));
 const accepted = (g: Game, c: object, actor: Actor, ctx: Partial<Ctx> = {}): Accepted => {

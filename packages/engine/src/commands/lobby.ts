@@ -1,21 +1,18 @@
 // The lobby and membership commands (LLD 1 sections 7.1, 7.2, 8.5, 9.4): createGame, updateSettings, join, leave, removePlayer (join, leave and removePlayer also run mid-game since #23).
 // Guard 8 (#25): `createGame` and `join` moderate the name (the mode is the new game's, or the table's); the cleaned name is stored; NAME_TAKEN compares `nameKey`, the Moderation fold.
 import { MAX_SEATED, MAX_TOTAL_JOINS, PlayerIdSchema, RoomCodeSchema, GameIdSchema, SettingsPatchSchema } from "@dc/contracts";
-import type { Command, Settings } from "@dc/contracts";
+import type { Settings } from "@dc/contracts";
 import { reject } from "../errors";
 import { nameKey } from "../moderation";
 import type { CommandSpec, CreateSpec } from "../registry";
 import { evictPlayer } from "../rules/membership";
 import { lateJoinerRequirement } from "../rules/playability";
 import { seatUid } from "../roles";
-import { seated } from "../selectors";
-import type { Ctx, Game, Handled, Player, PlayerId, Rejection } from "../types";
+import { isSeatedStatus, seated } from "../selectors";
+import type { Ctx, Game, Handled, Player, PlayerId } from "../types";
+import { effects, field, invalid } from "./common";
+import type { Of } from "./common";
 import { cleanedText, textRejection } from "./text";
-
-type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
-
-const effects = (): Pick<Handled, "draftChanges" | "roundRecords" | "redactEnvelope" | "aggregateChanged"> =>
-  ({ draftChanges: [], roundRecords: [], redactEnvelope: false, aggregateChanged: true });
 
 const SETTING_KEYS = ["targetOverride", "profanity", "variants", "spectators", "writeCountsOverride"] as const satisfies readonly (keyof Settings)[];
 /** A fresh default Settings each call, so no nested object is shared between games. */
@@ -40,9 +37,6 @@ const namedKeys = (raw: unknown): (keyof Settings)[] =>
 const keysOf = (patch: Partial<Settings>): (keyof Settings)[] => SETTING_KEYS.filter((k) => Object.hasOwn(patch, k));
 const hasCards = (g: Game): boolean => Object.keys(g.cards).length > 0;
 const isString = (v: unknown): v is string => typeof v === "string";
-const field = (cmd: object, key: string): unknown => (cmd as Record<string, unknown>)[key];
-
-const invalid = (): Rejection => reject("INVALID_ARGUMENT");
 
 export const createGame: CreateSpec<Of<"createGame">> = {
   type: "createGame",
@@ -156,8 +150,6 @@ export const join: CommandSpec<Of<"join">> = {
   },
 };
 
-const seatedStatus = (p: Player): boolean => p.status === "writing" || p.status === "ready" || p.status === "active";
-
 /**
  * A seat leaves or is removed. In LOBBY the record is deleted (host powers rest on `hostId`); in WRITING and PLAYING `evictPlayer` runs (8.5) and
  * the departure event comes first, then the eviction's side effects.
@@ -181,6 +173,6 @@ export const removePlayer: CommandSpec<Of<"removePlayer">> = {
   phases: ["LOBBY", "WRITING", "PLAYING"],
   actor: (i) => i.roles.host,
   payload: ({ cmd }) => (isString(field(cmd, "playerId")) ? null : invalid()),
-  preconditions: ({ state, cmd }) => (state.players.some((p) => p.id === cmd.playerId && seatedStatus(p)) ? null : reject("NOT_FOUND")),
+  preconditions: ({ state, cmd }) => (state.players.some((p) => p.id === cmd.playerId && isSeatedStatus(p.status)) ? null : reject("NOT_FOUND")),
   handle: ({ state, cmd, ctx }) => depart(state, cmd.playerId, "removed", ctx),
 };

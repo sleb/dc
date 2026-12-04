@@ -6,6 +6,7 @@ import { decide } from "../src/decide";
 import * as rounds from "../src/rules/rounds";
 import type { Accepted, Actor, Ctx, Game } from "../src/types";
 import { GAME_ID, HOST_UID, cid, ctxFor, deepFreeze, pid, scriptedRng, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 import { enumerators } from "./support/legal";
 import { membershipDriver, runScenario } from "./support/scenario";
@@ -14,8 +15,6 @@ import { roundGame } from "./support/round-fixtures";
 import fc from "fast-check";
 import { buildGame } from "./support/scenario";
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const ok = (g: Game, c: object, actor: Actor, ctx: Partial<Ctx> = {}): Accepted => {
   const r = decide(deepFreeze(structuredClone(g)), cmd(c), ctxFor({ actor, ...ctx }));
   if (!r.ok) throw new Error(`expected an acceptance of ${JSON.stringify(c)}, got ${JSON.stringify(r.error)}`);

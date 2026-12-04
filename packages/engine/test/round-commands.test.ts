@@ -9,12 +9,11 @@ import { makeRng } from "../src/rng";
 import type { Accepted, Actor, Ctx, DomainEvent, Game, Rejection } from "../src/types";
 import { checkAll } from "./support/checks";
 import { GAME_ID, HOST_UID, cid, ctxFor, deepFreeze, makeGame, makePlayer, pid, recordingRng, scriptedRng, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 import { junkCommands } from "./support/legal";
 import { roundGame } from "./support/round-fixtures";
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const as = (n: number, over: Partial<Ctx> = {}): Ctx => ctxFor({ actor: seat(n), ...over });
 const accepted = (g: Game | null, c: object, ctx: Ctx = ctxFor()): Accepted => {
   const r = decide(g, cmd(c), ctx);

@@ -9,6 +9,7 @@ import type { Accepted, Draft, Game } from "../src/types";
 import { checkWaiting } from "./support/checks";
 import type { Step } from "./support/checks";
 import { GAME_ID, HOST_UID, counterMintId, ctxFor, gameWithDeck, makePlayer, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 import { enumerators } from "./support/legal";
 import type { LegalEntry } from "./support/legal";
@@ -16,8 +17,6 @@ import { membershipDriver, runScenario } from "./support/scenario";
 import type { Picks } from "./support/scenario";
 
 const DAY = 86_400_000;
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number) => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const env = (): Record<string, string | undefined> => ({ ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "8" });
 const placeholders: Picks = Array.from({ length: 900 }, () => ({ kind: "legal" as const, pick: 0 }));
 /** One step is an hour, so a 24 h clock falls due within a game and the reminders interleave with the play. */

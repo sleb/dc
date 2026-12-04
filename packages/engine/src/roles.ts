@@ -1,3 +1,4 @@
+import { isDepartedStatus } from "./selectors";
 import type { Actor, Game, GameId, PlayerId, Roles, Uid } from "./types";
 
 /** `seat:{gameId}:{playerId}` (tech-stack section 4; LLD 4 ratifies). */
@@ -11,7 +12,7 @@ export function seatUid(gameId: GameId, playerId: PlayerId): Uid {
  */
 export function actorRole(game: Game, actor: Actor): Roles {
   if (actor.kind === "system") return { host: false, playerId: null, status: null, judge: false, spectator: false };
-  const seat = game.players.find((p) => p.uid === actor.uid && p.status !== "left" && p.status !== "removed");
+  const seat = game.players.find((p) => p.uid === actor.uid && !isDepartedStatus(p.status));
   const playerId = seat?.id ?? null;
   return {
     host: actor.uid === game.hostId,

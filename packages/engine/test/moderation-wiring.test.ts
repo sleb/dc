@@ -10,12 +10,11 @@ import { TERMS } from "../src/moderation/wordlist";
 import type { Accepted, Actor, Ctx, Draft, Game, Rejection, Result } from "../src/types";
 import { checkAll } from "./support/checks";
 import { DEFAULT_SETTINGS, GAME_ID, HOST_UID, cid, ctxFor, makeGame, makePlayer, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 import { roundGame } from "./support/round-fixtures";
 import { arbShape, buildGame } from "./support/scenario";
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const as = (n: number, over: Partial<Ctx> = {}): Ctx => ctxFor({ actor: seat(n), ...over });
 const env = (): Record<string, string | undefined> => ({ ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "100" });
 const run = (g: Game | null, c: object, ctx: Ctx): Result<Accepted, Rejection> => decide(g, cmd(c), ctx);

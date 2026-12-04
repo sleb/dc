@@ -6,19 +6,13 @@ import { EngineInvariantError, reject } from "../errors";
 import type { CommandSpec, Input } from "../registry";
 import { mintCardId } from "../rules/cards";
 import { defaultTarget, MIN_PLAYERS, totals, writeCounts } from "../rules/playability";
-import { seated } from "../selectors";
-import type { Card, CardId, Draft, DraftChange, Game, Handled, Player, Rejection } from "../types";
+import { isSeatedStatus, seated } from "../selectors";
+import type { Card, CardId, Draft, DraftChange, Game, Player, Rejection } from "../types";
+import { effects, invalid, seatOf } from "./common";
+import type { Of } from "./common";
 import { cleanedText, textRejection } from "./text";
 
-type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
-
-const effects = (): Pick<Handled, "draftChanges" | "roundRecords" | "redactEnvelope" | "aggregateChanged"> =>
-  ({ draftChanges: [], roundRecords: [], redactEnvelope: false, aggregateChanged: true });
-const invalid = (): Rejection => reject("INVALID_ARGUMENT");
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
-
-/** The actor's seat. Guard 2 (`roles.playerId !== null`) has already run, so a seat exists. */
-const seatOf = (i: Input<Command>): Player => i.state.players.find((p) => p.id === i.roles.playerId) as Player;
 
 /** Guard 4 beyond `phases`: only a player who has not finished writing may save or finish (a `ready` or `active` seat gets detail `finished`). */
 const notFinished = (i: Input<Command>): Rejection | null => (i.roles.status === "writing" ? null : reject("WRONG_PHASE", "finished"));
@@ -45,7 +39,7 @@ export const startGame: CommandSpec<Of<"startGame">> = {
     if (typeof counts === "string") throw new EngineInvariantError("startGame: preconditions passed but the plan is unresolved"); // unreachable: guards 7 and 9
     const none = counts.red === 0 && counts.green === 0;
     const players = state.players.map((p): Player =>
-      p.status === "writing" || p.status === "ready" || p.status === "active"
+      isSeatedStatus(p.status)
         ? { ...p, writeTarget: { ...counts }, status: none ? "ready" : p.status }
         : p);
     return { ...effects(), state: { ...state, phase: "WRITING", target, writeCounts: { ...counts }, players }, events: [{ t: "WritingStarted", target, writeCounts: { ...counts } }] };

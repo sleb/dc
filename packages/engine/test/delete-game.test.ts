@@ -4,11 +4,11 @@ import { decide } from "../src/decide";
 import { REGISTRY } from "../src/registry";
 import type { Actor, Ctx, Game, Phase } from "../src/types";
 import { GAME_ID, HOST_UID, ctxFor, makeGame, makePlayer, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd } from "./support/run";
 import { junkCommands, legalCommands } from "./support/legal";
 
 // D1-D5 (LLD 1 sections 5.3, 6, 7.1, 7.2, 7.3, 15.2): the real deleteGame row. The app deletes the game; the
 // Engine authorizes only, so the state, version and events envelope stay exactly as they were.
-const cmd = (c: object): Command => c as unknown as Command;
 const host: Actor = userActor(HOST_UID);
 const seat = (n: number): Actor => userActor(seatUidOf(GAME_ID, pid(n)));
 const stranger: Actor = userActor("stranger-uid");

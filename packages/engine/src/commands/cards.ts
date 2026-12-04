@@ -1,13 +1,12 @@
 // The card command (LLD 1 sections 7.1, 7.2, 8.6): removeCard.
-import type { Command } from "@dc/contracts";
 import { reject } from "../errors";
 import type { CommandSpec } from "../registry";
 import { removeCardFromGame } from "../rules/cards";
 import { meetsMinimums, totals } from "../rules/playability";
 import { seated, shownToTable } from "../selectors";
 import type { Game, Handled, Rejection } from "../types";
-
-type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
+import { effects } from "./common";
+import type { Of } from "./common";
 
 /** The registry's card counts after `id` is gone, at the seated count and the frozen target: the guard of 8.6 (every zone and every score pile counts, as in 9.1). Not applied in LOBBY or with no target. */
 function dropsBelowMinimum(state: Game, id: string): boolean {
@@ -34,8 +33,8 @@ export const removeCard: CommandSpec<Of<"removeCard">> = {
     return state.round?.greenCardId === cmd.cardId && state.pools.greenDeck.length === 0 ? reject("NOT_PLAYABLE", "no_replacement") : null;
   },
   handle: ({ state, cmd }): Handled => ({
+    ...effects(),
     state: removeCardFromGame(state, cmd.cardId),
     events: [{ t: "CardRemoved", cardId: cmd.cardId, kind: state.cards[cmd.cardId]?.kind ?? "red" }],
-    draftChanges: [], roundRecords: [], redactEnvelope: false, aggregateChanged: true,
   }),
 };

@@ -6,9 +6,9 @@ import { makeRng } from "../src/rng";
 import type { Accepted, Actor, Ctx, Draft, Game, GameDrafts, Rejection } from "../src/types";
 import { checkAll } from "./support/checks";
 import { GAME_ID, HOST_UID, cid, counterMintId, ctxFor, deepFreeze, gameWithDeck, makeGame, makePlayer, makeRound, pid, recordingRng, scriptedRng, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 
-const cmd = (c: object): Command => c as unknown as Command;
 const accepted = (g: Game | null, c: object, ctx: Ctx = ctxFor()): Accepted => {
   const r = decide(g, cmd(c), ctx);
   if (!r.ok) throw new Error(`expected an acceptance of ${JSON.stringify(c)}, got ${JSON.stringify(r.error)}`);
@@ -19,7 +19,6 @@ const rejected = (g: Game | null, c: object, ctx: Ctx = ctxFor()): Rejection => 
   if (r.ok) throw new Error(`expected a rejection of ${JSON.stringify(c)}`);
   return r.error;
 };
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const as = (n: number, over: Partial<Ctx> = {}): Ctx => ctxFor({ actor: seat(n), ...over });
 const T = { red: 2, green: 1 };
 const draft = (red: number, green: number, tag = "t"): Draft => ({ red: Array.from({ length: red }, (_, k) => `${tag} red ${k}`), green: Array.from({ length: green }, (_, k) => `${tag} green ${k}`) });

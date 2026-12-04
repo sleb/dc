@@ -1,10 +1,8 @@
 // The host's game deletion (LLD 1 sections 7.1, 7.2, 7.3): authorization only. The Store commits phase 0 and the cascade
 // removes the data; the Engine returns the unchanged state with `deleteGame: true` and no version bump.
-import type { Command } from "@dc/contracts";
 import type { CommandSpec } from "../registry";
 import type { Handled } from "../types";
-
-type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
+import type { Of } from "./common";
 
 export const deleteGame: CommandSpec<Of<"deleteGame">> = {
   type: "deleteGame",

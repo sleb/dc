@@ -6,11 +6,11 @@ import { decide } from "../src/decide";
 import { REGISTRY } from "../src/registry";
 import type { Accepted, Actor, Ctx, DomainEvent, Game, Phase, Rejection } from "../src/types";
 import { DEFAULT_SETTINGS, GAME_ID, HOST_UID, addCard, cid, ctxFor, deepFreeze, makeGame, makePlayer, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd } from "./support/run";
 import { assertProperty } from "./support/fc";
 
 // L1 to L6 and X9 (LLD 1 sections 5.3, 7.1, 7.2, 8.5, 15.2) over the real REGISTRY, through the public `decide`.
 const LOBBY_TYPES = ["createGame", "join", "leave", "removePlayer", "updateSettings"];
-const cmd = (c: object): Command => c as unknown as Command;
 const host: Actor = userActor(HOST_UID);
 const seat = (n: number): Actor => userActor(seatUidOf(GAME_ID, pid(n)));
 const stranger: Actor = userActor("stranger-uid");

@@ -9,11 +9,10 @@ import { SETTLE_SLOTS, settle } from "../src/settle";
 import type { Accepted, Actor, Ctx, DomainEvent, Game, Phase, Rejection } from "../src/types";
 import { checkAll } from "./support/checks";
 import { GAME_ID, HOST_UID, addCard, cid, ctxFor, deepFreeze, gameWithDeck, makeGame, makePlayer, pid, recordingRng, scriptedRng, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { buildGame } from "./support/scenario";
 import { park, roundGame } from "./support/round-fixtures";
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const host = seat(0);
 const run = (g: Game | null, c: object, actor: Actor = host, ctx: Partial<Ctx> = {}) => decide(g === null ? null : deepFreeze(structuredClone(g)), cmd(c), ctxFor({ actor, ...ctx }));
 const accepted = (g: Game, c: object, actor: Actor = host, ctx: Partial<Ctx> = {}): Accepted => {

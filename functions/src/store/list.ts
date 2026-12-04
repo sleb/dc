@@ -3,6 +3,8 @@
 // the limit and the keyset cursor. The pure `hostPageOf` maps snapshots to the five-field row and decides `next` from the
 // last *raw* document read, so a filtered `store.deleting` row can neither make a page loop nor skip a game.
 import type { GameId, Phase } from "@dc/contracts";
+import { isSeatedStatus } from "@dc/engine";
+import type { PlayerStatus } from "@dc/engine";
 import { FieldPath } from "firebase-admin/firestore";
 import type { Firestore, Query } from "firebase-admin/firestore";
 import { isDeleting, isLivePhase } from "./predicates";
@@ -37,10 +39,11 @@ export interface HostListQuery {
   after?: HostGamesCursor;
 }
 
-/** The seated statuses (LLD 1 3.2): a departed or removed record is not a player the list should count. */
-const SEATED: ReadonlySet<unknown> = new Set(["writing", "ready", "active"]);
+/** The Engine's seated predicate (LLD 1 3.2): a departed or removed record is not a player the list should count. */
 const seatedCount = (players: unknown): number =>
-  Array.isArray(players) ? players.filter((p) => p !== null && typeof p === "object" && SEATED.has((p as { status?: unknown }).status)).length : 0;
+  Array.isArray(players)
+    ? players.filter((p) => p !== null && typeof p === "object" && isSeatedStatus((p as { status?: PlayerStatus }).status as PlayerStatus)).length
+    : 0;
 
 /** One row, or null for a `store.deleting` game. Pure: the row's semantics are proved without the emulator. */
 export function hostGameRowOf(gameId: GameId, data: Record<string, unknown>): HostGameRow | null {

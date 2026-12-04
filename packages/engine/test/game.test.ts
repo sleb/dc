@@ -8,13 +8,12 @@ import { gMin, rMin, defaultTarget } from "../src/rules/playability";
 import type { Accepted, Actor, Draft, DomainEvent, Game, GameDrafts, Rng } from "../src/types";
 import { checkAll } from "./support/checks";
 import { GAME_ID, HOST_UID, counterMintId, ctxFor, gameWithDeck, pid, scriptedRng, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 import { enumerators } from "./support/legal";
 import { progressDriver, runScenario } from "./support/scenario";
 import type { Picks } from "./support/scenario";
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const zeros = (n: number): number[] => Array.from({ length: n }, () => 0);
 const types = (events: readonly DomainEvent[]): string[] => events.map((e) => e.t);
 

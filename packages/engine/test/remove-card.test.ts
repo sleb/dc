@@ -10,6 +10,7 @@ import type { Accepted, Actor, Ctx, DomainEvent, Game, Rejection, Result } from 
 import { checkAll, checkRemoveCard } from "./support/checks";
 import type { Step } from "./support/checks";
 import { GAME_ID, HOST_UID, cid, counterMintId, ctxFor, deepFreeze, makeGame, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 import { modelBlock, modelShown } from "./support/removal";
 import { park, roundGame } from "./support/round-fixtures";
@@ -18,8 +19,6 @@ import type { Picks } from "./support/scenario";
 import { enumerators } from "./support/legal";
 import { makeRng } from "../src/rng";
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const as = (n: number, over: Partial<Ctx> = {}): Ctx => ctxFor({ actor: seat(n), ...over });
 const env = (): Record<string, string | undefined> => ({ ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "30" });
 const run = (g: Game | null, c: object, ctx: Ctx = ctxFor()): Result<Accepted, Rejection> => decide(g, cmd(c), ctx);

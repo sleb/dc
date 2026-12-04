@@ -1,7 +1,7 @@
 // The viewer-independent part of a live view (LLD 2 sections 4.2, 5.1), built once per projector instance, field by field.
 // No object spread of a Game value anywhere in `project/` (lint): a field that is not named here cannot reach a view.
 import type { GameView } from "@dc/contracts";
-import { awards, cardText, effectiveTarget, expectedSubmitters, revealList, waitingOn } from "../selectors";
+import { awards, cardText, cardsStillToWrite, effectiveTarget, expectedSubmitters, isDepartedStatus, revealList, waitingOn } from "../selectors";
 import type { Game, Player } from "../types";
 
 type Spectator = Extract<GameView, { audience: "spectator" }>;
@@ -11,19 +11,16 @@ type RoundPublic = NonNullable<Base["round"]>;
 type PlayerPublic = Base["players"][number];
 type AwardsView = NonNullable<Base["awards"]>;
 
-const departed = (p: Player): boolean => p.status === "left" || p.status === "removed";
-
 function playerPublic(game: Game, p: Player): PlayerPublic {
   const writing = p.status === "writing" && p.writeTarget !== null;
-  const left = p.writeTarget === null ? { red: 0, green: 0 } : { red: Math.max(0, p.writeTarget.red - p.writeProgress.red), green: Math.max(0, p.writeTarget.green - p.writeProgress.green) };
   return {
     id: p.id,
     name: p.name,
     joinOrder: p.joinOrder,
     status: p.status,
     isHost: p.uid === game.hostId,
-    score: departed(p) ? 0 : p.scorePile.length,
-    cardsLeft: writing ? left : null,
+    score: isDepartedStatus(p.status) ? 0 : p.scorePile.length,
+    cardsLeft: writing ? cardsStillToWrite(game, p.id) : null,
   };
 }
 
