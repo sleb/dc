@@ -1,6 +1,7 @@
 import { GameIdSchema } from "@dc/contracts";
-import type { ReactNode } from "react";
+import { useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { Route, Switch } from "wouter";
+import { GameContext, GameHoldsContext } from "../game/GameSession";
 import { Game, History, Home, HostConsole, HostFinish, HostHome, Me } from "../screens/screens";
 import { NotFound } from "./NotFound";
 
@@ -23,8 +24,17 @@ export const isSafeNext = (next: string | null | undefined): boolean => {
   return new URL(next, base).origin === base;
 };
 
+const noHolds = () => () => {};
+/** Every `/g/:id` route holds its game while mounted (LLD 7 section 3.1) and provides it to the screens. */
+function HeldGame({ gameId, children }: { gameId: string; children: ReactNode }) {
+  const holds = useContext(GameHoldsContext);
+  useEffect(() => holds?.hold(gameId), [holds, gameId]);
+  const game = useSyncExternalStore(holds?.subscribe ?? noHolds, () => holds?.get(gameId) ?? null);
+  return <GameContext value={game}>{children}</GameContext>;
+}
+
 const WithGame = ({ gameId, children }: { gameId: string | undefined; children: (id: string) => ReactNode }) =>
-  gameId && GameIdSchema.safeParse(gameId).success ? <>{children(gameId)}</> : <NotFound />;
+  gameId && GameIdSchema.safeParse(gameId).success ? <HeldGame gameId={gameId}>{children(gameId)}</HeldGame> : <NotFound />;
 
 export function AppRoutes() {
   return (

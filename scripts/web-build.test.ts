@@ -55,4 +55,13 @@ describe("web build", () => {
       expect(await allText(b.out).catch(() => "")).not.toContain(TOKEN);
     }
   }, SLOW);
+
+  // LLD 7 section 10.1: `vite.config.ts` aliases `re2js` (Firestore pipelines only) to a stub, to stay in the entry budget.
+  test("V5 the re2js alias applies: the bundle holds the stub and none of the library", async () => {
+    const b = await build("staging");
+    expect(b.code).toBe(0);
+    const text = await allText(b.out);
+    expect(text.includes("re2js is not bundled")).toBe(true);
+    expect(text.includes("error parsing regexp")).toBe(false);
+  }, SLOW);
 });

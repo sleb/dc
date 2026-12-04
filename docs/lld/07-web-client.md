@@ -33,15 +33,15 @@ apps/web/
     main.tsx                 # boot: capture #k, default app (App Check first), render (section 2.4). Built in 5.1
     vite-env.d.ts            # /// <reference types="vite/client" />, so tsconfig.json keeps `types: []`
     app/                     # App.tsx, routes.tsx (the one route table), ErrorBoundary.tsx, BlockedScreen.tsx, NotFound.tsx, blocked.ts (checkEnvelope, probeAppCheck) built in 5.1; UpdateBanner.tsx is 5.8
-    firebase/                # config.ts, appcheck.ts (#14), apps.ts (defaultApp, gameApp, incl. the persistent Firestore cache), callable.ts (callCallable, the only callable transport; 5.3's command client wraps it) built in 5.1; persistence.ts is 5.2
+    firebase/                # config.ts, appcheck.ts (#14), apps.ts (defaultApp, gameApp, deleteGameApp), auth.ts (authOf) and serverRead.ts (serverGet) from 5.2, callable.ts (callCallable, the only callable transport; 5.3's command client wraps it) built in 5.1; persistence.ts (the one initializeFirestore call) in 5.2
     session/                 # boot.ts (captureBoot, pending #k), resolve.ts, redeem.ts, registry.ts (seats and remembered games over lib/kv), seatProbe.ts (probeSeat, watchSeat, onNotAuthorized), sessionStore.ts (startSession, useSession, blockApp, markNeedsLink), live.ts (the real IndexedDB/Auth/callable wiring) built in 5.1
-    game/                    # GameSession.ts (listeners, poll), viewReducer.ts, rounds.ts, screenFor.ts, derived.ts
-    commands/                # client.ts (typed call()), intent.ts, retry.ts, errorCopy.ts
+    game/                    # GameSession.ts (listeners, poll, backoff, probes, holds, useGame), viewReducer.ts (GameState and the pure version rule), rounds.ts, live.ts (the real Firestore/Auth/timer wiring) built in 5.2; screenFor.ts, derived.ts later
+    commands/                # client.ts (one command client per GameSession), intent.ts (slots, payload equality), retry.ts (the retry loop), errorCopy.ts; built in 5.3
     drafts/                  # draftStore.ts, merge.ts
     notify/                  # status.ts, register.ts, install.ts, badge.ts
     sw/                      # sw.ts (injectManifest source), receipts.ts
     screens/                 # Home, HostHome, HostFinish, Join, Game/*, History, HostConsole, Me
-    ui/                      # Card, Button, Sheet, Toast, LiveRegion, Skeleton, ConnectionChip
+    ui/                      # ConnectionChip (built in 5.2); Card, Button, Sheet, Toast, LiveRegion, Skeleton later
     i18n/                    # en.ts, t.ts built in 5.1; prompts.ts (writing examples) later
     lib/                     # store.ts (createStore, useStore), kv.ts (KeyValueStore, idbKv), storage.ts (guarded storage, key builders) built in 5.1; uuid.ts, platform.ts later
     styles/index.css         # Tailwind @theme tokens (section 9.1)
@@ -74,11 +74,13 @@ Imports: `@dc/contracts` only among workspace packages (LLD 0 P5 lint). `console
 ```ts
 // Each store: getSnapshot(), subscribe(), plus a few actions. ~30 lines each; no library.
 sessionStore  : { state: SessionState }                       // per open game: who am I, which Firebase app
-gameStore     : { view: GameView|null, draft: ..., rounds: Map<number,RoundDoc>, conn: ConnState, confirmed: boolean, blocked?: BlockReason }
+gameStore     : GameState      // game/viewReducer.ts; the instance is GameSession.store, there is no gameStore file
 uiStore       : { toast, theme, installPrompt, notifStatus, updateReady }
 ```
 
-- `GameSession` (class, one per open game) owns the Firestore listeners, the poll timer and the command client; it is the only writer of `gameStore`. Components read through `useGame(selector)` and call `session.send(...)`. Anything not in `gameStore` that is game-relevant is local-only state (section 6).
+- `GameSession` (class, one per open game) owns the Firestore listeners, the poll timer and the command client; it is the only writer of `gameStore`. Components read through `useGame(selector)` and call `session.send(...)` (5.3). Anything not in `gameStore` that is game-relevant is local-only state (section 6).
+- **Built in 5.2.** `GameState = {view, viewsRev, draftRegion: {seq, draft}, rounds, confirmed, conn, updateNeeded, spectatorUnavailable}`. `confirmed` never goes back to false; `conn` (`connecting`, `live`, `saved`, `offline`, `reconnecting`) is for display only; `updateNeeded` stays set until a reload. Hard blocks are not in it (`blockApp`). `GameSession` exposes `gameId`, `kind`, `appName`, a read-only `store`, `signal` (aborted on dispose), `applyCommandResult`, `resync()` (never rejects) and `dispose()`. It disposes itself when its session stops being `live`. `createGameHolds(deps)` keeps one per held game and reaches the routes through `GameHoldsContext`, which `App` provides; `/g/:id*` screens get the session from `GameContext` (`useGame`, `useGameSession`).
+- **Built in 5.3.** `GameSession` also exposes `send(type, payload): Promise<Outcome>`, `retry(slot)` and `commands`, a read-only store `{slots}` (`useCommand(slot)` reads it). Screens read the session through `useGameSession()` on each render: the instance can be replaced, and in-flight commands go with it. `GameDeps` gained `command`, `refreshTokens`, `uuid`, `random`, `now` and `session` (the guarded `sessionStorage`).
 - **Why not Redux or Zustand.** There are no cross-screen derived values worth caching, and the only reducer that matters (`applyViewDoc`, section 4.2) is a pure function tested on its own.
 
 ### 2.4 Boot sequence and the `#k=` fragment (LLD 4 sections 4.5, 5, 10)
@@ -108,20 +110,21 @@ Hosting sends `Referrer-Policy: no-referrer` and `index.html` carries `<meta nam
 
 ```ts
 // firebase/apps.ts
-export const defaultApp = () => getApp();                                    // host session; also pre-membership callables
+export const defaultApp = () => getApp();                                    // host session; also pre-membership callables. App Check, then initPersistence
 export function gameApp(gameId: GameId): FirebaseApp {
   try { return getApp(`game-${gameId}`); } catch {}
   const app = initializeApp(CONFIG, `game-${gameId}`);
   initAppCheck(app);                                                        // BEFORE any callable or listener (LLD 0 oq 4)
-  initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  initPersistence(app);                                                     // firebase/persistence.ts: persistent multi-tab cache
   return app;
 }
 ```
 
 - **App Check** (`firebase/appcheck.ts`, built in #14): `initAppCheck(app, { appEnv, recaptchaSiteKey, debugToken }, deps?)` calls `initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(SITE_KEY), isTokenAutoRefreshEnabled: true })`; call it on the default app and on every named app. When `appEnv` is `staging` and `debugToken` is non-empty (`VITE_APPCHECK_DEBUG_TOKEN`), it first sets `globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN` (LLD 0 section 7). `VITE_APP_ENV=emulator` skips App Check entirely and returns `undefined` (the emulators do not enforce it, LLD 0 section 6). Production never sets a debug token, and `vite.config.ts` fails any `vite build` whose mode is not `staging` (production or emulator) while `VITE_APPCHECK_DEBUG_TOKEN` is non-empty in its environment, so the token cannot reach a production or emulator bundle. `deps` (the global target, `initializeAppCheck`, the provider factory) is injectable, which is how the unit tests observe the order and the gating. `firebase/config.ts` `readConfig(import.meta.env)` validates the `VITE_*` keys and names the first missing one; the site key is required outside the emulator.
-- **Failure handling.** Firestore enforces App Check, so a failed token shows up as `permission-denied` on listeners and `unauthenticated` on callables, indistinguishable from a rules denial. On any such error the client calls `getToken(appCheck)` once as a probe: if it throws, show `BlockedScreen("appcheck")` ("We couldn't verify this browser. Turn off content blockers for this site and retry.") with a Retry button; if it succeeds, the denial is real and handled as a revoked seat or unavailable spectator doc (section 3.3).
-- **Built in 5.1** (`firebase/apps.ts`, deps injectable): `gameApp` creates `game-{id}` once, then App Check, then the persistent Firestore cache, in that order; `defaultApp` creates the default app and App Check only. 5.2 must only `getFirestore(app)` (never `initializeFirestore`). `firebase/callable.ts` `callCallable(name, req, deps)` adds `v`, parses with `CALLABLES[name].res` and throws a typed `CallError`; `session/live.ts` `callOn(app, name, req)` is its real binding.
-- A named app is kept for the lifetime of its route plus 30 s, then `deleteApp` (auth state persists in IndexedDB; re-entering recreates the app). The `deleteApp` timer is 5.2's (it owns the listeners).
+- **Auth** (`firebase/auth.ts`, 5.2): every use goes through `authOf(app)`, which calls `initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] })` once per app (cached). That is `getAuth`'s persistence order without its popup and redirect resolver, which no flow here uses (email link, custom token, anonymous) and which `getAuth` would put in the entry bundle; lint bans importing `getAuth`. A flow that needs a popup or redirect would have to pass the resolver at that call.
+- **Failure handling.** Firestore enforces App Check, so a failed token shows up as `permission-denied` on listeners and `unauthenticated` on callables, indistinguishable from a rules denial. On any such error the client calls `getToken(appCheck)` once as a probe: if it throws, show `BlockedScreen("appcheck")` ("We couldn't verify this browser. Turn off content blockers for this site and retry.") with a Retry button; if it succeeds, the denial is real. On a view listener (built in 5.2): a seat then runs the seat probe (section 3.3), and only a revoked token goes to `NeedsLink`; a spectator shows unavailable; every kind that is not revoked re-attaches with backoff (section 4.3). A denied poll or round read is ignored: the view listener is the trigger.
+- **Built in 5.1 and 5.2** (`firebase/apps.ts`, deps injectable): `gameApp` creates `game-{id}` once, then App Check, then the persistent Firestore cache, in that order; `defaultApp` does the same for the default app, so the host session is cached too (clearing that cache covers all of the host's games, which 5.7 must account for). `firebase/persistence.ts` holds the only `initializeFirestore` call; everything else uses `getFirestore(app)`. `firebase/callable.ts` `callCallable(name, req, deps)` adds `v`, parses with `CALLABLES[name].res` and throws a typed `CallError`; `session/live.ts` `callOn(app, name, req)` is its real binding.
+- A named app is kept for the lifetime of its routes plus 30 s (built in 5.2). Every `/g/:id*` route holds its game; 30 s after the last release the `GameSession` is disposed and `deleteGameApp` removes `game-{id}` (never the default app; nothing happens if it was never created). A new hold within the 30 s keeps both. Auth state stays in IndexedDB, so re-entering recreates the app, and nothing attaches or probes until `authStateReady()` has resolved. `deleteGameApp` also removes the `fire_app_check_game-{id}` div: App Check leaves it behind and a re-created app would add a second with the same id (read from the SDK source, firebase 13.4.0; unproven until a staging run with real App Check).
 
 ### 3.2 Session resolution at `/g/:gameId`
 
@@ -161,7 +164,7 @@ Resolution order (first match wins), implemented in `session/resolve.ts`:
 
 - **Host.** `sendSignInLinkToEmail(auth, email, { url: origin + "/host/finish?next=%2Fhost", handleCodeInApp: true })`; the email is kept in `localStorage["dc.hostEmail"]` for same-device completion, otherwise `/host/finish` asks for it (cross-device, LLD 4 section 3.1). After sign-in the client calls `hostProfile({v})` once (bootstrap, LLD 5 section 3.1) and `listGamesByHost`. UX cooldown: 60 s between sends, 5 per hour per browser. Sign-in errors map to copy: `auth/invalid-email`, `auth/expired-action-code`, `auth/invalid-action-code` ("This link has expired or was already used. Send a new one."), `auth/too-many-requests`, `auth/network-request-failed`.
 - **Installed iOS PWA** (LLD 4 oq 10): the email link opens in Safari, which has separate storage. `/host/finish` and Home both offer **"Paste your sign-in link"**: the user copies the link from the email, pastes it in the installed app, which calls `signInWithEmailLink(auth, email, pastedUrl)` (the code is consumed there). This needs no server work.
-- **Seat.** After `signInWithCustomToken` the SDK refreshes ID tokens hourly (LLD 4 section 4.5). Revocation detection does **not** rely on the `onIdTokenChanged` error callback: Firebase never invokes it for a failed background refresh. Instead the client detects a dead seat explicitly in two ways: (a) a forced refresh `getIdToken(true)` on the game app at session start, on `visibilitychange` to visible, on `online`, and on any listener `permission-denied`; a rejection with `auth/user-token-expired`, `auth/user-disabled`, `auth/user-not-found` or `auth/invalid-user-token` means the seat was reissued or removed (a network error is transient and retried); (b) any command or callable answering `NOT_AUTHORIZED` with `detail: "seat_revoked"` (next bullet). Either goes to `NeedsLink` (reissued, link replaced); built in 5.1 as `probeSeat`, `watchSeat` (start, visible, `online`) and `onNotAuthorized` in `session/seatProbe.ts`, with 5.2 attaching the `permission-denied` trigger and 5.3 the command trigger, unless a tombstone view (below) already explains a removal. A seat token minted before a reissue carries a stale `ep` (seat epoch) claim and is rejected by the server even if the SDK still holds it (LLD 4, K-B), so (b) catches what (a) cannot.
+- **Seat.** After `signInWithCustomToken` the SDK refreshes ID tokens hourly (LLD 4 section 4.5). Revocation detection does **not** rely on the `onIdTokenChanged` error callback: Firebase never invokes it for a failed background refresh. Instead the client detects a dead seat explicitly in two ways: (a) a forced refresh `getIdToken(true)` on the game app at session start, on `visibilitychange` to visible, on `online`, and on any listener `permission-denied`; a rejection with `auth/user-token-expired`, `auth/user-disabled`, `auth/user-not-found` or `auth/invalid-user-token` means the seat was reissued or removed (a network error is transient and retried); (b) any command or callable answering `NOT_AUTHORIZED` with `detail: "seat_revoked"` (next bullet). Either goes to `NeedsLink` (reissued, link replaced); built in 5.1 as `probeSeat`, `watchSeat` (start, visible, `online`) and `onNotAuthorized` in `session/seatProbe.ts`, with 5.2 attaching the `permission-denied` trigger and 5.3 the command trigger, unless a tombstone view or a deleted game already explains a removal (5.2: `gone` and `departed` are `SessionState` statuses set by `GameSession`, and `markNeedsLink` is ignored once either is set). A denied seat listener whose forced refresh succeeds, or fails transiently, is **not** a revocation: it re-attaches with backoff and the chip reads "Reconnecting"; a stale seat epoch is caught by `seat_revoked` on a command. A seat token minted before a reissue carries a stale `ep` (seat epoch) claim and is rejected by the server even if the SDK still holds it (LLD 4, K-B), so (b) catches what (a) cannot.
 - **Revoked-seat classification.** `assertSeatLive` failures arrive as `NOT_AUTHORIZED` with `detail: "seat_revoked"` (the L5 editor adds it to `DETAIL_BY_CODE`, conflict 6): go to `NeedsLink` with the replaced-link copy, no probe. Fallback while talking to a server without the detail: `NOT_AUTHORIZED` with no `detail` forces `getIdToken(true)`; a rejection with one of the codes above means revoked, success means an ordinary role rejection (generic copy).
 - **Spectator.** `signInAnonymously(gameAuth)`, `spectate({v, gameId})`, then `onSnapshot(views/spectator)`. `available:false`, or `permission-denied`/`view: null` on the doc, shows "Spectating isn't available for this game" (LLD 3 section 3.2). Spectator votes are held locally per game (`dc.votes.{gameId}`, LLD 2 oq 5).
 - **Leave this device** (`/g/:id/me`): call `unregisterPush` for this game (LLD 6 section 2.3), `signOut(gameAuth)`, delete the IDB seat secret and registry entry, remove this game's local keys (`dc.draft.{gameId}`, `dc.votes.{gameId}`, `dc.sel.{gameId}.*`, and `dc.intent.{gameId}.*` in `sessionStorage`; one `clearGameLocal(gameId)` in `lib/storage.ts`, shared with removal and the Gone screen), then `terminate` and `clearIndexedDbPersistence` for the game app (section 10.2). The seat itself stays (LLD 4 threat table). On a shared device the draft mirror would otherwise expose the previous player's unfinished cards (the cards are theirs, not yet pooled).
@@ -183,12 +186,12 @@ this.unsub = onSnapshot(viewRef, { includeMetadataChanges: true }, (snap) => {
 }, (err) => this.onListenError(err));                              // permission-denied: probe (3.1), spectator doc: "unavailable"
 ```
 
-- **Schema check before parsing.** The strict and loose `ViewDoc` schemas pin `schema` to a literal (LLD 5 section 2.5), so a doc written by a newer server would fail the parse and look like a client bug. The listener, the poll path and `getDocFromServer` all read the raw envelope `schema` first: above `VIEW_SCHEMA` goes straight to the hard-block update screen (section 8.5); only an equal schema is parsed.
+- **Schema check before parsing.** The strict and loose `ViewDoc` schemas pin `schema` to a literal (LLD 5 section 2.5), so a doc written by a newer server would fail the parse and look like a client bug. The listener and every server read (section 4.3) read the raw envelope `schema` first: above `VIEW_SCHEMA` goes straight to the hard-block update screen (section 8.5); only an equal schema is parsed. Round docs go through the same envelope check, loose parse and "Update needed" flag.
 - **Unknown enum values.** A newer server may add an enum member (for example a new `YouTurn`, `phase`, `status` or `audience`) without bumping `schema` (LLD 5 section 2.5). The loose schemas accept any string in enum positions (`z.union([z.enum(TUPLE), z.string()])`, conflict 21), so such a doc parses; the typed value then hits the default branch of the consuming `switch` (`screenFor` returns `unknown`) and shows the "Update needed" banner. Any other loose parse failure also routes to that banner, keeping the last good view.
 - One listener per open game, on one document (LLD 3: no `list` on views). The same snapshot carries the `draft` region (own draft, section 6.3).
-- **Rounds.** A single-document listener on `rounds/{view.resolved}` feeds the result panel. The History route (and `GameOver`) attaches `onSnapshot(query(collection(.., "rounds"), orderBy("round")))`; with the persistent cache the SDK syncs only deltas, so it also picks up the one permitted mutation (a `redacted` rewrite, LLD 3 ST13) that a cache-only read would miss. Doc ids are strings; order by the `round` field (LLD 2 section 7.1).
-- **`resolved` handshake (F6').** If `view.resolved = n` and `rounds/n` is not yet present, the result panel shows a skeleton (not a guess), polls `getDocFromServer` after 3 s and 10 s, and never renders names or card text for that round until the doc arrives. Names always come from `view.players[]` (round docs hold ids only).
-- **Cached boots.** A snapshot with `metadata.fromCache` is applied for fast paint but leaves `confirmed = false` (WC14): the connection chip reads "Saved copy", commands are disabled and the first server snapshot (or a `getDocFromServer`) flips `confirmed = true`. If no server snapshot arrives within 8 s the client calls `getDocFromServer` itself and, on failure, shows `offline`.
+- **Rounds.** A single-document listener on `rounds/{view.resolved}` (`game/rounds.ts`, built in 5.2) feeds the result panel; if it errors, the next view snapshot attaches it again. The all-rounds query is **not** built yet and has two owners: `GameOver` (5.6, #50) and the History route (5.7, #51). Each attaches `onSnapshot(query(collection(.., "rounds"), orderBy("round")))`; with the persistent cache the SDK syncs only deltas, so it also picks up the one permitted mutation (a `redacted` rewrite, LLD 3 ST13) that a cache-only read would miss. Doc ids are strings; order by the `round` field (LLD 2 section 7.1).
+- **`resolved` handshake (F6').** If `view.resolved = n` and `rounds/n` is not yet present, the result panel shows a skeleton (not a guess), makes a server read (section 4.3) after 3 s and 10 s, and never renders names or card text for that round until the doc arrives. Names always come from `view.players[]` (round docs hold ids only).
+- **Cached boots.** A snapshot with `metadata.fromCache` is applied for fast paint but leaves `confirmed = false` (WC14): the connection chip reads "Saved copy", commands are disabled and the first server snapshot (or a server read, section 4.3) flips `confirmed = true`. If no server snapshot arrives within 8 s of the listener being attached the client makes a server read itself and, if that fails, shows `offline` (as it does whenever the browser reports offline). A `permission-denied` read is an answer, so it does not mean offline; a tab hidden at 8 s tries again 8 s later until it is visible. Nothing shows before the first view; after it, chip precedence is offline, reconnecting, saved copy, live. A listener is attached only once the app's Auth has restored; the doc id is that uid, or `spectator`.
 
 ### 4.2 Version rule (V6, PJ10, LLD 2 section 8.4)
 
@@ -196,11 +199,13 @@ this.unsub = onSnapshot(viewRef, { includeMetadataChanges: true }, (snap) => {
 // game/viewReducer.ts  (pure; unit tested)
 const older = (v: number, r: number, sv: number, sr: number) => v < sv || (v === sv && r < sr);   // lexicographic (version, viewsRev)
 export function applyViewDoc(s: GameState, d: ViewDocLoose, src: "cache" | "server" | "poll"): GameState {
-  if (d.schema > VIEW_SCHEMA) return { ...s, blocked: "schema" };            // WC11: hard block (also checked on the raw doc, 4.1)
-  if (d.view === null) return { ...s, spectatorUnavailable: true };         // disabled spectator doc
-  if (s.view && older(d.view.version, d.viewsRev, s.view.version, s.viewsRev)) return s;   // WC1: stale, discard (equal pair is accepted: identical content)
+  // The envelope schema is checked on the raw doc before any parse (4.1); a parsed doc cannot carry a newer one.
+  if (d.view === null) return { ...s, spectatorUnavailable: true };         // disabled spectator doc: keep the last view
+  const draftRegion = applyDraftRegion(s.draftRegion, d);                    // ordered by draftSeq, so it applies even to a stale view region
+  if (s.view && older(d.view.version, d.viewsRev, s.view.version, s.viewsRev)) return { ...s, draftRegion };   // WC1: stale view, discard (equal pair is accepted)
   const confirmed = s.confirmed || src !== "cache";
-  return { ...s, view: d.view, viewsRev: d.viewsRev, confirmed, draftRegion: applyDraftRegion(s.draftRegion, d) };
+  const spectatorUnavailable = src === "cache" && s.spectatorUnavailable;    // a cached view does not lift a denial
+  return { ...s, view: d.view, viewsRev: d.viewsRev, draftRegion, confirmed, spectatorUnavailable };
 }
 export function applyDraftRegion(r: DraftRegion, d: ViewDocLoose): DraftRegion {
   return d.draftSeq !== undefined && d.draftSeq >= r.seq ? { seq: d.draftSeq, draft: d.draft ?? null } : r;   // ordered by draftSeq, not version
@@ -220,11 +225,13 @@ export function applyCommandResult(s: GameState, r: { view: GameViewLoose; versi
 
 | Trigger | Action |
 |---|---|
-| Mount, `visibilitychange` to visible, `pageshow` (bfcache), `online` | `getDocFromServer(viewRef)` through `applyViewDoc(..., "poll")` |
-| Visible and no server snapshot for 120 s | Same poll (cost: about 30 reads per hour per open tab) |
-| Listener error | Backoff re-attach (1, 2, 4, 8, max 30 s); polling continues meanwhile at 30 s |
+| Mount, `visibilitychange` to visible, `pageshow` (bfcache), `online` | Server read of `viewRef` through `applyViewDoc(..., "poll")` |
+| Visible and no server snapshot for 120 s | Same poll (cost: about 30 reads per hour per open tab; billing of the transaction's commit is not measured) |
+| Listener error | Backoff re-attach (1, 2, 4, 8, 16, max 30 s), reset by a listener server snapshot; polling continues meanwhile at 30 s |
 | Command response | Apply `response.view` immediately through `applyCommandResult` (4.2) |
 | Hidden tab | Listener stays (the SDK manages it); no polling |
+
+**A server read is a transaction `get`** (`firebase/serverRead.ts`: `runTransaction(db, (tx) => tx.get(ref))`), not `getDocFromServer`. While a listener on the document is active, `getDocFromServer` is answered from that listener's snapshot, marked `fromCache: false`, and nothing is sent, so it cannot back up a stale listener. Observed against the Firestore emulator with this repo's rules (issue #46; Node build of firebase 13.4.0, the connection frozen while the server moved on): `getDocFromServer` returned the old version with 0 bytes sent; the transaction waited for the server and then returned the new one. The same rules allow the transaction for a seat's and a non-seat's own view, the spectator view and rounds, report a missing doc as missing, and still deny what a `get` denies; with the server unreachable it rejected `unavailable` after about 7.5 s. A connection that hangs without failing leaves the read pending, so it does not show `offline`. The same stale answer and the same fix were then seen in a browser build in headless Chrome. Those checks were probes; no end-to-end test has made them. E4, with the stalled stream, is listed for 5.4 (#48), and its join flow alone does not exercise it.
 
 C2 holds because nothing depends on having seen an earlier snapshot: a tab closed for days boots, reads one view doc and at most the latest round doc.
 
@@ -232,28 +239,39 @@ C2 holds because nothing depends on having seen an earlier snapshot: a tab close
 
 ### 5.1 Types and call path
 
-`commands/client.ts` wraps the `call()` helper generated from `CALLABLES` (LLD 5 section 3.3). Every request carries `v = CONTRACT_V`; every response is checked for `sv`.
+`commands/client.ts` is one command client per `GameSession`, reached as `session.send`. It calls the `command` callable through `callCallable` (LLD 5 section 3.3), which adds `v = CONTRACT_V` and parses the response leniently (`CommandResponseLooseSchema`, LLD 5 section 2.6): added fields pass, and `reason`, `detail` and view enums are any string. The other callables still parse strictly; each moves to a loose schema with the step that first calls it from a screen (`rejoin`, `joinGame`, `lobbyInfo`, `spectate`, `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`: #48; `deleteGame`, `reissueRejoinLink`: #51). `sv > CONTRACT_V` (the reload banner) is #52.
 
 ```ts
 type Slot = "submit" | "pick" | "host" | "draft" | "lifecycle" | `vote:${number}`;
-interface Intent<T extends ClientCommandType = ClientCommandType> {
-  id: string; slot: Slot; type: T; payload: PayloadOf<T>;
-  key: string;                       // lowercase UUIDv4, minted ONCE per user intent (WC3)
-  expectedVersion?: number;          // view.version at tap time, for the five commands that require it; frozen on the intent
-  attempts: number; phase: "pending" | "backoff" | "still_trying" | "done";
-}
-async function send<T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Promise<Outcome> {
-  const slot = slotFor(type, payload);
-  const existing = this.inflight.get(slot);
-  if (existing) return existing.promise;                               // a second tap on the same slot does nothing
-  const i: Intent<T> = { id: uuid(), slot, type, payload, key: uuid(), attempts: 0, phase: "pending",
-    ...(REQUIRES_EXPECTED.has(type) ? { expectedVersion: this.state.view!.version } : {}) };
-  sessionStorage.setItem(`dc.intent.${this.gameId}.${slot}`, i.key);   // survives a reload of the same tab; cleared on a definitive answer
-  return this.run(i);
-}
+type SlotState = { type: ClientCommandType; phase: "pending" | "backoff" | "still_trying" | "limited"; until?: number };
+type Message = { key: MessageKey; params?: Record<string, string | number> };
+type Outcome =
+  | { kind: "applied"; replay: boolean; draftSeq?: number }
+  | { kind: "rejected"; reason: string; detail?: string; message: Message; retryAfterMs?: number }  // a definitive body
+  | { kind: "failed"; message: Message }   // definitive, no body: bug, limit, sign-in, outdated
+  | { kind: "unconfirmed" }                // superseded, disposed or blocked: unknown, never success
+  | { kind: "busy" }                       // another command holds the slot
+  | { kind: "unavailable" };               // nothing sent: not confirmed (WC14), no view, disposed or blocked
+
+send<T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Promise<Outcome>;  // never rejects
+retry(slot: Slot): void;                                                              // same request, same key
+readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get" | "subscribe">;
 ```
 
-`REQUIRES_EXPECTED = {confirmSubmission, writeIn, closeSubmissions, pickWinner, passJudging}` (LLD 5 section 2.4); `expectedVersion` is the version of the view the user was looking at when they tapped (never a computed value) and is **not** recomputed on retries (LLD 5 section 6.2).
+| Slot | Commands |
+|---|---|
+| `submit` | `confirmSubmission`, `writeIn`, `redraw` |
+| `pick` | `pickWinner` |
+| `draft` | `saveDraft` |
+| `lifecycle` | `startGame`, `finishWriting`, `leave`, `endGame` |
+| `host` | `updateSettings`, `removePlayer`, `removeCard`, `closeSubmissions`, `passJudging` |
+| `vote:{round}` | `castVote` |
+
+The map is a `Record` over the command types, so a new type is a compile error.
+
+- **Minted once** (WC3): the key (a lowercase UUIDv4), a JSON copy of the payload (which also drops `undefined` values: the SDK would send them as `null`) and, for `REQUIRES_EXPECTED = {confirmSubmission, writeIn, closeSubmissions, pickWinner, passJudging}` (LLD 5 section 2.4), `expectedVersion = view.version` at the tap. Retries send that same request (LLD 5 section 6.2).
+- **Stored key:** `dc.intent.{gameId}.{slot}` is written at mint and removed on a definitive answer. Nothing reads it (conflict 14).
+- **A second send on a held slot.** While `pending` or `backoff`: the same type and payload returns the same promise and sends nothing; anything else is `busy`. In `still_trying`: the same type and payload retries with its key only while `view.version` is what it was at mint; otherwise, as for a different command, the new tap supersedes it (the old send resolves `unconfirmed`, the new one has a new key and the current `expectedVersion`). Without the version check an empty payload (`redraw`, `closeSubmissions`, `passJudging`) would resend an earlier round's command. A superseding tap is guarded the same way a reload is (5.2): `expectedVersion` and the ledger. The manual `retry(slot)` and the `online` event still resend the held request with its key.
 
 ### 5.2 Lifecycle and retries
 
@@ -261,37 +279,44 @@ async function send<T extends ClientCommandType>(type: T, payload: PayloadOf<T>)
 stateDiagram-v2
     [*] --> Pending: tap (key minted, slot locked, UI shows "Sending")
     Pending --> Applied: ok:true (view applied via applyCommandResult)
-    Pending --> Definitive: ok:false (any ErrorCode), invalid-argument, resource-exhausted
+    Pending --> Definitive: ok:false (any reason), invalid-argument, resource-exhausted
     Pending --> Backoff: aborted, unavailable, deadline-exceeded, network (same key)
-    Backoff --> Pending: delay 0.5,1,2,4,8 s full jitter, max 5 retries
-    Backoff --> StillTrying: retries exhausted ("Not confirmed yet", manual Retry, same key)
-    StillTrying --> Pending: tap Retry / online event
+    Backoff --> Pending: delay 0.5,1,2,4,8 s full jitter, max 5 retries; online or Retry skips the wait
+    Backoff --> StillTrying: retries exhausted ("Couldn't confirm. Tap to retry.")
+    StillTrying --> Pending: tap Retry / online event (full schedule again)
     Pending --> Blocked: CLIENT_OUTDATED (hard block screen)
     Pending --> Pending: unauthenticated -> refresh App Check + ID token once, same key
     Applied --> [*]
-    Definitive --> [*]: render copy (section 9.5), key discarded
+    Definitive --> [*]: render copy (section 9.4), key discarded
 ```
 
 Rules (binding table of LLD 5 section 6.5, specialized):
 
 | Outcome | Client action |
 |---|---|
-| `ok:true` | Apply `view` via `applyCommandResult` (4.2), key discarded. A `replay: true` is treated the same |
-| `ok:false` | Definitive: render copy for `reason` and `detail`; never auto-retry; discard key |
-| `RATE_LIMITED` | Disable the slot for `retryAfterMs` and show the countdown |
-| `aborted`, `unavailable`, `deadline-exceeded` | Backoff with the same key (timeout is 35 s client side, LLD 5 section 6.4) |
-| `internal` | The Functions web SDK reports a failed `fetch` as `internal` as well (conflict 7): if `navigator.onLine === false` use the full backoff schedule, else retry once after 1 s, then surface "Couldn't confirm. Tap to retry." keeping the key |
-| `unauthenticated` | Refresh the App Check token and ID token once, retry with the same key; then the sign-in or `NeedsLink` flow |
-| `failed-precondition` + `CLIENT_OUTDATED` | Stop issuing calls; hard-block screen (section 8.5) |
+| `ok:true` | Discard the key, then apply `view` via `applyCommandResult` (4.2): a `leave` tombstone disposes the session inside the apply, so the intent is settled first. A `replay: true` is treated the same. The listener can also deliver that tombstone before the response (below) |
+| `ok:false` | Definitive: copy for `reason` and `detail`; never auto-retry; discard key; side effects in section 9.4 |
+| `RATE_LIMITED` | The slot is `limited` until `retryAfterMs` (1000 ms if the body has none) has passed; a send meanwhile gets the same rejection (remaining time) without a call |
+| `aborted`, `unavailable`, `deadline-exceeded` | Backoff with the same key (timeout is 35 s client side on every callable, LLD 5 section 6.4) |
+| `internal`, an unparseable response, any unrecognised code | The Functions web SDK reports a failed `fetch` as `internal` as well (conflict 7): if `navigator.onLine === false` use the full backoff schedule, else retry once after 1 s, then `still_trying`, keeping the key |
+| `unauthenticated` | Refresh the App Check token and ID token once, retry with the same key. Again: probe App Check (a failure blocks); otherwise `failed` ("Please sign in again."), and a seat is probed (`onNotAuthorized` with no detail; a revoked one goes to `NeedsLink`). A host is never probed as a seat |
+| `failed-precondition` + `CLIENT_OUTDATED` | Hard-block screen (section 8.5); no further calls; the other pending sends resolve `unconfirmed` |
+| `invalid-argument` | Definitive client bug; no retry |
 | `resource-exhausted` (`LIMIT_REACHED`) | Definitive: "This game has reached its limit." |
-| `deleteGame` `NOT_FOUND` | Treated as success (LLD 3 section 6.4, LLD 5 table) |
+| `deleteGame` `NOT_FOUND` | Treated as success (LLD 3 section 6.4, LLD 5 table). Not a `command`; 5.7 (#51) |
 
-An unknown outcome is **never** rendered as success (WC4): the UI reads "Not confirmed yet" until a view shows the effect (for example `you.yourSubmission` is set) or a definitive response arrives. A reload with an unresolved intent simply shows the current view; the user acts again with a new key, and `expectedVersion` plus the ledger keep that safe.
+When the retries are exhausted the promise stays pending until a definitive answer, a supersede, dispose or a hard block, so a screen drives its spinner from the slot state, not from the promise. Dispose and a hard block cancel every timer, resolve every pending send `unconfirmed` and ignore a late response. A session is disposed 30 s after the last `/g/:id*` route releases it (3.1), so that is as long as a retry loop lives; what was unsent or unconfirmed is then dropped without notice, and the next tap uses a new key, as after a reload.
+
+One exception: a pending `leave` when the session becomes `departed`. The server writes the tombstone in the command's transaction, so the listener can deliver it before the callable answers. The player is out either way, so the intent key is removed, and the outcome follows the tombstone's reason. `left` is written only by the player's own leave, and `gone` is what a lobby leave leaves behind: `applied` (`replay: false`), the view showing the effect. A host removal in the lobby also reads `gone` and cannot be told apart; the end state and the follow-up are the same. `removed` means the host removed the player before the leave committed: `unconfirmed`, never success.
+
+Proven with fake deps only. Real callable error codes, the 35 s timeout, the App Check and ID token refresh and the real listener ordering are unproven; they are listed for 5.4 (#48), whose join flow need not send a `command` at all.
+
+An unknown outcome is **never** rendered as success (WC4): the UI reads "Couldn't confirm" until a view shows the effect (for example `you.yourSubmission` is set) or a definitive response arrives. A reload with an unresolved intent simply shows the current view; the user acts again with a new key, and `expectedVersion` plus the ledger keep that safe.
 
 ### 5.3 STALE and optimistic policy
 
 - **Policy: no optimistic UI for game state (WC2).** The "submitted" state, the winner highlight and the round change appear only after a view is applied. Allowed purely local effects: selecting a card, typing a draft, a spinner on the confirm button, disabling a slot.
-- **`STALE`** (LLD 5 section 6.2): do not resend. Keep the local selection if its card id still exists in the (re-delivered) hand or reveal list, otherwise clear it, show the toast "The round changed while you were choosing", and let the listener re-render. If the change was a withdrawn card (a player left or the host passed judging, LLD 2 oq 8) the toast is the same and nothing marks whose card it was.
+- **`STALE`** (LLD 5 section 6.2): do not resend. Keep the local selection if its card id still exists in the (re-delivered) hand or reveal list, otherwise clear it, show the toast "The round changed while you were choosing", and let the listener re-render. The command client only reports `rejected` and never resends; keeping or clearing the selection and showing the toast belong to the round screens (5.5, #50). If the change was a withdrawn card (a player left or the host passed judging, LLD 2 oq 8) the toast is the same and nothing marks whose card it was.
 - **Multi-tab double submit.** Tab B's `confirmSubmission` after tab A's returns `ALREADY_SUBMITTED`, rendered as information ("You've already played this round"), then the view shows the submission.
 
 ## 6. Local-only state, drafts, offline, multi-tab
@@ -352,7 +377,7 @@ export function merge3(base: string[], local: string[], remote: string[]): strin
 | Situation | Behavior |
 |---|---|
 | Offline open | Precached shell loads; Firestore cache paints the last view, chip "Saved copy", commands disabled until a server snapshot (WC14); History from cache; "Copy my link" works; drafts editable and mirrored locally |
-| Offline command | Not queued across reloads. A tap while offline starts the retry loop; the UI says "Waiting for a connection. Not played yet." The loop continues while the page is open and restarts on `online`; the same key and frozen `expectedVersion` make it safe |
+| Offline command | Not queued across reloads. A tap while offline starts the retry loop; the UI says "Waiting for a connection. Not played yet." The loop lasts while the game session is held (the `/g/:id*` routes plus 30 s, section 3.1) and restarts on `online`; the same key and frozen `expectedVersion` make it safe. After that the intent is dropped, and the next tap uses a new key, as after a reload (5.2) |
 | Reconnect | `online` triggers: poll, draft flush, intent resume, token refresh |
 | Two tabs, same seat | One Firestore cache and listener fan-out via the multi-tab manager; each tab has its own selection (sessionStorage) and its own command client. Races end as `ALREADY_SUBMITTED` or `STALE`. Push registration and the `receipts` write are serialized with `navigator.locks` |
 | Two devices, same seat (rejoin link) | Independent sessions on one uid and one view doc; both receive every snapshot; each registers its own `deviceId` for push (LLD 6, up to 5); a host reissue kills both (they land in `NeedsLink`); drafts converge via `draftSeq` and `merge3` |
@@ -381,7 +406,7 @@ The **round result** is not a turn: when `view.resolved > registry.lastSeenResol
 
 ### 7.2 Screen and flow inventory
 
-Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 section 2.4) or callables. Empty/loading/error states common to all game screens: loading = skeleton shaped like the screen until the first applied view; connection chip states `live`, `Saved copy`, `Offline`; errors per section 9.5 appear as a toast, or inline for form fields.
+Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 section 2.4) or callables. Empty/loading/error states common to all game screens: loading = skeleton shaped like the screen until the first applied view; connection chip states `Saved copy`, `Offline`, `Reconnecting` (hidden when live); errors per section 9.5 appear as a toast, or inline for form fields.
 
 | Screen | Shown when | View fields rendered | Cmds | Empty / loading / error specifics |
 |---|---|---|---|---|
@@ -642,7 +667,9 @@ English only in v1, but no hard-coded strings: all copy lives in `i18n/en.ts` (`
 
 ### 9.4 Typed error copy (WC13)
 
-`errorCopy.ts` is `Record<ErrorCode, ErrorCopy>` over the `ERROR_CODES` tuple of `@dc/contracts`, with optional per-`detail` overrides typed from `DETAIL_BY_CODE`, so adding a code or detail is a compile error until copy exists. A test also iterates both tables at runtime.
+`commands/errorCopy.ts` holds a table over `ErrorCode` of `@dc/contracts`, with per-`detail` entries typed from `DETAIL_BY_CODE`, so adding a code or detail is a compile error until copy exists. A test also iterates both tables at runtime. `errorCopy(reason, detail?, context?: "join" | "removeCard" | "removePlayer")` returns a message key; an unknown reason is the generic error, an unknown detail its code's copy. Codes with only detail rows below also have a bare fallback (`CONTENT_REJECTED` "That text can't be used. Change it and try again.", `NOT_PLAYABLE` "That can't be done right now."), and a bare `NOT_FOUND` with no context is the pick, vote and remove card copy.
+
+Of the recovery column the command client (5.3) does: the re-sync (`NOT_AUTHORIZED` and `WRONG_PHASE` without a detail; `NOT_FOUND` from `pickWinner`, `castVote`, `removeCard`, `removePlayer`), the seat's `NOT_AUTHORIZED` (`seat_revoked` straight to `NeedsLink`, no detail probes) and the `RATE_LIMITED` slot lock. The rest belongs to whoever renders the screen: field focus, navigation and hiding or highlighting controls to the screen that sends the command (#48 to #50), selection to #50, clearing the seat registry entry and cache of a revoked seat (WC15) to #51.
 
 | Code (detail) | User text | Recovery |
 |---|---|---|
@@ -667,7 +694,8 @@ English only in v1, but no hard-coded strings: all copy lives in `i18n/en.ts` (`
 | `NOT_FOUND` (join) | "We couldn't find that game. Check the code, or ask for the invite link. It may also be full." | Edit code |
 | `NOT_FOUND` (rejoin link) | "This link doesn't work any more. Ask the host for a new one." | `NeedsLink` |
 | `NOT_FOUND` (`seat_replaced`) | "Your link was replaced. Ask the host for the latest one." | `NeedsLink` |
-| `NOT_FOUND` (pick, vote, remove) | "That card is no longer in the game." | Re-sync, clear selection |
+| `NOT_FOUND` (pick, vote, remove card) | "That card is no longer in the game." | Re-sync, clear selection |
+| `NOT_FOUND` (remove player) | "That player is no longer in the game." | Re-sync |
 | `NOT_PLAYABLE` (`players`) | "You need at least 3 players to start." | None |
 | `NOT_PLAYABLE` (`minimums`, `below_minimum`) | "The game doesn't have enough cards for that." For `removeCard`: "Removing this would leave too few cards to keep playing. You can end the game instead." | None; host console highlights End game |
 | `NOT_PLAYABLE` (`no_submissions`) | "Nobody has played yet, so there's nothing to reveal." | None |
@@ -677,7 +705,7 @@ English only in v1, but no hard-coded strings: all copy lives in `i18n/en.ts` (`
 | `VARIANT_UNAVAILABLE` | "That option is off in this game, or you've already used it." | Hide control |
 | `VARIANT_UNAVAILABLE` (`vote_cap`) | "This game has reached its voting limit." | None |
 
-Gates and failures: `CLIENT_OUTDATED` "Update required" (reload); `unauthenticated` "Please sign in again" (refresh once, then `NeedsLink` or sign-in); `invalid-argument` (shape) "Something went wrong in the app. Reload and try again" (client bug, no retry); `aborted`/`unavailable`/`deadline-exceeded` "Still trying..." then "Couldn't confirm. Tap to retry."; `internal` "Something went wrong. Try again."; `resource-exhausted` "This game has reached its limit."; App Check probe failure "We couldn't verify this browser."
+Gates and failures: `CLIENT_OUTDATED` "Update required" (reload); `unauthenticated` "Please sign in again" (refresh once, then `NeedsLink` or sign-in); `invalid-argument` (shape) "Something went wrong in the app. Reload and try again" (client bug, no retry); `aborted`/`unavailable`/`deadline-exceeded` "Still trying..." then "Couldn't confirm. Tap to retry."; `internal` on a command "Couldn't confirm. Tap to retry." (the outcome is unknown); offline "Waiting for a connection. Not played yet." (screens pick among the three from the slot state and `conn`); `resource-exhausted` "This game has reached its limit."; App Check probe failure "We couldn't verify this browser."
 
 ## 10. Performance and resilience
 
@@ -690,7 +718,12 @@ Gates and failures: `CLIENT_OUTDATED` "Update required" (reload); `unauthenticat
 | Service worker | 40 KB | same |
 | CSS | 20 KB | same |
 
-`check-web-size.ts` (built in #14) takes a KB as 1000 bytes and measures level-9 gzip. Entry is `index.html` plus every script, modulepreload and stylesheet it references; a lazy chunk is any other `.js` file; the service worker is `sw.js` (skipped while none exists); CSS is checked per file; a missing `dist/index.html` or a referenced file that is absent is a failure. Until the `/g/:id` route exists the entry is the placeholder shell, so the 300 KB budget is re-proven in 5.1 and 5.8.
+`check-web-size.ts` (built in #14) takes a KB as 1000 bytes and measures level-9 gzip. Entry is `index.html` plus every script, modulepreload and stylesheet it references; a lazy chunk is any other `.js` file; the service worker is `sw.js` (skipped while none exists); CSS is checked per file; a missing `dist/index.html` or a referenced file that is absent is a failure. Until the `/g/:id` route exists the entry is the placeholder shell, so the 300 KB budget is re-proven in 5.1 and 5.8. With the data layer (5.2, #46) the entry measures 256.4 KB. Two web-only changes keep it there; without them it was 306.0 KB:
+
+- **`re2js` is stubbed.** `vite.config.ts` aliases `re2js` to `apps/web/re2js-stub.js`, whose `RE2JS.compile` throws. In `@firebase/firestore` 4.20.0 the browser build imports it in `dist/common-*.esm.js` (`RE2JS.compile`, used only by the pipeline expressions `like`, `regex_contains` and `regex_match`, reached only through `isPipeline` branches), plus bare `import 're2js'` lines in `index.esm.js` and `pipelines.esm.js`; no other installed package imports it. This app runs no pipelines. **Risk on a Firebase upgrade:** a version that uses `re2js` elsewhere would throw at run time, not at build time, so re-check the import sites on every upgrade. `scripts/web-build.test.ts` fails if the alias stops applying (the library back in the bundle).
+- **No popup or redirect resolver.** Auth is created by `authOf` (section 3.1) instead of `getAuth`.
+
+Checked once with a throwaway page in headless Chrome against the emulators (#46), using the real `authOf`, persistence, server read and alias: anonymous sign-in, the session restored after a reload, the cached snapshot painted, a document listener, a rounds query and server reads, with no stub error. Custom-token and email-link sign-in, the app itself and production are unproven until the 5.4 end-to-end flow and staging.
 
 Lazy chunks: `messaging` (loaded when notifications are enabled), Host console, History, Settings editors, writing prompts, sign-in (email-link helpers). Firebase is imported by function only (`firebase/app`, `auth`, `firestore`, `functions`, `app-check`, `messaging`); no Analytics, Storage, Database or compat packages (lint bans `firebase/compat`). Contracts are imported through the package index so zod tree-shakes to the schemas used. Images are SVG or small PNG; fonts are the system stack (no web font blocking render).
 
@@ -706,8 +739,8 @@ Persistent local cache with `persistentMultipleTabManager()`, per app. Implicati
 ### 10.3 Resilience
 
 - **Error boundaries.** One at the app root (reload screen with "Copy diagnostics"), one per route, and one around each game screen so a rendering bug in `JudgeReveal` cannot blank the whole app; boundaries log nothing (no card text); the diagnostics string holds app version, `CONTRACT_V`, last `sv`, last error codes and no identifiers or text.
-- **Flaky networks.** All calls use the retry layer (5.2); listeners re-attach with backoff; the connection chip shows `live`, `Saved copy`, `Offline`, `Reconnecting`.
-- **Loading skeletons** match each screen's layout (hand: seven card slots; reveal: n bars; progress list), shown until the first applied view or round doc, with a 10 s escape to a retry card.
+- **Flaky networks.** All calls use the retry layer (5.2); listeners re-attach with backoff; the connection chip shows `Saved copy`, `Offline` or `Reconnecting`, and nothing when live or before the first view (the mockup's "Live" chip is a design aid only).
+- **Loading skeletons** match each screen's layout (hand: seven card slots; reveal: n bars; progress list), shown until the first applied view or round doc, with a 10 s escape to a retry card. The skeletons and the retry card are built with each screen (5.4 to 5.6).
 - **Analytics.** None (section 1). Errors are visible to us only through server metrics (`dc_client_outdated_total`, `dc_api_invalid_total`, `dc_appcheck_denied_total`, LLD 5 section 9). No card text, names, secrets or ids leave the device other than in the calls that need them.
 
 ## 11. Testing
@@ -715,7 +748,7 @@ Persistent local cache with `persistentMultipleTabManager()`, per app. Implicati
 ### 11.1 Component tests (`bun test apps/web/src`, LLD 0 section 6)
 
 - Runner: `bun test` with `--preload apps/web/test/setup.ts` (happy-dom global registration), `@testing-library/react`, `@testing-library/user-event`. Vite-only imports (`virtual:pwa-register`, `import.meta.env`) go through `src/firebase/config.ts` and a small `test/fakes` so tests need no Vite. Conflict 10 covers the CI wiring.
-- **Fixture strategy.** The Projector's golden tests (LLD 2 section 11.5) export each `(state, viewer)` cell as a committed `ViewDoc` at `packages/contracts/fixtures/views/{state}__{viewer}.json` (43 cells, cell name with `/` → `__`; regenerated by `bun run fixtures:views`, which CI runs immediately before `git diff --exit-code`; a change to a golden still needs its `PROJECTOR_REV` bump). These are view-region docs only (no `draft`/`draftSeq`; the Store writes the draft region on a draft save, the web reads it from its own `ViewDoc`, and the tests that need it compose it in 5.5), so the files hold `players[].name` but no standalone `RoundDoc` (5.5/5.6 export round fixtures if their tests need them). The loader (`test/fixtures.ts`, planned for 5.1/5.2) will load them and parse with `ViewDocLooseSchema`, so a schema drift fails there. A `FakeSession` implements the `GameSession` interface with a scripted command client. As built in #31: `packages/contracts/test/views-fixtures.test.ts` parses all 43 files with the loose schema, and the exporter is test-side code in `packages/engine/test/project/`.
+- **Fixture strategy.** The Projector's golden tests (LLD 2 section 11.5) export each `(state, viewer)` cell as a committed `ViewDoc` at `packages/contracts/fixtures/views/{state}__{viewer}.json` (43 cells, cell name with `/` → `__`; regenerated by `bun run fixtures:views`, which CI runs immediately before `git diff --exit-code`; a change to a golden still needs its `PROJECTOR_REV` bump). These are view-region docs only (no `draft`/`draftSeq`; the Store writes the draft region on a draft save, the web reads it from its own `ViewDoc`, and the tests that need it compose it in 5.5), so the files hold `players[].name` but no standalone `RoundDoc` (5.5/5.6 export round fixtures if their tests need them). The loader (`apps/web/test/fixtures.ts`, built in 5.2) reads them raw (`raw`) or parsed with `ViewDocLooseSchema` (`parsed`), so a schema drift fails there. `test/fakes/fakeGameDeps.ts` drives a real `GameSession` with a manual clock, recorded listeners and a scripted `command` transport (5.3: each call is recorded and answered by the test). As built in #31: `packages/contracts/test/views-fixtures.test.ts` parses all 43 files with the loose schema, and the exporter is test-side code in `packages/engine/test/project/`.
 
 | Test | Assertion |
 |---|---|
@@ -751,7 +784,7 @@ Multiple browser contexts play one game against the Node bundle with `PUSH_SENDE
 | E1 | Host signs in (emulator oobCode), creates game, 3 players join by code and invite | Join in under 10 s with no account; room code and link work; name conflicts show copy |
 | E2 | Write cards (offline typing, reload mid-draft, second tab) | Draft restored; counters from `you.cardsLeft`; Finish gated; `ready` screen |
 | E3 | Play a full round to a winner and to FINISHED | Hand, submitted, judge reveal, result panel, over/history; reveal order stable across reload and `passJudging`; no owners before result |
-| E4 | Return after reload / closing the browser | Same screen and hand; cached paint then confirmed; "Saved copy" chip offline |
+| E4 | Return after reload / closing the browser | Same screen and hand; cached paint then confirmed; "Saved copy" chip offline; with the listener's stream stalled, a poll returns the server's newer version (section 4.3) |
 | E5 | Rejoin on a second device via `#k` link | Fragment stripped after redeem; both devices live; host reissue sends the first to `NeedsLink`; old link shows invalid-link copy |
 | E6 | STALE | Judge selects a card, host passes judging, judge confirms: `STALE` toast, selection cleared, no state change |
 | E7 | Removed player | Local draft, votes, selection and intent keys cleared; tombstone screen, "Watch" fallback to spectator doc; spectator-disabled message |
@@ -813,14 +846,14 @@ Multiple browser contexts play one game against the Node bundle with `PUSH_SENDE
 4. **iOS storage isolation.** Safari and the installed PWA do not share storage, and the host email link opens in Safari (LLD 4 oq 10). Resolved with "Copy your link, install, paste on Home" and the paste-sign-in-link path for hosts. Unverified: whether Add to Home Screen seeds the PWA with the current URL (which would carry `#k`); needs a device test, and the paste path stays regardless.
 5. **UI limits are not exported by contracts. RESOLVED by the LLD 5 editor (item 12).** `@dc/contracts` exports `TEXT_LIMITS = {name: 24, card: 80, pitch: 140}` (code points); the client imports it for every counter and client-side hint and keeps no mirrored constants. A test asserts the counters read `TEXT_LIMITS`.
 6. **Revoked seat has no `detail` (LLD 4 ID3, LLD 5 section 5).** `assertSeatLive` failures are an undifferentiated `NOT_AUTHORIZED`; the client probes with `getIdToken(true)` (3.3). **RESOLVED by the LLD 5 editor:** `DETAIL_BY_CODE.NOT_AUTHORIZED` gains `seat_revoked`; copy and recovery are in section 9.4. The `getIdToken(true)` probe remains only as a fallback.
-7. **Functions web SDK reports a failed fetch as `internal`**, so LLD 5's "one retry on `internal`" would give up quickly on a flaky connection. The client checks `navigator.onLine` and treats an offline `internal` as transient (5.2). To confirm with an emulator test that blocks the network; if `unavailable` is reported instead, the special case goes away.
+7. **Functions web SDK reports a failed fetch as `internal`**, so LLD 5's "one retry on `internal`" would give up quickly on a flaky connection. The client checks `navigator.onLine` and treats an offline `internal` as transient (5.2). To confirm with an emulator test that blocks the network; if `unavailable` is reported instead, the special case goes away. Read in the source of `@firebase/functions` 0.14.0 (#47): a thrown `fetch` becomes status 0, which maps to `internal`. Read, not observed, so this stays open.
 8. **`CONTENT_REJECTED` on `saveDraft` does not identify the card.** The client flags cards changed since the last accepted save (6.3). A cleaner contract would be an optional `rejection.index` (requires an LLD 5 schema change and an Engine detail); not requested for v1.
 9. **Host who left their seat cannot sit again (LLD 4 oq 7).** No "sit down" action is offered; such a host sees the Board plus console. A host `takeSeat` command would change that.
 10. **LLD 0 test and CI wiring. Partly resolved (issue #13).** Done: `test:web` exists and runs under happy-dom (via `@happy-dom/global-registrator`, preloaded from `apps/web/test/setup.ts`), the root `test` does not include `apps/web/src`, and a leak-guard test proves the DOM is absent there; the CI step for `test:web` is #16. **Further resolved (issue #45, 5.1):** `wouter` is added (exact-pinned). Playwright is deferred: `@playwright/test`, `@axe-core/playwright` and the real `test:e2e` move from 5.1 to 5.4 (#48), the first step with screens to drive; nothing in 5.1 needs a browser. `@testing-library/user-event` still waits for the first interaction test. **Further resolved (issue #14):** `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite`, `react`, `react-dom`, `firebase`, `@testing-library/react` and `@testing-library/dom` are added (exact-pinned) with a minimal DOM render test, and `scripts/check-web-size.ts` exists. Still open: `vite-plugin-pwa` with its `workbox-*` (5.8, with the service worker), `@testing-library/user-event` (with the first interaction test), `@playwright/test` and `@axe-core/playwright` (5.4, #48; the real `test:e2e` and the e2e CI job come with them, so `test:e2e` stays a placeholder until then). Playwright installs only chromium in LLD 0 (the Pixel profile is Chromium, but WebKit and Firefox need `playwright install` for the nightly job).
 11. **Fixture export. RESOLVED by #31.** `packages/contracts/fixtures/views/*.json` holds the 43 golden cells as committed `ViewDoc`s (view region only; no draft), exported by the engine's test-side `bun run fixtures:views` and parsed with `ViewDocLooseSchema` in `packages/contracts/test/views-fixtures.test.ts`. The coupling is the files, not an import: contracts still imports no engine (LLD 0 P5). CI `verify` regenerates them immediately before `git diff --exit-code`, so a golden that is not re-exported fails.
 12. **Hosting headers. Partly resolved (issue #14).** Done: `firebase.json` serves `Referrer-Policy: no-referrer` on `**` (and `index.html` carries the same as a meta tag), plus the no-cache and immutable cache headers; asserted under the Hosting emulator by `bun run test:hosting`. `/__/` needs no exclusion from the SPA rewrite: on the Hosting emulator a `**` rewrite does not swallow `/__/firebase/init.json` (Firebase documents `/__/*` as a reserved namespace that is served before rewrites, <https://firebase.google.com/docs/hosting/reserved-urls>); live Hosting is confirmed in #17. The worker's navigation route still needs its denylist `^/__/` (section 8.3), because the worker sits in front of Hosting. Still open: a CSP (reCAPTCHA Enterprise, Firebase endpoints, `wss`/long-poll, inline style from Tailwind) is not specified anywhere; propose Report-Only first, once there is something to measure (#17, M5).
 13. **Firestore cache clearing on sign-out** is a client duty LLD 4 does not mention ("Leave this device"); added in 3.3 and WC15.
-14. **Idempotency key persistence.** LLD 5 section 6.3 says memory plus `sessionStorage`; kept. `sessionStorage` does not survive an installed-app relaunch, so an unresolved intent after a kill is simply re-done with a new key; the ledger and `expectedVersion` make that safe, and WC4 prevents a false "submitted".
+14. **Idempotency key persistence.** LLD 5 section 6.3 says memory plus `sessionStorage`; kept. `sessionStorage` does not survive an installed-app relaunch, so an unresolved intent after a kill is simply re-done with a new key; the ledger and `expectedVersion` make that safe, and WC4 prevents a false "submitted". As built (#47) the stored key is written and removed but **nothing reads it**, and keys are never reused from it: it names a slot, not a request, so a payload-free command such as `closeSubmissions` in a later round would replay an old key and be reported as a success that did not happen.
 15. **`lobbyInfo` is optional for the join form (LLD 5 section 7.3).** The client submits code and name together to `joinGame`; `lobbyInfo` is used only for the invite screen's "is it still joinable" hint.
 16. **A game removed from storage by the host (`deleteGame`)** shows as "missing view doc from server". A brand-new install that never had a doc and a deleted game look identical; the client treats the first server-confirmed absence after having seen the doc, or any absence for a game in the registry, as `Gone`, and otherwise as `Invite`.
 17. **Per-seat push registration cost.** Registration is per `(uid, gameId)` (LLD 6), so a phone in many games registers once per game; the `push_uid` bucket is per uid so this does not collide, but the work runs under `navigator.locks` to avoid bursts.
@@ -829,6 +862,8 @@ Multiple browser contexts play one game against the Node bundle with `PUSH_SENDE
 20. **`YouTurn` coverage for U1.** No gap found: LLD 2 section 4.4 covers WRITING (`write`) and resume (underlying turn). If LLD 2 later adds a distinct resume or waiting-in-WRITING value, it is an LLD 2 change, not made here.
 21. **Loose schemas and unknown enum values. RESOLVED by LLD 5 section 2.5** (loose-schema rule: every enum position is `z.string()` in the loose variant via `en()`). `makeViewSchemas("loose")` must accept any string in enum positions (`phase`, `status`, `turn`, `audience`, `reason`, and similar), for example `z.union([z.enum(TUPLE), z.string()])`, while the strict server schemas stay closed; otherwise an additive enum member fails the parse instead of reaching the client's default branch (section 4.1). The client additionally treats any loose parse failure as "Update needed" and checks the envelope `schema` before parsing, so the hard block does not depend on the literal in the schema.
 22. **Command responses carry no `viewsRev`. RESOLVED by LLD 2 section 8.4** (a command response carries only `version`; a stale same-version snapshot arriving after it is followed by the rebuilt snapshot the same transaction wrote, so the doc converges). The response `view` is a bare `GameView` projected by the deployed projector, so `applyCommandResult` orders it by `view.version` only and keeps the stored `viewsRev` (section 4.2). A rebuilt snapshot at the same `version` is still accepted afterwards; the worst case is one redundant re-render.
+23. **A deleted game is only "Gone" for an already open tab.** An open listener sees the view doc go missing (`gone`). A seat that reopens after the delete cascade is denied instead (rules read `seats/{uid}`, and its Auth user is deleted), so it lands in `NeedsLink` (revoked); a spectator is denied too. This also narrows conflict 16. Handling belongs to 5.7 (#51).
+24. **Removal race on a cold reopen.** The seat probe can answer before the tombstone view arrives, showing "link replaced" instead of "removed". Accepted for v1.
 
 ## Interfaces to other LLDs
 

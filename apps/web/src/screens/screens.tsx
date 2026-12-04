@@ -1,5 +1,7 @@
 import { Redirect } from "wouter";
-import { useEffect, type ReactNode } from "react";
+import { useContext, useEffect, type ReactNode } from "react";
+import { GameContext, useGame } from "../game/GameSession";
+import { ConnectionChip } from "../ui/ConnectionChip";
 import { t } from "../i18n/t";
 import { ROUTES } from "../app/routes";
 import { realSessionDeps } from "../session/live";
@@ -44,12 +46,35 @@ export function NeedsLink({ reason, retryAfterSec }: { reason: "missing" | "notF
   );
 }
 
+function GameStatus() {
+  const conn = useGame((s) => s.conn);
+  const updateNeeded = useGame((s) => s.updateNeeded);
+  return (
+    <>
+      <ConnectionChip conn={conn} />
+      {updateNeeded && <p role="alert">{t("update.needed")}</p>}
+    </>
+  );
+}
+function LiveGame({ kind }: { kind: string }) {
+  const game = useContext(GameContext);
+  return (
+    <Screen id="game">
+      {game && <GameStatus />}
+      <h1 className="text-2xl font-semibold">{t("screen.live", { kind })}</h1>
+    </Screen>
+  );
+}
+
 export function Game({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
   if (!s || s.status === "resolving" || s.status === "redeeming") return title("loading", t("loading"));
   if (s.status === "needsLink") return <NeedsLink reason={s.reason} {...(s.retryAfterSec === undefined ? {} : { retryAfterSec: s.retryAfterSec })} />;
   if (s.status === "invite") return title("invite", t("screen.invite"));
-  return title("game", t("screen.live", { kind: s.kind }));
+  // Placeholders: the Gone and Departed screens are 5.7's.
+  if (s.status === "gone") return title("gone", t("gone.title"));
+  if (s.status === "departed") return title("departed", t(s.reason === "left" ? "departed.left" : s.reason === "removed" ? "departed.removed" : "departed.gone"));
+  return <LiveGame kind={s.kind} />;
 }
 
 export function HostConsole({ gameId }: { gameId: string }) {

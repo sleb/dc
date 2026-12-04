@@ -1,16 +1,19 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { memoryLocation } from "wouter/memory-location";
 import { Router } from "wouter";
-import { markNeedsLink, resetSessions, sessionStore } from "../session/sessionStore";
+import { fakeGameDeps, flush, snap } from "../../test/fakes/fakeGameDeps";
+import { raw } from "../../test/fixtures";
+import { createGameHolds, GameHoldsContext, type GameHolds } from "../game/GameSession";
+import { markDeparted, markGone, markNeedsLink, resetSessions, sessionStore } from "../session/sessionStore";
 import { AppRoutes, isSafeNext, ROUTES } from "./routes";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
 beforeEach(resetSessions);
 
-function at(path: string) {
+function at(path: string, holds: GameHolds | null = null) {
   const loc = memoryLocation({ path, record: true });
-  const view = render(<Router hook={loc.hook}><AppRoutes /></Router>);
+  const view = render(<GameHoldsContext value={holds}><Router hook={loc.hook}><AppRoutes /></Router></GameHoldsContext>);
   return { ...view, loc, screen: () => view.container.querySelector("[data-screen]")?.getAttribute("data-screen") };
 }
 const seed = (s: ReturnType<typeof sessionStore.get>["sessions"][string]) => sessionStore.set((x) => ({ ...x, sessions: { ...x.sessions, [G]: s } }));
@@ -63,5 +66,42 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     const b = at(ROUTES.hostConsole(G));
     expect(b.screen()).toBe("host-console");
     expect(b.loc.history.at(-1)).toBe(ROUTES.hostConsole(G));
+  });
+
+  test("T18 the game route renders the gone and departed placeholders", () => {
+    markGone(G);
+    const a = at(ROUTES.game(G));
+    expect([a.screen(), a.container.textContent]).toEqual(["gone", "This game was deleted"]);
+    a.unmount();
+    for (const [reason, text] of [["left", "You left"], ["removed", "The host removed you"], ["gone", "This game has ended for you"], ["new-reason", "This game has ended for you"]] as const) {
+      resetSessions();
+      markDeparted(G, reason);
+      const v = at(ROUTES.game(G));
+      expect([v.screen(), v.container.textContent]).toEqual(["departed", text]);
+      v.unmount();
+    }
+  });
+
+  test("T16/T18 every /g/:id route holds the game; navigating between them keeps it; the chip and banner follow the store", async () => {
+    const f = fakeGameDeps();
+    const holds = createGameHolds(f.deps);
+    seed({ status: "live", kind: "seat", gameId: G, appName: `game-${G}` });
+    const v = at(ROUTES.game(G), holds);
+    await act(flush);
+    const game = holds.get(G);
+    const doc = raw("lobby__player");
+    await act(async () => (f.listener().next(snap(doc, true)), flush()));
+    expect(v.getByRole("status").textContent).toBe("Saved copy");
+    await act(async () => (f.listener().next(snap(doc)), flush()));
+    expect(v.queryByRole("status")).toBeNull();
+    await act(async () => (f.listener().next(snap({ schema: 1 })), flush()));
+    expect(v.getByRole("alert").textContent).toContain("Update needed");
+    for (const path of [ROUTES.history(G), ROUTES.me(G), ROUTES.game(G)]) {
+      await act(async () => (v.loc.navigate(path), f.advance(60_000)));
+      expect(holds.get(G)).toBe(game);
+    }
+    expect(f.dropped).toEqual([]);
+    await act(async () => (v.loc.navigate(ROUTES.home), f.advance(30_000)));
+    expect([f.dropped, holds.get(G)]).toEqual([[G], null]);
   });
 });

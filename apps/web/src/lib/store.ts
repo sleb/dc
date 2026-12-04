@@ -23,6 +23,6 @@ export function createStore<S extends object>(initial: S): Store<S> {
   };
 }
 
-export function useStore<S, T>(store: Store<S>, select: (s: S) => T): T {
+export function useStore<S, T>(store: Pick<Store<S>, "get" | "subscribe">, select: (s: S) => T): T {
   return useSyncExternalStore(store.subscribe, () => select(store.get()));
 }

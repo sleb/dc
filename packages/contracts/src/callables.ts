@@ -25,7 +25,7 @@ import {
   SpectateRequestSchema,
   SpectateResponseSchema,
 } from "./identity";
-import { GameViewSchema } from "./view";
+import { GameViewLooseSchema, GameViewSchema, type GameViewLoose } from "./view";
 
 // The `command` pair (LLD 5 sections 3.1, 3.3 and 6.1, #40). `CommandResponseSchema` is the success arm (strict, exact
 // keys, the caller's own `GameView`) or the strict `Rejection`; the wrapper adds `sv` to every arm (API8, API3). The
@@ -47,6 +47,16 @@ export const CommandResponseSchema = z.union([
   RejectionSchema,
 ]);
 export type CommandResponse = z.infer<typeof CommandResponseSchema>;
+
+// What the web client parses with (LLD 5 section 2.6): added fields pass, and `reason`, `detail` and the view's enums are any
+// string. Not in `CALLABLES`, so the server's strict pair and the compat snapshot are unchanged.
+export const CommandResponseLooseSchema = z.union([
+  z.looseObject({ ok: z.literal(true), version: NonNegInt, view: GameViewLooseSchema, draftSeq: NonNegInt.optional(), replay: z.boolean(), sv: NonNegInt }),
+  z.looseObject({ ok: z.literal(false), reason: z.string(), version: NonNegInt, detail: z.string().optional(), retryAfterMs: z.number().int().positive().optional(), sv: NonNegInt }),
+]);
+export type CommandResponseLoose =
+  | { ok: true; version: number; view: GameViewLoose; draftSeq?: number | undefined; replay: boolean; sv: number }
+  | { ok: false; reason: string; version: number; detail?: string | undefined; retryAfterMs?: number | undefined; sv: number };
 
 /**
  * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate

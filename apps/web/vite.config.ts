@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { resolve } from "node:path";
 import { defineConfig, loadEnv } from "vite";
 
 const TOKEN_VAR = "VITE_APPCHECK_DEBUG_TOKEN";
@@ -13,5 +14,7 @@ export default defineConfig(({ command, mode }) => {
   if (command === "build" && !loadEnv(mode, import.meta.dirname, "VITE_")["VITE_APP_ENV"]) {
     throw new Error(`No VITE_APP_ENV for mode "${mode}": apps/web/.env.${mode} is missing or incomplete.`);
   }
-  return { plugins: [react(), tailwindcss()] };
+  // LLD 7 section 10.1: Firestore imports `re2js` for pipeline regexes only; stubbed to stay in the entry budget.
+  const alias = [{ find: /^re2js$/, replacement: resolve(import.meta.dirname, "re2js-stub.js") }];
+  return { plugins: [react(), tailwindcss()], resolve: { alias } };
 });

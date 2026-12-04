@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { RedeemResult } from "./redeem";
 import type { Facts } from "./resolve";
-import { blockApp, markNeedsLink, resetSessions, sessionStore, startSession, type SessionDeps } from "./sessionStore";
+import { blockApp, markDeparted, markGone, markNeedsLink, resetSessions, sessionStore, startSession, type SessionDeps } from "./sessionStore";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
 const noFacts: Facts = { gameUserUid: null, gameUserAnonymous: false, hostSignedIn: false, registryRole: null, storedSecret: null, hostViewDocExists: async () => false };
@@ -87,5 +87,17 @@ describe("session/sessionStore", () => {
     expect(state()).toEqual({ status: "needsLink", gameId: G, reason: "failed" });
     await startSession(G, rig().deps);
     expect(state()).toEqual({ status: "invite", gameId: G });
+  });
+
+  test("T7 gone and departed are statuses that a later needsLink cannot override, and a start keeps them", async () => {
+    markGone(G);
+    expect(state()).toEqual({ status: "gone", gameId: G });
+    markNeedsLink(G, "revoked");
+    await startSession(G, rig().deps);
+    expect(state()?.status).toBe("gone");
+    resetSessions();
+    markDeparted(G, "removed");
+    markNeedsLink(G, "revoked");
+    expect(state()).toEqual({ status: "departed", gameId: G, reason: "removed" });
   });
 });
