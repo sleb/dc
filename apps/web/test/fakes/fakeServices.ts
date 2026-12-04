@@ -74,6 +74,8 @@ export function fakeServices() {
       appCheckOk: async () => true,
       online: () => true,
       wait: async () => {},
+      held: async () => null,
+      confirmSwitch: async () => true,
     },
     auth: {
       watch(cb) {

@@ -14,6 +14,7 @@ import { getPendingRejoin, clearPendingRejoin } from "./boot";
 import type { JoinDeps } from "./join";
 import { redeem, type RedeemDeps } from "./redeem";
 import { createRegistry, type Registry } from "./registry";
+import { resolveSession, type Facts } from "./resolve";
 import type { ProbeDeps } from "./seatProbe";
 import { seatName } from "./seatName";
 import { askSwitch, markSeated, type SessionDeps } from "./sessionStore";
@@ -44,6 +45,32 @@ export const appCheckOk = async (app: FirebaseApp): Promise<boolean> => {
   return check ? probeAppCheck(() => getToken(check)) : true;
 };
 
+/** The name in "This device is signed in as {name} in this game": one read of that seat's own view. */
+const seatNameOf = (gameId: string, playerId: string): Promise<string | null> =>
+  seatName(playerId, async () => (await getDoc(doc(getFirestore(gameApp(gameId)), "games", gameId, "views", `seat:${gameId}:${playerId}`))).data(), wait);
+
+/** What the session resolver knows, gathered once (LLD 7 section 3.2); only `hostViewDocExists` may be slow. */
+async function sessionFacts(gameId: string): Promise<Facts> {
+  const [game, host] = [authOf(gameApp(gameId)), authOf(defaultApp())];
+  await Promise.all([game.authStateReady(), host.authStateReady()]);
+  // Blocked or broken IndexedDB reads as "nothing stored" (section 6.1), never as a stuck session.
+  const [record, seat] = await Promise.all([getRegistry().getGame(gameId).catch(() => undefined), getRegistry().getSeat(gameId).catch(() => undefined)]);
+  return {
+    gameUserUid: game.currentUser?.uid ?? null,
+    gameUserAnonymous: game.currentUser?.isAnonymous ?? false,
+    hostSignedIn: host.currentUser !== null && !host.currentUser.isAnonymous,
+    registryRole: record?.role ?? null,
+    storedSecret: seat?.secret ?? null,
+    hostViewDocExists: async () => {
+      try {
+        return (await getDocFromServer(doc(getFirestore(defaultApp()), "games", gameId, "views", host.currentUser?.uid ?? "-"))).exists();
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 /** `joinGame` is a pre-membership call, so it goes through the default app (LLD 7 section 3.1); the seat signs in on its own. */
 export const realJoinDeps = (): JoinDeps => ({
   session: safeSession,
@@ -57,6 +84,16 @@ export const realJoinDeps = (): JoinDeps => ({
   appCheckOk: () => appCheckOk(defaultApp()),
   online: () => navigator.onLine,
   wait,
+  held: async (gameId) => {
+    const r = await resolveSession(gameId, await sessionFacts(gameId));
+    if (r.kind === "seat") return { kind: "seat", playerId: r.playerId, name: await seatNameOf(gameId, r.playerId) };
+    if (r.kind === "recover") {
+      const seat = await getRegistry().getSeat(gameId).catch(() => undefined);
+      return seat ? { kind: "seat", playerId: seat.playerId, name: await seatNameOf(gameId, seat.playerId) } : null;
+    }
+    return r.kind === "host" ? { kind: "host" } : null;
+  },
+  confirmSwitch: (gameId, name) => askSwitch(gameId, name),
 });
 
 /** Marks a game as one this device holds a seat in, or hosts; what is already remembered about it stays. */
@@ -76,8 +113,7 @@ const redeemDeps = (): RedeemDeps => ({
     const prefix = `seat:${gameId}:`;
     return uid.startsWith(prefix) ? uid.slice(prefix.length) : null;
   },
-  confirmSwitch: async (gameId, playerId) =>
-    askSwitch(gameId, await seatName(playerId, async () => (await getDoc(doc(getFirestore(gameApp(gameId)), "games", gameId, "views", `seat:${gameId}:${playerId}`))).data(), wait)),
+  confirmSwitch: async (gameId, playerId) => askSwitch(gameId, await seatNameOf(gameId, playerId)),
   putSeat: (gameId, seat) => getRegistry().putSeat(gameId, seat),
   rememberSeat: (gameId) => remember(gameId, "seat"),
   deleteSeat: (gameId, secret) => getRegistry().forgetSecret(gameId, secret),
@@ -91,26 +127,7 @@ const redeemDeps = (): RedeemDeps => ({
 export const realSessionDeps = (): SessionDeps => ({
   getPending: getPendingRejoin,
   redeem: (gameId, secret, fromLink) => redeem(gameId, secret, fromLink, redeemDeps()),
-  async facts(gameId) {
-    const [game, host] = [authOf(gameApp(gameId)), authOf(defaultApp())];
-    await Promise.all([game.authStateReady(), host.authStateReady()]);
-    // Blocked or broken IndexedDB reads as "nothing stored" (section 6.1), never as a stuck session.
-    const [record, seat] = await Promise.all([getRegistry().getGame(gameId).catch(() => undefined), getRegistry().getSeat(gameId).catch(() => undefined)]);
-    return {
-      gameUserUid: game.currentUser?.uid ?? null,
-      gameUserAnonymous: game.currentUser?.isAnonymous ?? false,
-      hostSignedIn: host.currentUser !== null && !host.currentUser.isAnonymous,
-      registryRole: record?.role ?? null,
-      storedSecret: seat?.secret ?? null,
-      hostViewDocExists: async () => {
-        try {
-          return (await getDocFromServer(doc(getFirestore(defaultApp()), "games", gameId, "views", host.currentUser?.uid ?? "-"))).exists();
-        } catch {
-          return false;
-        }
-      },
-    };
-  },
+  facts: sessionFacts,
 });
 
 /** For `watchSeat` (5.2 attaches it once a seat session is live). */

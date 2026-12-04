@@ -8,7 +8,7 @@ import { Button, Dialog, Note } from "./kit";
 export function GameSheets({ gameId }: { gameId: string }) {
   const sheet = useSheet();
   if (sheet?.gameId !== gameId) return null;
-  return sheet.kind === "share" ? <ShareSheet gameId={gameId} roomCode={sheet.roomCode} /> : <SaveLinkSheet gameId={gameId} />;
+  return sheet.kind === "share" ? <ShareSheet gameId={gameId} roomCode={sheet.roomCode} /> : <SaveLinkSheet gameId={gameId} link={sheet.link} />;
 }
 
 export function ShareSheet({ gameId, roomCode, onClose = closeSheet }: { gameId: string; roomCode: string; onClose?: () => void }) {
@@ -44,9 +44,11 @@ export function usePersonalLink(gameId: string): string | null | undefined {
   return link;
 }
 
-function SaveLinkSheet({ gameId }: { gameId: string }) {
+/** The link from the join response covers the device whose seat could not be stored (LLD 7 section 6.1). */
+function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: string }) {
   const services = useServices();
-  const link = usePersonalLink(gameId);
+  const stored = usePersonalLink(gameId);
+  const link = fromJoin ?? stored;
   if (!link) return null;
   return (
     <Dialog title={t("saveLink.title")} onClose={closeSheet}>

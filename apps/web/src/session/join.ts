@@ -8,8 +8,12 @@ import { codeOf, isOutdated, TRANSIENT } from "./redeem";
 import type { SeatRecord } from "./registry";
 
 export type JoinPending = { key: string; target: JoinTarget; displayName: string };
+/** What this device already holds for the game a join just named: a seat, or a host session. */
+export type HeldGame = { kind: "seat"; playerId: string; name: string | null } | { kind: "host" };
 export type JoinResult =
-  | { kind: "joined"; gameId: string; playerId: string }
+  | { kind: "joined"; gameId: string; playerId: string; rejoinUrl: string; stored: boolean }
+  /** The device kept its current seat or host session; the player the server created stays for the host to remove. */
+  | { kind: "kept"; gameId: string }
   | { kind: "rejected"; reason: string; detail?: string; retryAfterMs?: number }
   /** No answer: the key is kept, so the next attempt recovers a join that did commit. */
   | { kind: "unconfirmed" }
@@ -30,6 +34,10 @@ export type JoinDeps = {
   appCheckOk(): Promise<boolean>;
   online(): boolean;
   wait(ms: number): Promise<void>;
+  /** A seat or host session this device already holds for the game, if any (LLD 7 section 2.4 step 2). */
+  held(gameId: string): Promise<HeldGame | null>;
+  /** The same "Switch to this link?" question a rejoin link asks; false keeps the current session. */
+  confirmSwitch(gameId: string, name: string | null): Promise<boolean>;
 };
 
 const DELAYS = [1000, 2000, 4000];
@@ -66,10 +74,21 @@ export async function joinGame(target: JoinTarget, displayName: string, deps: Jo
   const key = pendingKey(target, displayName, deps);
   const drop = () => deps.session.remove(keys.joinPending);
   let retriedInternal = false;
+  let switchChecked = false;
   for (let attempt = 0; ; attempt++) {
     let res: CallResponse<"joinGame">;
     try {
       res = await deps.join(target, displayName, key);
+      // Joining a game this device already holds would replace that seat or host session: ask first (LLD 7 section 2.4).
+      if (res.ok && !switchChecked) {
+        const current = await deps.held(res.gameId).catch(() => null);
+        const same = current?.kind === "seat" && current.playerId === res.playerId;
+        if (current && !same && !(await deps.confirmSwitch(res.gameId, current.kind === "seat" ? current.name : null).catch(() => false))) {
+          drop();
+          return { kind: "kept", gameId: res.gameId };
+        }
+        switchChecked = true;
+      }
       if (res.ok) await deps.signIn(res.gameId, res.customToken);
     } catch (e) {
       const code = codeOf(e);
@@ -103,6 +122,6 @@ export async function joinGame(target: JoinTarget, displayName: string, deps: Jo
     if (stored) drop();
     deps.seated(gameId, playerId);
     deps.persist();
-    return { kind: "joined", gameId, playerId };
+    return { kind: "joined", gameId, playerId, rejoinUrl: res.rejoinUrl, stored };
   }
 }

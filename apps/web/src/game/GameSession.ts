@@ -38,7 +38,7 @@ export type GameDeps = {
   /** The tab's `sessionStorage`, guarded. */
   session: SafeStorage;
 };
-export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string };
+export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string; playerId?: string };
 
 const CONFIRM_MS = 8_000;
 const IDLE_POLL_MS = 120_000;
@@ -55,6 +55,8 @@ export class GameSession {
   readonly kind: GameTarget["kind"];
   /** The Firebase app to call through. */
   readonly appName: string;
+  /** The seat this session was opened for; a different one means the seat was switched. */
+  readonly playerId: string | undefined;
   private readonly writer = createStore(initialGameState);
   readonly store: Pick<Store<GameState>, "get" | "subscribe"> = this.writer;
   private readonly controller = new AbortController();
@@ -81,6 +83,7 @@ export class GameSession {
     this.gameId = target.gameId;
     this.kind = target.kind;
     this.appName = target.appName;
+    this.playerId = target.playerId;
     this.rounds = createRoundWatcher(deps, this.appName, this.gameId, (s) => this.readRound(s));
     this.client = createCommandClient(this, deps);
     this.commands = this.client.store;
@@ -281,8 +284,13 @@ export function createGameHolds(deps: GameDeps): GameHolds {
   const open = (gameId: string) => {
     const entry = entries.get(gameId);
     const s = sessionStore.get().sessions[gameId];
-    if (!entry || s?.status !== "live" || (entry.session && !entry.session.signal.aborted)) return;
-    entry.session = new GameSession({ gameId, kind: s.kind, appName: s.appName }, deps);
+    if (!entry || s?.status !== "live") return;
+    if (entry.session && !entry.session.signal.aborted) {
+      // A confirmed seat switch keeps the status live but changes the player: re-open so the listener follows the new seat.
+      if (entry.session.kind === s.kind && entry.session.appName === s.appName && entry.session.playerId === s.playerId) return;
+      entry.session.dispose();
+    }
+    entry.session = new GameSession({ gameId, kind: s.kind, appName: s.appName, ...(s.playerId !== undefined && { playerId: s.playerId }) }, deps);
     changed();
   };
 
