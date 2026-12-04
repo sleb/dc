@@ -64,4 +64,16 @@ describe("web build", () => {
     expect(text.includes("re2js is not bundled")).toBe(true);
     expect(text.includes("error parsing regexp")).toBe(false);
   }, SLOW);
+
+  // LLD 7 section 3.1 (#48): the emulator wiring sits behind a static `import.meta.env.VITE_APP_ENV` gate, so Vite drops it
+  // from every other build. The emulator build is the control: the same markers are there.
+  test("T2 only the emulator build holds the emulator hosts and the fake App Check token", async () => {
+    const markers = ["http://127.0.0.1:9099", "demo-app"]; // the Auth emulator URL; the fake token's subject
+    const emulator = await build("emulator");
+    expect({ code: emulator.code, log: emulator.code === 0 ? "" : emulator.log }).toEqual({ code: 0, log: "" });
+    const staging = await build("staging");
+    expect(staging.code).toBe(0);
+    const [wired, shipped] = [await allText(emulator.out), await allText(staging.out)];
+    expect(markers.map((m) => [m, wired.includes(m), shipped.includes(m)])).toEqual(markers.map((m) => [m, true, false]));
+  }, SLOW);
 });

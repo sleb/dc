@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "lint": "eslint . --max-warnings 0",
-    "typecheck": "bun run --filter '*' typecheck && tsc --noEmit -p lint-test/tsconfig.json && tsc --noEmit -p rules-test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p hosting-test/tsconfig.json",
+    "typecheck": "bun run --filter '*' typecheck && tsc --noEmit -p lint-test/tsconfig.json && tsc --noEmit -p rules-test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p hosting-test/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json",
     "test": "bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test",
     "test:changed": "bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test",
     "test:changed:web": "bun test --changed=${BASE:-main} --preload ./apps/web/test/setup.ts apps/web/src",
@@ -21,7 +21,7 @@
     "fixtures:views": "bun packages/engine/test/project/export-views.ts",
     "test:web": "bun test --preload ./apps/web/test/setup.ts apps/web/src",
     "test:rules": "firebase emulators:exec --only firestore --project demo-deepcuts 'bun test rules-test'",
-    "test:e2e": "echo 'test:e2e: NO SUITE. No end-to-end tests exist yet (Playwright arrives with 5.4, #48); nothing was run.'",
+    "test:e2e": "bun run build:functions && bun scripts/write-emulator-secrets.ts && bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'playwright test'",
     "build:functions": "bun run --cwd functions build",
     "test:integration": "bun run build:functions && bun scripts/write-emulator-secrets.ts && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'bun test functions/test-integration --timeout 30000'",
     "test:integration:logs": "bun scripts/run-integration-sentinels.ts",
@@ -34,6 +34,7 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
+    "@playwright/test": "1.65.2",
     "@types/bun": "1.4.5",
     "@types/node": "22.20.5",
     "eslint": "10.15.0",
