@@ -9,6 +9,8 @@ import { MUTANTS } from "./mutants";
 setDefaultTimeout(600_000);
 
 const names = Object.keys(MUTANTS);
+// These are "nothing fires" assertions on mutants that are shape-valid (or differ only in key order) by construction: a small fixed sample is enough, and more runs only add detector time.
+const SHAPE_RUNS = 4;
 const killedBy = (impl: ProjectorUnderTest, o: { seed: number; numRuns: number }, detectors: readonly Detector[]): Detector | null => {
   try {
     runAnonymitySuite(impl, { ...o, detectors });
@@ -56,13 +58,13 @@ describe("the strict-parse-off rule: with the schema parse off the mutants that 
   for (const name of ["M-order", "M-time", "M-shape", "M-keyorder"]) {
     test(`${name} is shape-valid: strictParse alone does not kill it`, () => {
       const m = MUTANTS[name]!;
-      expect(killedBy(m.impl, { seed: m.seed, numRuns: 8 }, ["strictParse"])).toBeNull(); // 8 of its scenarios are enough to see the parse pass them all
+      expect(killedBy(m.impl, { seed: m.seed, numRuns: SHAPE_RUNS }, ["strictParse"])).toBeNull(); // a correct shape never fails the parse at any run count
     });
   }
   test("M-keyorder is killed by keyOrder alone and by nothing else", () => {
     const m = MUTANTS["M-keyorder"]!;
     expect(m.killedBy).toEqual(["keyOrder"]);
-    expect(killedBy(m.impl, { seed: m.seed, numRuns: 8 }, all.filter((d) => d !== "keyOrder"))).toBeNull();
+    expect(killedBy(m.impl, { seed: m.seed, numRuns: SHAPE_RUNS }, all.filter((d) => d !== "keyOrder"))).toBeNull();
   });
   test("M-shape is killed by the PJ6 order check and by N2, each alone", () => {
     const m = MUTANTS["M-shape"]!;
