@@ -11,7 +11,7 @@ test("T2 App Check first, with a custom provider, then Auth, Firestore and Funct
   const fns = {} as never;
   let provider: { getToken(): Promise<{ token: string; expireTimeMillis: number }> } | undefined;
   const deps: EmulatorDeps = {
-    appCheck: (app, p) => ((provider = p), log.push(["appCheck", app.name]), { check: true } as never),
+    appCheck: (app, p) => ((provider = p as unknown as typeof provider), log.push(["appCheck", app.name]), { check: true } as never),
     auth: () => auth,
     firestore: () => db,
     functions: (_app, region) => (log.push(["getFunctions", region]), fns),

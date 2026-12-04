@@ -88,6 +88,17 @@ jobs:
       - run: bun run test:integration:logs
       # Builds apps/web/dist in emulator mode, so it must not run after a build that needs that directory.
       - run: bun run test:hosting
+      # LLD 7 section 11.2 (#48): Playwright against the emulators and a preview of the emulator-mode build. Chromium only.
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   preview:
     # Same-repo pull requests only. The job runs in the `staging` environment, the only route Workload Identity
