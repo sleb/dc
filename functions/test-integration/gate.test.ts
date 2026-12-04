@@ -1,22 +1,16 @@
 import { expect, test } from "bun:test";
 import { CONTRACT_V } from "@dc/contracts";
-import { initializeApp } from "firebase/app";
-import { CustomProvider, initializeAppCheck } from "firebase/app-check";
-import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/functions";
+import { httpsCallable } from "firebase/functions";
 import { getApp, getApps, initializeApp as adminInit } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { callableClient } from "./support/emulator";
 
 // V3 over HTTP against the Node bundle (LLD 5 section 10.2, API9, #38). The `gate` probe is exported only under the
 // Functions emulator (exports.emulator.json). It registers through `defineCallable` like a deployed callable, so the
 // version gate in front of it is the one a real callable gets; a real callable does not exist until #40 and #42.
 // App Check is the emulator's presence check, as in ping.test.ts; real enforcement is the staging smoke.
-const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-const fakeToken = `${b64({ alg: "none", typ: "JWT" })}.${b64({ app_id: "demo-app", sub: "demo-app", iss: "demo", aud: ["demo"], exp: 4_102_444_800 })}.x`;
 const project = "demo-deepcuts";
-const client = initializeApp({ projectId: project, apiKey: "demo", appId: "demo-app" }, "gate-probe");
-initializeAppCheck(client, { provider: new CustomProvider({ getToken: async () => ({ token: fakeToken, expireTimeMillis: 4_102_444_800_000 }) }) });
-const fns = getFunctions(client, "us-central1");
-connectFunctionsEmulator(fns, "127.0.0.1", 5001);
+const fns = callableClient("gate-probe");
 const gate = httpsCallable<unknown, unknown>(fns, "gate");
 
 const adminDb = getFirestore(getApps().some((a) => a.name === "gate-tests") ? getApp("gate-tests") : adminInit({ projectId: project }, "gate-tests"));
