@@ -5,7 +5,7 @@ import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
 import { resetUi, uiStore } from "../lib/uiStore";
 import { clearPendingRejoin, getPendingRejoin } from "../session/boot";
-import { resetSessions } from "../session/sessionStore";
+import { resetSessions, sessionStore } from "../session/sessionStore";
 import { Home } from "./Home";
 
 beforeEach(() => (resetUi(), resetSessions(), clearPendingRejoin(), resetUuids()));
@@ -99,6 +99,19 @@ describe("Home", () => {
     broken.unmount();
     const host = await open((f) => ((f.user = { uid: "h", email: null }), (f.games = new CallError("functions/unavailable"))));
     expect(host.getByRole("alert").textContent).toBe("Couldn't load your games.");
+  });
+
+  test("T10 the host list raises the outdated block instead of the list error", async () => {
+    const v = await open((f) => ((f.user = { uid: "h", email: null }), (f.games = { ok: false, reason: "CLIENT_OUTDATED", version: 0, sv: 1 })));
+    await v.settle();
+    expect(sessionStore.get().blocked).toBe("outdated");
+    expect(v.queryByRole("alert")).toBeNull();
+  });
+
+  test("T10 a thrown CLIENT_OUTDATED from the host list also blocks", async () => {
+    const v = await open((f) => ((f.user = { uid: "h", email: null }), (f.games = new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" }))));
+    await v.settle();
+    expect(sessionStore.get().blocked).toBe("outdated");
   });
 
   test("T10 paste a link: the secret is held in memory, and never goes into the history", async () => {

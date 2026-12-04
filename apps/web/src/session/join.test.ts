@@ -102,6 +102,13 @@ describe("session/join (T3, LLD 7 section 6.1, WC6)", () => {
     expect(r.log).toContain("seated pending=true");
   });
 
+  test("a registry remember failure does not undo the stored seat or keep the join key", async () => {
+    const r = rig([OK], { remember: async () => Promise.reject(new Error("quota")) });
+    expect(await joinGame(CODE, "Ann", r.deps)).toEqual({ kind: "joined", gameId: G, playerId: "p_abcdefgh", rejoinUrl: OK.rejoinUrl, stored: true });
+    expect(readPending(r.session)).toBeNull();
+    expect(r.log).toContain("seated pending=false");
+  });
+
   test("a sign-in network error retries with the same key (the server replays the seat); another sign-in error fails and keeps it", async () => {
     let n = 0;
     const r = rig([OK], {
