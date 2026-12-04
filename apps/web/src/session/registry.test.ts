@@ -26,3 +26,12 @@ test("registry: forgetSecret drops the seat only while it still holds that secre
   await r.forgetSecret("g", "new");
   expect(await r.getSeat("g")).toBeUndefined();
 });
+
+test("listGames returns every remembered game, most recently opened first", async () => {
+  const r = createRegistry(memoryKv(), memoryKv());
+  const record = (lastOpenedAt: number): GameRecord => ({ role: "seat", lastOpenedAt, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 });
+  expect(await r.listGames()).toEqual([]);
+  await r.putGame("old", record(1));
+  await r.putGame("new", record(2));
+  expect((await r.listGames()).map((g) => [g.gameId, g.lastOpenedAt])).toEqual([["new", 2], ["old", 1]]);
+});

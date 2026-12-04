@@ -35,6 +35,8 @@ function rig(responses: (RejoinResponse | Error)[], over: Partial<RedeemDeps> = 
     deleteSeat: async (_g, secret) => void log.push(`deleteSeat ${secret}`),
     appCheckOk: async () => (log.push("appCheck"), true),
     online: () => true,
+    currentPlayer: async () => null,
+    confirmSwitch: async () => (log.push("confirm"), true),
     ...over,
   };
   return { deps, log, waits, seats };
@@ -154,5 +156,52 @@ describe("session/redeem", () => {
     const r = rig([NOT_FOUND]);
     await redeem(G, SECRET, false, r.deps);
     expect(r.log).toEqual(["rejoin", `deleteSeat ${SECRET}`]);
+  });
+});
+
+// T4 (LLD 7 section 2.4 step 2; #48): the question is asked only when this device holds a seat as someone else.
+describe("session/redeem: switching seats", () => {
+  const other = { currentPlayer: async () => "p_otherone" };
+
+  test("T4 no seat, or the same player: no question", async () => {
+    for (const current of [null, "p_abcdefgh"]) {
+      const r = rig([OK], { currentPlayer: async () => current });
+      await redeem(G, SECRET, true, r.deps);
+      expect(r.log).toEqual(["rejoin", "signIn", "putSeat", "remember", "strip", "clear"]);
+    }
+  });
+
+  test("T4 another player: ask before signing in; confirm replaces the seat", async () => {
+    const asked: unknown[] = [];
+    const r = rig([OK], other);
+    r.deps.confirmSwitch = async (...args) => (asked.push(args), r.log.push("confirm"), true);
+    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh" });
+    expect(asked).toEqual([[G, "p_otherone"]]);
+    expect(r.log).toEqual(["rejoin", "confirm", "signIn", "putSeat", "remember", "strip", "clear"]);
+  });
+
+  test("T4 cancel keeps the current seat and its secret, and discards the link", async () => {
+    const r = rig([OK], { ...other, confirmSwitch: async () => false });
+    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_otherone" });
+    expect(r.log).toEqual(["rejoin", "strip", "clear"]);
+    expect(r.seats).toEqual([]);
+  });
+
+  test("T4 a sign-in retry after confirming does not ask twice", async () => {
+    let n = 0;
+    const r = rig([OK], {
+      ...other,
+      signIn: async () => {
+        if (n++ === 0) throw Object.assign(new Error("net"), { code: "auth/network-request-failed" });
+      },
+    });
+    await redeem(G, SECRET, true, r.deps);
+    expect(r.log.filter((l) => l === "confirm")).toHaveLength(1);
+  });
+
+  test("T4 an unreadable current user is treated as no seat", async () => {
+    const r = rig([OK], { currentPlayer: async () => Promise.reject(new Error("idb")) });
+    expect(await redeem(G, SECRET, true, r.deps)).toMatchObject({ kind: "seat" });
+    expect(r.log).not.toContain("confirm");
   });
 });

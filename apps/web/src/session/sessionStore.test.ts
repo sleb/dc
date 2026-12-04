@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { RedeemResult } from "./redeem";
 import type { Facts } from "./resolve";
-import { blockApp, markDeparted, markGone, markNeedsLink, resetSessions, sessionStore, startSession, type SessionDeps } from "./sessionStore";
+import { answerSwitch, askSwitch, blockApp, markDeparted, markGone, markNeedsLink, markSeated, resetSessions, sessionStore, startSession, type SessionDeps } from "./sessionStore";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
 const noFacts: Facts = { gameUserUid: null, gameUserAnonymous: false, hostSignedIn: false, registryRole: null, storedSecret: null, hostViewDocExists: async () => false };
@@ -100,4 +100,22 @@ describe("session/sessionStore", () => {
     markNeedsLink(G, "revoked");
     expect(state()).toEqual({ status: "departed", gameId: G, reason: "removed" });
   });
+});
+
+test("a join makes the game's session a live seat, replacing whatever it was", async () => {
+  await startSession(G, rig().deps);
+  expect(state()).toEqual({ status: "invite", gameId: G });
+  markSeated(G, "p_abcdefgh");
+  expect(state()).toEqual({ status: "live", kind: "seat", gameId: G, appName: `game-${G}`, playerId: "p_abcdefgh" });
+  await startSession(G, rig().deps); // the Game route mounting afterwards resolves nothing again
+  expect(state()?.status).toBe("live");
+});
+
+test("T4 askSwitch shows the question and resolves with the answer; one answer only", async () => {
+  const asked = askSwitch(G, "Ann");
+  expect(state()).toEqual({ status: "confirmSwitch", gameId: G, name: "Ann" });
+  answerSwitch(G, false);
+  answerSwitch(G, true);
+  expect(await asked).toBe(false);
+  expect(state()).toEqual({ status: "redeeming" });
 });
