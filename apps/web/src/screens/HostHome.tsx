@@ -220,7 +220,7 @@ function CreateGame() {
       }
       if (res.reason !== "RATE_LIMITED") intent.current = null;
       if (res.reason === "CLIENT_OUTDATED") blockApp("outdated");
-      else setError({ key: errorCopy(res.reason, res.detail), ...(res.reason === "RATE_LIMITED" && { seconds: Math.ceil((res.retryAfterMs ?? 0) / 1000) }) });
+      else setError({ key: errorCopy(res.reason, res.detail), ...(res.reason === "RATE_LIMITED" && { seconds: Math.ceil((res.retryAfterMs ?? 1000) / 1000) }) });
     } catch (e) {
       if (isOutdated(e)) blockApp("outdated");
       else if (e instanceof CallError && e.code === "functions/invalid-argument") setError({ key: "reject.invalidArgument" });
