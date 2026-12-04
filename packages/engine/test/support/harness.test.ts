@@ -12,7 +12,7 @@ import { buildGame, membershipDriver, progressDriver, runScenario, zeroTime } fr
 import type { AfterStepInfo } from "./scenario";
 import { decide } from "../../src/decide";
 import { enumerators } from "./legal";
-import { created } from "../project/scenarios";
+import { created } from "./project-scenarios";
 
 // The harness is test code and is specified here; it imports engine types, the factories and the fixture specs, so it needs the engine modules to load.
 describe("harness: factories", () => {

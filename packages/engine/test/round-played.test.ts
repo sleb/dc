@@ -1,5 +1,5 @@
 // #28 ruling 1 (LLD 1 open question 20): `Round.played`, the public trace of who played this round. Snapshotted by closeRound, pruned by eviction and reassignJudge, never by removeCard,
-// and the source of `absent` at resolve. The Projector (test/project/oq20.test.ts) is its reader.
+// and the source of `absent` at resolve. The Projector (privacy-test/oq20.test.ts) is its reader.
 import { describe, expect, test } from "bun:test";
 import type { Command } from "@dc/contracts";
 import { decide } from "../src/decide";
