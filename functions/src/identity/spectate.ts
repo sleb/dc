@@ -3,7 +3,7 @@
 // access control. An unknown game and a deleting game are identical to spectators-off (ID10). It is rate limited per IP
 // and carries no seat guard (`gameIdOf` is absent) because a spectator has no seat.
 import { SpectateRequestSchema, SpectateResponseSchema } from "@dc/contracts";
-import type { SpectateRequest, SpectateResponse } from "@dc/contracts";
+import type { GameId, SpectateRequest, SpectateResponse } from "@dc/contracts";
 import type { Firestore } from "firebase-admin/firestore";
 import { defineCallable, RT } from "../api/callable";
 import type { HandlerBody } from "../api/callable";
@@ -11,6 +11,7 @@ import { bucket } from "../api/limits";
 import type { LimitFn } from "../api/limits";
 import { db } from "../firebase";
 import { isDeleting } from "../store/predicates";
+import { gamePath } from "../store/refs";
 import type { GameDoc } from "../store/types";
 
 export type SpectateBody = HandlerBody<SpectateResponse>;
@@ -28,7 +29,7 @@ export function spectateBody(data: GameDoc | undefined): SpectateBody {
 }
 
 export async function spectateRead(firestore: Firestore, gameId: string): Promise<SpectateBody> {
-  const snap = await firestore.doc(`games/${gameId}`).get();
+  const snap = await firestore.doc(gamePath(gameId as GameId)).get();
   return spectateBody(snap.exists ? (snap.data() as GameDoc) : undefined);
 }
 

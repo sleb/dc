@@ -13,12 +13,12 @@ import { defineCallable, FN_RUNTIME, REGION, RT } from "../api/callable";
 import type { HandlerBody } from "../api/callable";
 import { bucket } from "../api/limits";
 import type { LimitFn } from "../api/limits";
-import type { Principal } from "../api/principal";
 import { reject } from "../api/reject";
 import { db } from "../firebase";
 import { runCommand, runDeletion } from "../store";
 import type { CommandInput, CommandOutcome, Deps } from "../store";
 import { purgeSeats } from "./accounts";
+import { hostUid } from "./common";
 
 export type DeleteGameBody = HandlerBody<DeleteGameResponse>;
 
@@ -81,11 +81,6 @@ export async function deleteGameBody(
 }
 
 export const deleteLimits: LimitFn<{ v: number }> = ({ uid }) => [bucket("delete_uid", uid)];
-
-const hostUid = (p: Principal): Uid => {
-  if (p.kind !== "host") throw reject("NOT_AUTHORIZED");
-  return p.uid;
-};
 
 export const deleteGame = defineCallable({
   name: "deleteGame",

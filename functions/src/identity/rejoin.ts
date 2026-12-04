@@ -14,6 +14,7 @@ import type { LimitFn } from "../api/limits";
 import { db } from "../firebase";
 import { log } from "../log";
 import { isDeleting } from "../store/predicates";
+import { gamePath, seatPath, seatsCollectionPath } from "../store/refs";
 import type { GameDoc } from "../store/types";
 import { hashSecret, mintSeatToken, safeEqual } from "./seat";
 import type { SeatDoc } from "./seat";
@@ -40,21 +41,21 @@ export interface RejoinStore {
 
 export const firestoreRejoinStore = (firestore: Firestore): RejoinStore => ({
   async findByHash(gameId, hash) {
-    const q = await firestore.collection(`games/${gameId}/seats`).where("secretHash", "==", hash).limit(1).get();
+    const q = await firestore.collection(seatsCollectionPath(gameId)).where("secretHash", "==", hash).limit(1).get();
     const doc = q.docs[0];
     if (doc === undefined) return null;
     return { playerId: doc.id as PlayerId, seat: doc.data() as SeatDoc };
   },
   async getGame(gameId) {
-    const snap = await firestore.doc(`games/${gameId}`).get();
+    const snap = await firestore.doc(gamePath(gameId)).get();
     return snap.exists ? (snap.data() as GameDoc) : undefined;
   },
   async getSeat(gameId, playerId) {
-    const snap = await firestore.doc(`games/${gameId}/seats/${playerId}`).get();
+    const snap = await firestore.doc(seatPath(gameId, playerId)).get();
     return snap.exists ? (snap.data() as SeatDoc) : undefined;
   },
   async stampFirstSignIn(gameId, playerId, now) {
-    await firestore.doc(`games/${gameId}/seats/${playerId}`).update({ firstSignInAt: now });
+    await firestore.doc(seatPath(gameId, playerId)).update({ firstSignInAt: now });
   },
 });
 

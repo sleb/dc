@@ -122,6 +122,7 @@
     "packages/engine/test/contracts-view-enums.test.ts": 19,
     "packages/engine/test/support/fc.test.ts": 19,
     "scripts/rules-coverage.test.ts": 18,
+    "functions/src/identity/common.test.ts": 18,
     "functions/src/store/queries.test.ts": 17,
     "packages/contracts/test/isolation.test.ts": 17,
     "scripts/firestore-indexes.test.ts": 17,

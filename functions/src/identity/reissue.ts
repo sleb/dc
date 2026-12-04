@@ -8,20 +8,20 @@ import { ReissueRejoinLinkRequestSchema, ReissueRejoinLinkResponseSchema } from 
 import type { GameId, PlayerId, ReissueRejoinLinkResponse, Uid } from "@dc/contracts";
 import { seated } from "@dc/engine";
 import type { Game } from "@dc/engine";
-import { getAuth } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import { defineCallable, RT } from "../api/callable";
 import type { HandlerBody } from "../api/callable";
 import { bucket } from "../api/limits";
 import type { LimitFn } from "../api/limits";
-import type { Principal } from "../api/principal";
 import { reject } from "../api/reject";
 import { appOrigin } from "../config";
 import { isDeleting } from "../store/predicates";
 import { db } from "../firebase";
 import { log } from "../log";
 import { clearSeatPush } from "../notify/subs";
+import { seatPath, gamePath } from "../store/refs";
+import { hostUid, revokeRefreshTokensIfPresent } from "./common";
 import { hashSecret } from "./seat";
 import type { SeatDoc } from "./seat";
 
@@ -61,15 +61,6 @@ export function reissueVerdict(game: GameLike | undefined, seat: SeatLike | unde
   if (player === undefined || seat === undefined || seat.revokedAt !== null) throw reject("NOT_FOUND");
 }
 
-/** `revokeRefreshTokens` on the seat's user; a seat that never signed in has no user, which is success (LLD 4 6.1). */
-async function revokeRefreshTokens(uid: Uid): Promise<void> {
-  try {
-    await getAuth().revokeRefreshTokens(uid);
-  } catch (e) {
-    if ((e as { code?: unknown } | null)?.code !== "auth/user-not-found") throw e;
-  }
-}
-
 /** `?` so a unit test could inject one; the callable uses the real Auth. */
 export interface ReissueSeams {
   revokeRefreshTokens(uid: Uid): Promise<void>;
@@ -78,7 +69,7 @@ export interface ReissueSeams {
 }
 
 const productionSeams: ReissueSeams = {
-  revokeRefreshTokens,
+  revokeRefreshTokens: revokeRefreshTokensIfPresent,
   clearPush: clearSeatPush,
   newSecret: () => randomBytes(16).toString("base64url"),
 };
@@ -86,8 +77,8 @@ const productionSeams: ReissueSeams = {
 export const reissueLimits: LimitFn<{ v: number }> = ({ uid }) => [bucket("reissue_uid", uid)];
 
 export async function reissue(firestore: Firestore, input: { gameId: GameId; playerId: PlayerId }, hostUid: Uid, now: number, seams: ReissueSeams = productionSeams): Promise<ReissueBody> {
-  const gameRef = firestore.doc(`games/${input.gameId}`);
-  const seatRef = firestore.doc(`games/${input.gameId}/seats/${input.playerId}`);
+  const gameRef = firestore.doc(gamePath(input.gameId));
+  const seatRef = firestore.doc(seatPath(input.gameId, input.playerId));
   const secret = seams.newSecret();
   const patch = rotationPatch(input.gameId, now, secret);
   const uid = await firestore.runTransaction(async (tx) => {
@@ -105,11 +96,6 @@ export async function reissue(firestore: Firestore, input: { gameId: GameId; pla
   log({ event: "auth.reissue", gameId: input.gameId, playerId: input.playerId });
   return { ok: true, rejoinUrl: `${appOrigin()}/g/${input.gameId}#k=${secret}` };
 }
-
-const hostUid = (p: Principal): Uid => {
-  if (p.kind !== "host") throw reject("NOT_AUTHORIZED");
-  return p.uid;
-};
 
 export const reissueRejoinLink = defineCallable({
   name: "reissueRejoinLink",

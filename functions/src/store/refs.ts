@@ -13,8 +13,10 @@ export const viewPath = (g: GameId, docId: string): string => `games/${g}/views/
 export const eventPath = (g: GameId, v: number): string => `games/${g}/events/${v}`;
 export const outboxPath = (g: GameId, rowId: string): string => `games/${g}/outbox/${rowId}`;
 export const roomCodePath = (code: string): string => `roomCodes/${code}`;
+/** The seat collection; rejoin scans it by `secretHash` (LLD 4 section 5). */
+export const seatsCollectionPath = (g: GameId): string => `games/${g}/seats`;
 /** The seat doc (LLD 4 4.4); the guard, join and 4.6 all read the same path. */
-export const seatPath = (g: GameId, p: PlayerId): string => `games/${g}/seats/${p}`;
+export const seatPath = (g: GameId, p: PlayerId): string => `${seatsCollectionPath(g)}/${p}`;
 /** The join recovery index, keyed by the base64url key hash (LLD 4 4.1, K-C). */
 export const joinIdemPath = (keyHash: string): string => `joinIdem/${keyHash}`;
 /** The cascade job outlives the aggregate (LLD 3 section 6.4). */
