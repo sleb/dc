@@ -6,18 +6,11 @@ import { reject } from "../errors";
 import type { CommandSpec, Input } from "../registry";
 import { check } from "../moderation";
 import { closeRound, resolveRound } from "../rules/rounds";
-import type { CardId, Game, Handled, Player, Rejection, Round, Submission } from "../types";
+import type { CardId, Game, Rejection, Round, Submission } from "../types";
+import { effects, field, invalid, seatOf } from "./common";
+import type { Of } from "./common";
 import { cleanedText, textRejection } from "./text";
 
-type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
-
-const effects = (): Pick<Handled, "draftChanges" | "roundRecords" | "redactEnvelope" | "aggregateChanged"> =>
-  ({ draftChanges: [], roundRecords: [], redactEnvelope: false, aggregateChanged: true });
-const invalid = (): Rejection => reject("INVALID_ARGUMENT");
-const field = (cmd: object, key: string): unknown => (cmd as Record<string, unknown>)[key];
-
-/** The actor's seat. Guard 2 has already established that a seat exists for the commands that call this. */
-const seatOf = (i: Input<Command>): Player => i.state.players.find((p) => p.id === i.roles.playerId) as Player;
 /** The open round. Guard 4 (`inRound`) has already established it exists, in the phase the command needs. */
 const roundOf = (i: Input<Command>): Round => i.state.round as Round;
 

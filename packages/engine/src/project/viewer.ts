@@ -1,6 +1,7 @@
 // Viewers and the set of view documents (LLD 2 section 3). Pure: no state, no clock.
 import type { DepartedReason } from "@dc/contracts";
 import { actorRole } from "../roles";
+import { isDepartedStatus, isSeatedStatus } from "../selectors";
 import type { Game, PlayerId, Uid } from "../types";
 
 export type Viewer =
@@ -23,8 +24,8 @@ export function viewerFor(game: Game, uid: Uid | null): Viewer {
   const roles = actorRole(game, { kind: "user", uid });
   if (roles.playerId !== null) return { kind: "player", uid, playerId: roles.playerId, isHost: roles.host };
   if (roles.host) return { kind: "spectator", uid, isHost: true };
-  const gone = game.players.find((p) => p.uid === uid && (p.status === "left" || p.status === "removed"));
-  if (gone !== undefined && (gone.status === "left" || gone.status === "removed")) return { kind: "departed", uid, playerId: gone.id, reason: gone.status };
+  const gone = game.players.find((p) => p.uid === uid && isDepartedStatus(p.status));
+  if (gone !== undefined && isDepartedStatus(gone.status)) return { kind: "departed", uid, playerId: gone.id, reason: gone.status };
   return { kind: "spectator", uid: null, isHost: false };
 }
 
@@ -39,12 +40,12 @@ export function docIdOf(viewer: Viewer): string {
  */
 export function viewersOf(game: Game): ViewTarget[] {
   const targets: ViewTarget[] = [];
-  const seated = game.players.filter((p) => p.status === "writing" || p.status === "ready" || p.status === "active");
+  const seated = game.players.filter((p) => isSeatedStatus(p.status));
   for (const p of seated) targets.push({ docId: p.uid, viewer: { kind: "player", uid: p.uid, playerId: p.id, isHost: p.uid === game.hostId } });
   if (!targets.some((t) => t.docId === game.hostId)) targets.push({ docId: game.hostId, viewer: { kind: "spectator", uid: game.hostId, isHost: true } });
   targets.push({ docId: SPECTATOR_DOC, viewer: { kind: "spectator", uid: null, isHost: false } });
   for (const p of game.players) {
-    if ((p.status === "left" || p.status === "removed") && p.uid !== game.hostId) targets.push({ docId: p.uid, viewer: { kind: "departed", uid: p.uid, playerId: p.id, reason: p.status } });
+    if (isDepartedStatus(p.status) && p.uid !== game.hostId) targets.push({ docId: p.uid, viewer: { kind: "departed", uid: p.uid, playerId: p.id, reason: p.status } });
   }
   return targets;
 }

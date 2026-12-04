@@ -1,15 +1,10 @@
 // The stall and ending commands (LLD 1 sections 7.1, 7.2, 8.3): passJudging, endGame.
-import type { Command } from "@dc/contracts";
 import { reject } from "../errors";
 import type { CommandSpec } from "../registry";
 import { abortRound, reassignJudge } from "../rules/rounds";
-import type { Handled } from "../types";
+import { effects } from "./common";
+import type { Of } from "./common";
 import { versionOk } from "./rounds";
-
-type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
-
-const effects = (): Pick<Handled, "draftChanges" | "roundRecords" | "redactEnvelope" | "aggregateChanged"> =>
-  ({ draftChanges: [], roundRecords: [], redactEnvelope: false, aggregateChanged: true });
 
 /**
  * The host hands the round to the next judge (gameplay.md "Stalled judge"): host only, PLAYING with a round, stale-checked and needs play like the other round commands.

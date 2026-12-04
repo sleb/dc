@@ -1,5 +1,6 @@
 import { EngineInvariantError } from "../errors";
 import type { CardId, DomainEvent, DraftChange, Game, Player, PlayerId, Rng, Round } from "../types";
+import { isSeatedStatus } from "../selectors";
 import { HAND } from "./playability";
 import { draw } from "./cards";
 import { reassignJudge } from "./rounds";
@@ -35,8 +36,7 @@ export function activateReady(game: Game, rng: Rng): { state: Game; events: Doma
  * LOBBY deletes the record instead and never gets here. Pure.
  */
 export function evictPlayer(game: Game, playerId: PlayerId, status: "left" | "removed", rng: Rng): { state: Game; events: DomainEvent[]; draftChanges: DraftChange[]; episodeStarted: boolean } {
-  const seatedNow = (p: Player): boolean => p.status === "writing" || p.status === "ready" || p.status === "active";
-  const gone = game.players.find((p) => p.id === playerId && seatedNow(p));
+  const gone = game.players.find((p) => p.id === playerId && isSeatedStatus(p.status));
   if (gone === undefined) throw new EngineInvariantError(`evictPlayer: no seated player ${playerId}`);
   const round = game.round;
   const mine = round?.submissions.find((s) => s.playerId === playerId);

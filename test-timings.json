@@ -132,6 +132,8 @@
     "functions/scripts/firebase-config.test.ts": 8,
     "scripts/seed.test.ts": 8,
     "scripts/test-parallel.test.ts": 7,
+    "packages/engine/test/commands-common.test.ts": 7,
+    "packages/engine/test/support/run.test.ts": 6,
     "functions/src/api/principal.test.ts": 5,
     "functions/src/store/snapshot.test.ts": 4,
     "functions/src/store/predicates.test.ts": 3,

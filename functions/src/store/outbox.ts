@@ -1,5 +1,6 @@
 // The outbox (LLD 3 section 8): one row per qualifying event of a committed command, self-contained, ids only (N2).
 import type { Command } from "@dc/contracts";
+import { isSeatedStatus } from "@dc/engine";
 import type { Accepted, Game } from "@dc/engine";
 import { Timestamp } from "firebase-admin/firestore";
 import { StoreError } from "./errors";
@@ -17,7 +18,7 @@ function contextOf(next: Game, now: number): Context {
     gameId: next.id,
     version: next.version,
     at: now,
-    roster: next.players.filter((p) => p.status === "writing" || p.status === "ready" || p.status === "active").map((p) => ({ playerId: p.id, uid: p.uid, status: p.status })),
+    roster: next.players.filter((p) => isSeatedStatus(p.status)).map((p) => ({ playerId: p.id, uid: p.uid, status: p.status })),
     judgeId: r?.judgeId ?? null,
     paused: next.paused,
     ...(next.phase === "PLAYING" && r !== null ? { round: { number: r.number, phase: r.phase } } : {}),

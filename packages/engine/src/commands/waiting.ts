@@ -1,10 +1,8 @@
 // The reminder clock command (LLD 1 sections 7.1, 7.4): markReminded.
-import type { Command } from "@dc/contracts";
 import { reject } from "../errors";
 import type { CommandSpec } from "../registry";
 import { REMINDER_INTERVAL_MS } from "../rules/waiting";
-
-type Of<T extends Command["type"]> = Extract<Command, { type: T }>;
+import type { Of } from "./common";
 
 /**
  * The Scheduler's one write (HLD T1): system only, WRITING and PLAYING, not a round command (no `stale`, no `needsPlay`: a paused game answers with a no-op, not PAUSED).

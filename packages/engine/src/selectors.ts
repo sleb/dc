@@ -1,13 +1,19 @@
 import { awards, votesFor } from "./rules/awards";
 import { defaultTarget, meetsMinimums, gMin, rMin, totals } from "./rules/playability";
-import type { CardId, Game, Player, PlayerId } from "./types";
+import type { CardId, Game, Player, PlayerId, PlayerStatus } from "./types";
 
 export { awards, votesFor };
 export type { Awards, Podium } from "./rules/awards";
 
-/** Players holding a seat: writing, ready or active (LLD 1 section 3.2, derived sets). */
+/** A status that holds a seat: writing, ready or active (LLD 1 section 3.2, derived sets). Shared with raw-document readers. */
+export const isSeatedStatus = (s: PlayerStatus): s is "writing" | "ready" | "active" => s === "writing" || s === "ready" || s === "active";
+
+/** A status that has left: left or removed (LLD 1 section 3.2). */
+export const isDepartedStatus = (s: PlayerStatus): s is "left" | "removed" => s === "left" || s === "removed";
+
+/** Players holding a seat, in list order. */
 export function seated(g: Game): Player[] {
-  return g.players.filter((p) => p.status === "writing" || p.status === "ready" || p.status === "active");
+  return g.players.filter((p) => isSeatedStatus(p.status));
 }
 
 export function activePlayers(g: Game): Player[] {

@@ -5,9 +5,9 @@ import { EngineInvariantError } from "../src/errors";
 import type { Ctx, Game, Rejection } from "../src/types";
 import { fixtureRegistry } from "./support/fixtures";
 import { GAME_ID, HOST_UID, ctxFor, deepFreeze, makeGame, makePlayer, makeRound, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd } from "./support/run";
 
 const decide = makeDecide(fixtureRegistry);
-const cmd = (c: object): Command => c as unknown as Command;
 const rejected = (state: Game | null, c: unknown, ctx: Ctx = ctxFor()): Rejection => {
   const r = decide(state, c as Command, ctx);
   if (r.ok) throw new Error(`expected a rejection, got an acceptance of ${JSON.stringify(c)}`);

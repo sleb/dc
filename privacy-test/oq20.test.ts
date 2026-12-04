@@ -7,10 +7,10 @@ import { project } from "@dc/engine";
 import type { Viewer } from "@dc/engine";
 import type { Accepted, Actor, Game } from "@dc/engine";
 import { GAME_ID, HOST_UID, cid, ctxFor, deepFreeze, pid, seatUidOf, userActor } from "@dc/engine/test-support/factories";
+import { cmd, seat } from "@dc/engine/test-support/run";
 import { roundGame } from "@dc/engine/test-support/round-fixtures";
 import { HU, P, SPEC, must } from "./fixtures";
 
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const ok = (g: Game, c: object, actor: Actor): Accepted => {
   const r = decide(deepFreeze(structuredClone(g)), c as unknown as Command, ctxFor({ actor }));
   if (!r.ok) throw new Error(`expected an acceptance of ${JSON.stringify(c)}, got ${JSON.stringify(r.error)}`);

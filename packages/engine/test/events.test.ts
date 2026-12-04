@@ -13,14 +13,13 @@ import { makeRng } from "../src/rng";
 import type { Accepted, Actor, Ctx, DomainEvent, Draft, Game } from "../src/types";
 import { checkAll } from "./support/checks";
 import { GAME_ID, HOST_UID, cid, ctxFor, deepFreeze, makeGame, makePlayer, pid, seatUidOf, userActor } from "./support/factories";
+import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 import { enumerators } from "./support/legal";
 import { membershipDriver, progressDriver, runScenario } from "./support/scenario";
 import type { Picks, Trace } from "./support/scenario";
 import { park, roundGame } from "./support/round-fixtures";
 
-const cmd = (c: object): Command => c as unknown as Command;
-const seat = (n: number): Actor => userActor(n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)));
 const run = (g: Game | null, c: object, actor: Actor = seat(0), ctx: Partial<Ctx> = {}) => decide(g === null ? null : deepFreeze(structuredClone(g)), cmd(c), ctxFor({ actor, ...ctx }));
 const ok = (g: Game | null, c: object, actor: Actor = seat(0), ctx: Partial<Ctx> = {}): Accepted => {
   const r = run(g, c, actor, ctx);

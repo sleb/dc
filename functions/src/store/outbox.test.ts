@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Command } from "@dc/contracts";
+import { isSeatedStatus } from "@dc/engine";
 import { IDENTITY_EVENTS, NOTIFY_EVENTS, buildOutbox } from "./outbox";
 import { MemGame, pid } from "./test-support";
 import type { MemStep } from "./test-support";
@@ -67,7 +68,7 @@ describe("U3 buildOutbox", () => {
     for (const s of m.steps) {
       for (const r of rowsOf(s)) {
         checked++;
-        const seated = s.next.players.filter((p) => p.status === "writing" || p.status === "ready" || p.status === "active");
+        const seated = s.next.players.filter((p) => isSeatedStatus(p.status));
         expect(r.roster).toEqual(seated.map((p) => ({ playerId: p.id, uid: p.uid, status: p.status })));
         expect(r.judgeId).toBe(s.next.round?.judgeId ?? null);
         expect(r.paused).toBe(s.next.paused);
