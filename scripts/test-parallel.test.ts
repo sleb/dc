@@ -8,7 +8,10 @@ import { describe, expect, test } from "bun:test";
 
 const ROOT = join(import.meta.dir, "..");
 const scripts = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
-const ROOTS = ["packages", "functions/src", "functions/scripts", "scripts", "lint-test"];
+const ROOTS = ["packages", "functions/src", "functions/scripts", "scripts", "lint-test", "privacy-test"];
+// The privacy root is the slice/release proof: `test:changed` leaves it out so an engine edit does not rebuild it every step.
+const PRIVACY_ROOT = "privacy-test";
+const CHANGED_ROOTS = ROOTS.filter((r) => r !== PRIVACY_ROOT);
 const TIMINGS = "test-timings.json";
 const words = (s: string | undefined) => (s ?? "").trim().split(/\s+/);
 
@@ -20,7 +23,7 @@ const testFiles = (): string[] => {
 };
 
 describe("bun run test runs its files in parallel, slowest first", () => {
-  test("the test script: bun test --parallel --timings=test-timings.json --timeout 120000 over the five roots", () => {
+  test("the test script: bun test --parallel --timings=test-timings.json --timeout 120000 over the six roots", () => {
     const w = words(scripts.test);
     expect(w.slice(0, 2)).toEqual(["bun", "test"]);
     expect(w).toContain("--parallel");
@@ -33,8 +36,16 @@ describe("bun run test runs its files in parallel, slowest first", () => {
     expect(words(scripts["test:timings"])).toEqual([...words(scripts.test), "--update-timings"]);
   });
 
-  test("test:changed is the same roots plus --changed, and test:policy covers the fs-reading policies --changed misses", () => {
-    expect(scripts["test:changed"]).toBe((scripts.test ?? "").replace("bun test ", "bun test --changed=${BASE:-main} "));
+  test("test:changed is the same roots except privacy-test, and test:policy covers the fs-reading policies --changed misses", () => {
+    const changed = words(scripts["test:changed"]);
+    expect(changed.slice(0, 2)).toEqual(["bun", "test"]);
+    expect(changed).toContain("--changed=${BASE:-main}");
+    expect(changed).toContain("--parallel");
+    expect(changed).toContain(`--timings=${TIMINGS}`);
+    expect(changed.join(" ")).toContain("--timeout 120000");
+    expect(changed.filter((x) => !x.startsWith("-") && x !== "120000").slice(2)).toEqual(CHANGED_ROOTS);
+    expect(changed).not.toContain(PRIVACY_ROOT);
+    expect(words(scripts["test:privacy"])).toEqual(["bun", "test", "--parallel", `--timings=${TIMINGS}`, "--timeout", "120000", PRIVACY_ROOT]);
     expect(scripts["test:changed:web"]).toBe(scripts["test:web"]?.replace("bun test ", "bun test --changed=${BASE:-main} "));
     for (const f of [
       "scripts/test-parallel.test.ts",

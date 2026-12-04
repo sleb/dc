@@ -41,8 +41,10 @@ test("F3 test:integration rebuilds the bundle, writes the emulator secret dummie
 
 test("W2 the root test scripts match LLD 0 section 6 (#13)", async () => {
   const { scripts } = await Bun.file(join(import.meta.dir, "../../package.json")).json();
-  expect(scripts.test).toBe("bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test");
+  expect(scripts.test).toBe("bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test privacy-test");
   expect(scripts["test:timings"]).toBe(`${scripts.test} --update-timings`);
+  expect(scripts["test:privacy"]).toBe("bun test --parallel --timings=test-timings.json --timeout 120000 privacy-test");
+  expect(scripts["test:changed"]).toBe("bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test");
   expect(scripts["test:web"]).toBe("bun test --preload ./apps/web/test/setup.ts apps/web/src");
   expect(scripts["test:rules"]).toStartWith("firebase emulators:exec --only firestore --project demo-deepcuts ");
   expect(scripts["test:e2e"]).toStartWith("echo 'test:e2e: NO SUITE");
