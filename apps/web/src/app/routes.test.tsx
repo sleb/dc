@@ -7,11 +7,12 @@ import { raw } from "../../test/fixtures";
 import { fakeServices } from "../../test/fakes/fakeServices";
 import { ServicesContext } from "./services";
 import { createGameHolds, GameHoldsContext, type GameHolds } from "../game/GameSession";
+import { resetUi } from "../lib/uiStore";
 import { markDeparted, markGone, markNeedsLink, resetSessions, sessionStore } from "../session/sessionStore";
 import { AppRoutes, isSafeNext, ROUTES } from "./routes";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
-beforeEach(resetSessions);
+beforeEach(() => (resetSessions(), resetUi()));
 
 function at(path: string, holds: GameHolds | null = null) {
   const loc = memoryLocation({ path, record: true });
