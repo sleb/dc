@@ -1,0 +1,230 @@
+import { TEXT_LIMITS } from "@dc/contracts";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useLocation } from "wouter";
+import { useHostUser, useServices, type HostUser } from "../app/services";
+import { errorCopy } from "../commands/errorCopy";
+import type { CallResponse } from "../firebase/callable";
+import type { MessageKey } from "../i18n/en";
+import { t } from "../i18n/t";
+import { keys } from "../lib/storage";
+import { openSheet } from "../lib/uiStore";
+import { authErrorKey, recordSend, sendWaitSec } from "../session/emailLink";
+import { Button, ErrorText, Field, Loading, Note, Screen, Title } from "../ui/kit";
+import { hostGameLabel } from "./gameLabels";
+
+/** `/host` (LLD 7 section 7.2): sign in by email link, or the host's games and a new one. There is no sign-out yet. */
+export function HostHome() {
+  const user = useHostUser();
+  return (
+    <Screen id="host-home">
+      {user === undefined ? <Loading /> : user === null ? <SignIn /> : <HostGames user={user} />}
+      <Link href="/" className="underline">{t("home.back")}</Link>
+    </Screen>
+  );
+}
+
+function SignIn() {
+  const services = useServices();
+  const [mode, setMode] = useState<"form" | "sent" | "paste">("form");
+  const [email, setEmail] = useState(() => services.local.get(keys.hostEmail) ?? "");
+  const [link, setLink] = useState("");
+  const [error, setError] = useState<{ key: MessageKey; sec?: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+  const wait = sendWaitSec(services.local, services.now());
+  useEffect(() => {
+    if (mode !== "sent") return;
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [mode]);
+
+  const attempt = async (op: () => Promise<void>) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await op();
+    } catch (e) {
+      setError({ key: authErrorKey(e) });
+    }
+    setBusy(false);
+  };
+
+  const send = () => {
+    const sec = sendWaitSec(services.local, services.now());
+    if (sec > 0) return setError({ key: "host.wait", sec });
+    void attempt(async () => {
+      await services.auth.sendLink(email.trim());
+      services.local.set(keys.hostEmail, email.trim());
+      recordSend(services.local, services.now());
+      setMode("sent");
+    });
+  };
+
+  const signInWithPasted = (e: FormEvent) => {
+    e.preventDefault();
+    if (!services.auth.isSignInLink(link.trim())) return setError({ key: "host.notALink" });
+    void attempt(async () => {
+      await services.auth.signIn(email.trim(), link.trim());
+      services.local.remove(keys.hostEmail);
+    });
+  };
+
+  const alert = error && <ErrorText>{t(error.key, { sec: error.sec ?? 0 })}</ErrorText>;
+  const emailField = <Field label={t("host.email")} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />;
+
+  if (mode === "sent") {
+    return (
+      <>
+        <Title>{t("host.sentTitle")}</Title>
+        <p>{t("host.sentBody", { email: email.trim() })}</p>
+        {alert}
+        <Button look="ghost" disabled={busy || wait > 0} onClick={send}>{wait > 0 ? t("host.resendIn", { sec: wait }) : t("host.resend")}</Button>
+        <Button look="ghost" onClick={() => (setError(null), setMode("paste"))}>{t("host.paste")}</Button>
+        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{t("host.otherEmail")}</Button>
+      </>
+    );
+  }
+  if (mode === "paste") {
+    return (
+      <form className="flex flex-col gap-3" onSubmit={signInWithPasted}>
+        <Title>{t("host.paste")}</Title>
+        {emailField}
+        <Field label={t("host.link")} value={link} onChange={(e) => setLink(e.target.value)} />
+        {alert}
+        <Button type="submit" disabled={busy || !email.trim() || !link.trim()}>{t("host.signIn")}</Button>
+        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{t("cancel")}</Button>
+      </form>
+    );
+  }
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), send())}>
+      <Title>{t("host.title")}</Title>
+      <p>{t("host.intro")}</p>
+      {emailField}
+      {alert}
+      <Button type="submit" disabled={busy || !email.trim()}>{t("host.send")}</Button>
+      <Button look="ghost" onClick={() => (setError(null), setMode("paste"))}>{t("host.paste")}</Button>
+    </form>
+  );
+}
+
+/** `hostProfile` bootstraps the profile once per signed-in user (LLD 5 section 3.1). */
+const profiled = new Set<string>();
+type Page = Extract<CallResponse<"listGamesByHost">, { ok: true }>;
+
+function HostGames({ user }: { user: HostUser }) {
+  const services = useServices();
+  const [games, setGames] = useState<Page["games"] | null>(null);
+  const [next, setNext] = useState<Page["next"]>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(
+    async (after?: NonNullable<Page["next"]>) => {
+      setFailed(false);
+      try {
+        const res = await services.host.games(after);
+        if (!res.ok) return setFailed(true);
+        setGames((have) => (after && have ? [...have, ...res.games] : res.games));
+        setNext(res.next);
+      } catch {
+        setFailed(true);
+      }
+    },
+    [services],
+  );
+
+  useEffect(() => {
+    if (!profiled.has(user.uid)) {
+      profiled.add(user.uid);
+      // Idempotent and also done server-side by the other host calls: a failure is retried on the next visit.
+      services.host.profile().catch(() => profiled.delete(user.uid));
+    }
+    void load();
+  }, [services, user.uid, load]);
+
+  return (
+    <>
+      <Title>{t("host.games")}</Title>
+      {failed && (
+        <>
+          <ErrorText>{t("host.listError")}</ErrorText>
+          <Button look="ghost" onClick={() => void load(next ?? undefined)}>{t("blocked.retry")}</Button>
+        </>
+      )}
+      {games === null ? (
+        !failed && <Loading />
+      ) : games.length === 0 ? (
+        <Note>{t("host.noGames")}</Note>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {games.map((g) => (
+            <li key={g.gameId}>
+              <Link href={`/g/${g.gameId}`} className="block min-h-11 rounded-lg border border-muted p-3">{hostGameLabel(g)}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {next && <Button look="ghost" onClick={() => void load(next)}>{t("host.more")}</Button>}
+      <CreateGame />
+    </>
+  );
+}
+
+const TARGETS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+/** Host name, score target and profanity filter; variants and spectators are not offered yet. */
+function CreateGame() {
+  const services = useServices();
+  const [, navigate] = useLocation();
+  const [name, setName] = useState("");
+  const [target, setTarget] = useState("");
+  const [filter, setFilter] = useState(true);
+  const [error, setError] = useState<MessageKey | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** One idempotency key per intent (LLD 7 section 7.4): kept while the request is unchanged and unanswered. */
+  const intent = useRef<{ request: string; key: string } | null>(null);
+  const length = [...name].length;
+
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
+    const body = { hostName: name.trim(), settings: { targetOverride: target ? Number(target) : null, profanity: filter ? ("on" as const) : ("off" as const) } };
+    const request = JSON.stringify(body);
+    if (intent.current?.request !== request) intent.current = { request, key: services.uuid() };
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await services.host.create({ idempotencyKey: intent.current.key, ...body });
+      if (res.ok) {
+        intent.current = null;
+        await services.rememberHost(res.gameId, body.hostName).catch(() => {});
+        openSheet({ kind: "share", gameId: res.gameId, roomCode: res.roomCode });
+        return navigate(`/g/${res.gameId}`);
+      }
+      if (res.reason !== "RATE_LIMITED") intent.current = null;
+      setError(errorCopy(res.reason, res.detail));
+    } catch {
+      setError("command.unconfirmed");
+    }
+    setBusy(false);
+  };
+
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => void create(e)}>
+      <h2 className="text-xl font-semibold">{t("create.title")}</h2>
+      <Field label={t("name.label")} value={name} onChange={(e) => setName(e.target.value)} hint={t("name.count", { n: length, max: TEXT_LIMITS.name })} />
+      <label className="flex min-h-11 items-center justify-between gap-3">
+        <span>{t("settings.target")}</span>
+        <select value={target} onChange={(e) => setTarget(e.target.value)} className="min-h-11 rounded-lg border border-muted bg-bg px-3">
+          <option value="">{t("settings.targetAuto")}</option>
+          {TARGETS.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      <label className="flex min-h-11 items-center justify-between gap-3">
+        <span>{t("settings.profanity")}</span>
+        <input type="checkbox" className="size-6" checked={filter} onChange={(e) => setFilter(e.target.checked)} />
+      </label>
+      {error && <ErrorText>{t(error, { seconds: 60 })}</ErrorText>}
+      <Button type="submit" disabled={busy || !name.trim() || length > TEXT_LIMITS.name}>{busy ? t("command.sending") : t("create.submit")}</Button>
+    </form>
+  );
+}

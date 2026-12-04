@@ -90,7 +90,7 @@ describe("HostHome: signed in (T5, T6)", () => {
   });
 
   test("loading, empty and error states of the list", async () => {
-    const loading = await signedIn((f) => (f.games = new Promise<never>(() => {})));
+    const loading = await signedIn((f) => void (f.games = new Promise<never>(() => {})));
     expect(loading.container.querySelector("[aria-busy]")).not.toBeNull();
     loading.unmount();
     const empty = await signedIn();
