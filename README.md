@@ -53,6 +53,7 @@ The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest leve
 | Red/green | every TDD cycle | the test file(s) the plan names, for example `bun test functions/src/api/ip.test.ts` or `bun test packages/engine/test/... -t "<name>"` |
 | Step | before a step report, and after its review fixes | `BASE=<step-base> bun run test:changed && bun run test:policy`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks below |
 | Slice / PR | once, after the cross-step review and its fixes | `bun run test`, `test:web`, `test:rules`, `test:integration:logs`, `test:hosting`, `build:web`, `fixtures:views`, `check-web-size`, `scan-secrets` |
+| Release | before a release tag (M8 step 8.5) | the slice gate, plus the random arm the other levels skip: `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun test packages/engine/test/project/anonymity.test.ts` (or `bun run test:privacy` once the split lands); record the seed and scenario count |
 
 `--changed` follows the import graph, so it misses policy tests that read `package.json`, `test-timings.json`, `firebase.json`, `firestore.indexes.json`, the LLDs or the skills from disk; `test:policy` runs those roots every step.
 

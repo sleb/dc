@@ -364,6 +364,7 @@ export default [
 | Hosting config (headers, cache, SPA rewrite, `/__/`) | `bun run test:hosting` | Hosting emulator serving an `--mode emulator` build of `apps/web/dist` (overwrites that directory, so it runs in the `emulator` job, never after a `build:web` in the same job) | every PR (`emulator`, #16) |
 | Web build and size (`vite build` per mode, App Check token guard, `check-web-size`) | `bun test scripts` (in `bun run test`) | Bun, runs `vite build` into temp dirs | every PR |
 | Step gate (affected unit/script tests plus fs-reading policies) | `BASE=<sha> bun run test:changed && bun run test:policy` | Bun | every step of a batch run; not the full suite |
+| Release deep privacy (the random arm the other gates skip) | `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun test packages/engine/test/project/anonymity.test.ts` (`bun run test:privacy` once the split lands) | Bun | before a release tag (M8 step 8.5); not CI |
 | Persistent integration harness (step-level integration files) | `bun run emulators:start`, `bun scripts/emulators.ts exec -- bun test ...`, `bun run emulators:stop` | Auth + Firestore + Functions emulators, one process across the slice | integration-facing steps; `test:integration:logs` is the isolated slice gate |
 | End to end (Playwright, chromium) | `bun run test:e2e` (a placeholder that exits 0 and prints "NO SUITE" until Playwright arrives in 5.1, #45) | Same emulators, `vite preview` built with `--mode emulator` (`apps/web/.env.emulator`) | **not in CI until #45** (#16 leaves it out: a no-op that prints NO SUITE proves nothing) |
 | Post-deploy smoke | `bun scripts/smoke.ts` | Real staging or prod | after each deploy |
@@ -487,6 +488,8 @@ Twenty policies, one file each in `ops/alerts/`, all on the `dc-owner` email cha
 ## 10. Production readiness checks (rolled up)
 
 Checked by CI where marked: P5 and P21 lint (CI), P6 and P7 bundle and `exports.json` (CI), P9 to P11 test suites including `test:web` (CI), P12 `defineCallable` wrapper (CI lint, LLD 5 registry tests), P13 secret scan (CI), WC16 web size via `check-web-size.ts` (CI), P15 to P18 workflow (the policy test `scripts/ci-policy.test.ts`, CI), P19 log sentinels (CI, harness over `ping` and a rejected call; a full game with #40 and #44), P1, P3, P4, P20 and the section 2 table including Identity Platform, the six TTL groups and the FCM APIs (manual checklist at project creation, re-verified by the walkthrough below).
+
+The release deep privacy run is not CI: M8 step 8.5 runs `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun test packages/engine/test/project/anonymity.test.ts` on the release commit before the tag, and records the seed and scenario count. A failure blocks the tag.
 
 ## 11. First staging deploy, step by step
 
