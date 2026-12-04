@@ -18,7 +18,7 @@ import { db } from "../firebase";
 import { log } from "../log";
 import { findByRoomCode, IDEM_TTL_MS, runCommand } from "../store";
 import { isDeleting, isLivePhase } from "../store/predicates";
-import { joinIdemPath, seatPath } from "../store/refs";
+import { gamePath, joinIdemPath, seatPath } from "../store/refs";
 import type { GameDoc } from "../store/types";
 import { derivePlayerId, deriveSecret, hashSecret, joinKeyHash, mintSeatToken, safeEqual, seatKey } from "./seat";
 import type { JoinIdemDoc, SeatDoc } from "./seat";
@@ -74,10 +74,10 @@ export async function lobbyInfoBody(firestore: Firestore, target: JoinRequest["t
     const gameId = await resolveCode(firestore, target.code, o.now, o.windowMs, true);
     if (gameId === null) return { ok: true, joinable: false };
     await o.refundCodeIp();
-    const snap = await firestore.doc(`games/${gameId}`).get();
+    const snap = await firestore.doc(gamePath(gameId)).get();
     return lobbyBody(snap.exists ? snap.data() : undefined);
   }
-  const snap = await firestore.doc(`games/${target.gameId}`).get();
+  const snap = await firestore.doc(gamePath(target.gameId)).get();
   return lobbyBody(snap.exists ? snap.data() : undefined);
 }
 
@@ -95,7 +95,7 @@ export async function replayJoin(
   origin: string,
   mint: Mint = mintSeatToken,
 ): Promise<JoinBody> {
-  const snaps = await firestore.getAll(firestore.doc(seatPath(gameId, playerId)), firestore.doc(`games/${gameId}`));
+  const snaps = await firestore.getAll(firestore.doc(seatPath(gameId, playerId)), firestore.doc(gamePath(gameId)));
   const seat = snaps[0]?.data() as SeatDoc | undefined;
   const game = snaps[1]?.data() as GameDoc | undefined;
   const players = Array.isArray(game?.players) ? game.players : [];

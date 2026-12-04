@@ -4,17 +4,16 @@
 // requestHostSignIn callable); this module owns the server side: the profile, create, list and sign-out.
 import type { CreateGameRequest, CreateGameResponse, HostProfileRequest, HostProfileResponse, ListGamesByHostRequest, ListGamesByHostResponse, Settings, SignOutEverywhereRequest, SignOutEverywhereResponse } from "@dc/contracts";
 import { CreateGameRequestSchema, CreateGameResponseSchema, HostProfileRequestSchema, HostProfileResponseSchema, ListGamesByHostRequestSchema, ListGamesByHostResponseSchema, SignOutEverywhereRequestSchema, SignOutEverywhereResponseSchema } from "@dc/contracts";
-import { getAuth } from "firebase-admin/auth";
 import type { Firestore } from "firebase-admin/firestore";
 import { defineCallable, RT } from "../api/callable";
 import { bucket } from "../api/limits";
 import type { LimitFn } from "../api/limits";
-import type { Principal } from "../api/principal";
-import { recall, reject } from "../api/reject";
+import { recall } from "../api/reject";
 import { appOrigin } from "../config";
 import { db } from "../firebase";
 import { createGame as createGameInStore } from "../store";
 import { listGamesByHost as listGamesInStore } from "../store/list";
+import { hostUid, revokeRefreshTokensIfPresent } from "./common";
 
 /** `hosts/{hostUid}` (LLD 3 section 2.1, LLD 4 section 3.2): the profile, never the email. */
 export const hostProfilePath = (uid: string): string => `hosts/${uid}`;
@@ -44,12 +43,6 @@ export async function ensureHostProfile(firestore: Firestore, uid: string, now: 
     return { hostId: uid, createdAt: data.createdAt };
   }
 }
-
-/** The `allow` check has already run; a guest reaching a handler is a defensive typed refusal, never a crash. */
-const hostUid = (p: Principal): string => {
-  if (p.kind !== "host") throw reject("NOT_AUTHORIZED");
-  return p.uid;
-};
 
 /** Drop undefined keys from the parsed patch: `Partial<Settings>` is complete-or-absent per key (LLD 1). */
 function settingsOf(patch: CreateGameRequest["settings"]): Partial<Settings> | undefined {
@@ -115,15 +108,6 @@ export const listGamesByHost = defineCallable({
   },
 });
 
-/** `revokeRefreshTokens` on the host's own Auth user (LLD 4 section 3.2). A missing user is already signed out. */
-const revokeRefreshTokens = async (uid: string): Promise<void> => {
-  try {
-    await getAuth().revokeRefreshTokens(uid);
-  } catch (e) {
-    if ((e as { code?: unknown } | null)?.code !== "auth/user-not-found") throw e;
-  }
-};
-
 export const signOutEverywhere = defineCallable({
   name: "signOutEverywhere",
   input: SignOutEverywhereRequestSchema,
@@ -132,7 +116,7 @@ export const signOutEverywhere = defineCallable({
   limits: signOutLimits,
   runtime: RT.host,
   handler: async ({ principal }): Promise<{ ok: true }> => {
-    await revokeRefreshTokens(hostUid(principal));
+    await revokeRefreshTokensIfPresent(hostUid(principal));
     return { ok: true };
   },
 });

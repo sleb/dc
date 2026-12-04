@@ -13,6 +13,7 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { FN_RUNTIME, REGION } from "../api/callable";
 import { db } from "../firebase";
 import { log } from "../log";
+import { outboxPath, seatPath } from "../store/refs";
 import type { OutboxRow } from "../store/types";
 import type { SeatDoc } from "./seat";
 
@@ -31,13 +32,13 @@ export interface RevokeAuth {
 
 export const firestoreRevokeStore = (firestore: Firestore): RevokeStore => ({
   async getSeat(gameId, playerId) {
-    const snap = await firestore.doc(`games/${gameId}/seats/${playerId}`).get();
+    const snap = await firestore.doc(seatPath(gameId, playerId)).get();
     return snap.exists ? (snap.data() as SeatDoc) : undefined;
   },
   async updateSeat(gameId, playerId, patch) {
     // The cascade's later stages delete `seats/*`; a delivery that loses that race has already completed its effect.
     try {
-      await firestore.doc(`games/${gameId}/seats/${playerId}`).update(patch);
+      await firestore.doc(seatPath(gameId, playerId)).update(patch);
     } catch (e) {
       if (!isNotFound(e)) throw e;
     }
@@ -89,13 +90,13 @@ export interface IdentityRowDeps {
 
 export const firestoreRowStore = (firestore: Firestore): RowStore => ({
   async getRow(gameId, rowId) {
-    const snap = await firestore.doc(`games/${gameId}/outbox/${rowId}`).get();
+    const snap = await firestore.doc(outboxPath(gameId, rowId)).get();
     return snap.exists ? (snap.data() as OutboxRow) : undefined;
   },
   async setProcessedAt(gameId, rowId, now) {
     // `history` deletes `outbox/*`; a delivery after that is a completed no-op, not a forever-retrying failure.
     try {
-      await firestore.doc(`games/${gameId}/outbox/${rowId}`).update({ processedAt: now });
+      await firestore.doc(outboxPath(gameId, rowId)).update({ processedAt: now });
     } catch (e) {
       if (!isNotFound(e)) throw e;
     }
