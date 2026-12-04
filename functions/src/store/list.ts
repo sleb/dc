@@ -5,6 +5,7 @@
 import type { GameId, Phase } from "@dc/contracts";
 import { FieldPath } from "firebase-admin/firestore";
 import type { Firestore, Query } from "firebase-admin/firestore";
+import { isDeleting, isLivePhase } from "./predicates";
 import { registryQuery } from "./registry-query";
 
 /** The host list's default and maximum page size (LLD 5 section 3.1: `limit <= 50`). */
@@ -36,9 +37,6 @@ export interface HostListQuery {
   after?: HostGamesCursor;
 }
 
-/** The three phases that still hold a room code (ST8); FINISHED and ENDED release it. */
-const LIVE_PHASES: ReadonlySet<Phase> = new Set<Phase>(["LOBBY", "WRITING", "PLAYING"]);
-
 /** The seated statuses (LLD 1 3.2): a departed or removed record is not a player the list should count. */
 const SEATED: ReadonlySet<unknown> = new Set(["writing", "ready", "active"]);
 const seatedCount = (players: unknown): number =>
@@ -46,14 +44,13 @@ const seatedCount = (players: unknown): number =>
 
 /** One row, or null for a `store.deleting` game. Pure: the row's semantics are proved without the emulator. */
 export function hostGameRowOf(gameId: GameId, data: Record<string, unknown>): HostGameRow | null {
-  const store = data["store"] as { deleting?: unknown } | undefined;
-  if (store?.deleting !== null && store?.deleting !== undefined) return null;
+  if (isDeleting(data)) return null;
   const phase = data["phase"] as Phase;
   const rawCode = data["roomCode"];
   const players = data["players"];
   return {
     gameId,
-    roomCode: LIVE_PHASES.has(phase) && typeof rawCode === "string" ? rawCode : null,
+    roomCode: isLivePhase(phase) && typeof rawCode === "string" ? rawCode : null,
     phase,
     playerCount: seatedCount(players),
     createdAt: data["createdAt"] as number,

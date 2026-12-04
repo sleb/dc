@@ -4,6 +4,16 @@ import { EngineInvariantError } from "@dc/engine";
 
 export type StoreErrorKind = "CONTENTION" | "UNAVAILABLE" | "INVARIANT" | "AGGREGATE_TOO_LARGE" | "TOO_MANY_WRITES" | "ROOM_CODES_EXHAUSTED";
 
+/** LLD 5 section 5.1: StoreError kinds to HttpsError codes. CONTENTION and UNAVAILABLE are retryable and do not page. */
+export const STORE_HTTPS_CODE: Record<StoreErrorKind, "aborted" | "unavailable" | "internal" | "resource-exhausted"> = {
+  CONTENTION: "aborted",
+  UNAVAILABLE: "unavailable",
+  INVARIANT: "internal",
+  AGGREGATE_TOO_LARGE: "resource-exhausted",
+  TOO_MANY_WRITES: "resource-exhausted",
+  ROOM_CODES_EXHAUSTED: "resource-exhausted",
+};
+
 export class StoreError extends Error {
   constructor(readonly kind: StoreErrorKind, message: string, options?: { cause?: unknown }) {
     super(`${kind}: ${message}`, options);

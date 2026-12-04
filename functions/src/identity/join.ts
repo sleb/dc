@@ -17,6 +17,7 @@ import { CODE_LOOKUP_ENABLED, CODE_WINDOW_MS, appOrigin } from "../config";
 import { db } from "../firebase";
 import { log } from "../log";
 import { findByRoomCode, IDEM_TTL_MS, runCommand } from "../store";
+import { isDeleting, isLivePhase } from "../store/predicates";
 import { joinIdemPath, seatPath } from "../store/refs";
 import type { GameDoc } from "../store/types";
 import { derivePlayerId, deriveSecret, hashSecret, joinKeyHash, mintSeatToken, safeEqual, seatKey } from "./seat";
@@ -28,8 +29,6 @@ export type Mint = (uid: Uid, epoch: number) => Promise<string>;
 
 /** The join key is valid only inside its 7-day window; Firestore TTL is a sweep, not a boundary (LLD 4 4.4). */
 export const joinIdemLive = (prior: Pick<JoinIdemDoc, "expiresAt">, now: number): boolean => prior.expiresAt.toMillis() > now;
-
-const LIVE_PHASES: ReadonlySet<string> = new Set(["LOBBY", "WRITING", "PLAYING"]);
 
 /**
  * `findByRoomCode` plus Identity's two rules (LLD 4 8.1, 8.3): the 72 h window and the kill switch. A malformed code is
@@ -47,8 +46,8 @@ export function lobbyBody(data: Record<string, unknown> | undefined): LobbyBody 
   if (data === undefined) return { ok: true, joinable: false };
   const game = data as unknown as GameDoc;
   if (!Array.isArray(game.players)) return { ok: true, joinable: false };
-  if ((game.store?.deleting ?? null) !== null) return { ok: true, joinable: false };
-  if (!LIVE_PHASES.has(game.phase)) return { ok: true, joinable: false };
+  if (isDeleting(game)) return { ok: true, joinable: false };
+  if (!isLivePhase(game.phase)) return { ok: true, joinable: false };
   const count = seated(game).length;
   if (count >= MAX_SEATED || game.totalJoins >= MAX_TOTAL_JOINS) return { ok: true, joinable: false };
   return { ok: true, joinable: true, playerCount: count };
@@ -101,7 +100,7 @@ export async function replayJoin(
   const game = snaps[1]?.data() as GameDoc | undefined;
   const players = Array.isArray(game?.players) ? game.players : [];
   const me = players.find((x) => x.id === playerId);
-  if (seat === undefined || game === undefined || (game.store?.deleting ?? null) !== null || me === undefined || !seated(game).some((p) => p.id === playerId) || seat.firstSignInAt !== null) {
+  if (seat === undefined || game === undefined || isDeleting(game) || me === undefined || !seated(game).some((p) => p.id === playerId) || seat.firstSignInAt !== null) {
     return { ok: false, reason: "NOT_FOUND", version: 0 }; // no detail: the key no longer yields credentials
   }
   const secret = deriveSecret(keyBytes, gameId, idempotencyKey);

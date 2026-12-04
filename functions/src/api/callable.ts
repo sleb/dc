@@ -11,7 +11,7 @@ import { db } from "../firebase";
 import { logError, safeLog } from "../log";
 import type { LogFields } from "../log";
 import { SEAT_DERIVATION_KEY } from "../identity/seat";
-import { StoreError } from "../store/errors";
+import { STORE_HTTPS_CODE, StoreError } from "../store/errors";
 import type { StoreErrorKind } from "../store";
 import { clientIp, TRUSTED_HOPS } from "./ip";
 import { consume, hashIp, isIpBucket, LOG_HASH_SALT, productionLimiter, RATE_LIMIT_HASH_SALT } from "./limits";
@@ -216,16 +216,8 @@ export function gateVersion(data: unknown): { ok: true; clientV: number } | { ok
   return v < MIN_V ? { ok: false, clientV: v } : { ok: true, clientV: v };
 }
 
-// LLD 5 section 5.1: StoreError kinds to HttpsError codes. CONTENTION and UNAVAILABLE are retryable and do not page;
-// the caps say LIMIT_REACHED; every other failure is the fixed message.
-const STORE_CODE: Record<StoreErrorKind, "aborted" | "unavailable" | "internal" | "resource-exhausted"> = {
-  CONTENTION: "aborted",
-  UNAVAILABLE: "unavailable",
-  INVARIANT: "internal",
-  AGGREGATE_TOO_LARGE: "resource-exhausted",
-  TOO_MANY_WRITES: "resource-exhausted",
-  ROOM_CODES_EXHAUSTED: "resource-exhausted",
-};
+// LLD 5 section 5.1: CONTENTION and UNAVAILABLE are retryable and do not page; the caps say LIMIT_REACHED; every other
+// failure is the fixed message. The kind-to-code map lives with StoreError so the emulator harness uses the same one.
 const RETRYABLE = new Set<StoreErrorKind>(["CONTENTION", "UNAVAILABLE"]);
 const CLIENT_FAULTS = new Set(["unauthenticated", "invalid-argument", "not-found", "permission-denied", "failed-precondition", "already-exists", "out-of-range"]);
 const INTERNAL_MESSAGE = "Something went wrong.";
@@ -360,7 +352,7 @@ class CallLog {
       throw new HttpsError(e.code, FIXED_MESSAGES.has(e.message) ? e.message : messageFor(e.code), gate ? { reason: e.message, minV: MIN_V, sv: CONTRACT_V } : undefined);
     }
     if (e instanceof StoreError) {
-      const code = STORE_CODE[e.kind];
+      const code = STORE_HTTPS_CODE[e.kind];
       safeLog({ ...this.base, outcome: "error", reason: e.kind });
       if (!RETRYABLE.has(e.kind)) logError(e);
       // The StoreError message may carry an id or a payload fragment: the client never sees it.
