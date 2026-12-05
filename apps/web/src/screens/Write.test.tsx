@@ -3,8 +3,10 @@ import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { memoryStorage } from "../../test/fakes/fakeStorage";
+import { G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import type { DraftRuntime } from "../drafts/draftStore";
+import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
 import { Write } from "./Write";
 
@@ -114,6 +116,20 @@ describe("Write", () => {
     expect(v.sent()).toEqual([["saveDraft", { red: ["My first car"], green: [] }]]);
     await v.reply(ok("writing__player-writer", 1));
     expect(v.getByRole("status").textContent).toBe("Saved");
+  });
+
+  test("W1 a dirty mirror from a reload is resaved once the view is confirmed", async () => {
+    const clock = manualDraft();
+    clock.runtime.local.set(
+      keys.draft(G),
+      JSON.stringify({ red: ["old", "typed"], green: [], base: { red: ["old"], green: [] }, baseSeq: 0, dirty: true }),
+    );
+    const v = await write(clock.runtime);
+    expect((v.getByLabelText("Red card 1") as HTMLInputElement).value).toBe("old");
+    await act(async () => clock.advance(1499));
+    expect(v.sent()).toEqual([]); // debounced, not immediate
+    await act(async () => clock.advance(1));
+    expect(v.sent()).toEqual([["saveDraft", { red: ["old", "typed"], green: [] }]]);
   });
 
   test("W4 the tabs are a tablist, rows have accessible names and Finish is a real button", async () => {

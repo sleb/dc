@@ -24,6 +24,7 @@ export function Write({ draft }: WriteProps = {}) {
   const game = useGameSession();
   const view = useGame((s) => s.view);
   const region = useGame((s) => s.draftRegion);
+  const confirmed = useGame((s) => s.confirmed);
   const runtime = useMemo<DraftRuntime>(() => draft ?? realDraftRuntime(), [draft]);
   const boot = useRef(region);
   const store = useMemo(
@@ -51,12 +52,17 @@ export function Write({ draft }: WriteProps = {}) {
   const written = rows.filter((text) => text.trim() !== "").length;
   const left = live?.you.cardsLeft ?? { red: 0, green: 0 };
   const canFinish = store.canFinish(live?.you.cardsLeft ?? null);
-  const flaggedAny = state.flagged.red.length > 0 || state.flagged.green.length > 0;
+  const flaggedActive = state.flagged[tab].length > 0;
 
   // Keep the view listener's draft region flowing into the store; it ignores older and equal sequences.
   useEffect(() => {
     store.applyRegion(region);
   }, [store, region]);
+
+  // A dirty mirror restored at boot is saved only after a server view confirms the client (WC14).
+  useEffect(() => {
+    if (confirmed) store.resume();
+  }, [store, confirmed]);
 
   // One empty row per colour, so the editor is usable before the first keystroke.
   useEffect(() => {
@@ -132,7 +138,7 @@ export function Write({ draft }: WriteProps = {}) {
             role="tab"
             id={`write-tab-${colour}`}
             aria-selected={tab === colour}
-            aria-controls={`write-panel-${colour}`}
+            aria-controls={tab === colour ? `write-panel-${colour}` : undefined}
             onClick={() => setTab(colour)}
             className={`min-h-11 rounded-lg border px-3 font-medium ${tab === colour ? "border-fg bg-fg text-bg" : "border-muted"}`}
           >
@@ -157,7 +163,6 @@ export function Write({ draft }: WriteProps = {}) {
                     aria-label={t(tab === "red" ? "write.redRow" : "write.greenRow", { n: index + 1 })}
                     aria-describedby={`${id}-count`}
                     value={text}
-                    maxLength={TEXT_LIMITS.card}
                     onChange={(e) => store.edit(tab, index, e.target.value)}
                     onBlur={() => store.flush()}
                     className="min-h-11 grow rounded-lg border border-muted bg-bg px-3"
@@ -170,7 +175,7 @@ export function Write({ draft }: WriteProps = {}) {
                     ✕
                   </Button>
                 </div>
-                <span id={`${id}-count`} className="text-sm text-muted">{t("write.charCount", { n: text.length, max: TEXT_LIMITS.card })}</span>
+                <span id={`${id}-count`} className="text-sm text-muted">{t("write.charCount", { n: [...text].length, max: TEXT_LIMITS.card })}</span>
                 {flagged && <p role="alert" className="text-danger">{t("reject.profanity")}</p>}
               </li>
             );
@@ -188,7 +193,7 @@ export function Write({ draft }: WriteProps = {}) {
           </ul>
         )}
       </div>
-      {state.error !== null && !(state.error.key === "reject.profanity" && flaggedAny) && (
+      {state.error !== null && !(state.error.key === "reject.profanity" && flaggedActive) && (
         <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>
       )}
       <p role="status">{t(STATUS[draftStatus(state)])}</p>
