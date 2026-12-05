@@ -29,7 +29,7 @@ export function Hand() {
   };
 
   return (
-    <Screen id="hand">
+    <Screen id="hand" round={round.number}>
       <header className="flex items-start justify-between gap-2">
         <Title>{t("round.heading", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>

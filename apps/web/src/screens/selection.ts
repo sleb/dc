@@ -60,6 +60,8 @@ export function useSelection(round: number, phase: string, ids: readonly string[
   const [notice, setNotice] = useState<SelectionNotice>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
 
   useEffect(() => {
     const before = previous.current ?? undefined;
@@ -92,7 +94,9 @@ export function useSelection(round: number, phase: string, ids: readonly string[
   };
   /** STALE (LLD 7 section 5.3): keep a card that is still there, clear one that is not, never resend. */
   const stale = (): void => {
-    const keep = selected !== null && ids.includes(selected) ? selected : null;
+    // The reply arrives after a re-render: read the current selection and hand, not the render that sent it.
+    const current = selectedRef.current;
+    const keep = current !== null && idsRef.current.includes(current) ? current : null;
     if (keep === null) clearSelection(services.tab, game.gameId, round);
     else writeSelection(services.tab, slot, keep);
     selectedRef.current = keep;

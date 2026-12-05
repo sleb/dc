@@ -16,7 +16,7 @@ export function JudgingWait() {
   const reveal = round.reveal ?? [];
   const own = player.you.yourSubmission?.cardId;
   return (
-    <Screen id="judgingWait">
+    <Screen id="judgingWait" round={round.number}>
       <header className="flex items-start justify-between gap-2">
         <Title>{t("round.judging", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>

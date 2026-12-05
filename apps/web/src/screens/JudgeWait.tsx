@@ -12,7 +12,7 @@ export function JudgeWait() {
   const round = player?.round ?? null;
   if (!player || !round) return null;
   return (
-    <Screen id="judgeWait">
+    <Screen id="judgeWait" round={round.number}>
       <header className="flex items-start justify-between gap-2">
         <Title>{t("round.heading", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>

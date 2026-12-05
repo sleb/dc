@@ -41,19 +41,43 @@ async function judgeReveal(pages: Page[]): Promise<Page> {
 
 async function dismissResults(pages: Page[]): Promise<void> {
   for (const p of pages) {
-    const dismiss = p.getByRole("button", { name: "Dismiss" });
-    if (await dismiss.isVisible().catch(() => false)) await dismiss.click();
+    const panel = p.locator("[data-result]");
+    if (!(await panel.isVisible().catch(() => false))) continue;
+    // Scope to the panel: the Toast's dismiss button has the same name.
+    await panel.getByRole("button", { name: "Dismiss" }).click();
+    await expect(panel).toHaveCount(0);
   }
 }
 
+const ROUND_SCREENS = ["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut"] as const;
+
+/** A slow view is normal: poll a page into a round screen before deciding whether it must submit. */
+async function waitForRoundScreen(page: Page): Promise<string> {
+  let found: string | undefined;
+  await expect
+    .poll(async () => {
+      for (const name of ROUND_SCREENS) if (await isVisible(page, `[data-screen="${name}"]`)) return (found = name), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  return found!;
+}
+
 async function playRound(pages: Page[], round: number): Promise<string> {
+  let plays = 0;
   for (const p of pages) {
-    if (!(await isVisible(p, '[data-screen="hand"]'))) continue;
+    const state = await waitForRoundScreen(p);
+    const shown = await screen(p, state).getAttribute("data-round");
+    if (shown !== String(round)) throw new Error(`round ${round}: ${state} shows data-round=${shown ?? "missing"}`);
+    if (state !== "hand") continue;
     await screen(p, "hand").locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
+    plays += 1;
     // The last submission auto-closes the round, so the next screen may already be judgingWait, not submitted.
     await expect(screen(p, "hand")).toBeHidden();
   }
+  // The judge does not submit: exactly the other seated players play each round.
+  expect(plays, `round ${round}: only ${plays} of ${pages.length - 1} non-judges played`).toBe(pages.length - 1);
   const judge = await judgeReveal(pages);
   const name = await screen(judge, "judgeReveal").locator("[data-judge]").getAttribute("data-judge");
   if (name === null) throw new Error(`round ${round}: the judge line is missing or unnamed`);
@@ -61,7 +85,7 @@ async function playRound(pages: Page[], round: number): Promise<string> {
   await judge.getByRole("button", { name: /^Pick "/ }).click();
   await expect
     .poll(async () => {
-      for (const p of pages) if (await p.getByRole("button", { name: "Dismiss" }).isVisible().catch(() => false)) return true;
+      for (const p of pages) if (await isVisible(p, "[data-result]")) return true;
       return false;
     }, { timeout: 30_000 })
     .toBe(true);

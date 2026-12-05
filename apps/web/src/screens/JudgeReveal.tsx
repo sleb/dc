@@ -30,7 +30,7 @@ export function JudgeReveal() {
   };
 
   return (
-    <Screen id="judgeReveal">
+    <Screen id="judgeReveal" round={round.number}>
       <header className="flex items-start justify-between gap-2">
         <Title>{t("round.judging", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>

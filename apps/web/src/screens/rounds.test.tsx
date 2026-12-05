@@ -6,6 +6,7 @@ import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { FIXTURE_NAMES, parsed, roundDoc } from "../../test/fixtures";
 import { screenFor } from "../game/screenFor";
+import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "./Game";
 
@@ -110,13 +111,20 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     expect(v.f.calls).toHaveLength(1);
     v.unmount();
 
+    // A STALE reply after the selected id has left the hand clears it (no resurrection, no resend).
     const gone = await render("submitting__player-unsubmitted");
     await act(async () => gone.getAllByRole("radio")[0]!.click());
+    await act(async () => gone.getByRole("button", { name: /^Play "/ }).click());
+    const next = live("submitting__player-unsubmitted") as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    await gone.push({ ...parsed("submitting__player-unsubmitted"), view: { ...next, version: 10, you: { ...next.you, hand: next.you.hand.slice(1) } } } as ViewDocLoose);
     await act(async () => {
-      const next = live("submitting__player-unsubmitted") as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
-      await gone.push({ ...parsed("submitting__player-unsubmitted"), view: { ...next, version: 10, you: { ...next.you, hand: next.you.hand.slice(1) } } } as ViewDocLoose);
+      gone.f.calls.at(-1)!.reply({ ok: false, reason: "STALE", version: 10, sv: 1 });
+      await flush();
     });
+    expect(gone.getByRole("status").textContent).toContain("The round changed while you were choosing");
     expect(gone.queryByRole("radio", { checked: true })).toBeNull();
+    expect(gone.fake.tab.get(keys.selection(G, 2))).toBeNull();
+    expect(gone.f.calls).toHaveLength(1);
   });
 });
 
