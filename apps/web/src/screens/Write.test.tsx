@@ -109,7 +109,7 @@ describe("Write", () => {
     const v = await write(clock.runtime);
     expect(v.getAllByRole("tab")).toHaveLength(2);
     expect(v.getByRole("tabpanel")).toBeDefined();
-    await click(v, "Green cards (0 of 3 written)");
+    await act(async () => void fireEvent.click(v.getByRole("tab", { name: "Green cards (0 of 3 written)" })));
     expect(v.getByLabelText("Green card 1")).toBeDefined();
     const finish = v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement;
     expect(finish.tagName).toBe("BUTTON");

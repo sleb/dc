@@ -13,7 +13,9 @@ import { Join } from "./Join";
 import { Lobby } from "./Lobby";
 import { MeLive } from "./Me";
 import { NeedsLink } from "./NeedsLink";
+import { Ready } from "./Ready";
 import { SwitchSeat } from "./SwitchSeat";
+import { Write } from "./Write";
 
 const placeholder = (id: string, text: string) => (
   <Screen id={id}>
@@ -38,7 +40,7 @@ function GameStatus() {
   );
 }
 
-/** An open game by its latest view; the screens after the lobby are placeholders until 5.5. */
+/** An open game by its latest view. 5.5 built `write` and `ready`; every round screen is still 5.6's placeholder. */
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
   const view = useGame((s) => s.view);
   const key = view ? screenFor(view) : null;
@@ -54,6 +56,10 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
         loading
       ) : key === "lobby" ? (
         <Lobby />
+      ) : key === "write" ? (
+        <Write />
+      ) : key === "ready" ? (
+        <Ready />
       ) : key === "unknown" ? (
         <Screen id="unknown">
           <p role="alert">{t("update.needed")}</p>
