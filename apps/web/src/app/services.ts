@@ -15,6 +15,8 @@ export type Services = {
   now(): number;
   uuid(): string;
   local: SafeStorage;
+  /** The tab's `sessionStorage`, guarded: the unconfirmed card selection. */
+  tab: SafeStorage;
   session: SessionDeps;
   /** Re-resolves every open game session that is not live (after a host sign-in, without a reload). */
   restartSessions(): Promise<void>;
@@ -33,7 +35,7 @@ export type Services = {
     create(req: CallRequest<"createGame">): Promise<CallResponse<"createGame">>;
   };
   lobbyInfo(gameId: string): Promise<CallResponse<"lobbyInfo">>;
-  registry: Pick<Registry, "listGames" | "getSeat" | "getGame">;
+  registry: Pick<Registry, "listGames" | "getSeat" | "getGame" | "markSeenResolved">;
   rememberHost(gameId: string, name: string): Promise<void>;
   copy(text: string): Promise<void>;
   /** `navigator.share`, where there is one. */

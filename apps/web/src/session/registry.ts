@@ -12,6 +12,8 @@ export type Registry = {
   getGame(gameId: string): Promise<GameRecord | undefined>;
   putGame(gameId: string, game: GameRecord): Promise<void>;
   deleteGame(gameId: string): Promise<void>;
+  /** Advances an existing record's seen resolved round; never creates a record and never moves it back. */
+  markSeenResolved(gameId: string, resolved: number): Promise<void>;
   /** Every remembered game, most recently opened first. */
   listGames(): Promise<(GameRecord & { gameId: string })[]>;
 };
@@ -26,6 +28,11 @@ export function createRegistry(seats: KeyValueStore, games: KeyValueStore): Regi
     getGame: (id) => games.get<GameRecord>(id),
     putGame: (id, game) => games.set(id, game),
     deleteGame: (id) => games.delete(id),
+    markSeenResolved: async (id, resolved) => {
+      const game = await games.get<GameRecord>(id);
+      if (!game || game.lastSeenResolved >= resolved) return;
+      await games.set(id, { ...game, lastSeenResolved: resolved });
+    },
     listGames: async () => (await games.entries<GameRecord>()).map(([gameId, g]) => ({ ...g, gameId })).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt),
   };
 }

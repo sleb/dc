@@ -2,7 +2,7 @@
 import { isSignInWithEmailLink, onAuthStateChanged, sendSignInLinkToEmail, signInWithEmailLink } from "firebase/auth";
 import { defaultApp } from "../firebase/apps";
 import { authOf } from "../firebase/auth";
-import { safeLocal } from "../lib/storage";
+import { safeLocal, safeSession } from "../lib/storage";
 import { callOn, getRegistry, realJoinDeps, realSessionDeps, remember } from "../session/live";
 import { restartableSessions, restartSession, sessionStore } from "../session/sessionStore";
 import type { Services } from "./services";
@@ -17,6 +17,7 @@ export const realServices = (): Services => {
   now: Date.now,
   uuid: () => crypto.randomUUID(),
   local: safeLocal,
+  tab: safeSession,
   session,
   restartSessions: async () => {
     const ids = restartableSessions(sessionStore.get().sessions);
@@ -39,6 +40,7 @@ export const realServices = (): Services => {
     listGames: () => getRegistry().listGames(),
     getSeat: (gameId) => getRegistry().getSeat(gameId),
     getGame: (gameId) => getRegistry().getGame(gameId),
+    markSeenResolved: (gameId, resolved) => getRegistry().markSeenResolved(gameId, resolved),
   },
   rememberHost: (gameId, name) => remember(gameId, "host", name),
   copy: (text) => navigator.clipboard.writeText(text),

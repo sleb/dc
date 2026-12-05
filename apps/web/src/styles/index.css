@@ -1,12 +1,17 @@
 @import "tailwindcss";
 
-/* The surface, text and focus tokens of LLD 7 section 9.1. The card colours arrive with the cards (5.8). */
+/* The surface, text, focus and card tokens of LLD 7 section 9.1. The cards are built in 5.6; 5.8 owns the contrast,
+   focus and motion audit. */
 @theme {
   --color-bg: #fafaf7;
   --color-fg: #1a1a1a;
   --color-muted: #5c5c57;
   --color-focus: #2457d6;
   --color-danger: #b3261e;
+  --color-card-red: #b3261e;
+  --color-card-red-text: #ffffff;
+  --color-card-green: #1b6b3a;
+  --color-card-green-text: #ffffff;
 }
 @layer base {
   :root {
