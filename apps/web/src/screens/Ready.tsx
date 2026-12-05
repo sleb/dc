@@ -1,12 +1,10 @@
 // The ready screen (LLD 7 section 7.2): counts only, who we wait on, and the WRITING/PLAYING copy difference. Draft text is
 // never shown back to the player who finished writing (LLD 2 section 5.3).
-import type { GameViewLoose } from "@dc/contracts";
 import { Link } from "wouter";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
-
-type LivePlayer = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+import type { LivePlayer } from "./roundUi";
 
 export function Ready() {
   const game = useGameSession();

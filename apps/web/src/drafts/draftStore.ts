@@ -2,12 +2,11 @@
 // mirror, the 1.5 s debounce, one save in flight, the own echo, buffered remote snapshots, rejection flags and Finish.
 import type { Draft } from "@dc/contracts";
 import type { Message, Outcome } from "../commands/client";
+import type { DraftRegion } from "../game/viewReducer";
 import { keys, type SafeStorage } from "../lib/storage";
 import { createStore, type Store } from "../lib/store";
 import { merge3, mergeKey, sameDraft, sendable } from "./merge";
 
-/** A `ViewDoc`'s draft region (LLD 2 section 8.4), as `GameSession` applies it. */
-export type DraftRegion = { seq: number; draft: Draft | null };
 /** What the screens inject for the clock and the mirror; only the real binding touches `window`. */
 export type DraftRuntime = { local: SafeStorage; after(ms: number, cb: () => void): () => void; now(): number };
 export type DraftStoreDeps = DraftRuntime & {

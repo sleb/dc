@@ -6,7 +6,7 @@ import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 
 export type LiveView = Extract<GameViewLoose, { kind: "live" }>;
-export type LivePlayerView = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+export type LivePlayer = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
 
 /** The screen renders only from an applied live view; a null or wrong-audience view is the caller's guard. */
 export function useLiveView(): LiveView | null {

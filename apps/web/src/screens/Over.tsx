@@ -20,7 +20,7 @@ export function Over() {
   const winner = playerName(view, view.winnerId);
   const choice = view.awards?.peoplesChoice.flatMap((id) => {
     const name = playerName(view, id);
-    return name === null ? [] : [name];
+    return name === null ? [] : [{ id, name }];
   }) ?? [];
 
   return (
@@ -37,7 +37,7 @@ export function Over() {
         <>
           <h3 className="font-medium">{t("over.peoplesChoice")}</h3>
           <ul aria-label={t("over.peoplesChoice")} className="flex flex-col gap-1">
-            {choice.map((name) => <li key={name}>{name}</li>)}
+            {choice.map((player) => <li key={player.id}>{player.name}</li>)}
           </ul>
         </>
       )}

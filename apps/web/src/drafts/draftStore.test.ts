@@ -4,7 +4,8 @@ import { errorCopy } from "../commands/errorCopy";
 import type { Outcome } from "../commands/client";
 import { keys, type SafeStorage } from "../lib/storage";
 import { memoryStorage } from "../../test/fakes/fakeStorage";
-import { createDraftStore, type DraftRegion, type DraftStoreDeps } from "./draftStore";
+import type { DraftRegion } from "../game/viewReducer";
+import { createDraftStore, type DraftStoreDeps } from "./draftStore";
 import { merge3 } from "./merge";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";

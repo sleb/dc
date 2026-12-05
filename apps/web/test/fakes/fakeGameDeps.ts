@@ -1,6 +1,6 @@
 // A manual clock, an event bus and recorded Firestore traffic: no test waits for real time or touches the SDK.
 import type { CommandResponseLoose } from "@dc/contracts";
-import type { GameDeps, GameEvent, Snap } from "../../src/game/GameSession";
+import type { GameDeps, GameEvent, RoundListSnap, Snap } from "../../src/game/GameSession";
 
 export const flush = () => new Promise((r) => setTimeout(r, 0));
 export const snap = (data: unknown, fromCache = false): Snap => ({ exists: true, data, fromCache });
@@ -13,8 +13,6 @@ export type CommandRequest = Parameters<GameDeps["command"]>[1];
 export type Call = { appName: string; request: CommandRequest; at: number; reply(r: CommandResponseLoose): void; fail(e: unknown): void };
 
 export type Listen = { appName: string; path: string; at: number; next(s: Snap): void; error(e: unknown): void; closed: boolean };
-/** One all-rounds query delivery, as `GameDeps.listenRounds` receives it. */
-export type RoundListSnap = { docs: Snap[]; fromCache: boolean };
 export type RoundListListen = { appName: string; path: string; at: number; next(s: RoundListSnap): void; error(e: unknown): void; closed: boolean };
 
 export function fakeGameDeps() {

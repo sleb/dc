@@ -1,5 +1,5 @@
 // The writing screen (LLD 7 sections 6.3, 7.1 and 7.2): local editor text, the draft store and its save state.
-import { TEXT_LIMITS, type GameViewLoose } from "@dc/contracts";
+import { TEXT_LIMITS } from "@dc/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { createDraftStore, draftStatus, type DraftRuntime, type DraftStore } from "../drafts/draftStore";
@@ -8,8 +8,8 @@ import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
 import { Button, Screen, Title } from "../ui/kit";
+import type { LivePlayer } from "./roundUi";
 
-type LivePlayer = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
 type Colour = "red" | "green";
 
 export type WriteProps = {
