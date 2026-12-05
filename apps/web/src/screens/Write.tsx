@@ -51,6 +51,7 @@ export function Write({ draft }: WriteProps = {}) {
   const written = rows.filter((text) => text.trim() !== "").length;
   const left = live?.you.cardsLeft ?? { red: 0, green: 0 };
   const canFinish = store.canFinish(live?.you.cardsLeft ?? null);
+  const flaggedAny = state.flagged.red.length > 0 || state.flagged.green.length > 0;
 
   // Keep the view listener's draft region flowing into the store; it ignores older and equal sequences.
   useEffect(() => {
@@ -187,7 +188,9 @@ export function Write({ draft }: WriteProps = {}) {
           </ul>
         )}
       </div>
-      {state.error !== null && <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>}
+      {state.error !== null && !(state.error.key === "reject.profanity" && flaggedAny) && (
+        <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>
+      )}
       <p role="status">{t(STATUS[draftStatus(state)])}</p>
       <Button disabled={!canFinish} onClick={() => void store.finish()}>{t("write.finish")}</Button>
     </Screen>

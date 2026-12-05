@@ -192,7 +192,6 @@ export const en = {
   "write.lateJoiner": "You joined a game in progress. Write your cards, then you'll be dealt in next round",
   "write.charCount": "{n} of {max} characters",
   "write.empty": "No cards yet. Add one below.",
-  "write.tooMany": "Too many cards. Remove {n}",
   "ready.title": "You're ready",
   "ready.waiting": "Waiting for others to finish",
   "ready.playing": "You're in. You'll be dealt in at the next round",
