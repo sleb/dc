@@ -51,7 +51,8 @@ async function playRound(pages: Page[], round: number): Promise<string> {
     if (!(await isVisible(p, '[data-screen="hand"]'))) continue;
     await screen(p, "hand").locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
-    await expect(screen(p, "submitted")).toBeVisible();
+    // The last submission auto-closes the round, so the next screen may already be judgingWait, not submitted.
+    await expect(screen(p, "hand")).toBeHidden();
   }
   const judge = await judgeReveal(pages);
   const text = (await screen(judge, "judgeReveal").textContent()) ?? "";
