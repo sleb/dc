@@ -27,6 +27,18 @@ test("registry: forgetSecret drops the seat only while it still holds that secre
   expect(await r.getSeat("g")).toBeUndefined();
 });
 
+test("markSeenResolved advances an existing record only, never regresses and never creates one", async () => {
+  const r = createRegistry(memoryKv(), memoryKv());
+  await r.markSeenResolved("missing", 2);
+  expect(await r.getGame("missing")).toBeUndefined();
+  const game: GameRecord = { role: "spectator", lastOpenedAt: 1, lastSeenResolved: 1, lastWaitingOnMe: false, lastSeenAt: 2 };
+  await r.putGame("g", game);
+  await r.markSeenResolved("g", 3);
+  expect((await r.getGame("g"))?.lastSeenResolved).toBe(3);
+  await r.markSeenResolved("g", 2);
+  expect((await r.getGame("g"))?.lastSeenResolved).toBe(3);
+});
+
 test("listGames returns every remembered game, most recently opened first", async () => {
   const r = createRegistry(memoryKv(), memoryKv());
   const record = (lastOpenedAt: number): GameRecord => ({ role: "seat", lastOpenedAt, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 });

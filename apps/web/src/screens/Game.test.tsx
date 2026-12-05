@@ -21,8 +21,8 @@ describe("GameBody", () => {
     expect(v.getByRole("button", { name: "Retry" })).toBeDefined();
   });
 
-  // T7/W3: 5.5 built `write` and `ready`; every round screen is still 5.6's placeholder.
-  test("T7 the lobby, then the write and ready screens; the round screens stay placeholders", async () => {
+  // T7/W3: 5.5 built `write` and `ready`; 5.6 replaced the round screens' placeholders.
+  test("T7 the lobby, then the write, ready and submitted screens", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
     expect(screen(v)).toBe("lobby");
     const writing = parsed("writing__player-writer");
@@ -39,8 +39,30 @@ describe("GameBody", () => {
     const submitted = parsed("submitting__player-submitted");
     await v.push({ ...submitted, version: 22, view: { ...submitted.view!, version: 22 } } as ViewDocLoose);
     expect(screen(v)).toBe("submitted");
-    expect(v.container.textContent).toContain("The game has started");
+    expect(v.container.textContent).toContain("You played: card c_000000005q");
+    expect(v.container.textContent).not.toContain("The game has started");
     expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
+  });
+
+  // Every 5.6 screen key is a real screen, never the "started" placeholder.
+  test("T7 every round key routes to its screen", async () => {
+    const cases = [
+      ["hand", "submitting__player-unsubmitted"],
+      ["submitted", "submitting__player-submitted"],
+      ["judgeWait", "submitting__judge"],
+      ["judgeReveal", "judging__judge"],
+      ["judgingWait", "judging__player-submitter"],
+      ["sitOut", "submitting__player-sitting-out"],
+      ["paused", "paused__judge"],
+      ["over", "finished__player"],
+      ["board", "submitting__spectator"],
+    ] as const;
+    for (const [key, fixture] of cases) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      expect([key, screen(v)]).toEqual([key, key]);
+      expect([key, v.container.textContent?.includes("The game has started")]).toEqual([key, false]);
+      v.unmount();
+    }
   });
 
   test("T7 an unknown turn asks for an update", async () => {

@@ -39,8 +39,9 @@ export async function signInAsHost(page: Page): Promise<void> {
 export type Created = { gameId: string; code: string; invite: string };
 
 /** From the signed-in host page: create, read the share sheet, and open the lobby. */
-export async function createGame(page: Page, hostName: string): Promise<Created> {
+export async function createGame(page: Page, hostName: string, { target }: { target?: number } = {}): Promise<Created> {
   await page.getByLabel("Your name").fill(hostName);
+  if (target !== undefined) await page.getByLabel("Score target").selectOption(String(target));
   await page.getByRole("button", { name: "Create game" }).click();
   const sheet = page.getByRole("dialog", { name: "Your game is ready" });
   const code = (await sheet.locator("strong").textContent())!.trim();

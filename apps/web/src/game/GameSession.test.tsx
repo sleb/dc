@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { StrictMode } from "react";
 import { coded, denied, fakeGameDeps, flush, missing, snap } from "../../test/fakes/fakeGameDeps";
-import { parsed, raw, variant } from "../../test/fixtures";
+import { parsed, raw, roundDoc, variant } from "../../test/fixtures";
 import { markNeedsLink, resetSessions, sessionStore, type SessionState } from "../session/sessionStore";
 import { createGameHolds, GameContext, GameSession, useGame, useGameSession } from "./GameSession";
 
@@ -83,6 +83,42 @@ describe("listeners (LLD 7 section 4.1)", () => {
       expect(state()?.status).toBe("departed");
       expect(r.game.signal.aborted).toBe(true);
     }
+  });
+});
+
+describe("the all-rounds query (R13, LLD 7 section 4.1)", () => {
+  test("T17 Over follows the collection once, merges by round, tolerates parse errors and detaches on dispose", async () => {
+    const r = await start();
+    await r.push(raw(NAME));
+    expect(r.view().allRounds.size).toBe(0);
+
+    r.game.followAllRounds();
+    r.game.followAllRounds(); // once, however many Over mounts ask
+    expect(r.f.roundListens).toHaveLength(1);
+    const listener = r.f.allRoundsListener();
+    expect([listener.appName, listener.path]).toEqual([APP, `games/${G}/rounds`]);
+
+    listener.next({ docs: [snap(roundDoc(1)), snap(roundDoc(2, { redacted: true }))], fromCache: false });
+    await flush();
+    expect([...r.view().allRounds.entries()]).toEqual([[1, roundDoc(1)], [2, roundDoc(2, { redacted: true })]]);
+
+    listener.next({ docs: [snap(roundDoc(1, { redacted: true }))], fromCache: false });
+    await flush();
+    expect(r.view().allRounds.get(1)?.redacted).toBe(true);
+    expect(r.view().allRounds.has(2)).toBe(false); // a query snapshot is the whole set
+
+    listener.next({ docs: [snap({ schema: 1, nonsense: true })], fromCache: false });
+    await flush();
+    expect(r.view().updateNeeded).toBe(true);
+    expect([...r.view().allRounds.keys()]).toEqual([1]); // keeps the last good map
+
+    listener.error(denied());
+    await flush();
+    expect(blocked()).toBeNull(); // a query error does not block Over
+    expect(r.f.reads.filter((x) => x.path.includes("/rounds"))).toHaveLength(0); // no per-round one-shot read
+
+    r.game.dispose();
+    expect(listener.closed).toBe(true);
   });
 });
 

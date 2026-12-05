@@ -28,6 +28,7 @@ export const resetUuids = (): void => void (uuids = 0);
 export function fakeServices() {
   const local = memoryStorage();
   const session = memoryStorage();
+  const tab = memoryStorage();
   const watchers = new Set<(u: HostUser | null) => void>();
   const fake = {
     log: [] as unknown[][],
@@ -47,6 +48,7 @@ export function fakeServices() {
     href: "https://dc.test/host/finish?next=%2Fhost&oobCode=abc&mode=signIn",
     local,
     session,
+    tab,
     calls: (name: string) => fake.log.filter((l) => l[0] === name),
     setUser(u: HostUser | null) {
       fake.user = u;
@@ -60,6 +62,7 @@ export function fakeServices() {
     now: () => fake.clock,
     uuid: () => `00000000-0000-4000-8000-${String(++uuids).padStart(12, "0")}`,
     local,
+    tab,
     location: () => fake.href,
     session: { getPending: () => null, facts: async () => new Promise<never>(() => {}), redeem: async () => ({ kind: "failed" }) },
     restartSessions: async () => log("restartSessions"),
@@ -104,6 +107,11 @@ export function fakeServices() {
       listGames: async () => fake.remembered,
       getSeat: async (gameId) => fake.seats.get(gameId),
       getGame: async (gameId) => fake.remembered.find((g) => g.gameId === gameId),
+      markSeenResolved: async (gameId, resolved) => {
+        log("markSeenResolved", gameId, resolved);
+        const game = fake.remembered.find((g) => g.gameId === gameId);
+        if (game) game.lastSeenResolved = Math.max(game.lastSeenResolved, resolved);
+      },
     },
     rememberHost: async (gameId, name) => log("rememberHost", gameId, name),
     copy: async (text) => log("copy", text),
