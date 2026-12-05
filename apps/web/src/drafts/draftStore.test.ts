@@ -23,7 +23,7 @@ function harness(opts: { region?: DraftRegion; storage?: SafeStorage; merge?: Dr
   const timers = new Set<{ at: number; cb: () => void }>();
   const calls: Call[] = [];
   const pending: ((o: Outcome) => void)[] = [];
-  const merges: [Draft, Draft, Draft][] = [];
+  const merges: [string[], string[], string[]][] = [];
   const deps: DraftStoreDeps = {
     gameId: G,
     local,
@@ -130,12 +130,13 @@ describe("remote snapshots during a flight (D4)", () => {
     const h = harness();
     h.add("red", "A");
     await h.advance(1500);
-    h.store.applyRegion({ seq: 2, draft: { red: ["R"], green: [] } });
-    await h.reply(applied(1)); // our save was seq 1; the remote edit is seq 2
-    expect(h.store.get().base).toEqual({ red: ["R"], green: [] });
-    expect(h.store.get().local).toEqual({ red: ["A", "R"], green: [] });
+    h.add("red", "Mine"); // an edit during the flight keeps us dirty
+    h.store.applyRegion({ seq: 2, draft: { red: ["A", "R"], green: [] } });
+    await h.reply(applied(1)); // our save was seq 1; the remote edit is seq 2, built on A
+    expect(h.store.get().base).toEqual({ red: ["A", "R"], green: [] });
+    expect(h.store.get().local).toEqual({ red: ["A", "Mine", "R"], green: [] });
     await h.advance(1500);
-    expect(h.calls.at(-1)).toEqual({ type: "saveDraft", payload: { red: ["A", "R"], green: [] } });
+    expect(h.calls.at(-1)).toEqual({ type: "saveDraft", payload: { red: ["A", "Mine", "R"], green: [] } });
   });
 
   test("one below s is recovered with merge3(sentFrom, local, remote) while base stays sent and baseSeq stays s", async () => {
@@ -155,11 +156,12 @@ describe("remote snapshots during a flight (D4)", () => {
     const h = harness();
     h.add("red", "A");
     await h.advance(1500);
-    h.store.applyRegion({ seq: 2, draft: { red: ["R1"], green: [] } });
-    h.store.applyRegion({ seq: 3, draft: { red: ["R2"], green: [] } });
+    h.add("red", "Mine");
+    h.store.applyRegion({ seq: 2, draft: { red: ["A", "R1"], green: [] } });
+    h.store.applyRegion({ seq: 3, draft: { red: ["A", "R2"], green: [] } });
     await h.reply(applied(1));
-    expect(h.store.get().base).toEqual({ red: ["R2"], green: [] });
-    expect(h.store.get().local).toEqual({ red: ["A", "R2"], green: [] });
+    expect(h.store.get().base).toEqual({ red: ["A", "R2"], green: [] });
+    expect(h.store.get().local).toEqual({ red: ["A", "Mine", "R2"], green: [] });
   });
 
   test("a save is scheduled only when the merge leaves local different from base", async () => {
@@ -244,7 +246,9 @@ describe("boot and the mirror (D5, D7)", () => {
     const done = second.store.finish();
     await flush();
     await flush();
-    await second.reply(applied(1));
+    await second.reply(applied(1)); // the save
+    await flush();
+    await second.reply(applied()); // finishWriting
     expect(await done).toBe(true);
     expect(storage.get(keys.draft(G))).toBeNull();
   });
