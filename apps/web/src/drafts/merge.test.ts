@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { merge3, mergeKey, sendable } from "./merge";
+import { merge3, mergeKey, sameDraft, sendable } from "./merge";
 
 const keys = (texts: readonly string[]): string[] => texts.map(mergeKey);
 
@@ -23,6 +23,12 @@ describe("mergeKey (D1)", () => {
       red: ["The  DMV"],
       green: ["Sticky"],
     });
+  });
+
+  test("sameDraft compares each colour separately, by the key", () => {
+    expect(sameDraft({ red: ["The  DMV"], green: [] }, { red: ["the dmv"], green: [] })).toBe(true);
+    expect(sameDraft({ red: ["same"], green: [] }, { red: [], green: ["same"] })).toBe(false);
+    expect(sameDraft({ red: ["a"], green: [] }, { red: ["b"], green: [] })).toBe(false);
   });
 });
 

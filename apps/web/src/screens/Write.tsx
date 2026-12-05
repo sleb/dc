@@ -59,7 +59,7 @@ export function Write({ draft }: WriteProps = {}) {
 
   // One empty row per colour, so the editor is usable before the first keystroke.
   useEffect(() => {
-    if (seeded.current) return;
+    if (seeded.current || live === null) return;
     seeded.current = true;
     const s = store.get();
     if (s.local.red.length === 0 && (live?.you.writeTarget?.red ?? 0) > 0) store.add("red");

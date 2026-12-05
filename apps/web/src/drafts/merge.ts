@@ -11,12 +11,16 @@ export function sendable(draft: Draft): Draft {
   return { red: rows(draft.red), green: rows(draft.green) };
 }
 
-const keyed = (draft: Draft): string[] => [...sendable(draft).red, ...sendable(draft).green].map(mergeKey);
+const keyed = (draft: Draft): { red: string[]; green: string[] } => {
+  const clean = sendable(draft);
+  return { red: clean.red.map(mergeKey), green: clean.green.map(mergeKey) };
+};
 
-/** Equality of the sendable form, by the merge key, so a server-clean `The  DMV` equals local `The DMV`. */
+/** Equality of the sendable form, per colour, by the merge key, so a server-clean `The  DMV` equals local `The DMV`. */
 export function sameDraft(a: Draft, b: Draft): boolean {
   const [x, y] = [keyed(a), keyed(b)];
-  return x.length === y.length && x.every((k, i) => k === y[i]);
+  const same = (left: string[], right: string[]): boolean => left.length === right.length && left.every((k, i) => k === right[i]);
+  return same(x.red, y.red) && same(x.green, y.green);
 }
 
 /**
