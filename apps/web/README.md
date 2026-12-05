@@ -53,7 +53,7 @@ For preview builds only, set `VITE_APPCHECK_DEBUG_TOKEN` in the build environmen
 | `src/lib`, `src/i18n` | store helper, the open sheet, IndexedDB and guarded storage, message catalog and `t()`, and the lazy writing examples (`i18n/prompts`) |
 | `src/screens` | one file per screen (`data-screen` attributes), `Game` (by session status, then `screenFor`), `commandUi` (slot state and refusals), `roundUi` (shared green card, judge, progress, scores), `ResultPanel`, `selection` (WC8 `dc.sel.*`) |
 
-Convention: an effectful function takes its dependencies last (`fn(args, deps = realDeps())`); only `realDeps()`, `session/live.ts`, `game/live.ts` and `app/live.ts` touch `window`, `indexedDB` or Firebase. Tests use the fakes in `test/fakes/` (view fixtures through `test/fixtures.ts`) and never import a live SDK path. Module state (`sessionStore`) is shared by every test file in the process: reset it in `beforeEach`.
+Convention: an effectful function takes its dependencies last (`fn(args, deps = realDeps())`); only `realDeps()`, `session/live.ts`, `game/live.ts`, `drafts/live.ts` (window timers and `localStorage`) and `app/live.ts` touch `window`, `indexedDB` or Firebase. Tests use the fakes in `test/fakes/` (view fixtures through `test/fixtures.ts`) and never import a live SDK path. Module state (`sessionStore`) is shared by every test file in the process: reset it in `beforeEach`.
 
 ## Layout notes
 
