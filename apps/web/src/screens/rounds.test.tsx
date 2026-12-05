@@ -181,12 +181,29 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
   });
 
-  test("the judge confirms one pick; the bar names the selected card", async () => {
+  test("the judge confirms one pick; the bar prompts and then names the selected card", async () => {
     const v = await render("judging__judge");
+    const prompt = v.getByRole("button", { name: "Pick a winner" });
+    expect((prompt as HTMLButtonElement).disabled).toBe(true);
     await act(async () => v.getAllByRole("radio")[1]!.click());
     const button = v.getByRole("button", { name: 'Pick "card c_000000005q" as the winner' });
     await act(async () => button.click());
     expect(v.sent()).toEqual([["pickWinner", { submissionId: "c_000000005q" }]]);
+  });
+
+  test("a withdrawn selected card is cleared with the neutral toast, the prompt returns and nothing is resent", async () => {
+    const name = "judging__judge";
+    const v = await render(name);
+    await act(async () => v.getAllByRole("radio")[1]!.click());
+    expect(v.getByRole("button", { name: 'Pick "card c_000000005q" as the winner' })).toBeDefined();
+    const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const shrunk = { ...view, version: 10, round: { ...view.round!, reveal: view.round!.reveal!.filter((c) => c.submissionId !== "c_000000005q") } };
+    await v.push({ ...parsed(name), version: 10, view: shrunk } as ViewDocLoose);
+    expect(v.getByRole("status").textContent).toContain("A card was withdrawn");
+    expect(v.container.textContent).not.toContain("The round changed while you were choosing");
+    expect(v.queryByRole("radio", { checked: true })).toBeNull();
+    expect(v.getByRole("button", { name: "Pick a winner" })).toBeDefined();
+    expect(v.sent()).toEqual([]);
   });
 
   test("a non-judge sees the same order read-only; Yours is only their own card and only when they played", async () => {
@@ -194,6 +211,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(screen(submitter)).toBe("judgingWait");
     expect(revealIds(submitter)).toEqual(live("judging__player-submitter").round!.reveal!.map((c) => c.submissionId));
     expect(submitter.queryAllByRole("radio")).toHaveLength(0);
+    expect(submitter.getByRole("group", { name: "3 cards in. Pick your favorite." })).toBeDefined();
     const own = cards(submitter).filter((c) => c.textContent?.includes("Yours"));
     expect(own.map((c) => c.getAttribute("data-submission-id"))).toEqual(["c_000000008i"]);
     expect(submitter.container.textContent).toContain("Waiting for the judge to pick");

@@ -54,12 +54,12 @@ export function JudgeReveal() {
           </div>
         ))}
       </div>
-      {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t("round.stale")}</Toast>}
+      {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       <Progress view={player} />
       {error}
       <div className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         <Button disabled={selected === null || locked} onClick={() => void pick()}>
-          {selected ? t("round.confirmPick", { text: selected.text }) : t("round.confirmPick", { text: "" })}
+          {selected ? t("round.confirmPick", { text: selected.text }) : t("round.pickPrompt")}
         </Button>
         <SlotStatus slot="pick" />
       </div>

@@ -47,6 +47,9 @@ export function reconcileSelection(storage: SafeStorage, slot: SelectionSlot, pr
   return readSelection(storage, slot);
 }
 
+/** `stale` is a changed round or phase (LLD 7 section 5.3); `withdrawn` is a gone card in the same round (section 7.4). */
+export type SelectionNotice = "stale" | "withdrawn" | null;
+
 export function useSelection(round: number, phase: string, ids: readonly string[]) {
   const services = useServices();
   const game = useGameSession();
@@ -54,20 +57,36 @@ export function useSelection(round: number, phase: string, ids: readonly string[
   const previous = useRef<{ round: number; phase: string } | null>(null);
   const slot = { gameId: game.gameId, round, phase, ids };
   const [selected, setSelected] = useState<string | null>(() => readSelection(services.tab, slot));
-  const [notice, setNotice] = useState(false);
+  const [notice, setNotice] = useState<SelectionNotice>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
 
   useEffect(() => {
     const before = previous.current ?? undefined;
     previous.current = { round, phase };
+    const changed = before !== undefined && (before.round !== round || before.phase !== phase);
+    const current = selectedRef.current;
+    if (current !== null && !ids.includes(current) && !changed) {
+      // The card left the hand or reveal while the round stayed put: a withdrawal, not STALE (LLD 7 section 7.4).
+      clearSelection(services.tab, game.gameId, round);
+      selectedRef.current = null;
+      setSelected(null);
+      setNotice("withdrawn");
+      return;
+    }
     const next = reconcileSelection(services.tab, { gameId: game.gameId, round, phase, ids }, before);
-    setSelected((current) => (current !== null && ids.includes(current) ? current : next));
+    const keep = current !== null && ids.includes(current) ? current : next;
+    selectedRef.current = keep;
+    setSelected(keep);
   }, [services.tab, game.gameId, round, phase, idsKey]);
 
   const select = (id: string): void => {
+    selectedRef.current = id;
     setSelected(id);
     writeSelection(services.tab, slot, id);
   };
   const clear = (): void => {
+    selectedRef.current = null;
     setSelected(null);
     clearSelection(services.tab, game.gameId, round);
   };
@@ -76,8 +95,9 @@ export function useSelection(round: number, phase: string, ids: readonly string[
     const keep = selected !== null && ids.includes(selected) ? selected : null;
     if (keep === null) clearSelection(services.tab, game.gameId, round);
     else writeSelection(services.tab, slot, keep);
+    selectedRef.current = keep;
     setSelected(keep);
-    setNotice(true);
+    setNotice("stale");
   };
-  return { selected, select, clear, stale, notice, dismissNotice: () => setNotice(false) };
+  return { selected, select, clear, stale, notice, dismissNotice: () => setNotice(null) };
 }

@@ -24,7 +24,7 @@ export function JudgingWait() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.waitingJudge")}</p>
-      <div className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>
+      <div role="group" className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>
         {reveal.map((card) => (
           <div key={card.submissionId} className="flex flex-col gap-1">
             <Card kind="red" text={card.text} submissionId={card.submissionId} you={own === card.submissionId} />
