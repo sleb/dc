@@ -18,7 +18,7 @@ export const playerName = (view: LiveView, id: string | null): string | null => 
 
 export function JudgeLine({ view }: { view: LiveView }) {
   const name = playerName(view, view.round?.judgeId ?? null);
-  return name === null ? null : <p>{t("round.judge", { name })}</p>;
+  return name === null ? null : <p data-judge={name}>{t("round.judge", { name })}</p>;
 }
 
 export function GreenCard({ view }: { view: LiveView }) {

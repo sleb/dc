@@ -55,8 +55,8 @@ async function playRound(pages: Page[], round: number): Promise<string> {
     await expect(screen(p, "hand")).toBeHidden();
   }
   const judge = await judgeReveal(pages);
-  const text = (await screen(judge, "judgeReveal").textContent()) ?? "";
-  const name = /Judge: ([^\n]+)/.exec(text)?.[1]?.trim() ?? `round-${round}`;
+  const name = await screen(judge, "judgeReveal").locator("[data-judge]").getAttribute("data-judge");
+  if (name === null) throw new Error(`round ${round}: the judge line is missing or unnamed`);
   await screen(judge, "judgeReveal").locator('[role="radio"]').first().click();
   await judge.getByRole("button", { name: /^Pick "/ }).click();
   await expect
@@ -98,6 +98,7 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
       await expect(p.getByRole("heading", { name: /Finished/ })).toBeVisible();
     }
     expect(judges.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < judges.length; i++) expect(judges[i]).not.toBe(judges[i - 1]); // the judge rotates every round
     expect(new Set(judges).size).toBeGreaterThan(1);
   });
 });
