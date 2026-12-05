@@ -25,7 +25,7 @@ test("remove and leave update every lobby without a reload, then the start moves
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of [page, ana, kit]) {
     await expect(p.locator('[data-screen="write"]')).toBeVisible();
-    await expect(p.getByRole("heading", { name: "The game has started" })).toBeVisible();
+    await expect(p.getByRole("heading", { name: "Write your cards" })).toBeVisible();
   }
   // The departed devices stay departed.
   for (const p of [sam, lee]) await expect(p.locator('[data-screen="departed"]')).toBeVisible();

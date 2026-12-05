@@ -79,11 +79,11 @@ export async function expectPlayers(page: Page, names: string[]): Promise<void> 
   await expect(page.getByRole("list", { name: "Players" }).locator("[data-name]")).toHaveText(names);
 }
 
-export async function personalLink(page: Page): Promise<string> {
+export async function personalLink(page: Page, screen = LOBBY): Promise<string> {
   await page.getByRole("link", { name: "My seat" }).click();
   await page.getByRole("button", { name: "Copy personal link" }).click();
   const link = await page.evaluate(() => navigator.clipboard.readText());
   await page.getByRole("link", { name: "Back to the game" }).click();
-  await expect(page.locator(LOBBY)).toBeVisible();
+  await expect(page.locator(screen)).toBeVisible();
   return link;
 }

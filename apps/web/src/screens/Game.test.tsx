@@ -21,14 +21,24 @@ describe("GameBody", () => {
     expect(v.getByRole("button", { name: "Retry" })).toBeDefined();
   });
 
-  // T7: after the lobby the screens are not built (5.5 replaces the placeholder).
-  test("T7 the lobby, then a placeholder naming no screen that exists yet", async () => {
+  // T7/W3: 5.5 built `write` and `ready`; every round screen is still 5.6's placeholder.
+  test("T7 the lobby, then the write and ready screens; the round screens stay placeholders", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
     expect(screen(v)).toBe("lobby");
-    const started = parsed("writing__player-writer");
-    const view = { ...started.view!, version: 20 };
-    await v.push({ ...started, version: 20, view } as ViewDocLoose);
+    const writing = parsed("writing__player-writer");
+    await v.push({ ...writing, version: 20, view: { ...writing.view!, version: 20 } } as ViewDocLoose);
     expect(screen(v)).toBe("write");
+    expect(v.getByRole("heading", { name: "Write your cards" })).toBeDefined();
+    expect(v.container.textContent).not.toContain("The game has started");
+
+    const finished = parsed("writing__player-finished");
+    await v.push({ ...finished, version: 21, view: { ...finished.view!, version: 21 } } as ViewDocLoose);
+    expect(screen(v)).toBe("ready");
+    expect(v.getByRole("heading", { name: "You're ready" })).toBeDefined();
+
+    const submitted = parsed("submitting__player-submitted");
+    await v.push({ ...submitted, version: 22, view: { ...submitted.view!, version: 22 } } as ViewDocLoose);
+    expect(screen(v)).toBe("submitted");
     expect(v.container.textContent).toContain("The game has started");
     expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
   });
