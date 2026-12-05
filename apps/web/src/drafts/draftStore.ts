@@ -2,7 +2,6 @@
 // mirror, the 1.5 s debounce, one save in flight, the own echo, buffered remote snapshots, rejection flags and Finish.
 import type { Draft } from "@dc/contracts";
 import type { Message, Outcome } from "../commands/client";
-import { errorCopy } from "../commands/errorCopy";
 import { keys, type SafeStorage } from "../lib/storage";
 import { createStore, type Store } from "../lib/store";
 import { merge3, mergeKey, sameDraft, sendable } from "./merge";
@@ -118,6 +117,8 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
   let sentFrom = emptyDraft();
   let sentFromSeq = 0;
   let responding = false;
+  /** The own echo arrived during this flight: a count-changing response (no `draftSeq`) must still settle it. */
+  let echoed = false;
   let resave = false;
   let buffered: DraftRegion | null = null;
   let debounceTimer: (() => void) | undefined;
@@ -230,6 +231,7 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
     sentFrom = clone(base);
     sentFromSeq = baseSeq;
     responding = true;
+    echoed = false;
     resave = false;
     const mineAttempt = ++attempt;
     publish();
@@ -252,18 +254,28 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
         }
         sent = null;
         responding = false;
+        echoed = false;
         flushBuffer(seq);
         afterFlight();
       } else {
-        // A count-changing save returns no draftSeq: keep `sent` until the listener echo (risk 1, LLD 7 section 6.3).
+        // A count-changing save returns no draftSeq. If its echo already advanced the base, the flight is settled;
+        // otherwise keep `sent` until that echo (risk 1, LLD 7 section 6.3).
         responding = false;
-        publish();
+        if (echoed) {
+          sent = null;
+          echoed = false;
+          flushBuffer(baseSeq);
+          afterFlight();
+        } else {
+          publish();
+        }
       }
       return;
     }
 
     sent = null;
     responding = false;
+    echoed = false;
     if (outcome.kind === "rejected") {
       error = outcome.message;
       flags = outcome.reason === "CONTENT_REJECTED" && outcome.detail === "PROFANITY" ? changedRows(local, base) : noFlags();
@@ -333,6 +345,7 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
           base = clone(sent);
           baseSeq = region.seq;
           if (responding) {
+            echoed = true;
             publish();
           } else {
             sent = null;
@@ -345,6 +358,15 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
         return;
       }
       adoptRemote(region.seq, remote);
+    },
+
+    /**
+     * Retry a dirty boot mirror once the view is server-confirmed (WC14): called by the screen when `confirmed` turns true,
+     * so a reload that lands inside the debounce (or after a killed unload flush) resaves and can reach Finish.
+     */
+    resume(): void {
+      if (disposed || finished || sent !== null || responding) return;
+      if (!sameDraft(local, base)) scheduleSave();
     },
 
     /** A fire-and-forget flush (blur, hidden, `pagehide`). */
