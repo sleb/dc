@@ -1,0 +1,68 @@
+// Judge reveal (LLD 7 sections 7.4, E10 and WC5): exactly `round.reveal` order, keyed by submissionId, no owner anywhere.
+import { Link } from "wouter";
+import { useGameSession } from "../game/GameSession";
+import { t } from "../i18n/t";
+import { Card } from "../ui/Card";
+import { Button, Screen, Title } from "../ui/kit";
+import { Toast } from "../ui/Toast";
+import { SlotStatus, useLocked, useSend } from "./commandUi";
+import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { useSelection } from "./selection";
+
+export function JudgeReveal() {
+  const game = useGameSession();
+  const view = useLiveView();
+  const player = view?.audience === "player" ? view : null;
+  const round = player?.round ?? null;
+  const reveal = round?.reveal ?? [];
+  const ids = reveal.map((c) => c.submissionId);
+  const selection = useSelection(round?.number ?? 0, round?.phase ?? "", ids);
+  const { send, error } = useSend();
+  const locked = useLocked("pick");
+
+  if (!player || !round) return null;
+  const selected = reveal.find((c) => c.submissionId === selection.selected) ?? null;
+
+  const pick = async () => {
+    if (!selected) return;
+    const outcome = await send("pickWinner", { submissionId: selected.submissionId });
+    if (outcome.kind === "rejected" && outcome.reason === "STALE") selection.stale();
+  };
+
+  return (
+    <Screen id="judgeReveal">
+      <header className="flex items-start justify-between gap-2">
+        <Title>{t("round.judging", { n: round.number })}</Title>
+        <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+      </header>
+      <JudgeLine view={player} />
+      <GreenCard view={player} />
+      <p>{t("round.cardsIn", { n: reveal.length })}</p>
+      <div role="radiogroup" aria-label={t("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
+        {reveal.map((card) => (
+          <div key={card.submissionId} className="flex flex-col gap-1">
+            <Card
+              kind="red"
+              text={card.text}
+              submissionId={card.submissionId}
+              interactive
+              selected={selection.selected === card.submissionId}
+              disabled={locked}
+              onSelect={() => selection.select(card.submissionId)}
+            />
+            {player.settings.variants.pitch && card.pitch !== null && <p className="text-sm text-muted">{card.pitch}</p>}
+          </div>
+        ))}
+      </div>
+      {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t("round.stale")}</Toast>}
+      <Progress view={player} />
+      {error}
+      <div className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+        <Button disabled={selected === null || locked} onClick={() => void pick()}>
+          {selected ? t("round.confirmPick", { text: selected.text }) : t("round.confirmPick", { text: "" })}
+        </Button>
+        <SlotStatus slot="pick" />
+      </div>
+    </Screen>
+  );
+}

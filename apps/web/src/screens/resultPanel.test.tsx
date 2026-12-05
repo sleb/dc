@@ -73,6 +73,7 @@ describe("ResultPanel", () => {
     const fake = fakeWithSeen(0);
     let settleRead!: (v: Awaited<ReturnType<typeof fake.services.registry.getGame>>) => void;
     const gate = new Promise<Awaited<ReturnType<typeof fake.services.registry.getGame>>>((r) => (settleRead = r));
+    const realGetGame = fake.services.registry.getGame;
     fake.services.registry.getGame = () => gate;
 
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
@@ -84,7 +85,9 @@ describe("ResultPanel", () => {
       await flush();
     });
     expect(v.getByRole("button", { name: "Dismiss" })).toBeDefined();
+    v.unmount();
 
+    fake.services.registry.getGame = realGetGame;
     fake.remembered[0]!.lastSeenResolved = 1;
     const reload = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
     await reload.settle();

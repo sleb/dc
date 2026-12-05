@@ -5,6 +5,7 @@ import { renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { FIXTURE_NAMES, parsed, roundDoc } from "../../test/fixtures";
+import { screenFor } from "../game/screenFor";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "./Game";
 
@@ -41,7 +42,8 @@ async function pushAllRounds(v: Awaited<ReturnType<typeof render>>, docs: unknow
 }
 
 const cards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card]")];
-const revealIds = (v: { container: HTMLElement }) => cards(v).map((c) => c.getAttribute("data-submission-id"));
+const revealCards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card][data-submission-id]")];
+const revealIds = (v: { container: HTMLElement }) => revealCards(v).map((c) => c.getAttribute("data-submission-id"));
 
 describe("every committed fixture (R1, LLD 7 sections 7.1, 7.2, 11.1)", () => {
   test("renders its screenFor screen with no error and no console output", async () => {
@@ -50,9 +52,7 @@ describe("every committed fixture (R1, LLD 7 sections 7.1, 7.2, 11.1)", () => {
     try {
       for (const name of FIXTURE_NAMES) {
         const v = await render(name);
-        const view = live(name);
-        const expected = view.audience === "departed" ? "departed" : view.audience !== "player" ? "board" : null;
-        if (expected) expect([name, screen(v)]).toEqual([name, expected]);
+        expect([name, screen(v)]).toEqual([name, screenFor(live(name))]);
         expect([name, v.container.querySelectorAll("main").length]).toEqual([name, 1]);
         v.unmount();
       }
@@ -108,6 +108,7 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     expect(v.getByRole("status").textContent).toContain("The round changed while you were choosing");
     expect(v.getAllByRole("radio")[0]!.getAttribute("aria-checked")).toBe("true");
     expect(v.f.calls).toHaveLength(1);
+    v.unmount();
 
     const gone = await render("submitting__player-unsubmitted");
     await act(async () => gone.getAllByRole("radio")[0]!.click());
@@ -125,7 +126,8 @@ describe("waiting screens (R3, R4, R7)", () => {
     expect(screen(v)).toBe("submitted");
     expect(v.container.textContent).toContain("You played: card c_000000005q");
     expect(v.container.textContent).toContain("Waiting for 2 more");
-    expect(cards(v)).toHaveLength(0);
+    expect(v.queryAllByRole("radio")).toHaveLength(0);
+    expect(cards(v).filter((c) => c.getAttribute("data-kind") === "red")).toHaveLength(0);
     expect(v.queryByText(/notifications/i)).toBeNull();
     expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
   });
@@ -145,6 +147,7 @@ describe("waiting screens (R3, R4, R7)", () => {
     expect(sit.container.textContent).toContain("You're sitting this round out and will be dealt in next round");
     expect(sit.container.textContent).toContain("Judge: Name1");
     expect(sit.container.textContent).toContain("1 of 3 have played");
+    sit.unmount();
 
     const paused = await render("paused__judge");
     expect(screen(paused)).toBe("paused");
@@ -152,6 +155,7 @@ describe("waiting screens (R3, R4, R7)", () => {
     expect(paused.getByRole("button", { name: "Share" })).toBeDefined();
     expect(paused.getByRole("link", { name: "My seat" })).toBeDefined();
     expect(paused.queryByRole("button", { name: /end game/i })).toBeNull();
+    paused.unmount();
 
     const noJudge = await render("paused__no-judge-player");
     expect(noJudge.container.textContent).toContain("Paused until a third player joins");
