@@ -122,6 +122,41 @@ describe("own echo (D3)", () => {
     await h.advance(1500);
     expect(h.calls.at(-1)).toEqual({ type: "saveDraft", payload: { red: ["C"], green: [] } });
   });
+
+  test("the echo first, then a count-changing response with no draftSeq: the flight settles and a buffered remote is released", async () => {
+    const h = harness();
+    h.add("red", "A");
+    await h.advance(1500);
+    h.store.applyRegion({ seq: 1, draft: { red: ["A"], green: [] } }); // the echo, response still out
+    expect(h.store.get().saving).toBe(true);
+    h.store.applyRegion({ seq: 2, draft: { red: ["A", "R"], green: [] } }); // a remote snapshot during the flight
+    await h.reply(applied()); // no draftSeq: the aggregate changed
+    const s = h.store.get();
+    expect(s.saving).toBe(false);
+    expect(s.local).toEqual({ red: ["A", "R"], green: [] });
+    expect(s.base).toEqual({ red: ["A", "R"], green: [] });
+    expect(h.store.canFinish({ red: 0, green: 0 })).toBe(true);
+    await h.advance(5000);
+    expect(h.calls).toHaveLength(1); // the buffered edit was adopted, not resaved
+  });
+
+  test("a count-changing response first, then the echo: the flight settles and a buffered remote is released", async () => {
+    const h = harness();
+    h.add("red", "A");
+    await h.advance(1500);
+    await h.reply(applied()); // no draftSeq, the echo is still coming
+    expect(h.store.get().saving).toBe(true);
+    h.store.applyRegion({ seq: 2, draft: { red: ["A", "R"], green: [] } }); // buffered while sent is held
+    expect(h.store.get().saving).toBe(true);
+    h.store.applyRegion({ seq: 1, draft: { red: ["A"], green: [] } }); // the echo
+    const s = h.store.get();
+    expect(s.saving).toBe(false);
+    expect(s.local).toEqual({ red: ["A", "R"], green: [] });
+    expect(s.base).toEqual({ red: ["A", "R"], green: [] });
+    expect(h.store.canFinish({ red: 0, green: 0 })).toBe(true);
+    await h.advance(5000);
+    expect(h.calls).toHaveLength(1);
+  });
 });
 
 // D4 (LLD 7 section 6.3): a remote edit that arrives during a flight, above or below the own save's `s`.
@@ -218,6 +253,41 @@ describe("boot and the mirror (D5, D7)", () => {
     h.store.applyRegion({ seq: 5, draft: { red: ["server"], green: [] } });
     expect(h.store.get().local).toEqual({ red: ["mine"], green: [] });
     expect(h.store.get().baseSeq).toBe(5);
+  });
+
+  test("a dirty mirror at an equal seq is resaved after resume() and Finish becomes reachable", async () => {
+    const storage = memoryStorage();
+    seed(storage, { red: ["saved", "typed"], green: [], base: { red: ["saved"], green: [] }, baseSeq: 2 });
+    const h = harness({ storage, region: { seq: 2, draft: { red: ["saved"], green: [] } } });
+    expect(h.store.get().dirty).toBe(true);
+    expect(h.store.get().saving).toBe(false);
+    await h.advance(5000);
+    expect(h.calls).toEqual([]); // nothing is sent before the view is server-confirmed (WC14)
+    h.store.resume();
+    h.store.resume(); // a repeated resume does not arm a second save
+    await h.advance(1499);
+    expect(h.calls).toEqual([]);
+    await h.advance(1);
+    expect(h.calls).toEqual([{ type: "saveDraft", payload: { red: ["saved", "typed"], green: [] } }]);
+    await h.reply(applied(3));
+    expect(h.store.get().saving).toBe(false);
+    expect(h.store.canFinish({ red: 0, green: 0 })).toBe(true);
+  });
+
+  test("a dirty mirror merged with a newer region is resaved after resume(), exactly once", async () => {
+    const storage = memoryStorage();
+    seed(storage, { red: ["old", "unsaved"], green: [], base: { red: ["old"], green: [] }, baseSeq: 2 });
+    const h = harness({ storage, region: { seq: 3, draft: { red: ["old", "remote"], green: [] } } });
+    expect(h.store.get().local).toEqual({ red: ["old", "unsaved", "remote"], green: [] });
+    expect(h.store.get().dirty).toBe(true);
+    h.store.resume();
+    await h.advance(1499);
+    expect(h.calls).toEqual([]);
+    await h.advance(1);
+    expect(h.calls).toEqual([{ type: "saveDraft", payload: { red: ["old", "unsaved", "remote"], green: [] } }]);
+    await h.reply(applied(4));
+    await h.advance(5000);
+    expect(h.calls).toHaveLength(1);
   });
 
   test("the mirror holds the documented shape and writes are throttled 300 ms, with a forced write", async () => {

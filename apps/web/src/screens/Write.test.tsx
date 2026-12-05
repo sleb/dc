@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { memoryStorage } from "../../test/fakes/fakeStorage";
 import { parsed } from "../../test/fixtures";
@@ -71,8 +71,20 @@ describe("Write", () => {
     const v = await write(clock.runtime);
     await type(v, "Red card 1", "My first car");
     expect(v.getByRole("tab", { name: "Red cards (1 of 10 written)" })).toBeDefined();
-    expect((v.getByLabelText("Red card 1") as HTMLInputElement).maxLength).toBe(80);
+    expect(v.getByText("12 of 80 characters")).toBeDefined();
+    expect((v.getByLabelText("Red card 1") as HTMLInputElement).hasAttribute("maxLength")).toBe(false);
     expect(v.getByRole("status").textContent).toBe("Not saved");
+  });
+
+  test("W1 the counter counts code points and astral text is not truncated at half the limit", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const astral = "😀".repeat(80);
+    await type(v, "Red card 1", astral);
+    const input = v.getByLabelText("Red card 1") as HTMLInputElement;
+    expect(input.value).toBe(astral);
+    expect(input.hasAttribute("maxLength")).toBe(false);
+    expect(v.getByText("80 of 80 characters")).toBeDefined();
   });
 
   test("W1 the late-joiner banner appears only in PLAYING", async () => {
@@ -108,9 +120,16 @@ describe("Write", () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
     expect(v.getAllByRole("tab")).toHaveLength(2);
-    expect(v.getByRole("tabpanel")).toBeDefined();
-    await act(async () => void fireEvent.click(v.getByRole("tab", { name: "Green cards (0 of 3 written)" })));
+    const red = v.getByRole("tab", { name: "Red cards (0 of 10 written)" });
+    const green = v.getByRole("tab", { name: "Green cards (0 of 3 written)" });
+    expect(v.getByRole("tabpanel").id).toBe("write-panel-red");
+    expect(red.getAttribute("aria-controls")).toBe("write-panel-red");
+    expect(green.getAttribute("aria-controls")).toBeNull(); // the inactive panel is not rendered
+    await act(async () => void fireEvent.click(green));
     expect(v.getByLabelText("Green card 1")).toBeDefined();
+    expect(v.getByRole("tabpanel").id).toBe("write-panel-green");
+    expect(green.getAttribute("aria-controls")).toBe("write-panel-green");
+    expect(red.getAttribute("aria-controls")).toBeNull();
     const finish = v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement;
     expect(finish.tagName).toBe("BUTTON");
     expect(finish.disabled).toBe(true);
@@ -123,8 +142,30 @@ describe("Write", () => {
     await act(async () => clock.advance(1500));
     await v.reply(rejection("CONTENT_REJECTED", "PROFANITY"));
     expect((v.getByLabelText("Red card 1") as HTMLInputElement).value).toBe("bad");
-    expect(v.getAllByRole("alert").some((a) => a.textContent === "This word isn't allowed in this game.")).toBe(true);
+    const row = v.getByLabelText("Red card 1").closest("li")!;
+    const alerts = v.getAllByRole("alert");
+    expect(alerts).toHaveLength(1); // the row alert, not a duplicate top-level one
+    expect(within(row).getByRole("alert").textContent).toBe("This word isn't allowed in this game.");
     expect((v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("W5 a rejection on the inactive colour still shows the profanity copy", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const select = (name: string) => act(async () => void fireEvent.click(v.getByRole("tab", { name })));
+    await select("Green cards (0 of 3 written)");
+    await type(v, "Green card 1", "bad");
+    await act(async () => clock.advance(1500));
+    await v.reply(rejection("CONTENT_REJECTED", "PROFANITY"));
+    await select("Red cards (0 of 10 written)");
+    const top = v.getAllByRole("alert");
+    expect(top).toHaveLength(1); // no row is visible on red, so the top-level copy must stand in
+    expect(top[0]?.textContent).toBe("This word isn't allowed in this game.");
+    await select("Green cards (1 of 3 written)");
+    const row = v.getByLabelText("Green card 1").closest("li")!;
+    const alerts = v.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(within(row).getByRole("alert")).toBeDefined();
   });
 
   test("W1 Finish is enabled only on a clean 0/0 draft and sends finishWriting", async () => {
