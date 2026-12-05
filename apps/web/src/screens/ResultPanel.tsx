@@ -11,7 +11,7 @@ import { playerName } from "./roundUi";
 export function ResultPanel() {
   const game = useGameSession();
   const services = useServices();
-  const resolved = useGame((s) => s.view?.resolved ?? 0);
+  const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
   const round = useGame((s) => (resolved === 0 ? undefined : s.rounds.get(resolved)));
   const view = useGame((s) => s.view);
   const [seen, setSeen] = useState<number | null>(null);
@@ -44,6 +44,7 @@ export function ResultPanel() {
   const winner = name(round.winnerId);
   const winningPlay = round.plays.find((p) => p.cardId === round.winnerCardId);
   const winningText = winningPlay?.text ?? t("result.cardRemoved");
+  const greenText = round.green.text ?? t("result.cardRemoved");
   const also = round.plays.filter((p) => p.cardId !== round.winnerCardId);
   const absent = round.absent.flatMap((id) => {
     const found = name(id);
@@ -56,8 +57,8 @@ export function ResultPanel() {
   };
 
   return (
-    <section data-result aria-label={t("result.title", { n: round.round, text: round.green.text })} className="flex flex-col gap-2 rounded-lg border border-muted p-4">
-      <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: round.green.text })}</h2>
+    <section data-result aria-label={t("result.title", { n: round.round, text: greenText })} className="flex flex-col gap-2 rounded-lg border border-muted p-4">
+      <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
       <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
       {also.length > 0 && (
         <>

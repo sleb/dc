@@ -113,7 +113,7 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     const gone = await render("submitting__player-unsubmitted");
     await act(async () => gone.getAllByRole("radio")[0]!.click());
     await act(async () => {
-      const next = live("submitting__player-unsubmitted");
+      const next = live("submitting__player-unsubmitted") as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
       await gone.push({ ...parsed("submitting__player-unsubmitted"), view: { ...next, version: 10, you: { ...next.you, hand: next.you.hand.slice(1) } } } as ViewDocLoose);
     });
     expect(gone.queryByRole("radio", { checked: true })).toBeNull();
