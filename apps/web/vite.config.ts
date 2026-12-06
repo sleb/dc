@@ -24,6 +24,9 @@ export default defineConfig(({ command, mode }) => {
     filename: "sw.ts",
     registerType: "prompt",
     injectRegister: false,
+    // The same icon is listed for `any` and `maskable`; the plugin would add it to the precache manifest twice, and
+    // `cache.addAll` rejects a duplicate request, so the public icon is precached once by `globPatterns` instead.
+    includeManifestIcons: false,
     manifest: {
       id: "/",
       name: "Deep Cuts",

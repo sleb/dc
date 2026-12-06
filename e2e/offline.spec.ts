@@ -7,6 +7,18 @@ import { createGame, joinByCode, signInAsHost } from "./support/game";
 test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
+const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
+
+async function pollScreen(pages: Page[], name: string): Promise<Page> {
+  let found: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await visible(p, `[data-screen="${name}"]`)) return (found = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  return found!;
+}
 
 async function writeAll(page: Page): Promise<void> {
   await expect(screen(page, "write")).toBeVisible();
@@ -32,23 +44,26 @@ test("the precached shell paints the cached view offline, and reconnect enables 
   await joinByCode(sam, game.code, "Sam");
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of [page, ana, sam]) await writeAll(p);
-  await expect(screen(ana, "hand")).toBeVisible({ timeout: 30_000 });
-  await ana.evaluate(() => navigator.serviceWorker.ready);
+  // Either joiner may be the round's judge: the offline proof uses whichever one is on the hand screen.
+  const hand = await pollScreen([ana, sam], "hand");
+  await hand.evaluate(() => navigator.serviceWorker.ready);
 
-  const offline = ana.context();
+  const offline = hand.context();
   await offline.setOffline(true);
-  await ana.reload();
-  // The worker serves the shell; Firestore's cache paints the last view.
-  await expect(screen(ana, "hand")).toBeVisible({ timeout: 30_000 });
-  await expect(ana.getByText(/Saved copy|Offline/)).toBeVisible({ timeout: 30_000 });
-  await screen(ana, "hand").locator('[role="radio"]').first().click();
-  await expect(ana.getByRole("button", { name: /^Play "/ })).toBeDisabled();
+  await hand.reload();
+  // The worker serves the shell; Firestore's cache paints the last view, with every command disabled until a server answer.
+  await expect(screen(hand, "hand")).toBeVisible({ timeout: 30_000 });
+  await expect(hand.getByText(/Saved copy|Offline/)).toBeVisible({ timeout: 30_000 });
+  await expect(screen(hand, "hand").locator('[role="radio"]').first()).toBeDisabled();
+  await expect(hand.getByRole("button", { name: "Play a card" })).toBeDisabled();
 
   await offline.setOffline(false);
-  const play = ana.getByRole("button", { name: /^Play "/ });
+  await expect(screen(hand, "hand").locator('[role="radio"]').first()).toBeEnabled({ timeout: 30_000 });
+  await screen(hand, "hand").locator('[role="radio"]').first().click();
+  const play = hand.getByRole("button", { name: /^Play "/ });
   await expect(play).toBeEnabled({ timeout: 30_000 });
   await play.click();
-  await expect(screen(ana, "submitted")).toBeVisible({ timeout: 30_000 });
+  await expect(screen(hand, "submitted")).toBeVisible({ timeout: 30_000 });
 });
 
 test("two tabs on one seat submit exactly one card", async ({ page, device }) => {
@@ -59,9 +74,10 @@ test("two tabs on one seat submit exactly one card", async ({ page, device }) =>
   await joinByCode(sam, game.code, "Sam");
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of [page, ana, sam]) await writeAll(p);
-  await expect(screen(ana, "hand")).toBeVisible({ timeout: 30_000 });
+  // Either joiner may be the judge: the race runs on whichever one is on the hand screen.
+  const hand = await pollScreen([ana, sam], "hand");
 
-  const tab = await ana.context().newPage();
+  const tab = await hand.context().newPage();
   await tab.goto(game.invite);
   await expect(screen(tab, "hand")).toBeVisible({ timeout: 30_000 });
 
@@ -69,13 +85,13 @@ test("two tabs on one seat submit exactly one card", async ({ page, device }) =>
     await screen(p, "hand").locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
   };
-  await Promise.all([submit(ana), submit(tab)]);
+  await Promise.all([submit(hand), submit(tab)]);
 
   // One command wins; both tabs converge on the same single submission.
-  for (const p of [ana, tab]) {
+  for (const p of [hand, tab]) {
     await expect(screen(p, "submitted")).toBeVisible({ timeout: 30_000 });
     await expect(screen(p, "submitted")).toContainText("You played:");
   }
-  const own = await Promise.all([ana, tab].map((p) => screen(p, "submitted").textContent()));
+  const own = await Promise.all([hand, tab].map((p) => screen(p, "submitted").textContent()));
   expect(own[0]).toBe(own[1]);
 });

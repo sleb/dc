@@ -90,6 +90,10 @@ describe("web build", () => {
     expect(sw).toContain("SKIP_WAITING");
     expect(sw).not.toMatch(/addEventListener\(\s*["']push/);
     expect(sw).not.toContain("firebase-messaging");
+    // A duplicate URL makes `cache.addAll` reject and the whole worker install fail (found in #52's offline e2e).
+    const precache = [...sw.matchAll(/"url":"([^"]+)"/g)].map((m) => m[1]);
+    expect(precache.length).toBeGreaterThan(0);
+    expect(new Set(precache).size).toBe(precache.length);
     expect(await readdir(b.out, { recursive: true })).not.toContain("firebase-messaging-sw.js");
     const manifest = JSON.parse(await readFile(join(b.out, "manifest.webmanifest"), "utf8")) as Record<string, unknown>;
     expect(manifest["name"]).toBe("Deep Cuts");

@@ -15,7 +15,8 @@ type ShellWorker = {
 const worker = self as unknown as ShellWorker;
 const CACHE = "dc-shell-v1";
 const SHELL = "/index.html";
-const PRECACHE = (self as unknown as { __WB_MANIFEST: ManifestEntry[] }).__WB_MANIFEST.map((entry) => entry.url);
+// The manifest repeats an icon used for both `any` and `maskable`; `cache.addAll` rejects a duplicate request, so dedupe.
+const PRECACHE = [...new Set((self as unknown as { __WB_MANIFEST: ManifestEntry[] }).__WB_MANIFEST.map((entry) => entry.url))];
 
 worker.addEventListener("install", ((event: Extendable) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
@@ -36,10 +37,12 @@ worker.addEventListener("fetch", ((event: FetchLike) => {
   if (event.request.mode === "navigate") {
     // Hosting's /__/auth and /__/firebase paths must reach the network; they are not part of the shell.
     if (url.pathname.startsWith("/__/")) return;
-    event.respondWith(fetch(event.request).catch(() => caches.match(SHELL).then((cached) => cached ?? Response.error())));
+    event.respondWith(fetch(event.request).catch(() => caches.match(SHELL, { ignoreVary: true }).then((cached) => cached ?? Response.error())));
     return;
   }
-  event.respondWith(caches.match(event.request).then((cached) => cached ?? fetch(event.request)));
+  // `ignoreVary`: the preview server answers with `Vary: Origin`, and the crossorigin module requests carry an Origin the
+  // precache's own fetch did not, so a strict match would miss every asset and the offline shell would render blank.
+  event.respondWith(caches.match(event.request, { ignoreVary: true }).then((cached) => cached ?? fetch(event.request)));
 }) as never);
 
 worker.addEventListener("message", ((event: MessageLike) => {
