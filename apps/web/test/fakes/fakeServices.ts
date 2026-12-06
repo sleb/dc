@@ -111,14 +111,6 @@ export function fakeServices() {
       listGames: async () => fake.remembered,
       getSeat: async (gameId) => fake.seats.get(gameId),
       getGame: async (gameId) => fake.remembered.find((g) => g.gameId === gameId),
-      deleteSeat: async (gameId) => {
-        log("deleteSeat", gameId);
-        fake.seats.delete(gameId);
-      },
-      deleteGame: async (gameId) => {
-        log("deleteGameRecord", gameId);
-        fake.remembered = fake.remembered.filter((g) => g.gameId !== gameId);
-      },
       markSeenResolved: async (gameId, resolved) => {
         log("markSeenResolved", gameId, resolved);
         const game = fake.remembered.find((g) => g.gameId === gameId);

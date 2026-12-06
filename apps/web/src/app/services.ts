@@ -37,7 +37,7 @@ export type Services = {
     deleteGame(req: CallRequest<"deleteGame">): Promise<CallResponse<"deleteGame">>;
   };
   lobbyInfo(gameId: string): Promise<CallResponse<"lobbyInfo">>;
-  registry: Pick<Registry, "listGames" | "getSeat" | "getGame" | "markSeenResolved" | "deleteSeat" | "deleteGame">;
+  registry: Pick<Registry, "listGames" | "getSeat" | "getGame" | "markSeenResolved">;
   rememberHost(gameId: string, name: string): Promise<void>;
   copy(text: string): Promise<void>;
   /** `navigator.share`, where there is one. */

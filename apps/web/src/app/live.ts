@@ -42,8 +42,6 @@ export const realServices = (): Services => {
     listGames: () => getRegistry().listGames(),
     getSeat: (gameId) => getRegistry().getSeat(gameId),
     getGame: (gameId) => getRegistry().getGame(gameId),
-    deleteSeat: (gameId) => getRegistry().deleteSeat(gameId),
-    deleteGame: (gameId) => getRegistry().deleteGame(gameId),
     markSeenResolved: (gameId, resolved) => getRegistry().markSeenResolved(gameId, resolved),
   },
   rememberHost: (gameId, name) => remember(gameId, "host", name),
