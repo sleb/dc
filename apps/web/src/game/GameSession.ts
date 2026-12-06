@@ -34,6 +34,8 @@ export type GameDeps = {
   on(event: GameEvent, cb: () => void): () => void;
   /** Deletes `game-{gameId}`, if it exists. */
   dropApp(gameId: string): Promise<void>;
+  /** WC15: clears this game's local keys, seat, registry entry and game-app cache once the session is final. */
+  cleanup(gameId: string): Promise<void>;
   /** One `command` call on the named app; the transport adds `v`. Throws `CallError`. */
   command(appName: string, request: CallRequest<"command">): Promise<CommandResponseLoose>;
   /** Forces a new App Check token and ID token. */
@@ -84,6 +86,8 @@ export class GameSession {
   /** A server read (listener or poll) has arrived. */
   private heard = false;
   private conn = { confirmFailed: false, errored: false, fromCache: false };
+  /** WC15 runs once, after the session has become `gone` or `departed` (dispose has already fired). */
+  private finalized = false;
 
   constructor(target: GameTarget, private readonly deps: GameDeps) {
     this.gameId = target.gameId;
@@ -196,7 +200,13 @@ export class GameSession {
       this.confirmTimer?.();
       this.armPoll();
     }
-    if (!snap.exists) return src === "cache" ? this.publish() : markGone(this.gameId); // missing from the server: deleted
+    if (!snap.exists) {
+      if (src === "cache") return this.publish();
+      // Missing from the server: deleted. Marking it gone disposes this session; WC15 then clears its local state and cache.
+      markGone(this.gameId);
+      void this.finalize();
+      return;
+    }
     if (checkEnvelope(snap.data)) return blockApp("schema");
     const doc = ViewDocLooseSchema.safeParse(snap.data);
     if (!doc.success) return this.publish({ updateNeeded: true }); // keep the last view
@@ -206,8 +216,19 @@ export class GameSession {
 
   private afterApply(): void {
     const { view } = this.writer.get();
-    if (view?.audience === "departed") return markDeparted(this.gameId, view.reason);
+    if (view?.audience === "departed") {
+      markDeparted(this.gameId, view.reason);
+      void this.finalize();
+      return;
+    }
     if (view) this.rounds.follow(view.resolved);
+  }
+
+  /** One guarded WC15 run; the session is already disposed by the `gone`/`departed` transition that called it. */
+  private async finalize(): Promise<void> {
+    if (this.finalized) return;
+    this.finalized = true;
+    await this.deps.cleanup(this.gameId).catch(() => {});
   }
 
   private readRound(snap: Snap): void {
