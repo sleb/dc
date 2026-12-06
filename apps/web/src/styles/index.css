@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* The surface, text, focus and card tokens of LLD 7 section 9.1. The cards are built in 5.6; 5.8 owns the contrast,
-   focus and motion audit. */
+   focus and motion audit and the System / Light / Dark override. */
 @theme {
   --color-bg: #fafaf7;
   --color-fg: #1a1a1a;
@@ -17,13 +17,26 @@
   :root {
     color-scheme: light dark;
   }
+  /* System follows the media query below; an explicit choice overrides it in both directions. */
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --color-bg: #121212;
+    --color-fg: #f2f2ee;
+    --color-muted: #b4b4ae;
+    --color-focus: #8ab4ff;
+    --color-danger: #ffb4ab;
+    color-scheme: dark;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --color-bg: #121212;
       --color-fg: #f2f2ee;
       --color-muted: #b4b4ae;
       --color-focus: #8ab4ff;
       --color-danger: #ffb4ab;
+      color-scheme: dark;
     }
   }
   body {

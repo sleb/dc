@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
+import { applyTheme, readTheme, THEME_CHOICES, type ThemeChoice } from "../lib/theme";
 import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
 import { usePersonalLink } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -33,6 +34,7 @@ export function MeLive({ gameId }: { gameId: string }) {
         <>
           {name && <p className="break-all text-xl">{name}</p>}
           {host ? <p>{t("me.hostNote")}</p> : <PersonalLink gameId={gameId} />}
+          <ThemeControl />
           <SlotStatus slot="lifecycle" />
           {error}
           {you && <Button look="danger" disabled={locked} onClick={() => setAsking(true)}>{t("me.leave")}</Button>}
@@ -56,5 +58,32 @@ function PersonalLink({ gameId }: { gameId: string }) {
       <Note>{t("saveLink.body")}</Note>
       <Button look="ghost" onClick={() => void services.copy(link).catch(() => {})}>{t("link.copy")}</Button>
     </>
+  );
+}
+
+/** T1 (LLD 7 sections 1 and 9.1): System / Light / Dark, stored in `dc.theme` and applied without a reload. */
+function ThemeControl() {
+  const services = useServices();
+  const [theme, setTheme] = useState<ThemeChoice>(() => readTheme(services.local));
+  const choose = (choice: ThemeChoice) => {
+    applyTheme(choice, {
+      local: services.local,
+      root: document.documentElement,
+      metas: [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')],
+      systemDark: window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false,
+    });
+    setTheme(choice);
+  };
+  return (
+    <div role="group" aria-label={t("theme.label")} className="flex flex-col gap-2">
+      <p className="text-sm font-medium">{t("theme.label")}</p>
+      <div className="flex gap-2">
+        {THEME_CHOICES.map((choice) => (
+          <Button key={choice} look={theme === choice ? "primary" : "ghost"} aria-pressed={theme === choice} onClick={() => choose(choice)}>
+            {t(choice === "system" ? "theme.system" : choice === "light" ? "theme.light" : "theme.dark")}
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }

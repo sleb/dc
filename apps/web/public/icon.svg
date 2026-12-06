@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Deep Cuts">
+  <rect width="512" height="512" rx="96" fill="#121212"/>
+  <rect x="96" y="112" width="320" height="288" rx="24" fill="#b3261e"/>
+  <rect x="128" y="144" width="256" height="32" rx="16" fill="#ffffff"/>
+  <rect x="128" y="208" width="176" height="24" rx="12" fill="#ffffff"/>
+  <rect x="128" y="256" width="224" height="24" rx="12" fill="#ffffff"/>
+  <rect x="128" y="304" width="144" height="24" rx="12" fill="#ffffff"/>
+</svg>

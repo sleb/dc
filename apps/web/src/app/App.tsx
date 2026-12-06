@@ -8,6 +8,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { realServices } from "./live";
 import { AppRoutes } from "./routes";
 import { ServicesContext, type Services } from "./services";
+import { UpdateBanner } from "./UpdateBanner";
 
 const gameHolds = createGameHolds(realGameDeps());
 
@@ -27,6 +28,7 @@ export function App({ services }: { services?: Services }) {
           <Router>
             <Shell />
           </Router>
+          <UpdateBanner />
         </GameHoldsContext>
       </ServicesContext>
     </ErrorBoundary>
