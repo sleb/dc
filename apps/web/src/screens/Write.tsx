@@ -7,6 +7,7 @@ import { realDraftRuntime } from "../drafts/live";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
+import { sessionStore } from "../session/sessionStore";
 import { Button, Screen, Title } from "../ui/kit";
 import type { LivePlayer } from "./roundUi";
 
@@ -74,11 +75,14 @@ export function Write({ draft }: WriteProps = {}) {
   }, [store, live?.you.writeTarget?.red, live?.you.writeTarget?.green]);
 
   // Flush on hidden and pagehide; persist on every unmount (LLD 7 section 6.3). StrictMode's mount-cleanup-mount must not
-  // leave the second mount with a disposed store, hence the deferred, reference-counted dispose.
+  // leave the second mount with a disposed store, hence the deferred, reference-counted dispose. A game that is already
+  // `gone` or `departed` is final: WC15 has cleared the mirror, so neither the unmount nor the deferred dispose rewrites it.
   const alive = useRef(0);
   useEffect(() => {
     alive.current++;
+    const final = () => sessionStore.get().sessions[game.gameId]?.status !== "live";
     const flush = () => {
+      if (final()) return;
       store.flush();
       store.persistNow();
     };
@@ -91,13 +95,16 @@ export function Write({ draft }: WriteProps = {}) {
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", hidden);
       alive.current--;
-      store.flush();
-      store.persistNow();
+      const ended = final();
+      if (!ended) {
+        store.flush();
+        store.persistNow();
+      }
       queueMicrotask(() => {
-        if (alive.current === 0) store.dispose();
+        if (alive.current === 0) store.dispose({ persist: !final() });
       });
     };
-  }, [store]);
+  }, [store, game]);
 
   if (live === null) return null;
 

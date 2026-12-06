@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { memoryLocation } from "wouter/memory-location";
 import { Router } from "wouter";
 import { fakeGameDeps, flush, snap } from "../../test/fakes/fakeGameDeps";
@@ -32,8 +32,8 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     ];
     for (const [path, screen] of expected) {
       const v = at(path);
-      await act(async () => { await flush(); await flush(); }); // the host screens are lazy chunks
-      expect(v.screen()).toBe(screen);
+      // The host screens are lazy chunks; wait for their import to settle.
+      await waitFor(() => expect(v.screen()).toBe(screen));
       v.unmount();
     }
   });
@@ -45,8 +45,7 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     const h = at(ROUTES.history(G), holds);
     await act(flush);
     f.listener().next(snap(parsed("submitting__player-submitted")));
-    await act(flush);
-    expect(h.screen()).toBe("history");
+    await waitFor(() => expect(h.screen()).toBe("history"));
     expect(h.queryByRole("link", { name: "History" })).toBeNull(); // no self link
     h.unmount();
 
@@ -54,8 +53,7 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     const c = at(ROUTES.hostConsole(G), createGameHolds(f.deps));
     await act(flush);
     f.listener().next(snap(parsed("lobby__unseatedHost")));
-    await act(flush);
-    expect(c.screen()).toBe("host-console");
+    await waitFor(() => expect(c.screen()).toBe("host-console"));
     expect(c.loc.history.at(-1)).toBe(ROUTES.hostConsole(G));
   });
 

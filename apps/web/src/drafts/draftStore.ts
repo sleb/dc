@@ -431,12 +431,13 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
       if (!finished) writeMirror();
     },
 
-    dispose(): void {
+    /** On a final game (gone/departed) the mirror must stay cleared, so the unmount writes nothing. */
+    dispose({ persist = true }: { persist?: boolean } = {}): void {
       if (disposed) return;
       cancelDebounce();
       mirrorTimer?.();
       mirrorTimer = undefined;
-      if (!finished) writeMirror();
+      if (persist && !finished) writeMirror();
       disposed = true;
       for (const resolve of idle.splice(0)) resolve();
     },

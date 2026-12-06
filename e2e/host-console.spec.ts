@@ -41,6 +41,8 @@ test("a stalled judge is passed by the host and the next judge picks", async ({ 
   await page.getByRole("button", { name: "Start game" }).click();
   const pages = [page, ana, sam];
   for (const p of pages) await writeCards(p);
+  // Finish writing scrolls into the first round on each device; wait for hand/judgeWait before playing.
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
 
   await playNonJudges(pages);
   const before = await waitForScreen(pages, '[data-screen="judgeReveal"]');
@@ -112,7 +114,7 @@ test("a mid-game removal clears that device's game keys and shows Departed", asy
   await expect(sam.locator(DEPARTED)).toBeVisible({ timeout: 30_000 });
 
   await expect.poll(async () => gameKeys(sam, game.gameId), { timeout: 10_000 }).toEqual({ local: [], session: [] });
-  const kept = await page.evaluate((other) => ({
+  const kept = await sam.evaluate((other) => ({
     local: [`dc.draft.${other}`, `dc.votes.${other}`].every((k) => localStorage.getItem(k) !== null),
     session: [`dc.sel.${other}.1`, `dc.intent.${other}.host`].every((k) => sessionStorage.getItem(k) !== null),
   }), other);

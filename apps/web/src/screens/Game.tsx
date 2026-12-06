@@ -28,7 +28,7 @@ import { SwitchSeat } from "./SwitchSeat";
 import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
-function GameStatus() {
+function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   const conn = useGame((s) => s.conn);
   const updateNeeded = useGame((s) => s.updateNeeded);
   const view = useGame((s) => s.view);
@@ -37,7 +37,7 @@ function GameStatus() {
   return (
     <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
-      {host && game && <Link href={`/g/${game.gameId}/host`} className="underline">{t("screen.hostConsole")}</Link>}
+      {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
     </div>
   );
@@ -94,7 +94,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   );
   return (
     <>
-      <GameStatus />
+      <GameStatus showHostConsole={key !== "lobby"} />
       {key !== null && PANEL_KEYS.has(key) && (
         <div className="mx-auto w-full max-w-xl px-4">
           <ResultPanel />

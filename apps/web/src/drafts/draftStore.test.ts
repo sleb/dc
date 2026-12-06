@@ -372,6 +372,17 @@ describe("debounce and serialization (D6)", () => {
     await h.advance(10_000);
     expect(h.calls).toEqual([]);
   });
+
+  test("C1 a final game's dispose does not rewrite a mirror WC15 has just cleared", () => {
+    const storage = memoryStorage();
+    const h = harness({ storage });
+    h.store.add("red");
+    h.store.persistNow();
+    expect(storage.get(keys.draft(G))).not.toBeNull();
+    storage.remove(keys.draft(G)); // what clearGameLocal does on departed/gone
+    h.store.dispose({ persist: false });
+    expect(storage.get(keys.draft(G))).toBeNull();
+  });
 });
 
 // D8 (LLD 7 section 6.3, conflict 8): a rejected save flags the sendable cards changed since base and changes nothing else.

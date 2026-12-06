@@ -109,7 +109,7 @@ export async function writeCards(page: Page): Promise<void> {
 
 /** From the lobby or a round header: the host's console. */
 export async function openHostConsole(page: Page): Promise<void> {
-  await page.getByRole("link", { name: "Host console" }).click();
+  await page.getByRole("link", { name: "Host console" }).first().click();
   await expect(page.locator(HOST_CONSOLE)).toBeVisible();
 }
 
