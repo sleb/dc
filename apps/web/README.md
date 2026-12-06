@@ -59,6 +59,6 @@ Convention: an effectful function takes its dependencies last (`fn(args, deps = 
 
 - `re2js-stub.js` replaces `re2js` in the bundle through the alias in `vite.config.ts` (entry budget). Re-check it on a Firebase upgrade: LLD 7 section 10.1.
 - The writing prompts are a dynamic import from `screens/Write`, so they are a lazy chunk; `scripts/web-build.test.ts` V6 fails if they move into the entry or exceed 60 KB gzip (LLD 7 section 10.1).
-- The 5.7 staging entry measures 285.6 KB gzip of the 300 KB budget; `HostConsole` and `History` are lazy chunks at 2.9 KB and 1.0 KB gzip, and the Board is not split. `bun run build:web && bun scripts/check-web-size.ts` is the check (LLD 7 section 10.1; the formal re-proof is 5.8).
+- The 5.7 staging entry measures 285.7 KB gzip of the 300 KB budget; `HostConsole` and `History` are lazy chunks at 3.3 KB and 1.1 KB gzip, and the Board is not split. `bun run build:web && bun scripts/check-web-size.ts` is the check (LLD 7 section 10.1; the formal re-proof is 5.8).
 - `tsconfig.json` covers `src` (no Node or Bun types), `tsconfig.test.json` the tests and `test/`, `tsconfig.node.json` only `vite.config.ts`.
 - `test/setup.ts` registers happy-dom and is preloaded by `test:web` only (the root `test` process must stay DOM-free; a leak guard enforces it).
