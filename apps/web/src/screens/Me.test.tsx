@@ -77,4 +77,19 @@ describe("Me", () => {
     const v = await renderGame(<MeLive gameId={G} />, "lobby__unseatedHost", { kind: "host" });
     expect(v.queryByRole("button", { name: "Leave game" })).toBeNull();
   });
+
+  // T1 (5.8, #52; LLD 7 sections 1 and 9.1): the three-state theme override on Me.
+  test("T1 the theme control defaults to System and applying Dark stores dc.theme and sets data-theme", async () => {
+    delete document.documentElement.dataset["theme"];
+    const v = await seat();
+    expect(v.getByRole("group", { name: "Theme" })).toBeDefined();
+    expect(v.getByRole("button", { name: "System" }).getAttribute("aria-pressed")).toBe("true");
+    await press(v, "Dark");
+    expect(v.fake.local.get("dc.theme")).toBe("dark");
+    expect(document.documentElement.dataset["theme"]).toBe("dark");
+    expect(v.getByRole("button", { name: "Dark" }).getAttribute("aria-pressed")).toBe("true");
+    await press(v, "System");
+    expect(v.fake.local.get("dc.theme")).toBe("system");
+    expect(document.documentElement.dataset["theme"]).toBeUndefined();
+  });
 });

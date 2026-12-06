@@ -19,6 +19,7 @@ type LivePlayer = Extract<NonNullable<ViewDocLoose["view"]>, { audience: "player
 function manualDraft() {
   let now = 0;
   const timers = new Set<{ at: number; cb: () => void }>();
+  const online = new Set<() => void>();
   const runtime: DraftRuntime = {
     local: memoryStorage(),
     now: () => now,
@@ -26,6 +27,10 @@ function manualDraft() {
       const t = { at: now + ms, cb };
       timers.add(t);
       return () => void timers.delete(t);
+    },
+    online: (cb) => {
+      online.add(cb);
+      return () => void online.delete(cb);
     },
   };
   const advance = async (ms: number) => {
@@ -41,7 +46,8 @@ function manualDraft() {
     now = end;
     await new Promise<void>((r) => setTimeout(r, 0));
   };
-  return { runtime, advance };
+  const emitOnline = () => online.forEach((cb) => cb());
+  return { runtime, advance, emitOnline };
 }
 
 const ok = (name: string, draftSeq?: number): CommandResponseLoose => ({
@@ -197,5 +203,23 @@ describe("Write", () => {
     expect(finish().disabled).toBe(false);
     await click(v, "Finish writing");
     expect(v.sent()).toEqual([["finishWriting", {}]]);
+  });
+
+  // O1 (5.8, #52; LLD 7 section 6.4): `online` flushes a dirty, idle draft at once, one in flight stays one, and a failed
+  // flush keeps the local mirror.
+  test("O1 reconnect flushes the dirty draft, never overlaps a save, and a failure keeps the mirror", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    await type(v, "Red card 1", "Offline words");
+    await act(async () => clock.advance(300)); // the 300 ms mirror throttle
+    expect(v.sent()).toEqual([]);
+    await act(async () => clock.emitOnline());
+    await act(async () => clock.emitOnline());
+    expect(v.sent()).toEqual([["saveDraft", { red: ["Offline words"], green: [] }]]);
+    await v.f.calls.at(-1)!.fail(Object.assign(new Error("offline"), { code: "unavailable" }));
+    // Still trying: the retry loop owns the status; the mirror and the editor keep the words.
+    expect(v.getByRole("status").textContent).not.toBe("Saved");
+    expect((v.getByLabelText("Red card 1") as HTMLInputElement).value).toBe("Offline words");
+    expect(JSON.parse(clock.runtime.local.get(keys.draft(G)) ?? "null").red).toEqual(["Offline words"]);
   });
 });

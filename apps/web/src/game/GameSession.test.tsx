@@ -433,6 +433,22 @@ describe("hold (LLD 7 section 3.1)", () => {
 });
 
 describe("game-local cleanup (C1, WC15, LLD 7 section 10.2)", () => {
+  test("C1 a revoked seat captures the name, clears the game, and a transient probe clears nothing", async () => {
+    const revoked = await start();
+    await revoked.push(raw("submitting__player-unsubmitted"));
+    revoked.f.refreshError = coded("auth/user-token-expired");
+    await revoked.fail(denied());
+    expect(state()).toMatchObject({ status: "needsLink", gameId: G, reason: "revoked", name: "Name4" });
+    expect(revoked.f.cleaned).toEqual([G]);
+
+    const transient = await start();
+    await transient.push(raw("submitting__player-unsubmitted"));
+    transient.f.refreshError = coded("auth/network-request-failed");
+    await transient.fail(denied());
+    expect(state()?.status).toBe("live");
+    expect(transient.f.cleaned).toEqual([]);
+  });
+
   test("C1 a departed view and a missing server doc each clean once; a cached absence and a plain dispose do not", async () => {
     const departed = await start();
     await departed.push(raw("departed__left"));

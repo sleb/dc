@@ -27,6 +27,18 @@ test("T13 `command` parses leniently (LLD 5 section 2.6)", async () => {
   expect(send({ ok: true, sv: 1 })).rejects.toMatchObject({ code: "invalid_response" });
 });
 
+// A5 (5.8, #52): every parsed response feeds its `sv` to the soft-version callback; an absent or non-numeric one is ignored
+// and a response that fails to parse reports nothing.
+test("A5 onVersion sees each parsed response's sv and never sees an unparseable one", async () => {
+  const seen: unknown[] = [];
+  const withVersion = { call: async () => ({ ok: true, playerId: "p_abcdefgh", customToken: "t", sv: 9 }), onVersion: (sv: unknown) => void seen.push(sv) };
+  await callCallable("rejoin", { gameId: G, secret: "s" }, withVersion);
+  expect(seen).toEqual([9]);
+  const absent = { call: async () => ({ ok: true, playerId: "p_abcdefgh", customToken: "t" }), onVersion: (sv: unknown) => void seen.push(sv) };
+  await expect(callCallable("rejoin", { gameId: G, secret: "s" }, absent) as Promise<unknown>).rejects.toMatchObject({ code: "invalid_response" });
+  expect(seen).toEqual([9]);
+});
+
 // T1 (5.7, #51): `deleteGame` and `reissueRejoinLink` parse leniently too; the strict server pairs still refuse an added field.
 test("T1 an added field passes every loose callable the web calls", async () => {
   const ok = { ok: true, playerId: "p_abcdefgh", customToken: "t", sv: 1, added: 1 };
