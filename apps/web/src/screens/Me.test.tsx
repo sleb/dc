@@ -62,6 +62,7 @@ describe("Me", () => {
     await press(v, "Leave");
     await v.reply({ ok: true, version: 5, view: { ...parsed("departed__left").view!, version: 5 }, replay: false, sv: 1 });
     expect(v.at()).toBe(`/g/${G}`);
+    expect(v.f.cleaned).toEqual([G]);
   });
 
   test("T9 the host has no personal link, is told to sign in, and is warned they cannot sit down again", async () => {

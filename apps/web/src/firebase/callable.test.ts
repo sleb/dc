@@ -27,12 +27,14 @@ test("T13 `command` parses leniently (LLD 5 section 2.6)", async () => {
   expect(send({ ok: true, sv: 1 })).rejects.toMatchObject({ code: "invalid_response" });
 });
 
-// T1 (#48): the callables of LLD 7 section 5.1 parse leniently; the ones no screen calls yet stay strict until 5.7.
-test("T1 an added field passes the eight loose callables and fails the others", async () => {
+// T1 (5.7, #51): `deleteGame` and `reissueRejoinLink` parse leniently too; the strict server pairs still refuse an added field.
+test("T1 an added field passes every loose callable the web calls", async () => {
   const ok = { ok: true, playerId: "p_abcdefgh", customToken: "t", sv: 1, added: 1 };
   expect(await callCallable("rejoin", { gameId: G, secret: "s" }, deps(async () => ok))).toEqual(ok as never);
   const profile = { ok: false, reason: "NEW", version: 0, sv: 2 };
   expect(await callCallable("hostProfile", {}, deps(async () => profile))).toEqual(profile as never);
-  const strict = callCallable("deleteGame", { gameId: G, idempotencyKey: "k" }, deps(async () => ({ ok: true, deleting: true, sv: 1, added: 1 })));
-  expect(strict).rejects.toMatchObject({ code: "invalid_response" });
+  const deleted = { ok: true, deleting: true, sv: 1, added: 1 };
+  expect(await callCallable("deleteGame", { gameId: G, idempotencyKey: "k" }, deps(async () => deleted))).toEqual(deleted as never);
+  const reissued = { ok: true, rejoinUrl: "u", sv: 1, added: 1 };
+  expect(await callCallable("reissueRejoinLink", { gameId: G, playerId: "p_abcdefgh" }, deps(async () => reissued))).toEqual(reissued as never);
 });

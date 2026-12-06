@@ -1,0 +1,144 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/fixtures";
+import {
+  createGame, gameKeys, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
+} from "./support/game";
+
+test.slow();
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+const GONE = '[data-screen="gone"]';
+const DEPARTED = '[data-screen="departed"]';
+const write = (page: Page) => page.locator('[data-screen="write"]');
+
+const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
+
+async function waitForScreen(pages: Page[], selector: string): Promise<Page> {
+  let found: Page | undefined;
+  await expect.poll(async () => {
+    for (const p of pages) if (await visible(p, selector)) return (found = p), true;
+    return false;
+  }, { timeout: 30_000 }).toBe(true);
+  return found!;
+}
+
+async function playNonJudges(pages: Page[]): Promise<void> {
+  for (const p of pages) {
+    if (!(await visible(p, '[data-screen="hand"]'))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+  }
+}
+
+// E-1 (E3, E6, E10): the judge stalls after the reveal; the host passes judging and the next judge picks from the same cards.
+test("a stalled judge is passed by the host and the next judge picks", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const ana = await device();
+  const sam = await device();
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  await page.getByRole("button", { name: "Start game" }).click();
+  const pages = [page, ana, sam];
+  for (const p of pages) await writeCards(p);
+
+  await playNonJudges(pages);
+  const before = await waitForScreen(pages, '[data-screen="judgeReveal"]');
+  const oldCards = await before.locator('[data-screen="judgeReveal"] [role="radio"]').allInnerTexts();
+  expect(oldCards.length).toBeGreaterThan(0);
+
+  await openHostConsole(page);
+  await page.getByRole("button", { name: "Pass judging" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pass judging?" });
+  expect(await dialog.textContent()).toContain("The next player judges using the same cards.");
+  await dialog.getByRole("button", { name: "Pass judging" }).click();
+
+  // A fresh navigation makes every device read the new judge assignment.
+  for (const p of pages) await p.goto(`/g/${game.gameId}`);
+  let next: Page | undefined;
+  await expect.poll(async () => {
+    for (const p of pages) if (p !== before && (await visible(p, '[data-screen="judgeReveal"]'))) return (next = p), true;
+    return false;
+  }, { timeout: 30_000 }).toBe(true);
+  const nextCards = await next!.locator('[data-screen="judgeReveal"] [role="radio"]').allInnerTexts();
+  expect(nextCards.some((text) => oldCards.includes(text))).toBe(true);
+  await next!.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
+  await next!.getByRole("button", { name: /^Pick "/ }).click();
+  await expect.poll(async () => (await Promise.all(pages.map((p) => visible(p, "[data-result]")))).some(Boolean), { timeout: 30_000 }).toBe(true);
+});
+
+// E-2 (E5): the old device loses its seat and the console shows the new link.
+test("a reissue sends the old device to NeedsLink and shows the new link", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya");
+  const ana = await device();
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(await device(), game.code, "Sam");
+
+  const link = await personalLink(ana);
+  const second = await device();
+  await second.goto(link);
+  await expect(second.locator('[data-screen="lobby"]')).toBeVisible();
+
+  await openHostConsole(page);
+  await page.getByRole("button", { name: "Reissue link for Ana" }).click();
+  const dialog = page.getByRole("dialog", { name: "Reissue link for Ana" });
+  await dialog.getByRole("button", { name: "Reissue link" }).click();
+  const sheet = page.getByRole("dialog", { name: "New link for Ana" });
+  const newLink = (await sheet.locator("[data-new-link]").textContent()) ?? "";
+  expect(newLink).toMatch(new RegExp(`/g/${game.gameId}#k=[A-Za-z0-9_-]{22}$`));
+  expect(newLink).not.toBe(link);
+
+  await second.reload();
+  await expect(second.locator('[data-screen="needs-link"]')).toBeVisible({ timeout: 30_000 });
+});
+
+// E-3 (E7, WC15): removal clears that device's four key families and leaves another game's keys alone.
+test("a mid-game removal clears that device's game keys and shows Departed", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya");
+  const ana = await device();
+  const sam = await device();
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of [page, ana, sam]) await expect(write(p)).toBeVisible();
+
+  const other = "ZzYyXxWwVvUuTtSsRrQq";
+  await seedGameKeys(sam, game.gameId, other);
+  await openHostConsole(page);
+  await page.getByRole("button", { name: "Remove Sam" }).click();
+  await page.getByRole("dialog", { name: "Remove Sam" }).getByRole("button", { name: "Remove" }).click();
+  await expect(sam.locator(DEPARTED)).toBeVisible({ timeout: 30_000 });
+
+  await expect.poll(async () => gameKeys(sam, game.gameId), { timeout: 10_000 }).toEqual({ local: [], session: [] });
+  const kept = await page.evaluate((other) => ({
+    local: [`dc.draft.${other}`, `dc.votes.${other}`].every((k) => localStorage.getItem(k) !== null),
+    session: [`dc.sel.${other}.1`, `dc.intent.${other}.host`].every((k) => sessionStorage.getItem(k) !== null),
+  }), other);
+  expect(kept).toEqual({ local: true, session: true });
+});
+
+// E-4 (conflict 23 open-tab half, WC15): delete sends every open device to Gone and drops the host's registry entry.
+test("a delete sends every open device to Gone and clears the host's registry entry", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya");
+  const ana = await device();
+  const sam = await device();
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of [page, ana, sam]) await expect(write(p)).toBeVisible();
+
+  await openHostConsole(page);
+  await page.getByRole("button", { name: "Delete game..." }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete this game?" });
+  await dialog.getByLabel("Room code").fill(game.code);
+  await dialog.getByRole("button", { name: "Delete game" }).click();
+
+  for (const p of [page, ana, sam]) {
+    await expect(p.locator(GONE)).toBeVisible({ timeout: 60_000 });
+    await expect(p.getByRole("heading", { name: "This game was deleted" })).toBeVisible();
+  }
+  await expect.poll(async () => registryEntry(page, game.gameId), { timeout: 15_000 }).toBeNull();
+});

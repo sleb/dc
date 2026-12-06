@@ -65,6 +65,14 @@ describe("GameBody", () => {
     }
   });
 
+  test("T7/H1 the round headers link the host to the console, and only the host", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "submitting__host");
+    expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
+    v.unmount();
+    const player = await renderGame(<GameBody gameId="g" />, "submitting__player-submitted");
+    expect(player.queryByRole("link", { name: "Host console" })).toBeNull();
+  });
+
   test("T7 an unknown turn asks for an update", async () => {
     const v = await renderGame(<GameBody gameId="g" />, null);
     const doc = parsed("lobby__player");
@@ -94,10 +102,22 @@ describe("Game router", () => {
     expect(v.getByText("This device is signed in as Sam in this game. Switch to this link?")).toBeDefined();
   });
 
-  test("T7 a departed session renders the departed placeholder", async () => {
+  test("T7/H10 a departed session shows its reason and offers Home only", async () => {
     sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "departed", gameId: G, reason: "left" } } }));
     const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
     expect(screen(v)).toBe("departed");
     expect(v.getByRole("heading").textContent).toBe("You left");
+    expect(v.getByRole("link", { name: "Go to the home page" }).getAttribute("href")).toBe("/");
+    expect(v.queryByRole("button", { name: /watch/i })).toBeNull();
+  });
+
+  test("T7/H10 Gone says the game was deleted and offers no share or Me link", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "gone", gameId: G } } }));
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(screen(v)).toBe("gone");
+    expect(v.getByRole("heading").textContent).toBe("This game was deleted");
+    expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
+    expect(v.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(v.getByRole("link", { name: "Go to the home page" }).getAttribute("href")).toBe("/");
   });
 });

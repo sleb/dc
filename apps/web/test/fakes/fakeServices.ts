@@ -43,6 +43,8 @@ export function fakeServices() {
     create: created as Answer<CallResponse<"createGame">>,
     join: joined as Answer<CallResponse<"joinGame">>,
     lobby: { ok: true, joinable: true, playerCount: 2, sv: 1 } as Answer<CallResponse<"lobbyInfo">>,
+    reissue: { ok: true, rejoinUrl: `https://dc.test/g/${G}#k=${SECRET}`, sv: 1 } as Answer<CallResponse<"reissueRejoinLink">>,
+    deleteGame: { ok: true, deleting: true, sv: 1 } as Answer<CallResponse<"deleteGame">>,
     remembered: [] as (GameRecord & { gameId: string })[],
     seats: new Map<string, SeatRecord>(),
     href: "https://dc.test/host/finish?next=%2Fhost&oobCode=abc&mode=signIn",
@@ -101,12 +103,22 @@ export function fakeServices() {
       profile: async () => (log("profile"), answer(fake.profile)),
       games: async (after) => (log("games", after), answer(fake.games)),
       create: async (req) => (log("create", req), answer(fake.create)),
+      reissueRejoinLink: async (req) => (log("reissue", req), answer(fake.reissue)),
+      deleteGame: async (req) => (log("deleteGame", req), answer(fake.deleteGame)),
     },
     lobbyInfo: async (gameId) => (log("lobbyInfo", gameId), answer(fake.lobby)),
     registry: {
       listGames: async () => fake.remembered,
       getSeat: async (gameId) => fake.seats.get(gameId),
       getGame: async (gameId) => fake.remembered.find((g) => g.gameId === gameId),
+      deleteSeat: async (gameId) => {
+        log("deleteSeat", gameId);
+        fake.seats.delete(gameId);
+      },
+      deleteGame: async (gameId) => {
+        log("deleteGameRecord", gameId);
+        fake.remembered = fake.remembered.filter((g) => g.gameId !== gameId);
+      },
       markSeenResolved: async (gameId, resolved) => {
         log("markSeenResolved", gameId, resolved);
         const game = fake.remembered.find((g) => g.gameId === gameId);

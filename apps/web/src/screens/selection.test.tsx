@@ -46,7 +46,7 @@ describe("selection", () => {
     const s = memoryStorage();
     s.set(keys.selection(G, 2), "{not json");
     expect(readSelection(s, slot(2, "SUBMITTING", ["c_1"]))).toBeNull();
-    const throwing = { get: () => { throw new Error("blocked"); }, set: () => {}, remove: () => {} };
+    const throwing = { get: () => { throw new Error("blocked"); }, set: () => {}, remove: () => {}, keys: () => [] };
     expect(readSelection(throwing, slot(2, "SUBMITTING", ["c_1"]))).toBeNull();
   });
 });

@@ -41,6 +41,7 @@ export function fakeGameDeps() {
     refreshes: 0,
     appCheckProbes: 0,
     dropped: [] as string[],
+    cleaned: [] as string[],
     calls: [] as Call[],
     commandResult: null as null | (() => CommandResponseLoose | Error),
     tokenRefreshes: 0,
@@ -116,6 +117,7 @@ export function fakeGameDeps() {
     online: () => fake.isOnline,
     on,
     dropApp: async (gameId) => void fake.dropped.push(gameId),
+    cleanup: async (gameId) => void fake.cleaned.push(gameId),
     command: (appName, request) =>
       new Promise((resolve, reject) => {
         fake.calls.push({ appName, request, at: now, reply: resolve, fail: reject });
@@ -134,6 +136,7 @@ export function fakeGameDeps() {
       get: (k) => fake.stored.get(k) ?? null,
       set: (k, v) => void fake.stored.set(k, v),
       remove: (k) => void fake.stored.delete(k),
+      keys: () => [...fake.stored.keys()],
     },
   };
   return fake;

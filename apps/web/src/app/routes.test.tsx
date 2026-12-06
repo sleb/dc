@@ -3,7 +3,7 @@ import { act, render } from "@testing-library/react";
 import { memoryLocation } from "wouter/memory-location";
 import { Router } from "wouter";
 import { fakeGameDeps, flush, snap } from "../../test/fakes/fakeGameDeps";
-import { raw } from "../../test/fixtures";
+import { raw, parsed } from "../../test/fixtures";
 import { fakeServices } from "../../test/fakes/fakeServices";
 import { ServicesContext } from "./services";
 import { createGameHolds, GameHoldsContext, type GameHolds } from "../game/GameSession";
@@ -29,14 +29,34 @@ describe("app/routes (LLD 7 section 2.2)", () => {
       [ROUTES.host, "host-home"],
       [ROUTES.hostFinish, "host-finish"],
       [ROUTES.game(G), "invite"],
-      [ROUTES.history(G), "history"],
     ];
     for (const [path, screen] of expected) {
       const v = at(path);
-      await act(flush); // the host screens are lazy chunks
+      await act(async () => { await flush(); await flush(); }); // the host screens are lazy chunks
       expect(v.screen()).toBe(screen);
       v.unmount();
     }
+  });
+
+  test("T16/T18 History and the host console are real lazy routes, held open like the game", async () => {
+    const f = fakeGameDeps();
+    const holds = createGameHolds(f.deps);
+    seed({ status: "live", kind: "seat", gameId: G, appName: `game-${G}` });
+    const h = at(ROUTES.history(G), holds);
+    await act(flush);
+    f.listener().next(snap(parsed("submitting__player-submitted")));
+    await act(flush);
+    expect(h.screen()).toBe("history");
+    expect(h.queryByRole("link", { name: "History" })).toBeNull(); // no self link
+    h.unmount();
+
+    seed({ status: "live", kind: "host", gameId: G, appName: "[DEFAULT]" });
+    const c = at(ROUTES.hostConsole(G), createGameHolds(f.deps));
+    await act(flush);
+    f.listener().next(snap(parsed("lobby__unseatedHost")));
+    await act(flush);
+    expect(c.screen()).toBe("host-console");
+    expect(c.loc.history.at(-1)).toBe(ROUTES.hostConsole(G));
   });
 
   test("T16 /g/:id/me shows the seat of a live game, and goes back to the game otherwise", () => {
@@ -69,28 +89,28 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     }
   });
 
-  test("T18 /g/:id/host redirects non-hosts to /g/:id and shows the console to the host", () => {
+  test("T18 /g/:id/host redirects a non-host to /g/:id once its view proves it", async () => {
+    const f = fakeGameDeps();
+    const holds = createGameHolds(f.deps);
     seed({ status: "live", kind: "seat", gameId: G, appName: `game-${G}` });
-    const a = at(ROUTES.hostConsole(G));
+    const a = at(ROUTES.hostConsole(G), holds);
+    await act(flush);
+    f.listener().next(snap(parsed("submitting__player-submitted")));
+    await act(flush);
     expect(a.loc.history.at(-1)).toBe(ROUTES.game(G));
-    expect(a.screen()).toBe("game");
-    a.unmount();
-    seed({ status: "live", kind: "host", gameId: G, appName: "[DEFAULT]" });
-    const b = at(ROUTES.hostConsole(G));
-    expect(b.screen()).toBe("host-console");
-    expect(b.loc.history.at(-1)).toBe(ROUTES.hostConsole(G));
+    expect(a.screen()).toBe("submitted");
   });
 
-  test("T18 the game route renders the gone and departed placeholders", () => {
+  test("T18 the game route renders the gone and departed screens", () => {
     markGone(G);
     const a = at(ROUTES.game(G));
-    expect([a.screen(), a.container.textContent]).toEqual(["gone", "This game was deleted"]);
+    expect([a.screen(), a.container.textContent?.startsWith("This game was deleted")]).toEqual(["gone", true]);
     a.unmount();
     for (const [reason, text] of [["left", "You left"], ["removed", "The host removed you"], ["gone", "This game has ended for you"], ["new-reason", "This game has ended for you"]] as const) {
       resetSessions();
       markDeparted(G, reason);
       const v = at(ROUTES.game(G));
-      expect([v.screen(), v.container.textContent]).toEqual(["departed", text]);
+      expect([v.screen(), v.container.textContent?.startsWith(text)]).toEqual(["departed", true]);
       v.unmount();
     }
   });

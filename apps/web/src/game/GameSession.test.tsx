@@ -431,3 +431,25 @@ describe("hold (LLD 7 section 3.1)", () => {
     expect(v.container.textContent).toBe(`${G} 9`);
   });
 });
+
+describe("game-local cleanup (C1, WC15, LLD 7 section 10.2)", () => {
+  test("C1 a departed view and a missing server doc each clean once; a cached absence and a plain dispose do not", async () => {
+    const departed = await start();
+    await departed.push(raw("departed__left"));
+    expect(departed.f.cleaned).toEqual([G]);
+    departed.game.dispose();
+    expect(departed.f.cleaned).toEqual([G]);
+
+    const cached = await start();
+    cached.f.listener().next(missing(true));
+    await flush();
+    expect(cached.f.cleaned).toEqual([]);
+    cached.f.listener().next(missing(false));
+    await flush();
+    expect(cached.f.cleaned).toEqual([G]);
+
+    const disposed = await start();
+    disposed.game.dispose();
+    expect(disposed.f.cleaned).toEqual([]);
+  });
+});

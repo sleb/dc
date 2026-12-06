@@ -140,13 +140,13 @@ describe("waiting screens (R3, R4, R7)", () => {
     expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
   });
 
-  test("Judge waiting names the judge, the green card and the played count, with no early reveal", async () => {
+  test("Judge waiting names the judge, the green card and the played count, and offers the early reveal", async () => {
     const v = await render("submitting__judge");
     expect(screen(v)).toBe("judgeWait");
     expect(v.container.textContent).toContain("You're judging");
     expect(v.container.textContent).toContain("the green card");
     expect(v.container.textContent).toContain("2 of 4 have played");
-    expect(v.queryByRole("button", { name: /reveal/i })).toBeNull();
+    expect(v.getByRole("button", { name: "Reveal what's in" })).toBeDefined();
   });
 
   test("Sit out names the judge and progress; Paused offers share and Me, never End game, and omits a null judge", async () => {
@@ -240,7 +240,9 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
       expect(v.queryAllByRole("radio")).toHaveLength(0);
       expect(v.container.querySelector("[data-submission-id]")).toBeNull();
       expect(v.queryByRole("button", { name: /vote/i })).toBeNull();
-      expect(v.queryByRole("link", { name: "Host console" })).toBeNull();
+      // H1: an unseated host is still the host and keeps the console link; a spectator never sees it.
+      if (name.endsWith("unseatedHost")) expect(v.getByRole("link", { name: "Host console" })).toBeDefined();
+      else expect(v.queryByRole("link", { name: "Host console" })).toBeNull();
       expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
 
       const view = live(name);
@@ -270,7 +272,8 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.textContent).toContain("3"); // the winner's score
     expect(v.container.textContent).toContain("People's Choice");
     expect(v.container.textContent).toContain("Finished");
-    expect(v.queryByRole("link", { name: /history/i })).toBeNull();
+    expect(v.queryByRole("link", { name: "History" })).toBeDefined();
+    expect(v.getByRole("link", { name: "History" }).getAttribute("href")).toBe(`/g/${G}/history`);
     expect(v.queryByRole("button", { name: /end game|delete/i })).toBeNull();
     expect(v.queryByRole("button", { name: /vote/i })).toBeNull();
 
