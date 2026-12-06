@@ -8,6 +8,8 @@ export type CleanupDeps = {
   session: Pick<SafeStorage, "remove" | "keys">;
   deleteSeat(gameId: string): Promise<void>;
   deleteGame(gameId: string): Promise<void>;
+  /** Signs the named game app out, before its cache and app are removed (LLD 7 section 3.3, WC15). */
+  signOut(gameId: string): Promise<void>;
   clearCache(gameId: string): Promise<void>;
 };
 
@@ -23,5 +25,6 @@ export async function cleanupGame(gameId: string, deps: CleanupDeps): Promise<vo
   clearGameLocal(gameId, deps.local, deps.session);
   await attempt(() => deps.deleteSeat(gameId));
   await attempt(() => deps.deleteGame(gameId));
+  await attempt(() => deps.signOut(gameId));
   await attempt(() => deps.clearCache(gameId));
 }

@@ -128,10 +128,11 @@ export function Game({ gameId }: { gameId: string }) {
       </Screen>
     );
   };
+  const terminal = s?.status === "gone" || s?.status === "departed";
   return (
     <>
       {body()}
-      <GameSheets gameId={gameId} />
+      {!terminal && <GameSheets gameId={gameId} />}
     </>
   );
 }

@@ -2,6 +2,7 @@
 // session counterpart. Unit tests inject fakes instead; the end-to-end specs in `e2e/` are what prove this wiring.
 import { getToken } from "firebase/app-check";
 import { getApps } from "firebase/app";
+import { signOut } from "firebase/auth";
 import { clearIndexedDbPersistence, collection, doc, getFirestore, onSnapshot, orderBy, query, terminate, type DocumentSnapshot } from "firebase/firestore";
 import { appCheckOf, defaultApp, deleteGameApp, gameApp } from "../firebase/apps";
 import { authOf } from "../firebase/auth";
@@ -15,6 +16,16 @@ import type { GameDeps, Snap } from "./GameSession";
 const appFor = (appName: string) => (appName === DEFAULT_APP_NAME ? defaultApp() : gameApp(appName.replace(/^game-/, "")));
 const ref = (appName: string, path: string) => doc(getFirestore(appFor(appName)), path);
 const toSnap = (s: DocumentSnapshot): Snap => ({ exists: s.exists(), data: s.data(), fromCache: s.metadata.fromCache });
+
+/**
+ * WC15: the named game app's Auth user, before its cache is cleared. A shared device must not restore the previous
+ * seat when the named app is recreated. The default app is untouched: a host's session is not a seat.
+ */
+async function signOutGame(gameId: string): Promise<void> {
+  const app = getApps().find((a) => a.name === gameAppName(gameId));
+  if (!app) return;
+  await signOut(authOf(app));
+}
 
 /**
  * WC15: the named game app's cache, after its session is final. The default app is deliberately untouched: a host's
@@ -66,6 +77,7 @@ export const realGameDeps = (): GameDeps => ({
       session: safeSession,
       deleteSeat: (id) => getRegistry().deleteSeat(id),
       deleteGame: (id) => getRegistry().deleteGame(id),
+      signOut: signOutGame,
       clearCache: clearGameCache,
     }),
   command: (appName, request) => callOn(appFor(appName), "command", request),

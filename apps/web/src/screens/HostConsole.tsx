@@ -7,9 +7,10 @@ import { Redirect } from "wouter";
 import { useServices } from "../app/services";
 import type { Message } from "../commands/client";
 import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
+import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { Button, Confirm, Dialog, ErrorText, Field, Loading, Note, Screen, Title } from "../ui/kit";
+import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { useOpenSession } from "./useOpenSession";
@@ -67,8 +68,24 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
   const [reissueError, setReissueError] = useState<Message | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<Message | null>(null);
-  const deleteRef = useRef<{ cancel(): void } | null>(null);
+  const [deletePhase, setDeletePhase] = useState<Phase>("pending");
+  const [deleteLimitedUntil, setDeleteLimitedUntil] = useState(0);
+  const [reissueLimitedUntil, setReissueLimitedUntil] = useState(0);
+  const deleteRef = useRef<{ cancel(): void; kick(): void } | null>(null);
   useEffect(() => () => deleteRef.current?.cancel(), []);
+  useEffect(() => {
+    const online = () => deleteRef.current?.kick();
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, []);
+  const cooldown = (until: number, clear: (n: number) => void) => {
+    const wait = until - services.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => clear(0), wait);
+    return () => clearTimeout(timer);
+  };
+  useEffect(() => cooldown(deleteLimitedUntil, setDeleteLimitedUntil), [deleteLimitedUntil, services]);
+  useEffect(() => cooldown(reissueLimitedUntil, setReissueLimitedUntil), [reissueLimitedUntil, services]);
 
   if (!game) return null;
   const live = view?.kind === "live" ? view : null;
@@ -94,18 +111,23 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
     const outcome = await reissueLink(gameId, player.id, hostDeps(services));
     setReissuing(null);
     if (outcome.kind === "applied") setConfirm({ kind: "newLink", player, url: outcome.rejoinUrl ?? "" });
-    else if ("message" in outcome) setReissueError(outcome.message);
+    else if ("message" in outcome) {
+      setReissueError(outcome.message);
+      if (outcome.kind === "rejected" && outcome.retryAfterMs !== undefined) setReissueLimitedUntil(services.now() + outcome.retryAfterMs);
+    }
   };
 
   const remove = () => {
     setDeleting(true);
     setDeleteError(null);
-    const command = deleteGame(gameId, hostDeps(services));
+    setDeletePhase("pending");
+    const command = deleteGame(gameId, hostDeps(services), setDeletePhase);
     deleteRef.current = command;
     void command.promise.then((outcome) => {
       if (outcome.kind === "applied") return; // "Deleting..." stays until the view doc disappears
       setDeleting(false);
       if ("message" in outcome) setDeleteError(outcome.message);
+      if (outcome.kind === "rejected" && outcome.retryAfterMs !== undefined) setDeleteLimitedUntil(services.now() + outcome.retryAfterMs);
     });
   };
 
@@ -131,7 +153,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
               {p.isHost && <span className="text-sm text-muted">{t("lobby.host")}</span>}
               {p.id !== me && (
                 <>
-                  <Button look="ghost" disabled={hostLocked || reissuing !== null} onClick={() => (setReissueError(null), setConfirm({ kind: "reissue", player: p }))}>
+                  <Button look="ghost" disabled={hostLocked || reissuing !== null || reissueLimitedUntil > services.now()} onClick={() => (setReissueError(null), setConfirm({ kind: "reissue", player: p }))}>
                     {t("host.reissueLink", { name: p.name })}
                   </Button>
                   <Button look="danger" disabled={hostLocked} onClick={() => setConfirm({ kind: "remove", player: p })}>
@@ -186,9 +208,11 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
               ],
             )}
           </ul>
-          <Button look="ghost" disabled={hostLocked || round.submittedBy.length === 0} onClick={() => void send("closeSubmissions", {})}>
-            {t("host.reveal")}
-          </Button>
+          {round.reveal === null && (
+            <Button look="ghost" disabled={hostLocked || round.submittedBy.length === 0} onClick={() => void send("closeSubmissions", {})}>
+              {t("host.reveal")}
+            </Button>
+          )}
           <Button look="ghost" disabled={hostLocked} onClick={() => setConfirm({ kind: "pass" })}>{t("host.passJudging")}</Button>
         </section>
       )}
@@ -201,10 +225,11 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
         {live.phase !== "ENDED" && (
           <Button look="danger" disabled={lifecycleLocked} onClick={() => setConfirm({ kind: "end" })}>{t("host.endGame")}</Button>
         )}
-        <Button look="danger" disabled={deleting} onClick={() => setConfirm({ kind: "delete" })}>{t("host.deleteGame")}</Button>
-        {deleting && <p role="status">{t("host.deleting")}</p>}
+        <Button look="danger" disabled={deleting || deleteLimitedUntil > services.now()} onClick={() => setConfirm({ kind: "delete" })}>{t("host.deleteGame")}</Button>
+        {deleting && (deletePhase === "still_trying"
+          ? <Button look="ghost" onClick={() => deleteRef.current?.kick()}>{t("command.unconfirmed")}</Button>
+          : <p role="status">{t("host.deleting")}</p>)}
       </div>
-      <Note>{t("lobby.waiting")}</Note>
       {sharing && <ShareSheet gameId={gameId} roomCode={roomCode} onClose={() => setSharing(false)} />}
       {confirm?.kind === "remove" && (
         <Confirm title={t("lobby.removeName", { name: confirm.player.name })} body={t("lobby.removeBody")} action={t("lobby.remove")}
