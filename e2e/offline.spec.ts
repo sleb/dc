@@ -8,21 +8,6 @@ test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
-type RefusalWindow = Window & { __sawRefusal?: boolean };
-
-/** Records the refusal even if the view listener unmounts the hand screen before the assertion runs. */
-async function watchForRefusal(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const w = window as RefusalWindow;
-    w.__sawRefusal = false;
-    const check = () => {
-      if (document.body.innerText.includes("You've already played a card this round.")) w.__sawRefusal = true;
-    };
-    check();
-    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true });
-  });
-}
-
 async function pollScreen(pages: Page[], name: string): Promise<Page> {
   let found: Page | undefined;
   await expect
@@ -130,9 +115,6 @@ test("two tabs on one seat submit exactly one card", async ({ page, device }) =>
   const tab = await hand.context().newPage();
   await tab.goto(game.invite);
   await expect(screen(tab, "hand")).toBeVisible({ timeout: 30_000 });
-  await watchForRefusal(hand);
-  await watchForRefusal(tab);
-
   // Hold the second tab's request until the first has been accepted, so the race is deterministic: the held tab is the
   // loser and its ALREADY_SUBMITTED information must survive the screen change.
   let release!: () => void;
@@ -163,8 +145,9 @@ test("two tabs on one seat submit exactly one card", async ({ page, device }) =>
   const own = await Promise.all([hand, tab].map((p) => screen(p, "submitted").textContent()));
   expect(own[0]).toBe(own[1]);
 
-  const sawRefusal = await tab.evaluate(() => (window as RefusalWindow).__sawRefusal === true);
-  expect(sawRefusal).toBe(true);
+  const notice = tab.locator("[data-command-notice]");
+  await expect(notice).toContainText("You've already played a card this round.");
+  await expect(notice.getByRole("button", { name: "Dismiss" })).toBeVisible();
   // The other non-judge's view still has one submission in the open round.
   await expect(other.getByText(/1 of 2 have played/)).toBeVisible({ timeout: 30_000 });
 });
