@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import {
-  createGame, expectPlayers, joinByCode, joinByLink, openHostConsole, signInAsHost,
+  createGame, expectPlayers, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
 } from "./support/game";
 
 // X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable screen in the section 7.2 inventory, in both schemes, at the
@@ -61,6 +61,15 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
   await scan(ana, "lobby (seat)");
 
+  // Sam opens Ana's personal link while seated: the switch question is a real screen, not a redirect.
+  await ana.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://127.0.0.1:5002" });
+  const anaLink = await personalLink(ana);
+  await sam.goto(anaLink);
+  await expect(screen(sam, "switch")).toBeVisible({ timeout: 30_000 });
+  await scan(sam, "switch");
+  await sam.getByRole("button", { name: "Keep this seat" }).click();
+  await expect(screen(sam, "lobby")).toBeVisible();
+
   await ana.getByRole("link", { name: "My seat" }).click();
   await scan(ana, "me");
   await ana.getByRole("button", { name: "Dark" }).click();
@@ -77,7 +86,11 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await scan(page, "board");
 
   const players = [ana, sam, lee];
-  for (const p of players) await writeAll(p);
+  await scan(ana, "write");
+  await writeAll(ana);
+  await expect(screen(ana, "ready")).toBeVisible({ timeout: 30_000 });
+  await scan(ana, "ready");
+  for (const p of [sam, lee]) await writeAll(p);
   const hand = await pollScreen(players, "hand");
   const judge = await pollScreen(players, "judgeWait");
   await scan(hand, "hand");
@@ -104,7 +117,12 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
 
   await reveal.locator('[role="radio"]').first().click();
   await reveal.getByRole("button", { name: /^Pick "/ }).click();
-  await expect.poll(async () => (await Promise.all(players.map((p) => visible(p, "[data-result]")))).some(Boolean), { timeout: 30_000 }).toBe(true);
+  let resultPage: Page | undefined;
+  await expect.poll(async () => {
+    for (const p of players) if (await visible(p, "[data-result]")) return (resultPage = p), true;
+    return false;
+  }, { timeout: 30_000 }).toBe(true);
+  await scan(resultPage!, "result panel");
 
   // One player leaves mid-game: the other two are paused until a third joins.
   const leaver = players[2]!;
@@ -115,6 +133,19 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await scan(leaver, "departed");
   const paused = await pollScreen(rest, "paused");
   await scan(paused, "paused");
+
+  // A mid-game join is seated but not in the open round's roster: the sit-out screen.
+  const rin = await device();
+  await rin.goto("/");
+  await rin.getByLabel("Room code").fill(game.code);
+  await rin.getByLabel("Your name").fill("Rin");
+  await rin.getByRole("button", { name: "Join game" }).click();
+  const saveSheet = rin.getByRole("dialog", { name: "Save your personal link" });
+  await saveSheet.getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
+  // A mid-game joiner writes for the next round; once ready, the recovery activates them outside the open roster.
+  await writeAll(rin);
+  const sitting = await pollScreen([rin], "sitOut");
+  await scan(sitting, "sitOut");
 
   // Reissue one seat: a reload makes the old device find its seat gone and land on NeedsLink.
   await page.getByRole("button", { name: "Reissue link for Ana" }).click();
