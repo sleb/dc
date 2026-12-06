@@ -669,7 +669,7 @@ self.addEventListener("message", (e) => { if (e.data?.type === "SKIP_WAITING") s
 | Response `sv > CONTRACT_V` | Non-blocking "New version available" banner and `registration.update()` |
 | Unknown enum value (accepted by the loose schema) or other loose parse failure | "Update needed" banner on the affected screen, last good view kept |
 
-**As built in 5.8** (#52): the Reload button runs `reloadForOutdated` (asks the registration to update, sets the short-lived `dc.outdatedReloadAt` marker, reloads). If the same block recurs inside that 60 s window, `recoverOutdated` runs on mount: it unregisters every registration, deletes the origin caches, consumes the marker and reloads once more. A third load shows the block again instead of looping. `app/outdatedRecovery.test.tsx` covers both paths.
+**As built in 5.8** (#52): the Reload button runs `reloadForOutdated` (asks the registration to update, sets the short-lived `dc.outdatedReloadAt` marker, reloads). If the same block recurs inside that 60 s window, `recoverOutdated` runs on mount: it unregisters every registration, deletes the origin caches, consumes the marker and reloads once more. A third load shows the block again instead of looping. `app/outdatedRecovery.test.tsx` covers both paths. The real browser teardown is not e2e-observed because a still-outdated page needs a raised `MIN_V` build; the #53 manual script and the M5 exit demo own that check, as they do for the blocked screen itself.
 
 ## 9. UX and design system basics
 
