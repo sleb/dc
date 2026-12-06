@@ -5,6 +5,37 @@ import { requestRegistrationUpdate, setNeedRefresh, setOfflineReady, setUpdater 
 
 let reloading = false;
 
+/** The hourly cap LLD 7 section 8.4 puts on a long-lived tab's `registration.update()` check. */
+export const UPDATE_CHECK_MS = 3_600_000;
+
+/** A worker that finished installing in a previous session is already waiting; no statechange event will fire for it. */
+export function announceWaiting(registration: Pick<ServiceWorkerRegistration, "waiting">): void {
+  if (registration.waiting?.state === "installed") setNeedRefresh(true);
+}
+
+type UpdateCheckDeps = {
+  doc?: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
+  now?: () => number;
+  intervalMs?: number;
+};
+
+/** LLD 7 section 8.4: on visibilitychange to visible, ask for an update at most once an hour. Returns an unsubscribe. */
+export function startUpdateChecks(
+  registration: Pick<ServiceWorkerRegistration, "update">,
+  { doc = document, now = Date.now, intervalMs = UPDATE_CHECK_MS }: UpdateCheckDeps = {},
+): () => void {
+  let last = now();
+  const check = () => {
+    if (doc.visibilityState !== "visible") return;
+    const at = now();
+    if (at - last < intervalMs) return;
+    last = at;
+    void registration.update().catch(() => {});
+  };
+  doc.addEventListener("visibilitychange", check);
+  return () => doc.removeEventListener("visibilitychange", check);
+}
+
 function watchForUpdate(registration: ServiceWorkerRegistration): void {
   const watch = (worker: ServiceWorker | null) => {
     if (!worker) return;
@@ -24,6 +55,8 @@ export function registerServiceWorker(): void {
     .register("/sw.js")
     .then(async (registration) => {
       watchForUpdate(registration);
+      announceWaiting(registration);
+      startUpdateChecks(registration);
       await navigator.serviceWorker.ready;
       setOfflineReady(true);
       void requestRegistrationUpdate();
