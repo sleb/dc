@@ -1,0 +1,176 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/fixtures";
+import { scan } from "./support/a11y";
+import {
+  createGame, expectPlayers, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
+} from "./support/game";
+
+// X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable screen in the section 7.2 inventory, in both schemes, at the
+// project's viewport. The two unreachable screens ("Update required" and "Update needed") are named in the plan.
+test.slow();
+
+const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
+const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
+
+async function writeAll(page: Page): Promise<void> {
+  await expect(screen(page, "write")).toBeVisible();
+  for (let i = 1; i <= 10; i++) {
+    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
+  }
+  await page.getByRole("tab", { name: /^Green cards/ }).click();
+  for (let i = 1; i <= 2; i++) {
+    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByRole("textbox", { name: `Green card ${i}`, exact: true }).fill(`Green card ${i}`);
+  }
+  const finish = page.getByRole("button", { name: "Finish writing" });
+  await expect(finish).toBeEnabled({ timeout: 30_000 });
+  await finish.click();
+}
+
+async function pollScreen(pages: Page[], name: string): Promise<Page> {
+  let found: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await visible(p, `[data-screen="${name}"]`)) return (found = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  return found!;
+}
+
+test("every reachable screen passes axe in both schemes", async ({ page, device }) => {
+  await page.goto("/");
+  await scan(page, "home");
+  await page.goto("/nope");
+  await scan(page, "not-found");
+  await page.goto("/host/finish");
+  await scan(page, "host-finish");
+
+  await signInAsHost(page);
+  await scan(page, "host-home");
+  const game = await createGame(page, "Maya", { target: 2 });
+  await scan(page, "lobby (host)");
+
+  const [ana, sam, lee] = [await device(), await device(), await device()];
+  await ana.goto(game.invite);
+  await scan(ana, "invite");
+  await joinByLink(ana, game.invite, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  await joinByCode(lee, game.code, "Lee");
+  for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
+  await scan(ana, "lobby (seat)");
+
+  // Sam opens Ana's personal link while seated: the switch question is a real screen, not a redirect.
+  await ana.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://127.0.0.1:5002" });
+  const anaLink = await personalLink(ana);
+  await sam.goto(anaLink);
+  await expect(screen(sam, "switch")).toBeVisible({ timeout: 30_000 });
+  await scan(sam, "switch");
+  await sam.getByRole("button", { name: "Keep this seat" }).click();
+  await expect(screen(sam, "lobby")).toBeVisible();
+
+  await ana.getByRole("link", { name: "My seat" }).click();
+  await scan(ana, "me");
+  await ana.getByRole("button", { name: "Dark" }).click();
+  await scan(ana, "me (dark chosen)");
+  await ana.getByRole("link", { name: "Back to the game" }).click();
+  await expect(screen(ana, "lobby")).toBeVisible();
+
+  // The host leaves the seat, then starts with the three joiners: the host lands on the read-only Board.
+  await page.getByRole("link", { name: "My seat" }).click();
+  await page.getByRole("button", { name: "Leave game" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
+  await expect(screen(page, "lobby")).toBeVisible();
+  await page.getByRole("button", { name: "Start game" }).click();
+  await scan(page, "board");
+
+  const players = [ana, sam, lee];
+  await scan(ana, "write");
+  await writeAll(ana);
+  await expect(screen(ana, "ready")).toBeVisible({ timeout: 30_000 });
+  await scan(ana, "ready");
+  for (const p of [sam, lee]) await writeAll(p);
+  const hand = await pollScreen(players, "hand");
+  const judge = await pollScreen(players, "judgeWait");
+  await scan(hand, "hand");
+  await scan(judge, "judgeWait");
+
+  // One non-judge plays before the round's other submission is in, so Submitted is scannable; the last submission then
+  // closes the round automatically (`allIn`), which is why the judge never presses reveal here.
+  const [first, second] = players.filter((p) => p !== judge);
+  for (const [p, scanScreen] of [[first!, "submitted"] as const, [second!, null] as const]) {
+    await screen(p, "hand").locator('[role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    if (scanScreen !== null) {
+      await expect(screen(p, scanScreen)).toBeVisible();
+      await scan(p, scanScreen);
+    }
+  }
+  const reveal = await pollScreen(players, "judgeReveal");
+  const judging = await pollScreen(players, "judgingWait");
+  await scan(reveal, "judgeReveal");
+  await scan(judging, "judgingWait");
+
+  await openHostConsole(page);
+  await scan(page, "host-console");
+
+  await reveal.locator('[role="radio"]').first().click();
+  await reveal.getByRole("button", { name: /^Pick "/ }).click();
+  let resultPage: Page | undefined;
+  await expect.poll(async () => {
+    for (const p of players) if (await visible(p, "[data-result]")) return (resultPage = p), true;
+    return false;
+  }, { timeout: 30_000 }).toBe(true);
+  await scan(resultPage!, "result panel");
+
+  // One player leaves mid-game: the other two are paused until a third joins.
+  const leaver = players[2]!;
+  const rest = players.filter((p) => p !== leaver);
+  await leaver.getByRole("link", { name: "My seat" }).click();
+  await leaver.getByRole("button", { name: "Leave game" }).click();
+  await leaver.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
+  await scan(leaver, "departed");
+  const paused = await pollScreen(rest, "paused");
+  await scan(paused, "paused");
+
+  // A mid-game join is seated but not in the open round's roster: the sit-out screen.
+  const rin = await device();
+  await rin.goto("/");
+  await rin.getByLabel("Room code").fill(game.code);
+  await rin.getByLabel("Your name").fill("Rin");
+  await rin.getByRole("button", { name: "Join game" }).click();
+  const saveSheet = rin.getByRole("dialog", { name: "Save your personal link" });
+  await saveSheet.getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
+  // A mid-game joiner writes for the next round; once ready, the recovery activates them outside the open roster.
+  await writeAll(rin);
+  const sitting = await pollScreen([rin], "sitOut");
+  await scan(sitting, "sitOut");
+
+  // Reissue one seat: a reload makes the old device find its seat gone and land on NeedsLink.
+  await page.getByRole("button", { name: "Reissue link for Ana" }).click();
+  await page.getByRole("dialog", { name: "Reissue link for Ana" }).getByRole("button", { name: "Reissue link" }).click();
+  const newLink = page.getByRole("dialog", { name: "New link for Ana" });
+  await expect(newLink).toBeVisible();
+  await ana.reload();
+  const revoked = await pollScreen([ana], "needs-link");
+  await scan(revoked, "needs-link");
+  await newLink.getByRole("button", { name: "Open the lobby" }).click();
+
+  // End and delete: Over, then Gone on the remaining seat.
+  await page.getByRole("button", { name: "End game" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "End game" }).click();
+  const over = await pollScreen([sam], "over");
+  await scan(over, "over");
+  // History is reached from Over (LLD 7 section 7.2); the host console has no link to it.
+  await over.getByRole("link", { name: "History" }).click();
+  await scan(over, "history");
+  await sam.goto(`/g/${game.gameId}`);
+
+  await page.getByRole("button", { name: "Delete game..." }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete this game?" });
+  await dialog.getByLabel("Room code").fill(game.code);
+  await dialog.getByRole("button", { name: "Delete game" }).click();
+  const gone = await pollScreen([sam], "gone");
+  await scan(gone, "gone");
+});

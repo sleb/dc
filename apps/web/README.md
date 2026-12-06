@@ -1,6 +1,6 @@
 # apps/web
 
-The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Built: the app shell (5.1: routing, session resolution, the `#k=` rejoin boot), the data layer (5.2: view and round listeners, polling, the version rule, probes, the connection chip), the command layer (5.3: `session.send`, retries, typed error copy), the entry screens (5.4: Home, host sign-in and create, join, lobby, my seat, the recovery and switch-seat screens), Writing, Ready and draft sync (5.5), and the round screens, read-only Board, result panel and Over (5.6).
+The Deep Cuts client: React 19, Vite 8, Tailwind 4, the Firebase web SDK. Design is LLD 7 (`docs/lld/07-web-client.md`). Built: the app shell (5.1: routing, session resolution, the `#k=` rejoin boot), the data layer (5.2: view and round listeners, polling, the version rule, probes, the connection chip), the command layer (5.3: `session.send`, retries, typed error copy), the entry screens (5.4: Home, host sign-in and create, join, lobby, my seat, the recovery and switch-seat screens), Writing, Ready and draft sync (5.5), the round screens, read-only Board, result panel and Over (5.6), and the host console, History, Departed, Gone and WC15 cleanup (5.7), and the accessibility pass, theme override, service worker, offline/multi-tab proofs and size re-proof (5.8).
 
 ## Commands (from the repo root)
 
@@ -43,14 +43,14 @@ For preview builds only, set `VITE_APPCHECK_DEBUG_TOKEN` in the build environmen
 
 | Dir | What |
 |---|---|
-| `src/app` | `App` (error boundary, router, hard-block screen), `routes.tsx` (the route table), `BlockedScreen`, `NotFound`, `blocked.ts`, `services` (what the screens do outside React) and `live` (its real binding) |
-| `src/session` | `boot` (capture `#k=`, pasted links), `resolve` (LLD 7 section 3.2 order), `redeem`, `join`, `seatName`, `emailLink`, `registry`, `seatProbe`, `sessionStore`, `live` (the real wiring) |
-| `src/game` | `GameSession` (one open game: listeners, poll, backoff, probes, holds, `useGame`, `followAllRounds`), `viewReducer` (pure), `screenFor` (view to screen), `rounds`, `live` (the real wiring) |
-| `src/commands` | `client` (`GameSession.send`, `retry`, `commands`), `intent` (slots), `retry` (the retry loop), `errorCopy` (typed rejection copy) (LLD 7 sections 5 and 9.4) |
+| `src/app` | `App` (error boundary, router, hard-block screen), `routes.tsx` (the route table), `BlockedScreen`, `NotFound`, `blocked.ts`, `services` (what the screens do outside React), `live` (its real binding), `version` (soft `sv`/worker-update store) and `UpdateBanner` |
+| `src/session` | `boot` (capture `#k=`, pasted links), `resolve` (LLD 7 section 3.2 order), `redeem`, `join`, `seatName`, `emailLink`, `registry`, `seatProbe`, `sessionStore`, `live` (the real wiring), `cleanup` (WC15: keys, seat, registry, cache) |
+| `src/game` | `GameSession` (one open game: listeners, poll, backoff, probes, holds, `useGame`, `followAllRounds`, the final cleanup), `viewReducer` (pure, including the own/remote `cause`), `screenFor` (view to screen), `announce` (the live-region copy), `focus` (own-change focus), `rounds`, `live` (the real wiring) |
+| `src/commands` | `client` (`GameSession.send`, `retry`, `commands`), `intent` (slots), `retry` (the retry loop), `errorCopy` (typed rejection copy), `host` (`deleteGame`'s one-key retry and one-shot `reissueRejoinLink`) (LLD 7 sections 5, 7.5 and 9.4) |
 | `src/drafts` | `merge` (`mergeKey`, `merge3`), `draftStore` (1.5 s debounce, one save in flight, own echo, buffered remote snapshots, the `dc.draft.{gameId}` mirror, `CONTENT_REJECTED` flags, Finish gating), `live` (the real clock and `localStorage` binding) (LLD 7 sections 6.1 and 6.3) |
 | `src/firebase` | `config`, `appcheck`, `apps` (default and per-game apps), `persistence` (the only `initializeFirestore`), `auth` (`authOf`; `getAuth` is lint-banned), `emulator` (emulator build only), `serverRead` (the server round trip), `callable` (the only callable transport) |
-| `src/ui` | `ConnectionChip`, `kit` (buttons, fields, dialogs, skeleton), `Sheets` (share, save your link), `Card` (red/green structural card), `Toast`, `LiveRegion` |
-| `src/lib`, `src/i18n` | store helper, the open sheet, IndexedDB and guarded storage, message catalog and `t()`, and the lazy writing examples (`i18n/prompts`) |
+| `src/ui` | `ConnectionChip`, `kit` (buttons, fields, dialogs, skeleton), `Sheets` (share, save your link), `Card` (red/green structural card), `Toast`, `LiveRegion` (mounted once in `GameBody`) |
+| `src/lib`, `src/i18n` | store helper, the open sheet, IndexedDB and guarded storage, the theme store/apply (`lib/theme`), message catalog and `t()`, and the lazy writing examples (`i18n/prompts`) |
 | `src/screens` | one file per screen (`data-screen` attributes), `Game` (by session status, then `screenFor`), `commandUi` (slot state and refusals), `roundUi` (shared green card, judge, progress, scores), `ResultPanel`, `selection` (WC8 `dc.sel.*`) |
 
 Convention: an effectful function takes its dependencies last (`fn(args, deps = realDeps())`); only `realDeps()`, `session/live.ts`, `game/live.ts`, `drafts/live.ts` (window timers and `localStorage`) and `app/live.ts` touch `window`, `indexedDB` or Firebase. Tests use the fakes in `test/fakes/` (view fixtures through `test/fixtures.ts`) and never import a live SDK path. Module state (`sessionStore`) is shared by every test file in the process: reset it in `beforeEach`.
@@ -59,6 +59,7 @@ Convention: an effectful function takes its dependencies last (`fn(args, deps = 
 
 - `re2js-stub.js` replaces `re2js` in the bundle through the alias in `vite.config.ts` (entry budget). Re-check it on a Firebase upgrade: LLD 7 section 10.1.
 - The writing prompts are a dynamic import from `screens/Write`, so they are a lazy chunk; `scripts/web-build.test.ts` V6 fails if they move into the entry or exceed 60 KB gzip (LLD 7 section 10.1).
-- The 5.6 staging entry measures 283.4 KB gzip of the 300 KB budget (283.2 KB at the step's first build); the Board is not split. `bun run build:web && bun scripts/check-web-size.ts` is the check (LLD 7 section 10.1).
+- The 5.8 staging entry measures 288.1 KB gzip of the 300 KB budget; `sw.js` is 0.7 KB gzip (13 precache entries) and CSS 3.9 KB. `HostConsole` (3.3 KB), `History` (1.1 KB), `HostHome` (2.2 KB), `HostFinish` (0.8 KB), `emailLink` (0.5 KB) and the writing prompts (0.8 KB) are lazy chunks, all under 4 KB gzip. `bun run build:web && bun scripts/check-web-size.ts` is the check (LLD 7 section 10.1).
+- The worker is `/sw.js` from `src/sw/sw.ts` (vite-plugin-pwa `injectManifest`); `src/sw/register.ts` hand-rolls registration and the update flow, so `workbox-window` stays out of the entry. It has no push code (M6).
 - `tsconfig.json` covers `src` (no Node or Bun types), `tsconfig.test.json` the tests and `test/`, `tsconfig.node.json` only `vite.config.ts`.
 - `test/setup.ts` registers happy-dom and is preloaded by `test:web` only (the root `test` process must stay DOM-free; a leak guard enforces it).

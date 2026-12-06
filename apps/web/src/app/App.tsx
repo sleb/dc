@@ -8,13 +8,19 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { realServices } from "./live";
 import { AppRoutes } from "./routes";
 import { ServicesContext, type Services } from "./services";
+import { UpdateBanner } from "./UpdateBanner";
 
 const gameHolds = createGameHolds(realGameDeps());
 
-/** A hard block replaces everything (LLD 7 section 8.5); otherwise the route table. */
+/** A hard block replaces everything (LLD 7 section 8.5); otherwise the route table, under the one banner. */
 function Shell() {
   const blocked = useBlocked();
-  return blocked ? <BlockedScreen reason={blocked} /> : <AppRoutes />;
+  return (
+    <>
+      <UpdateBanner />
+      {blocked ? <BlockedScreen reason={blocked} /> : <AppRoutes />}
+    </>
+  );
 }
 
 /** Tests pass fake `services`. */

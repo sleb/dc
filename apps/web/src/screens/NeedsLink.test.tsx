@@ -36,6 +36,13 @@ describe("NeedsLink", () => {
     expect(v.container.textContent).toContain("You were playing as Ann.");
   });
 
+  // R1 (5.8, #52): revocation clears the registry entry, so the name must come from the captured session state.
+  test("R1 a revoked seat keeps the name captured before cleanup", async () => {
+    const v = await renderWith(<NeedsLink gameId={G} reason="revoked" name="Ann" />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(v.container.textContent).toContain("Your link was replaced");
+    expect(v.container.textContent).toContain("You were playing as Ann.");
+  });
+
   test("T10 while the remembered game is read the screen is usable, and a failed read says nothing", async () => {
     const loading = await open("missing", (f) => void (f.services.registry.getGame = () => new Promise<never>(() => {})));
     expect(loading.getByRole("heading").textContent).toBe("We can't find your seat on this device");

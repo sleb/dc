@@ -8,7 +8,7 @@ export const Screen = ({ id, round, children }: { id: string; round?: number; ch
     {children}
   </main>
 );
-export const Title = ({ children }: { children: ReactNode }) => <h1 className="text-2xl font-semibold">{children}</h1>;
+export const Title = ({ children }: { children: ReactNode }) => <h1 tabIndex={-1} className="text-2xl font-semibold">{children}</h1>;
 
 const BUTTON = {
   primary: "bg-fg text-bg",
@@ -44,7 +44,7 @@ export function Loading({ rows = 3, slowAfterMs = 10_000, onRetry = () => window
   return (
     <div aria-busy="true" className="flex flex-col gap-3">
       <span className="sr-only">{t("loading")}</span>
-      {Array.from({ length: rows }, (_, i) => <div key={i} className="h-11 rounded-lg bg-muted/20 motion-safe:animate-pulse" />)}
+      {Array.from({ length: rows }, (_, i) => <div key={i} data-skeleton-row className="h-11 rounded-lg bg-muted/20 motion-safe:animate-pulse" />)}
       {slow && (
         <div role="alert" className="flex flex-col gap-2 rounded-lg border border-muted p-3">
           <p>{t("loading.slow")}</p>

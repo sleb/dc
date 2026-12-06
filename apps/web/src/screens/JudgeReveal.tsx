@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
-import { Button, Screen, Title } from "../ui/kit";
+import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
@@ -20,7 +20,8 @@ export function JudgeReveal() {
   const { send, error } = useSend();
   const locked = useLocked("pick");
 
-  if (!player || !round) return null;
+  if (!player) return <Screen id="judgeReveal"><Loading /></Screen>;
+  if (!round) return <Screen id="judgeReveal"><Loading rows={3} /></Screen>;
   const selected = reveal.find((c) => c.submissionId === selection.selected) ?? null;
 
   const pick = async () => {

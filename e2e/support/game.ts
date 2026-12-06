@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 
 const PROJECT = "demo-deepcuts";
 export const LOBBY = '[data-screen="lobby"]';
+export const HOST_CONSOLE = '[data-screen="host-console"]';
 /** E1: a join reaches the lobby within this. */
 export const JOIN_BUDGET_MS = 10_000;
 
@@ -88,3 +89,66 @@ export async function personalLink(page: Page, screen = LOBBY): Promise<string> 
   await expect(page.locator(screen)).toBeVisible();
   return link;
 }
+
+/** Write the first round's ten red and two green cards, then finish (E1/E3 only need the round loop to start). */
+export async function writeCards(page: Page): Promise<void> {
+  await expect(page.locator('[data-screen="write"]')).toBeVisible();
+  for (let i = 1; i <= 10; i++) {
+    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
+  }
+  await page.getByRole("tab", { name: /^Green cards/ }).click();
+  for (let i = 1; i <= 2; i++) {
+    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByRole("textbox", { name: `Green card ${i}`, exact: true }).fill(`Green card ${i}`);
+  }
+  const finish = page.getByRole("button", { name: "Finish writing" });
+  await expect(finish).toBeEnabled({ timeout: 30_000 });
+  await finish.click();
+}
+
+/** From the lobby or a round header: the host's console. */
+export async function openHostConsole(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "Host console" }).first().click();
+  await expect(page.locator(HOST_CONSOLE)).toBeVisible();
+}
+
+/** The C1/WC15 fixture: all four key families for one game, plus another game's keys that must survive. */
+export async function seedGameKeys(page: Page, gameId: string, otherId: string): Promise<void> {
+  await page.evaluate(({ gameId, otherId }) => {
+    localStorage.setItem(`dc.draft.${gameId}`, "draft");
+    localStorage.setItem(`dc.votes.${gameId}`, "votes");
+    sessionStorage.setItem(`dc.sel.${gameId}.1`, "sel");
+    sessionStorage.setItem(`dc.intent.${gameId}.host`, "intent");
+    localStorage.setItem(`dc.draft.${otherId}`, "keep");
+    localStorage.setItem(`dc.votes.${otherId}`, "keep");
+    sessionStorage.setItem(`dc.sel.${otherId}.1`, "keep");
+    sessionStorage.setItem(`dc.intent.${otherId}.host`, "keep");
+  }, { gameId, otherId });
+}
+
+export async function gameKeys(page: Page, gameId: string): Promise<{ local: string[]; session: string[] }> {
+  return page.evaluate((gameId) => {
+    const ours = (key: string) => key === `dc.draft.${gameId}` || key === `dc.votes.${gameId}` || key.startsWith(`dc.sel.${gameId}.`) || key.startsWith(`dc.intent.${gameId}.`);
+    return {
+      local: Object.keys(localStorage).filter(ours).sort(),
+      session: Object.keys(sessionStorage).filter(ours).sort(),
+    };
+  }, gameId);
+}
+
+/** The remembered-games registry entry (IndexedDB `dc/games`), or null when cleanup removed it. */
+export async function registryEntry(page: Page, gameId: string): Promise<unknown | null> {
+  return page.evaluate((gameId) => new Promise((resolve) => {
+    const req = indexedDB.open("dc", 1);
+    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("games")) return resolve(null);
+      const get = db.transaction("games", "readonly").objectStore("games").get(gameId);
+      get.onerror = () => resolve(null);
+      get.onsuccess = () => resolve(get.result ?? null);
+    };
+  }), gameId);
+}
+

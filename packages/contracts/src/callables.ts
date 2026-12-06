@@ -59,8 +59,8 @@ export type CommandResponseLoose =
   | { ok: false; reason: string; version: number; detail?: string | undefined; retryAfterMs?: number | undefined; sv: number };
 
 // The same rule for the other callables the web's screens and session call (LLD 7 section 5.1; #48): added fields pass and
-// `reason`, `detail` and `phase` are any string; ids and numbers stay exact. The two no screen calls yet (`reissueRejoinLink`,
-// `deleteGame`: #51) are still parsed with the strict pair. Not in `CALLABLES`, like the pair above.
+// `reason`, `detail` and `phase` are any string; ids and numbers stay exact. #51 added the host console's two callables.
+// Not in `CALLABLES`, like the pair above.
 const LooseRejectionSchema = z.looseObject({ ok: z.literal(false), reason: z.string(), version: NonNegInt, detail: z.string().optional(), retryAfterMs: z.number().int().positive().optional(), sv: NonNegInt });
 const success = <S extends z.ZodRawShape>(shape: S) => z.looseObject({ ok: z.literal(true), ...shape, sv: NonNegInt });
 const loose = <S extends z.ZodRawShape>(shape: S) => z.union([success(shape), LooseRejectionSchema]);
@@ -76,6 +76,8 @@ export const LOOSE_RESPONSES = {
   hostProfile: loose({ hostId: z.string().min(1), createdAt: NonNegInt }),
   listGamesByHost: loose({ games: z.array(HostGame), next: z.looseObject({ createdAt: NonNegInt, gameId: GameIdSchema }).nullable() }),
   signOutEverywhere: loose({}),
+  reissueRejoinLink: loose({ rejoinUrl: z.string().min(1) }),
+  deleteGame: loose({ deleting: z.literal(true) }),
 } as const;
 
 /**

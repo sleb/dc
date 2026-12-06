@@ -78,6 +78,28 @@ describe("web build", () => {
     expect(markers.map((m) => [m, wired.includes(m), shipped.includes(m)])).toEqual(markers.map((m) => [m, true, false]));
   }, SLOW);
 
+  // A6 (5.8, #52; LLD 7 sections 8.3-8.4): the worker precaches the built shell, denies Hosting's /__/ from the navigation
+  // fallback, answers SKIP_WAITING, and carries no push code (M6 owns push).
+  test("A6 the build emits a precaching service worker with no push code", async () => {
+    const b = await build("staging");
+    expect({ code: b.code, log: b.code === 0 ? "" : b.log }).toEqual({ code: 0, log: "" });
+    const sw = await readFile(join(b.out, "sw.js"), "utf8");
+    expect(sw).toContain("dc-shell-v1");
+    expect(sw).toContain("/index.html");
+    expect(sw).toContain("__/");
+    expect(sw).toContain("SKIP_WAITING");
+    expect(sw).not.toMatch(/addEventListener\(\s*["']push/);
+    expect(sw).not.toContain("firebase-messaging");
+    // A duplicate URL makes `cache.addAll` reject and the whole worker install fail (found in #52's offline e2e).
+    const precache = [...sw.matchAll(/"url":"([^"]+)"/g)].map((m) => m[1]);
+    expect(precache.length).toBeGreaterThan(0);
+    expect(new Set(precache).size).toBe(precache.length);
+    expect(await readdir(b.out, { recursive: true })).not.toContain("firebase-messaging-sw.js");
+    const manifest = JSON.parse(await readFile(join(b.out, "manifest.webmanifest"), "utf8")) as Record<string, unknown>;
+    expect(manifest["name"]).toBe("Deep Cuts");
+    expect(manifest["start_url"]).toBe("/");
+  }, SLOW);
+
   // LLD 7 section 10.1, WC16 (B1): the writing prompts are a lazy chunk, absent from the entry, under 60 KB gzip.
   test("V6 the writing prompts are a lazy chunk, absent from the entry and under 60 KB gzip", async () => {
     const b = await build("staging");

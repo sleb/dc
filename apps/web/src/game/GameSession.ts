@@ -8,7 +8,7 @@ import { backoffMs } from "../lib/retryPolicy";
 import type { SafeStorage } from "../lib/storage";
 import { createStore, useStore, type Store } from "../lib/store";
 import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
-import { blockApp, markDeparted, markGone, markNeedsLink, sessionStore } from "../session/sessionStore";
+import { blockApp, markDeparted, markGone, markNeedsLink, rememberSeatName, sessionStore } from "../session/sessionStore";
 import { viewPath } from "./paths";
 import { createRoundWatcher } from "./rounds";
 import { applyCommandResult, applyViewDoc, connState, initialGameState, type GameState, type ViewSource } from "./viewReducer";
@@ -34,6 +34,8 @@ export type GameDeps = {
   on(event: GameEvent, cb: () => void): () => void;
   /** Deletes `game-{gameId}`, if it exists. */
   dropApp(gameId: string): Promise<void>;
+  /** WC15: clears this game's local keys, seat, registry entry and game-app cache once the session is final. */
+  cleanup(gameId: string, options?: { revoked?: boolean; secret?: string }): Promise<void>;
   /** One `command` call on the named app; the transport adds `v`. Throws `CallError`. */
   command(appName: string, request: CallRequest<"command">): Promise<CommandResponseLoose>;
   /** Forces a new App Check token and ID token. */
@@ -44,7 +46,7 @@ export type GameDeps = {
   /** The tab's `sessionStorage`, guarded. */
   session: SafeStorage;
 };
-export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string; playerId?: string };
+export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string; playerId?: string; secret?: string };
 
 const CONFIRM_MS = 8_000;
 const IDLE_POLL_MS = 120_000;
@@ -62,6 +64,8 @@ export class GameSession {
   readonly appName: string;
   /** The seat this session was opened for; a different one means the seat was switched. */
   readonly playerId: string | undefined;
+  /** The seat secret this tab opened with, for a conditional forget on revocation (WC15). */
+  readonly secret: string | undefined;
   private readonly writer = createStore(initialGameState);
   readonly store: Pick<Store<GameState>, "get" | "subscribe"> = this.writer;
   private readonly controller = new AbortController();
@@ -69,6 +73,8 @@ export class GameSession {
   readonly signal: AbortSignal = this.controller.signal;
 
   private readonly client: ReturnType<typeof createCommandClient>;
+  /** Commands this tab has sent and not yet settled; a snapshot during one is held for the response (the cause race). */
+  readonly inFlight = createStore({ count: 0 });
   /** What each command slot is doing. */
   readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get" | "subscribe">;
 
@@ -84,19 +90,27 @@ export class GameSession {
   /** A server read (listener or poll) has arrived. */
   private heard = false;
   private conn = { confirmFailed: false, errored: false, fromCache: false };
+  /** WC15 runs once, after the session has become `gone` or `departed` (dispose has already fired). */
+  private finalized = false;
 
   constructor(target: GameTarget, private readonly deps: GameDeps) {
     this.gameId = target.gameId;
     this.kind = target.kind;
     this.appName = target.appName;
     this.playerId = target.playerId;
+    this.secret = target.secret;
     this.rounds = createRoundWatcher(deps, this.appName, this.gameId, (s) => this.readRound(s));
     this.client = createCommandClient(this, deps);
     this.commands = this.client.store;
     this.offs = [
       sessionStore.subscribe(() => {
-        if (sessionStore.get().sessions[this.gameId]?.status !== "live") this.dispose();
-        else if (sessionStore.get().blocked) this.client.halt();
+        const next = sessionStore.get().sessions[this.gameId];
+        if (next?.status !== "live") {
+          this.dispose();
+          // R1 (WC15): a revoked seat is final too; the name captured above survives the registry clear for NeedsLink.
+          const revoked = next?.status === "needsLink" && next.reason === "revoked";
+          if (next?.status === "gone" || next?.status === "departed" || revoked) void this.finalize(revoked);
+        } else if (sessionStore.get().blocked) this.client.halt();
       }),
       deps.on("visibility", this.pollIfVisible),
       deps.on("pageshow", this.pollIfVisible),
@@ -112,7 +126,13 @@ export class GameSession {
    * pending while the slot is `still_trying`: drive spinners from `commands`, not from the promise.
    */
   send<T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Promise<Outcome> {
-    return this.client.send(type, payload);
+    // A listener snapshot can land before the response for the same command. Hold it for the response, so the own cause
+    // and its screen change are not lost to a "remote" application (LLD 7 section 9.2).
+    this.inFlight.set((s) => ({ count: s.count + 1 }));
+    const pending = this.client.send(type, payload);
+    const settle = () => this.inFlight.set((s) => ({ count: Math.max(0, s.count - 1) }));
+    void pending.then(settle, settle);
+    return pending;
   }
 
   /** The manual Retry: sends the slot's request again now, with the same key. */
@@ -124,6 +144,7 @@ export class GameSession {
   applyCommandResult(r: { view: GameViewLoose; version: number }): void {
     if (this.signal.aborted) return;
     this.publish(applyCommandResult(this.writer.get(), r));
+    this.rememberName(r.view);
     this.afterApply();
   }
 
@@ -196,18 +217,43 @@ export class GameSession {
       this.confirmTimer?.();
       this.armPoll();
     }
-    if (!snap.exists) return src === "cache" ? this.publish() : markGone(this.gameId); // missing from the server: deleted
+    if (!snap.exists) {
+      if (src === "cache") return this.publish();
+      // Missing from the server: deleted. Marking it gone disposes this session; WC15 then clears its local state and cache.
+      markGone(this.gameId);
+      void this.finalize();
+      return;
+    }
     if (checkEnvelope(snap.data)) return blockApp("schema");
     const doc = ViewDocLooseSchema.safeParse(snap.data);
     if (!doc.success) return this.publish({ updateNeeded: true }); // keep the last view
     this.publish(applyViewDoc(this.writer.get(), doc.data, src));
+    this.rememberName(doc.data.view);
     this.afterApply();
+  }
+
+  /** R1: the seat's own name, so a later revocation can keep "playing as X" after WC15 clears the registry entry. */
+  private rememberName(view: GameViewLoose | null): void {
+    if (this.kind !== "seat" || view === null || view.kind !== "live" || view.audience !== "player") return;
+    const name = view.players.find((p) => p.id === view.you.playerId)?.name;
+    if (name !== undefined) rememberSeatName(this.gameId, name);
   }
 
   private afterApply(): void {
     const { view } = this.writer.get();
-    if (view?.audience === "departed") return markDeparted(this.gameId, view.reason);
+    if (view?.audience === "departed") {
+      markDeparted(this.gameId, view.reason);
+      void this.finalize();
+      return;
+    }
     if (view) this.rounds.follow(view.resolved);
+  }
+
+  /** One guarded WC15 run; the session is already disposed by the `gone`/`departed` transition that called it. */
+  private async finalize(revoked = false): Promise<void> {
+    if (this.finalized) return;
+    this.finalized = true;
+    await this.deps.cleanup(this.gameId, revoked ? { revoked: true, ...(this.secret !== undefined && { secret: this.secret }) } : {}).catch(() => {});
   }
 
   private readRound(snap: Snap): void {
@@ -319,7 +365,7 @@ export function createGameHolds(deps: GameDeps): GameHolds {
       if (entry.session.kind === s.kind && entry.session.appName === s.appName && entry.session.playerId === s.playerId) return;
       entry.session.dispose();
     }
-    entry.session = new GameSession({ gameId, kind: s.kind, appName: s.appName, ...(s.playerId !== undefined && { playerId: s.playerId }) }, deps);
+    entry.session = new GameSession({ gameId, kind: s.kind, appName: s.appName, ...(s.playerId !== undefined && { playerId: s.playerId }), ...(s.secret !== undefined && { secret: s.secret }) }, deps);
     changed();
   };
 
@@ -361,6 +407,11 @@ export function useGameSession(): GameSession {
 }
 export function useCommand(slot: Slot): SlotState | undefined {
   return useStore(useGameSession().commands, (s) => s.slots[slot]);
+}
+
+/** How many commands this tab has sent and not yet settled (the listener-first cause race). */
+export function useOwnPending(): number {
+  return useStore(useGameSession().inFlight, (s) => s.count);
 }
 /** `select` must return a stable value for an unchanged state (`useSyncExternalStore`). */
 export function useGame<T>(select: (s: GameState) => T): T {

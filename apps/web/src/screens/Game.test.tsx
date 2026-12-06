@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { ViewDocLoose } from "@dc/contracts";
+import type { CommandResponseLoose, GameViewLoose, ViewDocLoose } from "@dc/contracts";
 import { act } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { parsed } from "../../test/fixtures";
+import { openSheet, resetUi } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
+import { resetCommandNotice } from "./commandUi";
 
-beforeEach(resetSessions);
+beforeEach(() => (resetSessions(), resetUi(), resetCommandNotice()));
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
 
 describe("GameBody", () => {
@@ -65,6 +67,45 @@ describe("GameBody", () => {
     }
   });
 
+  // A4/§9.2: a pause and resume can produce the same line again; the mounted region must change the DOM each time.
+  test("T7 the mounted live region announces the same waited-on line again after a pause", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only')!;
+    const at = (name: string, version: number): ViewDocLoose => {
+      const doc = parsed(name);
+      return { ...doc, version, view: doc.view === null ? null : { ...doc.view, version } } as ViewDocLoose;
+    };
+    expect(region().textContent).toBe("");
+    await v.push(at("submitting__player-unsubmitted", 30));
+    expect(region().textContent).toContain("It's your turn");
+    await v.push(at("submitting__player-submitted", 31));
+    expect(region().textContent).toBe("");
+    await v.push(at("submitting__player-unsubmitted", 32));
+    expect(region().textContent).toContain("It's your turn");
+  });
+
+  test("T7 an own judge pick does not announce when the result snapshot lands first", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
+    const before = parsed("judging__judge").view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    await act(async () => v.getAllByRole("radio")[0]!.click());
+    await act(async () => v.getByRole("button", { name: /^Pick "/ }).click());
+    const next = { ...before, version: before.version + 1, resolved: before.resolved + 1 };
+    const doc = parsed("judging__judge");
+    await v.push({ ...doc, version: next.version, view: next } as ViewDocLoose);
+    const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only');
+    expect(region()?.textContent).toBe(""); // the held snapshot must not announce the viewer's own pick
+    await v.reply({ ok: true, version: next.version, replay: false, sv: 1, view: next } as CommandResponseLoose);
+    expect(region()?.textContent).toBe("");
+  });
+
+  test("T7/H1 the round headers link the host to the console, and only the host", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "submitting__host");
+    expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
+    v.unmount();
+    const player = await renderGame(<GameBody gameId="g" />, "submitting__player-submitted");
+    expect(player.queryByRole("link", { name: "Host console" })).toBeNull();
+  });
+
   test("T7 an unknown turn asks for an update", async () => {
     const v = await renderGame(<GameBody gameId="g" />, null);
     const doc = parsed("lobby__player");
@@ -94,10 +135,32 @@ describe("Game router", () => {
     expect(v.getByText("This device is signed in as Sam in this game. Switch to this link?")).toBeDefined();
   });
 
-  test("T7 a departed session renders the departed placeholder", async () => {
+  test("T7/H10 a departed session shows its reason and offers Home only", async () => {
     sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "departed", gameId: G, reason: "left" } } }));
     const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
     expect(screen(v)).toBe("departed");
     expect(v.getByRole("heading").textContent).toBe("You left");
+    expect(v.getByRole("link", { name: "Go to the home page" }).getAttribute("href")).toBe("/");
+    expect(v.queryByRole("button", { name: /watch/i })).toBeNull();
+  });
+
+  test("T7/H10 Gone says the game was deleted and offers no share or Me link", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "gone", gameId: G } } }));
+    openSheet({ kind: "share", gameId: G, roomCode: "BCDF" });
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(screen(v)).toBe("gone");
+    expect(v.getByRole("heading").textContent).toBe("This game was deleted");
+    expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
+    expect(v.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(v.queryByRole("dialog")).toBeNull(); // a sheet from before cannot outlive the game
+    expect(v.getByRole("link", { name: "Go to the home page" }).getAttribute("href")).toBe("/");
+  });
+
+  test("T7/H10 Departed also drops a lingering sheet", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "departed", gameId: G, reason: "removed" } } }));
+    openSheet({ kind: "share", gameId: G, roomCode: "BCDF" });
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(screen(v)).toBe("departed");
+    expect(v.queryByRole("dialog")).toBeNull();
   });
 });

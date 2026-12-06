@@ -37,6 +37,12 @@ describe("Lobby", () => {
     for (const gone of ["Start game", /Remove/]) expect(v.queryByRole("button", { name: gone })).toBeNull();
     expect(v.queryByRole("checkbox")).toBeNull();
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe(`/g/${G}/me`);
+    expect(v.queryByRole("link", { name: "Host console" })).toBeNull();
+  });
+
+  test("T8/H1 the host sees the console link from the lobby; a player does not", async () => {
+    const v = await host();
+    expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
   });
 
   test("T8 fewer than three players: how many more are needed, and Start is off", async () => {

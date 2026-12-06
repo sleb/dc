@@ -1,0 +1,254 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import type { ViewDocLoose } from "@dc/contracts";
+import { act, fireEvent, within } from "@testing-library/react";
+import { rejection, renderGame } from "../../test/game";
+import { fakeServices, G } from "../../test/fakes/fakeServices";
+import { parsed } from "../../test/fixtures";
+import { resetSessions } from "../session/sessionStore";
+import { HostConsole } from "./HostConsole";
+import { JudgeWait } from "./JudgeWait";
+
+beforeEach(resetSessions);
+
+type View = Awaited<ReturnType<typeof renderGame>>;
+const click = (el: Element) => act(async () => void fireEvent.click(el));
+const press = (v: View, name: string | RegExp) => click(v.getByRole("button", { name }));
+const pressIn = (v: View, dialogName: string | RegExp, name: string | RegExp) => {
+  const dialog = v.getByRole("dialog", { name: dialogName });
+  return click(within(dialog).getByRole("button", { name }));
+};
+const host = (fixture = "submitting__host", opts: Parameters<typeof renderGame>[2] = {}) =>
+  renderGame(<HostConsole gameId={G} />, fixture, { ...opts, path: `/g/${G}/host` });
+
+/** A view with one field changed, at a newer version so the reducer applies it. */
+const withView = (name: string, change: (view: Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>) => unknown, version = 50): ViewDocLoose => {
+  const doc = parsed(name);
+  const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+  return { ...doc, version, viewsRev: version, view: { ...(change(view) as object), version } } as ViewDocLoose;
+};
+
+// H1, H2 (LLD 7 sections 7.1, 7.2, 7.4): a host session, a seated host and a redirect for everyone else.
+describe("HostConsole access and contents", () => {
+  test("H1 a seated host reaches the console; a non-host is sent back to the game", async () => {
+    const seated = await host("submitting__host");
+    expect(seated.container.querySelector("[data-screen]")?.getAttribute("data-screen")).toBe("host-console");
+    seated.unmount();
+    const other = await host("submitting__player-submitted");
+    expect(other.at()).toBe(`/g/${G}`);
+    expect(other.container.querySelector('[data-screen="host-console"]')).toBeNull();
+  });
+
+  test("H1 an unseated host session reaches the console", async () => {
+    const v = await host("lobby__unseatedHost", { kind: "host" });
+    expect(v.getByRole("heading", { name: "Host console" })).toBeDefined();
+  });
+
+  test("H2 room code and share, players, waitingOn and playability; no hands or owners, and no variant or spectator toggles", async () => {
+    const v = await host("judging__host");
+    expect(v.container.textContent).toContain("BCDF");
+    expect(v.getByRole("button", { name: "Share" })).toBeDefined();
+    expect(within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.querySelector("[data-name]")?.textContent)).toEqual(["Name0", "Name1", "Name2", "Name3", "Name4", "Name5"]);
+    expect(v.container.textContent).toContain("Waiting on: Name1");
+    expect(v.container.textContent).toContain("6 players");
+    expect(v.container.textContent).toContain("62");
+    expect(v.container.textContent).toContain("48");
+    expect(v.container.textContent).not.toContain("card c_0000000000"); // never a hand
+    expect(v.queryByRole("checkbox")).toBeNull();
+    expect(v.container.textContent).not.toMatch(/variant|spectator/i);
+    expect(v.container.textContent).not.toContain("Waiting for the host to start.");
+    // Owners never appear on the reveal: the console shows the cards, not who played them.
+    const reveal = v.getByRole("list", { name: "Cards on the table" });
+    expect(reveal.textContent).toContain("card c_000000008i");
+    expect(reveal.textContent).not.toContain("Name2");
+  });
+
+  test("H2 lobby settings are the existing target and profanity controls only; after the lobby the target is frozen", async () => {
+    const lobby = await host("lobby__host");
+    await act(async () => void fireEvent.change(lobby.getByLabelText("Score target"), { target: { value: "5" } }));
+    expect(lobby.sent()).toEqual([["updateSettings", { patch: { targetOverride: 5 } }]]);
+    await lobby.reply(rejection("INVALID_ARGUMENT"));
+    await act(async () => void fireEvent.click(lobby.getByRole("checkbox", { name: "Profanity filter" })));
+    expect(lobby.sent()[1]).toEqual(["updateSettings", { patch: { profanity: "off" } }]);
+    expect(lobby.getAllByRole("checkbox")).toHaveLength(1);
+    expect(lobby.container.textContent).not.toMatch(/variant|spectat/i);
+    lobby.unmount();
+
+    const playing = await host("judging__host");
+    expect(playing.queryByLabelText("Score target")).toBeNull();
+    expect(playing.queryByRole("checkbox")).toBeNull();
+    expect(playing.container.textContent).toContain("Score target 8 is fixed for this game.");
+  });
+});
+
+// H3 (LLD 7 section 9.4): remove a player, one command, NOT_FOUND copy, the slot spinner.
+describe("HostConsole remove player", () => {
+  test("H3 confirm, one removePlayer on the host slot, NOT_FOUND copy and the slot spinner", async () => {
+    const v = await host();
+    await press(v, "Remove Name1");
+    expect(v.getByRole("dialog", { name: "Remove Name1" })).toBeDefined();
+    expect(v.sent()).toEqual([]);
+    await pressIn(v, "Remove Name1", "Remove");
+    expect(v.sent()).toEqual([["removePlayer", { playerId: "p_aaaaaaab" }]]);
+    expect(v.getByRole("status").textContent).toBe("Sending...");
+    await v.reply(rejection("NOT_FOUND"));
+    expect(v.getByRole("alert").textContent).toBe("That player is no longer in the game.");
+  });
+});
+
+// H4 (LLD 4 section 6.1, LLD 7 section 7.4): reissue is one-shot, shows the new link and never implies a retry.
+describe("HostConsole reissue link", () => {
+  test("H4 the exact confirm copy, one call, the new link in a copy sheet", async () => {
+    const v = await host();
+    await press(v, "Reissue link for Name1");
+    expect(v.getByRole("dialog", { name: "Reissue link for Name1" }).textContent).toContain("The old link stops working. You'll get the new link to send. You'll be able to see it, so only do this for someone who asked.");
+    await pressIn(v, "Reissue link for Name1", "Reissue link");
+    expect(v.fake.calls("reissue")).toEqual([["reissue", { gameId: G, playerId: "p_aaaaaaab" }]]);
+    const sheet = v.getByRole("dialog", { name: "New link for Name1" });
+    expect(sheet.textContent).toContain(`https://dc.test/g/${G}#k=`);
+    await pressIn(v, "New link for Name1", "Copy link");
+    expect(v.fake.calls("copy")).toHaveLength(1);
+  });
+
+  test("H4 an unknown outcome says to reissue again and never retries", async () => {
+    const broken = fakeServices();
+    broken.reissue = new Error("offline");
+    const v = await host("submitting__host", { fake: broken });
+    await press(v, "Reissue link for Name1");
+    await pressIn(v, "Reissue link for Name1", "Reissue link");
+    await v.f.advance(60_000);
+    expect(v.getByRole("alert").textContent).toBe("Couldn't confirm. Reissue again.");
+    expect(v.fake.calls("reissue")).toHaveLength(1);
+  });
+
+  test("H4 a NOT_FOUND names the player, not a card", async () => {
+    const notFound = fakeServices();
+    notFound.reissue = { ok: false, reason: "NOT_FOUND", version: 0, sv: 1 };
+    const w = await host("submitting__host", { fake: notFound });
+    await press(w, "Reissue link for Name1");
+    await pressIn(w, "Reissue link for Name1", "Reissue link");
+    expect(w.getByRole("alert").textContent).toBe("That player is no longer in the game.");
+  });
+
+  test("H4 a RATE_LIMITED reissue shows the seconds and disables that action for the window", async () => {
+    const limited = fakeServices();
+    limited.reissue = { ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 7000, sv: 1 };
+    const w = await host("submitting__host", { fake: limited });
+    await press(w, "Reissue link for Name1");
+    await pressIn(w, "Reissue link for Name1", "Reissue link");
+    expect(w.getByRole("alert").textContent).toBe("Too many tries. Wait 7 seconds and try again.");
+    expect((w.getByRole("button", { name: "Reissue link for Name1" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+// H5 (LLD 7 sections 5, 7.2): reveal is the judge's or host's, off with nothing played, version frozen at the tap.
+describe("HostConsole reveal", () => {
+  test("H5 sends closeSubmissions with the frozen version and shows the no-submissions copy", async () => {
+    const v = await host();
+    await press(v, "Reveal what's in");
+    expect(v.sent()).toEqual([["closeSubmissions", {}]]);
+    expect(v.f.calls.at(-1)!.request.expectedVersion).toBe(v.game.store.get().view!.version);
+    await v.reply(rejection("NOT_PLAYABLE", "no_submissions"));
+    expect(v.getByRole("alert").textContent).toBe("Nobody has played yet, so there's nothing to reveal.");
+  });
+
+  test("H5 disabled with 0 played, and the judge's own JudgeWait offers the same control", async () => {
+    const none = await host();
+    await none.push(withView("submitting__host", (view) => ({ ...view, round: { ...view.round!, submittedBy: [] } })));
+    expect((none.getByRole("button", { name: "Reveal what's in" }) as HTMLButtonElement).disabled).toBe(true);
+    none.unmount();
+    const judging = await host("judging__host");
+    expect(judging.queryByRole("button", { name: "Reveal what's in" })).toBeNull();
+    judging.unmount();
+    const judge = await renderGame(<JudgeWait />, "submitting__judge");
+    await press(judge, "Reveal what's in");
+    expect(judge.sent()).toEqual([["closeSubmissions", {}]]);
+  });
+});
+
+// H6 (LLD 7 section 7.4, E3, E10): pass judging is confirmed and sends one stale-checked command.
+describe("HostConsole pass judging", () => {
+  test("H6 the exact confirm copy and one passJudging with expectedVersion", async () => {
+    const v = await host("judging__host");
+    await press(v, "Pass judging");
+    expect(v.getByRole("dialog", { name: "Pass judging?" }).textContent).toContain("The next player judges using the same cards. If they played a card, it returns to their hand.");
+    await pressIn(v, "Pass judging?", "Pass judging");
+    expect(v.sent()).toEqual([["passJudging", {}]]);
+    expect(v.f.calls.at(-1)!.request.expectedVersion).toBe(v.game.store.get().view!.version);
+  });
+});
+
+// H7 (LLD 3 section 6.4, API15): end is confirmed; delete needs the typed code, one key, and NOT_FOUND is success.
+describe("HostConsole end and delete", () => {
+  test("H7 End game confirms, then sends endGame", async () => {
+    const v = await host();
+    await press(v, "End game");
+    expect(v.getByRole("dialog", { name: "End this game?" })).toBeDefined();
+    await pressIn(v, "End this game?", "End game");
+    expect(v.sent()).toEqual([["endGame", {}]]);
+  });
+
+  test("H7 Delete is disabled until the typed room code matches, sends once, and NOT_FOUND still says deleting", async () => {
+    const v = await host();
+    await press(v, "Delete game...");
+    const dialog = v.getByRole("dialog", { name: "Delete this game?" });
+    const del = within(dialog).getByRole("button", { name: "Delete game" }) as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+    await act(async () => void fireEvent.change(within(dialog).getByLabelText("Room code"), { target: { value: "NOPE" } }));
+    expect(del.disabled).toBe(true);
+    await act(async () => void fireEvent.change(within(dialog).getByLabelText("Room code"), { target: { value: "BCDF" } }));
+    expect(del.disabled).toBe(false);
+    await click(del);
+    const sent = v.fake.calls("deleteGame");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]![1]).toMatchObject({ gameId: G });
+    expect((sent[0]![1] as { idempotencyKey: string }).idempotencyKey).toBeTruthy();
+    expect(v.getByRole("status").textContent).toBe("Deleting the game...");
+  });
+
+  test("H7 a NOT_FOUND delete is success and still shows deleting", async () => {
+    const fake = fakeServices();
+    fake.deleteGame = { ok: false, reason: "NOT_FOUND", version: 0, sv: 1 };
+    const v = await host("submitting__host", { fake });
+    await press(v, "Delete game...");
+    const dialog = v.getByRole("dialog", { name: "Delete this game?" });
+    await act(async () => void fireEvent.change(within(dialog).getByLabelText("Room code"), { target: { value: "BCDF" } }));
+    await click(within(dialog).getByRole("button", { name: "Delete game" }));
+    await v.f.advance(1000);
+    expect(v.getByRole("status").textContent).toBe("Deleting the game...");
+  });
+
+  test("H7 a RATE_LIMITED delete shows the seconds and disables the action for the window", async () => {
+    const fake = fakeServices();
+    fake.deleteGame = { ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 5000, sv: 1 };
+    const v = await host("submitting__host", { fake });
+    await press(v, "Delete game...");
+    const dialog = v.getByRole("dialog", { name: "Delete this game?" });
+    await act(async () => void fireEvent.change(within(dialog).getByLabelText("Room code"), { target: { value: "BCDF" } }));
+    await click(within(dialog).getByRole("button", { name: "Delete game" }));
+    expect(v.getByRole("alert").textContent).toBe("Too many tries. Wait 5 seconds and try again.");
+    expect((v.getByRole("button", { name: "Delete game..." }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+// H8 (LLD 2 oq 4, LLD 7 section 7.4): remove card only where the table can see it.
+describe("HostConsole remove card", () => {
+  test("H8 offers the green card and the reveal cards, never a hand card, and sends removeCard", async () => {
+    const v = await host("judging__host");
+    expect(v.getByRole("button", { name: 'Remove card "the green card"' })).toBeDefined();
+    expect(v.getByRole("button", { name: 'Remove card "card c_000000008i"' })).toBeDefined();
+    expect(v.getByRole("button", { name: 'Remove card "card c_000000005q"' })).toBeDefined();
+    expect(v.queryByRole("button", { name: /card c_0000000001/ })).toBeNull(); // a hand card is invisible
+    await press(v, 'Remove card "card c_000000008i"');
+    await pressIn(v, 'Remove "card c_000000008i"?', "Remove card");
+    expect(v.sent()).toEqual([["removeCard", { cardId: "c_000000008i" }]]);
+  });
+
+  test("H8 below-minimum copy points at End game", async () => {
+    const v = await host("judging__host");
+    await press(v, 'Remove card "card c_000000008i"');
+    await pressIn(v, 'Remove "card c_000000008i"?', "Remove card");
+    await v.reply(rejection("NOT_PLAYABLE", "below_minimum"));
+    expect(v.getByRole("alert").textContent).toBe("Removing this would leave too few cards to keep playing. You can end the game instead.");
+    expect(v.getByRole("button", { name: "End game" })).toBeDefined();
+  });
+});

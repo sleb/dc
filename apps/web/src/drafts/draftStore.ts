@@ -8,7 +8,7 @@ import { createStore, type Store } from "../lib/store";
 import { merge3, mergeKey, sameDraft, sendable } from "./merge";
 
 /** What the screens inject for the clock and the mirror; only the real binding touches `window`. */
-export type DraftRuntime = { local: SafeStorage; after(ms: number, cb: () => void): () => void; now(): number };
+export type DraftRuntime = { local: SafeStorage; after(ms: number, cb: () => void): () => void; now(): number; online?(cb: () => void): () => void };
 export type DraftStoreDeps = DraftRuntime & {
   gameId: string;
   save(payload: Draft): Promise<Outcome>;
@@ -431,12 +431,13 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
       if (!finished) writeMirror();
     },
 
-    dispose(): void {
+    /** On a final game (gone/departed) the mirror must stay cleared, so the unmount writes nothing. */
+    dispose({ persist = true }: { persist?: boolean } = {}): void {
       if (disposed) return;
       cancelDebounce();
       mirrorTimer?.();
       mirrorTimer = undefined;
-      if (!finished) writeMirror();
+      if (persist && !finished) writeMirror();
       disposed = true;
       for (const resolve of idle.splice(0)) resolve();
     },

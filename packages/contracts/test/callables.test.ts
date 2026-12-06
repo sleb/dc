@@ -117,10 +117,12 @@ describe("T1 LOOSE_RESPONSES", () => {
     hostProfile: [{ ok: true, hostId: "h", createdAt: 1, sv: 1 }],
     listGamesByHost: [{ ok: true, games: [{ gameId: G, roomCode: null, phase: "SOMETHING_NEW", playerCount: 1, createdAt: 1 }], next: null, sv: 1 }],
     signOutEverywhere: [{ ok: true, sv: 1 }],
+    reissueRejoinLink: [{ ok: true, rejoinUrl: "u", sv: 1 }],
+    deleteGame: [{ ok: true, deleting: true, sv: 1 }],
   };
   const names = Object.keys(bodies) as (keyof typeof LOOSE_RESPONSES)[];
 
-  test("covers exactly the callables the web calls from 5.4's screens and session", () => {
+  test("covers exactly the callables the web calls from 5.4's screens, the session and 5.7's console", () => {
     expect(Object.keys(LOOSE_RESPONSES).sort()).toEqual([...names].sort());
   });
   test("every arm passes with an added field, and keeps it out of the way of the known ones", () => {
@@ -145,5 +147,7 @@ describe("T1 LOOSE_RESPONSES", () => {
   });
   test("the server's pairs are still strict", () => {
     expect(CALLABLES.rejoin.res.safeParse({ ...(bodies.rejoin[0] as object), added: 1 }).success).toBe(false);
+    expect(CALLABLES.deleteGame.res.safeParse({ ...(bodies.deleteGame[0] as object), added: 1 }).success).toBe(false);
+    expect(CALLABLES.reissueRejoinLink.res.safeParse({ ...(bodies.reissueRejoinLink[0] as object), added: 1 }).success).toBe(false);
   });
 });

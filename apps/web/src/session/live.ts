@@ -4,6 +4,7 @@ import { doc, getDoc, getDocFromServer, getFirestore } from "firebase/firestore"
 import { getFunctions, httpsCallable } from "firebase/functions";
 import type { FirebaseApp } from "firebase/app";
 import { probeAppCheck } from "../app/blocked";
+import { raiseSv } from "../app/version";
 import { appCheckOf, gameApp, defaultApp } from "../firebase/apps";
 import { authOf } from "../firebase/auth";
 import { callCallable } from "../firebase/callable";
@@ -29,6 +30,7 @@ export const getRegistry = (): Registry => (registry ??= createRegistry(idbKv("s
 const realCall = (app: FirebaseApp) => ({
   call: async (name: string, payload: unknown) =>
     (await httpsCallable(getFunctions(app, readConfig(import.meta.env).functionsRegion), name, { timeout: 35_000 })(payload)).data,
+  onVersion: raiseSv,
 });
 /** The command client of 5.3 wraps this, never `httpsCallable` directly. */
 export const callOn = <N extends Parameters<typeof callCallable>[0]>(app: FirebaseApp, name: N, req: Parameters<typeof callCallable<N>>[1]) => callCallable(name, req, realCall(app));

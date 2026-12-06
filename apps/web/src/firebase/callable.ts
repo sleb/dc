@@ -18,7 +18,7 @@ export class CallError extends Error {
     super(code);
   }
 }
-export type CallDeps = { call(name: string, payload: unknown): Promise<unknown> };
+export type CallDeps = { call(name: string, payload: unknown): Promise<unknown>; onVersion?(sv: unknown): void };
 
 /**
  * The only transport to the callables (5.3's command client wraps it): adds `v`, validates the response, no retry.
@@ -34,5 +34,6 @@ export async function callCallable<N extends Name>(name: N, req: CallRequest<N>,
   }
   const parsed = responseSchema(name).safeParse(data);
   if (!parsed.success) throw new CallError("invalid_response");
+  deps.onVersion?.((parsed.data as { sv?: unknown }).sv);
   return parsed.data as CallResponse<N>;
 }

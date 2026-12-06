@@ -34,6 +34,8 @@ export const realServices = (): Services => {
     profile: () => callOn(defaultApp(), "hostProfile", {}),
     games: (after) => callOn(defaultApp(), "listGamesByHost", after ? { after } : {}),
     create: (req) => callOn(defaultApp(), "createGame", req),
+    reissueRejoinLink: (req) => callOn(defaultApp(), "reissueRejoinLink", req),
+    deleteGame: (req) => callOn(defaultApp(), "deleteGame", req),
   },
   lobbyInfo: (gameId) => callOn(defaultApp(), "lobbyInfo", { target: { gameId } }),
   registry: {

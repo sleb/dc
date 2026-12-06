@@ -10,5 +10,9 @@ export function realDraftRuntime(): DraftRuntime {
       return () => window.clearTimeout(timer);
     },
     now: () => Date.now(),
+    online: (cb) => {
+      window.addEventListener("online", cb);
+      return () => window.removeEventListener("online", cb);
+    },
   };
 }

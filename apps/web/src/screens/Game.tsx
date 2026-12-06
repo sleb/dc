@@ -1,15 +1,19 @@
 // The `/g/:id*` routes' screens by session status, then by view (LLD 7 sections 3.2 and 7.1).
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link, Redirect } from "wouter";
-import { useServices } from "../app/services";
-import { GameContext, useGame } from "../game/GameSession";
+import type { GameViewLoose } from "@dc/contracts";
+import { announcement } from "../game/announce";
+import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
+import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
-import { startSession, useSession } from "../session/sessionStore";
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
+import { LiveRegion } from "../ui/LiveRegion";
 import { GameSheets } from "../ui/Sheets";
 import { Board } from "./Board";
+import { Departed } from "./Departed";
+import { Gone } from "./Gone";
 import { Hand } from "./Hand";
 import { Join } from "./Join";
 import { JudgeReveal } from "./JudgeReveal";
@@ -24,27 +28,21 @@ import { Ready } from "./Ready";
 import { ResultPanel } from "./ResultPanel";
 import { SitOut } from "./SitOut";
 import { Submitted } from "./Submitted";
+import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
+import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
-const placeholder = (id: string, text: string) => (
-  <Screen id={id}>
-    <Title>{text}</Title>
-  </Screen>
-);
-
-function useOpenSession(gameId: string) {
-  const services = useServices();
-  useEffect(() => void startSession(gameId, services.session), [services, gameId]);
-  return useSession(gameId);
-}
-
-function GameStatus() {
+function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   const conn = useGame((s) => s.conn);
   const updateNeeded = useGame((s) => s.updateNeeded);
+  const view = useGame((s) => s.view);
+  const game = useContext(GameContext);
+  const host = view?.kind === "live" && (view.audience === "host" || (view.audience === "player" && view.you.isHost));
   return (
-    <div className="mx-auto max-w-xl px-4">
+    <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
+      {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
     </div>
   );
@@ -55,8 +53,27 @@ const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "ju
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
   const view = useGame((s) => s.view);
+  const cause = useGame((s) => s.cause);
+  const ownPending = useOwnPending();
   const unavailable = useGame((s) => s.spectatorUnavailable);
   const key = view ? screenFor(view) : null;
+  const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
+  const [announced, setAnnounced] = useState("");
+
+  // LLD 7 section 9.2: an own action's screen change moves focus to the new heading; a remote change never does, and a
+  // remote transition into a waited-on state or a new result is announced once.
+  useEffect(() => {
+    const before = previous.current;
+    // A snapshot that beats our own command response is not remote: wait for the response, which carries the own cause.
+    if (before !== null && ownPending > 0 && cause !== "own") return;
+    previous.current = { key, view };
+    if (!before) return;
+    if (shouldMoveFocus(before.key, key, cause)) focusScreenHeading(key!);
+    const message = announcement(before.view, view, cause);
+    // Always write the region (empty included): a repeat of the same line after a pause must still be a DOM change.
+    setAnnounced(message ?? "");
+  }, [key, view, cause, ownPending]);
+
   const loading = (
     <Screen id="game">
       <Loading {...(slowAfterMs !== undefined && { slowAfterMs })} />
@@ -101,7 +118,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   );
   return (
     <>
-      <GameStatus />
+      <GameStatus showHostConsole={key !== "lobby"} />
+      <LiveRegion>{announced}</LiveRegion>
+      <CommandNotice gameId={gameId} />
       {key !== null && PANEL_KEYS.has(key) && (
         <div className="mx-auto w-full max-w-xl px-4">
           <ResultPanel />
@@ -123,11 +142,10 @@ export function Game({ gameId }: { gameId: string }) {
         </Screen>
       );
     if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-    if (s.status === "needsLink") return <NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} />;
+    if (s.status === "needsLink") return <NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} />;
     if (s.status === "invite") return <Join gameId={gameId} />;
-    // Placeholders: the Gone and Departed screens are 5.7's.
-    if (s.status === "gone") return placeholder("gone", t("gone.title"));
-    if (s.status === "departed") return placeholder("departed", t(s.reason === "left" ? "departed.left" : s.reason === "removed" ? "departed.removed" : "departed.gone"));
+    if (s.status === "gone") return <Gone />;
+    if (s.status === "departed") return <Departed reason={s.reason} />;
     return game ? (
       <GameBody gameId={gameId} />
     ) : (
@@ -136,10 +154,11 @@ export function Game({ gameId }: { gameId: string }) {
       </Screen>
     );
   };
+  const terminal = s?.status === "gone" || s?.status === "departed";
   return (
     <>
       {body()}
-      <GameSheets gameId={gameId} />
+      {!terminal && <GameSheets gameId={gameId} />}
     </>
   );
 }
@@ -155,13 +174,3 @@ export function Me({ gameId }: { gameId: string }) {
     );
   return s.status === "live" ? <MeLive gameId={gameId} /> : <Redirect to={`/g/${gameId}`} replace />;
 }
-
-export function HostConsole({ gameId }: { gameId: string }) {
-  const s = useOpenSession(gameId);
-  if (!s || s.status === "resolving" || s.status === "redeeming") return placeholder("loading", t("loading"));
-  if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-  if (s.status === "live" && s.kind === "host") return placeholder("host-console", t("screen.hostConsole"));
-  return <Redirect to={`/g/${gameId}`} replace />;
-}
-
-export const History = () => placeholder("history", t("screen.history"));

@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
-import { Screen, Title } from "../ui/kit";
+import { Loading, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
 
 export function JudgingWait() {
@@ -12,7 +12,8 @@ export function JudgingWait() {
   const view = useLiveView();
   const player = view?.audience === "player" ? view : null;
   const round = player?.round ?? null;
-  if (!player || !round) return null;
+  if (!player) return <Screen id="judgingWait"><Loading /></Screen>;
+  if (!round) return <Screen id="judgingWait"><Loading rows={3} /></Screen>;
   const reveal = round.reveal ?? [];
   const own = player.you.yourSubmission?.cardId;
   return (

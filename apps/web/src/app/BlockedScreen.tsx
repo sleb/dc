@@ -1,10 +1,27 @@
+import { useEffect } from "react";
 import { t } from "../i18n/t";
 import type { BlockReason } from "../session/sessionStore";
+import { recoverOutdated, reloadForOutdated } from "./outdatedRecovery";
 
-/** Full screen, no chrome (LLD 7 section 8.5). The update banner and unregister fallback are 5.8's. */
-export function BlockedScreen({ reason, onRetry }: { reason: BlockReason; onRetry?: () => void }) {
+/** Full screen, no chrome (LLD 7 section 8.5), including the still-outdated unregister/cache fallback. */
+export function BlockedScreen({
+  reason,
+  onRetry,
+  recovery = recoverOutdated,
+  reload = reloadForOutdated,
+}: {
+  reason: BlockReason;
+  onRetry?: () => void;
+  recovery?: () => Promise<unknown>;
+  reload?: () => Promise<void> | void;
+}) {
   const appcheck = reason === "appcheck";
-  const retry = onRetry ?? (() => window.location.reload());
+  const outdated = reason === "outdated";
+  // A block that recurs after the update reload tears the workers and caches down once (the marker is consumed there).
+  useEffect(() => {
+    if (outdated) void recovery();
+  }, [outdated, recovery]);
+  const retry = onRetry ?? (outdated ? () => void reload() : () => window.location.reload());
   return (
     <main data-screen="blocked" className="grid min-h-dvh place-items-center p-6 text-center">
       <div className="max-w-sm space-y-4">

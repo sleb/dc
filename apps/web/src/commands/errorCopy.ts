@@ -30,11 +30,12 @@ const COPY: Copy = {
 };
 
 /** `reason` and `detail` are any string (a newer server): an unknown reason is generic, an unknown detail is its code's copy. */
-export function errorCopy(reason: string, detail?: string, context?: "join" | "removeCard" | "removePlayer"): MessageKey {
+export function errorCopy(reason: string, detail?: string, context?: "join" | "removeCard" | "removePlayer" | "reissue"): MessageKey {
   if (!Object.hasOwn(COPY, reason)) return "error.generic";
   if (reason === "NOT_FOUND" && detail === undefined) {
     if (context === "join") return "reject.joinNotFound";
     if (context === "removePlayer") return "reject.playerGone";
+    if (context === "reissue") return "reject.reissueNotFound";
   }
   if (context === "removeCard" && reason === "NOT_PLAYABLE" && (detail === "minimums" || detail === "below_minimum")) return "reject.removeCardMinimums";
   const copy: { text: MessageKey; details?: Record<string, MessageKey> } = COPY[reason as ErrorCode];

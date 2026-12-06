@@ -73,6 +73,38 @@ describe("every committed fixture (R1, LLD 7 sections 7.1, 7.2, 11.1)", () => {
   });
 });
 
+describe("shaped round skeletons (S1, LLD 7 section 10.3)", () => {
+  const withoutRound = (name: string) => {
+    const doc = parsed(name);
+    const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    // A live view whose round document has not arrived yet.
+    const next = { ...view, round: null, version: view.version + 1 };
+    return { ...doc, version: doc.version + 1, view: next } as ViewDocLoose;
+  };
+
+  test("a hand with no round doc is seven slots and an escape card, never blank", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null);
+    await v.push(withoutRound("submitting__player-unsubmitted"));
+    expect(screen(v)).toBe("hand");
+    expect(v.container.querySelector("[aria-busy]")).not.toBeNull();
+    expect(v.container.querySelectorAll("[data-skeleton-row]")).toHaveLength(7);
+    expect(v.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  test("a reveal with no round doc is bars, and a submitted screen keeps a progress skeleton", async () => {
+    const reveal = await renderGame(<GameBody gameId={G} />, null);
+    await reveal.push(withoutRound("judging__judge"));
+    expect(screen(reveal)).toBe("judgeReveal");
+    expect(reveal.container.querySelectorAll("[data-skeleton-row]").length).toBeGreaterThan(0);
+    reveal.unmount();
+
+    const submitted = await renderGame(<GameBody gameId={G} />, null);
+    await submitted.push(withoutRound("submitting__player-submitted"));
+    expect(screen(submitted)).toBe("submitted");
+    expect(submitted.container.querySelectorAll("[data-skeleton-row]").length).toBeGreaterThan(0);
+  });
+});
+
 describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
   test("round, judge, green card, progress and the hand as one radiogroup with no owners", async () => {
     const v = await render("submitting__player-unsubmitted");
@@ -106,7 +138,7 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
       v.f.calls.at(-1)!.reply({ ok: false, reason: "STALE", version: 10, sv: 1 });
       await flush();
     });
-    expect(v.getByRole("status").textContent).toContain("The round changed while you were choosing");
+    expect(v.getAllByRole("status").map((el) => el.textContent).join(" ")).toContain("The round changed while you were choosing");
     expect(v.getAllByRole("radio")[0]!.getAttribute("aria-checked")).toBe("true");
     expect(v.f.calls).toHaveLength(1);
     v.unmount();
@@ -121,7 +153,7 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
       gone.f.calls.at(-1)!.reply({ ok: false, reason: "STALE", version: 10, sv: 1 });
       await flush();
     });
-    expect(gone.getByRole("status").textContent).toContain("The round changed while you were choosing");
+    expect(gone.getAllByRole("status").map((el) => el.textContent).join(" ")).toContain("The round changed while you were choosing");
     expect(gone.queryByRole("radio", { checked: true })).toBeNull();
     expect(gone.fake.tab.get(keys.selection(G, 2))).toBeNull();
     expect(gone.f.calls).toHaveLength(1);
@@ -140,13 +172,13 @@ describe("waiting screens (R3, R4, R7)", () => {
     expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
   });
 
-  test("Judge waiting names the judge, the green card and the played count, with no early reveal", async () => {
+  test("Judge waiting names the judge, the green card and the played count, and offers the early reveal", async () => {
     const v = await render("submitting__judge");
     expect(screen(v)).toBe("judgeWait");
     expect(v.container.textContent).toContain("You're judging");
     expect(v.container.textContent).toContain("the green card");
     expect(v.container.textContent).toContain("2 of 4 have played");
-    expect(v.queryByRole("button", { name: /reveal/i })).toBeNull();
+    expect(v.getByRole("button", { name: "Reveal what's in" })).toBeDefined();
   });
 
   test("Sit out names the judge and progress; Paused offers share and Me, never End game, and omits a null judge", async () => {
@@ -207,7 +239,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     const shrunk = { ...view, version: 10, round: { ...view.round!, reveal: view.round!.reveal!.filter((c) => c.submissionId !== "c_000000005q") } };
     await v.push({ ...parsed(name), version: 10, view: shrunk } as ViewDocLoose);
-    expect(v.getByRole("status").textContent).toContain("A card was withdrawn");
+    expect(v.getAllByRole("status").map((el) => el.textContent).join(" ")).toContain("A card was withdrawn");
     expect(v.container.textContent).not.toContain("The round changed while you were choosing");
     expect(v.queryByRole("radio", { checked: true })).toBeNull();
     expect(v.getByRole("button", { name: "Pick a winner" })).toBeDefined();
@@ -240,7 +272,9 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
       expect(v.queryAllByRole("radio")).toHaveLength(0);
       expect(v.container.querySelector("[data-submission-id]")).toBeNull();
       expect(v.queryByRole("button", { name: /vote/i })).toBeNull();
-      expect(v.queryByRole("link", { name: "Host console" })).toBeNull();
+      // H1: an unseated host is still the host and keeps the console link; a spectator never sees it.
+      if (name.endsWith("unseatedHost")) expect(v.getByRole("link", { name: "Host console" })).toBeDefined();
+      else expect(v.queryByRole("link", { name: "Host console" })).toBeNull();
       expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
 
       const view = live(name);
@@ -270,7 +304,8 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.textContent).toContain("3"); // the winner's score
     expect(v.container.textContent).toContain("People's Choice");
     expect(v.container.textContent).toContain("Finished");
-    expect(v.queryByRole("link", { name: /history/i })).toBeNull();
+    expect(v.queryByRole("link", { name: "History" })).toBeDefined();
+    expect(v.getByRole("link", { name: "History" }).getAttribute("href")).toBe(`/g/${G}/history`);
     expect(v.queryByRole("button", { name: /end game|delete/i })).toBeNull();
     expect(v.queryByRole("button", { name: /vote/i })).toBeNull();
 

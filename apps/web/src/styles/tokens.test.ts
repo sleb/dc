@@ -1,0 +1,59 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+// A1 (WC12, LLD 7 section 9.1): every token pair the screens use meets WCAG 2.1 contrast. The values come from the real
+// stylesheet, so a token changed without rechecking its pairs fails here.
+const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+
+const declarations = (block: string): Map<string, string> => {
+  const map = new Map<string, string>();
+  for (const match of block.matchAll(/--color-([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)) map.set(match[1]!, match[2]!);
+  return map;
+};
+
+function blockAfter(source: string, marker: string): string {
+  const start = source.indexOf(marker);
+  if (start < 0) throw new Error(`missing ${marker}`);
+  let depth = 0;
+  for (let i = source.indexOf("{", start); i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}" && --depth === 0) return source.slice(source.indexOf("{", start) + 1, i);
+  }
+  throw new Error(`unclosed ${marker}`);
+}
+
+const light = declarations(blockAfter(css, "@theme"));
+const dark = new Map([...light, ...declarations(blockAfter(css, "@media (prefers-color-scheme: dark)"))]);
+
+const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const luminance = (hex: string): number => {
+  const [r, g, b] = rgb(hex).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string): number => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+};
+const token = (scheme: Map<string, string>, name: string): string => {
+  const value = scheme.get(name);
+  if (!value) throw new Error(`token ${name} is not in the stylesheet`);
+  return value;
+};
+
+const TEXT_PAIRS = [["fg", "bg"], ["muted", "bg"], ["danger", "bg"], ["card-red-text", "card-red"], ["card-green-text", "card-green"]] as const;
+const UI_PAIRS = [["focus", "bg"]] as const;
+
+describe("token contrast (A1, LLD 7 section 9.1)", () => {
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    for (const [fg, bg] of TEXT_PAIRS) {
+      test(`${scheme}: ${fg} on ${bg} meets 4.5:1`, () => {
+        expect(contrast(token(tokens, fg), token(tokens, bg))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+    for (const [a, b] of UI_PAIRS) {
+      test(`${scheme}: ${a} against ${b} meets 3:1`, () => {
+        expect(contrast(token(tokens, a), token(tokens, b))).toBeGreaterThanOrEqual(3);
+      });
+    }
+  }
+});

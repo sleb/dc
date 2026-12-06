@@ -4,7 +4,7 @@ import type { SeatRecord } from "./registry";
 
 export { codeOf, isClientOutdated as isOutdated, TRANSIENT };
 export type RedeemResult =
-  | { kind: "seat"; playerId: string }
+  | { kind: "seat"; playerId: string; secret?: string }
   | { kind: "notFound" }
   | { kind: "rateLimited"; retryAfterSec: number }
   | { kind: "blocked"; reason: "outdated" | "appcheck" }
@@ -79,7 +79,7 @@ export async function redeem(gameId: string, secret: string, fromLink: boolean, 
       const { playerId } = res;
       const stored = await bestEffort(() => deps.putSeat(gameId, { secret, playerId }));
       const remembered = await bestEffort(() => deps.rememberSeat(gameId, playerId));
-      const seat: RedeemResult = { kind: "seat", playerId };
+      const seat: RedeemResult = { kind: "seat", playerId, secret };
       return stored && remembered ? done(seat) : seat;
     }
     if (res.reason === "RATE_LIMITED") return done({ kind: "rateLimited", retryAfterSec: Math.ceil((res.retryAfterMs ?? 0) / 1000) });
