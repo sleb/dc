@@ -9,9 +9,9 @@ export type SessionState =
   | { status: "resolving" }
   | { status: "redeeming" }
   | { status: "confirmSwitch"; gameId: string; name: string | null }
-  | { status: "live"; kind: "seat" | "host" | "spectator"; gameId: string; appName: string; playerId?: string }
+  | { status: "live"; kind: "seat" | "host" | "spectator"; gameId: string; appName: string; playerId?: string; name?: string }
   | { status: "invite"; gameId: string }
-  | { status: "needsLink"; gameId: string; reason: NeedsLinkReason; retryAfterSec?: number }
+  | { status: "needsLink"; gameId: string; reason: NeedsLinkReason; retryAfterSec?: number; name?: string }
   | { status: "gone"; gameId: string }
   | { status: "departed"; gameId: string; reason: string };
 type Root = { sessions: Record<string, SessionState>; blocked: BlockReason | null };
@@ -30,8 +30,19 @@ const put = (gameId: string, s: SessionState) => sessionStore.set((r) => ({ ...r
 export const blockApp = (reason: BlockReason): void => sessionStore.set({ blocked: reason });
 /** Ignored once a deleted game or a tombstone view already explains the removal (LLD 7 section 3.3). */
 export function markNeedsLink(gameId: string, reason: NeedsLinkReason): void {
-  const status = sessionStore.get().sessions[gameId]?.status;
-  if (status !== "gone" && status !== "departed") put(gameId, { status: "needsLink", gameId, reason });
+  const state = sessionStore.get().sessions[gameId];
+  if (state?.status === "gone" || state?.status === "departed") return;
+  // R1 (LLD 7 section 9.4, WC15): the registry entry is cleared with the seat, so the name captured while the session was
+  // live is the only one NeedsLink can show.
+  const name = state?.status === "live" || state?.status === "needsLink" ? state.name : undefined;
+  put(gameId, { status: "needsLink", gameId, reason, ...(name !== undefined && { name }) });
+}
+
+/** Keeps the player's own name in the live session, for the NeedsLink copy after a revocation clears the registry. */
+export function rememberSeatName(gameId: string, name: string): void {
+  const state = sessionStore.get().sessions[gameId];
+  if (state?.status !== "live" || state.kind !== "seat" || state.name === name) return;
+  put(gameId, { ...state, name });
 }
 export const markGone = (gameId: string): void => put(gameId, { status: "gone", gameId });
 export const markDeparted = (gameId: string, reason: string): void => put(gameId, { status: "departed", gameId, reason });

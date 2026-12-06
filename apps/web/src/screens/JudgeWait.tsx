@@ -2,7 +2,7 @@
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { Button, Screen, Title } from "../ui/kit";
+import { Button, Loading, Screen, Title } from "../ui/kit";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
 
@@ -13,7 +13,8 @@ export function JudgeWait() {
   const locked = useLocked("host");
   const player = view?.audience === "player" ? view : null;
   const round = player?.round ?? null;
-  if (!player || !round) return null;
+  if (!player) return <Screen id="judgeWait"><Loading /></Screen>;
+  if (!round) return <Screen id="judgeWait"><Loading rows={3} /></Screen>;
   return (
     <Screen id="judgeWait" round={round.number}>
       <header className="flex items-start justify-between gap-2">

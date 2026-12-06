@@ -8,7 +8,7 @@ import { backoffMs } from "../lib/retryPolicy";
 import type { SafeStorage } from "../lib/storage";
 import { createStore, useStore, type Store } from "../lib/store";
 import { probeSeat, watchSeat, type ProbeDeps } from "../session/seatProbe";
-import { blockApp, markDeparted, markGone, markNeedsLink, sessionStore } from "../session/sessionStore";
+import { blockApp, markDeparted, markGone, markNeedsLink, rememberSeatName, sessionStore } from "../session/sessionStore";
 import { viewPath } from "./paths";
 import { createRoundWatcher } from "./rounds";
 import { applyCommandResult, applyViewDoc, connState, initialGameState, type GameState, type ViewSource } from "./viewReducer";
@@ -99,8 +99,12 @@ export class GameSession {
     this.commands = this.client.store;
     this.offs = [
       sessionStore.subscribe(() => {
-        if (sessionStore.get().sessions[this.gameId]?.status !== "live") this.dispose();
-        else if (sessionStore.get().blocked) this.client.halt();
+        const next = sessionStore.get().sessions[this.gameId];
+        if (next?.status !== "live") {
+          this.dispose();
+          // R1 (WC15): a revoked seat is final too; the name captured above survives the registry clear for NeedsLink.
+          if (next?.status === "gone" || next?.status === "departed" || (next?.status === "needsLink" && next.reason === "revoked")) void this.finalize();
+        } else if (sessionStore.get().blocked) this.client.halt();
       }),
       deps.on("visibility", this.pollIfVisible),
       deps.on("pageshow", this.pollIfVisible),
@@ -128,6 +132,7 @@ export class GameSession {
   applyCommandResult(r: { view: GameViewLoose; version: number }): void {
     if (this.signal.aborted) return;
     this.publish(applyCommandResult(this.writer.get(), r));
+    this.rememberName(r.view);
     this.afterApply();
   }
 
@@ -211,7 +216,15 @@ export class GameSession {
     const doc = ViewDocLooseSchema.safeParse(snap.data);
     if (!doc.success) return this.publish({ updateNeeded: true }); // keep the last view
     this.publish(applyViewDoc(this.writer.get(), doc.data, src));
+    this.rememberName(doc.data.view);
     this.afterApply();
+  }
+
+  /** R1: the seat's own name, so a later revocation can keep "playing as X" after WC15 clears the registry entry. */
+  private rememberName(view: GameViewLoose | null): void {
+    if (this.kind !== "seat" || view === null || view.kind !== "live" || view.audience !== "player") return;
+    const name = view.players.find((p) => p.id === view.you.playerId)?.name;
+    if (name !== undefined) rememberSeatName(this.gameId, name);
   }
 
   private afterApply(): void {

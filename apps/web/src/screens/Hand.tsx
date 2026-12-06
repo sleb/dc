@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
-import { Button, Screen, Title } from "../ui/kit";
+import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
@@ -19,7 +19,8 @@ export function Hand() {
   const { send, error } = useSend();
   const locked = useLocked("submit");
 
-  if (!player || !round) return null;
+  if (!player) return <Screen id="hand"><Loading /></Screen>;
+  if (!round) return <Screen id="hand"><Loading rows={7} /></Screen>;
   const selected = player.you.hand.find((c) => c.id === selection.selected) ?? null;
 
   const play = async () => {

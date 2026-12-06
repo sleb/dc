@@ -8,7 +8,7 @@ import { createStore, type Store } from "../lib/store";
 import { merge3, mergeKey, sameDraft, sendable } from "./merge";
 
 /** What the screens inject for the clock and the mirror; only the real binding touches `window`. */
-export type DraftRuntime = { local: SafeStorage; after(ms: number, cb: () => void): () => void; now(): number };
+export type DraftRuntime = { local: SafeStorage; after(ms: number, cb: () => void): () => void; now(): number; online?(cb: () => void): () => void };
 export type DraftStoreDeps = DraftRuntime & {
   gameId: string;
   save(payload: Draft): Promise<Outcome>;

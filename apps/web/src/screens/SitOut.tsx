@@ -2,7 +2,7 @@
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { Screen, Title } from "../ui/kit";
+import { Loading, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
 
 export function SitOut() {
@@ -10,7 +10,8 @@ export function SitOut() {
   const view = useLiveView();
   const player = view?.audience === "player" ? view : null;
   const round = player?.round ?? null;
-  if (!player || !round) return null;
+  if (!player) return <Screen id="sitOut"><Loading /></Screen>;
+  if (!round) return <Screen id="sitOut"><Loading rows={3} /></Screen>;
   return (
     <Screen id="sitOut" round={round.number}>
       <header className="flex items-start justify-between gap-2">

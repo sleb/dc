@@ -65,6 +65,10 @@ export function Write({ draft }: WriteProps = {}) {
     if (confirmed) store.resume();
   }, [store, confirmed]);
 
+  // O1 (LLD 7 section 6.4): reconnect flushes a dirty, idle draft with the same debounce path and key. The store's own
+  // one-in-flight guard makes a second online event a no-op.
+  useEffect(() => runtime.online?.(() => store.flush()), [runtime, store]);
+
   // One empty row per colour, so the editor is usable before the first keystroke.
   useEffect(() => {
     if (seeded.current || live === null) return;
