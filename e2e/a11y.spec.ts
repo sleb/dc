@@ -106,7 +106,8 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await expect.poll(async () => (await Promise.all(players.map((p) => visible(p, "[data-result]")))).some(Boolean), { timeout: 30_000 }).toBe(true);
 
   // One player leaves mid-game: the other two are paused until a third joins.
-  const [leaver, ...rest] = players;
+  const leaver = players[0]!;
+  const rest = players.slice(1);
   await leaver.getByRole("link", { name: "My seat" }).click();
   await leaver.getByRole("button", { name: "Leave game" }).click();
   await leaver.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();

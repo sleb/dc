@@ -84,7 +84,7 @@ describe("web build", () => {
     const b = await build("staging");
     expect({ code: b.code, log: b.code === 0 ? "" : b.log }).toEqual({ code: 0, log: "" });
     const sw = await readFile(join(b.out, "sw.js"), "utf8");
-    expect(sw).toContain("precache");
+    expect(sw).toContain("dc-shell-v1");
     expect(sw).toContain("/index.html");
     expect(sw).toContain("__/");
     expect(sw).toContain("SKIP_WAITING");
