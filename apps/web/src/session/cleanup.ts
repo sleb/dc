@@ -6,6 +6,8 @@ import { clearGameLocal, type SafeStorage } from "../lib/storage";
 export type CleanupDeps = {
   local: Pick<SafeStorage, "remove" | "keys">;
   session: Pick<SafeStorage, "remove" | "keys">;
+  /** The stored seat, or undefined when none is remembered. */
+  getSeat(gameId: string): Promise<{ secret: string } | undefined>;
   deleteSeat(gameId: string): Promise<void>;
   /** Deletes the seat only while it still holds `secret`; a reissued tab may have stored a newer one (WC15). */
   forgetSeat(gameId: string, secret: string): Promise<void>;
@@ -32,13 +34,25 @@ const attempt = async (step: () => Promise<void>): Promise<void> => {
 
 export async function cleanupGame(gameId: string, deps: CleanupDeps, options: CleanupOptions = {}): Promise<void> {
   clearGameLocal(gameId, deps.local, deps.session);
+  const full = async () => {
+    await attempt(() => deps.deleteSeat(gameId));
+    await attempt(() => deps.deleteGame(gameId));
+    await attempt(() => deps.signOut(gameId));
+    await attempt(() => deps.clearCache(gameId));
+  };
   if (options.revoked === true) {
-    // Only this tab's secret may go: the registry may already hold the reissued secret written by another tab.
+    // A sole revoked tab still owns WC15. Only a registry holding a different (reissued) secret means another tab is live.
+    let seat: { secret: string } | undefined;
+    let known = true;
+    try {
+      seat = await deps.getSeat(gameId);
+    } catch {
+      known = false; // an unreadable registry cannot prove this seat is ours: keep the shared app and the newer secret
+    }
+    if (known && (seat === undefined || (options.secret !== undefined && seat.secret === options.secret))) return full();
+    // A different secret belongs to another tab: forget only our old one and leave the shared app/cache/record alone.
     if (options.secret !== undefined) await attempt(() => deps.forgetSeat(gameId, options.secret!));
-    return; // no named-app sign-out/cache clear and no remembered-game delete: another tab may hold the reissued seat
+    return;
   }
-  await attempt(() => deps.deleteSeat(gameId));
-  await attempt(() => deps.deleteGame(gameId));
-  await attempt(() => deps.signOut(gameId));
-  await attempt(() => deps.clearCache(gameId));
+  return full();
 }

@@ -75,6 +75,7 @@ export const realGameDeps = (): GameDeps => ({
     cleanupGame(gameId, {
       local: safeLocal,
       session: safeSession,
+      getSeat: (id) => getRegistry().getSeat(id),
       deleteSeat: (id) => getRegistry().deleteSeat(id),
       forgetSeat: (id, secret) => getRegistry().forgetSecret(id, secret),
       deleteGame: (id) => getRegistry().deleteGame(id),

@@ -7,7 +7,7 @@ import { cleanupGame, type CleanupDeps } from "./cleanup";
 // entry and the game app's cache, in that order, and one failing step never stops the next.
 const G = "AbCdEfGhIjKlMnOpQrSt";
 
-function harness(over: Partial<CleanupDeps> = {}) {
+function harness(over: Partial<CleanupDeps> = {}, initialSeat: { secret: string } | undefined = { secret: "old" }) {
   const local = memoryStorage();
   const session = memoryStorage();
   local.set(keys.draft(G), "d");
@@ -17,10 +17,11 @@ function harness(over: Partial<CleanupDeps> = {}) {
   session.set(`dc.intent.${G}.host`, "i");
   session.set("dc.intent.other.host", "keep");
   const steps: string[] = [];
-  let seat: { secret: string } | undefined = { secret: "old" };
+  let seat: { secret: string } | undefined = initialSeat;
   const deps: CleanupDeps = {
     local,
     session,
+    getSeat: async () => seat,
     deleteSeat: async () => { steps.push("seat"); seat = undefined; },
     forgetSeat: async (_id, secret) => { steps.push("forget"); if (seat?.secret === secret) seat = undefined; },
     deleteGame: async () => void steps.push("record"),
@@ -58,12 +59,26 @@ describe("session/cleanup (WC15)", () => {
     expect(h.session.keys()).toEqual(["dc.intent.other.host"]);
   });
 
-  test("C1 a revoked stale tab forgets only its own secret and leaves the shared app and record alone", async () => {
+  test("C1 a sole revoked tab whose secret is still stored runs the full cleanup", async () => {
     const h = harness();
-    // Another tab already stored the reissued secret; this tab still holds the old one.
-    h.deps.forgetSeat = async (_id, secret) => { h.steps.push("forget"); if (secret === "new") throw new Error("must not forget the new secret"); };
+    await cleanupGame(G, h.deps, { revoked: true, secret: "old" });
+    expect(h.steps).toEqual(["seat", "record", "signout", "cache"]);
+    expect(h.seat()).toBeUndefined();
+    expect(h.local.keys()).toEqual(["dc.draft.other"]);
+    expect(h.session.keys()).toEqual(["dc.intent.other.host"]);
+  });
+
+  test("C1 a revoked tab with no stored record still runs the full cleanup", async () => {
+    const h = harness({}, undefined);
+    await cleanupGame(G, h.deps, { revoked: true, secret: "old" });
+    expect(h.steps).toEqual(["seat", "record", "signout", "cache"]);
+  });
+
+  test("C1 a revoked stale tab whose secret was replaced keeps the newer seat and the shared app and record", async () => {
+    const h = harness({}, { secret: "new" });
     await cleanupGame(G, h.deps, { revoked: true, secret: "old" });
     expect(h.steps).toEqual(["forget"]);
+    expect(h.seat()).toEqual({ secret: "new" });
     expect(h.local.keys()).toEqual(["dc.draft.other"]);
     expect(h.session.keys()).toEqual(["dc.intent.other.host"]);
   });
