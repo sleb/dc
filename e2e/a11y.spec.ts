@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import {
-  createGame, expectPlayers, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
+  createGame, expectPlayers, joinByCode, joinByLink, openHostConsole, signInAsHost,
 } from "./support/game";
 
 // X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable screen in the section 7.2 inventory, in both schemes, at the
@@ -79,35 +79,36 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   const players = [ana, sam, lee];
   for (const p of players) await writeAll(p);
   const hand = await pollScreen(players, "hand");
-  await scan(hand, "hand");
   const judge = await pollScreen(players, "judgeWait");
-  for (const p of players) {
-    if (p === judge) continue;
-    await screen(p, "hand").locator('[role="radio"]').first().click();
-    await p.getByRole("button", { name: /^Play "/ }).click();
-  }
-  const submitter = players.find((p) => p !== judge)!;
-  await expect(screen(submitter, "submitted")).toBeVisible();
-  await scan(submitter, "submitted");
+  await scan(hand, "hand");
   await scan(judge, "judgeWait");
 
-  // The judge reveals, and the non-judge sees the read-only judging wait.
-  await openHostConsole(page);
-  await page.getByRole("button", { name: "Reveal what's in" }).click();
+  // One non-judge plays before the round's other submission is in, so Submitted is scannable; the last submission then
+  // closes the round automatically (`allIn`), which is why the judge never presses reveal here.
+  const [first, second] = players.filter((p) => p !== judge);
+  for (const [p, scanScreen] of [[first!, "submitted"] as const, [second!, null] as const]) {
+    await screen(p, "hand").locator('[role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    if (scanScreen !== null) {
+      await expect(screen(p, scanScreen)).toBeVisible();
+      await scan(p, scanScreen);
+    }
+  }
   const reveal = await pollScreen(players, "judgeReveal");
+  const judging = await pollScreen(players, "judgingWait");
   await scan(reveal, "judgeReveal");
+  await scan(judging, "judgingWait");
+
   await openHostConsole(page);
   await scan(page, "host-console");
-  await page.getByRole("link", { name: "History" }).click();
-  await scan(page, "history");
 
   await reveal.locator('[role="radio"]').first().click();
   await reveal.getByRole("button", { name: /^Pick "/ }).click();
   await expect.poll(async () => (await Promise.all(players.map((p) => visible(p, "[data-result]")))).some(Boolean), { timeout: 30_000 }).toBe(true);
 
   // One player leaves mid-game: the other two are paused until a third joins.
-  const leaver = players[0]!;
-  const rest = players.slice(1);
+  const leaver = players[2]!;
+  const rest = players.filter((p) => p !== leaver);
   await leaver.getByRole("link", { name: "My seat" }).click();
   await leaver.getByRole("button", { name: "Leave game" }).click();
   await leaver.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
@@ -115,24 +116,29 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   const paused = await pollScreen(rest, "paused");
   await scan(paused, "paused");
 
-  // Reissue one seat: the old device lands on NeedsLink with its captured name.
-  await openHostConsole(page);
+  // Reissue one seat: a reload makes the old device find its seat gone and land on NeedsLink.
   await page.getByRole("button", { name: "Reissue link for Ana" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Reissue link" }).click();
+  await page.getByRole("dialog", { name: "Reissue link for Ana" }).getByRole("button", { name: "Reissue link" }).click();
+  const newLink = page.getByRole("dialog", { name: "New link for Ana" });
+  await expect(newLink).toBeVisible();
+  await ana.reload();
   const revoked = await pollScreen([ana], "needs-link");
   await scan(revoked, "needs-link");
+  await newLink.getByRole("button", { name: "Open the lobby" }).click();
 
   // End and delete: Over, then Gone on the remaining seat.
-  await openHostConsole(page);
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "End game" }).click();
   const over = await pollScreen([sam], "over");
   await scan(over, "over");
+  // History is reached from Over (LLD 7 section 7.2); the host console has no link to it.
+  await over.getByRole("link", { name: "History" }).click();
+  await scan(over, "history");
+  await sam.goto(`/g/${game.gameId}`);
 
-  await openHostConsole(page);
   await page.getByRole("button", { name: "Delete game..." }).click();
   const dialog = page.getByRole("dialog", { name: "Delete this game?" });
-  await dialog.getByLabel("Type the room code to confirm.").fill(game.code);
+  await dialog.getByLabel("Room code").fill(game.code);
   await dialog.getByRole("button", { name: "Delete game" }).click();
   const gone = await pollScreen([sam], "gone");
   await scan(gone, "gone");
