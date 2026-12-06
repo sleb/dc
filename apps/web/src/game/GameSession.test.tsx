@@ -11,15 +11,15 @@ const APP = `game-${G}`;
 type Kind = "seat" | "host" | "spectator";
 const state = () => sessionStore.get().sessions[G];
 const blocked = () => sessionStore.get().blocked;
-const live = (kind: Kind): SessionState => ({ status: "live", kind, gameId: G, appName: kind === "host" ? "[DEFAULT]" : APP });
+const live = (kind: Kind, secret?: string): SessionState => ({ status: "live", kind, gameId: G, appName: kind === "host" ? "[DEFAULT]" : APP, ...(secret !== undefined && { secret }) });
 const seed = (s: SessionState) => sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: s } }));
 beforeEach(resetSessions);
 
-async function start(kind: Kind = "seat", setup?: (f: ReturnType<typeof fakeGameDeps>) => void) {
+async function start(kind: Kind = "seat", setup?: (f: ReturnType<typeof fakeGameDeps>) => void, secret?: string) {
   const f = fakeGameDeps();
   setup?.(f);
-  seed(live(kind));
-  const game = new GameSession({ gameId: G, kind, appName: kind === "host" ? "[DEFAULT]" : APP }, f.deps);
+  seed(live(kind, secret));
+  const game = new GameSession({ gameId: G, kind, appName: kind === "host" ? "[DEFAULT]" : APP, ...(secret !== undefined && { secret }) }, f.deps);
   await flush();
   const view = () => game.store.get();
   const push = async (data: unknown, fromCache = false) => {
@@ -434,12 +434,13 @@ describe("hold (LLD 7 section 3.1)", () => {
 
 describe("game-local cleanup (C1, WC15, LLD 7 section 10.2)", () => {
   test("C1 a revoked seat captures the name, clears the game, and a transient probe clears nothing", async () => {
-    const revoked = await start();
+    const revoked = await start("seat", undefined, "old-secret");
     await revoked.push(raw("submitting__player-unsubmitted"));
     revoked.f.refreshError = coded("auth/user-token-expired");
     await revoked.fail(denied());
     expect(state()).toMatchObject({ status: "needsLink", gameId: G, reason: "revoked", name: "Name4" });
     expect(revoked.f.cleaned).toEqual([G]);
+    expect(revoked.f.cleanupOpts).toEqual([{ revoked: true, secret: "old-secret" }]);
 
     const transient = await start();
     await transient.push(raw("submitting__player-unsubmitted"));

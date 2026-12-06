@@ -71,15 +71,16 @@ export const realGameDeps = (): GameDeps => ({
     return () => target.removeEventListener(type, cb);
   },
   dropApp: (gameId) => deleteGameApp(gameId),
-  cleanup: (gameId) =>
+  cleanup: (gameId, options) =>
     cleanupGame(gameId, {
       local: safeLocal,
       session: safeSession,
       deleteSeat: (id) => getRegistry().deleteSeat(id),
+      forgetSeat: (id, secret) => getRegistry().forgetSecret(id, secret),
       deleteGame: (id) => getRegistry().deleteGame(id),
       signOut: signOutGame,
       clearCache: clearGameCache,
-    }),
+    }, options),
   command: (appName, request) => callOn(appFor(appName), "command", request),
   async refreshTokens(appName) {
     const app = appFor(appName);

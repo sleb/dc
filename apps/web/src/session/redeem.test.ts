@@ -46,7 +46,7 @@ function rig(responses: (RejoinResponse | Error)[], over: Partial<RedeemDeps> = 
 describe("session/redeem", () => {
   test("T10 ok: sign in, persist {secret, playerId}, then strip the fragment, then clear memory", async () => {
     const r = rig([OK]);
-    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh" });
+    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh", secret: SECRET });
     expect(r.log).toEqual(["rejoin", "signIn", "putSeat", "remember", "strip", "clear"]);
     expect(r.seats).toEqual([{ secret: SECRET, playerId: "p_abcdefgh" }]);
   });
@@ -68,7 +68,7 @@ describe("session/redeem", () => {
 
   test("T12 a transient failure keeps the fragment and retries with backoff until a definitive answer", async () => {
     const r = rig([transient(), new CallError("functions/deadline-exceeded"), OK]);
-    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh" });
+    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh", secret: SECRET });
     expect(r.log).toEqual(["rejoin", "wait", "rejoin", "wait", "rejoin", "signIn", "putSeat", "remember", "strip", "clear"]);
     expect(r.waits).toEqual([1000, 2000]);
   });
@@ -182,7 +182,7 @@ describe("session/redeem: switching seats", () => {
     const asked: unknown[] = [];
     const r = rig([OK], other);
     r.deps.confirmSwitch = async (...args) => (asked.push(args), r.log.push("confirm"), true);
-    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh" });
+    expect(await redeem(G, SECRET, true, r.deps)).toEqual({ kind: "seat", playerId: "p_abcdefgh", secret: SECRET });
     expect(asked).toEqual([[G, "p_otherone"]]);
     expect(r.log).toEqual(["rejoin", "confirm", "signIn", "putSeat", "remember", "strip", "clear"]);
   });

@@ -35,7 +35,7 @@ export type GameDeps = {
   /** Deletes `game-{gameId}`, if it exists. */
   dropApp(gameId: string): Promise<void>;
   /** WC15: clears this game's local keys, seat, registry entry and game-app cache once the session is final. */
-  cleanup(gameId: string): Promise<void>;
+  cleanup(gameId: string, options?: { revoked?: boolean; secret?: string }): Promise<void>;
   /** One `command` call on the named app; the transport adds `v`. Throws `CallError`. */
   command(appName: string, request: CallRequest<"command">): Promise<CommandResponseLoose>;
   /** Forces a new App Check token and ID token. */
@@ -46,7 +46,7 @@ export type GameDeps = {
   /** The tab's `sessionStorage`, guarded. */
   session: SafeStorage;
 };
-export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string; playerId?: string };
+export type GameTarget = { gameId: string; kind: "seat" | "host" | "spectator"; appName: string; playerId?: string; secret?: string };
 
 const CONFIRM_MS = 8_000;
 const IDLE_POLL_MS = 120_000;
@@ -64,6 +64,8 @@ export class GameSession {
   readonly appName: string;
   /** The seat this session was opened for; a different one means the seat was switched. */
   readonly playerId: string | undefined;
+  /** The seat secret this tab opened with, for a conditional forget on revocation (WC15). */
+  readonly secret: string | undefined;
   private readonly writer = createStore(initialGameState);
   readonly store: Pick<Store<GameState>, "get" | "subscribe"> = this.writer;
   private readonly controller = new AbortController();
@@ -96,6 +98,7 @@ export class GameSession {
     this.kind = target.kind;
     this.appName = target.appName;
     this.playerId = target.playerId;
+    this.secret = target.secret;
     this.rounds = createRoundWatcher(deps, this.appName, this.gameId, (s) => this.readRound(s));
     this.client = createCommandClient(this, deps);
     this.commands = this.client.store;
@@ -105,7 +108,8 @@ export class GameSession {
         if (next?.status !== "live") {
           this.dispose();
           // R1 (WC15): a revoked seat is final too; the name captured above survives the registry clear for NeedsLink.
-          if (next?.status === "gone" || next?.status === "departed" || (next?.status === "needsLink" && next.reason === "revoked")) void this.finalize();
+          const revoked = next?.status === "needsLink" && next.reason === "revoked";
+          if (next?.status === "gone" || next?.status === "departed" || revoked) void this.finalize(revoked);
         } else if (sessionStore.get().blocked) this.client.halt();
       }),
       deps.on("visibility", this.pollIfVisible),
@@ -246,10 +250,10 @@ export class GameSession {
   }
 
   /** One guarded WC15 run; the session is already disposed by the `gone`/`departed` transition that called it. */
-  private async finalize(): Promise<void> {
+  private async finalize(revoked = false): Promise<void> {
     if (this.finalized) return;
     this.finalized = true;
-    await this.deps.cleanup(this.gameId).catch(() => {});
+    await this.deps.cleanup(this.gameId, revoked ? { revoked: true, ...(this.secret !== undefined && { secret: this.secret }) } : {}).catch(() => {});
   }
 
   private readRound(snap: Snap): void {
@@ -361,7 +365,7 @@ export function createGameHolds(deps: GameDeps): GameHolds {
       if (entry.session.kind === s.kind && entry.session.appName === s.appName && entry.session.playerId === s.playerId) return;
       entry.session.dispose();
     }
-    entry.session = new GameSession({ gameId, kind: s.kind, appName: s.appName, ...(s.playerId !== undefined && { playerId: s.playerId }) }, deps);
+    entry.session = new GameSession({ gameId, kind: s.kind, appName: s.appName, ...(s.playerId !== undefined && { playerId: s.playerId }), ...(s.secret !== undefined && { secret: s.secret }) }, deps);
     changed();
   };
 

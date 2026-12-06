@@ -26,8 +26,8 @@ export type JoinDeps = {
   signIn(gameId: string, customToken: string): Promise<void>;
   putSeat(gameId: string, seat: SeatRecord): Promise<void>;
   remember(gameId: string, displayName: string): Promise<void>;
-  /** Makes the game's session a live seat. */
-  seated(gameId: string, playerId: string): void;
+  /** Makes the game's session a live seat, with the secret this tab stored. */
+  seated(gameId: string, playerId: string, secret?: string | null): void;
   /** `navigator.storage.persist()`: non-installed Safari evicts script-writable storage. */
   persist(): void;
   /** False when the App Check probe fails (the probe raises the block itself). */
@@ -124,7 +124,7 @@ export async function joinGame(target: JoinTarget, displayName: string, deps: Jo
       drop();
       await deps.remember(gameId, displayName).catch(() => {});
     }
-    deps.seated(gameId, playerId);
+    deps.seated(gameId, playerId, secret);
     deps.persist();
     return { kind: "joined", gameId, playerId, rejoinUrl: res.rejoinUrl, stored };
   }

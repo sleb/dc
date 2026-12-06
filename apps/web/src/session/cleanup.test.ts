@@ -17,16 +17,18 @@ function harness(over: Partial<CleanupDeps> = {}) {
   session.set(`dc.intent.${G}.host`, "i");
   session.set("dc.intent.other.host", "keep");
   const steps: string[] = [];
+  let seat: { secret: string } | undefined = { secret: "old" };
   const deps: CleanupDeps = {
     local,
     session,
-    deleteSeat: async () => void steps.push("seat"),
+    deleteSeat: async () => { steps.push("seat"); seat = undefined; },
+    forgetSeat: async (_id, secret) => { steps.push("forget"); if (seat?.secret === secret) seat = undefined; },
     deleteGame: async () => void steps.push("record"),
     signOut: async () => void steps.push("signout"),
     clearCache: async () => void steps.push("cache"),
     ...over,
   };
-  return { local, session, steps, deps };
+  return { local, session, steps, deps, seat: () => seat };
 }
 
 describe("session/cleanup (WC15)", () => {
@@ -52,6 +54,16 @@ describe("session/cleanup (WC15)", () => {
     });
     await cleanupGame(G, h.deps);
     expect(h.steps).toEqual(["record"]); // the failing steps were attempted and swallowed
+    expect(h.local.keys()).toEqual(["dc.draft.other"]);
+    expect(h.session.keys()).toEqual(["dc.intent.other.host"]);
+  });
+
+  test("C1 a revoked stale tab forgets only its own secret and leaves the shared app and record alone", async () => {
+    const h = harness();
+    // Another tab already stored the reissued secret; this tab still holds the old one.
+    h.deps.forgetSeat = async (_id, secret) => { h.steps.push("forget"); if (secret === "new") throw new Error("must not forget the new secret"); };
+    await cleanupGame(G, h.deps, { revoked: true, secret: "old" });
+    expect(h.steps).toEqual(["forget"]);
     expect(h.local.keys()).toEqual(["dc.draft.other"]);
     expect(h.session.keys()).toEqual(["dc.intent.other.host"]);
   });

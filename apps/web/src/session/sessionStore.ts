@@ -9,7 +9,7 @@ export type SessionState =
   | { status: "resolving" }
   | { status: "redeeming" }
   | { status: "confirmSwitch"; gameId: string; name: string | null }
-  | { status: "live"; kind: "seat" | "host" | "spectator"; gameId: string; appName: string; playerId?: string; name?: string }
+  | { status: "live"; kind: "seat" | "host" | "spectator"; gameId: string; appName: string; playerId?: string; name?: string; secret?: string }
   | { status: "invite"; gameId: string }
   | { status: "needsLink"; gameId: string; reason: NeedsLinkReason; retryAfterSec?: number; name?: string }
   | { status: "gone"; gameId: string }
@@ -47,7 +47,8 @@ export function rememberSeatName(gameId: string, name: string): void {
 export const markGone = (gameId: string): void => put(gameId, { status: "gone", gameId });
 export const markDeparted = (gameId: string, reason: string): void => put(gameId, { status: "departed", gameId, reason });
 /** A join stored its seat (session/join.ts): the game is live on its own app, whatever it was before. */
-export const markSeated = (gameId: string, playerId: string): void => put(gameId, { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId });
+export const markSeated = (gameId: string, playerId: string, secret?: string | null): void =>
+  put(gameId, { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId, ...(secret != null && { secret }) });
 
 const questions = new Map<string, (yes: boolean) => void>();
 /** The "Switch to this link?" question of a redeem (LLD 7 section 2.4 step 2); `answerSwitch` resolves it once. */
@@ -69,7 +70,7 @@ export function resetSessions(): void {
 }
 
 function fromRedeem(gameId: string, r: RedeemResult): SessionState {
-  if (r.kind === "seat") return { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId: r.playerId };
+  if (r.kind === "seat") return { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId: r.playerId, ...(r.secret !== undefined && { secret: r.secret }) };
   if (r.kind === "rateLimited") return { status: "needsLink", gameId, reason: "rateLimited", retryAfterSec: r.retryAfterSec };
   if (r.kind === "notFound") return { status: "needsLink", gameId, reason: "notFound" };
   if (r.kind === "blocked") blockApp(r.reason);
@@ -82,9 +83,10 @@ async function resolve(gameId: string, deps: SessionDeps): Promise<void> {
     put(gameId, { status: "redeeming" });
     return put(gameId, fromRedeem(gameId, await deps.redeem(gameId, pending.secret, true)));
   }
-  const r = await resolveSession(gameId, await deps.facts(gameId));
+  const facts = await deps.facts(gameId);
+  const r = await resolveSession(gameId, facts);
   switch (r.kind) {
-    case "seat": return put(gameId, { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId: r.playerId });
+    case "seat": return put(gameId, { status: "live", kind: "seat", gameId, appName: gameAppName(gameId), playerId: r.playerId, ...(facts.storedSecret !== null && { secret: facts.storedSecret }) });
     case "host": return put(gameId, { status: "live", kind: "host", gameId, appName: DEFAULT_APP_NAME });
     case "spectator": return put(gameId, { status: "live", kind: "spectator", gameId, appName: gameAppName(gameId) });
     case "recover": return put(gameId, fromRedeem(gameId, await deps.redeem(gameId, r.secret, false)));
