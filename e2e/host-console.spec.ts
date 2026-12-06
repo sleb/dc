@@ -63,7 +63,10 @@ test("a stalled judge is passed by the host and the next judge picks", async ({ 
     return false;
   }, { timeout: 30_000 }).toBe(true);
   const nextCards = await next!.locator('[data-screen="judgeReveal"] [role="radio"]').allInnerTexts();
-  expect(nextCards.some((text) => oldCards.includes(text))).toBe(true);
+  // Passing judging returns the new judge's own card to their hand, so the reveal keeps every other card in the same
+  // order: nextCards must equal oldCards with exactly one entry removed.
+  const oneRemoved = oldCards.some((_, i) => JSON.stringify([...oldCards.slice(0, i), ...oldCards.slice(i + 1)]) === JSON.stringify(nextCards));
+  expect(oneRemoved).toBe(true);
   await next!.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
   await next!.getByRole("button", { name: /^Pick "/ }).click();
   await expect.poll(async () => (await Promise.all(pages.map((p) => visible(p, "[data-result]")))).some(Boolean), { timeout: 30_000 }).toBe(true);

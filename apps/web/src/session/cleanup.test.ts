@@ -22,6 +22,7 @@ function harness(over: Partial<CleanupDeps> = {}) {
     session,
     deleteSeat: async () => void steps.push("seat"),
     deleteGame: async () => void steps.push("record"),
+    signOut: async () => void steps.push("signout"),
     clearCache: async () => void steps.push("cache"),
     ...over,
   };
@@ -29,10 +30,10 @@ function harness(over: Partial<CleanupDeps> = {}) {
 }
 
 describe("session/cleanup (WC15)", () => {
-  test("C1 clears the keys, then the seat, the registry entry and the game app's cache; another game survives", async () => {
+  test("C1 clears the keys, then the seat, the registry entry, the app's Auth user and the cache; another game survives", async () => {
     const h = harness();
     await cleanupGame(G, h.deps);
-    expect(h.steps).toEqual(["seat", "record", "cache"]);
+    expect(h.steps).toEqual(["seat", "record", "signout", "cache"]);
     expect(h.local.keys()).toEqual(["dc.draft.other"]);
     expect(h.session.keys()).toEqual(["dc.intent.other.host"]);
   });
@@ -41,6 +42,9 @@ describe("session/cleanup (WC15)", () => {
     const h = harness({
       deleteSeat: async () => {
         throw new Error("idb");
+      },
+      signOut: async () => {
+        throw new Error("auth");
       },
       clearCache: async () => {
         throw new Error("db");

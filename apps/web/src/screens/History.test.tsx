@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
@@ -52,12 +52,17 @@ describe("History", () => {
     expect(v.container.textContent).toContain("[card removed]");
     expect(v.container.textContent).toContain("Sat out: Name3, Name4");
     expect(v.queryByRole("button", { name: /vote/i })).toBeNull();
+    // A redacted play has no live card to remove: no dead control.
+    expect(v.queryByRole("button", { name: 'Remove card "[card removed]"' })).toBeNull();
   });
 
-  test("H9 a host may remove a resolved card from History; a player may not", async () => {
+  test("H9 a host may remove a resolved card from History only after confirming; a player may not", async () => {
     const host = await history("judging__host");
     await pushRounds(host, [roundDoc(1)]);
     await act(async () => void fireEvent.click(host.getByRole("button", { name: 'Remove card "Winning 1"' })));
+    expect(host.sent()).toEqual([]);
+    const dialog = host.getByRole("dialog", { name: 'Remove "Winning 1"?' });
+    await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "Remove card" })));
     expect(host.sent()).toEqual([["removeCard", { cardId: "c_0000000w01" }]]);
     host.unmount();
     const player = await history("submitting__player-submitted");

@@ -55,6 +55,7 @@ describe("HostConsole access and contents", () => {
     expect(v.container.textContent).not.toContain("card c_0000000000"); // never a hand
     expect(v.queryByRole("checkbox")).toBeNull();
     expect(v.container.textContent).not.toMatch(/variant|spectator/i);
+    expect(v.container.textContent).not.toContain("Waiting for the host to start.");
     // Owners never appear on the reveal: the console shows the cards, not who played them.
     const reveal = v.getByRole("list", { name: "Cards on the table" });
     expect(reveal.textContent).toContain("card c_000000008i");
@@ -127,6 +128,16 @@ describe("HostConsole reissue link", () => {
     await pressIn(w, "Reissue link for Name1", "Reissue link");
     expect(w.getByRole("alert").textContent).toBe("That player is no longer in the game.");
   });
+
+  test("H4 a RATE_LIMITED reissue shows the seconds and disables that action for the window", async () => {
+    const limited = fakeServices();
+    limited.reissue = { ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 7000, sv: 1 };
+    const w = await host("submitting__host", { fake: limited });
+    await press(w, "Reissue link for Name1");
+    await pressIn(w, "Reissue link for Name1", "Reissue link");
+    expect(w.getByRole("alert").textContent).toBe("Too many tries. Wait 7 seconds and try again.");
+    expect((w.getByRole("button", { name: "Reissue link for Name1" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 // H5 (LLD 7 sections 5, 7.2): reveal is the judge's or host's, off with nothing played, version frozen at the tap.
@@ -145,6 +156,9 @@ describe("HostConsole reveal", () => {
     await none.push(withView("submitting__host", (view) => ({ ...view, round: { ...view.round!, submittedBy: [] } })));
     expect((none.getByRole("button", { name: "Reveal what's in" }) as HTMLButtonElement).disabled).toBe(true);
     none.unmount();
+    const judging = await host("judging__host");
+    expect(judging.queryByRole("button", { name: "Reveal what's in" })).toBeNull();
+    judging.unmount();
     const judge = await renderGame(<JudgeWait />, "submitting__judge");
     await press(judge, "Reveal what's in");
     expect(judge.sent()).toEqual([["closeSubmissions", {}]]);
@@ -201,6 +215,18 @@ describe("HostConsole end and delete", () => {
     await click(within(dialog).getByRole("button", { name: "Delete game" }));
     await v.f.advance(1000);
     expect(v.getByRole("status").textContent).toBe("Deleting the game...");
+  });
+
+  test("H7 a RATE_LIMITED delete shows the seconds and disables the action for the window", async () => {
+    const fake = fakeServices();
+    fake.deleteGame = { ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 5000, sv: 1 };
+    const v = await host("submitting__host", { fake });
+    await press(v, "Delete game...");
+    const dialog = v.getByRole("dialog", { name: "Delete this game?" });
+    await act(async () => void fireEvent.change(within(dialog).getByLabelText("Room code"), { target: { value: "BCDF" } }));
+    await click(within(dialog).getByRole("button", { name: "Delete game" }));
+    expect(v.getByRole("alert").textContent).toBe("Too many tries. Wait 5 seconds and try again.");
+    expect((v.getByRole("button", { name: "Delete game..." }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

@@ -1,13 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { CallRequest, CallResponse } from "../firebase/callable";
 import { CallError } from "../firebase/callable";
 import { fakeGameDeps, flush } from "../../test/fakes/fakeGameDeps";
 import { G, SECRET } from "../../test/fakes/fakeServices";
 import { t } from "../i18n/t";
+import { resetSessions, sessionStore } from "../session/sessionStore";
 import { deleteGame, reissueLink, type HostDeps } from "./host";
 
 type DeleteResponse = CallResponse<"deleteGame">;
 type ReissueResponse = CallResponse<"reissueRejoinLink">;
+const blocked = () => sessionStore.get().blocked;
+beforeEach(resetSessions);
 
 function harness(over: Partial<HostDeps> = {}) {
   const f = fakeGameDeps();
@@ -50,6 +53,38 @@ describe("commands/host deleteGame", () => {
     if (outcome.kind === "rejected") expect(t(outcome.message.key)).toBe("You can't do that in this game.");
     expect(calls).toBe(1);
   });
+
+  test("C2 CLIENT_OUTDATED raises the hard block from both the thrown and the response arms", async () => {
+    const thrown = harness();
+    thrown.deps.deleteGame = async () => { throw new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" }); };
+    const a = await deleteGame(G, thrown.deps).promise;
+    expect([a.kind, blocked()]).toEqual(["failed", "outdated"]);
+    resetSessions();
+    const body = harness({ deleteGame: async () => ({ ok: false, reason: "CLIENT_OUTDATED", version: 0, sv: 1 }) });
+    const b = await deleteGame(G, body.deps).promise;
+    expect([b.kind, blocked()]).toEqual(["failed", "outdated"]);
+  });
+
+  test("C2 after the backoffs the delete parks in still_trying with the same key, and kick sends it again", async () => {
+    const h = harness();
+    h.deps.deleteGame = async (req) => { h.deletes.push(req); throw new CallError("functions/unavailable") };
+    const phases: string[] = [];
+    const cmd = deleteGame(G, h.deps, (p) => phases.push(p));
+    await h.f.advance(120_000);
+    expect([h.deletes.length, phases.at(-1)]).toEqual([6, "still_trying"]);
+    cmd.kick();
+    await flush();
+    expect(h.deletes).toHaveLength(7);
+    expect(h.deletes.every((r) => r.idempotencyKey === "key-1")).toBe(true);
+    cmd.cancel();
+  });
+
+  test("C2 a RATE_LIMITED rejection carries the seconds and the server's window", async () => {
+    const h = harness({ deleteGame: async () => ({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 5000, sv: 1 }) });
+    const outcome = await deleteGame(G, h.deps).promise;
+    expect(outcome).toMatchObject({ kind: "rejected", reason: "RATE_LIMITED", retryAfterMs: 5000, message: { params: { seconds: 5 } } });
+    if (outcome.kind === "rejected") expect(t(outcome.message.key, outcome.message.params)).toBe("Too many tries. Wait 5 seconds and try again.");
+  });
 });
 
 // C2/H4 (LLD 4 section 6.1, LLD 7 section 7.4): reissue is one-shot; a NOT_FOUND names the player, not a card.
@@ -72,5 +107,31 @@ describe("commands/host reissueRejoinLink", () => {
     const outcome = await reissueLink(G, "p_aaaaaaab", h.deps);
     expect(outcome.kind).toBe("rejected");
     if (outcome.kind === "rejected") expect(t(outcome.message.key)).toBe("That player is no longer in the game.");
+  });
+
+  test("C2 definitive thrown failures use their own copy; CLIENT_OUTDATED blocks; only an unknown outcome retries", async () => {
+    const cases = [
+      [new CallError("functions/unauthenticated"), "command.signIn", null],
+      [new CallError("functions/invalid-argument"), "command.bug", null],
+      [new CallError("functions/resource-exhausted"), "command.limit", null],
+      [new CallError("functions/failed-precondition", { reason: "CLIENT_OUTDATED" }), "blocked.outdated.title", "outdated"],
+      [new CallError("functions/unavailable"), "host.reissueRetry", null],
+    ] as const;
+    for (const [error, key, block] of cases) {
+      resetSessions();
+      const h = harness({ reissueRejoinLink: async () => { throw error; } });
+      const outcome = await reissueLink(G, "p_aaaaaaab", h.deps);
+      expect([outcome.kind, outcome.kind === "failed" ? outcome.message.key : null, blocked()]).toEqual(["failed", key, block]);
+    }
+    const body = harness({ reissueRejoinLink: async () => ({ ok: false, reason: "CLIENT_OUTDATED", version: 0, sv: 1 }) });
+    const outcome = await reissueLink(G, "p_aaaaaaab", body.deps);
+    expect([outcome.kind, blocked()]).toEqual(["failed", "outdated"]);
+  });
+
+  test("C2 a RATE_LIMITED reissue carries the seconds and the server's window", async () => {
+    const h = harness({ reissueRejoinLink: async () => ({ ok: false, reason: "RATE_LIMITED", version: 0, retryAfterMs: 9000, sv: 1 }) });
+    const outcome = await reissueLink(G, "p_aaaaaaab", h.deps);
+    expect(outcome).toMatchObject({ kind: "rejected", reason: "RATE_LIMITED", retryAfterMs: 9000, message: { params: { seconds: 9 } } });
+    if (outcome.kind === "rejected") expect(t(outcome.message.key, outcome.message.params)).toBe("Too many tries. Wait 9 seconds and try again.");
   });
 });

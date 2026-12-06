@@ -5,10 +5,11 @@ import { renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { parsed } from "../../test/fixtures";
+import { openSheet, resetUi } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
 
-beforeEach(resetSessions);
+beforeEach(() => (resetSessions(), resetUi()));
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
 
 describe("GameBody", () => {
@@ -113,11 +114,21 @@ describe("Game router", () => {
 
   test("T7/H10 Gone says the game was deleted and offers no share or Me link", async () => {
     sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "gone", gameId: G } } }));
+    openSheet({ kind: "share", gameId: G, roomCode: "BCDF" });
     const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
     expect(screen(v)).toBe("gone");
     expect(v.getByRole("heading").textContent).toBe("This game was deleted");
     expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
     expect(v.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(v.queryByRole("dialog")).toBeNull(); // a sheet from before cannot outlive the game
     expect(v.getByRole("link", { name: "Go to the home page" }).getAttribute("href")).toBe("/");
+  });
+
+  test("T7/H10 Departed also drops a lingering sheet", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "departed", gameId: G, reason: "removed" } } }));
+    openSheet({ kind: "share", gameId: G, roomCode: "BCDF" });
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(screen(v)).toBe("departed");
+    expect(v.queryByRole("dialog")).toBeNull();
   });
 });
