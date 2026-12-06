@@ -1,6 +1,6 @@
 // A manual clock, an event bus and recorded Firestore traffic: no test waits for real time or touches the SDK.
 import type { CommandResponseLoose } from "@dc/contracts";
-import type { GameDeps, GameEvent, Snap } from "../../src/game/GameSession";
+import type { GameDeps, GameEvent, RoundListSnap, Snap } from "../../src/game/GameSession";
 
 export const flush = () => new Promise((r) => setTimeout(r, 0));
 export const snap = (data: unknown, fromCache = false): Snap => ({ exists: true, data, fromCache });
@@ -13,6 +13,7 @@ export type CommandRequest = Parameters<GameDeps["command"]>[1];
 export type Call = { appName: string; request: CommandRequest; at: number; reply(r: CommandResponseLoose): void; fail(e: unknown): void };
 
 export type Listen = { appName: string; path: string; at: number; next(s: Snap): void; error(e: unknown): void; closed: boolean };
+export type RoundListListen = { appName: string; path: string; at: number; next(s: RoundListSnap): void; error(e: unknown): void; closed: boolean };
 
 export function fakeGameDeps() {
   let now = 0;
@@ -35,6 +36,7 @@ export function fakeGameDeps() {
     appCheckGate: null as Promise<void> | null,
     refreshError: null as Error | null,
     listens: [] as Listen[],
+    roundListens: [] as RoundListListen[],
     reads: [] as { path: string; at: number }[],
     refreshes: 0,
     appCheckProbes: 0,
@@ -54,6 +56,8 @@ export function fakeGameDeps() {
     timerCount: () => timers.size,
     open: () => fake.listens.filter((l) => !l.closed),
     listener: (kind: "views" | "rounds" = "views") => fake.listens.filter((l) => l.path.includes(`/${kind}/`)).at(-1)!,
+    allRoundsListener: () => fake.roundListens.at(-1)!,
+    openAllRounds: () => fake.roundListens.filter((l) => !l.closed),
     async advance(ms: number) {
       const end = now + ms;
       for (;;) {
@@ -77,6 +81,11 @@ export function fakeGameDeps() {
     listen(appName, path, next, error) {
       const l: Listen = { appName, path, at: now, next, error, closed: false };
       fake.listens.push(l);
+      return () => void (l.closed = true);
+    },
+    listenRounds(appName, gameId, next, error) {
+      const l: RoundListListen = { appName, path: `games/${gameId}/rounds`, at: now, next, error, closed: false };
+      fake.roundListens.push(l);
       return () => void (l.closed = true);
     },
     read: async (_appName, path) => {

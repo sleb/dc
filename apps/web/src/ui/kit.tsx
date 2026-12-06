@@ -2,8 +2,9 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { t } from "../i18n/t";
 
-export const Screen = ({ id, children }: { id: string; children: ReactNode }) => (
-  <main data-screen={id} className="mx-auto flex min-h-dvh max-w-xl flex-col gap-4 p-4">
+/** `round` is the round number only (never card text or ids), for the E3 round-advance assertion. */
+export const Screen = ({ id, round, children }: { id: string; round?: number; children: ReactNode }) => (
+  <main {...(round === undefined ? {} : { "data-round": round })} data-screen={id} className="mx-auto flex min-h-dvh max-w-xl flex-col gap-4 p-4">
     {children}
   </main>
 );

@@ -1,0 +1,301 @@
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import type { GameViewLoose, ViewDocLoose } from "@dc/contracts";
+import { act } from "@testing-library/react";
+import { renderGame } from "../../test/game";
+import { fakeServices, G } from "../../test/fakes/fakeServices";
+import { flush, snap } from "../../test/fakes/fakeGameDeps";
+import { FIXTURE_NAMES, parsed, roundDoc } from "../../test/fixtures";
+import { screenFor } from "../game/screenFor";
+import { keys } from "../lib/storage";
+import { resetSessions } from "../session/sessionStore";
+import { GameBody } from "./Game";
+
+beforeEach(resetSessions);
+
+const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
+const live = (name: string) => parsed(name).view as Extract<GameViewLoose, { kind: "live" }>;
+
+function fakeSeen(resolved = 99) {
+  const fake = fakeServices();
+  fake.remembered.push({ gameId: G, role: "seat", name: "Me", lastOpenedAt: 1, lastSeenResolved: resolved, lastWaitingOnMe: false, lastSeenAt: 1 });
+  return fake;
+}
+
+async function render(name: string, resolved = 99) {
+  const fake = fakeSeen(resolved);
+  const v = await renderGame(<GameBody gameId={G} />, name, { fake });
+  await v.settle();
+  return v;
+}
+
+async function pushRound(v: Awaited<ReturnType<typeof render>>, doc: unknown) {
+  await act(async () => {
+    v.f.listener("rounds").next(snap(doc));
+    await flush();
+  });
+}
+
+async function pushAllRounds(v: Awaited<ReturnType<typeof render>>, docs: unknown[]) {
+  await act(async () => {
+    v.f.allRoundsListener().next({ docs: docs.map((d) => snap(d)), fromCache: false });
+    await flush();
+  });
+}
+
+const cards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card]")];
+const revealCards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card][data-submission-id]")];
+const revealIds = (v: { container: HTMLElement }) => revealCards(v).map((c) => c.getAttribute("data-submission-id"));
+
+describe("every committed fixture (R1, LLD 7 sections 7.1, 7.2, 11.1)", () => {
+  test("renders its screenFor screen with no error and no console output", async () => {
+    const calls: unknown[][] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => spyOn(console, m).mockImplementation((...args: unknown[]) => void calls.push([m, ...args])));
+    try {
+      for (const name of FIXTURE_NAMES) {
+        const v = await render(name);
+        expect([name, screen(v)]).toEqual([name, screenFor(live(name))]);
+        expect([name, v.container.querySelectorAll("main").length]).toEqual([name, 1]);
+        v.unmount();
+      }
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("an unknown turn still asks for an update", async () => {
+    const v = await render("lobby__player");
+    const doc = parsed("lobby__player");
+    const view = doc.view as Extract<GameViewLoose, { audience: "player" }>;
+    await v.push({ ...doc, view: { ...view, you: { ...view.you, turn: "new_turn" } } } as ViewDocLoose);
+    expect(screen(v)).toBe("unknown");
+    expect(v.getByRole("alert").textContent).toContain("Update needed");
+  });
+});
+
+describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
+  test("round, judge, green card, progress and the hand as one radiogroup with no owners", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    expect(screen(v)).toBe("hand");
+    expect(v.getByRole("heading", { name: /Round 2/ })).toBeDefined();
+    expect(v.container.textContent).toContain("Name1"); // the judge
+    expect(v.container.textContent).toContain("the green card");
+    expect(v.container.textContent).toContain("2 of 4 have played");
+    expect(v.getByRole("radiogroup", { name: "Your hand (7)" })).toBeDefined();
+    expect(v.getAllByRole("radio")).toHaveLength(7);
+    for (const c of cards(v)) for (const p of live("submitting__player-unsubmitted").players) expect(c.textContent).not.toContain(p.name);
+    expect(v.queryByRole("button", { name: /^Play "/ })).toBeNull();
+    expect(v.queryByRole("button", { name: /redraw/i })).toBeNull();
+    expect(v.queryByLabelText(/pitch/i)).toBeNull();
+  });
+
+  test("confirm reads Play \"X\" only once a card is selected and sends exactly one confirmSubmission", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    await act(async () => v.getAllByRole("radio")[2]!.click());
+    const button = v.getByRole("button", { name: 'Play "card c_00000000b6"' });
+    await act(async () => button.click());
+    expect(v.sent()).toEqual([["confirmSubmission", { cardId: "c_00000000b6" }]]);
+    expect(v.getAllByRole("radio")[2]!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("STALE keeps a still-present selection, clears a gone one, toasts and sends nothing more", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    await act(async () => v.getAllByRole("radio")[0]!.click());
+    await act(async () => v.getByRole("button", { name: /^Play "/ }).click());
+    await act(async () => {
+      v.f.calls.at(-1)!.reply({ ok: false, reason: "STALE", version: 10, sv: 1 });
+      await flush();
+    });
+    expect(v.getByRole("status").textContent).toContain("The round changed while you were choosing");
+    expect(v.getAllByRole("radio")[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(v.f.calls).toHaveLength(1);
+    v.unmount();
+
+    // A STALE reply after the selected id has left the hand clears it (no resurrection, no resend).
+    const gone = await render("submitting__player-unsubmitted");
+    await act(async () => gone.getAllByRole("radio")[0]!.click());
+    await act(async () => gone.getByRole("button", { name: /^Play "/ }).click());
+    const next = live("submitting__player-unsubmitted") as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    await gone.push({ ...parsed("submitting__player-unsubmitted"), view: { ...next, version: 10, you: { ...next.you, hand: next.you.hand.slice(1) } } } as ViewDocLoose);
+    await act(async () => {
+      gone.f.calls.at(-1)!.reply({ ok: false, reason: "STALE", version: 10, sv: 1 });
+      await flush();
+    });
+    expect(gone.getByRole("status").textContent).toContain("The round changed while you were choosing");
+    expect(gone.queryByRole("radio", { checked: true })).toBeNull();
+    expect(gone.fake.tab.get(keys.selection(G, 2))).toBeNull();
+    expect(gone.f.calls).toHaveLength(1);
+  });
+});
+
+describe("waiting screens (R3, R4, R7)", () => {
+  test("Submitted shows only your own play and the wait", async () => {
+    const v = await render("submitting__player-submitted");
+    expect(screen(v)).toBe("submitted");
+    expect(v.container.textContent).toContain("You played: card c_000000005q");
+    expect(v.container.textContent).toContain("Waiting for 2 more");
+    expect(v.queryAllByRole("radio")).toHaveLength(0);
+    expect(cards(v).filter((c) => c.getAttribute("data-kind") === "red")).toHaveLength(0);
+    expect(v.queryByText(/notifications/i)).toBeNull();
+    expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
+  });
+
+  test("Judge waiting names the judge, the green card and the played count, with no early reveal", async () => {
+    const v = await render("submitting__judge");
+    expect(screen(v)).toBe("judgeWait");
+    expect(v.container.textContent).toContain("You're judging");
+    expect(v.container.textContent).toContain("the green card");
+    expect(v.container.textContent).toContain("2 of 4 have played");
+    expect(v.queryByRole("button", { name: /reveal/i })).toBeNull();
+  });
+
+  test("Sit out names the judge and progress; Paused offers share and Me, never End game, and omits a null judge", async () => {
+    const sit = await render("submitting__player-sitting-out");
+    expect(screen(sit)).toBe("sitOut");
+    expect(sit.container.textContent).toContain("You're sitting this round out and will be dealt in next round");
+    expect(sit.container.textContent).toContain("Judge: Name1");
+    expect(sit.container.textContent).toContain("1 of 3 have played");
+    sit.unmount();
+
+    const paused = await render("paused__judge");
+    expect(screen(paused)).toBe("paused");
+    expect(paused.container.textContent).toContain("Paused until a third player joins");
+    expect(paused.getByRole("button", { name: "Share" })).toBeDefined();
+    expect(paused.getByRole("link", { name: "My seat" })).toBeDefined();
+    expect(paused.queryByRole("button", { name: /end game/i })).toBeNull();
+    paused.unmount();
+
+    const noJudge = await render("paused__no-judge-player");
+    expect(noJudge.container.textContent).toContain("Paused until a third player joins");
+    expect(noJudge.container.textContent).not.toContain("Judge:");
+  });
+});
+
+describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
+  test("the judge's reveal is in reveal order, keyed by submissionId, with no owner inside a card", async () => {
+    const name = "judging__judge";
+    const v = await render(name);
+    expect(screen(v)).toBe("judgeReveal");
+    const view = live(name);
+    expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
+    for (const c of cards(v)) for (const p of view.players) expect(c.textContent).not.toContain(p.name);
+    expect(v.container.textContent).toContain("PITCH-P3"); // variant on
+    expect(v.queryByRole("button", { name: /pass judging/i })).toBeNull();
+
+    await act(async () => {
+      const next = { ...view, version: 10, players: [...view.players].reverse() };
+      await v.push({ ...parsed(name), version: 10, view: next } as ViewDocLoose);
+    });
+    expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
+  });
+
+  test("the judge confirms one pick; the bar prompts and then names the selected card", async () => {
+    const v = await render("judging__judge");
+    const prompt = v.getByRole("button", { name: "Pick a winner" });
+    expect((prompt as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => v.getAllByRole("radio")[1]!.click());
+    const button = v.getByRole("button", { name: 'Pick "card c_000000005q" as the winner' });
+    await act(async () => button.click());
+    expect(v.sent()).toEqual([["pickWinner", { submissionId: "c_000000005q" }]]);
+  });
+
+  test("a withdrawn selected card is cleared with the neutral toast, the prompt returns and nothing is resent", async () => {
+    const name = "judging__judge";
+    const v = await render(name);
+    await act(async () => v.getAllByRole("radio")[1]!.click());
+    expect(v.getByRole("button", { name: 'Pick "card c_000000005q" as the winner' })).toBeDefined();
+    const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const shrunk = { ...view, version: 10, round: { ...view.round!, reveal: view.round!.reveal!.filter((c) => c.submissionId !== "c_000000005q") } };
+    await v.push({ ...parsed(name), version: 10, view: shrunk } as ViewDocLoose);
+    expect(v.getByRole("status").textContent).toContain("A card was withdrawn");
+    expect(v.container.textContent).not.toContain("The round changed while you were choosing");
+    expect(v.queryByRole("radio", { checked: true })).toBeNull();
+    expect(v.getByRole("button", { name: "Pick a winner" })).toBeDefined();
+    expect(v.sent()).toEqual([]);
+  });
+
+  test("a non-judge sees the same order read-only; Yours is only their own card and only when they played", async () => {
+    const submitter = await render("judging__player-submitter");
+    expect(screen(submitter)).toBe("judgingWait");
+    expect(revealIds(submitter)).toEqual(live("judging__player-submitter").round!.reveal!.map((c) => c.submissionId));
+    expect(submitter.queryAllByRole("radio")).toHaveLength(0);
+    expect(submitter.getByRole("group", { name: "3 cards in. Pick your favorite." })).toBeDefined();
+    const own = cards(submitter).filter((c) => c.textContent?.includes("Yours"));
+    expect(own.map((c) => c.getAttribute("data-submission-id"))).toEqual(["c_000000008i"]);
+    expect(submitter.container.textContent).toContain("Waiting for the judge to pick");
+
+    const spectator = await render("judging__player-non-submitter");
+    expect(cards(spectator).filter((c) => c.textContent?.includes("Yours"))).toHaveLength(0);
+  });
+});
+
+describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
+  const boardFixtures = ["lobby__spectator", "writing__spectator", "submitting__spectator", "submitting__unseatedHost", "judging__spectator", "judging__unseatedHost", "paused__spectator", "paused__unseatedHost", "finished__spectator"];
+
+  for (const name of boardFixtures) {
+    test(`${name} is read-only with scores sorted by score then join order`, async () => {
+      const v = await render(name, name.startsWith("finished") ? 0 : 99);
+      expect(screen(v)).toBe("board");
+      expect(v.getByRole("heading", { name: "Spectating" })).toBeDefined();
+      expect(v.queryAllByRole("radio")).toHaveLength(0);
+      expect(v.container.querySelector("[data-submission-id]")).toBeNull();
+      expect(v.queryByRole("button", { name: /vote/i })).toBeNull();
+      expect(v.queryByRole("link", { name: "Host console" })).toBeNull();
+      expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
+
+      const view = live(name);
+      const scores = [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder).map((p) => p.name);
+      expect(v.getByRole("list", { name: "Scores" }).querySelectorAll("[data-name]").length).toBe(scores.length);
+      expect([...v.getByRole("list", { name: "Scores" }).querySelectorAll("[data-name]")].map((e) => e.textContent)).toEqual(scores);
+      if (view.round === null) expect(cards(v)).toHaveLength(0);
+      else expect(v.container.textContent).toContain(view.round.green.text);
+    });
+  }
+
+  test("a disabled spectator doc shows the unavailable copy, not a skeleton for ever", async () => {
+    const fak = fakeSeen();
+    const v = await renderGame(<GameBody gameId={G} />, null, { fake: fak });
+    await v.push({ ...parsed("lobby__spectator"), view: null } as ViewDocLoose);
+    expect(screen(v)).toBe("board");
+    expect(v.container.textContent).toContain("Spectating isn't available");
+  });
+});
+
+describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
+  test("finished: winner, scores, People's Choice and podium texts from the all-rounds docs; a missing doc omits only that text", async () => {
+    const v = await render("finished__player");
+    expect(screen(v)).toBe("over");
+    const view = live("finished__player");
+    expect(v.container.textContent).toContain("Name2");
+    expect(v.container.textContent).toContain("3"); // the winner's score
+    expect(v.container.textContent).toContain("People's Choice");
+    expect(v.container.textContent).toContain("Finished");
+    expect(v.queryByRole("link", { name: /history/i })).toBeNull();
+    expect(v.queryByRole("button", { name: /end game|delete/i })).toBeNull();
+    expect(v.queryByRole("button", { name: /vote/i })).toBeNull();
+
+    await pushAllRounds(v, [
+      roundDoc(1, { plays: [{ playerId: "p_aaaaaaac", cardId: "c_000000005q", text: "Podium one", pitch: null }] }),
+      roundDoc(2, { plays: [{ playerId: "p_aaaaaaac", cardId: "c_000000005r", text: "Podium two", pitch: null }] }),
+      // round 3 is deliberately absent: its podium row keeps its rank and omits only the text.
+    ]);
+    expect(v.container.textContent).toContain("Podium one");
+    expect(v.container.textContent).toContain("Podium two");
+    expect(v.container.querySelectorAll("[data-podium] li")).toHaveLength(view.awards!.podium.length);
+  });
+
+  test("ended says the host ended it and shows ENDED copy", async () => {
+    const v = await render("ended__player");
+    expect(screen(v)).toBe("over");
+    expect(v.container.textContent).toContain("The host ended this game");
+    expect(v.container.textContent).toContain("Ended");
+  });
+
+  test("the result panel for the last resolved round is rendered inside Over and dismisses", async () => {
+    const v = await render("finished__player", 0);
+    await pushRound(v, roundDoc(3));
+    expect(v.getByRole("button", { name: "Dismiss" })).toBeDefined();
+    await act(async () => v.getByRole("button", { name: "Dismiss" }).click());
+    expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+});

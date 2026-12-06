@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { tmp } from "../functions/scripts/fixtures";
 
 const WEB = join(import.meta.dir, "../apps/web");
@@ -75,5 +76,21 @@ describe("web build", () => {
     expect(staging.code).toBe(0);
     const [wired, shipped] = [await allText(emulator.out), await allText(staging.out)];
     expect(markers.map((m) => [m, wired.includes(m), shipped.includes(m)])).toEqual(markers.map((m) => [m, true, false]));
+  }, SLOW);
+
+  // LLD 7 section 10.1, WC16 (B1): the writing prompts are a lazy chunk, absent from the entry, under 60 KB gzip.
+  test("V6 the writing prompts are a lazy chunk, absent from the entry and under 60 KB gzip", async () => {
+    const b = await build("staging");
+    expect({ code: b.code, log: b.code === 0 ? "" : b.log }).toEqual({ code: 0, log: "" });
+    const html = await readFile(join(b.out, "index.html"), "utf8");
+    const files = await readdir(b.out, { recursive: true, withFileTypes: true });
+    const js = files.filter((f) => f.isFile() && f.name.endsWith(".js")).map((f) => join(f.parentPath, f.name));
+    const chunks = await Promise.all(js.map(async (file) => ({ file, text: await readFile(file, "utf8") })));
+    const prompt = chunks.find((c) => c.text.includes("A surprisingly aggressive pigeon"));
+    expect(prompt).toBeDefined();
+    // The entry is what `index.html` references; the prompt chunk must not be one of those files.
+    expect(html).not.toContain(basename(prompt!.file));
+    const gzip = gzipSync(await readFile(prompt!.file), { level: 9 }).length;
+    expect(gzip).toBeLessThanOrEqual(60_000);
   }, SLOW);
 });

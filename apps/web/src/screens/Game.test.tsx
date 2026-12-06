@@ -21,16 +21,48 @@ describe("GameBody", () => {
     expect(v.getByRole("button", { name: "Retry" })).toBeDefined();
   });
 
-  // T7: after the lobby the screens are not built (5.5 replaces the placeholder).
-  test("T7 the lobby, then a placeholder naming no screen that exists yet", async () => {
+  // T7/W3: 5.5 built `write` and `ready`; 5.6 replaced the round screens' placeholders.
+  test("T7 the lobby, then the write, ready and submitted screens", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
     expect(screen(v)).toBe("lobby");
-    const started = parsed("writing__player-writer");
-    const view = { ...started.view!, version: 20 };
-    await v.push({ ...started, version: 20, view } as ViewDocLoose);
+    const writing = parsed("writing__player-writer");
+    await v.push({ ...writing, version: 20, view: { ...writing.view!, version: 20 } } as ViewDocLoose);
     expect(screen(v)).toBe("write");
-    expect(v.container.textContent).toContain("The game has started");
+    expect(v.getByRole("heading", { name: "Write your cards" })).toBeDefined();
+    expect(v.container.textContent).not.toContain("The game has started");
+
+    const finished = parsed("writing__player-finished");
+    await v.push({ ...finished, version: 21, view: { ...finished.view!, version: 21 } } as ViewDocLoose);
+    expect(screen(v)).toBe("ready");
+    expect(v.getByRole("heading", { name: "You're ready" })).toBeDefined();
+
+    const submitted = parsed("submitting__player-submitted");
+    await v.push({ ...submitted, version: 22, view: { ...submitted.view!, version: 22 } } as ViewDocLoose);
+    expect(screen(v)).toBe("submitted");
+    expect(v.container.textContent).toContain("You played: card c_000000005q");
+    expect(v.container.textContent).not.toContain("The game has started");
     expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
+  });
+
+  // Every 5.6 screen key is a real screen, never the "started" placeholder.
+  test("T7 every round key routes to its screen", async () => {
+    const cases = [
+      ["hand", "submitting__player-unsubmitted"],
+      ["submitted", "submitting__player-submitted"],
+      ["judgeWait", "submitting__judge"],
+      ["judgeReveal", "judging__judge"],
+      ["judgingWait", "judging__player-submitter"],
+      ["sitOut", "submitting__player-sitting-out"],
+      ["paused", "paused__judge"],
+      ["over", "finished__player"],
+      ["board", "submitting__spectator"],
+    ] as const;
+    for (const [key, fixture] of cases) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      expect([key, screen(v)]).toEqual([key, key]);
+      expect([key, v.container.textContent?.includes("The game has started")]).toEqual([key, false]);
+      v.unmount();
+    }
   });
 
   test("T7 an unknown turn asks for an update", async () => {

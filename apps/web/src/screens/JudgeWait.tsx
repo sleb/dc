@@ -1,0 +1,26 @@
+// Judge waiting (LLD 7 section 7.2): the judge sees the green card and who has played. Early reveal is 5.7's.
+import { Link } from "wouter";
+import { useGameSession } from "../game/GameSession";
+import { t } from "../i18n/t";
+import { Screen, Title } from "../ui/kit";
+import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+
+export function JudgeWait() {
+  const game = useGameSession();
+  const view = useLiveView();
+  const player = view?.audience === "player" ? view : null;
+  const round = player?.round ?? null;
+  if (!player || !round) return null;
+  return (
+    <Screen id="judgeWait" round={round.number}>
+      <header className="flex items-start justify-between gap-2">
+        <Title>{t("round.heading", { n: round.number })}</Title>
+        <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+      </header>
+      <JudgeLine view={player} />
+      <p>{t("round.judgeWait", { text: round.green.text })}</p>
+      <GreenCard view={player} />
+      <Progress view={player} />
+    </Screen>
+  );
+}

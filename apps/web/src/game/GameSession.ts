@@ -1,4 +1,4 @@
-import { RoundDocLooseSchema, ViewDocLooseSchema, type ClientCommandType, type CommandResponseLoose, type GameViewLoose } from "@dc/contracts";
+import { RoundDocLooseSchema, ViewDocLooseSchema, type ClientCommandType, type CommandResponseLoose, type GameViewLoose, type RoundDocLoose } from "@dc/contracts";
 import { createContext, useContext } from "react";
 import { checkEnvelope, probeAppCheck } from "../app/blocked";
 import { createCommandClient, type Outcome } from "../commands/client";
@@ -14,12 +14,16 @@ import { createRoundWatcher } from "./rounds";
 import { applyCommandResult, applyViewDoc, connState, initialGameState, type GameState, type ViewSource } from "./viewReducer";
 
 export type Snap = { exists: boolean; data: unknown; fromCache: boolean };
+/** One all-rounds query delivery; `docs` is the whole collection, ordered by `round`. */
+export type RoundListSnap = { docs: Snap[]; fromCache: boolean };
 export type GameEvent = "visibility" | "pageshow" | "online" | "offline";
 /** Everything the data layer touches outside the process; `game/live.ts` binds it. */
 export type GameDeps = {
   /** The signed-in uid on the named app, after Auth has restored. */
   uid(appName: string): Promise<string | null>;
   listen(appName: string, path: string, next: (s: Snap) => void, error: (e: unknown) => void): () => void;
+  /** The all-rounds query on `games/{id}/rounds`, ordered by `round`; Over and History follow it (LLD 7 section 4.1). */
+  listenRounds(appName: string, gameId: string, next: (s: RoundListSnap) => void, error: (e: unknown) => void): () => void;
   /** A read that must come from the server. */
   read(appName: string, path: string): Promise<Snap>;
   appCheckToken(appName: string): Promise<unknown>;
@@ -70,6 +74,7 @@ export class GameSession {
 
   private path: string | undefined;
   private unlisten: (() => void) | undefined;
+  private allRoundsUnlisten: (() => void) | undefined;
   private retryTimer: (() => void) | undefined;
   private pollTimer: (() => void) | undefined;
   private confirmTimer: (() => void) | undefined;
@@ -127,10 +132,19 @@ export class GameSession {
     return this.poll().catch(() => {});
   }
 
+  /**
+   * Over follows the whole rounds collection once (LLD 7 section 4.1): the podium needs every round's texts, not one
+   * one-shot read. A query error leaves the last good map; dispose detaches it with the single-doc watcher.
+   */
+  followAllRounds(): void {
+    if (this.signal.aborted || this.allRoundsUnlisten) return;
+    this.allRoundsUnlisten = this.deps.listenRounds(this.appName, this.gameId, (s) => this.readAllRounds(s), () => {});
+  }
+
   dispose(): void {
     if (this.signal.aborted) return;
     this.controller.abort();
-    for (const off of [this.unlisten, this.retryTimer, this.pollTimer, this.confirmTimer, ...this.offs]) off?.();
+    for (const off of [this.unlisten, this.allRoundsUnlisten, this.retryTimer, this.pollTimer, this.confirmTimer, ...this.offs]) off?.();
     this.rounds.stop();
     this.client.halt();
   }
@@ -202,6 +216,20 @@ export class GameSession {
     const doc = RoundDocLooseSchema.safeParse(snap.data);
     if (!doc.success) return this.publish({ updateNeeded: true });
     this.publish({ rounds: new Map(this.writer.get().rounds).set(doc.data.round, doc.data) });
+  }
+
+  /** A whole query delivery: envelope check, loose parse, keyed by `round`. Any bad doc keeps the last good map. */
+  private readAllRounds(snap: RoundListSnap): void {
+    if (this.signal.aborted) return;
+    const all = new Map<number, RoundDocLoose>();
+    for (const doc of snap.docs) {
+      if (!doc.exists) continue;
+      if (checkEnvelope(doc.data)) return blockApp("schema");
+      const parsed = RoundDocLooseSchema.safeParse(doc.data);
+      if (!parsed.success) return this.publish({ updateNeeded: true });
+      all.set(parsed.data.round, parsed.data);
+    }
+    this.publish({ allRounds: all });
   }
 
   private publish(patch: Partial<GameState> = {}): void {

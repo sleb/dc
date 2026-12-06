@@ -9,11 +9,23 @@ import { startSession, useSession } from "../session/sessionStore";
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
 import { GameSheets } from "../ui/Sheets";
+import { Board } from "./Board";
+import { Hand } from "./Hand";
 import { Join } from "./Join";
+import { JudgeReveal } from "./JudgeReveal";
+import { JudgeWait } from "./JudgeWait";
+import { JudgingWait } from "./JudgingWait";
 import { Lobby } from "./Lobby";
 import { MeLive } from "./Me";
 import { NeedsLink } from "./NeedsLink";
+import { Over } from "./Over";
+import { Paused } from "./Paused";
+import { Ready } from "./Ready";
+import { ResultPanel } from "./ResultPanel";
+import { SitOut } from "./SitOut";
+import { Submitted } from "./Submitted";
 import { SwitchSeat } from "./SwitchSeat";
+import { Write } from "./Write";
 
 const placeholder = (id: string, text: string) => (
   <Screen id={id}>
@@ -38,33 +50,64 @@ function GameStatus() {
   );
 }
 
-/** An open game by its latest view; the screens after the lobby are placeholders until 5.5. */
+const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
+
+/** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
   const view = useGame((s) => s.view);
+  const unavailable = useGame((s) => s.spectatorUnavailable);
   const key = view ? screenFor(view) : null;
   const loading = (
     <Screen id="game">
       <Loading {...(slowAfterMs !== undefined && { slowAfterMs })} />
     </Screen>
   );
+  const body = key === null ? (
+    unavailable ? <Board /> : loading
+  ) : key === "lobby" ? (
+    <Lobby />
+  ) : key === "write" ? (
+    <Write />
+  ) : key === "ready" ? (
+    <Ready />
+  ) : key === "hand" ? (
+    <Hand />
+  ) : key === "submitted" ? (
+    <Submitted />
+  ) : key === "judgeWait" ? (
+    <JudgeWait />
+  ) : key === "judgeReveal" ? (
+    <JudgeReveal />
+  ) : key === "judgingWait" ? (
+    <JudgingWait />
+  ) : key === "sitOut" ? (
+    <SitOut />
+  ) : key === "paused" ? (
+    <Paused />
+  ) : key === "board" ? (
+    <Board />
+  ) : key === "over" ? (
+    <Over />
+  ) : key === "unknown" ? (
+    <Screen id="unknown">
+      <p role="alert">{t("update.needed")}</p>
+    </Screen>
+  ) : (
+    <Screen id={key}>
+      <Title>{t("game.started")}</Title>
+      <p>{t("game.notBuilt")}</p>
+      {view?.audience === "player" && <Link href={`/g/${gameId}/me`} className="underline">{t("screen.me")}</Link>}
+    </Screen>
+  );
   return (
     <>
       <GameStatus />
-      {key === null ? (
-        loading
-      ) : key === "lobby" ? (
-        <Lobby />
-      ) : key === "unknown" ? (
-        <Screen id="unknown">
-          <p role="alert">{t("update.needed")}</p>
-        </Screen>
-      ) : (
-        <Screen id={key}>
-          <Title>{t("game.started")}</Title>
-          <p>{t("game.notBuilt")}</p>
-          {view?.audience === "player" && <Link href={`/g/${gameId}/me`} className="underline">{t("screen.me")}</Link>}
-        </Screen>
+      {key !== null && PANEL_KEYS.has(key) && (
+        <div className="mx-auto w-full max-w-xl px-4">
+          <ResultPanel />
+        </div>
       )}
+      {body}
     </>
   );
 }

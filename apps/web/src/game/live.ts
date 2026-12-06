@@ -1,7 +1,7 @@
 // The only data-layer module that touches Firestore, Auth, App Check, timers and the window; `session/live.ts` is its
 // session counterpart. Unit tests inject fakes instead; the end-to-end specs in `e2e/` are what prove this wiring.
 import { getToken } from "firebase/app-check";
-import { doc, getFirestore, onSnapshot, type DocumentSnapshot } from "firebase/firestore";
+import { collection, doc, getFirestore, onSnapshot, orderBy, query, type DocumentSnapshot } from "firebase/firestore";
 import { appCheckOf, defaultApp, deleteGameApp, gameApp } from "../firebase/apps";
 import { authOf } from "../firebase/auth";
 import { safeSession } from "../lib/storage";
@@ -21,6 +21,12 @@ export const realGameDeps = (): GameDeps => ({
     return auth.currentUser?.uid ?? null;
   },
   listen: (appName, path, next, error) => onSnapshot(ref(appName, path), { includeMetadataChanges: true }, (s) => next(toSnap(s)), error),
+  listenRounds: (appName, gameId, next, error) =>
+    onSnapshot(
+      query(collection(getFirestore(appFor(appName)), `games/${gameId}/rounds`), orderBy("round")),
+      (s) => next({ docs: s.docs.map((d) => ({ exists: d.exists(), data: d.data(), fromCache: d.metadata.fromCache })), fromCache: s.metadata.fromCache }),
+      error,
+    ),
   read: async (appName, path) => toSnap(await serverGet(ref(appName, path))),
   async appCheckToken(appName) {
     const check = appCheckOf(appFor(appName));

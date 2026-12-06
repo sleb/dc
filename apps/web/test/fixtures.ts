@@ -15,7 +15,16 @@ export function variant(name: string, over: { viewsRev?: number; version?: numbe
   return { ...d, ...envelope, view } as ViewDocLoose;
 }
 
-export const roundDoc = (round: number): RoundDocLoose => ({
-  schema: 1, round, judgeId: "p_aaaaaaaa", winnerId: "p_aaaaaaab", winnerCardId: "c_aaaaaaaaaa",
-  green: { id: "c_aaaaaaaaab", text: "Sticky" }, plays: [], absent: [], resolvedAt: 1, redacted: false,
-});
+/** A resolved round for the result panel and Over's podium: composed in tests, never a committed fixture. */
+export const roundDoc = (round: number, over: Partial<RoundDocLoose> = {}): RoundDocLoose => {
+  const cardId = `c_0000000w${String(round).padStart(2, "0")}`;
+  return {
+    schema: 1, round, judgeId: "p_aaaaaaab", winnerId: "p_aaaaaaac", winnerCardId: cardId,
+    green: { id: `c_0000000g${String(round).padStart(2, "0")}`, text: `Green ${round}` },
+    plays: [
+      { playerId: "p_aaaaaaac", cardId, text: `Winning ${round}`, pitch: null },
+      { playerId: "p_aaaaaaaa", cardId: `c_0000000p${String(round).padStart(2, "0")}`, text: `Other ${round}`, pitch: null },
+    ],
+    absent: ["p_aaaaaaad"], resolvedAt: round, redacted: false, ...over,
+  };
+};

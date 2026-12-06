@@ -8,7 +8,10 @@ export type GameState = {
   view: GameViewLoose | null;
   viewsRev: number;
   draftRegion: DraftRegion;
+  /** The single-doc watcher's latest resolved round. */
   rounds: ReadonlyMap<number, RoundDocLoose>;
+  /** Over's all-rounds query: every round doc, keyed by `round` (LLD 7 section 4.1). */
+  allRounds: ReadonlyMap<number, RoundDocLoose>;
   /** A server read or a command result has applied; never goes back. Commands wait for it (WC14). */
   confirmed: boolean;
   /** Display only. */
@@ -17,7 +20,7 @@ export type GameState = {
   spectatorUnavailable: boolean;
 };
 export const initialGameState: GameState = {
-  view: null, viewsRev: 0, draftRegion: { seq: 0, draft: null }, rounds: new Map(), confirmed: false, conn: "connecting", updateNeeded: false, spectatorUnavailable: false,
+  view: null, viewsRev: 0, draftRegion: { seq: 0, draft: null }, rounds: new Map(), allRounds: new Map(), confirmed: false, conn: "connecting", updateNeeded: false, spectatorUnavailable: false,
 };
 export type ViewSource = "cache" | "server" | "poll";
 
