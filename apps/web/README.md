@@ -59,7 +59,7 @@ Convention: an effectful function takes its dependencies last (`fn(args, deps = 
 
 - `re2js-stub.js` replaces `re2js` in the bundle through the alias in `vite.config.ts` (entry budget). Re-check it on a Firebase upgrade: LLD 7 section 10.1.
 - The writing prompts are a dynamic import from `screens/Write`, so they are a lazy chunk; `scripts/web-build.test.ts` V6 fails if they move into the entry or exceed 60 KB gzip (LLD 7 section 10.1).
-- The 5.8 staging entry measures 287.2 KB gzip of the 300 KB budget; `sw.js` is 0.7 KB gzip (13 precache entries) and CSS 3.9 KB. `HostConsole` (3.3 KB), `History` (1.1 KB), `HostHome` (2.2 KB), `HostFinish` (0.8 KB), `emailLink` (0.5 KB) and the writing prompts (0.8 KB) are lazy chunks, all under 4 KB gzip. `bun run build:web && bun scripts/check-web-size.ts` is the check (LLD 7 section 10.1).
+- The 5.8 staging entry measures 287.5 KB gzip of the 300 KB budget; `sw.js` is 0.7 KB gzip (13 precache entries) and CSS 3.9 KB. `HostConsole` (3.3 KB), `History` (1.1 KB), `HostHome` (2.2 KB), `HostFinish` (0.8 KB), `emailLink` (0.5 KB) and the writing prompts (0.8 KB) are lazy chunks, all under 4 KB gzip. `bun run build:web && bun scripts/check-web-size.ts` is the check (LLD 7 section 10.1).
 - The worker is `/sw.js` from `src/sw/sw.ts` (vite-plugin-pwa `injectManifest`); `src/sw/register.ts` hand-rolls registration and the update flow, so `workbox-window` stays out of the entry. It has no push code (M6).
 - `tsconfig.json` covers `src` (no Node or Bun types), `tsconfig.test.json` the tests and `test/`, `tsconfig.node.json` only `vite.config.ts`.
 - `test/setup.ts` registers happy-dom and is preloaded by `test:web` only (the root `test` process must stay DOM-free; a leak guard enforces it).
