@@ -66,7 +66,8 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     if (!before) return;
     if (shouldMoveFocus(before.key, key, cause)) focusScreenHeading(key!);
     const message = announcement(before.view, view, cause);
-    if (message !== null) setAnnounced(message);
+    // Always write the region (empty included): a repeat of the same line after a pause must still be a DOM change.
+    setAnnounced(message ?? "");
   }, [key, view, cause]);
 
   const loading = (

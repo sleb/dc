@@ -8,8 +8,9 @@ import { parsed } from "../../test/fixtures";
 import { openSheet, resetUi } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
+import { resetCommandNotice } from "./commandUi";
 
-beforeEach(() => (resetSessions(), resetUi()));
+beforeEach(() => (resetSessions(), resetUi(), resetCommandNotice()));
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
 
 describe("GameBody", () => {
@@ -64,6 +65,23 @@ describe("GameBody", () => {
       expect([key, v.container.textContent?.includes("The game has started")]).toEqual([key, false]);
       v.unmount();
     }
+  });
+
+  // A4/§9.2: a pause and resume can produce the same line again; the mounted region must change the DOM each time.
+  test("T7 the mounted live region announces the same waited-on line again after a pause", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only')!;
+    const at = (name: string, version: number): ViewDocLoose => {
+      const doc = parsed(name);
+      return { ...doc, version, view: doc.view === null ? null : { ...doc.view, version } } as ViewDocLoose;
+    };
+    expect(region().textContent).toBe("");
+    await v.push(at("submitting__player-unsubmitted", 30));
+    expect(region().textContent).toContain("It's your turn");
+    await v.push(at("submitting__player-submitted", 31));
+    expect(region().textContent).toBe("");
+    await v.push(at("submitting__player-unsubmitted", 32));
+    expect(region().textContent).toContain("It's your turn");
   });
 
   test("T7/H1 the round headers link the host to the console, and only the host", async () => {
