@@ -8,6 +8,20 @@ test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
+type RefusalWindow = Window & { __sawRefusal?: boolean };
+
+/** Records the refusal even if the view listener unmounts the hand screen before the assertion runs. */
+async function watchForRefusal(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as RefusalWindow;
+    w.__sawRefusal = false;
+    const check = () => {
+      if (document.body.innerText.includes("You've already played a card this round.")) w.__sawRefusal = true;
+    };
+    check();
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+}
 
 async function pollScreen(pages: Page[], name: string): Promise<Page> {
   let found: Page | undefined;
@@ -111,16 +125,35 @@ test("two tabs on one seat submit exactly one card", async ({ page, device }) =>
   for (const p of [page, ana, sam]) await writeAll(p);
   // Either joiner may be the judge: the race runs on whichever one is on the hand screen.
   const hand = await pollScreen([ana, sam], "hand");
+  const other = [ana, sam].find((p) => p !== hand)!;
 
   const tab = await hand.context().newPage();
   await tab.goto(game.invite);
   await expect(screen(tab, "hand")).toBeVisible({ timeout: 30_000 });
+  await watchForRefusal(hand);
+  await watchForRefusal(tab);
 
-  const submit = async (p: Page) => {
+  // Hold the second tab's request until the first has been accepted, so the race is deterministic: the held tab is the
+  // loser and its ALREADY_SUBMITTED information must survive the screen change.
+  let release!: () => void;
+  let holding = false;
+  await tab.route("**/command", async (route) => {
+    if (!holding) {
+      holding = true;
+      await new Promise<void>((resolve) => (release = resolve));
+    }
+    await route.continue();
+  });
+  const choose = async (p: Page) => {
     await screen(p, "hand").locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
   };
-  await Promise.all([submit(hand), submit(tab)]);
+  await choose(tab);
+  await expect.poll(() => holding).toBe(true);
+  await choose(hand);
+  // The hand's own response proves it won before the held tab's request is allowed out; that request is now the loser.
+  await expect(screen(hand, "submitted")).toBeVisible({ timeout: 30_000 });
+  release();
 
   // One command wins; both tabs converge on the same single submission.
   for (const p of [hand, tab]) {
@@ -129,4 +162,9 @@ test("two tabs on one seat submit exactly one card", async ({ page, device }) =>
   }
   const own = await Promise.all([hand, tab].map((p) => screen(p, "submitted").textContent()));
   expect(own[0]).toBe(own[1]);
+
+  const sawRefusal = await tab.evaluate(() => (window as RefusalWindow).__sawRefusal === true);
+  expect(sawRefusal).toBe(true);
+  // The other non-judge's view still has one submission in the open round.
+  await expect(other.getByText(/1 of 2 have played/)).toBeVisible({ timeout: 30_000 });
 });

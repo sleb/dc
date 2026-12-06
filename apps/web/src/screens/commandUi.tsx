@@ -5,7 +5,14 @@ import type { Message, Outcome } from "../commands/client";
 import type { PayloadOf, Slot } from "../commands/intent";
 import { useCommand, useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
+import { createStore, useStore } from "../lib/store";
+import { Toast } from "../ui/Toast";
 import { Button, ErrorText } from "../ui/kit";
+
+type Notice = { gameId: string; message: Message };
+/** The rejection that must survive a screen change: tab B's ALREADY_SUBMITTED is information shown alongside the view. */
+const noticeStore = createStore<{ notice: Notice | null }>({ notice: null });
+export const resetCommandNotice = (): void => noticeStore.set({ notice: null });
 
 export function useSend() {
   const game = useGameSession();
@@ -13,10 +20,24 @@ export function useSend() {
   const send = async <T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Promise<Outcome> => {
     setError(null);
     const outcome = await game.send(type, payload);
-    if (outcome.kind === "rejected" || outcome.kind === "failed") setError(outcome.message);
+    if (outcome.kind === "rejected" || outcome.kind === "failed") {
+      setError(outcome.message);
+      if (outcome.kind === "rejected" && outcome.reason === "ALREADY_SUBMITTED") noticeStore.set({ notice: { gameId: game.gameId, message: outcome.message } });
+    }
     return outcome;
   };
   return { send, error: error && <ErrorText>{t(error.key, error.params)}</ErrorText> };
+}
+
+/** Game-level so the losing tab's "already played" information is still on screen once the view shows Submitted. */
+export function CommandNotice({ gameId }: { gameId: string }) {
+  const notice = useStore(noticeStore, (s) => s.notice);
+  if (!notice || notice.gameId !== gameId) return null;
+  return (
+    <div className="mx-auto w-full max-w-xl px-4">
+      <Toast onDismiss={resetCommandNotice}>{t(notice.message.key, notice.message.params)}</Toast>
+    </div>
+  );
 }
 
 /** True while the slot takes no new tap: nothing confirmed yet (WC14), or a command on its way. */
