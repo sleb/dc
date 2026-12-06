@@ -71,6 +71,8 @@ export class GameSession {
   readonly signal: AbortSignal = this.controller.signal;
 
   private readonly client: ReturnType<typeof createCommandClient>;
+  /** Commands this tab has sent and not yet settled; a snapshot during one is held for the response (the cause race). */
+  readonly inFlight = createStore({ count: 0 });
   /** What each command slot is doing. */
   readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get" | "subscribe">;
 
@@ -120,7 +122,13 @@ export class GameSession {
    * pending while the slot is `still_trying`: drive spinners from `commands`, not from the promise.
    */
   send<T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Promise<Outcome> {
-    return this.client.send(type, payload);
+    // A listener snapshot can land before the response for the same command. Hold it for the response, so the own cause
+    // and its screen change are not lost to a "remote" application (LLD 7 section 9.2).
+    this.inFlight.set((s) => ({ count: s.count + 1 }));
+    const pending = this.client.send(type, payload);
+    const settle = () => this.inFlight.set((s) => ({ count: Math.max(0, s.count - 1) }));
+    void pending.then(settle, settle);
+    return pending;
   }
 
   /** The manual Retry: sends the slot's request again now, with the same key. */
@@ -395,6 +403,11 @@ export function useGameSession(): GameSession {
 }
 export function useCommand(slot: Slot): SlotState | undefined {
   return useStore(useGameSession().commands, (s) => s.slots[slot]);
+}
+
+/** How many commands this tab has sent and not yet settled (the listener-first cause race). */
+export function useOwnPending(): number {
+  return useStore(useGameSession().inFlight, (s) => s.count);
 }
 /** `select` must return a stable value for an unchanged state (`useSyncExternalStore`). */
 export function useGame<T>(select: (s: GameState) => T): T {

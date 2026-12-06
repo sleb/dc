@@ -40,6 +40,19 @@ describe("focus on screen change (A3, LLD 7 section 9.2)", () => {
     expect(document.activeElement).toBe(h1(v, "submitted"));
   });
 
+  test("an own confirm still focuses when the listener snapshot lands first", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted");
+    await playCard(v);
+    const doc = parsed("submitting__player-submitted");
+    await act(async () => {
+      v.f.listener().next({ exists: true, data: { ...doc, view: { ...doc.view!, version: 10 } }, fromCache: false });
+      await flush();
+    });
+    expect(v.container.querySelector('[data-screen="submitted"]')).not.toBeNull();
+    await v.reply(submitted(10));
+    expect(document.activeElement).toBe(h1(v, "submitted"));
+  });
+
   test("a remote change to the same screen does not move focus", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted");
     const first = v.container.querySelector('[data-screen="hand"]');

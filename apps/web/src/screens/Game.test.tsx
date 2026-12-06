@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { ViewDocLoose } from "@dc/contracts";
+import type { CommandResponseLoose, GameViewLoose, ViewDocLoose } from "@dc/contracts";
 import { act } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
@@ -82,6 +82,20 @@ describe("GameBody", () => {
     expect(region().textContent).toBe("");
     await v.push(at("submitting__player-unsubmitted", 32));
     expect(region().textContent).toContain("It's your turn");
+  });
+
+  test("T7 an own judge pick does not announce when the result snapshot lands first", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
+    const before = parsed("judging__judge").view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    await act(async () => v.getAllByRole("radio")[0]!.click());
+    await act(async () => v.getByRole("button", { name: /^Pick "/ }).click());
+    const next = { ...before, version: before.version + 1, resolved: before.resolved + 1 };
+    const doc = parsed("judging__judge");
+    await v.push({ ...doc, version: next.version, view: next } as ViewDocLoose);
+    const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only');
+    expect(region()?.textContent).toBe(""); // the held snapshot must not announce the viewer's own pick
+    await v.reply({ ok: true, version: next.version, replay: false, sv: 1, view: next } as CommandResponseLoose);
+    expect(region()?.textContent).toBe("");
   });
 
   test("T7/H1 the round headers link the host to the console, and only the host", async () => {

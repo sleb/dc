@@ -4,7 +4,7 @@ import { Link, Redirect } from "wouter";
 import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
 import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
-import { GameContext, useGame } from "../game/GameSession";
+import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
 import { ConnectionChip } from "../ui/ConnectionChip";
@@ -54,6 +54,7 @@ const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "ju
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
   const view = useGame((s) => s.view);
   const cause = useGame((s) => s.cause);
+  const ownPending = useOwnPending();
   const unavailable = useGame((s) => s.spectatorUnavailable);
   const key = view ? screenFor(view) : null;
   const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
@@ -63,13 +64,15 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // remote transition into a waited-on state or a new result is announced once.
   useEffect(() => {
     const before = previous.current;
+    // A snapshot that beats our own command response is not remote: wait for the response, which carries the own cause.
+    if (before !== null && ownPending > 0 && cause !== "own") return;
     previous.current = { key, view };
     if (!before) return;
     if (shouldMoveFocus(before.key, key, cause)) focusScreenHeading(key!);
     const message = announcement(before.view, view, cause);
     // Always write the region (empty included): a repeat of the same line after a pause must still be a DOM change.
     setAnnounced(message ?? "");
-  }, [key, view, cause]);
+  }, [key, view, cause, ownPending]);
 
   const loading = (
     <Screen id="game">
