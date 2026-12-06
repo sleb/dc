@@ -33,9 +33,11 @@ export type Services = {
     profile(): Promise<CallResponse<"hostProfile">>;
     games(after?: CallRequest<"listGamesByHost">["after"]): Promise<CallResponse<"listGamesByHost">>;
     create(req: CallRequest<"createGame">): Promise<CallResponse<"createGame">>;
+    reissueRejoinLink(req: CallRequest<"reissueRejoinLink">): Promise<CallResponse<"reissueRejoinLink">>;
+    deleteGame(req: CallRequest<"deleteGame">): Promise<CallResponse<"deleteGame">>;
   };
   lobbyInfo(gameId: string): Promise<CallResponse<"lobbyInfo">>;
-  registry: Pick<Registry, "listGames" | "getSeat" | "getGame" | "markSeenResolved">;
+  registry: Pick<Registry, "listGames" | "getSeat" | "getGame" | "markSeenResolved" | "deleteSeat" | "deleteGame">;
   rememberHost(gameId: string, name: string): Promise<void>;
   copy(text: string): Promise<void>;
   /** `navigator.share`, where there is one. */
