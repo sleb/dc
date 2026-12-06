@@ -4,6 +4,8 @@ import type { Draft, GameViewLoose, RoundDocLoose, ViewDocLoose } from "@dc/cont
 
 export type ConnState = "connecting" | "live" | "saved" | "offline" | "reconnecting";
 export type DraftRegion = { seq: number; draft: Draft | null };
+/** Who changed the screen: the viewer's own command result, a remote snapshot, or nothing to do. */
+export type ChangeCause = "own" | "remote" | null;
 export type GameState = {
   view: GameViewLoose | null;
   viewsRev: number;
@@ -18,9 +20,11 @@ export type GameState = {
   conn: ConnState;
   updateNeeded: boolean;
   spectatorUnavailable: boolean;
+  /** LLD 7 section 9.2: set by the writer on each application, read once by the focus/announcement effect. */
+  cause: ChangeCause;
 };
 export const initialGameState: GameState = {
-  view: null, viewsRev: 0, draftRegion: { seq: 0, draft: null }, rounds: new Map(), allRounds: new Map(), confirmed: false, conn: "connecting", updateNeeded: false, spectatorUnavailable: false,
+  view: null, viewsRev: 0, draftRegion: { seq: 0, draft: null }, rounds: new Map(), allRounds: new Map(), confirmed: false, conn: "connecting", updateNeeded: false, spectatorUnavailable: false, cause: null,
 };
 export type ViewSource = "cache" | "server" | "poll";
 
@@ -39,13 +43,13 @@ export function applyViewDoc(s: GameState, d: ViewDocLoose, src: ViewSource): Ga
   if (s.view && older(d.view.version, d.viewsRev, s.view.version, s.viewsRev)) return draftRegion === s.draftRegion ? s : { ...s, draftRegion };
   // A cached view does not lift "unavailable": a denied spectator re-attaching may still paint one.
   const spectatorUnavailable = src === "cache" && s.spectatorUnavailable;
-  return { ...s, view: d.view, viewsRev: d.viewsRev, draftRegion, confirmed: s.confirmed || src !== "cache", spectatorUnavailable };
+  return { ...s, view: d.view, viewsRev: d.viewsRev, draftRegion, confirmed: s.confirmed || src !== "cache", spectatorUnavailable, cause: "remote" };
 }
 
 /** A command response carries a bare view: ordered by `view.version` only; `response.version` is not an ordering key. */
 export function applyCommandResult(s: GameState, r: { view: GameViewLoose; version: number }): GameState {
   if (s.view && r.view.version < s.view.version) return s;
-  return { ...s, view: r.view, confirmed: true };
+  return { ...s, view: r.view, confirmed: true, cause: "own" };
 }
 
 export type ConnFacts = { online: boolean; confirmFailed: boolean; errored: boolean; hasView: boolean; fromCache: boolean };

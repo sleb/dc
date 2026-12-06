@@ -122,9 +122,9 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     const game = holds.get(G);
     const doc = raw("lobby__player");
     await act(async () => (f.listener().next(snap(doc, true)), flush()));
-    expect(v.getByRole("status").textContent).toBe("Saved copy");
+    expect(v.getAllByRole("status").map((el) => el.textContent).join(" ")).toContain("Saved copy");
     await act(async () => (f.listener().next(snap(doc)), flush()));
-    expect(v.queryByRole("status")).toBeNull();
+    expect(v.getAllByRole("status").map((el) => el.textContent).filter(Boolean)).toEqual([]);
     await act(async () => (f.listener().next(snap({ schema: 1 })), flush()));
     expect(v.getByRole("alert").textContent).toContain("Update needed");
     for (const path of [ROUTES.history(G), ROUTES.me(G), ROUTES.game(G)]) {

@@ -1,11 +1,15 @@
 // The `/g/:id*` routes' screens by session status, then by view (LLD 7 sections 3.2 and 7.1).
-import { useContext } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link, Redirect } from "wouter";
+import type { GameViewLoose } from "@dc/contracts";
+import { announcement } from "../game/announce";
+import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame } from "../game/GameSession";
 import { screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
+import { LiveRegion } from "../ui/LiveRegion";
 import { GameSheets } from "../ui/Sheets";
 import { Board } from "./Board";
 import { Departed } from "./Departed";
@@ -48,8 +52,23 @@ const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "ju
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
   const view = useGame((s) => s.view);
+  const cause = useGame((s) => s.cause);
   const unavailable = useGame((s) => s.spectatorUnavailable);
   const key = view ? screenFor(view) : null;
+  const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
+  const [announced, setAnnounced] = useState("");
+
+  // LLD 7 section 9.2: an own action's screen change moves focus to the new heading; a remote change never does, and a
+  // remote transition into a waited-on state or a new result is announced once.
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = { key, view };
+    if (!before) return;
+    if (shouldMoveFocus(before.key, key, cause)) focusScreenHeading(key!);
+    const message = announcement(before.view, view, cause);
+    if (message !== null) setAnnounced(message);
+  }, [key, view, cause]);
+
   const loading = (
     <Screen id="game">
       <Loading {...(slowAfterMs !== undefined && { slowAfterMs })} />
@@ -95,6 +114,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   return (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
+      <LiveRegion>{announced}</LiveRegion>
       {key !== null && PANEL_KEYS.has(key) && (
         <div className="mx-auto w-full max-w-xl px-4">
           <ResultPanel />
@@ -116,7 +136,7 @@ export function Game({ gameId }: { gameId: string }) {
         </Screen>
       );
     if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-    if (s.status === "needsLink") return <NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} />;
+    if (s.status === "needsLink") return <NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} />;
     if (s.status === "invite") return <Join gameId={gameId} />;
     if (s.status === "gone") return <Gone />;
     if (s.status === "departed") return <Departed reason={s.reason} />;
