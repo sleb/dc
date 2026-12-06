@@ -28,7 +28,10 @@ export function Over() {
       <ResultPanel />
       <header className="flex items-start justify-between gap-2">
         <Title>{t("over.title")}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+        <span className="flex gap-3">
+          <Link href={`/g/${game.gameId}/history`} className="underline">{t("history.link")}</Link>
+          <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+        </span>
       </header>
       <h2 className="text-xl font-semibold">{t(ended ? "over.ended" : "over.finished")}</h2>
       {ended && <p>{t("over.endedBody")}</p>}
