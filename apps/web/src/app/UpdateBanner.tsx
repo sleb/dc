@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { t } from "../i18n/t";
-import { applyUpdate, dismissSv, requestRegistrationUpdate, setNeedRefresh, useVersionState } from "./version";
+import { applyUpdate, dismissSv, requestRegistrationUpdate, setNeedRefresh, setOfflineReady, useVersionState } from "./version";
 
 /**
  * The one non-blocking banner (LLD 7 sections 8.4-8.5): the service worker's update prompt, the soft `sv` warning and the
@@ -9,15 +9,25 @@ import { applyUpdate, dismissSv, requestRegistrationUpdate, setNeedRefresh, useV
 export function UpdateBanner({
   check = requestRegistrationUpdate,
   update = applyUpdate,
+  offlineNoteMs = 8_000,
 }: {
   check?: () => void | Promise<void>;
   update?: () => Promise<void>;
+  /** How long the non-blocking "Ready to work offline" note stays up (LLD 7 section 8.4). */
+  offlineNoteMs?: number;
 }) {
   const { soft, needRefresh, offlineReady } = useVersionState();
 
   useEffect(() => {
     if (soft !== null) void check();
   }, [soft, check]);
+
+  // The note is informational and must not sit on the page for the rest of the session.
+  useEffect(() => {
+    if (!offlineReady) return;
+    const timer = setTimeout(() => setOfflineReady(false), offlineNoteMs);
+    return () => clearTimeout(timer);
+  }, [offlineReady, offlineNoteMs]);
 
   if (soft === null && !needRefresh && !offlineReady) return null;
 

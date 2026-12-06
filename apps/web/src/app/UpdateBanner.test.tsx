@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { CONTRACT_V } from "@dc/contracts";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { dismissSv, raiseSv, resetVersion, setNeedRefresh, setOfflineReady } from "./version";
 import { UpdateBanner } from "./UpdateBanner";
 
@@ -41,5 +41,12 @@ describe("UpdateBanner (A5/A6, LLD 7 sections 8.4 and 8.5)", () => {
     const v = render(<UpdateBanner check={() => {}} />);
     await act(async () => setOfflineReady(true));
     expect(v.getByRole("status").textContent).toContain("Ready to work offline");
+  });
+
+  test("the offline-ready note clears after it has been shown", async () => {
+    const v = render(<UpdateBanner check={() => {}} offlineNoteMs={10} />);
+    await act(async () => setOfflineReady(true));
+    expect(v.getByRole("status").textContent).toContain("Ready to work offline");
+    await waitFor(() => expect(v.queryByRole("status")).toBeNull());
   });
 });
