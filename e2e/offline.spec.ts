@@ -43,6 +43,20 @@ test("the precached shell paints the cached view offline, and reconnect enables 
   await joinByCode(ana, game.code, "Ana");
   await joinByCode(sam, game.code, "Sam");
   await page.getByRole("button", { name: "Start game" }).click();
+
+  // A dirty draft typed before the connection drops: the online event must flush it to the server, so a reload with the
+  // local mirror removed still shows the text.
+  await expect(screen(ana, "write")).toBeVisible();
+  await ana.getByRole("textbox", { name: "Red card 1", exact: true }).fill("Offline draft");
+  await ana.context().setOffline(true);
+  await ana.waitForTimeout(2_000);
+  await ana.context().setOffline(false);
+  await ana.waitForTimeout(2_000);
+  await ana.evaluate((gameId) => localStorage.removeItem(`dc.draft.${gameId}`), game.gameId);
+  await ana.reload();
+  await expect(screen(ana, "write")).toBeVisible({ timeout: 30_000 });
+  await expect(ana.getByRole("textbox", { name: "Red card 1", exact: true })).toHaveValue("Offline draft", { timeout: 30_000 });
+
   for (const p of [page, ana, sam]) await writeAll(p);
   // Either joiner may be the round's judge: the offline proof uses whichever one is on the hand screen.
   const hand = await pollScreen([ana, sam], "hand");
@@ -62,8 +76,29 @@ test("the precached shell paints the cached view offline, and reconnect enables 
   await screen(hand, "hand").locator('[role="radio"]').first().click();
   const play = hand.getByRole("button", { name: /^Play "/ });
   await expect(play).toBeEnabled({ timeout: 30_000 });
+
+  // Hold the command across a second offline window: the first request fails offline, and `client.online()` resumes it
+  // with the same key after the connection returns.
+  let firstCommand = true;
+  await hand.route("**/command", async (route) => {
+    if (firstCommand) {
+      firstCommand = false;
+      await offline.setOffline(true);
+      await route.abort("internetdisconnected");
+      return;
+    }
+    await route.continue();
+  });
   await play.click();
+  await hand.waitForTimeout(1_000);
+  await expect(screen(hand, "submitted")).toHaveCount(0);
+  await offline.setOffline(false);
   await expect(screen(hand, "submitted")).toBeVisible({ timeout: 30_000 });
+  await expect(hand.getByText(/You played:/)).toBeVisible();
+
+  // The view holds exactly one submission: the other non-judge still sees one of two played.
+  const other = [ana, sam].find((p) => p !== hand)!;
+  await expect(other.getByText(/1 of 2 have played/)).toBeVisible({ timeout: 30_000 });
 });
 
 test("two tabs on one seat submit exactly one card", async ({ page, device }) => {
