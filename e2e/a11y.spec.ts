@@ -138,9 +138,8 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   const result = resultPage!.locator("[data-result]");
   const screenBox = resultPage!.locator("[data-screen]");
   const dismiss = result.getByRole("button", { name: "Dismiss" });
-  const barBox = await resultPage!.locator("[data-confirm-bar]").first().boundingBox();
-  expect(barBox, "the result page shows its confirm bar").not.toBeNull();
-  let screenBefore: Box | null = null;
+  const bar = resultPage!.locator("[data-confirm-bar]").first();
+  let screenTop: Box | null = null;
   try {
     for (const scheme of ["light", "dark"] as const) {
       await resultPage!.evaluate((theme) => {
@@ -155,18 +154,25 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       const toastBox = await result.boundingBox();
       expect(toastBox, `toast (${scheme})`).not.toBeNull();
       expect((await dismiss.boundingBox())!.height, `Dismiss (${scheme})`).toBeGreaterThanOrEqual(44);
-      expect(intersects(toastBox!, barBox!), `the toast covers the confirm bar (${scheme})`).toBe(false);
       const greenBox = await green.boundingBox();
       expect(greenBox, `the green card box (${scheme})`).not.toBeNull();
       expect(intersects(toastBox!, greenBox!), `the toast covers the green card (${scheme})`).toBe(false);
+      // The bar is sticky: scroll to the bottom so it sits on the viewport edge. That is where an assumed rather than a
+      // measured inset let the toast cover the action (the defect this check caught).
+      await resultPage!.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(bar, `the confirm bar (${scheme})`).toBeInViewport();
+      const barBox = await bar.boundingBox();
+      expect(barBox, `the confirm bar box (${scheme})`).not.toBeNull();
+      expect(intersects(toastBox!, barBox!), `the toast covers the confirm bar (${scheme})`).toBe(false);
       if (scheme === "dark") {
-        screenBefore = before;
+        screenTop = before;
+        await resultPage!.evaluate(() => window.scrollTo(0, 0));
         // Opening the disclosure must not push the action below the panel's fold (#115 review 4821445433).
         await resultPage!.locator("[data-result] summary").click();
         await expect(dismiss).toBeInViewport();
         await dismiss.click();
         await expect(result).toHaveCount(0);
-        expect(await screenBox.boundingBox()).toEqual(screenBefore);
+        expect(await screenBox.boundingBox()).toEqual(screenTop);
       }
     }
   } finally {
