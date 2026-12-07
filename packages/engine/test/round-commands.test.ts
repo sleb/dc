@@ -240,28 +240,35 @@ describe("P1 the pitch (7.1, 5.4; guard 8 since #25, the full matrix is in moder
 });
 
 describe("R3 closeSubmissions (7.1, 8.3)", () => {
-  test("the judge may close; so may the host who is not the judge, seated or not; reason closed; the absent players keep their hands", () => {
+  test("the host who is not the judge may close, seated or not; reason closed; the absent players keep their hands", () => {
     const g = submitting({ submitted: [2] });
-    for (const who of [1, 0]) {
-      const v = accepted(g, close, as(who));
-      expect(v.events).toEqual([{ t: "SubmissionsClosed", round: 1, judgeId: pid(1), reason: "closed" }]);
-      expect(v.state.round).toMatchObject({ phase: "JUDGING", revealOrder: [cid(206)], changedAtVersion: g.version + 1 });
-      expect(v.state.players[3]?.hand).toHaveLength(7);
-      expect(v.state.players[0]?.hand).toHaveLength(7);
-    }
+    const v = accepted(g, close, as(0));
+    expect(v.events).toEqual([{ t: "SubmissionsClosed", round: 1, judgeId: pid(1), reason: "closed" }]);
+    expect(v.state.round).toMatchObject({ phase: "JUDGING", revealOrder: [cid(206)], changedAtVersion: g.version + 1 });
+    expect(v.state.players[3]?.hand).toHaveLength(7);
+    expect(v.state.players[0]?.hand).toHaveLength(7);
     expect(accepted(unseat(g, 0), close, as(0)).state.round?.phase).toBe("JUDGING");
+  });
+
+  test("the host who is the judge may close (#114)", () => {
+    const g = roundGame({ judge: 0, submitted: [2] });
+    expect(accepted(g, close, as(0)).state.round?.phase).toBe("JUDGING");
+  });
+
+  test("a judge who is not the host may not close, with or without submissions (#114)", () => {
+    expect(rejected(submitting({ submitted: [2] }), close, as(1))).toStrictEqual({ code: "NOT_AUTHORIZED" });
+    expect(rejected(submitting(), close, as(1))).toStrictEqual({ code: "NOT_AUTHORIZED" });
   });
 
   test("a shuffle of the played cards, once", () => {
     const g = submitting({ submitted: [0, 2] });
     const rng = recordingRng("c");
-    accepted(g, close, as(1, { rng }));
+    accepted(g, close, as(0, { rng }));
     expect(rng.log).toEqual([["shuffle", 2]]);
   });
 
   test("zero submissions: NOT_PLAYABLE no_submissions (after the role checks)", () => {
     const g = submitting();
-    expect(rejected(g, close, as(1))).toStrictEqual({ code: "NOT_PLAYABLE", detail: "no_submissions" });
     expect(rejected(g, close, as(0))).toStrictEqual({ code: "NOT_PLAYABLE", detail: "no_submissions" });
     expect(rejected(g, close, as(2))).toStrictEqual({ code: "NOT_AUTHORIZED" });
   });
@@ -271,20 +278,20 @@ describe("R3 closeSubmissions (7.1, 8.3)", () => {
     expect(rejected(g, close, as(3))).toStrictEqual({ code: "NOT_AUTHORIZED" });
     expect(rejected(g, close, ctxFor({ actor: userActor("stranger") }))).toStrictEqual({ code: "NOT_AUTHORIZED" });
     expect(rejected(g, close, ctxFor({ actor: { kind: "system" } }))).toStrictEqual({ code: "NOT_AUTHORIZED" });
-    expect(rejected(judging(), close, as(1))).toStrictEqual({ code: "WRONG_PHASE" });
+    expect(rejected(judging(), close, as(0))).toStrictEqual({ code: "WRONG_PHASE" });
     for (const phase of ["LOBBY", "WRITING", "FINISHED", "ENDED"] as const) expect(rejected(makeGame({ phase, players: [makePlayer(0), makePlayer(1), makePlayer(2)] }), close, as(0))).toStrictEqual({ code: "WRONG_PHASE" });
-    expect(rejected(g, { type: "closeSubmissions", expectedVersion: V - 1 }, as(1))).toStrictEqual({ code: "STALE" });
+    expect(rejected(g, { type: "closeSubmissions", expectedVersion: V - 1 }, as(0))).toStrictEqual({ code: "STALE" });
     expect(rejected(g, { type: "closeSubmissions", expectedVersion: V - 1 }, ctxFor({ actor: userActor("stranger") }))).toStrictEqual({ code: "NOT_AUTHORIZED" });
-    expect(rejected(g, { type: "closeSubmissions", expectedVersion: "5" }, as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
-    expect(rejected({ ...g, paused: true }, close, as(1))).toStrictEqual({ code: "PAUSED" });
+    expect(rejected(g, { type: "closeSubmissions", expectedVersion: "5" }, as(0))).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    expect(rejected({ ...g, paused: true }, close, as(0))).toStrictEqual({ code: "PAUSED" });
   });
 
   test("closing twice: the second is WRONG_PHASE, or STALE when it still carries the old expectedVersion (the close changed the round, guard 3 first)", () => {
     const g = submitting({ submitted: [2] });
-    const closed = accepted(g, close, as(1)).state;
-    expect(rejected(closed, { type: "closeSubmissions" }, as(1))).toStrictEqual({ code: "WRONG_PHASE" });
-    expect(rejected(closed, { type: "closeSubmissions", expectedVersion: closed.round?.changedAtVersion }, as(1))).toStrictEqual({ code: "WRONG_PHASE" });
-    expect(rejected(closed, close, as(1))).toStrictEqual({ code: "STALE" });
+    const closed = accepted(g, close, as(0)).state;
+    expect(rejected(closed, { type: "closeSubmissions" }, as(0))).toStrictEqual({ code: "WRONG_PHASE" });
+    expect(rejected(closed, { type: "closeSubmissions", expectedVersion: closed.round?.changedAtVersion }, as(0))).toStrictEqual({ code: "WRONG_PHASE" });
+    expect(rejected(closed, close, as(0))).toStrictEqual({ code: "STALE" });
   });
 });
 
