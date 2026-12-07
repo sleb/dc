@@ -95,11 +95,11 @@ describe("ResultPanel", () => {
     expect(capped.className).toContain("overflow-y-auto");
     expect(capped.className).toContain("max-h-");
 
-    // A newer resolved round starts a fresh toast with the disclosure closed again.
+    // A newer resolved round, with its doc already here, starts a fresh toast with the disclosure closed again.
+    await pushRound(v, roundDoc(2));
     const doc = parsed("submitting__player-submitted");
     const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
     await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
-    await pushRound(v, roundDoc(2));
     expect(v.container.textContent).toContain("Round 2");
     expect(v.container.querySelector("details")!.open).toBe(false);
   });
