@@ -50,12 +50,13 @@ export async function request(url: string, init: { method?: string; headers?: Re
   return parsed;
 }
 
-export function callCallable(project: string): CallFn {
+/** `urlFor` is the callable URL; the default is the deployed Cloud Functions host, the seat CLI overrides it for the emulator. */
+export function callCallable(project: string, urlFor: (name: string) => string = (name) => `https://${REGION}-${project}.cloudfunctions.net/${name}`): CallFn {
   return async (name, data, appCheckToken, headers) => {
     const requestHeaders: Record<string, string> = { "Content-Type": "application/json" };
     if (appCheckToken !== undefined) requestHeaders["X-Firebase-AppCheck"] = appCheckToken;
     if (headers) Object.assign(requestHeaders, headers);
-    const res = await fetch(`https://${REGION}-${project}.cloudfunctions.net/${name}`, {
+    const res = await fetch(urlFor(name), {
       method: "POST",
       headers: requestHeaders,
       body: JSON.stringify({ data }),

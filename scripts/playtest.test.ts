@@ -19,9 +19,11 @@ const SECRETS = {
   refresh: "sentinel-refresh-token-5",
   refresh2: "sentinel-refresh-token-6",
   secret: "sentinelRejoinSecret22", // 22 base64url characters, as `#k=` requires
-  joinKey: "sentinel-join-key-8",
+  joinKey: "5e5e5e5e-5e5e-4e5e-8e5e-5e5e5e5e5e5e",
 };
 const ALL = Object.values(SECRETS);
+/** A version 4 UUID, as the envelope's idempotency key requires. */
+const U = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const NOW = Date.parse("2026-12-06T12:00:00.000Z");
 const PROJECT = "deepcuts-staging";
 
@@ -51,7 +53,7 @@ function harness(over: Partial<PlaytestDeps> = {}, replies: Record<string, CallR
     out: (line) => h.out.push(line),
     err: (line) => h.err.push(line),
     now: () => NOW,
-    uuid: () => `uuid-${(n += 1)}`,
+    uuid: () => U((n += 1)),
     mintToken: () => SECRETS.debug,
     stateDir: "/state",
     state: {
@@ -183,7 +185,7 @@ test("P4 join registers, exchanges, calls joinGame, signs in, stores the session
   const call = h.calls[0];
   expect(call?.name).toBe("joinGame");
   expect(call?.appCheck).toBe(SECRETS.appCheck);
-  expect(call?.data).toEqual({ v: 1, target: { gameId: GID }, displayName: "Bot", idempotencyKey: "uuid-1" });
+  expect(call?.data).toEqual({ v: 1, target: { gameId: GID }, displayName: "Bot", idempotencyKey: U(1) });
   expect(stateOf(h)).toEqual({ v: 1, project: PROJECT, gameId: GID, playerId: P1, refreshToken: SECRETS.refresh, rejoinSecret: SECRETS.secret });
   expect(JSON.parse(h.out.join("\n"))).toMatchObject({ ok: true, seat: "s1", gameId: GID, playerId: P1, version: 3 });
 });
@@ -222,11 +224,11 @@ test("P4 a sign-in that fails after a successful join leaves the session stored 
 test("P4 a join whose outcome is unknown keeps its key, and the next join reuses it; a seat already joined is refused", async () => {
   const lost = await run(joinArgv, { call: async () => { throw new Error("socket closed"); } });
   expect(lost.code).toBe(1);
-  expect(stateOf(lost.h)["joinKey"]).toBe("uuid-1");
-  expect(lost.text).not.toContain("uuid-1");
+  expect(stateOf(lost.h)["joinKey"]).toBe(U(1));
+  expect(lost.text).not.toContain(U(1));
   const again = await run(joinArgv, {}, {}, { "/state/s1.json": lost.h.files.get("/state/s1.json") as string });
   expect(again.code).toBe(0);
-  expect(again.h.calls[0]?.data["idempotencyKey"]).toBe("uuid-1");
+  expect(again.h.calls[0]?.data["idempotencyKey"]).toBe(U(1));
   expect(stateOf(again.h)["joinKey"]).toBeUndefined();
 
   const twice = await run(joinArgv, {}, {}, withSession);
@@ -310,7 +312,7 @@ test("P7 command sends a strict-valid envelope with a fresh key and the seat's I
   expect(call.idToken).toBe(SECRETS.id);
   expect(call.appCheck).toBe(SECRETS.appCheck);
   expect(CommandEnvelopeSchema.safeParse(call.data).success).toBe(true);
-  expect(call.data).toEqual({ v: 1, gameId: GID, idempotencyKey: "uuid-1", type: "saveDraft", payload: { red: ["a"], green: [] } });
+  expect(call.data).toEqual({ v: 1, gameId: GID, idempotencyKey: U(1), type: "saveDraft", payload: { red: ["a"], green: [] } });
   expect(JSON.parse(h.out.join("\n"))).toMatchObject({ ok: true, version: 8, replay: false });
 });
 
@@ -344,8 +346,8 @@ test("P7 a STALE rejection is printed once and never resent", async () => {
 });
 
 test("P7 --key reuses the idempotency key; a transport failure is an error that does not resend", async () => {
-  const { h } = await run(["command", "redraw", "--key", "my-key-1", "--seat", "s1"], {}, {}, withSession);
-  expect(h.calls[0]?.data["idempotencyKey"]).toBe("my-key-1");
+  const { h } = await run(["command", "redraw", "--key", U(77), "--seat", "s1"], {}, {}, withSession);
+  expect(h.calls[0]?.data["idempotencyKey"]).toBe(U(77));
   const lost = await run(["command", "redraw", "--seat", "s1"], { call: async () => { throw new Error("socket closed"); } }, {}, withSession);
   expect(lost.code).toBe(1);
   expect(lost.h.err.join("")).toContain("--key");
@@ -455,9 +457,9 @@ test("P9 cleanup --all and --seat remove stored sessions without leaving, and ne
 // P2: no secret reaches stdout, stderr or an error
 // ---------------------------------------------------------------------------------------------------------------------
 
-const leaky = `boom ${ALL.join(" ")}`;
-const throwing = (): never => {
-  throw new Error(leaky);
+// A failing effect throws what a real one does: a message echoing what it was sent. Anything the CLI sent, it must redact.
+const echoing = (...args: unknown[]): never => {
+  throw new Error(`boom ${JSON.stringify(args)}`);
 };
 const subcommands: { argv: string[]; seed?: Record<string, string> }[] = [
   { argv: joinArgv },
@@ -472,31 +474,32 @@ const subcommands: { argv: string[]; seed?: Record<string, string> }[] = [
 ];
 const failures: [string, Partial<PlaytestDeps>][] = [
   ["nothing", {}],
-  ["registerDebugToken", { registerDebugToken: throwing }],
-  ["exchangeDebugToken", { exchangeDebugToken: throwing }],
-  ["call", { call: throwing }],
-  ["signInWithCustomToken", { signInWithCustomToken: throwing }],
-  ["refreshIdToken", { refreshIdToken: throwing }],
-  ["readViewDoc", { readViewDoc: throwing }],
-  ["listDebugTokens", { listDebugTokens: throwing }],
-  ["release", { registerDebugToken: async () => throwing }],
+  ["registerDebugToken", { registerDebugToken: echoing }],
+  ["exchangeDebugToken", { exchangeDebugToken: echoing }],
+  ["call", { call: echoing }],
+  ["signInWithCustomToken", { signInWithCustomToken: echoing }],
+  ["refreshIdToken", { refreshIdToken: echoing }],
+  ["readViewDoc", { readViewDoc: echoing }],
+  ["listDebugTokens", { listDebugTokens: echoing }],
+  ["release", { registerDebugToken: async (token) => async () => echoing(token) }],
 ];
 
 test("P2 no sentinel secret reaches stdout or stderr for any subcommand, with every effect failing in turn", async () => {
   for (const { argv, seed } of subcommands) {
     for (const [label, over] of failures) {
-      const { text } = await run(argv, { mintToken: () => SECRETS.debug, ...over }, {}, seed);
+      const { text } = await run(argv, { mintToken: () => SECRETS.debug, ...(argv[0] === "join" ? { uuid: () => SECRETS.joinKey } : {}), ...over }, {}, seed);
       for (const secret of ALL) expect(`${argv.join(" ")} / ${label}: ${text.includes(secret) ? secret : "clean"}`).toBe(`${argv.join(" ")} / ${label}: clean`);
     }
   }
 });
 
 test("P2 a server rejection that echoes a secret is redacted, and a successful run prints none", async () => {
-  const echo = ok({ ok: false, reason: "INVALID_ARGUMENT", detail: `see ${SECRETS.custom} ${SECRETS.id}`, version: 1, sv: 1 });
+  const echo = ok({ ok: false, reason: "INVALID_ARGUMENT", detail: `see ${SECRETS.id} ${SECRETS.appCheck} ${SECRETS.refresh} ${SECRETS.secret}`, version: 1, sv: 1 });
   const { text } = await run(["command", "redraw", "--seat", "s1"], {}, { command: echo }, withSession);
   for (const secret of ALL) expect(text).not.toContain(secret);
+  expect(text).toContain("<redacted>");
   for (const { argv, seed } of subcommands) {
-    const { text: okText } = await run(argv, {}, {}, seed);
+    const { text: okText } = await run(argv, argv[0] === "join" ? { uuid: () => SECRETS.joinKey } : {}, {}, seed);
     for (const secret of ALL) expect(okText).not.toContain(secret);
   }
 });
