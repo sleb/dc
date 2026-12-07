@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ViewDocLooseSchema } from "@dc/contracts";
-import { PROJECT, fakeAppCheck } from "./support/emulator";
+import { PROJECT, db, fakeAppCheck } from "./support/emulator";
 import { clear } from "./store/support/harness";
 import { FIXTURE_IDS } from "./store/support/fixture-names";
 import { realDeps } from "../../scripts/playtest";
@@ -103,6 +103,20 @@ test("each seat sends one command and gets the server's typed answer", () => {
     expect(r.code).toBe(1);
     expect(json(r)).toMatchObject({ ok: false, reason: "WRONG_PHASE" });
   }
+});
+
+test("round prints a seeded resolved round from a fresh process, and a round that has not resolved fails (#117)", async () => {
+  // Seeds rounds/1 for the lobby game directly (the rules allow any signed-in read); no fixture finishes a game cheaply.
+  const seat = SEATS[0];
+  const saved = JSON.parse(await readFile(stateOf(seat), "utf8")) as { playerId: string };
+  await db.doc(`games/${GAME}/rounds/1`).set({ schema: 1, round: 1, judgeId: saved.playerId, winnerId: saved.playerId, winnerCardId: "c_0000000001", green: { id: "c_0000000900", text: "g" }, plays: [{ playerId: saved.playerId, cardId: "c_0000000001", text: "t", pitch: null }], absent: [], resolvedAt: 1, redacted: false });
+  const r = cli(["round", "--n", "1"], seat);
+  expect(r.err).toBe("");
+  expect(r.code).toBe(0);
+  expect(json(r)).toMatchObject({ ok: true, round: 1, winner: { playerId: saved.playerId, text: "t" }, green: { text: "g" } });
+  const missing = cli(["round", "--n", "7"], seat);
+  expect(missing.code).toBe(1);
+  expect(missing.err).toContain("has not resolved");
 });
 
 test("leave leaves the game and removes the state; a second leave is a no-op", async () => {

@@ -21,7 +21,16 @@ describe("Card", () => {
     const g = card(green);
     expect([g.getAttribute("data-kind"), g.getAttribute("data-shape")]).toEqual(["green", "pill"]);
     expect(g.textContent).toContain("GREEN");
-    expect(g.className).toContain("rounded-t-full");
+    expect(g.className).toContain("rounded-t-[26px]");
+    expect(g.className).toContain("rounded-b-lg");
+  });
+
+  test("green never uses a full radius, in any state, so a wrapped line cannot clip", () => {
+    for (const props of [{}, { interactive: true }, { interactive: true, selected: true }, { interactive: true, disabled: true }]) {
+      const g = card(render(<Card kind="green" text="Sticky" {...props} />));
+      expect(g.className).not.toMatch(/rounded[a-z-]*-full/);
+      expect(g.className).toContain("rounded-t-[26px]");
+    }
   });
 
   test("a result or podium card is static: no radio role and no aria-checked", () => {

@@ -149,7 +149,7 @@ describe("X1 decide is total", () => {
       return me.hand.includes((c as { cardId: string }).cardId) ? "accepted" : { code: "NOT_IN_HAND" };
     }
     if (c.type === "closeSubmissions") {
-      if (!isJudge && !isHost) return { code: "NOT_AUTHORIZED" };
+      if (!isHost) return { code: "NOT_AUTHORIZED" };
       if (versionBad) return { code: "INVALID_ARGUMENT" };
       return r.submissions.length === 0 ? { code: "NOT_PLAYABLE", detail: "no_submissions" } : "accepted";
     }

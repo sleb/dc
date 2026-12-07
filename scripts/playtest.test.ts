@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
-import { GID, P1, gameViews, viewDocs } from "../packages/contracts/test/fixtures/view";
+import { GID, P1, gameViews, roundDocs, viewDocs } from "../packages/contracts/test/fixtures/view";
 import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main } from "./playtest";
 import type { PlaytestDeps } from "./playtest";
 import type { CallResult } from "./staging-client";
@@ -84,6 +84,7 @@ function harness(over: Partial<PlaytestDeps> = {}, replies: Record<string, CallR
     signInWithCustomToken: async () => ({ idToken: SECRETS.id, refreshToken: SECRETS.refresh }),
     refreshIdToken: async () => ({ idToken: SECRETS.id, refreshToken: SECRETS.refresh2 }),
     readViewDoc: async () => ({ status: 200, doc: viewDocs["playerNoDraftRegion"] }),
+    readRoundDoc: async () => ({ status: 200, doc: roundDocs["plain"] }),
     ...over,
   };
   return h;
@@ -119,10 +120,10 @@ test("P1 a refused project exits 2 before any effect, for every subcommand", asy
     throw new Error("an effect ran before the guard");
   };
   const none: Partial<PlaytestDeps> = {
-    registerDebugToken: boom, exchangeDebugToken: boom, call: boom, signInWithCustomToken: boom, refreshIdToken: boom, readViewDoc: boom, listDebugTokens: boom, deleteDebugToken: boom,
+    registerDebugToken: boom, exchangeDebugToken: boom, call: boom, signInWithCustomToken: boom, refreshIdToken: boom, readViewDoc: boom, readRoundDoc: boom, listDebugTokens: boom, deleteDebugToken: boom,
     state: { read: boom, write: boom, remove: boom, list: boom },
   };
-  for (const argv of [["join", "--game", GID, "--name", "Bot"], ["view"], ["command", "leave"], ["rejoin"], ["leave"], ["leave", "--all"], ["cleanup"], ["cleanup", "--all"]]) {
+  for (const argv of [["join", "--game", GID, "--name", "Bot"], ["view"], ["command", "leave"], ["rejoin"], ["leave"], ["leave", "--all"], ["round", "--n", "2"], ["cleanup"], ["cleanup", "--all"]]) {
     const { code, text } = await run([...argv, "--project", "deepcuts-prod"], none);
     expect(code).toBe(2);
     expect(text).toContain("deepcuts-prod");
@@ -435,6 +436,27 @@ test("P9 leave treats an already-gone seat as left, but keeps the state on any o
   }
 });
 
+test("P9 leave after the game is over (WRONG_PHASE) exits 0, removes the state and says so; command still reports WRONG_PHASE", async () => {
+  const over = await run(["leave", "--seat", "s1"], {}, { command: rejection("WRONG_PHASE") }, withSession);
+  expect(over.code).toBe(0);
+  expect(over.h.files.size).toBe(0);
+  expect(JSON.parse(over.h.out.join(""))).toEqual({ ok: true, seat: "s1", left: false, note: "game over" });
+  const cmd = await run(["command", "redraw", "--seat", "s1"], {}, { command: rejection("WRONG_PHASE") }, withSession);
+  expect(cmd.code).toBe(1);
+  expect(cmd.h.files.size).toBe(1);
+  expect(cmd.h.out.join("")).toContain("WRONG_PHASE");
+});
+
+test("P9 leave --all mixes a finished game, a live seat and a kept failure", async () => {
+  const seed = { "/state/a.json": SESSION, "/state/b.json": SESSION, "/state/c.json": SESSION };
+  const answers = [rejection("WRONG_PHASE"), commanded, rejection("RATE_LIMITED")];
+  let i = 0;
+  const { code, h } = await run(["leave", "--all"], { call: async () => answers[i++] as CallResult }, {}, seed);
+  expect(code).toBe(1);
+  expect([...h.files.keys()]).toEqual(["/state/c.json"]);
+  expect(h.out.join("\n")).toContain('"note":"game over"');
+});
+
 test("P9 a transient refresh failure (network, 5xx, 429) keeps the state and never says the seat is gone", async () => {
   for (const message of ["fetch failed", "securetoken answered 503 UNAVAILABLE", "securetoken answered 429 TOO_MANY_ATTEMPTS_TRY_LATER"]) {
     const down: Partial<PlaytestDeps> = { refreshIdToken: async () => { throw new Error(message); } };
@@ -503,6 +525,84 @@ test("P9 cleanup --all and --seat remove stored sessions without leaving, and ne
 // P2: no secret reaches stdout, stderr or an error
 // ---------------------------------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------------------------------
+// P10 (issue #117): round, a rules-gated read of one resolved round
+// ---------------------------------------------------------------------------------------------------------------------
+
+const resolvedView = { ...(viewDocs["playerNoDraftRegion"] as Record<string, unknown>), view: { ...(gameViews["player"] as Record<string, unknown>), resolved: 2 } };
+const noViewRead: Partial<PlaytestDeps> = { readViewDoc: async () => { throw new Error("the view was read"); } };
+const printed = (h: Harness): Record<string, unknown> => JSON.parse(h.out.join("")) as Record<string, unknown>;
+
+test("P10 round --n 2 reads rounds/2 with the seat's ID and App Check tokens, prints the round, and reads no view", async () => {
+  const reads: unknown[][] = [];
+  const { code, h } = await run(["round", "--n", "2", "--seat", "s1"], { ...noViewRead, readRoundDoc: async (...a) => { reads.push(a); return { status: 200, doc: roundDocs["plain"] }; } }, {}, withSession);
+  expect(code).toBe(0);
+  expect(reads).toEqual([[GID, 2, SECRETS.id, SECRETS.appCheck]]);
+  expect(printed(h)).toMatchObject({
+    ok: true, round: 2, judgeId: expect.any(String), winner: { playerId: expect.any(String), cardId: expect.any(String), text: "first", pitch: null },
+    green: { text: "the green card" }, plays: [{ text: "first" }, { text: "second", pitch: "because" }], absent: expect.any(Array), redacted: false, resolvedAt: 1700000000000,
+  });
+});
+
+test("P10 --n defaults to the last resolved round of the seat's view; resolved 0 and a departed view are clear errors", async () => {
+  const reads: unknown[][] = [];
+  const read: Partial<PlaytestDeps> = { readViewDoc: async () => ({ status: 200, doc: resolvedView }), readRoundDoc: async (...a) => { reads.push(a); return { status: 200, doc: roundDocs["plain"] }; } };
+  expect((await run(["round", "--seat", "s1"], read, {}, withSession)).code).toBe(0);
+  expect(reads[0]?.[1]).toBe(2);
+  const none = await run(["round", "--seat", "s1"], {}, {}, withSession);
+  expect(none.code).toBe(1);
+  expect(none.h.err.join("")).toContain("no round has resolved yet");
+  const gone = await run(["round", "--seat", "s1"], { readViewDoc: async () => ({ status: 200, doc: viewDocs["departed"] }) }, {}, withSession);
+  expect(gone.code).toBe(1);
+  expect(gone.h.err.join("")).toContain("--n");
+});
+
+test("P10 a redacted round with null texts prints; an unknown enum warns and prints; a broken shape says to git pull", async () => {
+  const redacted = await run(["round", "--n", "10", "--seat", "s1"], { readRoundDoc: async () => ({ status: 200, doc: roundDocs["redacted"] }) }, {}, withSession);
+  expect(redacted.code).toBe(0);
+  expect(printed(redacted.h)).toMatchObject({ redacted: true, green: { text: null }, winner: { text: null } });
+  const extra = await run(["round", "--n", "2", "--seat", "s1"], { readRoundDoc: async () => ({ status: 200, doc: { ...(roundDocs["plain"] as object), schema: 1, newField: "x" } }) }, {}, withSession);
+  expect(extra.code).toBe(0);
+  expect(extra.h.err.join("")).toContain("git pull");
+  const broken = await run(["round", "--n", "2", "--seat", "s1"], { readRoundDoc: async () => ({ status: 200, doc: { round: "two" } }) }, {}, withSession);
+  expect(broken.code).toBe(1);
+  expect(broken.h.err.join("")).toContain("git pull");
+});
+
+test("P10 round never prints a secret, even one embedded in the round's text", async () => {
+  const doc = { ...(roundDocs["plain"] as Record<string, unknown>), green: { id: "c_0000000900", text: `leak ${SECRETS.refresh}` } };
+  const { text, h } = await run(["round", "--n", "2", "--seat", "s1"], { readRoundDoc: async () => ({ status: 200, doc }) }, {}, withSession);
+  for (const secret of ALL) expect(text).not.toContain(secret);
+  expect(h.out.join("")).toContain("<redacted>");
+});
+
+test("P10 round maps 404 to a not-resolved failure, 401 and 403 to a rejoin hint, and any other status to its number", async () => {
+  const at = (status: number) => run(["round", "--n", "2", "--seat", "s1"], { readRoundDoc: async () => ({ status }) }, {}, withSession);
+  const missing = await at(404);
+  expect(missing.code).toBe(1);
+  expect(missing.h.err.join("")).toContain("round 2 of this game has not resolved");
+  for (const status of [401, 403]) {
+    const r = await at(status);
+    expect(r.code).toBe(1);
+    expect(r.h.err.join("")).toContain("rejoin --seat s1");
+    expect(r.h.files.size).toBe(1);
+  }
+  const other = await at(503);
+  expect(other.code).toBe(1);
+  expect(other.h.err.join("")).toContain("503");
+});
+
+test("P10 --n must be a whole number of 1 or more and belongs to round only; round with no session says so", async () => {
+  for (const argv of [["round", "--n", "0"], ["round", "--n", "x"], ["round", "--n", "1.5"], ["view", "--n", "2"], ["command", "redraw", "--n", "2"], ["leave", "--n", "2"]]) {
+    const { code, h } = await run([...argv, "--seat", "s1"], {}, {}, withSession);
+    expect(`${argv.join(" ")}: ${code}`).toBe(`${argv.join(" ")}: 2`);
+    expect(h.calls).toEqual([]);
+  }
+  const none = await run(["round", "--n", "2", "--seat", "s1"]);
+  expect(none.code).toBe(1);
+  expect(none.h.err.join("")).toContain("no session for seat s1");
+});
+
 // A failing effect throws what a real one does: a message echoing what it was sent. Anything the CLI sent, it must redact.
 const echoing = (...args: unknown[]): never => {
   throw new Error(`boom ${JSON.stringify(args)}`);
@@ -513,6 +613,8 @@ const subcommands: { argv: string[]; seed?: Record<string, string> }[] = [
   { argv: ["command", "redraw", "--seat", "s1"], seed: withSession },
   { argv: ["command", "passJudging", "--seat", "s1"], seed: withSession },
   { argv: ["rejoin", "--seat", "s1"], seed: withSession },
+  { argv: ["round", "--n", "2", "--seat", "s1"], seed: withSession },
+  { argv: ["round", "--seat", "s1"], seed: withSession },
   { argv: ["leave", "--seat", "s1"], seed: withSession },
   { argv: ["leave", "--all"], seed: withSession },
   { argv: ["cleanup"] },
@@ -526,6 +628,7 @@ const failures: [string, Partial<PlaytestDeps>][] = [
   ["signInWithCustomToken", { signInWithCustomToken: echoing }],
   ["refreshIdToken", { refreshIdToken: echoing }],
   ["readViewDoc", { readViewDoc: echoing }],
+  ["readRoundDoc", { readRoundDoc: echoing }],
   ["listDebugTokens", { listDebugTokens: echoing }],
   ["release", { registerDebugToken: async (token) => async () => echoing(token) }],
 ];
