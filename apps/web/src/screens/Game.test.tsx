@@ -3,8 +3,9 @@ import type { CommandResponseLoose, GameViewLoose, ViewDocLoose } from "@dc/cont
 import { act } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
+import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { renderWith } from "../../test/render";
-import { parsed } from "../../test/fixtures";
+import { parsed, roundDoc } from "../../test/fixtures";
 import { openSheet, resetUi } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
@@ -82,6 +83,25 @@ describe("GameBody", () => {
     expect(region().textContent).toBe("");
     await v.push(at("submitting__player-unsubmitted", 32));
     expect(region().textContent).toContain("It's your turn");
+  });
+
+  // V3 (LLD 7 sections 9.2, 11.1): the one LiveRegion announces a remote `resolved`; the toast is not a second region.
+  test("T7/V3 a remote result is announced exactly once and the toast is not a live region", async () => {
+    const fake = fakeServices();
+    const v = await renderGame(<GameBody gameId="g" />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await act(async () => (v.f.listener("rounds").next(snap(roundDoc(2))), flush()));
+    const doc = parsed("submitting__player-submitted");
+    const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
+
+    const live = [...v.container.querySelectorAll("[aria-live]")];
+    expect(live).toHaveLength(1);
+    expect(live[0]!.textContent).toBe("Round 2 is in.");
+    const toast = v.container.querySelector("[data-result]")!;
+    expect(toast.getAttribute("role")).toBe("region");
+    expect(toast.getAttribute("aria-live")).toBeNull();
+    expect(toast.closest("[aria-live]")).toBeNull();
   });
 
   test("T7 an own judge pick does not announce when the result snapshot lands first", async () => {

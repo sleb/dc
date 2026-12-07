@@ -326,10 +326,18 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.textContent).toContain("Ended");
   });
 
-  test("the result panel for the last resolved round is rendered inside Over and dismisses", async () => {
+  // V8: Over has no next screen to cover, so the last result stays inline and complete, with no disclosure.
+  test("the result for the last resolved round is inline and complete inside Over, and dismisses", async () => {
     const v = await render("finished__player", 0);
     await pushRound(v, roundDoc(3));
-    expect(v.getByRole("button", { name: "Dismiss" })).toBeDefined();
+    const panel = v.container.querySelector("[data-result]")!;
+    expect(panel.closest('main[data-screen="over"]')).not.toBeNull();
+    expect(panel.parentElement!.className).not.toContain("fixed");
+    expect(v.container.querySelector("details")).toBeNull();
+    expect(v.container.textContent).toContain("Also played");
+    expect(v.container.textContent).toContain("Other 3");
+    expect(v.container.textContent).toContain("Sat out");
+    expect(v.container.textContent).toContain("Name3");
     await act(async () => v.getByRole("button", { name: "Dismiss" }).click());
     expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });

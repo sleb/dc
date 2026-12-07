@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { ViewDocLoose } from "@dc/contracts";
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
@@ -23,8 +23,87 @@ const pushRound = async (v: Awaited<ReturnType<typeof renderGame>>, doc: unknown
   });
 };
 
-// R11 (LLD 7 sections 4.1, 7.1): the resolved round panel, its skeleton and registry-backed dismissal.
+const resultOf = (v: { container: HTMLElement }) => v.container.querySelector<HTMLElement>("[data-result]")!;
+const mainOf = (v: { container: HTMLElement }) => v.container.querySelector("main")!;
+
+// R11 (LLD 7 sections 4.1, 7.1, 10.3): the resolved round toast, its fixed slot and registry-backed dismissal.
 describe("ResultPanel", () => {
+  test("V1 the result is a fixed overlay: not in the screen's flow, after <main>, and only its panel takes taps", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+
+    // The skeleton keeps the same fixed slot, so arriving data cannot move the screen (section 10.3).
+    const skeleton = v.container.querySelector("[data-result-skeleton]")!;
+    expect(skeleton.parentElement!.className).toContain("fixed");
+    expect(mainOf(v).contains(skeleton)).toBe(false);
+
+    await pushRound(v, roundDoc(1));
+    const panel = resultOf(v);
+    const layer = panel.parentElement!;
+    expect(layer.className).toContain("fixed");
+    expect(layer.className).toContain("pointer-events-none");
+    expect(panel.className).toContain("pointer-events-auto");
+    expect(panel.className).toContain("max-h-[min(45dvh,22rem)]");
+    expect(layer.parentElement).toBe(mainOf(v).parentElement); // a sibling of the screen, never inside it
+    expect(mainOf(v).contains(panel)).toBe(false);
+    // The screen comes first in the DOM: the result never precedes the content it covers.
+    expect(mainOf(v).compareDocumentPosition(layer) & 4).toBe(4); // Node.DOCUMENT_POSITION_FOLLOWING
+  });
+
+  test("V4 no timer dismisses the toast: ten fake minutes later it is still there", async () => {
+    const fake = fakeWithSeen(0);
+    const real = globalThis.setTimeout;
+    const delays: (number | undefined)[] = [];
+    const spy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...args: unknown[]) => {
+      delays.push(ms);
+      return real(fn, ms, ...args);
+    }) as typeof setTimeout);
+    try {
+      const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+      await v.settle();
+      await pushRound(v, roundDoc(1));
+      delays.length = 0; // the harness's own zero-delay flushes are not the panel's timers
+      await v.f.advance(600_000);
+      expect(v.getByRole("button", { name: "Dismiss" })).toBeDefined();
+      expect(delays.filter((ms) => (ms ?? 0) > 0)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("V6 compact: the winner shows, the other plays and absentees sit behind one closed disclosure, capped and reset", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await pushRound(v, roundDoc(1));
+
+    expect(v.container.textContent).toContain('Winner: Name2 with "Winning 1"');
+    const disclosures = v.container.querySelectorAll("details");
+    expect(disclosures).toHaveLength(1);
+    const disclosure = disclosures[0]!;
+    expect(disclosure.open).toBe(false); // native disclosure, collapsed by default
+    expect(disclosure.querySelector("summary")!.textContent).toBe("More from this round");
+    expect(disclosure.textContent).toContain("Also played");
+    expect(disclosure.textContent).toContain("Other 1");
+    expect(disclosure.textContent).toContain("Sat out");
+    expect(disclosure.textContent).toContain("Name3");
+
+    fireEvent.click(disclosure.querySelector("summary")!);
+    expect(disclosure.open).toBe(true);
+    const capped = disclosure.querySelector("[data-result-more]")!;
+    expect(capped.className).toContain("overflow-y-auto");
+    expect(capped.className).toContain("max-h-");
+
+    // A newer resolved round starts a fresh toast with the disclosure closed again.
+    const doc = parsed("submitting__player-submitted");
+    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
+    await pushRound(v, roundDoc(2));
+    expect(v.container.textContent).toContain("Round 2");
+    expect(v.container.querySelector("details")!.open).toBe(false);
+  });
+
   test("a skeleton until rounds/{resolved} arrives, then the winner, the other plays, the absent and [card removed]", async () => {
     const fake = fakeWithSeen(0);
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
@@ -44,6 +123,9 @@ describe("ResultPanel", () => {
     }));
     expect(v.container.textContent).toContain("Round 1");
     expect(v.container.textContent).toContain('Winner: Name2 with "[card removed]"');
+    const disclosure = v.container.querySelector("details")!;
+    expect(disclosure.open).toBe(false);
+    fireEvent.click(disclosure.querySelector("summary")!);
     expect(v.container.textContent).toContain("Also played");
     expect(v.container.textContent).toContain("Other 1");
     expect(v.container.textContent).toContain("Name0");
@@ -51,12 +133,17 @@ describe("ResultPanel", () => {
     expect(v.container.textContent).toContain("Name3");
   });
 
+  // V5: Dismiss is a native button (Enter/Space activate it), named "Dismiss", at least 44 px, and it writes once.
   test("Dismiss updates the registry's lastSeenResolved, writes no tab flag, and the panel stays gone", async () => {
     const fake = fakeWithSeen(0);
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
     await v.settle();
     await pushRound(v, roundDoc(1));
-    await act(async () => v.getByRole("button", { name: "Dismiss" }).click());
+    const dismiss = v.getByRole("button", { name: "Dismiss" });
+    expect(dismiss.tagName).toBe("BUTTON");
+    expect(dismiss.getAttribute("type")).toBe("button");
+    expect(dismiss.className).toContain("min-h-11"); // 44 px, the shared Button
+    await act(async () => dismiss.click());
 
     expect(fake.remembered[0]!.lastSeenResolved).toBe(1);
     expect(fake.calls("markSeenResolved")).toHaveLength(1);
