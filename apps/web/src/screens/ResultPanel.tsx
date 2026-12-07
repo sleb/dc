@@ -110,7 +110,7 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
       <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
       {!more ? null : toast ? (
         <details key={resolved} className="flex flex-col gap-1">
-          <summary className="flex min-h-11 cursor-pointer items-center font-medium">{t("result.more")}</summary>
+          <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("result.more")}</summary>
           <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
         </details>
       ) : extra}
