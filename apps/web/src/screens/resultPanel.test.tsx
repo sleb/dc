@@ -61,21 +61,38 @@ describe("ResultPanel", () => {
   });
 
   test("V4 no timer dismisses the toast: ten fake minutes later it is still there", async () => {
-    const fake = fakeWithSeen(0);
     const real = globalThis.setTimeout;
     const delays: (number | undefined)[] = [];
     const spy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...args: unknown[]) => {
       delays.push(ms);
       return real(fn, ms, ...args);
     }) as typeof setTimeout);
-    try {
+    // The app's clock is the fake one, but GameSession's idle poll re-arms there, so a raw delta across ten minutes is not
+    // zero for any screen. Mount the same session with the result already seen instead: only the toast differs, so equal
+    // counts before and after the window are the "the toast adds no timer" assertion (#115 review 4821445472).
+    const mount = async (lastSeenResolved: number) => {
+      const fake = fakeWithSeen(lastSeenResolved);
       const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
       await v.settle();
       await pushRound(v, roundDoc(1));
+      const timers = v.f.timerCount();
       delays.length = 0; // the harness's own zero-delay flushes are not the panel's timers
       await v.f.advance(600_000);
-      expect(v.getByRole("button", { name: "Dismiss" })).toBeDefined();
-      expect(delays.filter((ms) => (ms ?? 0) > 0)).toEqual([]);
+      return {
+        timers,
+        later: v.f.timerCount(),
+        shown: v.container.querySelector("[data-result]") !== null && v.queryByRole("button", { name: "Dismiss" }) !== null,
+        delays: [...delays],
+      };
+    };
+    try {
+      const shown = await mount(0);
+      expect(shown.shown).toBe(true);
+      expect(shown.delays.filter((ms) => (ms ?? 0) > 0)).toEqual([]);
+      const control = await mount(1);
+      expect(control.shown).toBe(false);
+      expect(shown.timers).toBe(control.timers);
+      expect(shown.later).toBe(control.later);
     } finally {
       spy.mockRestore();
     }
