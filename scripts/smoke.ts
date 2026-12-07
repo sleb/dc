@@ -30,24 +30,20 @@
 // Custom-token signing is not checked without SMOKE_IDENTITY_SIGNER: the signer-gated probe above is the only path.
 
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 import { CONTRACT_V } from "../packages/contracts/src/version";
 import { QUERIES } from "../functions/src/store/queries";
 import type { DeclaredQuery } from "../functions/src/store/queries";
 import { messageOf as message, objectOf, parseFlags, stringOf } from "./cli";
 import { makeGcloud } from "./gcloud";
 import { accessToken } from "./ops-apply";
+import { IDENTITY_API, adcToken, adminHeaders, callCallable, exchangeDebugToken, redact, registerDebugToken, request, signInWithCustomToken } from "./staging-client";
+import type { CallResult } from "./staging-client";
 
-const REGION = "us-central1";
-const APPCHECK_API = "https://firebaseappcheck.googleapis.com/v1";
-const FIREBASE_API = "https://firebase.googleapis.com/v1beta1";
-const ROOT = join(import.meta.dir, "..");
+export { signInHeaders } from "./staging-client";
+export type { CallResult };
+
 /** The two codes a callable with `enforceAppCheck` can answer a tokenless request with (LLD 0 section 6). */
 const TOKENLESS_CODES = new Set(["unauthenticated", "failed-precondition"]);
-
-/** What a callable answered: its result, or the callable's error status (lowercased) and the HTTP status. */
-export type CallResult = { ok: true; result: unknown } | { ok: false; status: number; code: string };
 
 /** What one declared query answered: ok, or the Firestore API error status (`FAILED_PRECONDITION`) and message. */
 export type QueryResult = { ok: true } | { ok: false; status: string; message: string };
@@ -87,9 +83,6 @@ export interface SmokeOptions {
 }
 
 export type SmokeOutcome = { ok: boolean; reasons: string[] };
-
-/** Messages can come back from Google with the value we sent; redact it before it is printed. */
-const redact = (e: unknown, ...values: string[]): string => values.reduce((text, value) => (value ? text.replaceAll(value, "<redacted>") : text), message(e));
 
 /** The exit code for an outcome: 0 pass, 1 fail (2 is a usage error, decided before a run starts). */
 export function exitCodeFor(outcome: SmokeOutcome): number {
@@ -215,7 +208,6 @@ async function checkXff(d: SmokeDeps, appCheckToken: string, reasons: string[]):
 
 const IDENTITY_TOOLKIT_AUDIENCE = "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit";
 const CUSTOM_TOKEN_TTL_SECONDS = 3600;
-const IDENTITY_API = "https://identitytoolkit.googleapis.com/v1";
 
 const encodeJsonSegment = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString("base64url");
 const base64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
@@ -415,115 +407,6 @@ export async function smoke(o: SmokeOptions): Promise<SmokeOutcome> {
 // Credentials for the App Check admin calls.
 // ---------------------------------------------------------------------------
 
-async function adcToken(): Promise<string> {
-  const child = Bun.spawnSync(["gcloud", "auth", "print-access-token"], { stdin: "ignore" });
-  if (child.exitCode !== 0) throw new Error("`gcloud auth print-access-token` failed; sign in with `gcloud auth application-default login`");
-  return child.stdout.toString().trim();
-}
-
-async function request(url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}): Promise<Record<string, unknown>> {
-  const method = init.method ?? "GET";
-  const res = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json", ...init.headers },
-    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-  });
-  const text = await res.text();
-  let parsed: Record<string, unknown> = {};
-  try {
-    parsed = objectOf(JSON.parse(text));
-  } catch {
-    parsed = {};
-  }
-  if (!res.ok) {
-    const apiError = objectOf(parsed["error"]);
-    throw new Error(`${method} ${new URL(url).pathname} answered ${res.status} ${stringOf(apiError["status"])} ${stringOf(apiError["message"])}`.trim());
-  }
-  return parsed;
-}
-
-function callCallable(project: string): SmokeDeps["call"] {
-  return async (name, data, appCheckToken, headers) => {
-    const requestHeaders: Record<string, string> = { "Content-Type": "application/json" };
-    if (appCheckToken !== undefined) requestHeaders["X-Firebase-AppCheck"] = appCheckToken;
-    if (headers) Object.assign(requestHeaders, headers);
-    const res = await fetch(`https://${REGION}-${project}.cloudfunctions.net/${name}`, {
-      method: "POST",
-      headers: requestHeaders,
-      body: JSON.stringify({ data }),
-    });
-    const text = await res.text();
-    let body: Record<string, unknown> = {};
-    try {
-      body = objectOf(JSON.parse(text));
-    } catch {
-      return { ok: false, status: res.status, code: `http-${res.status}` };
-    }
-    const error = objectOf(body["error"]);
-    if (body["error"] !== undefined) return { ok: false, status: res.status, code: (stringOf(error["status"]) || `http-${res.status}`).toLowerCase() };
-    return { ok: true, result: body["result"] };
-  };
-}
-
-async function adminHeaders(project: string): Promise<Record<string, string>> {
-  return { Authorization: `Bearer ${await adcToken()}`, "x-goog-user-project": project };
-}
-
-/** The registered web app's App Check app id. The App Check API has no app list; the Firebase management API has one. */
-function webAppId(project: string): Promise<string> {
-  return adminHeaders(project)
-    .then((headers) => request(`${FIREBASE_API}/projects/${project}/webApps`, { headers }))
-    .then((web) => {
-      const appId = stringOf(objectOf(Array.isArray(web["apps"]) ? web["apps"][0] : undefined)["appId"]);
-      if (!appId) throw new Error(`project ${project} has no registered web app to attach an App Check debug token to`);
-      return appId;
-    });
-}
-
-function exchangeDebugToken(project: string): SmokeDeps["exchangeDebugToken"] {
-  return async (debugToken) => {
-    try {
-      const appId = await webAppId(project);
-      const key = await webApiKey(project);
-      const body = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}:exchangeDebugToken?key=${key}`, {
-        method: "POST",
-        body: { debugToken },
-      });
-      const token = stringOf(body["token"]);
-      if (!token) throw new Error("App Check returned no token for the debug token");
-      return token;
-    } catch (e) {
-      throw new Error(redact(e, debugToken));
-    }
-  };
-}
-
-function registerDebugToken(project: string): SmokeDeps["registerDebugToken"] {
-  return async (debugToken) => {
-    try {
-      const headers = await adminHeaders(project);
-      const appId = await webAppId(project);
-      const created = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}/debugTokens`, {
-        method: "POST",
-        headers,
-        body: { displayName: `smoke-${new Date().toISOString()}`, token: debugToken },
-      });
-      const createdName = stringOf(created["name"]);
-      if (!createdName) throw new Error("App Check did not return the new debug token's name");
-      return async () => {
-        try {
-          await request(`${APPCHECK_API}/${createdName}`, { method: "DELETE", headers: await adminHeaders(project) });
-        } catch (e) {
-          // The path carries the token's resource name; a failure here must not put it on stderr.
-          throw new Error(redact(e, debugToken));
-        }
-      };
-    } catch (e) {
-      throw new Error(redact(e, debugToken));
-    }
-  };
-}
-
 const SIGN_BLOB_API = "https://iamcredentials.googleapis.com/v1";
 
 /** IAM `signBlob`: the caller needs `roles/iam.serviceAccountTokenCreator` on the signing account. */
@@ -540,28 +423,6 @@ function signBlobWithIam(signer: string): SmokeDeps["signBlob"] {
     if (!keyId) throw new Error("IAM signBlob returned no keyId");
     if (!signedBlob) throw new Error("IAM signBlob returned no signedBlob");
     return { keyId, signature: new Uint8Array(Buffer.from(signedBlob, "base64")) };
-  };
-}
-
-/**
- * The header an Identity Toolkit sign-in carries. Staging enforces App Check on `identitytoolkit.googleapis.com`
- * (LLD 0 V7), and only the exchanged JWT is accepted: the debug token itself is rejected (observed on staging, #15).
- */
-export function signInHeaders(appCheckToken: string): Record<string, string> {
-  return { "X-Firebase-AppCheck": appCheckToken };
-}
-
-function signInWithCustomToken(project: string): SmokeDeps["signInWithCustomToken"] {
-  return async (customToken, appCheckToken) => {
-    const key = await webApiKey(project);
-    const body = await request(`${IDENTITY_API}/accounts:signInWithCustomToken?key=${encodeURIComponent(key)}`, {
-      method: "POST",
-      headers: signInHeaders(appCheckToken),
-      body: { token: customToken, returnSecureToken: true },
-    });
-    const idToken = stringOf(body["idToken"]);
-    if (!idToken) throw new Error("signInWithCustomToken returned no idToken");
-    return { idToken };
   };
 }
 
@@ -654,21 +515,6 @@ export function runQueryRest(project: string, io: { fetch: Fetch; token: () => P
     const status = stringOf(error["status"]) || `HTTP_${res.status}`;
     return { ok: false, status, message: redact(stringOf(error["message"]) || text.slice(0, 200), token) };
   };
-}
-
-/** The public web config for `project` (Firebase web API key), from the committed `apps/web/.env.<mode>` files. */
-async function webApiKey(project: string): Promise<string> {
-  const dir = join(ROOT, "apps/web");
-  for (const file of (await readdir(dir)).filter((f) => /^\.env\.[a-z]+$/.test(f)).sort()) {
-    const vars = new Map<string, string>();
-    for (const line of (await Bun.file(join(dir, file)).text()).split("\n")) {
-      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-      if (m?.[1]) vars.set(m[1], (m[2] ?? "").replace(/^["']|["']$/g, ""));
-    }
-    const key = vars.get("VITE_FIREBASE_API_KEY");
-    if (vars.get("VITE_FIREBASE_PROJECT_ID") === project && key) return key;
-  }
-  throw new Error(`no apps/web/.env.* names VITE_FIREBASE_PROJECT_ID=${project} with VITE_FIREBASE_API_KEY; the public web config is needed to exchange a debug token`);
 }
 
 /** The real dependencies. Constructing them touches nothing; only the calls do. */
