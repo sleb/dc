@@ -35,19 +35,28 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 > 5. If an error says the session is no longer valid, run `rejoin --seat <SEAT>` once and carry on. If a command's outcome is unknown (a network error), re-run the same command with the `--key` the error printed.
 > 6. When the game ends or you are told to stop, run `leave --seat <SEAT>`. After the game is over `leave` exits 0 with `"note":"game over"`; that is expected, not an error.
 >
-> Keep a running list of anything that was confusing, slow, broken or surprising, with the exact command and the exact reply. Your final answer is that report, in the format below.
+> Keep a running list of anything that was confusing, slow, broken or surprising, with the exact command and the exact reply. As you play, also note how the game *feels* as a player: moments you were bored, delighted, stuck or unsure what a card or prompt wanted. After the game ends (or when you are told to stop), answer the playability questions in "What to report" from your own experience as a player, in character but honestly. Your final answer is that report, in the format below.
 
 ## What to report
 
-Each agent ends with a short report. The human collects them and records the table on #53.
+Each agent ends with a short report (the playability answers are opinion; the rest is evidence). The human collects them and records the table on #53.
 
 - **Outcome:** how far the game got, your final score, whether you were judge, the rounds you saw.
 - **Friction:** places the output did not tell you what to do next, or where you did the wrong thing because of what the view said. Quote the field and value.
 - **Bugs:** anything that looks wrong rather than merely unclear (a rejection that should have succeeded, a view that did not change when it should have, a card shown that you should not see). Give the command, the full JSON reply and the `view.version` before and after.
 - **Privacy:** anything in a view that you could not know in a real game (another player's hand or draft, who submitted which card before the judge picked).
 - **Timing:** any command that took more than a few seconds.
+- **Playability:** your opinion as a player, not a tester. Answer each with a short, concrete answer and a rating of 1 (bad) to 5 (great) where marked; cite a specific round, card or prompt where you can.
+  1. *Fun:* how fun was it overall (1-5)? What was the best moment and the dullest?
+  2. *Clarity:* were the rules, your task each turn and the card prompts clear without reading docs (1-5)? What did you have to guess?
+  3. *Pacing:* was the wait between your turns (writing, submitting, judging) too long, too short or about right? How long did you wait at the longest?
+  4. *Writing:* was the card-writing phase enjoyable or a chore? Was the number of cards you owed right?
+  5. *Judging:* when you judged, was it easy to choose? When you did not, did the winner feel fair or funny?
+  6. *Agency:* did your choices matter? Did you feel in the game while waiting, or forgotten?
+  7. *Would you play again* with friends, and what one change would make you more likely to?
+  8. *Top three changes,* ranked, that would most improve the game.
 
-Agents report what they saw; they do not diagnose the server.
+Agents report what they saw and felt; they do not diagnose the server.
 
 ## Cleanup (the human, after the table)
 
