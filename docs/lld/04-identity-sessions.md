@@ -330,6 +330,7 @@ async function replayJoin(db: Firestore, gameId: GameId, playerId: PlayerId, key
 - The client stores `{gameId: secret}` locally (IndexedDB, per game) so it can (a) show "copy my link" and (b) recover with `rejoin` if the Auth user is gone (anonymous cleanup does not touch seat users, but Safari's 7-day storage cap on non-installed sites can clear both; the link then restores the seat). LLD 7 must tell players to save their link (R4).
 - On redeem or join the client calls `history.replaceState(null, "", "/g/{gameId}")` to drop the fragment (section 10).
 - The join `idempotencyKey` lives only in `sessionStorage` from the first send until the join response is persisted (secret stored), then the client deletes it; it is never written to IndexedDB or `localStorage`, never put in a URL and never logged (K-C, LLD 7).
+- **A second client (#111).** The seat CLI for agent players (`scripts/playtest.ts`, `docs/playtest-agents.md`) is a non-browser client of `joinGame`, `rejoin` and `command`. It keeps the same rules with a file in place of the browser stores: the `joinGame` key is written to its state file before the call and dropped once the response is persisted (it is never printed), the rejoin secret and refresh token live in a gitignored, mode 0600 state file, and a revoked or reissued seat is an explicit `rejoin`, never a silent one. It adds no server surface.
 
 ## 5. `rejoin(secret)`
 
