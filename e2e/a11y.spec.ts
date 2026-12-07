@@ -120,34 +120,49 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
 
   await reveal.locator('[role="radio"]').first().click();
   await reveal.getByRole("button", { name: /^Pick "/ }).click();
+  // The geometry needs the next-round screen that has a confirm bar (a hand), so the bar is measured rather than skipped
+  // (#115 review 4821445446).
   let resultPage: Page | undefined;
   await expect.poll(async () => {
-    for (const p of players) if (await visible(p, "[data-result]")) return (resultPage = p), true;
+    for (const p of players) {
+      if ((await visible(p, "[data-result]")) && (await visible(p, "[data-confirm-bar]"))) return (resultPage = p), true;
+    }
     return false;
   }, { timeout: 30_000 }).toBe(true);
   await scan(resultPage!, "result panel");
 
-  // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths following this spec's
-  // scheme pass. It must not move the screen it covers, nor cover the confirm bar or the green card. Dismissing must leave
-  // the screen's box exactly as it was, which is what "no layout shift" means for a fixed overlay.
-  const screenBefore = await resultPage!.locator("[data-screen]").boundingBox();
-  const toastBox = await resultPage!.locator("[data-result]").boundingBox();
-  const dismissBox = await resultPage!.getByRole("button", { name: "Dismiss" }).boundingBox();
+  // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths, in both themes. It must
+  // not move the screen it covers, nor cover the confirm bar or the green card. Dismissing must leave the screen's box
+  // exactly as it was, which is what "no layout shift" means for a fixed overlay. `scan()` removes `data-theme`, so the
+  // scheme is set again here.
+  const result = resultPage!.locator("[data-result]");
+  const screenBox = resultPage!.locator("[data-screen]");
+  const dismiss = result.getByRole("button", { name: "Dismiss" });
+  const screenBefore = await screenBox.boundingBox();
+  const barBox = await resultPage!.locator("[data-confirm-bar]").first().boundingBox();
   expect(screenBefore).not.toBeNull();
-  expect(toastBox).not.toBeNull();
-  expect(dismissBox!.height).toBeGreaterThanOrEqual(44);
-  const barBox = await resultPage!.locator("[data-confirm-bar]").first().boundingBox().catch(() => null);
-  if (barBox !== null) expect(intersects(toastBox!, barBox), "the toast covers the confirm bar").toBe(false);
-  const greenBox = await resultPage!.locator('[data-screen] [aria-label="Green card"]').first().boundingBox().catch(() => null);
-  expect(greenBox, "the result screen shows its green card").not.toBeNull();
-  if (greenBox !== null) expect(intersects(toastBox!, greenBox), "the toast covers the green card").toBe(false);
+  expect(barBox, "the result page shows its confirm bar").not.toBeNull();
+  for (const scheme of ["light", "dark"] as const) {
+    await resultPage!.evaluate((theme) => {
+      document.documentElement.dataset["theme"] = theme;
+    }, scheme);
+    const toastBox = await result.boundingBox();
+    expect(toastBox, `toast (${scheme})`).not.toBeNull();
+    expect((await dismiss.boundingBox())!.height, `Dismiss (${scheme})`).toBeGreaterThanOrEqual(44);
+    expect(intersects(toastBox!, barBox!), `the toast covers the confirm bar (${scheme})`).toBe(false);
+    const greenBox = await resultPage!.locator('[data-screen] [aria-label="Green card"]').first().boundingBox();
+    expect(greenBox, `the result screen shows its green card (${scheme})`).not.toBeNull();
+    expect(intersects(toastBox!, greenBox!), `the toast covers the green card (${scheme})`).toBe(false);
+  }
   // Opening the disclosure must not push the action below the panel's fold (#115 review 4821445433).
   await resultPage!.locator("[data-result] summary").click();
-  const dismiss = resultPage!.getByRole("button", { name: "Dismiss" });
   await expect(dismiss).toBeInViewport();
   await dismiss.click();
-  await expect(resultPage!.locator("[data-result]")).toHaveCount(0);
-  expect(await resultPage!.locator("[data-screen]").boundingBox()).toEqual(screenBefore);
+  await expect(result).toHaveCount(0);
+  expect(await screenBox.boundingBox()).toEqual(screenBefore);
+  await resultPage!.evaluate(() => {
+    delete document.documentElement.dataset["theme"];
+  });
 
   // One player leaves mid-game: the other two are paused until a third joins.
   const leaver = players[2]!;
