@@ -118,6 +118,51 @@ describe("GameBody", () => {
     expect(region()?.textContent).toBe("");
   });
 
+  // V2 (#115 cross-step review): GameBody measures the live confirm bar with a ResizeObserver and feeds the toast's inset,
+  // so a wrapped label or the slot status cannot be covered. Re-queried on the screen key, 0 when there is no bar.
+  test("T7/V2 the toast inset follows the confirm bar's measured height and re-queries it", async () => {
+    const realResizeObserver = globalThis.ResizeObserver;
+    class FakeResizeObserver {
+      static all: FakeResizeObserver[] = [];
+      observed: Element[] = [];
+      constructor(readonly cb: ResizeObserverCallback) {
+        FakeResizeObserver.all.push(this);
+      }
+      observe(el: Element) {
+        this.observed.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+      fire() {
+        this.cb([], this as unknown as ResizeObserver);
+      }
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const v = await renderGame(<GameBody gameId="g" />, "submitting__player-unsubmitted", { fake: fakeServices() });
+      await v.settle();
+      await act(async () => (v.f.listener("rounds").next(snap(roundDoc(1))), flush()));
+      const bar = v.container.querySelector<HTMLElement>("[data-confirm-bar]")!;
+      const layer = v.container.querySelector<HTMLElement>("[data-result-layer]")!;
+      expect(bar).not.toBeNull();
+      expect(layer).not.toBeNull();
+      const observer = FakeResizeObserver.all.find((o) => o.observed.includes(bar));
+      expect(observer).toBeDefined();
+
+      bar.getBoundingClientRect = () => ({ height: 112 }) as DOMRect;
+      await act(async () => observer!.fire());
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("112px");
+
+      // A screen with no bar re-queries to 0 rather than keeping the previous height.
+      const submitted = parsed("submitting__player-submitted");
+      await v.push({ ...submitted, version: 30, view: { ...submitted.view!, version: 30 } } as ViewDocLoose);
+      expect(v.container.querySelector("[data-result]")).not.toBeNull();
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("0px");
+    } finally {
+      globalThis.ResizeObserver = realResizeObserver;
+    }
+  });
+
   test("T7/H1 the round headers link the host to the console, and only the host", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "submitting__host");
     expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);

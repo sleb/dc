@@ -59,6 +59,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const key = view ? screenFor(view) : null;
   const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
   const [announced, setAnnounced] = useState("");
+  // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
+  const [barInset, setBarInset] = useState(0);
+  const barAnchor = useRef<HTMLDivElement | null>(null);
 
   // LLD 7 section 9.2: an own action's screen change moves focus to the new heading; a remote change never does, and a
   // remote transition into a waited-on state or a new result is announced once.
@@ -73,6 +76,21 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     // Always write the region (empty included): a repeat of the same line after a pause must still be a DOM change.
     setAnnounced(message ?? "");
   }, [key, view, cause, ownPending]);
+
+  // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver so a wrapped confirm label or
+  // a slot status grows the toast's inset. No bar means 0 and the safe-area edge does the rest.
+  useEffect(() => {
+    const bar = barAnchor.current?.parentElement?.querySelector<HTMLElement>("[data-confirm-bar]") ?? null;
+    if (bar === null) {
+      setBarInset(0);
+      return;
+    }
+    const measure = () => setBarInset(Math.ceil(bar.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [key]);
 
   const loading = (
     <Screen id="game">
@@ -121,8 +139,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <GameStatus showHostConsole={key !== "lobby"} />
       <LiveRegion>{announced}</LiveRegion>
       <CommandNotice gameId={gameId} />
+      <div hidden ref={barAnchor} />
       {body}
-      {key !== null && PANEL_KEYS.has(key) && <ResultPanel />}
+      {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
     </>
   );
 }

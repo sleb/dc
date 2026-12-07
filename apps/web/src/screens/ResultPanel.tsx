@@ -3,15 +3,18 @@
 // move the screen; `over` has no next screen and uses the inline variant. The one polite `LiveRegion` announces it; this
 // is `role="region"`, never a second live region. Dismissal advances the registry's `lastSeenResolved`; never a
 // sessionStorage flag.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button } from "../ui/kit";
 import { playerName } from "./roundUi";
 
-/** `toast` is the default; `over` passes `inline` because there is no next screen to cover. */
-export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline" }) {
+/**
+ * `toast` is the default; `over` passes `inline` because there is no next screen to cover. `bottomInset` is the measured
+ * height of the confirm bar, passed by `GameBody` (0 when the screen has none).
+ */
+export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: "toast" | "inline"; bottomInset?: number }) {
   const game = useGameSession();
   const services = useServices();
   const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
@@ -38,12 +41,17 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
 
   if (seen === null || resolved === 0 || resolved <= Math.max(seen, dismissed)) return null;
 
-  // The fixed layer is pointer-events-none; only the panel takes taps (LLD 7 section 7.1). Its bottom padding clears the
-  // base confirm bar (pt-3 + a 44 px button + pb-[max(env(safe-area-inset-bottom),12px)]); the variable SlotStatus renders
-  // above the bar, so that height is fixed and the result never covers the primary action (§9.1).
+  // The fixed layer is pointer-events-none; only the panel takes taps (LLD 7 section 7.1). Its bottom padding is the max
+  // of the safe area and the measured confirm bar height (a wrapped label or the slot status included), so the result
+  // never covers the primary action (§9.1); with no bar the safe area still holds the panel off the edge.
+  const inset = Math.max(0, Math.ceil(bottomInset));
   const frame = (panel: ReactNode) =>
     variant === "inline" ? panel : (
-      <div data-result-layer className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(max(env(safe-area-inset-bottom),12px)_+_3.5rem)]">
+      <div
+        data-result-layer
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(env(safe-area-inset-bottom),12px,var(--result-inset,0px))]"
+        style={{ "--result-inset": `${inset}px` } as CSSProperties}
+      >
         {panel}
       </div>
     );

@@ -46,8 +46,10 @@ describe("ResultPanel", () => {
     const layer = panel.parentElement!;
     expect(layer.className).toContain("fixed");
     expect(layer.className).toContain("pointer-events-none");
-    // The layer sits above the confirm bar's own height (pt-3 + a 44 px button + safe-area padding), so it never covers it.
-    expect(layer.className).toContain("pb-[calc(max(env(safe-area-inset-bottom),12px)_+_3.5rem)]");
+    // The padding is the max of the safe area and the measured bar height (default 0, so a bar-less screen keeps a 12 px
+    // edge), never an assumed bar height (#115 cross-step review).
+    expect(layer.className).toContain("pb-[max(env(safe-area-inset-bottom),12px,var(--result-inset,0px))]");
+    expect(layer.style.getPropertyValue("--result-inset")).toBe("0px");
     expect(panel.className).toContain("pointer-events-auto");
     expect(panel.className).toContain("max-h-[min(45dvh,22rem)]");
     // A neutral landmark label: never the round's card text (LLD 7 section 7.4; #115 review 4821445442).
