@@ -226,7 +226,7 @@ execute(gameId, cmd, principal, idempotencyKey) -> CommandResult      // realize
 | `saveDraft(red[], green[])` | Player | WRITING | Replaces player's private drafts (validated by Moderation); text-only edits change no aggregate |
 | `finishWriting()` | Player | WRITING (or late joiner in PLAYING) | Requires full counts; pools cards, drops authorship (E8) |
 | `confirmSubmission(cardId)` | Player (non-judge) | SUBMITTING | E13 |
-| `closeSubmissions()` | Judge or Host | SUBMITTING | To `JUDGING` with what's in (needs >=1 submission) |
+| `closeSubmissions()` | Host | SUBMITTING | To `JUDGING` with what's in (needs >=1 submission) |
 | `pickWinner(submissionId)` | Judge | JUDGING | E11, E14; scores; deals; opens next round or finishes |
 | `passJudging()` | Host | SUBMITTING, JUDGING | Judge becomes next active player; see gameplay.md "Stalled judge" |
 | `writeIn(text)` / `redraw()` | Player | SUBMITTING | Variants, once each |
@@ -455,7 +455,7 @@ rounds  (ordered by `round`)          -> resolved RoundDocs  (the catch-up feed)
 1. Player selects a card locally (no server state), then confirms: `confirmSubmission(cardId)`.
 2. Engine checks E13, appends the submission with the owner recorded, emits `SubmissionConfirmed{playerId}`, increments version.
 3. In the same transaction the Projector rewrites every affected view doc; each client's listener fires and the Projector's output shows them "N of M played" and *who*, not *what*.
-4. When the last submission lands (or the judge/host closes early), Engine emits `SubmissionsClosed`, fixes `revealOrder` (E10); Notifications pings the judge.
+4. When the last submission lands (or the host closes early), Engine emits `SubmissionsClosed`, fixes `revealOrder` (E10); Notifications pings the judge.
 5. Judge's view now includes `reveal[]` with opaque ids. `pickWinner` resolves the round (E14), emits `WinnerPicked`, and writes `rounds/{n}`; the next views carry `resolved = n` and the round doc has owners.
 
 **Returning after two days.** Open link, seat session in storage, the listener on the viewer's own view doc returns current state and a `rounds` query returns resolved rounds. No event replay needed (C2).

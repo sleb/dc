@@ -81,7 +81,7 @@ The host can override the target in setup. If a round could somehow produce a ti
   - when the game ends, whether someone reached the target or the host ended it, to everyone in the game (late joiners still writing included).
 
   A player who joins late is already in the app, so they get no push to write, but they are included in reminders until they finish writing, even while rounds are being played. A daily reminder goes to anyone the game is still waiting on, in any phase: players who haven't finished writing, players who haven't submitted, or the judge.
-- **Closing a round early:** The judge or host can close submissions and reveal what's in at any time, with no minimum wait. Players who missed it keep their hand and sit out that round.
+- **Closing a round early:** Only the host can close submissions and reveal what's in early, with no minimum wait (the judge waits for the table, and judging can still be passed). Players who missed it keep their hand and sit out that round.
 - **Stalled judge:** If the judge hasn't picked, the host can pass judging to the next player at any time, who picks from the same cards. If that player submitted a card, it goes back to their hand. If that leaves nothing to judge, the round is voided and a new round opens with the passed-to player as judge.
 - **Coming and going:** There's no live connection to lose. Players open their game link whenever they like and pick up with the same hand.
 - **Catching up:** A round-by-round feed shows each green card, every card played and who played it, so anyone returning after a day can see what they missed.
