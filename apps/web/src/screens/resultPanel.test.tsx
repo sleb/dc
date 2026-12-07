@@ -127,6 +127,31 @@ describe("ResultPanel", () => {
     expect(v.container.querySelector("details")!.open).toBe(false);
   });
 
+  // #115 review (4821445459): reset the disclosure by state, not by remounting `<details>`, so a remote result does not
+  // drop focus to <body> (LLD 7 section 9.2).
+  test("a newer resolved closes the disclosure in place and keeps the summary's focus", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await pushRound(v, roundDoc(1));
+    const details = v.container.querySelector("details")!;
+    const summary = details.querySelector("summary")!;
+    fireEvent.click(summary);
+    summary.focus();
+    expect(details.open).toBe(true);
+    expect(document.activeElement).toBe(summary);
+
+    await pushRound(v, roundDoc(2));
+    const doc = parsed("submitting__player-submitted");
+    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
+
+    expect(v.container.textContent).toContain("Round 2");
+    expect(v.container.querySelector("details")).toBe(details); // the same element, not a remount
+    expect(details.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+  });
+
   test("a skeleton until rounds/{resolved} arrives, then the winner, the other plays, the absent and [card removed]", async () => {
     const fake = fakeWithSeen(0);
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });

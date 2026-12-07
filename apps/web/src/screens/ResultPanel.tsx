@@ -19,6 +19,12 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
   const view = useGame((s) => s.view);
   const [seen, setSeen] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    // A newer resolved closes the disclosure by state, not by remounting <details>, so focus is not dropped (#115).
+    setExpanded(false);
+  }, [resolved]);
 
   useEffect(() => {
     let stale = false;
@@ -109,7 +115,7 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
       <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
       <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
       {!more ? null : toast ? (
-        <details key={resolved} className="flex flex-col gap-1">
+        <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)} className="flex flex-col gap-1">
           <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("result.more")}</summary>
           <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
         </details>
