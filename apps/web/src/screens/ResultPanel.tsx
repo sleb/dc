@@ -45,8 +45,9 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   if (seen === null || resolved === 0 || resolved <= Math.max(seen, dismissed)) return null;
 
   // The fixed layer is pointer-events-none; only the panel takes taps (LLD 7 section 7.1). Its bottom padding is the max
-  // of the safe area and the measured confirm bar height (a wrapped label or the slot status included), so the result
-  // never covers the primary action (§9.1); with no bar the safe area still holds the panel off the edge.
+  // of the safe area and the measured distance from the viewport edge to the confirm bar's top (its height, a wrapped
+  // label or the slot status included, plus the screen's bottom padding), so the result never covers the primary action
+  // (§9.1); with no bar the safe area still holds the panel off the edge.
   const inset = Math.max(0, Math.ceil(bottomInset));
   const frame = (panel: ReactNode) =>
     variant === "inline" ? panel : (

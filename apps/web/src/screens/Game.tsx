@@ -86,7 +86,13 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       setBarInset(0);
       return;
     }
-    const measure = () => setBarInset(Math.ceil(bar.getBoundingClientRect().height));
+    // The bar sits inside the screen's bottom padding, so its top is `height + padding` above the viewport edge; measuring
+    // only the height leaves the toast exactly the padding too low (the p-4 on `Screen`).
+    const measure = () => {
+      const parent = bar.parentElement;
+      const padding = parent === null ? 0 : parseFloat(getComputedStyle(parent).paddingBottom) || 0;
+      setBarInset(Math.ceil(bar.getBoundingClientRect().height + padding));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar);

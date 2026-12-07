@@ -150,8 +150,10 @@ describe("GameBody", () => {
       expect(observer).toBeDefined();
 
       bar.getBoundingClientRect = () => ({ height: 112 }) as DOMRect;
+      // The bar sits inside the screen's bottom padding, so the inset is the bar's height plus that padding.
+      bar.parentElement!.style.paddingBottom = "16px";
       await act(async () => observer!.fire());
-      expect(layer.style.getPropertyValue("--result-inset")).toBe("112px");
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("128px");
 
       // A screen with no bar re-queries to 0 rather than keeping the previous height.
       const submitted = parsed("submitting__player-submitted");
