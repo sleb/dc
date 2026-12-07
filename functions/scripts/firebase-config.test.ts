@@ -42,12 +42,26 @@ test("F3 test:integration rebuilds the bundle, writes the emulator secret dummie
 test("W2 the root test scripts match LLD 0 section 6 (#13)", async () => {
   const { scripts } = await Bun.file(join(import.meta.dir, "../../package.json")).json();
   expect(scripts.test).toBe("bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test privacy-test");
-  expect(scripts["test:timings"]).toBe(`${scripts.test} --update-timings`);
+  expect(scripts["test:timings"]).toBeUndefined();
+  expect(scripts["test:lint"]).toBeUndefined();
   expect(scripts["test:privacy"]).toBe("bun test --parallel --timings=test-timings.json --timeout 120000 privacy-test");
   expect(scripts["test:changed"]).toBe("bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test");
   expect(scripts["test:web"]).toBe("bun test --preload ./apps/web/test/setup.ts apps/web/src");
   expect(scripts["test:rules"]).toStartWith("firebase emulators:exec --only firestore --project demo-deepcuts ");
   expect(scripts["test:e2e"]).toStartWith("bun run build:functions && "); // the whole script is asserted by scripts/ci-policy.test.ts (#48)
+});
+
+test("W4 the phase gate scripts compose the README gate levels in order", async () => {
+  const { scripts } = await Bun.file(join(import.meta.dir, "../../package.json")).json();
+  // The step gate is the unconditional half; the conditional checks (web, rules, privacy) stay plan-driven.
+  expect(scripts["gate:step"]).toBe(
+    "bun run test:changed && bun run test:policy && bun run typecheck && bun run lint && bun scripts/scan-secrets.ts",
+  );
+  // The gate ladder is one command per development phase: the slice/PR gate runs each environment once, then builds
+  // the staging web app last because test:hosting and test:e2e overwrite apps/web/dist in emulator mode.
+  expect(scripts["gate:pr"]).toBe(
+    "bun run test && bun run test:web && bun run test:compat && bun run test:rules && bun run test:integration:logs && bun run test:hosting && bun run test:e2e && bun run build:web && bun run fixtures:views && bun scripts/check-web-size.ts && bun scripts/scan-secrets.ts",
+  );
 });
 
 test("F5 firebase.json deploys firestore.rules and firestore.indexes.json, and nothing else changed (#15)", async () => {

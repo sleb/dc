@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 // Policy test for the parallel unit suite (LLD 0 section 5). `bun run test` runs its files in worker processes
 // (`--parallel`, one per core) and reads `test-timings.json` so the slowest files start first: the run is as long as
-// its longest file, so a slow file that starts last adds its whole length. `bun run test:timings` rewrites the file.
+// its longest file, so a slow file that starts last adds its whole length. `bun run test -- --update-timings` rewrites the file.
 
 const ROOT = join(import.meta.dir, "..");
 const scripts = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
@@ -32,8 +32,9 @@ describe("bun run test runs its files in parallel, slowest first", () => {
     expect(w.filter((x) => !x.startsWith("-") && x !== "120000").slice(2)).toEqual(ROOTS);
   });
 
-  test("test:timings is the same run plus --update-timings", () => {
-    expect(words(scripts["test:timings"])).toEqual([...words(scripts.test), "--update-timings"]);
+  test("the one-off aliases are gone: rewrite timings with bun run test -- --update-timings, run lint policies with bun test lint-test", () => {
+    expect(scripts["test:timings"]).toBeUndefined();
+    expect(scripts["test:lint"]).toBeUndefined();
   });
 
   test("test:changed is the same roots except privacy-test, and test:policy covers the fs-reading policies --changed misses", () => {
@@ -59,7 +60,7 @@ describe("bun run test runs its files in parallel, slowest first", () => {
       expect(words(scripts["test:policy"])).toContain(f);
   });
 
-  test("test-timings.json is bun's format and lists every test file of the suite, and nothing else (else run bun run test:timings)", () => {
+  test("test-timings.json is bun's format and lists every test file of the suite, and nothing else (else run bun run test -- --update-timings)", () => {
     expect(existsSync(join(ROOT, TIMINGS)), TIMINGS).toBe(true);
     const t = JSON.parse(readFileSync(join(ROOT, TIMINGS), "utf8")) as { version: unknown; files: Record<string, unknown> };
     expect(t.version).toBe(1);
