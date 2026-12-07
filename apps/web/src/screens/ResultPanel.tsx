@@ -37,7 +37,7 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
   // covers the primary action (§9.1).
   const frame = (panel: ReactNode) =>
     variant === "inline" ? panel : (
-      <div data-result-layer className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(max(env(safe-area-inset-bottom),12px)+3.5rem)]">
+      <div data-result-layer className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(max(env(safe-area-inset-bottom),12px)_+_3.5rem)]">
         {panel}
       </div>
     );

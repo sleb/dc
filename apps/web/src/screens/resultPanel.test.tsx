@@ -43,6 +43,8 @@ describe("ResultPanel", () => {
     const layer = panel.parentElement!;
     expect(layer.className).toContain("fixed");
     expect(layer.className).toContain("pointer-events-none");
+    // The layer sits above the confirm bar's own height (pt-3 + a 44 px button + safe-area padding), so it never covers it.
+    expect(layer.className).toContain("pb-[calc(max(env(safe-area-inset-bottom),12px)_+_3.5rem)]");
     expect(panel.className).toContain("pointer-events-auto");
     expect(panel.className).toContain("max-h-[min(45dvh,22rem)]");
     expect(layer.parentElement).toBe(mainOf(v).parentElement); // a sibling of the screen, never inside it
