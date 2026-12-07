@@ -6,13 +6,14 @@ import { Card } from "./Card";
 const card = (v: ReturnType<typeof render>) => v.container.querySelector("[data-card]") as HTMLElement;
 
 describe("Card", () => {
-  test("red is a square with a RED chip and a kind glyph; green is a pill-top with GREEN", () => {
+  test("red is a flat-topped rounded card with a RED chip and a kind glyph; green is a pill-top with GREEN", () => {
     const red = render(<Card kind="red" text="The DMV" />);
     const r = card(red);
-    expect([r.getAttribute("data-kind"), r.getAttribute("data-shape")]).toEqual(["red", "square"]);
+    expect([r.getAttribute("data-kind"), r.getAttribute("data-shape")]).toEqual(["red", "rounded"]);
     expect(r.textContent).toContain("RED");
     expect(r.querySelector("[data-glyph]")).not.toBeNull();
-    expect(r.className).toContain("rounded-none");
+    expect(r.className).toContain("rounded-lg");
+    expect(r.className).not.toContain("rounded-none");
     expect(r.className).toContain("min-h-[88px]");
     expect(r.className).toContain("whitespace-normal");
     expect(r.className).not.toContain("truncate");

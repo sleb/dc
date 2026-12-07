@@ -18,7 +18,7 @@ export type CardProps = {
 };
 
 const KIND_CLASS = {
-  red: "rounded-none bg-card-red text-card-red-text",
+  red: "rounded-lg bg-card-red text-card-red-text",
   green: "rounded-t-[26px] rounded-b-lg bg-card-green text-card-green-text",
 } as const;
 
@@ -42,7 +42,7 @@ export function Card({ kind, text, interactive = false, selected = false, disabl
       <span className="text-lg">{text}</span>
     </>
   );
-  const attrs = { "data-card": true, "data-kind": kind, "data-shape": kind === "red" ? "square" : "pill", "data-state": state, ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }) };
+  const attrs = { "data-card": true, "data-kind": kind, "data-shape": kind === "red" ? "rounded" : "pill", "data-state": state, ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }) };
   if (!interactive) return <div {...attrs} className={classes}>{body}</div>;
   return (
     <button type="button" role="radio" aria-checked={selected} disabled={disabled} onClick={onSelect} {...attrs} className={classes}>
