@@ -21,8 +21,10 @@ bun run test:privacy            # the projector privacy proof alone (also in `te
 BASE=<sha> bun run test:changed  # only the test files affected by changes since <sha>, same paths and runner as `test`
 BASE=<sha> bun run test:changed:web  # the web half of the same selection, under happy-dom
 bun run test:policy             # policy tests that read repo files from disk; --changed cannot select them
-bun run test:timings            # the same run, rewriting test-timings.json (the order of that run); needed when a test file is added, removed or renamed (that run still reports the policy test red, since it reads the old file; the next run is green)
-bun run test:lint               # just the policy tests (they prove each lint and tsconfig rule fires); also part of `test`
+BASE=<sha> bun run gate:step    # the step gate: test:changed + test:policy + typecheck + lint + the secret scan
+bun run gate:pr                 # the slice/PR gate: the full suite, every emulator suite, e2e, builds, size, fixtures and the secret scan
+bun run test -- --update-timings  # rewrite test-timings.json (the order of that run); needed when a test file is added, removed or renamed (that run still reports the policy test red, since it reads the old file; the next run is green)
+bun test lint-test              # just the lint and compiler policy tests (they prove each lint and tsconfig rule fires); also part of `test` and `test:policy`
 bun run test:web                # web tests under happy-dom, in a separate process
 bun run fixtures:views          # re-export the 43 committed view fixtures (LLD 7 section 11.1); CI runs it before git diff --exit-code
 bun run test:rules              # Firestore emulator; the LLD 3 section 3.3 rules matrix against firestore.rules
@@ -53,9 +55,11 @@ The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest leve
 | Level | When | What runs |
 |---|---|---|
 | Red/green | every TDD cycle | the test file(s) the plan names, for example `bun test functions/src/api/ip.test.ts` or `bun test packages/engine/test/... -t "<name>"` |
-| Step | before a step report, and after its review fixes | `BASE=<step-base> bun run test:changed && bun run test:policy`, `bun run typecheck`, `bun run lint`, `bun scripts/scan-secrets.ts`, plus the conditional checks below |
-| Slice / PR | once, after the cross-step review and its fixes | `bun run test`, `test:web`, `test:rules`, `test:integration:logs`, `test:hosting`, `test:e2e`, `build:web`, `fixtures:views`, `check-web-size`, `scan-secrets` |
-| Release | before a release tag (M8 step 8.5) | the slice gate, plus the random arm the other levels skip: `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy`; record the seed and scenario count |
+| Step | before a step report, and after its review fixes | `BASE=<step-base> bun run gate:step`, plus the conditional checks below |
+| Slice / PR | once, after the cross-step review and its fixes | `bun run gate:pr` |
+| Release | before a release tag (M8 step 8.5) | `bun run gate:pr`, plus the random arm the other levels skip: `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy`; record the seed and scenario count |
+
+`gate:step` runs the unconditional step gate (`test:changed`, `test:policy`, `typecheck`, `lint`, `scan-secrets`); the conditional checks below stay plan-driven and are not part of the script. `gate:pr` is the whole slice row in order: `test`, `test:web`, `test:compat`, `test:rules`, `test:integration:logs`, `test:hosting`, `test:e2e`, then `build:web`, `fixtures:views`, `check-web-size` and `scan-secrets` (the builds come last because the emulator suites overwrite `apps/web/dist`).
 
 `--changed` follows the import graph, so it misses policy tests that read `package.json`, `test-timings.json`, `firebase.json`, `firestore.indexes.json`, the LLDs or the skills from disk; `test:policy` runs those roots every step.
 
@@ -64,7 +68,7 @@ Conditional step checks:
 - `apps/web` changed: `BASE=<step-base> bun run test:changed:web`
 - `firestore.rules` or `rules-test` changed: `bun run test:rules`
 - `privacy-test`, `packages/engine/test/support`, `packages/engine/src/project` or `packages/contracts` changed: `bun run test:privacy`
-- a test file was added, removed or renamed: `bun run test:timings`
+- a test file was added, removed or renamed: `bun run test -- --update-timings`
 - the projector's committed views changed: `bun run fixtures:views && git diff --exit-code`
 - `functions/src`, `functions/test-integration`, `firestore.rules` or `firebase.json` changed: `bun scripts/emulators.ts exec -- bun test --changed=<step-base> functions/test-integration --timeout 30000`
 
