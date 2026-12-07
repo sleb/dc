@@ -1,5 +1,5 @@
 // The `/g/:id*` routes' screens by session status, then by view (LLD 7 sections 3.2 and 7.1).
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Redirect } from "wouter";
 import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
@@ -78,8 +78,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   }, [key, view, cause, ownPending]);
 
   // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver so a wrapped confirm label or
-  // a slot status grows the toast's inset. No bar means 0 and the safe-area edge does the rest.
-  useEffect(() => {
+  // a slot status grows the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
+  // is right before the new screen paints.
+  useLayoutEffect(() => {
     const bar = barAnchor.current?.parentElement?.querySelector<HTMLElement>("[data-confirm-bar]") ?? null;
     if (bar === null) {
       setBarInset(0);
