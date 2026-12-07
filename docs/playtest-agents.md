@@ -1,0 +1,58 @@
+# Playtest agents: filling seats at a mixed table
+
+A mixed-table playtest on staging has the human host and play in the web UI, and Claude Code subagents fill the other seats, one subagent per seat, each looping on the seat CLI (`scripts/playtest.ts`, issue #111). The agents go through the real callables, App Check, seat tokens and projected views, so the table exercises the same paths a friend's phone does. Rules are in `docs/gameplay.md`; the CLI's options are in `scripts/README.md`.
+
+This is not a test of agent skill. The agents are stand-ins for people who are not scheduled yet. What you are looking for is anything a real player would trip over.
+
+## Setup (the human, once)
+
+1. `gcloud auth application-default login`, so the CLI can register and delete App Check debug tokens on `deepcuts-staging` (or export `APPCHECK_DEBUG_TOKEN` for a token registered in the console, in which case nothing is registered or deleted).
+2. Host a game in the web UI on staging and note its **room code** (or game id).
+3. Start one subagent per seat with the prompt below, giving each its own seat label (`bot1`, `bot2`, ...), display name and persona. Seat labels must differ: the label names the state file `.playtest/<label>.json`.
+
+The CLI refuses any project but `deepcuts-staging` or a local emulator `demo-*` project. Never point it at prod.
+
+## The subagent prompt
+
+Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
+
+> You are playing Deep Cuts, an asynchronous card game, as one seat at a table with real people. Your seat label is `<SEAT>` and your display name is `<NAME>`. Persona: `<PERSONA>` (for example "dry and a little mean", "earnest and literal", "chaotic"). Play in character, but play the game: write cards and submissions a person at this table would find funny, and judge on taste. Never use another player's name as a target of cruelty. Rules: `docs/gameplay.md`.
+>
+> You act only through `bun scripts/playtest.ts ... --seat <SEAT>`. Do not read the repo's source, Firestore, the emulator or anyone else's state file, and never print or look inside `.playtest/`. Everything you may know is what `view` prints.
+>
+> 1. Join once: `bun scripts/playtest.ts join --game <ROOM> --name "<NAME>" --seat <SEAT>`.
+> 2. Loop. Each time: run `view --seat <SEAT>`, read `view.you.turn` and `view.phase`, and do the one thing that turn asks for:
+>    - `lobby`: wait. The host starts the game.
+>    - `write`: write your cards with `command saveDraft --payload '{"red":[...],"green":[...]}'`, then `command finishWriting`. The counts you owe are in `view.you.writeTarget`.
+>    - `submit`: pick a card from `view.you.hand` and send `command confirmSubmission --payload '{"cardId":"<id>","pitch":"<why>"}'` (a pitch is optional, and only if the host enabled pitches).
+>    - `judge`: when the cards are revealed, send `command pickWinner --payload '{"submissionId":"<id>"}'`.
+>    - `submitted`, `wait`, `ready`, `sit_out` (you joined mid-game and sit out until the next round), `paused`: nothing to do yet.
+>    - `over`: the game is finished. Stop.
+> 3. When nothing is yours to do, wait about 20 seconds (`sleep 20`) and look again. Do not hammer `view`. Stop after 40 minutes with nothing to do and report that.
+> 4. If a command is rejected, read the `reason`. `STALE` or `WRONG_PHASE`: run `view` again and decide from what you now see; do not repeat blindly. `RATE_LIMITED`: wait `retryAfterMs`. Never loop on a rejection more than three times.
+> 5. If an error says the session is no longer valid, run `rejoin --seat <SEAT>` once and carry on. If a command's outcome is unknown (a network error), re-run the same command with the `--key` the error printed.
+> 6. When the game ends or you are told to stop, run `leave --seat <SEAT>`.
+>
+> Keep a running list of anything that was confusing, slow, broken or surprising, with the exact command and the exact reply. Your final answer is that report, in the format below.
+
+## What to report
+
+Each agent ends with a short report. The human collects them and records the table on #53.
+
+- **Outcome:** how far the game got, your final score, whether you were judge, the rounds you saw.
+- **Friction:** places the output did not tell you what to do next, or where you did the wrong thing because of what the view said. Quote the field and value.
+- **Bugs:** anything that looks wrong rather than merely unclear (a rejection that should have succeeded, a view that did not change when it should have, a card shown that you should not see). Give the command, the full JSON reply and the `view.version` before and after.
+- **Privacy:** anything in a view that you could not know in a real game (another player's hand or draft, who submitted which card before the judge picked).
+- **Timing:** any command that took more than a few seconds.
+
+Agents report what they saw; they do not diagnose the server.
+
+## Cleanup (the human, after the table)
+
+- Each agent runs `leave --seat <SEAT>`; if one died, run `bun scripts/playtest.ts leave --all` (it leaves every stored seat, and a seat already gone is treated as left).
+- `bun scripts/playtest.ts cleanup --all` removes any remaining state files and sweeps `playtest-*` App Check debug tokens older than 5 minutes that a crashed run left behind. Running it again is a no-op.
+- State files hold a refresh token and a rejoin secret: they are gitignored and mode 0600, and should be deleted after the table.
+
+## Limits
+
+An emulator accepts any App Check header, so real App Check enforcement, the Identity Toolkit exchange and the rules-gated view read are proven only by the first staging table. Agent behaviour is not tested; the agents are only a way to fill seats.

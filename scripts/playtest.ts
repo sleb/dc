@@ -1,0 +1,726 @@
+// The seat CLI for agent players at a mixed-table playtest (issue #111, M5). A human hosts and plays in the web UI; Claude
+// Code subagents fill the other seats, one subagent per seat, each looping on this CLI. It is a client of the real
+// callables (`joinGame`, `rejoin`, `command`) and of the seat's own projected view, exactly as the web client is.
+//
+//   bun scripts/playtest.ts join --game <gameId|ROOM> --name <name> [--seat <label>]
+//   bun scripts/playtest.ts view [--seat <label>]
+//   bun scripts/playtest.ts command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
+//   bun scripts/playtest.ts rejoin [--seat <label>]
+//   bun scripts/playtest.ts leave [--seat <label> | --all]
+//   bun scripts/playtest.ts cleanup [--seat <label> | --all]
+//
+// Every subcommand takes `--project <id>` (default deepcuts-staging; a `demo-*` project means the local emulators),
+// `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout; a typed server rejection is JSON on
+// stdout with exit 1; anything else is one `playtest:` line on stderr. Exit codes: 0 ok, 1 failed or rejected, 2 usage or
+// a refused project. No token, debug token or rejoin secret is ever printed: every value the run obtains is registered
+// and redacted from everything it prints. The session (player id, refresh token, rejoin secret) lives in a gitignored
+// state file written mode 0600 (`.playtest/<seat>.json` by default).
+//
+// App Check: `APPCHECK_DEBUG_TOKEN` when set; otherwise one `playtest-<timestamp>` debug token is registered for the
+// invocation and deleted in a `finally`. `cleanup` sweeps tokens a crashed run left behind. The emulators accept any App
+// Check header, so a `demo-*` project registers nothing. Real enforcement is proven on staging (#53).
+
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { CONTRACT_V } from "../packages/contracts/src/version";
+import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
+import { CommandResponseLooseSchema, LOOSE_RESPONSES } from "../packages/contracts/src/callables";
+import { GameIdSchema } from "../packages/contracts/src/ids";
+import { ViewDocLooseSchema, ViewDocSchema } from "../packages/contracts/src/view";
+import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
+import type { FlagSpec } from "./cli";
+import { APPCHECK_API, IDENTITY_API, adminHeaders, callCallable, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId } from "./staging-client";
+import type { CallResult } from "./staging-client";
+
+const ROOT = join(import.meta.dir, "..");
+const STAGING = "deepcuts-staging";
+const REGION = "us-central1";
+const TOKEN_PREFIX = "playtest";
+/** A debug token younger than this may belong to a run in progress, so `cleanup` leaves it alone. */
+const ORPHAN_AFTER_MS = 5 * 60 * 1000;
+const SEAT_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const SECRET_FRAGMENT = /#k=([A-Za-z0-9_-]{22})$/;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The dependency seam
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface StateIO {
+  read(path: string): Promise<string | null>;
+  /** Writes the whole file, mode 0600 (the directory 0700 when it is created). */
+  write(path: string, text: string): Promise<void>;
+  remove(path: string): Promise<void>;
+  /** File names (not paths) in `dir`; empty when it does not exist. */
+  list(dir: string): Promise<string[]>;
+}
+
+export interface DebugTokenInfo {
+  name: string;
+  displayName: string;
+}
+
+/** Every outward-facing effect, injected so the decisions are tested without a network. */
+export interface PlaytestDeps {
+  env: Record<string, string | undefined>;
+  out: (line: string) => void;
+  err: (line: string) => void;
+  now: () => number;
+  uuid: () => string;
+  mintToken: () => string;
+  stateDir: string;
+  state: StateIO;
+  /** Registers a newly minted debug token; resolves to the function that deletes it. */
+  registerDebugToken: (token: string) => Promise<() => Promise<void>>;
+  /** Exchanges a debug token for a real App Check token (the JWT the callables verify). */
+  exchangeDebugToken: (debugToken: string) => Promise<string>;
+  listDebugTokens: () => Promise<DebugTokenInfo[]>;
+  deleteDebugToken: (name: string) => Promise<void>;
+  /** One callable call; `idToken` becomes the `Authorization` header. */
+  call: (name: string, data: unknown, appCheckToken?: string, idToken?: string) => Promise<CallResult>;
+  signInWithCustomToken: (customToken: string, appCheckToken: string) => Promise<{ idToken: string; refreshToken: string }>;
+  refreshIdToken: (refreshToken: string, appCheckToken: string) => Promise<{ idToken: string; refreshToken: string }>;
+  /** The seat's own `games/{gameId}/views/seat:{gameId}:{playerId}` document, decoded; `doc` only on 200. */
+  readViewDoc: (gameId: string, playerId: string, idToken: string, appCheckToken: string) => Promise<{ status: number; doc?: unknown }>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Guard, flags
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The project guard: staging, an emulator `demo-*` project, or the one the operator names. Null when allowed. */
+export function checkProject(project: string, allow?: string): string | null {
+  if (project === STAGING || project.startsWith("demo-")) return null;
+  if (allow === project) return null;
+  return `refusing project ${project}: the seat CLI plays only on ${STAGING} or an emulator demo- project. If this is intended, pass --allow-project ${project}`;
+}
+
+const FLAGS: Record<string, FlagSpec> = {
+  project: { kind: "string", default: STAGING },
+  "allow-project": { kind: "string" },
+  seat: { kind: "string", default: "seat1" },
+  state: { kind: "string" },
+  game: { kind: "string" },
+  name: { kind: "string" },
+  payload: { kind: "string" },
+  "expected-version": { kind: "int", min: 0, unit: "non-negative whole number" },
+  key: { kind: "string" },
+};
+
+const USAGE = `usage: bun scripts/playtest.ts <join|view|command|rejoin|leave|cleanup> [options]
+  join --game <gameId|ROOM> --name <name> [--seat <label>]
+  view [--seat <label>]
+  command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
+  rejoin [--seat <label>]
+  leave [--seat <label> | --all]      cleanup [--seat <label> | --all]
+  common: --project <id> (default ${STAGING}) --allow-project <id> --state <path>`;
+
+class UsageError extends Error {}
+/** An expected failure with a message that is safe once redacted: exit 1. */
+class Failure extends Error {}
+/** The seat's session cannot be used any more (revoked, expired, refused). */
+class SessionLost extends Failure {}
+
+type Sub = "join" | "view" | "command" | "rejoin" | "leave" | "cleanup";
+const SUBS: readonly Sub[] = ["join", "view", "command", "rejoin", "leave", "cleanup"];
+
+interface Parsed {
+  sub: Sub;
+  type?: string;
+  all: boolean;
+  /** `--seat` was given explicitly (cleanup then removes that seat's state). */
+  seatGiven: boolean;
+  project: string;
+  allow: string | undefined;
+  seat: string;
+  statePath: string | undefined;
+  game: string | undefined;
+  name: string | undefined;
+  payload: string | undefined;
+  expectedVersion: number | undefined;
+  key: string | undefined;
+}
+
+function parseArgv(argv: readonly string[]): Parsed {
+  const [sub, ...rest] = argv;
+  if (!SUBS.includes(sub as Sub)) throw new UsageError(sub === undefined ? "no subcommand" : `unknown subcommand ${sub}`);
+  const all = rest.includes("--all");
+  const args = rest.filter((a) => a !== "--all");
+  let type: string | undefined;
+  if (sub === "command" && args[0] !== undefined && !args[0].startsWith("--")) type = args.shift();
+  const flags = parseFlags(args, FLAGS);
+  if (typeof flags === "string") throw new UsageError(flags);
+  if (sub === "command" && type === undefined) throw new UsageError("command needs a type, for example `command saveDraft --payload '{\"red\":[],\"green\":[]}'`");
+  if (all && sub !== "leave" && sub !== "cleanup") throw new UsageError("--all applies to leave and cleanup only");
+  const seat = String(flags["seat"]);
+  if (!SEAT_RE.test(seat)) throw new UsageError("--seat must be 1 to 32 letters, digits, - or _");
+  if (all && flags["state"] !== undefined) throw new UsageError("--all and --state cannot be combined");
+  if (sub === "join" && (flags["game"] === undefined || flags["name"] === undefined)) throw new UsageError("join needs --game <gameId|ROOM> and --name <name>");
+  return {
+    sub: sub as Sub,
+    ...(type === undefined ? {} : { type }),
+    all,
+    seatGiven: rest.includes("--seat"),
+    project: String(flags["project"]),
+    allow: flags["allow-project"] === undefined ? undefined : String(flags["allow-project"]),
+    seat,
+    statePath: flags["state"] === undefined ? undefined : String(flags["state"]),
+    game: flags["game"] === undefined ? undefined : String(flags["game"]),
+    name: flags["name"] === undefined ? undefined : String(flags["name"]),
+    payload: flags["payload"] === undefined ? undefined : String(flags["payload"]),
+    expectedVersion: flags["expected-version"] === undefined ? undefined : Number(flags["expected-version"]),
+    key: flags["key"] === undefined ? undefined : String(flags["key"]),
+  };
+}
+
+/** The commands whose envelope needs `expectedVersion`, derived from the contract so it cannot drift from it. */
+export const REQUIRES_EXPECTED: ReadonlySet<string> = new Set(
+  CommandEnvelopeSchema.options.filter((o) => !o.shape.expectedVersion.safeParse(undefined).success).map((o) => o.shape.type.value),
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The state file
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface SeatState {
+  v: 1;
+  project: string;
+  gameId?: string;
+  playerId?: string;
+  refreshToken?: string;
+  rejoinSecret?: string;
+  /** Set only between sending `joinGame` and persisting its answer: a credential until the first sign-in (LLD 4 4.1). */
+  joinKey?: string;
+  joinTarget?: string;
+  joinName?: string;
+}
+
+interface Ctx {
+  d: PlaytestDeps;
+  p: Parsed;
+  secrets: Set<string>;
+}
+
+const track = (ctx: Ctx, ...values: (string | undefined)[]): void => {
+  for (const v of values) if (v) ctx.secrets.add(v);
+};
+
+/** Everything printed passes through here: every value this run obtained or read is replaced. */
+const safe = (ctx: Ctx, text: string): string => [...ctx.secrets].sort((a, b) => b.length - a.length).reduce((t, s) => t.replaceAll(s, "<redacted>"), text);
+const say = (ctx: Ctx, value: unknown): void => ctx.d.out(safe(ctx, JSON.stringify(value)));
+const warn = (ctx: Ctx, line: string): void => ctx.d.err(`playtest: ${safe(ctx, line)}`);
+
+const pathFor = (ctx: Ctx, seat: string): string => (ctx.p.statePath !== undefined && seat === ctx.p.seat ? ctx.p.statePath : join(ctx.d.stateDir, `${seat}.json`));
+
+async function load(ctx: Ctx, seat: string): Promise<SeatState | null> {
+  const text = await ctx.d.state.read(pathFor(ctx, seat));
+  if (text === null) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Failure(`the state file for seat ${seat} is unreadable; run \`cleanup --seat ${seat}\` and join again`);
+  }
+  const s = objectOf(parsed);
+  if (s["v"] !== 1) throw new Failure(`the state file for seat ${seat} has an unknown version; run \`cleanup --seat ${seat}\` and join again`);
+  const state = s as unknown as SeatState;
+  if (state.project !== ctx.p.project) throw new Failure(`seat ${seat} was joined on project ${state.project}, not ${ctx.p.project}`);
+  track(ctx, state.refreshToken, state.rejoinSecret, state.joinKey);
+  return state;
+}
+
+const save = (ctx: Ctx, seat: string, state: SeatState): Promise<void> => ctx.d.state.write(pathFor(ctx, seat), JSON.stringify(state));
+
+function needSession(seat: string, state: SeatState | null): asserts state is SeatState & { gameId: string; playerId: string } {
+  if (state === null || state.gameId === undefined || state.playerId === undefined) {
+    throw new Failure(`no session for seat ${seat}: run \`join --game <gameId|ROOM> --name <name> --seat ${seat}\` first`);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// App Check, calls
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Runs `fn` with an App Check token: the env debug token, or one registered for this invocation and deleted after. */
+async function withAppCheck<T>(ctx: Ctx, fn: (appCheck: string) => Promise<T>): Promise<T> {
+  let debugToken = (ctx.d.env["APPCHECK_DEBUG_TOKEN"] ?? "").trim();
+  let release: (() => Promise<void>) | undefined;
+  track(ctx, debugToken);
+  if (!debugToken) {
+    const minted = ctx.d.mintToken();
+    track(ctx, minted);
+    try {
+      release = await ctx.d.registerDebugToken(minted);
+    } catch (e) {
+      throw new Failure(`could not register an App Check debug token (${messageOf(e)}). Set APPCHECK_DEBUG_TOKEN to a token registered in the console, or sign in with \`gcloud auth application-default login\``);
+    }
+    debugToken = minted;
+  }
+  try {
+    let appCheck: string;
+    try {
+      appCheck = await ctx.d.exchangeDebugToken(debugToken);
+    } catch (e) {
+      throw new Failure(`could not exchange the App Check debug token for an App Check token (${messageOf(e)})`);
+    }
+    track(ctx, appCheck);
+    return await fn(appCheck);
+  } finally {
+    if (release) {
+      try {
+        await release();
+      } catch (e) {
+        warn(ctx, `could not delete the App Check debug token registered for this run (${messageOf(e)}); run \`cleanup\` to sweep it`);
+      }
+    }
+  }
+}
+
+type Rejected = { ok: false; reason: string; version: number; detail?: string | undefined; retryAfterMs?: number | undefined; sv: number };
+
+/** One callable, parsed with the loose contract schema; a transport failure throws, a typed `ok:false` is returned. */
+async function callParsed<S extends { safeParse: (v: unknown) => { success: true; data: unknown } | { success: false } }>(
+  ctx: Ctx, name: string, data: unknown, schema: S, appCheck: string, idToken?: string, hint = "",
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; rejection: Rejected }> {
+  let res: CallResult;
+  try {
+    res = await ctx.d.call(name, data, appCheck, idToken);
+  } catch (e) {
+    throw new Failure(`${name} failed (${messageOf(e)})${hint}`);
+  }
+  // A definitive refusal is an answer, not a lost response: no retry hint.
+  if (!res.ok) throw new Failure(`${name} was refused: ${res.code} (HTTP ${res.status})`);
+  const parsed = schema.safeParse(res.result);
+  if (!parsed.success) throw new Failure(`${name} answered a shape this CLI does not know; update the repo (git pull) and retry`);
+  const body = objectOf(parsed.data);
+  return body["ok"] === true ? { ok: true, body } : { ok: false, rejection: body as unknown as Rejected };
+}
+
+/** A typed rejection is the server's definitive answer: printed as JSON, exit 1. */
+function rejected(ctx: Ctx, r: Rejected): number {
+  say(ctx, r);
+  return 1;
+}
+
+/** What the token endpoint answers when the refresh token itself is dead. */
+const AUTH_REJECTED = /TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND/;
+
+/** A fresh ID token for the seat; the rotated refresh token is saved. A refused refresh means the seat is gone. */
+async function idTokenFor(ctx: Ctx, seat: string, state: SeatState, appCheck: string): Promise<string> {
+  if (state.refreshToken === undefined) throw new SessionLost(`seat ${seat} has no signed-in session; run \`rejoin --seat ${seat}\``);
+  let fresh: { idToken: string; refreshToken: string };
+  try {
+    fresh = await ctx.d.refreshIdToken(state.refreshToken, appCheck);
+  } catch (e) {
+    // Only an auth rejection means the seat is gone; a network drop, 5xx or 429 says nothing about the session.
+    if (AUTH_REJECTED.test(messageOf(e))) throw new SessionLost(`seat ${seat}'s session is no longer valid (revoked or expired: ${messageOf(e)}); run \`rejoin --seat ${seat}\``);
+    throw new Failure(`could not refresh seat ${seat}'s session (${messageOf(e)}); the session is kept, try again`);
+  }
+  track(ctx, fresh.idToken, fresh.refreshToken);
+  if (fresh.refreshToken !== state.refreshToken) await save(ctx, seat, { ...state, refreshToken: fresh.refreshToken });
+  return fresh.idToken;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// view
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function readView(ctx: Ctx, seat: string, state: SeatState & { gameId: string; playerId: string }, appCheck: string, idToken: string) {
+  const res = await ctx.d.readViewDoc(state.gameId, state.playerId, idToken, appCheck);
+  if (res.status === 404) throw new Failure(`no view document for seat ${seat} yet (the game or the seat does not exist)`);
+  if (res.status === 401 || res.status === 403) {
+    throw new SessionLost(`the view read for seat ${seat} was refused (HTTP ${res.status}): the seat was removed or reissued; run \`rejoin --seat ${seat}\``);
+  }
+  if (res.status !== 200) throw new Failure(`the view read answered HTTP ${res.status}`);
+  const loose = ViewDocLooseSchema.safeParse(res.doc);
+  if (!loose.success) throw new Failure("the view does not match this CLI's contract; update the repo (git pull) and retry");
+  if (!ViewDocSchema.safeParse(res.doc).success) warn(ctx, "the view has values this CLI does not know; update the repo (git pull) for full fidelity");
+  return loose.data;
+}
+
+async function cmdView(ctx: Ctx): Promise<number> {
+  const seat = ctx.p.seat;
+  const state = await load(ctx, seat);
+  needSession(seat, state);
+  return withAppCheck(ctx, async (appCheck) => {
+    const doc = await readView(ctx, seat, state, appCheck, await idTokenFor(ctx, seat, state, appCheck));
+    if (doc.view === null) throw new Failure(`seat ${seat} has no view yet`);
+    say(ctx, { ok: true, version: doc.version, view: doc.view, ...(doc.draft === undefined ? {} : { draft: doc.draft }), ...(doc.draftSeq === undefined ? {} : { draftSeq: doc.draftSeq }) });
+    return 0;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// join, rejoin
+// ---------------------------------------------------------------------------------------------------------------------
+
+const targetOf = (game: string): { gameId: string } | { code: string } => (GameIdSchema.safeParse(game).success ? { gameId: game } : { code: game.toUpperCase() });
+
+async function cmdJoin(ctx: Ctx): Promise<number> {
+  const { seat, game, name, project } = ctx.p as Parsed & { game: string; name: string };
+  const existing = await load(ctx, seat);
+  if (existing?.playerId !== undefined) throw new Failure(`seat ${seat} already holds a seat in ${existing.gameId}; run \`leave --seat ${seat}\` first or choose another --seat`);
+  const key = existing?.joinKey !== undefined && existing.joinTarget === game && existing.joinName === name ? existing.joinKey : ctx.d.uuid();
+  track(ctx, key);
+  return withAppCheck(ctx, async (appCheck) => {
+    await save(ctx, seat, { v: 1, project, joinKey: key, joinTarget: game, joinName: name });
+    const res = await callParsed(ctx, "joinGame", { v: CONTRACT_V, target: targetOf(game), displayName: name, idempotencyKey: key }, LOOSE_RESPONSES.joinGame, appCheck, undefined, `; the outcome is unknown, run the same join again to retry safely`);
+    if (!res.ok) {
+      await ctx.d.state.remove(pathFor(ctx, seat));
+      return rejected(ctx, res.rejection);
+    }
+    const { gameId, playerId, customToken, rejoinUrl, version } = res.body as { gameId: string; playerId: string; customToken: string; rejoinUrl: string; version: number };
+    track(ctx, customToken, rejoinUrl);
+    const secret = SECRET_FRAGMENT.exec(rejoinUrl)?.[1];
+    if (secret === undefined) throw new Failure("joinGame answered a rejoin link this CLI cannot read; update the repo (git pull) and retry");
+    track(ctx, secret);
+    // The response is persisted before the sign-in, so a failed sign-in is recoverable with `rejoin`; the key is dropped.
+    const session: SeatState = { v: 1, project, gameId, playerId, rejoinSecret: secret };
+    await save(ctx, seat, session);
+    await signInAndSave(ctx, seat, session, customToken, appCheck);
+    say(ctx, { ok: true, seat, gameId, playerId, version });
+    return 0;
+  });
+}
+
+async function signInAndSave(ctx: Ctx, seat: string, session: SeatState, customToken: string, appCheck: string): Promise<void> {
+  let signed: { idToken: string; refreshToken: string };
+  try {
+    signed = await ctx.d.signInWithCustomToken(customToken, appCheck);
+  } catch (e) {
+    throw new Failure(`the seat is held but the sign-in failed (${messageOf(e)}); run \`rejoin --seat ${seat}\``);
+  }
+  track(ctx, signed.idToken, signed.refreshToken);
+  await save(ctx, seat, { ...session, refreshToken: signed.refreshToken });
+}
+
+async function cmdRejoin(ctx: Ctx): Promise<number> {
+  const seat = ctx.p.seat;
+  const state = await load(ctx, seat);
+  needSession(seat, state);
+  if (state.rejoinSecret === undefined) throw new Failure(`seat ${seat} has no stored rejoin secret; join again`);
+  const secret = state.rejoinSecret;
+  return withAppCheck(ctx, async (appCheck) => {
+    const res = await callParsed(ctx, "rejoin", { v: CONTRACT_V, gameId: state.gameId, secret }, LOOSE_RESPONSES.rejoin, appCheck);
+    if (!res.ok) return rejected(ctx, res.rejection);
+    const { playerId, customToken } = res.body as { playerId: string; customToken: string };
+    track(ctx, customToken);
+    await signInAndSave(ctx, seat, { ...state, playerId }, customToken, appCheck);
+    say(ctx, { ok: true, seat, gameId: state.gameId, playerId });
+    return 0;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// command
+// ---------------------------------------------------------------------------------------------------------------------
+
+function buildEnvelope(ctx: Ctx, gameId: string, key: string, expectedVersion: number | undefined): Record<string, unknown> {
+  const { type, payload, expectedVersion: flagVersion } = ctx.p;
+  let body: unknown = {};
+  if (payload !== undefined) {
+    try {
+      body = JSON.parse(payload);
+    } catch {
+      throw new UsageError("--payload is not valid JSON");
+    }
+  }
+  const envelope = { v: CONTRACT_V, gameId, idempotencyKey: key, type, payload: body, ...(expectedVersion === undefined ? {} : { expectedVersion }) };
+  const checked = CommandEnvelopeSchema.safeParse({ ...envelope, ...(REQUIRES_EXPECTED.has(type ?? "") && expectedVersion === undefined ? { expectedVersion: flagVersion ?? 0 } : {}) });
+  if (!checked.success) {
+    const issues = checked.error.issues.map((i) => `${i.path.join(".") || "(envelope)"}: ${i.message}`).join("; ");
+    throw new UsageError(`${type} is not a valid command or payload: ${issues}`);
+  }
+  // The schema strips unknown keys, which would hide a typo; refuse them instead.
+  const known = new Set(Object.keys(objectOf(checked.data.payload)));
+  const extra = Object.keys(objectOf(body)).filter((k) => !known.has(k));
+  if (extra.length > 0) throw new UsageError(`${type} takes no payload field ${extra.join(", ")}`);
+  return envelope;
+}
+
+async function cmdCommand(ctx: Ctx): Promise<number> {
+  const seat = ctx.p.seat;
+  const state = await load(ctx, seat);
+  needSession(seat, state);
+  const key = ctx.p.key ?? ctx.d.uuid();
+  // Shape and payload are checked before any network call: a usage error costs no debug token.
+  buildEnvelope(ctx, state.gameId, key, undefined);
+  return withAppCheck(ctx, async (appCheck) => {
+    const idToken = await idTokenFor(ctx, seat, state, appCheck);
+    let expected = ctx.p.expectedVersion;
+    if (expected === undefined && REQUIRES_EXPECTED.has(ctx.p.type ?? "")) {
+      // A fresh view each time (LLD 5 6.2): never a stale cached version, and a STALE answer is never resent.
+      expected = (await readView(ctx, seat, state, appCheck, idToken)).version;
+    }
+    const envelope = buildEnvelope(ctx, state.gameId, key, expected);
+    const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken, `; the outcome is unknown, re-run the same command with --key ${key} to retry safely`);
+    if (!res.ok) return rejected(ctx, res.rejection);
+    const { version, replay, view, draftSeq } = res.body;
+    say(ctx, { ok: true, version, replay, ...(draftSeq === undefined ? {} : { draftSeq }), view });
+    return 0;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// leave, cleanup
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function seatsToHandle(ctx: Ctx): Promise<string[]> {
+  if (!ctx.p.all) return [ctx.p.seat];
+  return (await ctx.d.state.list(ctx.d.stateDir)).filter((f) => f.endsWith(".json")).map((f) => basename(f, ".json")).filter((s) => SEAT_RE.test(s)).sort();
+}
+
+/** Answers that mean the seat is already gone. A bare NOT_AUTHORIZED is a guard rejection for a live seat, not a revocation. */
+const isGone = (r: Rejected): boolean => r.reason === "NOT_FOUND" || (r.reason === "NOT_AUTHORIZED" && r.detail === "seat_revoked");
+
+async function cmdLeave(ctx: Ctx): Promise<number> {
+  const seats = await seatsToHandle(ctx);
+  const held: [string, SeatState & { gameId: string; playerId: string }][] = [];
+  let failed = false;
+  for (const seat of seats) {
+    let state: SeatState | null;
+    try {
+      state = await load(ctx, seat);
+    } catch (e) {
+      warn(ctx, `leave ${seat}: ${messageOf(e)}`);
+      failed = true;
+      continue;
+    }
+    if (state === null) {
+      say(ctx, { ok: true, seat, left: false, note: "no session" });
+    } else if (state.gameId === undefined || state.playerId === undefined) {
+      await ctx.d.state.remove(pathFor(ctx, seat));
+      say(ctx, { ok: true, seat, left: false, note: "no seat was held; removed the pending join" });
+    } else {
+      held.push([seat, state as SeatState & { gameId: string; playerId: string }]);
+    }
+  }
+  if (held.length === 0) return failed ? 1 : 0;
+  return withAppCheck(ctx, async (appCheck) => {
+    let code = failed ? 1 : 0;
+    for (const [seat, state] of held) {
+      try {
+        const idToken = await idTokenFor(ctx, seat, state, appCheck);
+        const envelope = { v: CONTRACT_V, gameId: state.gameId, idempotencyKey: ctx.d.uuid(), type: "leave", payload: {} };
+        const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken);
+        if (res.ok || isGone(res.rejection)) {
+          await ctx.d.state.remove(pathFor(ctx, seat));
+          say(ctx, { ok: true, seat, left: res.ok });
+        } else {
+          say(ctx, res.rejection);
+          code = 1;
+        }
+      } catch (e) {
+        if (e instanceof SessionLost) {
+          await ctx.d.state.remove(pathFor(ctx, seat));
+          say(ctx, { ok: true, seat, left: false, note: "the session was already gone" });
+        } else {
+          warn(ctx, `leave ${seat}: ${messageOf(e)}`);
+          code = 1;
+        }
+      }
+    }
+    return code;
+  });
+}
+
+async function cmdCleanup(ctx: Ctx): Promise<number> {
+  const removed: string[] = [];
+  if (ctx.p.all || ctx.p.seatGiven || ctx.p.statePath !== undefined) {
+    for (const seat of await seatsToHandle(ctx)) {
+      await ctx.d.state.remove(pathFor(ctx, seat));
+      removed.push(seat);
+    }
+  }
+  const listing = await ctx.d.listDebugTokens();
+  const deleted: string[] = [];
+  for (const t of listing) {
+    if (!t.displayName.startsWith(`${TOKEN_PREFIX}-`)) continue;
+    const at = Date.parse(t.displayName.slice(TOKEN_PREFIX.length + 1));
+    if (Number.isNaN(at) || ctx.d.now() - at < ORPHAN_AFTER_MS) continue;
+    await ctx.d.deleteDebugToken(t.name);
+    deleted.push(t.name);
+  }
+  say(ctx, { ok: true, removedSeats: removed, deletedDebugTokens: deleted.length });
+  return 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// main
+// ---------------------------------------------------------------------------------------------------------------------
+
+const RUN: Record<Sub, (ctx: Ctx) => Promise<number>> = { join: cmdJoin, view: cmdView, command: cmdCommand, rejoin: cmdRejoin, leave: cmdLeave, cleanup: cmdCleanup };
+
+export async function main(argv: readonly string[], deps?: PlaytestDeps): Promise<number> {
+  let parsed: Parsed;
+  try {
+    parsed = parseArgv(argv);
+  } catch (e) {
+    (deps?.err ?? ((line: string) => console.error(line)))(`playtest: ${messageOf(e)}\n${USAGE}`);
+    return 2;
+  }
+  const d = deps ?? realDeps(parsed.project);
+  const ctx: Ctx = { d, p: parsed, secrets: new Set() };
+  const refused = checkProject(parsed.project, parsed.allow);
+  if (refused !== null) {
+    d.err(`playtest: ${refused}`);
+    return 2;
+  }
+  try {
+    return await RUN[parsed.sub](ctx);
+  } catch (e) {
+    d.err(`playtest: ${safe(ctx, messageOf(e))}${e instanceof UsageError ? `\n${USAGE}` : ""}`);
+    return e instanceof UsageError ? 2 : 1;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The real effects
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A Firestore REST document as plain JSON. */
+export function decodeFirestoreDoc(doc: unknown): Record<string, unknown> {
+  const fields = objectOf(objectOf(doc)["fields"]);
+  return Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, decodeValue(v)]));
+}
+
+function decodeValue(v: unknown): unknown {
+  const o = objectOf(v);
+  if ("stringValue" in o) return o["stringValue"];
+  if ("integerValue" in o) return Number(o["integerValue"]);
+  if ("doubleValue" in o) return Number(o["doubleValue"]);
+  if ("booleanValue" in o) return o["booleanValue"];
+  if ("nullValue" in o) return null;
+  if ("timestampValue" in o) return o["timestampValue"];
+  if ("arrayValue" in o) return (Array.isArray(objectOf(o["arrayValue"])["values"]) ? (objectOf(o["arrayValue"])["values"] as unknown[]) : []).map(decodeValue);
+  if ("mapValue" in o) return decodeFirestoreDoc(o["mapValue"]);
+  return undefined;
+}
+
+const isMissing = (e: unknown): boolean => (e as { code?: string }).code === "ENOENT";
+
+export function fsStateIO(): StateIO {
+  return {
+    read: async (path) => {
+      try {
+        return await readFile(path, "utf8");
+      } catch (e) {
+        if (isMissing(e)) return null;
+        throw e;
+      }
+    },
+    write: async (path, text) => {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      const tmp = `${path}.${process.pid}.tmp`;
+      await writeFile(tmp, text, { mode: 0o600 });
+      await chmod(tmp, 0o600);
+      await rename(tmp, path);
+    },
+    remove: (path) => rm(path, { force: true }),
+    list: async (dir) => {
+      try {
+        return await readdir(dir);
+      } catch (e) {
+        if (isMissing(e)) return [];
+        throw e;
+      }
+    },
+  };
+}
+
+/** A well-formed unsigned App Check token: the emulators check presence, not the signature. */
+const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString("base64url");
+const EMULATOR_APP_CHECK = `${b64({ alg: "none", typ: "JWT" })}.${b64({ app_id: "demo-app", sub: "demo-app", iss: "demo", aud: ["demo"], exp: 4_102_444_800 })}.x`;
+
+async function postJson(url: string, headers: Record<string, string>, body: string, contentType: string): Promise<Record<string, unknown>> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": contentType, ...headers }, body });
+  const text = await res.text();
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = objectOf(JSON.parse(text));
+  } catch {
+    parsed = {};
+  }
+  if (!res.ok) {
+    const apiError = objectOf(parsed["error"]);
+    throw new Error(`${new URL(url).pathname} answered ${res.status} ${stringOf(apiError["message"]) || stringOf(apiError["status"])}`.trim());
+  }
+  return parsed;
+}
+
+/** The real dependencies. Constructing them touches nothing; only the calls do. A `demo-*` project means the emulators. */
+export function realDeps(project: string): PlaytestDeps {
+  const emulator = project.startsWith("demo-");
+  const authHost = process.env["FIREBASE_AUTH_EMULATOR_HOST"] ?? "127.0.0.1:9099";
+  const firestoreHost = process.env["FIRESTORE_EMULATOR_HOST"] ?? "127.0.0.1:8080";
+  const functionsHost = process.env["FUNCTIONS_EMULATOR_HOST"] ?? "127.0.0.1:5001";
+  const identity = emulator ? `http://${authHost}/identitytoolkit.googleapis.com/v1` : IDENTITY_API;
+  const secureToken = emulator ? `http://${authHost}/securetoken.googleapis.com/v1/token` : "https://securetoken.googleapis.com/v1/token";
+  const firestore = emulator ? `http://${firestoreHost}/v1` : "https://firestore.googleapis.com/v1";
+  const apiKey = (): Promise<string> => (emulator ? Promise.resolve("demo") : webApiKey(project));
+  const callable = callCallable(project, emulator ? (name) => `http://${functionsHost}/${project}/${REGION}/${name}` : undefined);
+
+  const tokenCollection = async (): Promise<{ url: string; headers: Record<string, string> }> => ({
+    url: `${APPCHECK_API}/projects/${project}/apps/${await webAppId(project)}/debugTokens`,
+    headers: await adminHeaders(project),
+  });
+
+  return {
+    env: process.env,
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+    now: () => Date.now(),
+    uuid: () => randomUUID(),
+    mintToken: () => randomUUID(),
+    stateDir: join(ROOT, ".playtest"),
+    state: fsStateIO(),
+    registerDebugToken: emulator ? async () => async () => {} : registerDebugToken(project, TOKEN_PREFIX),
+    exchangeDebugToken: emulator ? async () => EMULATOR_APP_CHECK : exchangeDebugToken(project),
+    listDebugTokens: async () => {
+      if (emulator) return [];
+      const { url, headers } = await tokenCollection();
+      const found: DebugTokenInfo[] = [];
+      let page = "";
+      do {
+        const body = await request(`${url}?pageSize=100${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers });
+        for (const t of Array.isArray(body["debugTokens"]) ? body["debugTokens"] : []) {
+          const o = objectOf(t);
+          found.push({ name: stringOf(o["name"]), displayName: stringOf(o["displayName"]) });
+        }
+        page = stringOf(body["nextPageToken"]);
+      } while (page);
+      return found;
+    },
+    deleteDebugToken: async (name) => {
+      await request(`${APPCHECK_API}/${name}`, { method: "DELETE", headers: await adminHeaders(project) });
+    },
+    call: (name, data, appCheckToken, idToken) => callable(name, data, appCheckToken, idToken === undefined ? undefined : { Authorization: `Bearer ${idToken}` }),
+    signInWithCustomToken: async (customToken, appCheckToken) => {
+      const body = await postJson(`${identity}/accounts:signInWithCustomToken?key=${encodeURIComponent(await apiKey())}`, { "X-Firebase-AppCheck": appCheckToken }, JSON.stringify({ token: customToken, returnSecureToken: true }), "application/json");
+      const idToken = stringOf(body["idToken"]);
+      const refreshToken = stringOf(body["refreshToken"]);
+      if (!idToken || !refreshToken) throw new Error("signInWithCustomToken returned no idToken or refreshToken");
+      return { idToken, refreshToken };
+    },
+    refreshIdToken: async (refreshToken, appCheckToken) => {
+      const form = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }).toString();
+      const body = await postJson(`${secureToken}?key=${encodeURIComponent(await apiKey())}`, { "X-Firebase-AppCheck": appCheckToken }, form, "application/x-www-form-urlencoded");
+      const idToken = stringOf(body["id_token"]);
+      const rotated = stringOf(body["refresh_token"]);
+      if (!idToken) throw new Error("the token refresh returned no id_token");
+      return { idToken, refreshToken: rotated || refreshToken };
+    },
+    readViewDoc: async (gameId, playerId, idToken, appCheckToken) => {
+      const doc = encodeURIComponent(`seat:${gameId}:${playerId}`);
+      const res = await fetch(`${firestore}/projects/${project}/databases/(default)/documents/games/${gameId}/views/${doc}`, {
+        headers: { Authorization: `Bearer ${idToken}`, "X-Firebase-AppCheck": appCheckToken },
+      });
+      if (res.status !== 200) return { status: res.status };
+      return { status: 200, doc: decodeFirestoreDoc(await res.json()) };
+    },
+  };
+}
+
+if (import.meta.main) {
+  process.exit(await main(process.argv.slice(2)));
+}
