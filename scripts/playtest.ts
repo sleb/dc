@@ -5,6 +5,7 @@
 //   bun scripts/playtest.ts join --game <gameId|ROOM> --name <name> [--seat <label>]
 //   bun scripts/playtest.ts view [--seat <label>]
 //   bun scripts/playtest.ts command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
+//   bun scripts/playtest.ts round [--n <round>] [--seat <label>]
 //   bun scripts/playtest.ts rejoin [--seat <label>]
 //   bun scripts/playtest.ts leave [--seat <label> | --all]
 //   bun scripts/playtest.ts cleanup [--seat <label> | --all]
@@ -27,7 +28,7 @@ import { CONTRACT_V } from "../packages/contracts/src/version";
 import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
 import { CommandResponseLooseSchema, LOOSE_RESPONSES } from "../packages/contracts/src/callables";
 import { GameIdSchema } from "../packages/contracts/src/ids";
-import { ViewDocLooseSchema, ViewDocSchema } from "../packages/contracts/src/view";
+import { RoundDocLooseSchema, RoundDocSchema, ViewDocLooseSchema, ViewDocSchema } from "../packages/contracts/src/view";
 import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
 import type { FlagSpec } from "./cli";
 import { APPCHECK_API, IDENTITY_API, adminHeaders, callCallable, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId } from "./staging-client";
@@ -82,6 +83,8 @@ export interface PlaytestDeps {
   refreshIdToken: (refreshToken: string, appCheckToken: string) => Promise<{ idToken: string; refreshToken: string }>;
   /** The seat's own `games/{gameId}/views/seat:{gameId}:{playerId}` document, decoded; `doc` only on 200. */
   readViewDoc: (gameId: string, playerId: string, idToken: string, appCheckToken: string) => Promise<{ status: number; doc?: unknown }>;
+  /** `games/{gameId}/rounds/{round}`, decoded; readable by any signed-in user under the rules. `doc` only on 200. */
+  readRoundDoc: (gameId: string, round: number, idToken: string, appCheckToken: string) => Promise<{ status: number; doc?: unknown }>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -105,11 +108,13 @@ const FLAGS: Record<string, FlagSpec> = {
   payload: { kind: "string" },
   "expected-version": { kind: "int", min: 0, unit: "non-negative whole number" },
   key: { kind: "string" },
+  n: { kind: "int", min: 1, unit: "whole number of 1 or more" },
 };
 
-const USAGE = `usage: bun scripts/playtest.ts <join|view|command|rejoin|leave|cleanup> [options]
+const USAGE = `usage: bun scripts/playtest.ts <join|view|round|command|rejoin|leave|cleanup> [options]
   join --game <gameId|ROOM> --name <name> [--seat <label>]
   view [--seat <label>]
+  round [--n <round>] [--seat <label>]
   command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
   rejoin [--seat <label>]
   leave [--seat <label> | --all]      cleanup [--seat <label> | --all]
@@ -121,8 +126,8 @@ class Failure extends Error {}
 /** The seat's session cannot be used any more (revoked, expired, refused). */
 class SessionLost extends Failure {}
 
-type Sub = "join" | "view" | "command" | "rejoin" | "leave" | "cleanup";
-const SUBS: readonly Sub[] = ["join", "view", "command", "rejoin", "leave", "cleanup"];
+type Sub = "join" | "view" | "round" | "command" | "rejoin" | "leave" | "cleanup";
+const SUBS: readonly Sub[] = ["join", "view", "round", "command", "rejoin", "leave", "cleanup"];
 
 interface Parsed {
   sub: Sub;
@@ -139,6 +144,7 @@ interface Parsed {
   payload: string | undefined;
   expectedVersion: number | undefined;
   key: string | undefined;
+  n: number | undefined;
 }
 
 function parseArgv(argv: readonly string[]): Parsed {
@@ -151,6 +157,7 @@ function parseArgv(argv: readonly string[]): Parsed {
   const flags = parseFlags(args, FLAGS);
   if (typeof flags === "string") throw new UsageError(flags);
   if (sub === "command" && type === undefined) throw new UsageError("command needs a type, for example `command saveDraft --payload '{\"red\":[],\"green\":[]}'`");
+  if (flags["n"] !== undefined && sub !== "round") throw new UsageError("--n applies to round only");
   if (all && sub !== "leave" && sub !== "cleanup") throw new UsageError("--all applies to leave and cleanup only");
   const seat = String(flags["seat"]);
   if (!SEAT_RE.test(seat)) throw new UsageError("--seat must be 1 to 32 letters, digits, - or _");
@@ -170,6 +177,7 @@ function parseArgv(argv: readonly string[]): Parsed {
     payload: flags["payload"] === undefined ? undefined : String(flags["payload"]),
     expectedVersion: flags["expected-version"] === undefined ? undefined : Number(flags["expected-version"]),
     key: flags["key"] === undefined ? undefined : String(flags["key"]),
+    n: flags["n"] === undefined ? undefined : Number(flags["n"]),
   };
 }
 
@@ -346,6 +354,43 @@ async function cmdView(ctx: Ctx): Promise<number> {
     const doc = await readView(ctx, seat, state, appCheck, await idTokenFor(ctx, seat, state, appCheck));
     if (doc.view === null) throw new Failure(`seat ${seat} has no view yet`);
     say(ctx, { ok: true, version: doc.version, view: doc.view, ...(doc.draft === undefined ? {} : { draft: doc.draft }), ...(doc.draftSeq === undefined ? {} : { draftSeq: doc.draftSeq }) });
+    return 0;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// round
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function cmdRound(ctx: Ctx): Promise<number> {
+  const seat = ctx.p.seat;
+  const state = await load(ctx, seat);
+  needSession(seat, state);
+  return withAppCheck(ctx, async (appCheck) => {
+    const idToken = await idTokenFor(ctx, seat, state, appCheck);
+    let n = ctx.p.n;
+    if (n === undefined) {
+      const { view } = await readView(ctx, seat, state, appCheck, idToken);
+      if (view === null || view.kind === "departed") throw new Failure(`seat ${seat} has no current view to take the last round from; pass --n <round>`);
+      if (view.resolved === 0) throw new Failure("no round has resolved yet");
+      n = view.resolved;
+    }
+    const res = await ctx.d.readRoundDoc(state.gameId, n, idToken, appCheck);
+    if (res.status === 404) throw new Failure(`round ${n} of this game has not resolved (or does not exist)`);
+    if (res.status === 401 || res.status === 403) {
+      throw new SessionLost(`the round read for seat ${seat} was refused (HTTP ${res.status}): the seat was removed or reissued; run \`rejoin --seat ${seat}\``);
+    }
+    if (res.status !== 200) throw new Failure(`the round read answered HTTP ${res.status}`);
+    const loose = RoundDocLooseSchema.safeParse(res.doc);
+    if (!loose.success) throw new Failure("the round does not match this CLI's contract; update the repo (git pull) and retry");
+    if (!RoundDocSchema.safeParse(res.doc).success) warn(ctx, "the round has values this CLI does not know; update the repo (git pull) for full fidelity");
+    const r = loose.data;
+    const won = r.plays.find((p) => p.playerId === r.winnerId && p.cardId === r.winnerCardId);
+    say(ctx, {
+      ok: true, round: r.round, judgeId: r.judgeId,
+      winner: { playerId: r.winnerId, cardId: r.winnerCardId, text: won?.text ?? null, pitch: won?.pitch ?? null },
+      green: r.green, plays: r.plays, absent: r.absent, redacted: r.redacted, resolvedAt: r.resolvedAt,
+    });
     return 0;
   });
 }
@@ -555,7 +600,7 @@ async function cmdCleanup(ctx: Ctx): Promise<number> {
 // main
 // ---------------------------------------------------------------------------------------------------------------------
 
-const RUN: Record<Sub, (ctx: Ctx) => Promise<number>> = { join: cmdJoin, view: cmdView, command: cmdCommand, rejoin: cmdRejoin, leave: cmdLeave, cleanup: cmdCleanup };
+const RUN: Record<Sub, (ctx: Ctx) => Promise<number>> = { join: cmdJoin, view: cmdView, round: cmdRound, command: cmdCommand, rejoin: cmdRejoin, leave: cmdLeave, cleanup: cmdCleanup };
 
 export async function main(argv: readonly string[], deps?: PlaytestDeps): Promise<number> {
   let parsed: Parsed;
@@ -671,6 +716,14 @@ export function realDeps(project: string): PlaytestDeps {
     headers: await adminHeaders(project),
   });
 
+  const readDoc = async (path: string, idToken: string, appCheckToken: string): Promise<{ status: number; doc?: unknown }> => {
+    const res = await fetch(`${firestore}/projects/${project}/databases/(default)/documents/${path}`, {
+      headers: { Authorization: `Bearer ${idToken}`, "X-Firebase-AppCheck": appCheckToken },
+    });
+    if (res.status !== 200) return { status: res.status };
+    return { status: 200, doc: decodeFirestoreDoc(await res.json()) };
+  };
+
   return {
     env: process.env,
     out: (line) => console.log(line),
@@ -716,14 +769,8 @@ export function realDeps(project: string): PlaytestDeps {
       if (!idToken) throw new Error("the token refresh returned no id_token");
       return { idToken, refreshToken: rotated || refreshToken };
     },
-    readViewDoc: async (gameId, playerId, idToken, appCheckToken) => {
-      const doc = encodeURIComponent(`seat:${gameId}:${playerId}`);
-      const res = await fetch(`${firestore}/projects/${project}/databases/(default)/documents/games/${gameId}/views/${doc}`, {
-        headers: { Authorization: `Bearer ${idToken}`, "X-Firebase-AppCheck": appCheckToken },
-      });
-      if (res.status !== 200) return { status: res.status };
-      return { status: 200, doc: decodeFirestoreDoc(await res.json()) };
-    },
+    readViewDoc: (gameId, playerId, idToken, appCheckToken) => readDoc(`games/${gameId}/views/${encodeURIComponent(`seat:${gameId}:${playerId}`)}`, idToken, appCheckToken),
+    readRoundDoc: (gameId, round, idToken, appCheckToken) => readDoc(`games/${gameId}/rounds/${round}`, idToken, appCheckToken),
   };
 }
 
