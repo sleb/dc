@@ -352,6 +352,9 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     const panel = v.container.querySelector("[data-result]")!;
     expect(panel.closest('main[data-screen="over"]')).not.toBeNull();
     expect(panel.parentElement!.className).not.toContain("fixed");
+    // The inline mount uses the same neutral landmark label as the toast (#115 review 4821445442).
+    expect(panel.getAttribute("aria-label")).toBe("Round result");
+    expect(panel.getAttribute("aria-label")).not.toContain("Green 3");
     expect(v.container.querySelector("details")).toBeNull();
     expect(v.container.textContent).toContain("Also played");
     expect(v.container.textContent).toContain("Other 3");

@@ -50,6 +50,10 @@ describe("ResultPanel", () => {
     expect(layer.className).toContain("pb-[calc(max(env(safe-area-inset-bottom),12px)_+_3.5rem)]");
     expect(panel.className).toContain("pointer-events-auto");
     expect(panel.className).toContain("max-h-[min(45dvh,22rem)]");
+    // A neutral landmark label: never the round's card text (LLD 7 section 7.4; #115 review 4821445442).
+    expect(panel.getAttribute("aria-label")).toBe("Round result");
+    expect(panel.getAttribute("aria-label")).not.toContain("Green 1");
+    expect(panel.getAttribute("aria-label")).not.toContain("Winning 1");
     expect(layer.parentElement).toBe(mainOf(v).parentElement); // a sibling of the screen, never inside it
     expect(mainOf(v).contains(panel)).toBe(false);
     // The screen comes first in the DOM: the result never precedes the content it covers.
