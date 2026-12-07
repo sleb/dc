@@ -473,6 +473,9 @@ async function seatsToHandle(ctx: Ctx): Promise<string[]> {
 /** Answers that mean the seat is already gone. A bare NOT_AUTHORIZED is a guard rejection for a live seat, not a revocation. */
 const isGone = (r: Rejected): boolean => r.reason === "NOT_FOUND" || (r.reason === "NOT_AUTHORIZED" && r.detail === "seat_revoked");
 
+/** `leave` after the game finished: the engine's `leave` is allowed in LOBBY, WRITING and PLAYING only, so WRONG_PHASE means over. */
+const isGameOver = (r: Rejected): boolean => r.reason === "WRONG_PHASE";
+
 async function cmdLeave(ctx: Ctx): Promise<number> {
   const seats = await seatsToHandle(ctx);
   const held: [string, SeatState & { gameId: string; playerId: string }][] = [];
@@ -503,7 +506,10 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
         const idToken = await idTokenFor(ctx, seat, state, appCheck);
         const envelope = { v: CONTRACT_V, gameId: state.gameId, idempotencyKey: ctx.d.uuid(), type: "leave", payload: {} };
         const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken);
-        if (res.ok || isGone(res.rejection)) {
+        if (!res.ok && isGameOver(res.rejection)) {
+          await ctx.d.state.remove(pathFor(ctx, seat));
+          say(ctx, { ok: true, seat, left: false, note: "game over" });
+        } else if (res.ok || isGone(res.rejection)) {
           await ctx.d.state.remove(pathFor(ctx, seat));
           say(ctx, { ok: true, seat, left: res.ok });
         } else {
