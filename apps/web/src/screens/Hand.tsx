@@ -46,11 +46,12 @@ export function Hand() {
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
+      {/* The status is variable height, so it stays out of `[data-confirm-bar]`; the result toast's inset assumes the bar's base height (#115). */}
+      <SlotStatus slot="submit" />
       <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         <Button disabled={selected === null || locked} onClick={() => void play()}>
           {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
         </Button>
-        <SlotStatus slot="submit" />
       </div>
     </Screen>
   );
