@@ -173,7 +173,7 @@ describe("R1 confirmSubmission: guard ladder (5.3, 7.1)", () => {
     for (const v of bad) {
       const set = (cmd: object) => (v === undefined ? without(cmd) : { ...cmd, expectedVersion: v });
       expect(rejected(g, set(confirm(cid(200))), as(2))).toStrictEqual({ code: "INVALID_ARGUMENT" });
-      expect(rejected(g, set(close), as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
+      expect(rejected(g, set(close), as(0))).toStrictEqual({ code: "INVALID_ARGUMENT" });
       expect(rejected(j, set(pick(cid(206))), as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
     }
     expect(rejected(g, without(confirm(cid(200))), ctxFor({ actor: userActor("stranger") }))).toStrictEqual({ code: "NOT_AUTHORIZED" }); // still only after guards 2 to 6

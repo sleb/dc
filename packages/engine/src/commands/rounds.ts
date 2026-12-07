@@ -78,7 +78,8 @@ export const closeSubmissions: CommandSpec<Of<"closeSubmissions">> = {
   needsPlay: true,
   actor: (i) => i.roles.playerId !== null || i.roles.host,
   phase: inRound("SUBMITTING"),
-  role: (i) => (i.roles.judge || i.roles.host ? null : reject("NOT_AUTHORIZED")),
+  // Closing early is the host's alone (#114); the judge waits for the table, and a host who is also the judge keeps it.
+  role: (i) => (i.roles.host ? null : reject("NOT_AUTHORIZED")),
   payload: (i) => (versionOk(i.cmd) ? null : invalid()),
   preconditions: (i) => (roundOf(i).submissions.length === 0 ? reject("NOT_PLAYABLE", "no_submissions") : null),
   handle: (i) => {

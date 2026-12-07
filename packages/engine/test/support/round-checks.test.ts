@@ -81,7 +81,7 @@ describe("the new round checkers each fail on a broken result", () => {
   const picked = (): Step & { value: Accepted } => stepOf(judging, { type: "pickWinner", submissionId: cid(206), expectedVersion: 5 }, 1);
 
   test("the genuine steps pass every checker", () => {
-    for (const s of [confirm(), picked(), stepOf(sub, { type: "closeSubmissions", expectedVersion: 5 }, 1)]) {
+    for (const s of [confirm(), picked(), stepOf(sub, { type: "closeSubmissions", expectedVersion: 5 }, 0)]) {
       for (const c of checkers) expect(() => c(s)).not.toThrow();
     }
   });
@@ -95,7 +95,7 @@ describe("the new round checkers each fail on a broken result", () => {
   });
 
   test("E10 checkRevealOrder: a JUDGING round without a revealOrder, with the wrong set, or changed after the close fails", () => {
-    const closed = stepOf(sub, { type: "closeSubmissions", expectedVersion: 5 }, 1);
+    const closed = stepOf(sub, { type: "closeSubmissions", expectedVersion: 5 }, 0);
     const round = closed.value.state.round as NonNullable<Game["round"]>;
     expect(() => checkRevealOrder(withValue(closed, { state: { ...closed.value.state, round: { ...round, revealOrder: null } } }))).toThrow(/no revealOrder/);
     expect(() => checkRevealOrder(withValue(closed, { state: { ...closed.value.state, round: { ...round, revealOrder: [cid(6)] } } }))).toThrow(/card set/);
@@ -119,7 +119,7 @@ describe("the new round checkers each fail on a broken result", () => {
     expect(() => checkRoundMoves(withValue(c, { state: { ...after, players: after.players.map((q) => (q.id === pid(2) ? { ...q, hand: q.hand.slice(1) } : q)) } }))).toThrow(/hand changed unexpectedly/);
     const p = picked();
     expect(() => checkRoundMoves(withValue(p, { state: { ...p.value.state, players: p.value.state.players.map((q) => (q.id === pid(2) ? { ...q, scorePile: [] } : q)) } }))).toThrow(/score pile is wrong/);
-    const close = stepOf(sub, { type: "closeSubmissions", expectedVersion: 5 }, 1);
+    const close = stepOf(sub, { type: "closeSubmissions", expectedVersion: 5 }, 0);
     expect(() => checkRoundMoves(withValue(close, { state: { ...close.value.state, pools: { ...close.value.state.pools, redDeck: [] } } }))).toThrow(/a close moved a card/);
   });
 
