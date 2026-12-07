@@ -240,8 +240,8 @@ test("P4 a join whose outcome is unknown keeps its key, and the next join reuses
 test("P4 a saved join key is reused only when both the game and the name match", async () => {
   const lost = await run(joinArgv, { call: async () => { throw new Error("socket closed"); } });
   const saved = { "/state/s1.json": lost.h.files.get("/state/s1.json") as string };
-  const renamed = await run(["join", "--game", GID, "--name", "Other", "--seat", "s1"], {}, {}, saved);
-  expect(renamed.h.calls[0]?.data["idempotencyKey"]).not.toBe(U(1));
+  const renamed = await run(["join", "--game", GID, "--name", "Other", "--seat", "s1"], { uuid: () => U(2) }, {}, saved);
+  expect(renamed.h.calls[0]?.data["idempotencyKey"]).toBe(U(2));
 });
 
 test("P5 APPCHECK_DEBUG_TOKEN skips the register and the delete", async () => {

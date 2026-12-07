@@ -26,7 +26,7 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 >    - `write`: write your cards with `command saveDraft --payload '{"red":[...],"green":[...]}'`, then `command finishWriting`. The counts you owe are in `view.you.writeTarget`.
 >    - `submit`: pick a card from `view.you.hand` and send `command confirmSubmission --payload '{"cardId":"<id>","pitch":"<why>"}'` (a pitch is optional, and only if the host enabled pitches).
 >    - `judge`: when the cards are revealed, send `command pickWinner --payload '{"submissionId":"<id>"}'`.
->    - `submitted`, `wait`, `ready`, `paused`: nothing to do yet.
+>    - `submitted`, `wait`, `ready`, `sit_out` (you joined mid-game and sit out until the next round), `paused`: nothing to do yet.
 >    - `over`: the game is finished. Stop.
 > 3. When nothing is yours to do, wait about 20 seconds (`sleep 20`) and look again. Do not hammer `view`. Stop after 40 minutes with nothing to do and report that.
 > 4. If a command is rejected, read the `reason`. `STALE` or `WRONG_PHASE`: run `view` again and decide from what you now see; do not repeat blindly. `RATE_LIMITED`: wait `retryAfterMs`. Never loop on a rejection more than three times.

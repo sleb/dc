@@ -192,6 +192,7 @@ interface SeatState {
   /** Set only between sending `joinGame` and persisting its answer: a credential until the first sign-in (LLD 4 4.1). */
   joinKey?: string;
   joinTarget?: string;
+  joinName?: string;
 }
 
 interface Ctx {
@@ -287,7 +288,8 @@ async function callParsed<S extends { safeParse: (v: unknown) => { success: true
   } catch (e) {
     throw new Failure(`${name} failed (${messageOf(e)})${hint}`);
   }
-  if (!res.ok) throw new Failure(`${name} was refused: ${res.code} (HTTP ${res.status})${hint}`);
+  // A definitive refusal is an answer, not a lost response: no retry hint.
+  if (!res.ok) throw new Failure(`${name} was refused: ${res.code} (HTTP ${res.status})`);
   const parsed = schema.safeParse(res.result);
   if (!parsed.success) throw new Failure(`${name} answered a shape this CLI does not know; update the repo (git pull) and retry`);
   const body = objectOf(parsed.data);
@@ -300,6 +302,9 @@ function rejected(ctx: Ctx, r: Rejected): number {
   return 1;
 }
 
+/** What the token endpoint answers when the refresh token itself is dead. */
+const AUTH_REJECTED = /TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND/;
+
 /** A fresh ID token for the seat; the rotated refresh token is saved. A refused refresh means the seat is gone. */
 async function idTokenFor(ctx: Ctx, seat: string, state: SeatState, appCheck: string): Promise<string> {
   if (state.refreshToken === undefined) throw new SessionLost(`seat ${seat} has no signed-in session; run \`rejoin --seat ${seat}\``);
@@ -307,7 +312,9 @@ async function idTokenFor(ctx: Ctx, seat: string, state: SeatState, appCheck: st
   try {
     fresh = await ctx.d.refreshIdToken(state.refreshToken, appCheck);
   } catch (e) {
-    throw new SessionLost(`seat ${seat}'s session is no longer valid (revoked or expired: ${messageOf(e)}); run \`rejoin --seat ${seat}\``);
+    // Only an auth rejection means the seat is gone; a network drop, 5xx or 429 says nothing about the session.
+    if (AUTH_REJECTED.test(messageOf(e))) throw new SessionLost(`seat ${seat}'s session is no longer valid (revoked or expired: ${messageOf(e)}); run \`rejoin --seat ${seat}\``);
+    throw new Failure(`could not refresh seat ${seat}'s session (${messageOf(e)}); the session is kept, try again`);
   }
   track(ctx, fresh.idToken, fresh.refreshToken);
   if (fresh.refreshToken !== state.refreshToken) await save(ctx, seat, { ...state, refreshToken: fresh.refreshToken });
@@ -353,10 +360,10 @@ async function cmdJoin(ctx: Ctx): Promise<number> {
   const { seat, game, name, project } = ctx.p as Parsed & { game: string; name: string };
   const existing = await load(ctx, seat);
   if (existing?.playerId !== undefined) throw new Failure(`seat ${seat} already holds a seat in ${existing.gameId}; run \`leave --seat ${seat}\` first or choose another --seat`);
-  const key = existing?.joinKey !== undefined && existing.joinTarget === game ? existing.joinKey : ctx.d.uuid();
+  const key = existing?.joinKey !== undefined && existing.joinTarget === game && existing.joinName === name ? existing.joinKey : ctx.d.uuid();
   track(ctx, key);
   return withAppCheck(ctx, async (appCheck) => {
-    await save(ctx, seat, { v: 1, project, joinKey: key, joinTarget: game });
+    await save(ctx, seat, { v: 1, project, joinKey: key, joinTarget: game, joinName: name });
     const res = await callParsed(ctx, "joinGame", { v: CONTRACT_V, target: targetOf(game), displayName: name, idempotencyKey: key }, LOOSE_RESPONSES.joinGame, appCheck, undefined, `; the outcome is unknown, run the same join again to retry safely`);
     if (!res.ok) {
       await ctx.d.state.remove(pathFor(ctx, seat));
@@ -463,14 +470,22 @@ async function seatsToHandle(ctx: Ctx): Promise<string[]> {
   return (await ctx.d.state.list(ctx.d.stateDir)).filter((f) => f.endsWith(".json")).map((f) => basename(f, ".json")).filter((s) => SEAT_RE.test(s)).sort();
 }
 
-/** The reasons that mean the seat is already gone: the leave has nothing left to do. */
-const GONE = new Set(["NOT_AUTHORIZED", "NOT_FOUND"]);
+/** Answers that mean the seat is already gone. A bare NOT_AUTHORIZED is a guard rejection for a live seat, not a revocation. */
+const isGone = (r: Rejected): boolean => r.reason === "NOT_FOUND" || (r.reason === "NOT_AUTHORIZED" && r.detail === "seat_revoked");
 
 async function cmdLeave(ctx: Ctx): Promise<number> {
   const seats = await seatsToHandle(ctx);
   const held: [string, SeatState & { gameId: string; playerId: string }][] = [];
+  let failed = false;
   for (const seat of seats) {
-    const state = await load(ctx, seat);
+    let state: SeatState | null;
+    try {
+      state = await load(ctx, seat);
+    } catch (e) {
+      warn(ctx, `leave ${seat}: ${messageOf(e)}`);
+      failed = true;
+      continue;
+    }
     if (state === null) {
       say(ctx, { ok: true, seat, left: false, note: "no session" });
     } else if (state.gameId === undefined || state.playerId === undefined) {
@@ -480,15 +495,15 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
       held.push([seat, state as SeatState & { gameId: string; playerId: string }]);
     }
   }
-  if (held.length === 0) return 0;
+  if (held.length === 0) return failed ? 1 : 0;
   return withAppCheck(ctx, async (appCheck) => {
-    let code = 0;
+    let code = failed ? 1 : 0;
     for (const [seat, state] of held) {
       try {
         const idToken = await idTokenFor(ctx, seat, state, appCheck);
         const envelope = { v: CONTRACT_V, gameId: state.gameId, idempotencyKey: ctx.d.uuid(), type: "leave", payload: {} };
         const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken);
-        if (res.ok || GONE.has(res.rejection.reason)) {
+        if (res.ok || isGone(res.rejection)) {
           await ctx.d.state.remove(pathFor(ctx, seat));
           say(ctx, { ok: true, seat, left: res.ok });
         } else {
