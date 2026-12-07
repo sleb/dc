@@ -37,6 +37,9 @@ describe("ResultPanel", () => {
     const skeleton = v.container.querySelector("[data-result-skeleton]")!;
     expect(skeleton.parentElement!.className).toContain("fixed");
     expect(mainOf(v).contains(skeleton)).toBe(false);
+    // A skeleton with no controls must not intercept taps (#115 review 4821445465).
+    expect(skeleton.className).toContain("pointer-events-none");
+    expect(skeleton.className).not.toContain("pointer-events-auto");
 
     await pushRound(v, roundDoc(1));
     const panel = resultOf(v);

@@ -51,10 +51,14 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
   const panelClass = toast
     ? "pointer-events-auto w-full max-w-xl bg-bg"
     : "";
+  // The skeleton has no controls, so it never intercepts a tap from the screen it covers (#115 review 4821445465).
+  const skeletonClass = toast
+    ? "pointer-events-none w-full max-w-xl bg-bg"
+    : "";
 
   if (!round) {
     return frame(
-      <section data-result-skeleton aria-label={t("result.loading")} className={`${panelClass} flex flex-col gap-2 rounded-lg border border-muted p-4`}>
+      <section data-result-skeleton aria-label={t("result.loading")} className={`${skeletonClass} flex flex-col gap-2 rounded-lg border border-muted p-4`}>
         <span className="sr-only">{t("result.loading")}</span>
         <div className="h-5 w-2/3 rounded bg-muted/20 motion-safe:animate-pulse" />
         <div className="h-11 rounded-lg bg-muted/20 motion-safe:animate-pulse" />
