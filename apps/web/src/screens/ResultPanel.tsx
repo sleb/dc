@@ -23,11 +23,14 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   const [seen, setSeen] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [prevResolved, setPrevResolved] = useState(resolved);
 
-  useEffect(() => {
-    // A newer resolved closes the disclosure by state, not by remounting <details>, so focus is not dropped (#115).
+  // A newer resolved closes the disclosure by state, not by remounting <details>, so focus is not dropped. Adjusting during
+  // render (React's derived-state pattern) means no frame ever paints the old open state (#115).
+  if (resolved !== prevResolved) {
+    setPrevResolved(resolved);
     setExpanded(false);
-  }, [resolved]);
+  }
 
   useEffect(() => {
     let stale = false;
