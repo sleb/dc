@@ -1,4 +1,4 @@
-import type { BoundingBox, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import {
@@ -11,7 +11,8 @@ test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
-const intersects = (a: BoundingBox, b: BoundingBox) =>
+type Box = { x: number; y: number; width: number; height: number };
+const intersects = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 async function writeAll(page: Page): Promise<void> {
