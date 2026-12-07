@@ -39,8 +39,8 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
   if (seen === null || resolved === 0 || resolved <= Math.max(seen, dismissed)) return null;
 
   // The fixed layer is pointer-events-none; only the panel takes taps (LLD 7 section 7.1). Its bottom padding clears the
-  // confirm bar's own height (pt-3 + a 44 px button + pb-[max(env(safe-area-inset-bottom),12px)]), so the result never
-  // covers the primary action (§9.1).
+  // base confirm bar (pt-3 + a 44 px button + pb-[max(env(safe-area-inset-bottom),12px)]); the variable SlotStatus renders
+  // above the bar, so that height is fixed and the result never covers the primary action (§9.1).
   const frame = (panel: ReactNode) =>
     variant === "inline" ? panel : (
       <div data-result-layer className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(max(env(safe-area-inset-bottom),12px)_+_3.5rem)]">
@@ -86,7 +86,7 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
   };
 
   // The winner always shows; "Also played" and "Sat out" share one native disclosure so nine entries stay compact. Its
-  // content is capped and scrolls. `key={resolved}` closes it again for a newer result.
+  // content is capped and scrolls, and controlled `open` state closes it again for a newer result without a remount.
   const extra = (
     <>
       {also.length > 0 && (
