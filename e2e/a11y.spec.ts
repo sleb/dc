@@ -141,7 +141,11 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   const greenBox = await resultPage!.locator('[data-screen] [aria-label="Green card"]').first().boundingBox().catch(() => null);
   expect(greenBox, "the result screen shows its green card").not.toBeNull();
   if (greenBox !== null) expect(intersects(toastBox!, greenBox), "the toast covers the green card").toBe(false);
-  await resultPage!.getByRole("button", { name: "Dismiss" }).click();
+  // Opening the disclosure must not push the action below the panel's fold (#115 review 4821445433).
+  await resultPage!.locator("[data-result] summary").click();
+  const dismiss = resultPage!.getByRole("button", { name: "Dismiss" });
+  await expect(dismiss).toBeInViewport();
+  await dismiss.click();
   await expect(resultPage!.locator("[data-result]")).toHaveCount(0);
   expect(await resultPage!.locator("[data-screen]").boundingBox()).toEqual(screenBefore);
 

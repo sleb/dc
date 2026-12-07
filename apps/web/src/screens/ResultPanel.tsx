@@ -114,7 +114,10 @@ export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline
           <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
         </details>
       ) : extra}
-      <Button look="ghost" onClick={dismiss}>{t("result.dismiss")}</Button>
+      {/* The panel scrolls; the action must not scroll away below the fold (#115 review 4821445433). */}
+      <div data-result-footer className="sticky bottom-0 flex flex-col bg-bg pt-2">
+        <Button look="ghost" onClick={dismiss}>{t("result.dismiss")}</Button>
+      </div>
     </section>,
   );
 }

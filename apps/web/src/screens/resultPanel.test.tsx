@@ -74,6 +74,27 @@ describe("ResultPanel", () => {
     }
   });
 
+  // #115 review (4821445433): the panel is the scroll container, so Dismiss lives in a sticky footer of the panel, not at
+  // the end of the scrolling content (and never inside the disclosure's own scroll).
+  test("Dismiss is a sticky footer of the scrolled panel, outside the disclosure's scroll", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await pushRound(v, roundDoc(1));
+    const panel = resultOf(v);
+    expect(panel.className).toContain("overflow-y-auto");
+    const footer = panel.querySelector("[data-result-footer]")!;
+    expect(footer.className).toContain("sticky");
+    expect(footer.className).toContain("bottom-0");
+    expect(footer.className).toContain("bg-bg");
+    expect(footer.parentElement).toBe(panel);
+    expect(footer.contains(v.getByRole("button", { name: "Dismiss" }))).toBe(true);
+
+    fireEvent.click(panel.querySelector("summary")!);
+    expect(panel.querySelector("[data-result-more]")!.contains(footer)).toBe(false);
+    expect(footer.parentElement).toBe(panel);
+  });
+
   test("V6 compact: the winner shows, the other plays and absentees sit behind one closed disclosure, capped and reset", async () => {
     const fake = fakeWithSeen(0);
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
