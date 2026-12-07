@@ -1,14 +1,17 @@
-// The resolved-round panel (LLD 7 sections 4.1 and 7.1): hidden until the registry read settles and until
-// `rounds/{resolved}` arrives, then the green card, winner, other plays and absentees. Dismissal advances the registry's
-// `lastSeenResolved`; it is never a sessionStorage flag.
-import { useEffect, useState } from "react";
+// The resolved-round result (LLD 7 sections 4.1, 7.1 and 9.2): hidden until the registry read settles and until
+// `rounds/{resolved}` arrives. The default is a fixed, non-modal bottom toast over the next round screen, so it cannot
+// move the screen; `over` has no next screen and uses the inline variant. The one polite `LiveRegion` announces it; this
+// is `role="region"`, never a second live region. Dismissal advances the registry's `lastSeenResolved`; never a
+// sessionStorage flag.
+import { useEffect, useState, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button } from "../ui/kit";
 import { playerName } from "./roundUi";
 
-export function ResultPanel() {
+/** `toast` is the default; `over` passes `inline` because there is no next screen to cover. */
+export function ResultPanel({ variant = "toast" }: { variant?: "toast" | "inline" }) {
   const game = useGameSession();
   const services = useServices();
   const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
@@ -28,14 +31,29 @@ export function ResultPanel() {
   }, [services, game.gameId]);
 
   if (seen === null || resolved === 0 || resolved <= Math.max(seen, dismissed)) return null;
+
+  // The fixed layer is pointer-events-none; only the panel takes taps (LLD 7 section 7.1). Its bottom padding clears the
+  // confirm bar's own height (pt-3 + a 44 px button + pb-[max(env(safe-area-inset-bottom),12px)]), so the result never
+  // covers the primary action (§9.1).
+  const frame = (panel: ReactNode) =>
+    variant === "inline" ? panel : (
+      <div data-result-layer className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[calc(max(env(safe-area-inset-bottom),12px)+3.5rem)]">
+        {panel}
+      </div>
+    );
+  const toast = variant === "toast";
+  const panelClass = toast
+    ? "pointer-events-auto w-full max-w-xl bg-bg"
+    : "";
+
   if (!round) {
-    return (
-      <section data-result-skeleton aria-label={t("result.loading")} className="flex flex-col gap-2 rounded-lg border border-muted p-4">
+    return frame(
+      <section data-result-skeleton aria-label={t("result.loading")} className={`${panelClass} flex flex-col gap-2 rounded-lg border border-muted p-4`}>
         <span className="sr-only">{t("result.loading")}</span>
         <div className="h-5 w-2/3 rounded bg-muted/20 motion-safe:animate-pulse" />
         <div className="h-11 rounded-lg bg-muted/20 motion-safe:animate-pulse" />
         <div className="h-4 w-1/2 rounded bg-muted/20 motion-safe:animate-pulse" />
-      </section>
+      </section>,
     );
   }
 
@@ -50,16 +68,17 @@ export function ResultPanel() {
     const found = name(id);
     return found === null ? [] : [found];
   });
+  const more = also.length > 0 || absent.length > 0;
 
   const dismiss = () => {
     setDismissed(resolved);
     void services.registry.markSeenResolved(game.gameId, resolved).catch(() => {});
   };
 
-  return (
-    <section data-result aria-label={t("result.title", { n: round.round, text: greenText })} className="flex flex-col gap-2 rounded-lg border border-muted p-4">
-      <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
-      <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
+  // The winner always shows; "Also played" and "Sat out" share one native disclosure so nine entries stay compact. Its
+  // content is capped and scrolls. `key={resolved}` closes it again for a newer result.
+  const extra = (
+    <>
       {also.length > 0 && (
         <>
           <h3 className="font-medium">{t("result.alsoPlayed")}</h3>
@@ -74,7 +93,28 @@ export function ResultPanel() {
         </>
       )}
       {absent.length > 0 && <p>{t("result.satOut")}: {absent.join(", ")}</p>}
+    </>
+  );
+
+  return frame(
+    <section
+      data-result
+      role="region"
+      // Neutral: card text and ids never appear in an aria-label (section 7.4). The visible heading carries the text.
+      aria-label={t("result.label")}
+      className={toast
+        ? `${panelClass} flex max-h-[min(45dvh,22rem)] flex-col gap-2 overflow-y-auto rounded-lg border border-muted p-4 shadow-lg`
+        : "flex flex-col gap-2 rounded-lg border border-muted p-4"}
+    >
+      <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
+      <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
+      {!more ? null : toast ? (
+        <details key={resolved} className="flex flex-col gap-1">
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium">{t("result.more")}</summary>
+          <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
+        </details>
+      ) : extra}
       <Button look="ghost" onClick={dismiss}>{t("result.dismiss")}</Button>
-    </section>
+    </section>,
   );
 }

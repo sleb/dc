@@ -228,6 +228,8 @@ export const en = {
   "result.alsoPlayed": "Also played",
   "result.satOut": "Sat out",
   "result.dismiss": "Dismiss",
+  "result.label": "Round result",
+  "result.more": "More from this round",
   "result.loading": "Loading the round result",
   "result.cardRemoved": "[card removed]",
   "result.play": "{name}: {text}",

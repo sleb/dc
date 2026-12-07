@@ -121,12 +121,8 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <GameStatus showHostConsole={key !== "lobby"} />
       <LiveRegion>{announced}</LiveRegion>
       <CommandNotice gameId={gameId} />
-      {key !== null && PANEL_KEYS.has(key) && (
-        <div className="mx-auto w-full max-w-xl px-4">
-          <ResultPanel />
-        </div>
-      )}
       {body}
+      {key !== null && PANEL_KEYS.has(key) && <ResultPanel />}
     </>
   );
 }

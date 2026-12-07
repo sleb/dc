@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { BoundingBox, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import {
@@ -11,6 +11,8 @@ test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
+const intersects = (a: BoundingBox, b: BoundingBox) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 async function writeAll(page: Page): Promise<void> {
   await expect(screen(page, "write")).toBeVisible();
@@ -123,6 +125,24 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
     return false;
   }, { timeout: 30_000 }).toBe(true);
   await scan(resultPage!, "result panel");
+
+  // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths following this spec's
+  // scheme pass. It must not move the screen it covers, nor cover the confirm bar or the green card. Dismissing must leave
+  // the screen's box exactly as it was, which is what "no layout shift" means for a fixed overlay.
+  const screenBefore = await resultPage!.locator("[data-screen]").boundingBox();
+  const toastBox = await resultPage!.locator("[data-result]").boundingBox();
+  const dismissBox = await resultPage!.getByRole("button", { name: "Dismiss" }).boundingBox();
+  expect(screenBefore).not.toBeNull();
+  expect(toastBox).not.toBeNull();
+  expect(dismissBox!.height).toBeGreaterThanOrEqual(44);
+  const barBox = await resultPage!.locator("[data-confirm-bar]").first().boundingBox().catch(() => null);
+  if (barBox !== null) expect(intersects(toastBox!, barBox), "the toast covers the confirm bar").toBe(false);
+  const greenBox = await resultPage!.locator('[data-screen] [aria-label="Green card"]').first().boundingBox().catch(() => null);
+  expect(greenBox, "the result screen shows its green card").not.toBeNull();
+  if (greenBox !== null) expect(intersects(toastBox!, greenBox), "the toast covers the green card").toBe(false);
+  await resultPage!.getByRole("button", { name: "Dismiss" }).click();
+  await expect(resultPage!.locator("[data-result]")).toHaveCount(0);
+  expect(await resultPage!.locator("[data-screen]").boundingBox()).toEqual(screenBefore);
 
   // One player leaves mid-game: the other two are paused until a third joins.
   const leaver = players[2]!;
