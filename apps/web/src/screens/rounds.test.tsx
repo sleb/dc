@@ -130,19 +130,18 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     expect(v.getAllByRole("radio")[2]!.getAttribute("aria-checked")).toBe("true");
   });
 
-  // #115 review (4821445437): the fixed toast's inset assumes the base bar height, so the variable slot status lives
-  // outside `[data-confirm-bar]`; the bar holds only its action.
-  test("the confirm bar holds only its action, and the slot status sits above it", async () => {
+  // #115 cross-step review: the sticky bar keeps its slot status, so "Sending..." cannot scroll away from the action.
+  // The result toast measures the bar's real height instead of assuming one (see resultPanel.test.tsx).
+  test("the sticky confirm bar contains its slot status", async () => {
     const v = await render("submitting__player-unsubmitted");
     await act(async () => v.getAllByRole("radio")[2]!.click());
     await act(async () => v.getByRole("button", { name: /^Play "/ }).click());
     const bar = v.container.querySelector("[data-confirm-bar]")!;
-    expect(bar.querySelector("[role='status']")).toBeNull();
+    expect(bar.className).toContain("sticky");
+    expect(bar.className).toContain("bottom-0");
+    expect(bar.querySelector("[role='status']")).not.toBeNull();
+    expect(bar.textContent).toContain("Sending");
     expect(bar.querySelectorAll("button")).toHaveLength(1);
-    expect(bar.textContent).not.toContain("Sending");
-    // The status is still shown, immediately above the bar.
-    expect(v.getAllByRole("status").map((el) => el.textContent).join(" ")).toContain("Sending");
-    expect(bar.previousElementSibling?.getAttribute("role")).toBe("status");
   });
 
   test("STALE keeps a still-present selection, clears a gone one, toasts and sends nothing more", async () => {
@@ -244,9 +243,9 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     const button = v.getByRole("button", { name: 'Pick "card c_000000005q" as the winner' });
     await act(async () => button.click());
     expect(v.sent()).toEqual([["pickWinner", { submissionId: "c_000000005q" }]]);
-    // #115 review (4821445437): the bar is exactly its action; the sending status renders above it.
+    // #115 cross-step review: the sticky bar keeps its sending status.
     const bar = v.container.querySelector("[data-confirm-bar]")!;
-    expect(bar.querySelector("[role='status']")).toBeNull();
+    expect(bar.querySelector("[role='status']")).not.toBeNull();
     expect(bar.querySelectorAll("button")).toHaveLength(1);
   });
 
