@@ -237,6 +237,13 @@ test("P4 a join whose outcome is unknown keeps its key, and the next join reuses
   expect(twice.text).toContain("leave");
 });
 
+test("P4 a saved join key is reused only when both the game and the name match", async () => {
+  const lost = await run(joinArgv, { call: async () => { throw new Error("socket closed"); } });
+  const saved = { "/state/s1.json": lost.h.files.get("/state/s1.json") as string };
+  const renamed = await run(["join", "--game", GID, "--name", "Other", "--seat", "s1"], {}, {}, saved);
+  expect(renamed.h.calls[0]?.data["idempotencyKey"]).not.toBe(U(1));
+});
+
 test("P5 APPCHECK_DEBUG_TOKEN skips the register and the delete", async () => {
   const { code, h } = await run(joinArgv, { env: { APPCHECK_DEBUG_TOKEN: "sentinel-env-debug" } });
   expect(code).toBe(0);
@@ -353,6 +360,15 @@ test("P7 --key reuses the idempotency key; a transport failure is an error that 
   expect(lost.h.err.join("")).toContain("--key");
 });
 
+test("P7 the retry hint appears only when the response was lost, not on a definitive refusal", async () => {
+  const refused = await run(["command", "redraw", "--seat", "s1"], { call: async () => ({ ok: false, status: 403, code: "permission-denied" }) }, {}, withSession);
+  expect(refused.code).toBe(1);
+  expect(refused.h.err.join("")).toContain("permission-denied");
+  expect(refused.h.err.join("")).not.toContain("--key");
+  const join = await run(joinArgv, { call: async () => ({ ok: false, status: 400, code: "invalid-argument" }) });
+  expect(join.h.err.join("")).not.toContain("retry safely");
+});
+
 test("P7 a payload that is not JSON or does not fit the type is a usage error before any network call", async () => {
   for (const argv of [["command", "saveDraft", "--payload", "{nope"], ["command", "castVote", "--payload", "{}"], ["command", "notACommand"], ["command", "startGame", "--payload", '{"x":1}']]) {
     const { code, h } = await run([...argv, "--seat", "s1"], {}, {}, withSession);
@@ -400,17 +416,47 @@ test("P9 leave sends the leave command, removes the state, and a repeat is a no-
 });
 
 test("P9 leave treats an already-gone seat as left, but keeps the state on any other failure", async () => {
-  for (const reason of ["NOT_AUTHORIZED", "NOT_FOUND"]) {
-    const { code, h } = await run(["leave", "--seat", "s1"], {}, { command: rejection(reason) }, withSession);
+  const revoked = ok({ ok: false, reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 7, sv: 1 });
+  for (const reply of [rejection("NOT_FOUND"), revoked]) {
+    const { code, h } = await run(["leave", "--seat", "s1"], {}, { command: reply }, withSession);
     expect(code).toBe(0);
     expect(h.files.size).toBe(0);
   }
-  const revoked = await run(["leave", "--seat", "s1"], { refreshIdToken: async () => { throw new Error("TOKEN_EXPIRED"); } }, {}, withSession);
-  expect(revoked.code).toBe(0);
-  expect(revoked.h.files.size).toBe(0);
-  const limited = await run(["leave", "--seat", "s1"], {}, { command: rejection("RATE_LIMITED") }, withSession);
-  expect(limited.code).toBe(1);
-  expect(limited.h.files.size).toBe(1);
+  // A bare NOT_AUTHORIZED is a guard rejection for a live seat: the only copy of the rejoin secret stays.
+  for (const reply of [rejection("NOT_AUTHORIZED"), rejection("RATE_LIMITED")]) {
+    const kept = await run(["leave", "--seat", "s1"], {}, { command: reply }, withSession);
+    expect(kept.code).toBe(1);
+    expect(kept.h.files.size).toBe(1);
+  }
+  for (const message of ["TOKEN_EXPIRED", "INVALID_REFRESH_TOKEN", "USER_DISABLED", "USER_NOT_FOUND"]) {
+    const gone = await run(["leave", "--seat", "s1"], { refreshIdToken: async () => { throw new Error(`securetoken answered 400 ${message}`); } }, {}, withSession);
+    expect(gone.code).toBe(0);
+    expect(gone.h.files.size).toBe(0);
+  }
+});
+
+test("P9 a transient refresh failure (network, 5xx, 429) keeps the state and never says the seat is gone", async () => {
+  for (const message of ["fetch failed", "securetoken answered 503 UNAVAILABLE", "securetoken answered 429 TOO_MANY_ATTEMPTS_TRY_LATER"]) {
+    const down: Partial<PlaytestDeps> = { refreshIdToken: async () => { throw new Error(message); } };
+    const leave = await run(["leave", "--seat", "s1"], down, {}, withSession);
+    expect(leave.code).toBe(1);
+    expect(leave.h.files.size).toBe(1);
+    expect(leave.h.out.join("")).not.toContain("already gone");
+    for (const argv of [["view", "--seat", "s1"], ["command", "redraw", "--seat", "s1"]]) {
+      const r = await run(argv, down, {}, withSession);
+      expect(r.code).toBe(1);
+      expect(r.h.err.join("")).not.toContain("rejoin");
+      expect(r.h.files.size).toBe(1);
+    }
+  }
+});
+
+test("P9 leave --all carries on past an unreadable, foreign or unknown-version state file and exits 1", async () => {
+  const seed = { "/state/a.json": "{not json", "/state/b.json": JSON.stringify({ v: 1, project: "other", gameId: GID, playerId: P1 }), "/state/c.json": JSON.stringify({ v: 9 }), "/state/d.json": SESSION };
+  const { code, h } = await run(["leave", "--all"], {}, {}, seed);
+  expect(code).toBe(1);
+  expect(h.calls.filter((c) => c.name === "command")).toHaveLength(1);
+  expect([...h.files.keys()].sort()).toEqual(["/state/a.json", "/state/b.json", "/state/c.json"]);
 });
 
 test("P9 leave --all leaves every stored seat", async () => {
