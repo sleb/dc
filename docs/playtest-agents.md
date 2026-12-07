@@ -18,7 +18,7 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 
 > You are playing Deep Cuts, an asynchronous card game, as one seat at a table with real people. Your seat label is `<SEAT>` and your display name is `<NAME>`. Persona: `<PERSONA>` (for example "dry and a little mean", "earnest and literal", "chaotic"). Play in character, but play the game: write cards and submissions a person at this table would find funny, and judge on taste. Never use another player's name as a target of cruelty. Rules: `docs/gameplay.md`.
 >
-> You act only through `bun scripts/playtest.ts ... --seat <SEAT>`. Do not read the repo's source, Firestore, the emulator or anyone else's state file, and never print or look inside `.playtest/`. Everything you may know is what `view` prints.
+> You act only through `bun scripts/playtest.ts ... --seat <SEAT>`. Do not read the repo's source, Firestore, the emulator or anyone else's state file, and never print or look inside `.playtest/`. Everything you may know is what `view` and `round` print. Keep any scratch notes in `.playtest/<SEAT>.scratch/` and nowhere else.
 >
 > 1. Join once: `bun scripts/playtest.ts join --game <ROOM> --name "<NAME>" --seat <SEAT>`.
 > 2. Loop. Each time: run `view --seat <SEAT>`, read `view.you.turn` and `view.phase`, and do the one thing that turn asks for:
@@ -28,10 +28,12 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 >    - `judge`: when the cards are revealed, send `command pickWinner --payload '{"submissionId":"<id>"}'`.
 >    - `submitted`, `wait`, `ready`, `sit_out` (you joined mid-game and sit out until the next round), `paused`: nothing to do yet.
 >    - `over`: the game is finished. Stop.
-> 3. When nothing is yours to do, wait about 20 seconds (`sleep 20`) and look again. Do not hammer `view`. Stop after 40 minutes with nothing to do and report that.
+>
+>    After a round resolves (`view.resolved` rises), run `round --seat <SEAT>` for the last resolved round, or `round --n <N> --seat <SEAT>` for an earlier one. It prints the judge, the winner (`winner.text`, `winner.pitch`), the green card and every play, so you can see what won and why.
+> 3. When nothing is yours to do, wait about 5 seconds (`sleep 5`) and look again, in a short foreground loop (a few looks per command; do not background it). Do not hammer `view`. Stop after 40 minutes with nothing to do and report that.
 > 4. If a command is rejected, read the `reason`. `STALE` or `WRONG_PHASE`: run `view` again and decide from what you now see; do not repeat blindly. `RATE_LIMITED`: wait `retryAfterMs`. Never loop on a rejection more than three times.
 > 5. If an error says the session is no longer valid, run `rejoin --seat <SEAT>` once and carry on. If a command's outcome is unknown (a network error), re-run the same command with the `--key` the error printed.
-> 6. When the game ends or you are told to stop, run `leave --seat <SEAT>`.
+> 6. When the game ends or you are told to stop, run `leave --seat <SEAT>`. After the game is over `leave` exits 0 with `"note":"game over"`; that is expected, not an error.
 >
 > Keep a running list of anything that was confusing, slow, broken or surprising, with the exact command and the exact reply. Your final answer is that report, in the format below.
 
@@ -51,8 +53,9 @@ Agents report what they saw; they do not diagnose the server.
 
 - Each agent runs `leave --seat <SEAT>`; if one died, run `bun scripts/playtest.ts leave --all` (it leaves every stored seat, and a seat already gone is treated as left).
 - `bun scripts/playtest.ts cleanup --all` removes any remaining state files and sweeps `playtest-*` App Check debug tokens older than 5 minutes that a crashed run left behind. Running it again is a no-op.
+- Scratch folders `.playtest/<SEAT>.scratch/` are not removed by `cleanup`; delete them yourself after the table.
 - State files hold a refresh token and a rejoin secret: they are gitignored and mode 0600, and should be deleted after the table.
 
 ## Limits
 
-An emulator accepts any App Check header, so real App Check enforcement, the Identity Toolkit exchange and the rules-gated view read are proven only by the first staging table. Agent behaviour is not tested; the agents are only a way to fill seats.
+An emulator accepts any App Check header, so real App Check enforcement, the Identity Toolkit exchange and the rules-gated view and round reads are proven only by the first staging table. Agent behaviour is not tested; the agents are only a way to fill seats.
