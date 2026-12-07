@@ -310,7 +310,7 @@ toRoundDoc(record) -> RoundDoc;  projectFeed(records, sinceRound?) -> RoundDoc[]
 |---|---|---|
 | `WritingStarted` | every player who has cards to write | Time to write |
 | `RoundOpened` (the first, and each later round) | the non-judge players (a late joiner is activated into it) | Your turn |
-| `SubmissionsClosed` (all submitted, or the judge closed it) | the judge | Time to judge |
+| `SubmissionsClosed` (all submitted, or the host closed it) | the judge | Time to judge |
 | `JudgeChanged` | the new judge ("Time to judge" if all cards are in, else "You're judging"); the old judge only if they now owe a card ("Your turn") | |
 | `PausedChanged{paused:false}` | the players the game is waiting on | Game resumed |
 | `WinnerPicked` | all seated players, including late joiners still writing (merged into the next `RoundOpened` as "Your turn" for non-judges) | Round result |
