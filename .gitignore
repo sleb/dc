@@ -10,3 +10,4 @@ coverage/
 .secret.local
 playwright-report/
 test-results/
+.playtest/

@@ -1,0 +1,502 @@
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
+import { GID, P1, gameViews, viewDocs } from "../packages/contracts/test/fixtures/view";
+import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main } from "./playtest";
+import type { PlaytestDeps } from "./playtest";
+import type { CallResult } from "./staging-client";
+
+// P1 to P9 (issue #111): the seat CLI decides what to send, what to store and what to print, so that is tested here with
+// every effect injected. The emulator row (P11) is functions/test-integration/playtest-cli.test.ts.
+
+const SECRETS = {
+  debug: "sentinel-debug-token-1",
+  appCheck: "sentinel-appcheck-jwt-2",
+  custom: "sentinel-custom-token-3",
+  id: "sentinel-id-token-4",
+  refresh: "sentinel-refresh-token-5",
+  refresh2: "sentinel-refresh-token-6",
+  secret: "sentinelRejoinSecret22", // 22 base64url characters, as `#k=` requires
+  joinKey: "sentinel-join-key-8",
+};
+const ALL = Object.values(SECRETS);
+const NOW = Date.parse("2026-12-06T12:00:00.000Z");
+const PROJECT = "deepcuts-staging";
+
+const ok = (result: unknown): CallResult => ({ ok: true, result });
+const joined = ok({ ok: true, gameId: GID, playerId: P1, customToken: SECRETS.custom, rejoinUrl: `https://x.test/g/${GID}#k=${SECRETS.secret}`, version: 3, replay: false, sv: 1 });
+const commanded = ok({ ok: true, version: 8, view: gameViews["player"], replay: false, sv: 1 });
+const rejection = (reason: string): CallResult => ok({ ok: false, reason, version: 7, sv: 1 });
+
+type Call = { name: string; data: Record<string, unknown>; appCheck: string | undefined; idToken: string | undefined };
+
+type Harness = {
+  deps: PlaytestDeps;
+  out: string[];
+  err: string[];
+  files: Map<string, string>;
+  calls: Call[];
+  events: string[];
+  deleted: string[];
+};
+
+function harness(over: Partial<PlaytestDeps> = {}, replies: Record<string, CallResult> = {}): Harness {
+  const files = new Map<string, string>();
+  const h: Harness = { deps: undefined as never, out: [], err: [], files, calls: [], events: [], deleted: [] };
+  let n = 0;
+  h.deps = {
+    env: {},
+    out: (line) => h.out.push(line),
+    err: (line) => h.err.push(line),
+    now: () => NOW,
+    uuid: () => `uuid-${(n += 1)}`,
+    mintToken: () => SECRETS.debug,
+    stateDir: "/state",
+    state: {
+      read: async (path) => files.get(path) ?? null,
+      write: async (path, text) => void files.set(path, text),
+      remove: async (path) => void files.delete(path),
+      list: async (dir) => [...files.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)),
+    },
+    registerDebugToken: async (token) => {
+      h.events.push(`register:${token}`);
+      return async () => void h.events.push("release");
+    },
+    exchangeDebugToken: async (token) => {
+      h.events.push(`exchange:${token}`);
+      return SECRETS.appCheck;
+    },
+    listDebugTokens: async () => [],
+    deleteDebugToken: async (name) => void h.deleted.push(name),
+    call: async (name, data, appCheck, idToken) => {
+      h.calls.push({ name, data: data as Record<string, unknown>, appCheck, idToken });
+      const reply = replies[name];
+      if (reply) return reply;
+      if (name === "joinGame") return joined;
+      if (name === "command") return commanded;
+      if (name === "rejoin") return ok({ ok: true, playerId: P1, customToken: SECRETS.custom, sv: 1 });
+      throw new Error(`unexpected callable ${name}`);
+    },
+    signInWithCustomToken: async () => ({ idToken: SECRETS.id, refreshToken: SECRETS.refresh }),
+    refreshIdToken: async () => ({ idToken: SECRETS.id, refreshToken: SECRETS.refresh2 }),
+    readViewDoc: async () => ({ status: 200, doc: viewDocs["playerNoDraftRegion"] }),
+    ...over,
+  };
+  return h;
+}
+
+const run = async (argv: string[], over: Partial<PlaytestDeps> = {}, replies: Record<string, CallResult> = {}, seed?: Record<string, string>) => {
+  const h = harness(over, replies);
+  for (const [k, v] of Object.entries(seed ?? {})) h.files.set(k, v);
+  const code = await main(argv, h.deps);
+  return { code, h, text: [...h.out, ...h.err].join("\n") };
+};
+
+const SESSION = JSON.stringify({ v: 1, project: PROJECT, gameId: GID, playerId: P1, refreshToken: SECRETS.refresh, rejoinSecret: SECRETS.secret });
+const withSession = { "/state/s1.json": SESSION };
+const stateOf = (h: Harness, seat = "s1"): Record<string, unknown> => JSON.parse(h.files.get(`/state/${seat}.json`) ?? "null") as Record<string, unknown>;
+const joinArgv = ["join", "--game", GID, "--name", "Bot", "--seat", "s1"];
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P1: the project guard
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("P1 the guard accepts staging and demo- projects, refuses the rest, and --allow-project names the exception", () => {
+  expect(checkProject("deepcuts-staging")).toBeNull();
+  expect(checkProject("demo-deepcuts")).toBeNull();
+  expect(checkProject("deepcuts-prod")).toContain("--allow-project deepcuts-prod");
+  expect(checkProject("deepcuts-prod", "deepcuts-prod")).toBeNull();
+  expect(checkProject("deepcuts-prod", "other-project")).not.toBeNull();
+  expect(checkProject("demox")).not.toBeNull();
+});
+
+test("P1 a refused project exits 2 before any effect, for every subcommand", async () => {
+  const boom = (): never => {
+    throw new Error("an effect ran before the guard");
+  };
+  const none: Partial<PlaytestDeps> = {
+    registerDebugToken: boom, exchangeDebugToken: boom, call: boom, signInWithCustomToken: boom, refreshIdToken: boom, readViewDoc: boom, listDebugTokens: boom, deleteDebugToken: boom,
+    state: { read: boom, write: boom, remove: boom, list: boom },
+  };
+  for (const argv of [["join", "--game", GID, "--name", "Bot"], ["view"], ["command", "leave"], ["rejoin"], ["leave"], ["leave", "--all"], ["cleanup"], ["cleanup", "--all"]]) {
+    const { code, text } = await run([...argv, "--project", "deepcuts-prod"], none);
+    expect(code).toBe(2);
+    expect(text).toContain("deepcuts-prod");
+  }
+});
+
+test("P1 --allow-project lets an otherwise refused project through; staging is the default project", async () => {
+  const a = await run([...joinArgv, "--project", "deepcuts-prod", "--allow-project", "deepcuts-prod"]);
+  expect(a.code).toBe(0);
+  const b = await run(joinArgv);
+  expect(b.code).toBe(0);
+  expect(stateOf(b.h)["project"]).toBe(PROJECT);
+});
+
+test("P1 usage errors exit 2", async () => {
+  for (const argv of [[], ["wat"], ["join", "--name", "Bot"], ["join", "--game", GID], ["command"], ["view", "--seat", "../x"], ["view", "--bogus", "1"]]) {
+    expect((await run(argv)).code).toBe(2);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P3: the state file
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("P3 the real state writer makes a 0600 file in a 0700 directory, lists and removes it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "playtest-state-"));
+  try {
+    const io = fsStateIO();
+    const path = join(dir, "sub", "s1.json");
+    await io.write(path, '{"a":1}');
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect((await stat(join(dir, "sub"))).mode & 0o777).toBe(0o700);
+    await io.write(path, '{"a":2}');
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await readFile(path, "utf8")).toBe('{"a":2}');
+    expect(await io.read(path)).toBe('{"a":2}');
+    expect(await io.list(join(dir, "sub"))).toEqual(["s1.json"]);
+    await io.remove(path);
+    await io.remove(path);
+    expect(await io.read(path)).toBeNull();
+    expect(await io.list(join(dir, "nowhere"))).toEqual([]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("P3 .playtest/ is gitignored", async () => {
+  const lines = (await Bun.file(join(import.meta.dir, "..", ".gitignore")).text()).split("\n").map((l) => l.trim());
+  expect(lines).toContain(".playtest/");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P4, P5: join, the App Check debug token
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("P4 join registers, exchanges, calls joinGame, signs in, stores the session and deletes the token", async () => {
+  const { code, h } = await run(joinArgv);
+  expect(code).toBe(0);
+  expect(h.events).toEqual([`register:${SECRETS.debug}`, `exchange:${SECRETS.debug}`, "release"]);
+  const call = h.calls[0];
+  expect(call?.name).toBe("joinGame");
+  expect(call?.appCheck).toBe(SECRETS.appCheck);
+  expect(call?.data).toEqual({ v: 1, target: { gameId: GID }, displayName: "Bot", idempotencyKey: "uuid-1" });
+  expect(stateOf(h)).toEqual({ v: 1, project: PROJECT, gameId: GID, playerId: P1, refreshToken: SECRETS.refresh, rejoinSecret: SECRETS.secret });
+  expect(JSON.parse(h.out.join("\n"))).toMatchObject({ ok: true, seat: "s1", gameId: GID, playerId: P1, version: 3 });
+});
+
+test("P4 a room code target is upper-cased; a game id target is sent as gameId", async () => {
+  const { h } = await run(["join", "--game", "bcdf", "--name", "Bot", "--seat", "s1"]);
+  expect(h.calls[0]?.data["target"]).toEqual({ code: "BCDF" });
+});
+
+test("P4 the debug token is deleted when the exchange, the call, the sign-in or a rejection fails", async () => {
+  const failures: Partial<PlaytestDeps>[] = [
+    { exchangeDebugToken: async () => { throw new Error("exchange failed"); } },
+    { call: async () => { throw new Error("network down"); } },
+    { signInWithCustomToken: async () => { throw new Error("sign-in failed"); } },
+  ];
+  for (const over of failures) {
+    const { code, h } = await run(joinArgv, over);
+    expect(code).toBe(1);
+    expect(h.events.at(-1)).toBe("release");
+  }
+  const rejected = await run(joinArgv, {}, { joinGame: rejection("ROOM_FULL") });
+  expect(rejected.code).toBe(1);
+  expect(rejected.h.events.at(-1)).toBe("release");
+  expect(rejected.h.out.join("")).toContain("ROOM_FULL");
+  expect(rejected.h.files.size).toBe(0);
+});
+
+test("P4 a sign-in that fails after a successful join leaves the session stored so rejoin can recover it", async () => {
+  const { code, h } = await run(joinArgv, { signInWithCustomToken: async () => { throw new Error("sign-in failed"); } });
+  expect(code).toBe(1);
+  expect(stateOf(h)).toMatchObject({ gameId: GID, playerId: P1, rejoinSecret: SECRETS.secret });
+  expect(stateOf(h)["refreshToken"]).toBeUndefined();
+  expect(stateOf(h)["joinKey"]).toBeUndefined();
+});
+
+test("P4 a join whose outcome is unknown keeps its key, and the next join reuses it; a seat already joined is refused", async () => {
+  const lost = await run(joinArgv, { call: async () => { throw new Error("socket closed"); } });
+  expect(lost.code).toBe(1);
+  expect(stateOf(lost.h)["joinKey"]).toBe("uuid-1");
+  expect(lost.text).not.toContain("uuid-1");
+  const again = await run(joinArgv, {}, {}, { "/state/s1.json": lost.h.files.get("/state/s1.json") as string });
+  expect(again.code).toBe(0);
+  expect(again.h.calls[0]?.data["idempotencyKey"]).toBe("uuid-1");
+  expect(stateOf(again.h)["joinKey"]).toBeUndefined();
+
+  const twice = await run(joinArgv, {}, {}, withSession);
+  expect(twice.code).toBe(1);
+  expect(twice.h.calls).toEqual([]);
+  expect(twice.text).toContain("leave");
+});
+
+test("P5 APPCHECK_DEBUG_TOKEN skips the register and the delete", async () => {
+  const { code, h } = await run(joinArgv, { env: { APPCHECK_DEBUG_TOKEN: "sentinel-env-debug" } });
+  expect(code).toBe(0);
+  expect(h.events).toEqual(["exchange:sentinel-env-debug"]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P6: view
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("P6 view refreshes the ID token, stores the rotated refresh token, reads its own doc and prints the view", async () => {
+  let read: unknown[] = [];
+  const { code, h } = await run(["view", "--seat", "s1"], { readViewDoc: async (...a) => ((read = a), { status: 200, doc: viewDocs["playerNoDraftRegion"] }) }, {}, withSession);
+  expect(code).toBe(0);
+  expect(read).toEqual([GID, P1, SECRETS.id, SECRETS.appCheck]);
+  expect(stateOf(h)["refreshToken"]).toBe(SECRETS.refresh2);
+  const printed = JSON.parse(h.out.join("\n")) as Record<string, unknown>;
+  expect(printed).toMatchObject({ ok: true, version: 7, view: gameViews["player"] });
+  expect(h.events).toEqual([`register:${SECRETS.debug}`, `exchange:${SECRETS.debug}`, "release"]);
+});
+
+test("P6 a view with a value this CLI does not know is printed with an update warning; a malformed one is an error", async () => {
+  const future = { ...(viewDocs["playerNoDraftRegion"] as Record<string, unknown>), view: { ...(gameViews["player"] as Record<string, unknown>), phase: "NEW_PHASE" } };
+  const a = await run(["view", "--seat", "s1"], { readViewDoc: async () => ({ status: 200, doc: future }) }, {}, withSession);
+  expect(a.code).toBe(0);
+  expect(a.h.out.join("")).toContain("NEW_PHASE");
+  expect(a.h.err.join("")).toContain("update");
+
+  const broken = await run(["view", "--seat", "s1"], { readViewDoc: async () => ({ status: 200, doc: { schema: 1 } }) }, {}, withSession);
+  expect(broken.code).toBe(1);
+  expect(broken.h.err.join("")).toContain("update");
+  expect(broken.h.out).toEqual([]);
+});
+
+test("P6 a missing or refused view doc is an error naming the next step", async () => {
+  const none = await run(["view", "--seat", "s1"], { readViewDoc: async () => ({ status: 404 }) }, {}, withSession);
+  expect(none.code).toBe(1);
+  expect(none.h.err.join("")).toContain("no view");
+  const denied = await run(["view", "--seat", "s1"], { readViewDoc: async () => ({ status: 403 }) }, {}, withSession);
+  expect(denied.code).toBe(1);
+  expect(denied.h.err.join("")).toContain("rejoin");
+});
+
+test("P6 view without a session names join", async () => {
+  const { code, text } = await run(["view", "--seat", "nobody"]);
+  expect(code).toBe(1);
+  expect(text).toContain("join");
+});
+
+test("P6 decodeFirestoreDoc turns REST typed values into plain JSON", () => {
+  const doc = {
+    name: "projects/p/databases/(default)/documents/games/g/views/v",
+    fields: {
+      s: { stringValue: "x" }, i: { integerValue: "42" }, d: { doubleValue: 1.5 }, b: { booleanValue: true }, n: { nullValue: null },
+      a: { arrayValue: { values: [{ stringValue: "a" }, { integerValue: "1" }] } }, e: { arrayValue: {} },
+      m: { mapValue: { fields: { k: { stringValue: "v" } } } }, em: { mapValue: {} }, t: { timestampValue: "2026-01-01T00:00:00Z" },
+    },
+  };
+  expect(decodeFirestoreDoc(doc)).toEqual({ s: "x", i: 42, d: 1.5, b: true, n: null, a: ["a", 1], e: [], m: { k: "v" }, em: {}, t: "2026-01-01T00:00:00Z" });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P7: command
+// ---------------------------------------------------------------------------------------------------------------------
+
+const payloadFor = JSON.stringify({ red: ["a"], green: [] });
+
+test("P7 command sends a strict-valid envelope with a fresh key and the seat's ID token, and prints the response", async () => {
+  const { code, h } = await run(["command", "saveDraft", "--payload", payloadFor, "--seat", "s1"], {}, {}, withSession);
+  expect(code).toBe(0);
+  const call = h.calls[0] as Call;
+  expect(call.name).toBe("command");
+  expect(call.idToken).toBe(SECRETS.id);
+  expect(call.appCheck).toBe(SECRETS.appCheck);
+  expect(CommandEnvelopeSchema.safeParse(call.data).success).toBe(true);
+  expect(call.data).toEqual({ v: 1, gameId: GID, idempotencyKey: "uuid-1", type: "saveDraft", payload: { red: ["a"], green: [] } });
+  expect(JSON.parse(h.out.join("\n"))).toMatchObject({ ok: true, version: 8, replay: false });
+});
+
+test("P7 the five expectedVersion types read a fresh view first; --expected-version overrides; others never send one", async () => {
+  expect([...REQUIRES_EXPECTED].sort()).toEqual(["closeSubmissions", "confirmSubmission", "passJudging", "pickWinner", "writeIn"]);
+  const order: string[] = [];
+  const over: Partial<PlaytestDeps> = { readViewDoc: async () => (order.push("view"), { status: 200, doc: viewDocs["playerNoDraftRegion"] }) };
+  const harnessed = harness(over);
+  harnessed.files.set("/state/s1.json", SESSION);
+  const inner = harnessed.deps.call;
+  harnessed.deps.call = async (...a) => (order.push(`call:${a[0]}`), inner(...a));
+  expect(await main(["command", "passJudging", "--seat", "s1"], harnessed.deps)).toBe(0);
+  expect(order).toEqual(["view", "call:command"]);
+  expect(harnessed.calls[0]?.data["expectedVersion"]).toBe(7);
+
+  const explicit = await run(["command", "passJudging", "--expected-version", "3", "--seat", "s1"], over, {}, withSession);
+  expect(explicit.h.calls[0]?.data["expectedVersion"]).toBe(3);
+
+  const writeIn = await run(["command", "writeIn", "--payload", JSON.stringify({ text: "hi" }), "--seat", "s1"], {}, {}, withSession);
+  expect(writeIn.h.calls[0]?.data["expectedVersion"]).toBe(7);
+
+  const plain = await run(["command", "redraw", "--seat", "s1"], {}, {}, withSession);
+  expect(plain.h.calls[0]?.data["expectedVersion"]).toBeUndefined();
+});
+
+test("P7 a STALE rejection is printed once and never resent", async () => {
+  const { code, h } = await run(["command", "passJudging", "--seat", "s1"], {}, { command: rejection("STALE") }, withSession);
+  expect(code).toBe(1);
+  expect(h.calls.filter((c) => c.name === "command")).toHaveLength(1);
+  expect(JSON.parse(h.out.join("\n"))).toMatchObject({ ok: false, reason: "STALE" });
+});
+
+test("P7 --key reuses the idempotency key; a transport failure is an error that does not resend", async () => {
+  const { h } = await run(["command", "redraw", "--key", "my-key-1", "--seat", "s1"], {}, {}, withSession);
+  expect(h.calls[0]?.data["idempotencyKey"]).toBe("my-key-1");
+  const lost = await run(["command", "redraw", "--seat", "s1"], { call: async () => { throw new Error("socket closed"); } }, {}, withSession);
+  expect(lost.code).toBe(1);
+  expect(lost.h.err.join("")).toContain("--key");
+});
+
+test("P7 a payload that is not JSON or does not fit the type is a usage error before any network call", async () => {
+  for (const argv of [["command", "saveDraft", "--payload", "{nope"], ["command", "castVote", "--payload", "{}"], ["command", "notACommand"], ["command", "startGame", "--payload", '{"x":1}']]) {
+    const { code, h } = await run([...argv, "--seat", "s1"], {}, {}, withSession);
+    expect(code).toBe(2);
+    expect(h.calls).toEqual([]);
+    expect(h.events).toEqual([]);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P8: a revoked seat, rejoin
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("P8 a revoked or expired refresh token is a clear error naming rejoin, not a silent rejoin", async () => {
+  const { code, h } = await run(["view", "--seat", "s1"], { refreshIdToken: async () => { throw new Error("TOKEN_EXPIRED"); } }, {}, withSession);
+  expect(code).toBe(1);
+  expect(h.err.join("")).toContain("rejoin");
+  expect(h.calls.filter((c) => c.name === "rejoin")).toEqual([]);
+});
+
+test("P8 rejoin sends the stored secret, signs in again and stores the new refresh token", async () => {
+  const { code, h } = await run(["rejoin", "--seat", "s1"], { signInWithCustomToken: async () => ({ idToken: SECRETS.id, refreshToken: "sentinel-refresh-new" }) }, {}, withSession);
+  expect(code).toBe(0);
+  expect(h.calls[0]).toMatchObject({ name: "rejoin", data: { v: 1, gameId: GID, secret: SECRETS.secret }, appCheck: SECRETS.appCheck });
+  expect(stateOf(h)["refreshToken"]).toBe("sentinel-refresh-new");
+  expect(stateOf(h)["rejoinSecret"]).toBe(SECRETS.secret);
+  const refused = await run(["rejoin", "--seat", "s1"], {}, { rejoin: rejection("NOT_FOUND") }, withSession);
+  expect(refused.code).toBe(1);
+  expect(refused.h.out.join("")).toContain("NOT_FOUND");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P9: leave, cleanup
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("P9 leave sends the leave command, removes the state, and a repeat is a no-op", async () => {
+  const first = await run(["leave", "--seat", "s1"], {}, {}, withSession);
+  expect(first.code).toBe(0);
+  expect(first.h.calls[0]?.data).toMatchObject({ type: "leave", gameId: GID });
+  expect(first.h.files.size).toBe(0);
+  const again = await run(["leave", "--seat", "s1"]);
+  expect(again.code).toBe(0);
+  expect(again.h.calls).toEqual([]);
+  expect(again.h.events).toEqual([]);
+});
+
+test("P9 leave treats an already-gone seat as left, but keeps the state on any other failure", async () => {
+  for (const reason of ["NOT_AUTHORIZED", "NOT_FOUND"]) {
+    const { code, h } = await run(["leave", "--seat", "s1"], {}, { command: rejection(reason) }, withSession);
+    expect(code).toBe(0);
+    expect(h.files.size).toBe(0);
+  }
+  const revoked = await run(["leave", "--seat", "s1"], { refreshIdToken: async () => { throw new Error("TOKEN_EXPIRED"); } }, {}, withSession);
+  expect(revoked.code).toBe(0);
+  expect(revoked.h.files.size).toBe(0);
+  const limited = await run(["leave", "--seat", "s1"], {}, { command: rejection("RATE_LIMITED") }, withSession);
+  expect(limited.code).toBe(1);
+  expect(limited.h.files.size).toBe(1);
+});
+
+test("P9 leave --all leaves every stored seat", async () => {
+  const seed = { "/state/a.json": SESSION, "/state/b.json": SESSION, "/state/notes.txt": "keep" };
+  const { code, h } = await run(["leave", "--all"], {}, {}, seed);
+  expect(code).toBe(0);
+  expect(h.calls.filter((c) => c.name === "command")).toHaveLength(2);
+  expect([...h.files.keys()]).toEqual(["/state/notes.txt"]);
+});
+
+test("P9 cleanup deletes orphaned playtest- tokens that are old enough, leaves others, and a repeat deletes nothing", async () => {
+  const old = new Date(NOW - 60 * 60 * 1000).toISOString();
+  const fresh = new Date(NOW - 60 * 1000).toISOString();
+  let listing = [
+    { name: "tokens/old", displayName: `playtest-${old}` },
+    { name: "tokens/fresh", displayName: `playtest-${fresh}` },
+    { name: "tokens/smoke", displayName: `smoke-${old}` },
+    { name: "tokens/web", displayName: "someone-elses" },
+  ];
+  const over: Partial<PlaytestDeps> = {
+    listDebugTokens: async () => listing,
+    deleteDebugToken: async (name) => void (listing = listing.filter((t) => t.name !== name)),
+  };
+  const first = await run(["cleanup"], over);
+  expect(first.code).toBe(0);
+  expect(listing.map((t) => t.name)).toEqual(["tokens/fresh", "tokens/smoke", "tokens/web"]);
+  const second = await run(["cleanup"], over);
+  expect(second.code).toBe(0);
+  expect(listing).toHaveLength(3);
+});
+
+test("P9 cleanup --all and --seat remove stored sessions without leaving, and never touch the network for an absent seat", async () => {
+  const seed = { "/state/a.json": SESSION, "/state/b.json": SESSION };
+  const one = await run(["cleanup", "--seat", "a"], {}, {}, seed);
+  expect([...one.h.files.keys()]).toEqual(["/state/b.json"]);
+  expect(one.h.calls).toEqual([]);
+  const all = await run(["cleanup", "--all"], {}, {}, seed);
+  expect(all.h.files.size).toBe(0);
+  const absent = await run(["cleanup", "--seat", "zzz"]);
+  expect(absent.code).toBe(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P2: no secret reaches stdout, stderr or an error
+// ---------------------------------------------------------------------------------------------------------------------
+
+const leaky = `boom ${ALL.join(" ")}`;
+const throwing = (): never => {
+  throw new Error(leaky);
+};
+const subcommands: { argv: string[]; seed?: Record<string, string> }[] = [
+  { argv: joinArgv },
+  { argv: ["view", "--seat", "s1"], seed: withSession },
+  { argv: ["command", "redraw", "--seat", "s1"], seed: withSession },
+  { argv: ["command", "passJudging", "--seat", "s1"], seed: withSession },
+  { argv: ["rejoin", "--seat", "s1"], seed: withSession },
+  { argv: ["leave", "--seat", "s1"], seed: withSession },
+  { argv: ["leave", "--all"], seed: withSession },
+  { argv: ["cleanup"] },
+  { argv: ["cleanup", "--all"], seed: withSession },
+];
+const failures: [string, Partial<PlaytestDeps>][] = [
+  ["nothing", {}],
+  ["registerDebugToken", { registerDebugToken: throwing }],
+  ["exchangeDebugToken", { exchangeDebugToken: throwing }],
+  ["call", { call: throwing }],
+  ["signInWithCustomToken", { signInWithCustomToken: throwing }],
+  ["refreshIdToken", { refreshIdToken: throwing }],
+  ["readViewDoc", { readViewDoc: throwing }],
+  ["listDebugTokens", { listDebugTokens: throwing }],
+  ["release", { registerDebugToken: async () => throwing }],
+];
+
+test("P2 no sentinel secret reaches stdout or stderr for any subcommand, with every effect failing in turn", async () => {
+  for (const { argv, seed } of subcommands) {
+    for (const [label, over] of failures) {
+      const { text } = await run(argv, { mintToken: () => SECRETS.debug, ...over }, {}, seed);
+      for (const secret of ALL) expect(`${argv.join(" ")} / ${label}: ${text.includes(secret) ? secret : "clean"}`).toBe(`${argv.join(" ")} / ${label}: clean`);
+    }
+  }
+});
+
+test("P2 a server rejection that echoes a secret is redacted, and a successful run prints none", async () => {
+  const echo = ok({ ok: false, reason: "INVALID_ARGUMENT", detail: `see ${SECRETS.custom} ${SECRETS.id}`, version: 1, sv: 1 });
+  const { text } = await run(["command", "redraw", "--seat", "s1"], {}, { command: echo }, withSession);
+  for (const secret of ALL) expect(text).not.toContain(secret);
+  for (const { argv, seed } of subcommands) {
+    const { text: okText } = await run(argv, {}, {}, seed);
+    for (const secret of ALL) expect(okText).not.toContain(secret);
+  }
+});
