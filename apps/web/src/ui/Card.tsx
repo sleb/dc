@@ -19,7 +19,7 @@ export type CardProps = {
 
 const KIND_CLASS = {
   red: "rounded-lg bg-card-red text-card-red-text",
-  green: "rounded-t-full rounded-b-lg bg-card-green text-card-green-text",
+  green: "rounded-t-[26px] rounded-b-lg bg-card-green text-card-green-text",
 } as const;
 
 export function Card({ kind, text, interactive = false, selected = false, disabled = false, you = false, onSelect, submissionId, className = "" }: CardProps) {

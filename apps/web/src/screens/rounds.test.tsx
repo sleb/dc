@@ -172,13 +172,13 @@ describe("waiting screens (R3, R4, R7)", () => {
     expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
   });
 
-  test("Judge waiting names the judge, the green card and the played count, and offers the early reveal", async () => {
+  test("Judge waiting names the judge, the green card and the played count, and no early reveal (#114)", async () => {
     const v = await render("submitting__judge");
     expect(screen(v)).toBe("judgeWait");
     expect(v.container.textContent).toContain("You're judging");
     expect(v.container.textContent).toContain("the green card");
     expect(v.container.textContent).toContain("2 of 4 have played");
-    expect(v.getByRole("button", { name: "Reveal what's in" })).toBeDefined();
+    expect(v.queryByRole("button", { name: "Reveal what's in" })).toBeNull();
   });
 
   test("Sit out names the judge and progress; Paused offers share and Me, never End game, and omits a null judge", async () => {

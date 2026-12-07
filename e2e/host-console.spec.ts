@@ -72,7 +72,10 @@ test("a stalled judge is passed by the host and the next judge picks", async ({ 
   await expect.poll(async () => (await Promise.all(pages.map((p) => visible(p, "[data-result]")))).some(Boolean), { timeout: 30_000 }).toBe(true);
 });
 
-// E-2 (E5): the old device loses its seat and the console shows the new link.
+// E-2 (E5): the old device loses its seat and the console shows the new link. The Auth emulator grants a refresh even
+// after `revokeRefreshTokens` (LLD 4 section 6.1), so a reload can keep the old session on its cached lobby (LLD 7 section
+// 3.3: a forced refresh that succeeds is not a revocation). The stale `ep` claim is what the server rejects, on the next
+// command: `leave` answers NOT_AUTHORIZED/seat_revoked and the device lands on NeedsLink.
 test("a reissue sends the old device to NeedsLink and shows the new link", async ({ page, device }) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya");
@@ -94,8 +97,12 @@ test("a reissue sends the old device to NeedsLink and shows the new link", async
   expect(newLink).toMatch(new RegExp(`/g/${game.gameId}#k=[A-Za-z0-9_-]{22}$`));
   expect(newLink).not.toBe(link);
 
-  await second.reload();
+  await second.getByRole("link", { name: "My seat" }).click();
+  await expect(second.locator('[data-screen="me"]')).toBeVisible();
+  await second.getByRole("button", { name: "Leave game" }).click();
+  await second.getByRole("dialog", { name: "Leave this game?" }).getByRole("button", { name: "Leave" }).click();
   await expect(second.locator('[data-screen="needs-link"]')).toBeVisible({ timeout: 30_000 });
+  await expect(second.getByText("Your link was replaced. Open the new link from the host.")).toBeVisible();
 });
 
 // E-3 (E7, WC15): removal clears that device's four key families and leaves another game's keys alone.

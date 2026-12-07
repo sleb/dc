@@ -166,7 +166,7 @@ describe("the new checkers fail rather than pass vacuously", () => {
     const g = roundGame({ judge: 1, scores: [0, 0, 1, 0], history: [{ round: 1, judgeId: pid(0), greenCardId: "c_x", plays: [], winnerCardId: "c_y", winnerId: pid(2) }] });
     const s = stepOf(g, { type: "removePlayer", playerId: pid(2) }, 0);
     expect(() => checkScoring(s)).not.toThrow();
-    const c = stepOf(roundGame({ judge: 1, submitted: [2] }), { type: "closeSubmissions", expectedVersion: 5 }, 1);
+    const c = stepOf(roundGame({ judge: 1, submitted: [2] }), { type: "closeSubmissions", expectedVersion: 5 }, 0);
     expect(() => checkScoring(withState(c, (x) => ({ ...x, players: x.players.map((p) => (p.id === pid(3) ? { ...p, scorePile: ["c_0000000001"] } : p)), history: [...x.history, { round: 1, judgeId: pid(0), greenCardId: "c_x", plays: [], winnerCardId: "c_y", winnerId: pid(3) }] })))).toThrow();
   });
 

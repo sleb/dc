@@ -47,12 +47,11 @@ test("I1 20 parallel mixed commands from 10 actors keep every invariant", async 
   const r = g.round;
   if (r === null) throw new Error("round");
   const host = { kind: "user", uid: g.hostId } as const;
-  const judge = g.players.find((p) => p.id === r.judgeId);
   const reqs: { actor: { kind: "user"; uid: string }; cmd: Command }[] = [
     ...g.players.filter((p) => p.status === "active" && p.id !== r.judgeId).slice(0, 4).map((p) => ({ actor: { kind: "user" as const, uid: p.uid }, cmd: { type: "confirmSubmission", cardId: p.hand[0], expectedVersion: r.changedAtVersion } as Command })),
     ...Array.from({ length: 5 }, (_, k) => ({ actor: host, cmd: { type: "updateSettings", patch: { profanity: k % 2 === 0 ? "off" : "on" } } as Command })),
     ...g.players.filter((p) => p.status === "active" && p.id !== r.judgeId).slice(4).map((p) => ({ actor: { kind: "user" as const, uid: p.uid }, cmd: { type: "confirmSubmission", cardId: p.hand[0], expectedVersion: r.changedAtVersion } as Command })),
-    ...Array.from({ length: 3 }, () => ({ actor: { kind: "user" as const, uid: judge?.uid ?? "" }, cmd: { type: "closeSubmissions", expectedVersion: r.changedAtVersion } as Command })),
+    ...Array.from({ length: 3 }, () => ({ actor: host, cmd: { type: "closeSubmissions", expectedVersion: r.changedAtVersion } as Command })),
     ...Array.from({ length: 3 }, () => ({ actor: host, cmd: { type: "passJudging", expectedVersion: r.changedAtVersion } as Command })),
   ];
   expect(reqs).toHaveLength(20);

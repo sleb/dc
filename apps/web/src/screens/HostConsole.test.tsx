@@ -140,7 +140,7 @@ describe("HostConsole reissue link", () => {
   });
 });
 
-// H5 (LLD 7 sections 5, 7.2): reveal is the judge's or host's, off with nothing played, version frozen at the tap.
+// H5 (LLD 7 sections 5, 7.2): reveal is the host's (the judge has no early reveal, #114), off with nothing played, version frozen at the tap.
 describe("HostConsole reveal", () => {
   test("H5 sends closeSubmissions with the frozen version and shows the no-submissions copy", async () => {
     const v = await host();
@@ -151,7 +151,7 @@ describe("HostConsole reveal", () => {
     expect(v.getByRole("alert").textContent).toBe("Nobody has played yet, so there's nothing to reveal.");
   });
 
-  test("H5 disabled with 0 played, and the judge's own JudgeWait offers the same control", async () => {
+  test("H5 disabled with 0 played; a judge who is not the host gets no reveal control on JudgeWait and sends nothing", async () => {
     const none = await host();
     await none.push(withView("submitting__host", (view) => ({ ...view, round: { ...view.round!, submittedBy: [] } })));
     expect((none.getByRole("button", { name: "Reveal what's in" }) as HTMLButtonElement).disabled).toBe(true);
@@ -160,8 +160,8 @@ describe("HostConsole reveal", () => {
     expect(judging.queryByRole("button", { name: "Reveal what's in" })).toBeNull();
     judging.unmount();
     const judge = await renderGame(<JudgeWait />, "submitting__judge");
-    await press(judge, "Reveal what's in");
-    expect(judge.sent()).toEqual([["closeSubmissions", {}]]);
+    expect(judge.queryByRole("button", { name: "Reveal what's in" })).toBeNull();
+    expect(judge.sent()).toEqual([]);
   });
 });
 
