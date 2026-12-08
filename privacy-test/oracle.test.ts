@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { RoundDoc } from "@dc/contracts";
-import { PROJECTOR_REV, project, toRoundDoc, viewersOf } from "@dc/engine";
+import { PROJECTOR_REV, getPack, project, toRoundDoc, viewersOf } from "@dc/engine";
 import type { Game, GameDrafts } from "@dc/engine";
 import { cid, pid } from "@dc/engine/test-support/factories";
 import { CELLS } from "./cells";
@@ -126,6 +126,31 @@ describe("O2 each forbidden class flags a planted leak in a golden-doc copy", ()
     expect(checkDoc(withHidden(pitch), NONE, SPEC, live(withHidden(pitch), SPEC))).toEqual([]);
     // control: the same hidden text, with no public pitch of that value, stays forbidden
     expect(forbiddenFor(withHidden("HIDDEN-TEXT"), NONE, SPEC).texts.has("HIDDEN-TEXT")).toBe(true);
+  });
+
+  test("a hidden pack text is caught even when a visible pack text has it as a prefix (review)", () => {
+    const base = judging(); // the spectator sees the green card and the reveal; player 3's hand cid(300) is hidden
+    const pack = getPack(base.pack);
+    const short = "Suspicious"; // family green texts "Suspicious", "Suspiciously shiny", "Suspiciously organic"
+    const long = "Suspiciously organic";
+    expect(pack.green).toContain(short);
+    expect(pack.green).toContain(long);
+    const hidden = cid(300);
+    const green = cid(900);
+    const game = (greenText: string): Game => ({ ...base, cards: { ...base.cards, [hidden]: { kind: "red", text: short }, [green]: { kind: "green", text: greenText } } });
+    // the hidden pack text stays forbidden: the blanket pack exclusion is gone
+    expect(forbiddenFor(game(long), NONE, SPEC).texts.has(short)).toBe(true);
+    // a correct doc whose only occurrence of "Suspicious" is inside the visible "Suspiciously organic" raises nothing
+    const correct = game(long);
+    expect(checkDoc(correct, NONE, SPEC, live(correct, SPEC))).toEqual([]);
+    const noOverlap = game("the green card");
+    expect(checkDoc(noOverlap, NONE, SPEC, live(noOverlap, SPEC))).toEqual([]);
+    // control: a hidden pack text planted in a visible field is a leak, with or without the visible prefix elsewhere
+    for (const g of [correct, noOverlap]) {
+      const d = structuredClone(live(g, SPEC)) as Doc;
+      view(d).players[0]!.name = short;
+      expect(kinds(checkDoc(g, NONE, SPEC, d))).toContain("cards");
+    }
   });
 
   test("internals: each internal key name anywhere in the tree", () => {
