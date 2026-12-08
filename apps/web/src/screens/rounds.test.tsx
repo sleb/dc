@@ -130,6 +130,20 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     expect(v.getAllByRole("radio")[2]!.getAttribute("aria-checked")).toBe("true");
   });
 
+  // #115 cross-step review: the sticky bar keeps its slot status, so "Sending..." cannot scroll away from the action.
+  // The result toast measures the bar's real height instead of assuming one (see resultPanel.test.tsx).
+  test("the sticky confirm bar contains its slot status", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    await act(async () => v.getAllByRole("radio")[2]!.click());
+    await act(async () => v.getByRole("button", { name: /^Play "/ }).click());
+    const bar = v.container.querySelector("[data-confirm-bar]")!;
+    expect(bar.className).toContain("sticky");
+    expect(bar.className).toContain("bottom-0");
+    expect(bar.querySelector("[role='status']")).not.toBeNull();
+    expect(bar.textContent).toContain("Sending");
+    expect(bar.querySelectorAll("button")).toHaveLength(1);
+  });
+
   test("STALE keeps a still-present selection, clears a gone one, toasts and sends nothing more", async () => {
     const v = await render("submitting__player-unsubmitted");
     await act(async () => v.getAllByRole("radio")[0]!.click());
@@ -229,6 +243,10 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     const button = v.getByRole("button", { name: 'Pick "card c_000000005q" as the winner' });
     await act(async () => button.click());
     expect(v.sent()).toEqual([["pickWinner", { submissionId: "c_000000005q" }]]);
+    // #115 cross-step review: the sticky bar keeps its sending status.
+    const bar = v.container.querySelector("[data-confirm-bar]")!;
+    expect(bar.querySelector("[role='status']")).not.toBeNull();
+    expect(bar.querySelectorAll("button")).toHaveLength(1);
   });
 
   test("a withdrawn selected card is cleared with the neutral toast, the prompt returns and nothing is resent", async () => {
@@ -326,10 +344,21 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.textContent).toContain("Ended");
   });
 
-  test("the result panel for the last resolved round is rendered inside Over and dismisses", async () => {
+  // V8: Over has no next screen to cover, so the last result stays inline and complete, with no disclosure.
+  test("the result for the last resolved round is inline and complete inside Over, and dismisses", async () => {
     const v = await render("finished__player", 0);
     await pushRound(v, roundDoc(3));
-    expect(v.getByRole("button", { name: "Dismiss" })).toBeDefined();
+    const panel = v.container.querySelector("[data-result]")!;
+    expect(panel.closest('main[data-screen="over"]')).not.toBeNull();
+    expect(panel.parentElement!.className).not.toContain("fixed");
+    // The inline mount uses the same neutral landmark label as the toast (#115 review 4821445442).
+    expect(panel.getAttribute("aria-label")).toBe("Round result");
+    expect(panel.getAttribute("aria-label")).not.toContain("Green 3");
+    expect(v.container.querySelector("details")).toBeNull();
+    expect(v.container.textContent).toContain("Also played");
+    expect(v.container.textContent).toContain("Other 3");
+    expect(v.container.textContent).toContain("Sat out");
+    expect(v.container.textContent).toContain("Name3");
     await act(async () => v.getByRole("button", { name: "Dismiss" }).click());
     expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });

@@ -1,14 +1,20 @@
-// The resolved-round panel (LLD 7 sections 4.1 and 7.1): hidden until the registry read settles and until
-// `rounds/{resolved}` arrives, then the green card, winner, other plays and absentees. Dismissal advances the registry's
-// `lastSeenResolved`; it is never a sessionStorage flag.
-import { useEffect, useState } from "react";
+// The resolved-round result (LLD 7 sections 4.1, 7.1 and 9.2): hidden until the registry read settles and until
+// `rounds/{resolved}` arrives. The default is a fixed, non-modal bottom toast over the next round screen, so it cannot
+// move the screen; `over` has no next screen and uses the inline variant. The one polite `LiveRegion` announces it; this
+// is `role="region"`, never a second live region. Dismissal advances the registry's `lastSeenResolved`; never a
+// sessionStorage flag.
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button } from "../ui/kit";
 import { playerName } from "./roundUi";
 
-export function ResultPanel() {
+/**
+ * `toast` is the default; `over` passes `inline` because there is no next screen to cover. `bottomInset` is the measured
+ * height of the confirm bar, passed by `GameBody` (0 when the screen has none).
+ */
+export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: "toast" | "inline"; bottomInset?: number }) {
   const game = useGameSession();
   const services = useServices();
   const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
@@ -16,6 +22,15 @@ export function ResultPanel() {
   const view = useGame((s) => s.view);
   const [seen, setSeen] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const [prevResolved, setPrevResolved] = useState(resolved);
+
+  // A newer resolved closes the disclosure by state, not by remounting <details>, so focus is not dropped. Adjusting during
+  // render (React's derived-state pattern) means no frame ever paints the old open state (#115).
+  if (resolved !== prevResolved) {
+    setPrevResolved(resolved);
+    setExpanded(false);
+  }
 
   useEffect(() => {
     let stale = false;
@@ -28,14 +43,39 @@ export function ResultPanel() {
   }, [services, game.gameId]);
 
   if (seen === null || resolved === 0 || resolved <= Math.max(seen, dismissed)) return null;
+
+  // The fixed layer is pointer-events-none; only the panel takes taps (LLD 7 section 7.1). Its bottom padding is the max
+  // of the safe area and the measured distance from the viewport edge to the confirm bar's top (its height, a wrapped
+  // label or the slot status included, plus the screen's bottom padding), so the result never covers the primary action
+  // (§9.1); with no bar the safe area still holds the panel off the edge.
+  const inset = Math.max(0, Math.ceil(bottomInset));
+  const frame = (panel: ReactNode) =>
+    variant === "inline" ? panel : (
+      <div
+        data-result-layer
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(env(safe-area-inset-bottom),12px,var(--result-inset,0px))]"
+        style={{ "--result-inset": `${inset}px` } as CSSProperties}
+      >
+        {panel}
+      </div>
+    );
+  const toast = variant === "toast";
+  const panelClass = toast
+    ? "pointer-events-auto w-full max-w-xl bg-bg"
+    : "";
+  // The skeleton has no controls, so it never intercepts a tap from the screen it covers (#115 review 4821445465).
+  const skeletonClass = toast
+    ? "pointer-events-none w-full max-w-xl bg-bg"
+    : "";
+
   if (!round) {
-    return (
-      <section data-result-skeleton aria-label={t("result.loading")} className="flex flex-col gap-2 rounded-lg border border-muted p-4">
+    return frame(
+      <section data-result-skeleton aria-label={t("result.loading")} className={`${skeletonClass} flex flex-col gap-2 rounded-lg border border-muted p-4`}>
         <span className="sr-only">{t("result.loading")}</span>
         <div className="h-5 w-2/3 rounded bg-muted/20 motion-safe:animate-pulse" />
         <div className="h-11 rounded-lg bg-muted/20 motion-safe:animate-pulse" />
         <div className="h-4 w-1/2 rounded bg-muted/20 motion-safe:animate-pulse" />
-      </section>
+      </section>,
     );
   }
 
@@ -50,16 +90,17 @@ export function ResultPanel() {
     const found = name(id);
     return found === null ? [] : [found];
   });
+  const more = also.length > 0 || absent.length > 0;
 
   const dismiss = () => {
     setDismissed(resolved);
     void services.registry.markSeenResolved(game.gameId, resolved).catch(() => {});
   };
 
-  return (
-    <section data-result aria-label={t("result.title", { n: round.round, text: greenText })} className="flex flex-col gap-2 rounded-lg border border-muted p-4">
-      <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
-      <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
+  // The winner always shows; "Also played" and "Sat out" share one native disclosure so nine entries stay compact. Its
+  // content is capped and scrolls, and controlled `open` state closes it again for a newer result without a remount.
+  const extra = (
+    <>
       {also.length > 0 && (
         <>
           <h3 className="font-medium">{t("result.alsoPlayed")}</h3>
@@ -74,7 +115,31 @@ export function ResultPanel() {
         </>
       )}
       {absent.length > 0 && <p>{t("result.satOut")}: {absent.join(", ")}</p>}
-      <Button look="ghost" onClick={dismiss}>{t("result.dismiss")}</Button>
-    </section>
+    </>
+  );
+
+  return frame(
+    <section
+      data-result
+      role="region"
+      // Neutral: card text and ids never appear in an aria-label (section 7.4). The visible heading carries the text.
+      aria-label={t("result.label")}
+      className={toast
+        ? `${panelClass} flex max-h-[min(45dvh,22rem)] flex-col gap-2 overflow-y-auto rounded-lg border border-muted p-4 shadow-lg`
+        : "flex flex-col gap-2 rounded-lg border border-muted p-4"}
+    >
+      <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
+      <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
+      {!more ? null : toast ? (
+        <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)} className="flex flex-col gap-1">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("result.more")}</summary>
+          <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
+        </details>
+      ) : extra}
+      {/* The panel scrolls; the action must not scroll away below the fold (#115 review 4821445433). */}
+      <div data-result-footer className="sticky bottom-0 flex flex-col bg-bg pt-2">
+        <Button look="ghost" onClick={dismiss}>{t("result.dismiss")}</Button>
+      </div>
+    </section>,
   );
 }

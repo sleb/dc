@@ -25,7 +25,7 @@ export function Over() {
 
   return (
     <Screen id="over">
-      <ResultPanel />
+      <ResultPanel variant="inline" />
       <header className="flex items-start justify-between gap-2">
         <Title>{t("over.title")}</Title>
         <span className="flex gap-3">
