@@ -4,7 +4,7 @@
 // placeholder wordlist (fake tokens until M7), so it proves the checker is wired, not that the text is safe.
 import { describe, expect, test } from "bun:test";
 import { TEXT_LIMITS } from "@dc/contracts";
-import { checkText } from "../src/moderation";
+import { checkText } from "../src";
 import { PACK_IDS, getPack } from "../src/content";
 import type { Pack, PackId } from "../src/content";
 

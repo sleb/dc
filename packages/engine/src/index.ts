@@ -1,5 +1,7 @@
 // The only public entry (LLD 1 section 2.1). Names are added as the steps that implement them land.
 export { decide } from "./decide";
+export { PACK_IDS, getPack } from "./content";
+export type { Pack, PackId } from "./content";
 export { EngineInvariantError } from "./errors";
 export { check as checkText } from "./moderation";
 export { DRAFT_REGION_FIELDS, PROJECTOR_REV, VIEW_REGION_FIELDS, docIdOf, draftRegion, fanOut, makeProjector, project, projectFeed, toRoundDoc, viewerFor, viewersOf } from "./project";
