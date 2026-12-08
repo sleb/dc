@@ -25,7 +25,7 @@ The game supports 3 to 10 players; 4 to 8 is the sweet spot. One player is the j
 
 For `N` players and score target `T`, a game needs at least `N × T` green cards and `7N + max(2N, 7)` red cards (the initial deal plus a draw pile of at least `2N`, never fewer than 7). The pack supplies the green deck (120 family / 160 adult green cards) and every player writes 10 red; the pack adds its red reserve on top of the written red deck (150 family cards, or 210 in the adult pack with the 60 mature extras). The game shows each player how many red cards they still need to write.
 
-The red cards are shuffled into the deck at game start with the reserve behind them: the deal and the first rounds use written cards, the reserve is the tail, and the discard pile is reshuffled when the deck runs out. Green cards come from the pack and are not written. With one green card per player per point of the target, the pack's green deck can't run out before someone wins.
+**Designed for 5.11; not built yet:** the red cards are shuffled into the deck at game start with the reserve behind them — the deal and the first rounds use written cards, the reserve is the tail, and the discard pile is reshuffled when the deck runs out. Green cards come from the pack and are not written. With one green card per player per point of the target, the pack's green deck can't run out before someone wins.
 
 ### Red no-repeat envelope
 
@@ -45,9 +45,9 @@ So the pack covers a full record-length game at 4 to 6 players; a 7-player recor
 
 1. A host creates a game and gets a 4-letter room code plus a shareable link. The host signs in with an email and a sign-in link (no password), which is how they return to their host controls.
 2. Players join with a display name (no account needed) and appear in the lobby.
-3. The host sets options: the pack (`family` always; `adult` only when the profanity filter is off) and the score target (default by player count, see below). Both are frozen when the game starts. Players write 10 red cards each and no green cards. If the game reuses a saved deck, players write only enough red cards to make the game playable; saved decks hold written red cards only, so the pack still supplies the green deck and the reserve.
+3. The host sets options: the pack (`family` always; `adult` only when the profanity filter is off; the picker is 5.13, designed) and the score target (default by player count, see below). Both are frozen when the game starts. Players write 10 red cards each and no green cards. If the game reuses a saved deck, players write only enough red cards to make the game playable; saved decks hold written red cards only, so the pack still supplies the green deck and the reserve.
 4. The host starts the game once at least 3 players have joined.
-5. **Write cards:** Each player privately writes 10 red noun cards ("My first car", "The DMV"). The green cards come from the chosen pack, so players write no green cards. Cards are pooled anonymously and shuffled into a red deck; the pack's 150-card reserve sits behind the written cards. No one sees who wrote what. Players can write over as many sittings as they like; play begins once everyone has finished. Players who get stuck can tap for a few example prompts.
+5. **Write cards:** Each player privately writes 10 red noun cards ("My first car", "The DMV"). The green cards come from the chosen pack, so players write no green cards. Cards are pooled anonymously and shuffled into a red deck; the pack's 150-card reserve sits behind the written cards (5.11, designed; not built here). No one sees who wrote what. Players can write over as many sittings as they like; play begins once everyone has finished. Players who get stuck can tap for a few example prompts.
 6. Each player is dealt 7 red cards from the written deck. The first judge is chosen at random.
 
 ## Round flow
