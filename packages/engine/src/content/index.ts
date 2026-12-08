@@ -1,10 +1,11 @@
 // 5.10 (#134): the built-in card packs, the one content source later steps consume (5.11 the reserve,
 // 5.12 the wire, 5.13 the web). Pure data behind a typed accessor: no I/O, no sorting at load, no shared
 // mutable state. The adult pack composes the family pack plus mature extras; the family texts exist once.
+import type { PackId } from "@dc/contracts";
 import { ADULT_GREEN, ADULT_RED } from "./adult";
 import { FAMILY_GREEN, FAMILY_RED } from "./family";
 
-export type PackId = "family" | "adult";
+export type { PackId };
 
 export interface Pack {
   readonly id: PackId;

@@ -1,6 +1,5 @@
 // Domain model (LLD 1 section 3), ports (section 5) and the result types of `decide`. Type-only: no runtime code here.
 import type { CardId, ErrorCode, GameId, PlayerId, Settings, SubmissionId, Uid } from "@dc/contracts";
-import type { PackId } from "./content";
 
 export type { CardId, GameId, PlayerId, Settings, SubmissionId, Uid };
 export type { ErrorCode };
@@ -85,9 +84,7 @@ export interface Game {
   totalJoins: number;
   phase: Phase;
   paused: boolean;
-  /** The built-in content pack chosen for the game (5.11); `createGame` writes the family default until 5.12 carries the request. */
-  pack: PackId;
-  settings: Settings;
+  settings: Settings; // `settings.pack` is the built-in content pack the game starts from (5.12, #136)
   target: number | null;
   writeCounts: { red: number; green: number } | null;
   cards: Record<CardId, Card>;

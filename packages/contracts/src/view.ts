@@ -45,6 +45,7 @@ export const makeViewSchemas = (mode: "strict" | "loose") => {
   const PublicSettings = obj({
     targetOverride: z.number().int().min(2).max(10).nullable(),
     profanity: en(z.enum(["on", "off"])),
+    pack: en(z.enum(["family", "adult"])),
     variants: obj({ pitch: z.boolean(), writeIn: z.boolean(), redraw: z.boolean(), peoplesChoice: z.boolean() }),
     spectators: obj({ enabled: z.boolean(), vote: z.boolean() }),
   });
@@ -111,8 +112,8 @@ export type GameView = z.infer<Strict["GameView"]>;
 export type ViewDoc = z.infer<Strict["ViewDoc"]>;
 export type RoundDoc = z.infer<Strict["RoundDoc"]>;
 
-/** The loose type: every enum position (phase, status, turn, profanity, reason) is a plain string. */
-type EnumKey = "phase" | "status" | "turn" | "profanity" | "reason";
+/** The loose type: every enum position (phase, status, turn, profanity, pack, reason) is a plain string. */
+type EnumKey = "phase" | "status" | "turn" | "profanity" | "pack" | "reason";
 type WidenEnums<T> = T extends readonly (infer U)[] ? WidenEnums<U>[]
   : T extends object ? { [K in keyof T]: K extends EnumKey ? string : WidenEnums<T[K]> } : T;
 export type GameViewLoose = WidenEnums<GameView>;

@@ -96,7 +96,7 @@ describe("C2 toEngineCommand", () => {
 describe("C4 updateSettings carries the pack", () => {
   const update = (patch: Record<string, unknown>) => ({ ...base, type: "updateSettings", payload: { patch } });
   test("a valid pack parses and maps to the Engine shape", () => {
-    for (const pack of ["family", "adult"]) {
+    for (const pack of ["family", "adult"] as const) {
       const env = CommandEnvelopeSchema.parse(update({ pack }));
       expect(toEngineCommand(env)).toEqual({ type: "updateSettings", patch: { pack } });
     }

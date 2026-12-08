@@ -32,7 +32,8 @@ function plan(state: Game): { n: number; target: number; counts: ReturnType<type
  * the green deck, in authored order, every id from `ctx.mintId`. Keys are rebuilt in canonical order, as `finishWriting` does (E8).
  */
 function seedPack(state: Game, ctx: Pick<Ctx, "mintId">): { cards: Record<CardId, Card>; redReserve: CardId[]; greenDeck: CardId[] } {
-  const pack = getPack(state.pack);
+  // The setting is the only source (5.12, #136). A pre-5.12 aggregate has no `pack`; it starts as the family pack.
+  const pack = getPack(state.settings.pack ?? "family");
   const minted: Record<CardId, Card> = { ...state.cards };
   const redReserve: CardId[] = [];
   const greenDeck: CardId[] = [];

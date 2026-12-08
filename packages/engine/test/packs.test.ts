@@ -338,7 +338,7 @@ describe("no per-card origin marker (E8)", () => {
     if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "pack").map(([k, x]) => [k, withoutPack(x)]));
     return v;
   };
-  const spectatorPack = (g: Game): string => { const project = makeProjector(g); return project({ kind: "spectator", uid: null, isHost: false }).settings.pack; };
+  const spectatorPack = (g: Game): string => { const project = makeProjector(g); const v = project({ kind: "spectator", uid: null, isHost: false }); if (v.kind !== "live") throw new Error("a spectator view of a live game is departed"); return v.settings.pack; };
 
   test("every registry card is exactly {kind, text}", () => {
     const run = playRecord("adult", 3, 9, { maxRounds: 2 });

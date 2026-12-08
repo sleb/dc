@@ -24,7 +24,7 @@ const ownerOf = (g: Game, cardId: string): string | undefined => g.round?.submis
 const withReveal = (view: Live, reveal: NonNullable<Live["round"]>["reveal"]): GameView => (view.round === null ? view : { ...view, round: { ...view.round, reveal } });
 /** The text of a pack card the table has not been shown (not the current green, not in the reveal): a hidden card whose text happens to be public pack content. */
 const hiddenPackText = (g: Game): string | undefined => {
-  const pack = getPack(g.pack);
+  const pack = getPack(g.settings.pack ?? "family");
   const packTexts = new Set([...pack.red, ...pack.green]);
   const shown = new Set<string>([...(g.round?.revealOrder ?? []), ...(g.round === null ? [] : [g.round.greenCardId])]);
   for (const [id, c] of Object.entries(g.cards)) if (!shown.has(id) && packTexts.has(c.text)) return c.text;

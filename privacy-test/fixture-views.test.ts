@@ -56,7 +56,11 @@ describe("#31 the exported view fixture set", () => {
     expect(fixtures).toHaveLength(43);
     const live = fixtures.flatMap((f) => (f.doc.view?.kind === "live" ? [f] : []));
     expect(live.length).toBe(40); // 43 minus the three departed cells
-    for (const f of live) expect([f.fileName, f.doc.view?.settings.pack]).toEqual([f.fileName, "family"]);
+    for (const f of live) {
+      const view = f.doc.view;
+      if (view?.kind !== "live") throw new Error(`${f.fileName}: not a live view`);
+      expect([f.fileName, view.settings.pack]).toEqual([f.fileName, "family"]);
+    }
   });
 });
 

@@ -42,7 +42,7 @@ describe("H2 sentinels", () => {
       const tr = runScenario(decide, g0, picks, { seed: 5, table: enumerators, drive: sentinelDriver(membershipDriver("5", 5, enumerators)) });
       const last = tr.states.at(-1) as Game;
       // The chosen pack's cards carry their real text (5.11); the sentinels are the written content.
-      const pack = getPack(last.pack);
+      const pack = getPack(last.settings.pack ?? "family");
       const publicTexts = new Set([...pack.red, ...pack.green]);
       const texts = Object.values(last.cards).map((c) => c.text).filter((t) => !publicTexts.has(t));
       expect(texts.length).toBeGreaterThan(50);

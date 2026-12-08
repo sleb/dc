@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 1,
+  "viewsRev": 2,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 9,
@@ -15,6 +15,7 @@
     "settings": {
       "targetOverride": null,
       "profanity": "on",
+      "pack": "family",
       "variants": {
         "pitch": false,
         "writeIn": false,

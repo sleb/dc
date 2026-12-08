@@ -20,7 +20,7 @@ test.each(["family", "adult"] as const)("%s: create, start and the command respo
   const parsed = GameViewSchema.safeParse(raw);
   expect(parsed.success, parsed.success ? "" : JSON.stringify(parsed.error.issues)).toBe(true);
   if (!parsed.success) throw new Error("unreachable");
-  expect(parsed.data.kind).toBe("live");
+  if (parsed.data.kind !== "live") throw new Error("the host's startGame view is not live");
   expect(parsed.data.settings.pack).toBe(pack);
 
   // The aggregate stores the choice in settings, never as a top-level field, and startGame materialised that pack.

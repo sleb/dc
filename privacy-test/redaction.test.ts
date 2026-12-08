@@ -77,7 +77,7 @@ describe("RD2 players[]", () => {
 describe("RD3 settings, counts and the round (5.1)", () => {
   test("PublicSettings has no writeCountsOverride; target is the effective target, targetFrozen says whether it is frozen", () => {
     const l = spec(lobby());
-    expect(Object.keys(l.settings).sort()).toEqual(["profanity", "spectators", "targetOverride", "variants"]);
+    expect(Object.keys(l.settings).sort()).toEqual(["pack", "profanity", "spectators", "targetOverride", "variants"]);
     expect(l.target).toBe(8); // default for 3 seated
     expect(l.targetFrozen).toBe(false);
     expect(l.writeCounts).toBeNull();

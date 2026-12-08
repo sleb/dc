@@ -55,6 +55,7 @@ exports[`GD1 goldens lobby/host 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -135,6 +136,7 @@ exports[`GD1 goldens lobby/player 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -221,6 +223,7 @@ exports[`GD1 goldens lobby/unseatedHost 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -283,6 +286,7 @@ exports[`GD1 goldens lobby/spectator 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -378,6 +382,7 @@ exports[`GD1 goldens writing/host-writer 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -489,6 +494,7 @@ exports[`GD1 goldens writing/player-writer 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -600,6 +606,7 @@ exports[`GD1 goldens writing/player-finished 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -717,6 +724,7 @@ exports[`GD1 goldens writing/unseatedHost 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -803,6 +811,7 @@ exports[`GD1 goldens writing/spectator 1`] = `
   "resolved": 0,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -909,6 +918,7 @@ exports[`GD1 goldens submitting/judge 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -1058,6 +1068,7 @@ exports[`GD1 goldens submitting/player-submitted 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -1207,6 +1218,7 @@ exports[`GD1 goldens submitting/player-unsubmitted 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -1367,6 +1379,7 @@ exports[`GD1 goldens submitting/player-late-joiner-writing 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -1493,6 +1506,7 @@ exports[`GD1 goldens submitting/player-sitting-out 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -1654,6 +1668,7 @@ exports[`GD1 goldens submitting/host 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -1817,6 +1832,7 @@ exports[`GD1 goldens submitting/unseatedHost 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -1918,6 +1934,7 @@ exports[`GD1 goldens submitting/spectator 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -2047,6 +2064,7 @@ exports[`GD1 goldens judging/judge 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -2222,6 +2240,7 @@ exports[`GD1 goldens judging/player-submitter 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -2397,6 +2416,7 @@ exports[`GD1 goldens judging/player-non-submitter 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -2587,6 +2607,7 @@ exports[`GD1 goldens judging/host 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -2776,6 +2797,7 @@ exports[`GD1 goldens judging/unseatedHost 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -2904,6 +2926,7 @@ exports[`GD1 goldens judging/spectator 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -2981,6 +3004,7 @@ exports[`GD1 goldens paused/judge 1`] = `
     "submittedBy": [],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3118,6 +3142,7 @@ exports[`GD1 goldens paused/host 1`] = `
     "submittedBy": [],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3253,6 +3278,7 @@ exports[`GD1 goldens paused/unseatedHost 1`] = `
     "submittedBy": [],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3328,6 +3354,7 @@ exports[`GD1 goldens paused/spectator 1`] = `
     "submittedBy": [],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3404,6 +3431,7 @@ exports[`GD1 goldens paused/no-judge-spectator 1`] = `
     "submittedBy": [],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3480,6 +3508,7 @@ exports[`GD1 goldens paused/no-judge-player 1`] = `
     "submittedBy": [],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3614,6 +3643,7 @@ exports[`GD1 goldens paused/judging-empty-spectator 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3712,6 +3742,7 @@ exports[`GD1 goldens finished/winner 1`] = `
   "resolved": 3,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3828,6 +3859,7 @@ exports[`GD1 goldens finished/player 1`] = `
   "resolved": 3,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -3961,6 +3993,7 @@ exports[`GD1 goldens finished/host 1`] = `
   "resolved": 3,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -4095,6 +4128,7 @@ exports[`GD1 goldens finished/unseatedHost 1`] = `
   "resolved": 3,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -4193,6 +4227,7 @@ exports[`GD1 goldens finished/spectator 1`] = `
   "resolved": 3,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -4277,6 +4312,7 @@ exports[`GD1 goldens ended/player 1`] = `
   "resolved": 1,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -4394,6 +4430,7 @@ exports[`GD1 goldens ended/host 1`] = `
   "resolved": 1,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -4513,6 +4550,7 @@ exports[`GD1 goldens ended/unseatedHost 1`] = `
   "resolved": 1,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -4597,6 +4635,7 @@ exports[`GD1 goldens ended/spectator 1`] = `
   "resolved": 1,
   "round": null,
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": true,
@@ -4729,6 +4768,7 @@ exports[`GD1 goldens departed/host-precedence 1`] = `
     ],
   },
   "settings": {
+    "pack": "family",
     "profanity": "on",
     "spectators": {
       "enabled": false,

@@ -130,7 +130,7 @@ describe("O2 each forbidden class flags a planted leak in a golden-doc copy", ()
 
   test("a hidden pack text is caught even when a visible pack text has it as a prefix (review)", () => {
     const base = judging(); // the spectator sees the green card and the reveal; player 3's hand cid(300) is hidden
-    const pack = getPack(base.pack);
+    const pack = getPack(base.settings.pack ?? "family");
     const short = "Suspicious"; // family green texts "Suspicious", "Suspiciously shiny", "Suspiciously organic"
     const long = "Suspiciously organic";
     expect(pack.green).toContain(short);

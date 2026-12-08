@@ -62,7 +62,11 @@ describe("PJ pack in settings (5.12, #136)", () => {
       const g: Game = { ...FIXTURES.lobby!(), settings: { ...FIXTURES.lobby!().settings, pack } };
       const viewers = viewersOf(g);
       expect(viewers.length).toBeGreaterThan(0);
-      for (const t of viewers) expect([t.docId, project(g, t.viewer).settings.pack]).toEqual([t.docId, pack]);
+      for (const t of viewers) {
+        const view = project(g, t.viewer);
+        if (view.kind !== "live") throw new Error(`${t.docId}: not a live view`);
+        expect([t.docId, view.settings.pack]).toEqual([t.docId, pack]);
+      }
     }
   });
   test("P2 an aggregate with no pack (pre-5.12 shape) projects as family, and the strict schema parses it", () => {
@@ -70,6 +74,7 @@ describe("PJ pack in settings (5.12, #136)", () => {
     const legacy = { ...g, settings: { ...g.settings, pack: undefined } } as unknown as Game;
     for (const t of viewersOf(legacy)) {
       const view = project(legacy, t.viewer);
+      if (view.kind !== "live") throw new Error(`${t.docId}: not a live view`);
       expect([t.docId, view.settings.pack]).toEqual([t.docId, "family"]);
       expect(GameViewSchema.safeParse(view).success, t.docId).toBe(true);
     }
