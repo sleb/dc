@@ -13,6 +13,7 @@ import { t } from "../i18n/t";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
+import { packLine } from "./gameLabels";
 import { useOpenSession } from "./useOpenSession";
 
 type LiveView = Extract<GameViewLoose, { kind: "live" }>;
@@ -172,6 +173,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       )}
       {live.phase === "LOBBY" ? (
         <section className="flex flex-col gap-2">
+          <p>{packLine(live.settings.pack)}</p>
           <label className="flex min-h-11 items-center justify-between gap-3">
             <span>{t("settings.target")}</span>
             <select
