@@ -62,8 +62,8 @@ describe("EV1 exact ordered events per registered command (LLD 1 section 7.2), i
     expect(step("removePlayer", { playerId: pid(3) }, seat(0)).events).toStrictEqual([{ t: "PlayerRemoved", playerId: pid(3) }]);
     step("join", { playerId: pid(2), name: "Bob" }, seat(2));
     const started = step("startGame", {}, seat(0));
-    expect(started.events).toStrictEqual([{ t: "WritingStarted", target: 8, writeCounts: { red: 10, green: 8 } }]);
-    const draft = (i: number): Draft => ({ red: Array.from({ length: 10 }, (_, k) => `r ${i} ${k}`), green: Array.from({ length: 8 }, (_, k) => `g ${i} ${k}`) });
+    expect(started.events).toStrictEqual([{ t: "WritingStarted", target: 8, writeCounts: { red: 10, green: 0 } }]);
+    const draft = (i: number): Draft => ({ red: Array.from({ length: 10 }, (_, k) => `r ${i} ${k}`), green: [] });
     const drafts: Record<string, Draft> = {};
     for (const i of [0, 1, 2]) {
       drafts[pid(i)] = draft(i);

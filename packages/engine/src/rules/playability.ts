@@ -32,18 +32,20 @@ export function meetsMinimums(counts: Counts, n: number, t: number): boolean {
 /**
  * Per-player write counts at `startGame` (section 9.3). `existing` is the pool sizes from `importDeck`.
  * "unmet": an override out of range or below the minimums (NOT_PLAYABLE `minimums`). "invalid": an override with no imported cards (INVALID_ARGUMENT).
+ * `greenFromPack` (5.11): a chosen pack supplies every green card, so the green component written is always 0; the red logic is unchanged and the
+ * 150-card reserve is never `existing`. An override's green value stays range-checked but is not written.
  */
-export function writeCounts(n: number, t: number, existing: Counts, override: Counts | null): Counts | "unmet" | "invalid" {
-  if (existing.red === 0 && existing.green === 0) return override === null ? { red: NEW_DECK_RED, green: t } : "invalid";
+export function writeCounts(n: number, t: number, existing: Counts, override: Counts | null, greenFromPack: boolean): Counts | "unmet" | "invalid" {
+  if (existing.red === 0 && existing.green === 0) return override === null ? { red: NEW_DECK_RED, green: greenFromPack ? 0 : t } : "invalid";
   if (override === null) {
     return {
       red: Math.ceil(Math.max(0, rMin(n) - existing.red) / n),
-      green: Math.ceil(Math.max(0, gMin(n, t) - existing.green) / n),
+      green: greenFromPack ? 0 : Math.ceil(Math.max(0, gMin(n, t) - existing.green) / n),
     };
   }
   const inRange = override.red >= 0 && override.red <= NEW_DECK_RED && override.green >= 0 && override.green <= t;
-  const meets = existing.red + n * override.red >= rMin(n) && existing.green + n * override.green >= gMin(n, t);
-  return inRange && meets ? override : "unmet";
+  const meets = existing.red + n * override.red >= rMin(n) && (greenFromPack || existing.green + n * override.green >= gMin(n, t));
+  return inRange && meets ? { red: override.red, green: greenFromPack ? 0 : override.green } : "unmet";
 }
 
 /**

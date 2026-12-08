@@ -1,6 +1,6 @@
 // #30 H2 (sentinels) and H4 (variant injector). LLD 2 11.1.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { decide } from "@dc/engine";
+import { decide, getPack } from "@dc/engine";
 import { checkText } from "@dc/engine";
 import type { Game } from "@dc/engine";
 import { checkAll } from "@dc/engine/test-support/checks";
@@ -41,7 +41,10 @@ describe("H2 sentinels", () => {
       const picks = Array.from({ length: 400 }, () => ({ kind: "legal" as const, pick: 0 }));
       const tr = runScenario(decide, g0, picks, { seed: 5, table: enumerators, drive: sentinelDriver(membershipDriver("5", 5, enumerators)) });
       const last = tr.states.at(-1) as Game;
-      const texts = Object.values(last.cards).map((c) => c.text);
+      // The chosen pack's cards carry their real text (5.11); the sentinels are the written content.
+      const pack = getPack(last.pack);
+      const publicTexts = new Set([...pack.red, ...pack.green]);
+      const texts = Object.values(last.cards).map((c) => c.text).filter((t) => !publicTexts.has(t));
       expect(texts.length).toBeGreaterThan(50);
       for (const t of texts) expect(t).toMatch(/^[RG]\d{4}x$/);
       expect(new Set(texts).size).toBe(texts.length);

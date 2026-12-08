@@ -2,17 +2,19 @@
 // Guard 8 (#25): `saveDraft` moderates every text on every call (so the stored draft is always clean) and stores the cleaned form; a blank text is CONTENT_REJECTED EMPTY.
 // `finishWriting` does not re-run moderation (M2), so what `saveDraft` stored goes straight into the pool.
 import type { Command } from "@dc/contracts";
+import { getPack } from "../content";
 import { EngineInvariantError, reject } from "../errors";
 import type { CommandSpec, Input } from "../registry";
 import { mintCardId } from "../rules/cards";
 import { defaultTarget, MIN_PLAYERS, totals, writeCounts } from "../rules/playability";
 import { isSeatedStatus, seated } from "../selectors";
-import type { Card, CardId, Draft, DraftChange, Game, Player, Rejection } from "../types";
+import type { Card, CardId, Ctx, Draft, DraftChange, Game, Player, Rejection } from "../types";
 import { effects, invalid, seatOf } from "./common";
 import type { Of } from "./common";
 import { cleanedText, textRejection } from "./text";
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const byKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Guard 4 beyond `phases`: only a player who has not finished writing may save or finish (a `ready` or `active` seat gets detail `finished`). */
 const notFinished = (i: Input<Command>): Rejection | null => (i.roles.status === "writing" ? null : reject("WRONG_PHASE", "finished"));
@@ -21,7 +23,23 @@ const notFinished = (i: Input<Command>): Rejection | null => (i.roles.status ===
 function plan(state: Game): { n: number; target: number; counts: ReturnType<typeof writeCounts> } {
   const n = seated(state).length;
   const target = state.settings.targetOverride ?? defaultTarget(n);
-  return { n, target, counts: writeCounts(n, target, totals(state), state.settings.writeCountsOverride) };
+  // A pack supplies every green card, so players write red only; the pack is not `existing` (it is not in the registry yet).
+  return { n, target, counts: writeCounts(n, target, totals(state), state.settings.writeCountsOverride, true) };
+}
+
+/**
+ * Materialise the chosen pack in the registry (5.11, 8.4): its red texts become the reserve (the tail after the written deck) and its green texts
+ * the green deck, in authored order, every id from `ctx.mintId`. Keys are rebuilt in canonical order, as `finishWriting` does (E8).
+ */
+function seedPack(state: Game, ctx: Pick<Ctx, "mintId">): { cards: Record<CardId, Card>; redReserve: CardId[]; greenDeck: CardId[] } {
+  const pack = getPack(state.pack);
+  const minted: Record<CardId, Card> = { ...state.cards };
+  const redReserve: CardId[] = [];
+  const greenDeck: CardId[] = [];
+  for (const text of pack.red) { const id = mintCardId(ctx, minted); minted[id] = { kind: "red", text }; redReserve.push(id); }
+  for (const text of pack.green) { const id = mintCardId(ctx, minted); minted[id] = { kind: "green", text }; greenDeck.push(id); }
+  const cards: Record<CardId, Card> = Object.fromEntries(Object.keys(minted).sort(byKey).map((k) => [k, minted[k] as Card]));
+  return { cards, redReserve, greenDeck };
 }
 
 export const startGame: CommandSpec<Of<"startGame">> = {
@@ -34,15 +52,21 @@ export const startGame: CommandSpec<Of<"startGame">> = {
     if (seated(state).length < MIN_PLAYERS) return reject("NOT_PLAYABLE", "players");
     return plan(state).counts === "unmet" ? reject("NOT_PLAYABLE", "minimums") : null;
   },
-  handle: ({ state }) => {
+  handle: ({ state, ctx }) => {
     const { target, counts } = plan(state);
     if (typeof counts === "string") throw new EngineInvariantError("startGame: preconditions passed but the plan is unresolved"); // unreachable: guards 7 and 9
+    const pack = seedPack(state, ctx);
     const none = counts.red === 0 && counts.green === 0;
     const players = state.players.map((p): Player =>
       isSeatedStatus(p.status)
         ? { ...p, writeTarget: { ...counts }, status: none ? "ready" : p.status }
         : p);
-    return { ...effects(), state: { ...state, phase: "WRITING", target, writeCounts: { ...counts }, players }, events: [{ t: "WritingStarted", target, writeCounts: { ...counts } }] };
+    const pools = {
+      ...state.pools,
+      redReserve: [...state.pools.redReserve, ...pack.redReserve],
+      greenDeck: [...state.pools.greenDeck, ...pack.greenDeck],
+    };
+    return { ...effects(), state: { ...state, phase: "WRITING", target, writeCounts: { ...counts }, cards: pack.cards, pools, players }, events: [{ t: "WritingStarted", target, writeCounts: { ...counts } }] };
   },
 };
 
@@ -86,8 +110,6 @@ function storedDraft(i: Input<Command>, id: string): Draft | null {
   const { red, green } = raw as { red?: unknown; green?: unknown };
   return isStrings(red) && isStrings(green) ? { red, green } : null;
 }
-
-const byKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export const finishWriting: CommandSpec<Of<"finishWriting">> = {
   type: "finishWriting",

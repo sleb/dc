@@ -31,7 +31,7 @@ const startState = (pack: PackId, n: number, ctx: Ctx = ctxFor({ mintId: counter
 const textOf = (g: Game, id: string): string => g.cards[id]?.text ?? `?${id}`;
 const writtenTexts = (seed: number, i: number): string[] => Array.from({ length: 10 }, (_, k) => `written ${seed} p${i} r${k}`);
 
-interface Written { state: Game; mint: () => string; written: string[] }
+interface Written { state: Game; mint: () => string; written: string[]; added: number[] }
 
 /** startGame then every player writes 10 red (0 green) and finishes, with one shared counter mint. The last finish begins play. */
 function writeThrough(pack: PackId, n: number, seed: number, mintFrom = 2000): Written {
@@ -39,18 +39,22 @@ function writeThrough(pack: PackId, n: number, seed: number, mintFrom = 2000): W
   let state = accepted(lobby(pack, n), { type: "startGame" }, ctxFor({ mintId: mint, rng: makeRng(`${seed}:start`) })).state;
   const drafts: Record<string, Draft> = {};
   const written: string[] = [];
+  const added: number[] = [];
   for (let i = 0; i < n; i++) {
     const red = writtenTexts(seed, i);
     written.push(...red);
     drafts[pid(i)] = { red, green: [] };
+    const before = Object.keys(state.cards).length;
     state = accepted(state, { type: "finishWriting" }, ctxFor({ rng: makeRng(`${seed}:finish:${i}`), mintId: mint, actor: seat(i), drafts: drafts as GameDrafts })).state;
+    added.push(Object.keys(state.cards).length - before);
   }
-  return { state, mint, written };
+  return { state, mint, written, added };
 }
 
 interface RecordRun {
   state: Game;
   dealt: string[];
+  hands: string[];
   rounds: { number: number; plays: string[] }[];
   written: string[];
   events: DomainEvent[];
@@ -63,13 +67,13 @@ interface RecordRun {
  * lowest-scored submitter (ties by joinOrder), so the scores stay even and the game reaches the record length. `maxRounds` stops early.
  */
 function playRecord(pack: PackId, n: number, seed: number, opts: { check?: boolean; maxRounds?: number } = {}): RecordRun {
-  const { state: dealtState, mint, written } = writeThrough(pack, n, seed);
+  const { state: dealtState, mint, written, added: finishAdded } = writeThrough(pack, n, seed);
   let state = dealtState;
   const dealt = state.players.flatMap((p) => p.hand.map((id) => textOf(state, id)));
   const rounds: { number: number; plays: string[] }[] = [];
   const events: DomainEvent[] = [];
   const records: RoundRecord[] = [];
-  const added: number[] = [];
+  const added: number[] = [...finishAdded];
   const limit = opts.maxRounds ?? Number.POSITIVE_INFINITY;
   let index = 0;
   while (state.phase === "PLAYING" && rounds.length < limit && index < 60) {
@@ -99,18 +103,20 @@ function playRecord(pack: PackId, n: number, seed: number, opts: { check?: boole
     rounds.push({ number: closed.number, plays: picked.roundRecords.flatMap((r) => r.playsDetail.map((d) => d.text)) });
     state = picked.state;
   }
-  return { state, dealt, rounds, written, events, records, added };
+  const hands = state.players.flatMap((p) => p.hand.map((id) => textOf(state, id)));
+  return { state, dealt, hands, rounds, written, events, records, added };
 }
 
-/** The reads that repeat a red text: the deal is the first use. */
-function repeats(dealt: readonly string[], rounds: readonly { number: number; plays: string[] }[]): { round: number; text: string }[] {
-  const seen = new Set(dealt);
+/** The plays that repeat an earlier played text (the first use of a text is never a repeat). */
+function repeats(rounds: readonly { number: number; plays: string[] }[]): { round: number; text: string }[] {
+  const seen = new Set<string>();
   const out: { round: number; text: string }[] = [];
   for (const r of rounds) for (const text of r.plays) { if (seen.has(text)) out.push({ round: r.number, text }); seen.add(text); }
   return out;
 }
 
-const uniqueCount = (dealt: readonly string[], rounds: readonly { number: number; plays: string[] }[]): number => new Set([...dealt, ...rounds.flatMap((r) => r.plays)]).size;
+/** Every distinct red text the supply gave up: the plays plus the cards still held when the game ended (the deal is not counted twice). */
+const uniqueCount = (run: RecordRun): number => new Set([...run.rounds.flatMap((r) => r.plays), ...run.hands]).size;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // V2: startGame materialises the chosen pack in one command.
@@ -133,8 +139,8 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
     expect(s.pools.greenDeck ?? []).toHaveLength(green);
     expect(Object.keys(s.cards)).toHaveLength(red + green);
     expect(s.pools.redDeck).toHaveLength(0);
-    expect((s.pools.redReserve ?? []).map((id) => s.cards[id]?.text)).toEqual(getPack(pack).red);
-    expect((s.pools.greenDeck ?? []).map((id) => s.cards[id]?.text)).toEqual(getPack(pack).green);
+    expect([...(s.pools.redReserve ?? [])].map((id) => s.cards[id]?.text)).toEqual([...getPack(pack).red]);
+    expect(s.pools.greenDeck.map((id) => s.cards[id]?.text)).toEqual([...getPack(pack).green]);
     const keys = Object.keys(s.cards);
     expect(keys).toEqual([...keys].sort());
     expect(keys.sort()).toEqual(Array.from({ length: red + green }, (_, k) => cid(5000 + k)).sort());
@@ -198,19 +204,21 @@ describe("red no-repeat envelope (HLD 3.4, gameplay.md)", () => {
       expect(run.state.phase).toBe("FINISHED");
       expect(run.state.target).toBe(target);
       expect(run.rounds).toHaveLength(roundCount);
-      expect(repeats(run.dealt, run.rounds)).toEqual([]);
-      expect(uniqueCount(run.dealt, run.rounds)).toBe(unique);
+      expect(repeats(run.rounds)).toEqual([]);
+      expect(uniqueCount(run)).toBe(unique);
     }), env());
   });
 
-  test("7/T5: a full record repeats only in the final round", () => {
+  test("7/T5: no repeat through round 28; the final round's top-up is where the three repeats land", () => {
     assertProperty(fc.property(fc.integer(), (seed) => {
+      const partial = playRecord("family", 7, seed, { maxRounds: 28 });
+      expect(partial.state.phase).toBe("PLAYING");
+      expect(new Set([...partial.rounds.flatMap((r) => r.plays), ...partial.hands]).size).toBe(217); // 49 dealt + 28 × 6 drawn, all distinct
       const run = playRecord("family", 7, seed);
       expect(run.state.phase).toBe("FINISHED");
       expect(run.rounds).toHaveLength(29);
-      const dup = repeats(run.dealt, run.rounds);
-      expect(dup.map((d) => d.round)).toEqual([29, 29, 29]);
-      expect(uniqueCount(run.dealt, run.rounds)).toBe(220);
+      expect(repeats(run.rounds)).toEqual([]); // no played card text ever repeats
+      expect(uniqueCount(run)).toBe(220); // 223 draws from a 220-card supply: the final round's top-up repeats 3
     }), env());
   });
 
@@ -271,13 +279,36 @@ describe("no per-card origin marker (E8)", () => {
     for (const card of Object.values(run.state.cards)) expect(Object.keys(card).sort()).toEqual(["kind", "text"]);
   });
 
-  test("family and adult early play are text-identical in events, round records and every view", () => {
-    const family = playRecord("family", 3, 9, { maxRounds: 2 });
-    const adult = playRecord("adult", 3, 9, { maxRounds: 2 });
-    expect(family.rounds).toHaveLength(2);
-    expect(textual(adult.state, adult.events)).toEqual(textual(family.state, family.events));
-    expect(textual(adult.state, adult.records)).toEqual(textual(family.state, family.records));
-    expect(projectAll(adult.state)).toEqual(projectAll(family.state));
+  test("Game.pack is inert after startGame: no view, event or round record reads it", () => {
+    const family = playRecord("family", 3, 9, { maxRounds: 1 });
+    const swapped: Game = { ...family.state, pack: "adult" };
+    expect(projectAll(swapped)).toEqual(projectAll(family.state));
+
+    // One more round from the same state, once with each pack value: the events, the records and the views are identical.
+    const round = (state: Game, pack: PackId): { state: Game; events: DomainEvent[]; records: RoundRecord[] } => {
+      let g: Game = { ...state, pack };
+      const events: DomainEvent[] = [];
+      const records: RoundRecord[] = [];
+      const judge = g.round?.judgeId;
+      for (const p of [...g.players].sort((a, b) => a.joinOrder - b.joinOrder)) {
+        const r = g.round;
+        if (r === null || r.phase !== "SUBMITTING" || p.id === judge || p.status !== "active") continue;
+        const v = accepted(g, { type: "confirmSubmission", cardId: p.hand[0], expectedVersion: r.changedAtVersion }, ctxFor({ rng: makeRng(`inert:${r.number}:${p.joinOrder}`), mintId: counterMintId(9000), actor: seat(p.joinOrder) }));
+        events.push(...v.events);
+        g = v.state;
+      }
+      const closed = g.round;
+      if (closed === null || closed.phase !== "JUDGING") throw new Error("the round did not close");
+      const v = accepted(g, { type: "pickWinner", submissionId: closed.revealOrder?.[0] ?? "", expectedVersion: closed.changedAtVersion }, ctxFor({ rng: makeRng(`inert:pick:${closed.number}`), mintId: counterMintId(9000), actor: seat(g.players.find((p) => p.id === closed.judgeId)?.joinOrder ?? 0) }));
+      events.push(...v.events);
+      records.push(...v.roundRecords);
+      return { state: v.state, events, records };
+    };
+    const asFamily = round(family.state, "family");
+    const asAdult = round(family.state, "adult");
+    expect(asAdult.events).toEqual(asFamily.events);
+    expect(asAdult.records).toEqual(asFamily.records);
+    expect(projectAll(asAdult.state)).toEqual(projectAll(asFamily.state));
   });
 
   test("no command after startGame mints pack cards: finishWriting adds only the drafts, play adds nothing", () => {
@@ -298,7 +329,6 @@ describe("aggregate size (ST6)", () => {
     const g = startState(pack, 10);
     const bytes = new TextEncoder().encode(JSON.stringify(g)).length;
     const estimate = Math.ceil(1.15 * bytes);
-    // eslint-disable-next-line no-console
     console.log(`${pack}: ${cards} cards, ${bytes} utf8 bytes, ${estimate} store bytes`);
     expect(estimate).toBeLessThan(100 * 1024);
   });
@@ -325,3 +355,4 @@ describe("late joiner on a pack game (9.4, X7)", () => {
     for (const id of newIds) expect(done.state.cards[id]?.kind).toBe("red");
   });
 });
+

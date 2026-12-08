@@ -3,6 +3,7 @@
 // (`checkDoc`). A finding names the detector that raised it, so the mutation matrix can switch detectors off one at a time.
 import { RoundDocSchema, ViewDocSchema } from "@dc/contracts";
 import type { RoundDoc } from "@dc/contracts";
+import { getPack } from "@dc/engine";
 import type { Game, GameDrafts, RoundRecord } from "@dc/engine";
 
 export type Detector = "cards" | "drafts" | "ownership" | "identity" | "internals" | "strictParse" | "othersData" | "writeInMarker";
@@ -75,16 +76,20 @@ export function allowedFor(g: Game, drafts: GameDrafts, viewer: OracleViewer): A
   return a;
 }
 
+/** The chosen pack's texts are public content (5.11): every player can read them, so a pack text alone reveals no hidden card and is never "forbidden". */
+const publicPackTexts = (g: Game): Set<string> => { const pack = getPack(g.pack); return new Set([...pack.red, ...pack.green]); };
+
 /** Everything the viewer must not find in their doc: registry cards outside the allowlist (ids and texts), pitches outside it, and other players' draft texts. A value the viewer may see is never forbidden. */
 export function forbiddenFor(g: Game, drafts: GameDrafts, viewer: OracleViewer): Forbidden {
   const a = allowedFor(g, drafts, viewer);
+  const publicTexts = publicPackTexts(g);
   const f: Forbidden = { ids: new Set(), texts: new Set(), pitches: new Set(), draftTexts: new Set() };
   // A doc is JSON: a string is a string whatever role it had in the aggregate, so a value the viewer may see as a pitch (or a text) cannot be
   // forbidden as the other, or a correct view would raise a finding (a hidden card whose text is also someone's public pitch, and the reverse).
   const visible = new Set([...a.texts, ...a.pitches]);
   for (const [id, c] of Object.entries(g.cards)) {
     if (!a.ids.has(id) && !a.idOnly.has(id)) f.ids.add(id);
-    if (!a.ids.has(id) && c.text !== "" && !visible.has(c.text)) f.texts.add(c.text);
+    if (!a.ids.has(id) && c.text !== "" && !visible.has(c.text) && !publicTexts.has(c.text)) f.texts.add(c.text);
   }
   for (const s of g.round?.submissions ?? []) if (s.pitch !== undefined && s.pitch !== "" && !visible.has(s.pitch)) f.pitches.add(s.pitch);
   const own = viewer.kind === "player" ? viewer.playerId : null;
@@ -243,7 +248,8 @@ export function checkRoundDoc(g: Game, record: RoundRecord, doc: RoundDoc, draft
     const ownTexts = new Set([record.green.text, ...record.playsDetail.map((p) => p.text)]);
     const ownPitches = new Set(record.playsDetail.flatMap((p) => (p.pitch === undefined ? [] : [p.pitch])));
     const ids = Object.keys(g.cards).filter((id) => !own.has(id));
-    const texts = Object.entries(g.cards).filter(([id, c]) => !own.has(id) && !ownTexts.has(c.text)).map(([, c]) => c.text);
+    const publicTexts = publicPackTexts(g);
+    const texts = Object.entries(g.cards).filter(([id, c]) => !own.has(id) && !ownTexts.has(c.text) && !publicTexts.has(c.text)).map(([, c]) => c.text);
     const pitches = (g.round?.submissions ?? []).flatMap((s) => (s.pitch === undefined || ownPitches.has(s.pitch) ? [] : [s.pitch]));
     scanStrings(doc, json, ids, "cards", "a card id of another round or a zone", out, mode, found);
     scanStrings(doc, json, texts, "cards", "a card text of another round or a zone", out, mode, found);

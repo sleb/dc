@@ -1,5 +1,6 @@
 // Domain model (LLD 1 section 3), ports (section 5) and the result types of `decide`. Type-only: no runtime code here.
 import type { CardId, ErrorCode, GameId, PlayerId, Settings, SubmissionId, Uid } from "@dc/contracts";
+import type { PackId } from "./content";
 
 export type { CardId, GameId, PlayerId, Settings, SubmissionId, Uid };
 export type { ErrorCode };
@@ -30,7 +31,8 @@ export interface Player {
   powerUsage: { writeIn: boolean; redraw: boolean }; // server-only; once per game (E16)
 }
 
-export interface Pools { redDeck: CardId[]; redDiscard: CardId[]; greenDeck: CardId[]; greenDiscard: CardId[] }
+/** The red reserve is the tail of the pack supply: dealt only after `redDeck` is empty and before any discard reshuffle (8.4). */
+export interface Pools { redDeck: CardId[]; redReserve: CardId[]; redDiscard: CardId[]; greenDeck: CardId[]; greenDiscard: CardId[] }
 
 export interface Submission {
   playerId: PlayerId;
@@ -83,6 +85,8 @@ export interface Game {
   totalJoins: number;
   phase: Phase;
   paused: boolean;
+  /** The built-in content pack chosen for the game (5.11); `createGame` writes the family default until 5.12 carries the request. */
+  pack: PackId;
   settings: Settings;
   target: number | null;
   writeCounts: { red: number; green: number } | null;

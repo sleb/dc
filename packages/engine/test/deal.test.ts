@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as cards from "../src/rules/cards";
 import * as membership from "../src/rules/membership";
 import type { Pools } from "../src/types";
-import { addCard, cid, deepFreeze, gameWithDeck, makeGame, makePlayer, pid, scriptedRng } from "./support/factories";
+import { addCard, cid, deepFreeze, gameWithDeck, makeGame, makePlayer, pid, recordingRng, scriptedRng } from "./support/factories";
 
 // E5 and E6, helper half (LLD 1 section 8.4, 8.5): draw, topUp and activateReady, unit-tested per zone move, including the reshuffle branch.
 const pools = (over: Partial<Pools> = {}): Pools => ({ redDeck: [], redReserve: [], redDiscard: [], greenDeck: [], greenDiscard: [], ...over });

@@ -6,7 +6,7 @@ import { REGISTRY } from "../src/registry";
 import { REMINDER_INTERVAL_MS, waitingFields } from "../src/rules/waiting";
 import type { Accepted, Actor, Ctx, Draft, Game, Rejection } from "../src/types";
 import { checkAll } from "./support/checks";
-import { GAME_ID, HOST_UID, cid, ctxFor, deepFreeze, gameWithDeck, makeGame, makePlayer, makeRound, pid, seatUidOf, userActor } from "./support/factories";
+import { GAME_ID, HOST_UID, cid, counterMintId, ctxFor, deepFreeze, gameWithDeck, makeGame, makePlayer, makeRound, pid, seatUidOf, userActor } from "./support/factories";
 import { cmd, seat } from "./support/run";
 import { roundGame } from "./support/round-fixtures";
 
@@ -142,7 +142,9 @@ describe("V7 episode clock", () => {
 // #24 (1.7) through the real REGISTRY and `decide`
 
 const system: Actor = { kind: "system" };
-const run = (g: Game | null, c: object, actor: Actor, ctx: Partial<Ctx> = {}) => decide(g === null ? null : deepFreeze(structuredClone(g)), cmd(c), ctxFor({ actor, ...ctx }));
+/** One mint for the file: startGame seeds 270 pack ids, so a fresh counter per command would collide with them. */
+const mint = counterMintId(100_000);
+const run = (g: Game | null, c: object, actor: Actor, ctx: Partial<Ctx> = {}) => decide(g === null ? null : deepFreeze(structuredClone(g)), cmd(c), ctxFor({ actor, mintId: mint, ...ctx }));
 const accepted = (g: Game, c: object, actor: Actor, ctx: Partial<Ctx> = {}): Accepted => {
   const r = run(g, c, actor, ctx);
   if (!r.ok) throw new Error(`expected an acceptance of ${JSON.stringify(c)}, got ${JSON.stringify(r.error)}`);
@@ -162,6 +164,15 @@ const lobby = (n: number, over: Partial<Game> = {}): Game => makeGame({ version:
 /** Real flows: a table of four that starts WRITING at T0 on a new deck, and one that starts PLAYING at T0 on a reused deck (round 1 SUBMITTING). */
 const writing4 = (): Game => accepted(lobby(4), { type: "startGame" }, seat(0), { now: T0 }).state;
 const playing4 = (): Game => accepted(gameWithDeck(4, 40, 32, { version: 3 }), { type: "startGame" }, seat(0), { now: T0 }).state;
+/** A new-deck pack game in PLAYING at T0: the four writers finish 10 red each and play begins. */
+const newDeckPlaying4 = (): Game => {
+  let g = writing4();
+  for (const i of [0, 1, 2, 3]) {
+    const target = g.players[i]?.writeTarget as { red: number; green: number };
+    g = accepted(g, { type: "finishWriting" }, seat(i), { now: T0 + 1 + i, drafts: { [pid(i)]: draft(target.red, target.green) } }).state;
+  }
+  return g;
+};
 const judgeOf = (g: Game): number => g.players.findIndex((p) => p.id === g.round?.judgeId);
 const nonJudges = (g: Game): number[] => g.players.map((_, i) => i).filter((i) => i !== judgeOf(g));
 const open = (g: Game): NonNullable<Game["round"]> => g.round as NonNullable<Game["round"]>;
@@ -345,7 +356,7 @@ describe("X8-a episode and episodeGen over the real commands (4.2)", () => {
 
   test("a finishWriting changes waitingOn only: episode, generation and clock are unchanged", () => {
     const w = writing4();
-    const v = accepted(w, { type: "finishWriting" }, seat(1), { now: T0 + 500, drafts: { [pid(1)]: draft(10, 8) } }).state;
+    const v = accepted(w, { type: "finishWriting" }, seat(1), { now: T0 + 500, drafts: { [pid(1)]: draft(10, 0) } }).state;
     expect(v.waitingOn).toEqual([pid(0), pid(2), pid(3)]);
     expect(clock(v)).toEqual(clock(w));
   });
@@ -434,7 +445,7 @@ describe("X8-b waitingOn and late joiners over the real commands (4.2)", () => {
   test("WRITING: the seated players still writing; a finisher leaves, a leaver leaves", () => {
     let g = writing4();
     expect(g.waitingOn).toEqual([pid(0), pid(1), pid(2), pid(3)]);
-    g = accepted(g, { type: "finishWriting" }, seat(2), { now: T0 + 1, drafts: { [pid(2)]: draft(10, 8) } }).state;
+    g = accepted(g, { type: "finishWriting" }, seat(2), { now: T0 + 1, drafts: { [pid(2)]: draft(10, 0) } }).state;
     expect(g.waitingOn).toEqual([pid(0), pid(1), pid(3)]);
     g = accepted(g, { type: "leave" }, seat(1), { now: T0 + 2 }).state;
     expect(g.waitingOn).toEqual([pid(0), pid(3)]);
@@ -477,7 +488,7 @@ describe("X8-b waitingOn and late joiners over the real commands (4.2)", () => {
   }
 
   test("saveDraft by a late joiner in PLAYING is accepted; by a ready player it is WRONG_PHASE (finished)", () => {
-    const p = playing4();
+    const p = newDeckPlaying4();
     const j = accepted(p, { type: "join", playerId: pid(9), name: "Late Nine" }, seat(9), { now: T0 + 900 }).state;
     expect(run(j, { type: "saveDraft", red: ["a"], green: [] }, seat(9)).ok).toBe(true);
     const target = j.players.find((x) => x.id === pid(9))?.writeTarget as { red: number; green: number };
