@@ -16,7 +16,7 @@ import { enumerators } from "./support/legal";
 import { cmd, host, seat } from "./support/run";
 import { progressDriver, runScenario } from "./support/scenario";
 
-const env = (): Record<string, string | undefined> => ({ ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "2" });
+const env = (): Record<string, string | undefined> => ({ ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "3" });
 
 const accepted = (state: Game | null, c: object, ctx: Ctx): Accepted => {
   const r = decide(state, cmd(c), ctx);
@@ -209,6 +209,24 @@ describe("red no-repeat envelope (HLD 3.4, gameplay.md)", () => {
     }), env());
   });
 
+  test("3/T8: the record is 22 rounds (65 unique of 180), pinned at a seed that reaches it", () => {
+    const record = playRecord("family", 3, 1);
+    expect(record.state.phase).toBe("FINISHED");
+    expect(record.rounds).toHaveLength(22);
+    expect(repeats(record.rounds)).toEqual([]);
+    expect(uniqueCount(record)).toBe(65);
+  });
+
+  test("3/T8: whatever the first judge, every seed keeps the played texts unique for the game's full length", () => {
+    assertProperty(fc.property(fc.integer(), (seed) => {
+      const run = playRecord("family", 3, seed);
+      expect(run.state.phase).toBe("FINISHED");
+      expect([21, 22]).toContain(run.rounds.length); // one first judge lets a player reach 8 in round 21; the supply still covers it
+      expect(repeats(run.rounds)).toEqual([]);
+      expect(uniqueCount(run)).toBe(21 + 2 * run.rounds.length);
+    }), env());
+  });
+
   test("7/T5: no repeat through round 28; the final round's top-up is where the three repeats land", () => {
     assertProperty(fc.property(fc.integer(), (seed) => {
       const partial = playRecord("family", 7, seed, { maxRounds: 28 });
@@ -222,10 +240,16 @@ describe("red no-repeat envelope (HLD 3.4, gameplay.md)", () => {
     }), env());
   });
 
-  test("10/T4: record-length games are the accepted tail and still finish", () => {
+  test("10/T4: the record is 31 rounds; no repeat through round 20, repeats from round 21's top-up", () => {
+    const through20 = playRecord("family", 10, 1, { maxRounds: 20 });
+    expect(through20.state.phase).toBe("PLAYING");
+    expect(new Set([...through20.rounds.flatMap((r) => r.plays), ...through20.hands]).size).toBe(250); // 70 dealt + 20 × 9 drawn, all distinct
+    const through21 = playRecord("family", 10, 1, { maxRounds: 21 });
+    expect(new Set([...through21.rounds.flatMap((r) => r.plays), ...through21.hands]).size).toBe(250); // 259 draws: the round-21 top-up repeats 9
     const run = playRecord("family", 10, 1);
     expect(run.state.phase).toBe("FINISHED");
-    expect(run.rounds.length).toBeGreaterThanOrEqual(25);
+    expect(run.rounds).toHaveLength(31);
+    expect(uniqueCount(run)).toBe(250);
   });
 });
 
