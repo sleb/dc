@@ -93,6 +93,20 @@ describe("C2 toEngineCommand", () => {
   }
 });
 
+describe("C4 updateSettings carries the pack", () => {
+  const update = (patch: Record<string, unknown>) => ({ ...base, type: "updateSettings", payload: { patch } });
+  test("a valid pack parses and maps to the Engine shape", () => {
+    for (const pack of ["family", "adult"] as const) {
+      const env = CommandEnvelopeSchema.parse(update({ pack }));
+      expect(toEngineCommand(env)).toEqual({ type: "updateSettings", patch: { pack } });
+    }
+  });
+  test("an unknown pack id fails the request shape", () => {
+    expect(ok(update({ pack: "teen" }))).toBe(false);
+    expect(ok(update({ pack: 1 }))).toBe(false);
+  });
+});
+
 describe("C3 required expectedVersion", () => {
   const required = ["confirmSubmission", "writeIn", "closeSubmissions", "pickWinner", "passJudging"];
   test("omitting it fails exactly for the required five", () => {

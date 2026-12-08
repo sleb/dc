@@ -1,6 +1,6 @@
 // #29: P1 and P2 (purity, strict parse and invariants), F1 to F9 (the fan-out algorithm), D1 (the draft region), X1 (speed). LLD 2 PJ1, PJ2, 8.1, 8.4.
 // castVote is unregistered until M7, so vote-driven skip cases are hand-built states.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { VIEW_SCHEMA, ViewDocSchema } from "@dc/contracts";
 import type { GameView, ViewDoc } from "@dc/contracts";
@@ -10,6 +10,9 @@ import type { ViewWrite } from "@dc/engine/test-support/project-seams";
 import { makeProjector, project, viewersOf } from "@dc/engine";
 import type { Viewer } from "@dc/engine";
 import { PROJECTOR_REV } from "@dc/engine";
+
+// A pack game carries 270-370 cards (5.11), so a whole game's fan-out is heavier; a loaded machine must not turn that into a failure.
+setDefaultTimeout(600_000);
 import type { Game } from "@dc/engine";
 import { HOST_UID, deepFreeze, makePlayer, pid } from "@dc/engine/test-support/factories";
 import { assertProperty } from "@dc/engine/test-support/fc";

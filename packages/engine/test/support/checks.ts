@@ -70,11 +70,11 @@ const actorPlayer = (game: Game | null, actor: Actor | undefined): Player | unde
 const finisher = (before: Game | null, after: Game): Player | undefined =>
   after.players.find((p) => (p.status === "ready" || p.status === "active") && before?.players.find((b) => b.id === p.id)?.status === "writing");
 
-/** Every card id in every zone (hands, piles, the four pools, submissions, the open round's green card), with repeats. */
+/** Every card id in every zone (hands, piles, the five pools, submissions, the open round's green card), with repeats. */
 export function zoneIds(g: Game): string[] {
   return [
     ...g.players.flatMap((p) => [...p.hand, ...p.scorePile]),
-    ...g.pools.redDeck, ...g.pools.redDiscard, ...g.pools.greenDeck, ...g.pools.greenDiscard,
+    ...g.pools.redDeck, ...g.pools.redReserve, ...g.pools.redDiscard, ...g.pools.greenDeck, ...g.pools.greenDiscard,
     ...(g.round === null ? [] : [...g.round.submissions.map((s) => s.cardId), g.round.greenCardId]),
   ];
 }
@@ -129,8 +129,8 @@ export const checkHands: Checker = ({ before, result }) => {
 
 /** Accepted without bumping the version by design: deleteGame (the app deletes the game) and markReminded (7.4), and the draft-only fixture. */
 const NO_OP_OK = new Set(["deleteGame", "markReminded", "fxDraft"]);
-/** Commands that may register cards; fxShuffle is the 1.2 fixture that mints one. */
-const CREATORS = new Set(["finishWriting", "importDeck", "writeIn", "fxShuffle"]);
+/** Commands that may register cards; fxShuffle is the 1.2 fixture that mints one. `startGame` seeds the built-in pack (5.11). */
+const CREATORS = new Set(["finishWriting", "importDeck", "writeIn", "fxShuffle", "startGame"]);
 
 /** E3: only a count-changing saveDraft leaves the aggregate unchanged-or-not by counts; every other accepted command changes the aggregate. */
 export const checkAggregateChanged: Checker = ({ before, cmd, result, actor }) => {

@@ -23,6 +23,13 @@
                 "properties": {
                   "patch": {
                     "properties": {
+                      "pack": {
+                        "enum": [
+                          "family",
+                          "adult"
+                        ],
+                        "type": "string"
+                      },
                       "profanity": {
                         "enum": [
                           "on",
@@ -1081,6 +1088,13 @@
                       "settings": {
                         "additionalProperties": false,
                         "properties": {
+                          "pack": {
+                            "enum": [
+                              "family",
+                              "adult"
+                            ],
+                            "type": "string"
+                          },
                           "profanity": {
                             "enum": [
                               "on",
@@ -1144,6 +1158,7 @@
                         "required": [
                           "targetOverride",
                           "profanity",
+                          "pack",
                           "variants",
                           "spectators"
                         ],
@@ -1622,6 +1637,13 @@
                       "settings": {
                         "additionalProperties": false,
                         "properties": {
+                          "pack": {
+                            "enum": [
+                              "family",
+                              "adult"
+                            ],
+                            "type": "string"
+                          },
                           "profanity": {
                             "enum": [
                               "on",
@@ -1685,6 +1707,7 @@
                         "required": [
                           "targetOverride",
                           "profanity",
+                          "pack",
                           "variants",
                           "spectators"
                         ],
@@ -2164,6 +2187,13 @@
                       "settings": {
                         "additionalProperties": false,
                         "properties": {
+                          "pack": {
+                            "enum": [
+                              "family",
+                              "adult"
+                            ],
+                            "type": "string"
+                          },
                           "profanity": {
                             "enum": [
                               "on",
@@ -2227,6 +2257,7 @@
                         "required": [
                           "targetOverride",
                           "profanity",
+                          "pack",
                           "variants",
                           "spectators"
                         ],
@@ -2648,6 +2679,13 @@
           },
           "settings": {
             "properties": {
+              "pack": {
+                "enum": [
+                  "family",
+                  "adult"
+                ],
+                "type": "string"
+              },
               "profanity": {
                 "enum": [
                   "on",

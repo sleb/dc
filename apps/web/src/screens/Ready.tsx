@@ -34,7 +34,6 @@ export function Ready() {
                 {t("ready.left", {
                   name: player.name,
                   red: player.cardsLeft?.red ?? 0,
-                  green: player.cardsLeft?.green ?? 0,
                 })}
               </li>
             ))}

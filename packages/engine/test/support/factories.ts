@@ -13,6 +13,7 @@ export const HOST_UID = "host-uid";
 export const seatUidOf = (gameId: GameId, playerId: PlayerId): string => `seat:${gameId}:${playerId}`;
 
 export const DEFAULT_SETTINGS: Settings = {
+  pack: "family",
   targetOverride: null,
   profanity: "on",
   variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false },
@@ -37,7 +38,7 @@ export function makePlayer(n: number, over: Partial<Player> = {}): Player {
   };
 }
 
-/** A LOBBY game with the host seated as player 0. */
+/** A LOBBY game with the host seated as player 0. The settings carry the `createGame` default pack (5.11, #135; settings in 5.12, #136). */
 export function makeGame(over: Partial<Game> = {}): Game {
   return {
     id: GAME_ID,
@@ -53,7 +54,7 @@ export function makeGame(over: Partial<Game> = {}): Game {
     writeCounts: null,
     cards: {},
     players: [makePlayer(0)],
-    pools: { redDeck: [], redDiscard: [], greenDeck: [], greenDiscard: [] },
+    pools: { redDeck: [], redReserve: [], redDiscard: [], greenDeck: [], greenDiscard: [] },
     round: null,
     judgeCursor: null,
     history: [],
@@ -85,7 +86,7 @@ export function makeRound(over: Partial<Round> = {}): Round {
   };
 }
 
-export type Zone = "redDeck" | "redDiscard" | "greenDeck" | "greenDiscard" | { hand: PlayerId } | { scorePile: PlayerId };
+export type Zone = "redDeck" | "redReserve" | "redDiscard" | "greenDeck" | "greenDiscard" | { hand: PlayerId } | { scorePile: PlayerId };
 
 /** Register a card and put it in one zone (card-registration helper; keeps "a card exists iff it is in exactly one zone"). */
 export function addCard(game: Game, id: CardId, kind: CardKind, zone: Zone, text = `card ${id}`): Game {

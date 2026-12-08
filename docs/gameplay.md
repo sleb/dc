@@ -2,7 +2,7 @@
 
 ## Overview
 
-A rotating judge picks a green adjective card; everyone else secretly plays the red noun card from their hand that best fits it; the judge picks a favorite and that player wins the round. First to the target score wins the game. Every card is written by the players at the start, so the decks run on the group's shared history and in-jokes; it's built for friends and family, not strangers.
+A rotating judge picks a green adjective card from the built-in pack; everyone else secretly plays the red noun card from their hand that best fits it; the judge picks a favorite and that player wins the round. First to the target score wins the game. Players write ten red cards each at the start and the green deck comes from a shared, rated pack (family or adult), so the table's in-jokes sit on top of a tested deck; it's built for friends and family, not strangers.
 
 The web version should support:
 
@@ -17,23 +17,39 @@ The game supports 3 to 10 players; 4 to 8 is the sweet spot. One player is the j
 
 | Component | What it is | Count |
 |---|---|---|
-| Green card | An adjective or adjective phrase ("Sticky", "Dangerous", "Overrated"). The judge draws one per round. | Score target per player (4–8) |
-| Red card | A noun: person, place, thing, event or idea ("Pizza", "The Moon", "Tax Day"). Played to match the green card. | 10 written per player |
+| Pack | The built-in green deck and red reserve, rated `family` or `adult` and chosen when the game is created | One per game |
+| Green card | An adjective or adjective phrase ("Sticky", "Dangerous", "Overrated"). The judge draws one per round. | `N × T` from the pack; players write none |
+| Red card | A noun: person, place, thing, event or idea ("Pizza", "The Moon", "Tax Day"). Played to match the green card. | 10 written per player, plus the pack's red reserve (150 family; 210 adult) |
 | Hand | Red cards a player holds | 7 per player |
 | Score pile | Green cards a player has won; one point each | Starts at 0 |
 
-For `N` players and score target `T`, a game needs at least `N × T` green cards and `7N + max(2N, 7)` red cards (the initial deal plus a draw pile of at least `2N`, never fewer than 7). A new deck, where everyone writes the standard counts, always clears this. The game shows each player how many cards they still need to write.
+For `N` players and score target `T`, a game needs at least `N × T` green cards and `7N + max(2N, 7)` red cards (the initial deal plus a draw pile of at least `2N`, never fewer than 7). The pack supplies the green deck (120 family / 160 adult green cards) and every player writes 10 red; the pack adds its red reserve on top of the written red deck (150 family cards, or 210 in the adult pack with the 60 mature extras). The game shows each player how many red cards they still need to write.
 
-The player-written cards are shuffled into the two decks at game start. When the red deck runs out, its discard pile is reshuffled. With one green card per player per point of the target, the green deck can't run out before someone wins.
+**Built (5.11):** the written red cards are pooled and shuffled at game start, and the pack's reserve sits behind them as a separate tail — the deal and the first rounds use written cards, then the reserve is shuffled in once when the written deck empties, and only after that does the discard pile get reshuffled. Green cards come from the pack and are not written. With one green card per player per point of the target, the pack's green deck can't run out before someone wins.
+
+### Red no-repeat envelope
+
+The built-in reserve is sized to the record length, not to the typical game. With `N` players and target `T`, the maximum rounds is `R = N(T-1) + 1`, red plays are `(N-1)R`, and a full record needs `7N + (N-1)R` unique red cards. The written deck is `10N`; the family pack adds 150 (the adult pack adds 210, so its tail is longer still).
+
+| N, target | Unique red (10N + 150) | Record-length need | Result |
+|---|---|---|---|
+| 3 / 8 | 180 | 65 | no repeat at full record length |
+| 4 / 8 | 190 | 115 | no repeat at full record length |
+| 5 / 7 | 200 | 159 | no repeat at full record length |
+| 6 / 6 | 210 | 197 | no repeat at full record length |
+| 7 / 5 | 220 | 223 | no played text repeats through round 28; the final round's top-up repeats 3 |
+| 10 / 4 | 250 | 349 | no repeat through round 20; round 21's top-up starts repeating |
+
+So the family reserve covers a full record-length game at the default target for the table size (3/T8, 4/T8, 5/T7, 6/T6); at 7/T5 (the default) no played text repeats through round 28 and only the final round's top-up repeats, and 8–10 player record games at their default target are the accepted tail. A host-raised target shortens the no-repeat range: 5 players at target 10 need 219 unique red cards against 200, and 6 players at target 7 need 227 against 210. The 150-card reserve stays at that size; the engine mechanics are built and proved at the default targets (5.11).
 
 ## Setup
 
 1. A host creates a game and gets a 4-letter room code plus a shareable link. The host signs in with an email and a sign-in link (no password), which is how they return to their host controls.
 2. Players join with a display name (no account needed) and appear in the lobby.
-3. The host sets options: score target (default by player count, see below). Players write the cards the game needs for its player count: up to 10 red cards and as many green cards as the target. If the game reuses a saved deck, players write only enough cards to make the game playable; if the deck already has enough, the host can choose how many each player writes, up to the new-deck maximum.
+3. The host sets options: the pack (`family` always; `adult` only when the profanity filter is off; the create form's picker is built in 5.13, #137) and the score target (default by player count, see below). Both are frozen when the game starts. Players write 10 red cards each and no green cards. If the game reuses a saved deck, players write only enough red cards to make the game playable; saved decks hold written red cards only, so the pack still supplies the green deck and the reserve.
 4. The host starts the game once at least 3 players have joined.
-5. **Write cards:** Each player privately writes their own cards: 10 red noun cards ("My first car", "The DMV") and as many green adjective-phrase cards as the score target (8 in a 3–4 player game, down to 4 at 8+) ("Smells suspicious", "Worth the wait"). Cards are pooled anonymously and shuffled into a red deck and a green deck; no one sees who wrote what. Players can write over as many sittings as they like; play begins once everyone has finished. Players who get stuck can tap for a few example prompts.
-6. Each player is dealt 7 red cards from the shared pool. The first judge is chosen at random.
+5. **Write cards:** Each player privately writes 10 red noun cards ("My first car", "The DMV"). The green cards come from the chosen pack, so players write no green cards. Cards are pooled anonymously and shuffled into a red deck; when that written deck empties, the pack's reserve (150 cards family / 210 adult) is shuffled in once, before any discard reshuffle (built, 5.11). No one sees who wrote what. Players can write over as many sittings as they like; play begins once everyone has finished. Players who get stuck can tap for a few example prompts.
+6. Each player is dealt 7 red cards from the written deck. The first judge is chosen at random.
 
 ## Round flow
 
@@ -85,7 +101,7 @@ The host can override the target in setup. If a round could somehow produce a ti
 - **Stalled judge:** If the judge hasn't picked, the host can pass judging to the next player at any time, who picks from the same cards. If that player submitted a card, it goes back to their hand. If that leaves nothing to judge, the round is voided and a new round opens with the passed-to player as judge.
 - **Coming and going:** There's no live connection to lose. Players open their game link whenever they like and pick up with the same hand.
 - **Catching up:** A round-by-round feed shows each green card, every card played and who played it, so anyone returning after a day can see what they missed.
-- **Late joins:** New players can join at any point. They write their cards, which are shuffled into the decks, then join the next round with 7 cards and 0 points. A late joiner may be asked to write more than the standard counts, so the decks still meet the minimums for the larger table. The score target is fixed when the game starts and does not change as players join.
+- **Late joins:** New players can join at any point. They write 10 red cards (no green), which are shuffled into the red deck, then join the next round with 7 cards and 0 points. The pack's green deck already covers the larger table and the red reserve (150 family / 210 adult) covers the larger red need, so the expected count stays 10 red per player. The score target is fixed when the game starts and does not change as players join.
 - **Away players:** The host can remove a player at any time, and rounds stop waiting for them. There is no automatic away status.
 - **Leaving:** A player who leaves has their hand returned to the red deck and their score pile returned to the green deck; their points leave with them. The same applies when the host removes a player.
 - **Rejoining:** Each player has a personal link that keeps working until they're removed, so they can pick up their seat on a new device. The host can reissue a player's link, which stops the old one working.
@@ -93,18 +109,18 @@ The host can override the target in setup. If a round could somehow produce a ti
 - **Deleting a game:** Games are kept until the host explicitly deletes them. Until then, finished games stay viewable (history and awards) through the same links, by players and spectators alike.
 - **Host leaves:** The host needs to be signed in to run the game, so if they leave it stalls until they return. Host transfer can be added later if this becomes a problem.
 - **Fewer than 3 players:** The game pauses until a third player joins or the host ends it.
-- **Content:** All cards are player-written, so there are no packs to pick. The host sets the profanity filter for card text and display names (on for family groups, off for adults) and can remove any card that has been shown to the table (played into a round's reveal, or in a resolved round) or any player. A card removal that would leave the decks below the minimums for the current player count is refused; the host's way out is to end the game.
+- **Content:** One built-in pack supplies the green deck and the red reserve; the host picks `family` or `adult` when creating the game, and `adult` is offered only when the profanity filter is off. The pick is frozen when play starts. The profanity filter gates which packs are offered and still checks display names and any text players write; it does not rewrite pack cards. System cards are indistinguishable from written ones: they are ordinary deck cards with no marker, and the host can remove any of them once shown to the table. Players write red cards only; there is no player-written green at launch. The host can also remove any player. A card removal that would leave the decks below the minimums for the current player count is refused; the host's way out is to end the game. **Status:** the pack content and interface (5.10), the engine mechanics — materialising the pack at start, the red reserve before the discard, red-only writing and the no-repeat envelope (5.11) — and the API field plus `view.settings.pack` (5.12) are built. The web create-only picker with its profanity offer gating, and the red-only writing screen, are built in 5.13 (#137); the lobby and console show the pack read-only.
 
 ## Optional variants
 
 Off by default; the host can enable them in setup.
 
 - **Pitch it:** Players can add a short written justification (up to 140 characters) with their card.
-- **Write-in:** Once per game, a player can write a new red card on the spot instead of playing one from their hand. Write-in cards join the deck afterwards like any other card, and nothing marks them as write-ins.
+- **Write-in:** Once per game, a player can write a new red card on the spot instead of playing one from their hand. Write-in cards are red nouns, like every other red card in the deck, and they join the deck afterwards; nothing marks them as write-ins.
 - **Redraw:** Once per game, a player can discard their hand and draw 7 new cards.
 - **People's choice:** Players (and spectators, if enabled) can vote on the best card each round, independent of the judge's pick; players can't vote for their own card, and votes never count toward winning. At game end, a People's Choice award goes to the player with the most votes across all rounds, and the three most-voted plays of the game are shown as gold, silver and bronze.
 - **Spectators:** People can watch a game via the link without playing, and can vote on the People's Choice. With spectator voting on, a seated player could open the link anonymously and vote for their own card or vote twice; this is accepted, since People's Choice never affects scoring. With spectators off, resolved rounds remain readable to anyone who holds the game id or link; turning spectators off does not make a game's history private.
-- **Saved decks:** The host can save a game's cards and reuse them next time, so a group's deck grows over game nights. The host decides how a saved deck is combined with newly written cards.
+- **Saved decks:** The host can save a finished game's written red cards and reuse them next time, so a group's own deck grows over game nights. Green cards and the pack's reserve are not saved. The host decides how a saved deck is combined with newly written red cards.
 
 ## Decisions
 

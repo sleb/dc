@@ -6,17 +6,12 @@ test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 
-/** Fill the writing screen at the first round's targets: ten red cards and two green. */
+/** Fill the writing screen at the first round's target: ten red cards (the pack supplies green). */
 async function writeAll(page: Page): Promise<void> {
   await expect(screen(page, "write")).toBeVisible();
   for (let i = 1; i <= 10; i++) {
     if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
     await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
-  }
-  await page.getByRole("tab", { name: /^Green cards/ }).click();
-  for (let i = 1; i <= 2; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Green card ${i}`, exact: true }).fill(`Green card ${i}`);
   }
   const finish = page.getByRole("button", { name: "Finish writing" });
   await expect(finish).toBeEnabled({ timeout: 30_000 });

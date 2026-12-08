@@ -6,7 +6,7 @@ import { t } from "../i18n/t";
 import { Button, Confirm, Note, Screen, Title } from "../ui/kit";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { playerCount } from "./gameLabels";
+import { playerCount, packLine } from "./gameLabels";
 
 /** The Engine's minimum to start (gameplay.md); the server refuses below it whatever the client shows. */
 const MIN_PLAYERS = 3;
@@ -37,6 +37,7 @@ export function Lobby() {
       </header>
       <p>{t("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
       <p>{t("lobby.target", { n: view.target })}</p>
+      <p>{packLine(view.settings.pack)}</p>
       <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
         {seated.map((p) => (
           <li key={p.id} className="flex min-h-11 items-center gap-2">
@@ -68,7 +69,7 @@ export function Lobby() {
           </label>
           <label className="flex min-h-11 items-center justify-between gap-3">
             <span>{t("settings.profanity")}</span>
-            <input type="checkbox" className="size-6" checked={view.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: { profanity: e.target.checked ? "on" : "off" } })} />
+            <input type="checkbox" className="size-6" checked={view.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: e.target.checked ? { profanity: "on", pack: "family" } : { profanity: "off" } })} />
           </label>
           <SlotStatus slot="host" />
           {error}

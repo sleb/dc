@@ -176,6 +176,19 @@ describe("L3 createGame (7.2)", () => {
     }
   });
 
+  test("E1 the pack is a setting: createGame defaults to family, stores a requested adult, and has no top-level pack", () => {
+    expect(accepted(null, CREATE).state.settings.pack).toBe("family");
+    expect(accepted(null, CREATE).state).not.toHaveProperty("pack");
+    expect(accepted(null, { ...CREATE, settings: { pack: "adult" } }).state.settings.pack).toBe("adult");
+  });
+
+  test("E4 an unknown pack id is INVALID_ARGUMENT; adult with profanity on is accepted (no server-side pair rejection)", () => {
+    expect(rejected(null, { ...CREATE, settings: { pack: "teen" } })).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    expect(rejected(null, { ...CREATE, settings: { pack: 1 } })).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    const adult = accepted(null, { ...CREATE, settings: { pack: "adult", profanity: "on" } }).state.settings;
+    expect([adult.pack, adult.profanity]).toEqual(["adult", "on"]);
+  });
+
   test("malformed identity fields are INVALID_ARGUMENT", () => {
     for (const over of [{ gameId: "short" }, { hostPlayerId: "p_x" }, { hostName: 5 }, { roomCode: "ZZZZ1" }, { roomCode: 7 }]) {
       expect(rejected(null, { ...CREATE, ...over })).toStrictEqual({ code: "INVALID_ARGUMENT" });
@@ -191,9 +204,16 @@ describe("L3 createGame (7.2)", () => {
 describe("L4 updateSettings (7.1, 7.2)", () => {
   test("LOBBY: any key applies; SettingsUpdated lists the keys in settings order", () => {
     const a = accepted(game(3), patch({ writeCountsOverride: null, spectators: { enabled: true, vote: true }, variants: VARIANTS, profanity: "off", targetOverride: 6 }));
-    expect(a.state.settings).toEqual({ targetOverride: 6, profanity: "off", variants: VARIANTS, spectators: { enabled: true, vote: true }, writeCountsOverride: null });
+    expect(a.state.settings).toEqual({ ...DEFAULT_SETTINGS, targetOverride: 6, profanity: "off", variants: VARIANTS, spectators: { enabled: true, vote: true }, writeCountsOverride: null });
     expect(a.events).toEqual<DomainEvent[]>([{ t: "SettingsUpdated", keys: ["targetOverride", "profanity", "variants", "spectators", "writeCountsOverride"] }]);
     expect(a.state.version).toBe(2);
+  });
+
+  test("E2 a LOBBY pack patch applies and reports it in SettingsUpdated", () => {
+    const a = accepted(game(3), patch({ pack: "adult" }));
+    expect(a.state.settings.pack).toBe("adult");
+    expect(a.events).toEqual<DomainEvent[]>([{ t: "SettingsUpdated", keys: ["pack"] }]);
+    expect(rejected(game(3), patch({ pack: "teen" }))).toStrictEqual({ code: "INVALID_ARGUMENT" });
   });
 
   test("variants and spectators are replaced wholesale, never merged; a partial nested object is INVALID_ARGUMENT", () => {
@@ -227,7 +247,7 @@ describe("L4 updateSettings (7.1, 7.2)", () => {
 
   test("WRITING and PLAYING accept a profanity-only patch and nothing else; an empty patch is accepted as keys []", () => {
     for (const phase of ["WRITING", "PLAYING"] as const) {
-      for (const bad of [{ targetOverride: 5 }, { variants: VARIANTS }, { spectators: { enabled: true, vote: true } }, { writeCountsOverride: null }, { profanity: "off", targetOverride: 5 }]) {
+      for (const bad of [{ targetOverride: 5 }, { variants: VARIANTS }, { spectators: { enabled: true, vote: true } }, { writeCountsOverride: null }, { pack: "adult" }, { profanity: "off", targetOverride: 5 }]) {
         expect(rejected(inPhase(phase), patch(bad))).toStrictEqual({ code: "WRONG_PHASE" });
       }
       expect(accepted(inPhase(phase), patch({ profanity: "off" })).events).toEqual([{ t: "SettingsUpdated", keys: ["profanity"] }]);

@@ -3,7 +3,7 @@
 // parse would kill it by itself and prove nothing about the other detectors; those are run with the parse off, and M-order, M-time, M-shape and M-keyorder are shape-valid on purpose.
 // Views share arrays and objects with the real projector's base: a mutant builds new objects and never writes into one.
 import type { GameView, RoundDoc } from "@dc/contracts";
-import { toRoundDoc } from "@dc/engine";
+import { getPack, toRoundDoc } from "@dc/engine";
 import type { Game, GameDrafts, Player } from "@dc/engine";
 import { REAL } from "./anonymity";
 import type { Detector, ProjectorUnderTest } from "./anonymity";
@@ -22,8 +22,21 @@ const wrapView = (f: (view: Live, g: Game, drafts: GameDrafts) => GameView): Pro
 const player = (g: Game, id: string): Player | undefined => g.players.find((p) => p.id === id);
 const ownerOf = (g: Game, cardId: string): string | undefined => g.round?.submissions.find((s) => s.cardId === cardId)?.playerId;
 const withReveal = (view: Live, reveal: NonNullable<Live["round"]>["reveal"]): GameView => (view.round === null ? view : { ...view, round: { ...view.round, reveal } });
+/** The text of a pack card the table has not been shown (not the current green, not in the reveal): a hidden card whose text happens to be public pack content. */
+const hiddenPackText = (g: Game): string | undefined => {
+  const pack = getPack(g.settings.pack ?? "family");
+  const packTexts = new Set([...pack.red, ...pack.green]);
+  const shown = new Set<string>([...(g.round?.revealOrder ?? []), ...(g.round === null ? [] : [g.round.greenCardId])]);
+  for (const [id, c] of Object.entries(g.cards)) if (!shown.has(id) && packTexts.has(c.text)) return c.text;
+  return undefined;
+};
 
 export const MUTANTS: Record<string, Mutant> = {
+  // a hidden card whose text equals a pack text: public words, but the card is not
+  "M-pack": { seed: SEED, numRuns: RUNS, killedBy: ["cards"], impl: wrapView((view, g) => {
+    const text = hiddenPackText(g);
+    return text === undefined ? view : ({ ...view, players: view.players.map((p, i) => (i === 0 ? { ...p, name: text } : p)) }) as GameView;
+  }) },
   // other players' hand and pile in players[]
   "M-hands": { seed: SEED, numRuns: RUNS, killedBy: ["cards", "internals", "othersData"], impl: wrapView((view, g) => ({ ...view, players: view.players.map((p) => ({ ...p, hand: [...(player(g, p.id)?.hand ?? [])], scorePile: [...(player(g, p.id)?.scorePile ?? [])] })) }) as unknown as GameView) },
   // the owner beside each revealed card
@@ -69,7 +82,7 @@ export const MUTANTS: Record<string, Mutant> = {
     },
   }))() },
   // pool sizes and the top card of the red deck
-  "M-deck": { seed: SEED, numRuns: RUNS, killedBy: ["cards"], impl: wrapView((view, g) => ({ ...view, pools: { redDeck: g.pools.redDeck.length, redDiscard: g.pools.redDiscard.length, greenDeck: g.pools.greenDeck.length, greenDiscard: g.pools.greenDiscard.length, top: g.pools.redDeck[0] ?? g.pools.redDiscard[0] ?? g.pools.greenDeck[0] } }) as unknown as GameView) },
+  "M-deck": { seed: SEED, numRuns: RUNS, killedBy: ["cards"], impl: wrapView((view, g) => ({ ...view, pools: { redDeck: g.pools.redDeck.length, redReserve: g.pools.redReserve.length, redDiscard: g.pools.redDiscard.length, greenDeck: g.pools.greenDeck.length, greenDiscard: g.pools.greenDiscard.length, top: g.pools.redDeck[0] ?? g.pools.redReserve[0] ?? g.pools.redDiscard[0] ?? g.pools.greenDeck[0] } }) as unknown as GameView) },
   // a round doc, with the owners, written while the round is still in JUDGING
   "M-resolve": { seed: SEED, numRuns: RUNS, killedBy: ["roundDocs"], impl: {
     ...REAL,

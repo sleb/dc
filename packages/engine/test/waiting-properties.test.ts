@@ -90,8 +90,10 @@ describe("P-X8 over seeded games with churn and reminders (every checker after e
 describe("checkWaiting fails rather than passes vacuously", () => {
   const draft = (red: number, green: number): Draft => ({ red: Array.from({ length: red }, () => "r"), green: Array.from({ length: green }, () => "g") });
   const lobby4 = (): Game => gameWithDeck(4, 0, 0, { version: 3, players: [0, 1, 2, 3].map((i) => makePlayer(i)) });
+  // One counter for the test: startGame seeds 270 pack ids, so a per-call counter would collide with them.
+  let mintFrom = 70_000;
   const stepOf = (g: Game, c: object, who: ReturnType<typeof seat> | { kind: "system" }, now: number, drafts: Record<string, Draft> = {}): Step & { value: Accepted } => {
-    const ctx = ctxFor({ actor: who, now, rng: makeRng("chk"), mintId: counterMintId(70_000), drafts });
+    const ctx = ctxFor({ actor: who, now, rng: makeRng("chk"), mintId: counterMintId((mintFrom += 1_000) - 1_000), drafts });
     const result = decide(g, cmd(c), ctx);
     if (!result.ok) throw new Error(`rejected ${JSON.stringify(result.error)}`);
     return { index: 0, before: g, cmd: c, result, actor: ctx.actor, drafts, value: result.value };
@@ -119,7 +121,7 @@ describe("checkWaiting fails rather than passes vacuously", () => {
     expect(() => checkWaiting(j)).not.toThrow();
     expect(() => checkWaiting(patched(j, (g) => ({ ...g, waitingSince: 900, reminderDueAt: 900 + DAY })))).toThrow(/clock changed/);
     expect(() => checkWaiting(patched(j, (g) => ({ ...g, episodeGen: g.episodeGen + 1 })))).toThrow(/no episode started/);
-    const f = stepOf(w, { type: "finishWriting" }, seat(2), 950, { [pid(2)]: draft(10, 8) });
+    const f = stepOf(w, { type: "finishWriting" }, seat(2), 950, { [pid(2)]: draft(10, 0) });
     expect(() => checkWaiting(f)).not.toThrow();
     expect(() => checkWaiting(patched(f, (g) => ({ ...g, episodeGen: g.episodeGen + 1, waitingSince: 950, reminderDueAt: 950 + DAY })))).toThrow(/no episode started/);
   });

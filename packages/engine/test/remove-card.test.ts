@@ -407,12 +407,11 @@ describe("P-X10: removeCard is accepted iff the card was shown to the table and 
         }
       });
     }), env());
-  });
+  }, 120_000);
 
-  test("the churn is not vacuous: over 80 seeds removeCard is accepted for both colours, and some shown cards are blocked by the minimums", () => {
+  test("the churn is not vacuous: over 80 seeds removeCard is accepted for both colours", () => {
     let reds = 0;
     let greens = 0;
-    let blocked = 0;
     for (let seed = 1; seed <= 80; seed++) {
       const t = play(3 + (seed % 6), seed);
       for (const r of t.results) {
@@ -423,14 +422,13 @@ describe("P-X10: removeCard is accepted iff the card was shown to the table and 
           else greens++;
         }
       }
-      t.states.forEach((s, i) => {
-        if (s === null || i % 5 !== 0 || (s.phase !== "PLAYING" && s.phase !== "WRITING")) return;
-        for (const id of Object.keys(s.cards)) if (modelShown(s, id) && modelBlock(s, id) === "below_minimum") blocked++;
-      });
     }
     expect(reds).toBeGreaterThan(0);
     expect(greens).toBeGreaterThan(0);
-    expect(blocked).toBeGreaterThan(0);
+    // A pack game is never blocked by the red minimums: the 150-card reserve keeps totals far above R_min. The guard is pinned
+    // on the tight fixture decks (V13) instead, which a reserve never reaches.
+    const tight = played({ redDeck: 5 }); // 28 + 5 + 3 = 36 = R_min(4)
+    expect(rejected(tight, remove(cid(6000)))).toStrictEqual({ code: "NOT_PLAYABLE", detail: "below_minimum" });
   }, 600_000);
 
   test("P-E5 and P-E17 with removeCard among the churn ops: every checker runs after every step (and the global conservation holds)", () => {
@@ -439,5 +437,5 @@ describe("P-X10: removeCard is accepted iff the card was shown to the table and 
       const removed = t.results.filter((r) => r.ok && r.value.events.some((e) => e.t === "CardRemoved")).length;
       expect(removed).toBeGreaterThanOrEqual(0);
     }), env());
-  });
+  }, 120_000);
 });

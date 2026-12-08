@@ -49,9 +49,8 @@ describe("HostConsole access and contents", () => {
     expect(v.getByRole("button", { name: "Share" })).toBeDefined();
     expect(within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.querySelector("[data-name]")?.textContent)).toEqual(["Name0", "Name1", "Name2", "Name3", "Name4", "Name5"]);
     expect(v.container.textContent).toContain("Waiting on: Name1");
-    expect(v.container.textContent).toContain("6 players");
-    expect(v.container.textContent).toContain("62");
-    expect(v.container.textContent).toContain("48");
+    expect(v.getByText("6 players. 62 red cards in play. 48 green cards from the pack. Target 8.")).toBeDefined();
+    expect(v.container.textContent).not.toContain("green cards written");
     expect(v.container.textContent).not.toContain("card c_0000000000"); // never a hand
     expect(v.queryByRole("checkbox")).toBeNull();
     expect(v.container.textContent).not.toMatch(/variant|spectator/i);
@@ -62,8 +61,30 @@ describe("HostConsole access and contents", () => {
     expect(reveal.textContent).not.toContain("Name2");
   });
 
-  test("H2 lobby settings are the existing target and profanity controls only; after the lobby the target is frozen", async () => {
+  test("H2 the playability red figure is a supply count, not written cards: a pack game's 150 reserve is 'in play'", async () => {
+    const v = await host("judging__host");
+    // The totals a 6-player family startGame reports at 5.11: 150 red (10 written each + the 150 reserve) and 120 green.
+    await v.push(withView("judging__host", (view) => {
+      const panel = (view as Extract<typeof view, { audience: "host" }>).host;
+      return { ...view, host: { ...panel, playability: { n: 6, target: 6, totals: { red: 150, green: 120 }, rMin: 54, gMin: 36, meets: true } } };
+    }, 60));
+    expect(v.getByText("6 players. 150 red cards in play. 120 green cards from the pack. Target 6.")).toBeDefined();
+    expect(v.container.textContent).not.toContain("150 red cards written");
+  });
+
+  test("H2 turning the lobby filter on resets the pack to Family in the same patch", async () => {
     const lobby = await host("lobby__host");
+    await lobby.push(withView("lobby__host", (view) => ({ ...view, settings: { ...view.settings, profanity: "off", pack: "adult" } }), 60));
+    expect(lobby.getByText("Content pack: Adult")).toBeDefined();
+    await act(async () => void fireEvent.click(lobby.getByRole("checkbox", { name: "Profanity filter" })));
+    expect(lobby.sent()).toEqual([["updateSettings", { patch: { profanity: "on", pack: "family" } }]]);
+  });
+
+  test("H2 lobby settings are the existing target and profanity controls plus the read-only pack line; after the lobby the target is frozen", async () => {
+    const lobby = await host("lobby__host");
+    expect(lobby.getByText("Content pack: Family")).toBeDefined();
+    expect(lobby.queryByRole("radio")).toBeNull();
+    expect(lobby.queryByRole("radiogroup")).toBeNull();
     await act(async () => void fireEvent.change(lobby.getByLabelText("Score target"), { target: { value: "5" } }));
     expect(lobby.sent()).toEqual([["updateSettings", { patch: { targetOverride: 5 } }]]);
     await lobby.reply(rejection("INVALID_ARGUMENT"));

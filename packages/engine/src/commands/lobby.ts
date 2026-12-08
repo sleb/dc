@@ -14,11 +14,12 @@ import { effects, field, invalid } from "./common";
 import type { Of } from "./common";
 import { cleanedText, textRejection } from "./text";
 
-const SETTING_KEYS = ["targetOverride", "profanity", "variants", "spectators", "writeCountsOverride"] as const satisfies readonly (keyof Settings)[];
+const SETTING_KEYS = ["targetOverride", "profanity", "pack", "variants", "spectators", "writeCountsOverride"] as const satisfies readonly (keyof Settings)[];
 /** A fresh default Settings each call, so no nested object is shared between games. */
 const defaultSettings = (): Settings => ({
   targetOverride: null,
   profanity: "on",
+  pack: "family",
   variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false },
   spectators: { enabled: false, vote: false },
   writeCountsOverride: null,
@@ -80,7 +81,7 @@ export const createGame: CreateSpec<Of<"createGame">> = {
       writeCounts: null,
       cards: {},
       players: [host],
-      pools: { redDeck: [], redDiscard: [], greenDeck: [], greenDiscard: [] },
+      pools: { redDeck: [], redReserve: [], redDiscard: [], greenDeck: [], greenDiscard: [] },
       round: null,
       judgeCursor: null,
       history: [],

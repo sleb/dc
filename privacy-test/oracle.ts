@@ -24,10 +24,10 @@ export interface Allowed {
   /** Pitches the viewer may see: their own, and the reveal list's. */
   pitches: Set<string>;
 }
-export interface Forbidden { ids: Set<string>; texts: Set<string>; pitches: Set<string>; draftTexts: Set<string> }
+export interface Forbidden { ids: Set<string>; texts: Set<string>; pitches: Set<string>; draftTexts: Set<string>; /** The values the viewer may see in any role (allowed texts and pitches): a forbidden text is only excused when every occurrence lies inside one of them. */ visible: readonly string[] }
 
 /** Key names that never appear in any doc (PJ7, PJ3 and the aggregate's own fields), anywhere in the tree. */
-export const INTERNAL_KEYS = ["uid", "hostId", "seed", "episode", "episodeGen", "waitingSince", "reminderDueAt", "changedAtVersion", "openedAt", "createdAt", "totalJoins", "submissions", "revealOrder", "pools", "cards", "scorePile", "roster", "judgeReassigned", "played", "judgeCursor", "writeProgress", "redDeck", "redDiscard", "greenDeck", "greenDiscard", "votes", "voter"] as const;
+export const INTERNAL_KEYS = ["uid", "hostId", "seed", "episode", "episodeGen", "waitingSince", "reminderDueAt", "changedAtVersion", "openedAt", "createdAt", "totalJoins", "submissions", "revealOrder", "pools", "cards", "scorePile", "roster", "judgeReassigned", "played", "judgeCursor", "writeProgress", "redDeck", "redReserve", "redDiscard", "greenDeck", "greenDiscard", "votes", "voter"] as const;
 /** `votes` is also the count in a podium entry (`awards.podium[n].votes`, public); that one path is not the aggregate's vote list. */
 const PODIUM_VOTES_PATH = /^view\.awards\.podium\[\d+\]\.votes$/;
 /** Keys that belong to a player's own `you` block, or to their own draft region, and nowhere else. */
@@ -78,10 +78,11 @@ export function allowedFor(g: Game, drafts: GameDrafts, viewer: OracleViewer): A
 /** Everything the viewer must not find in their doc: registry cards outside the allowlist (ids and texts), pitches outside it, and other players' draft texts. A value the viewer may see is never forbidden. */
 export function forbiddenFor(g: Game, drafts: GameDrafts, viewer: OracleViewer): Forbidden {
   const a = allowedFor(g, drafts, viewer);
-  const f: Forbidden = { ids: new Set(), texts: new Set(), pitches: new Set(), draftTexts: new Set() };
+  const f: Forbidden = { ids: new Set(), texts: new Set(), pitches: new Set(), draftTexts: new Set(), visible: [] };
   // A doc is JSON: a string is a string whatever role it had in the aggregate, so a value the viewer may see as a pitch (or a text) cannot be
   // forbidden as the other, or a correct view would raise a finding (a hidden card whose text is also someone's public pitch, and the reverse).
   const visible = new Set([...a.texts, ...a.pitches]);
+  f.visible = [...visible];
   for (const [id, c] of Object.entries(g.cards)) {
     if (!a.ids.has(id) && !a.idOnly.has(id)) f.ids.add(id);
     if (!a.ids.has(id) && c.text !== "" && !visible.has(c.text)) f.texts.add(c.text);
@@ -139,11 +140,47 @@ export type ScanMode = "includes" | "tokens";
 const TOKEN = /c_[0-9a-z]{10}|[RGPD][0-9]{4}x/g;
 const TOKEN_SHAPE = /^(?:c_[0-9a-z]{10}|[RGPD][0-9]{4}x)$/;
 
-function scanStrings(doc: unknown, json: string, needles: Iterable<string>, detector: Detector, label: string, out: Finding[], mode: ScanMode = "includes", found?: Set<string>): void {
+/** Every string value and object key in the doc, for the prefix-overlap check. */
+function docStrings(value: unknown): string[] {
+  const out: string[] = [];
+  walk(value, (n) => { if (typeof n.value === "string") out.push(n.value); if (n.key !== null) out.push(n.key); });
+  return out;
+}
+
+/**
+ * True when every occurrence of `needle` lies inside one of the `allowed` values in the same string: the visible
+ * "Suspiciously organic" contains the hidden "Suspicious" as a prefix, which is not a leak of the hidden card.
+ * An occurrence outside every allowed value (a planted name, an appended copy) is still a leak.
+ */
+function onlyInsideAllowed(strings: readonly string[], needle: string, allowed: readonly string[]): boolean {
+  let seen = false;
+  for (const s of strings) {
+    let at = s.indexOf(needle);
+    while (at !== -1) {
+      seen = true;
+      const end = at + needle.length;
+      let inside = false;
+      for (const a of allowed) {
+        if (a === "" || a.length < needle.length) continue;
+        for (let i = s.indexOf(a); i !== -1; i = s.indexOf(a, i + 1)) if (i <= at && end <= i + a.length) { inside = true; break; }
+        if (inside) break;
+      }
+      if (!inside) return false;
+      at = s.indexOf(needle, at + 1);
+    }
+  }
+  return seen;
+}
+
+/** `prefixSafe` lists the values the viewer may see: a hit is excused only when every occurrence is inside one of them (natural-language texts are not prefix-free). */
+function scanStrings(doc: unknown, json: string, needles: Iterable<string>, detector: Detector, label: string, out: Finding[], mode: ScanMode = "includes", found?: Set<string>, prefixSafe?: readonly string[]): void {
+  const strings = prefixSafe === undefined ? [] : docStrings(doc);
   for (const s of needles) {
     if (s === "") continue;
     const hit = mode === "tokens" && TOKEN_SHAPE.test(s) ? found?.has(s) === true : json.includes(esc(s));
-    if (hit) out.push({ detector, path: where(doc, s), detail: `${label} ${s.length > 24 ? `${s.slice(0, 24)}...` : s}` });
+    if (!hit) continue;
+    if (prefixSafe !== undefined && onlyInsideAllowed(strings, s, prefixSafe)) continue;
+    out.push({ detector, path: where(doc, s), detail: `${label} ${s.length > 24 ? `${s.slice(0, 24)}...` : s}` });
   }
 }
 
@@ -202,9 +239,9 @@ export function checkDoc(g: Game, drafts: GameDrafts, viewer: OracleViewer, doc:
   if (on("cards", "drafts")) {
     const f = forbiddenFor(g, drafts, viewer);
     scanStrings(doc, json, f.ids, "cards", "a card id outside the allowlist", out, mode, found);
-    scanStrings(doc, json, f.texts, "cards", "a card text outside the allowlist", out, mode, found);
-    scanStrings(doc, json, f.pitches, "cards", "a pitch outside the allowlist", out, mode, found);
-    scanStrings(doc, json, f.draftTexts, "drafts", "another player's draft text", out, mode, found);
+    scanStrings(doc, json, f.texts, "cards", "a card text outside the allowlist", out, mode, found, f.visible);
+    scanStrings(doc, json, f.pitches, "cards", "a pitch outside the allowlist", out, mode, found, f.visible);
+    scanStrings(doc, json, f.draftTexts, "drafts", "another player's draft text", out, mode, found, f.visible);
   }
   if (on("identity")) {
     scanStrings(doc, json, identityStrings(g, viewer), "identity", "an identity string", out);
@@ -245,9 +282,10 @@ export function checkRoundDoc(g: Game, record: RoundRecord, doc: RoundDoc, draft
     const ids = Object.keys(g.cards).filter((id) => !own.has(id));
     const texts = Object.entries(g.cards).filter(([id, c]) => !own.has(id) && !ownTexts.has(c.text)).map(([, c]) => c.text);
     const pitches = (g.round?.submissions ?? []).flatMap((s) => (s.pitch === undefined || ownPitches.has(s.pitch) ? [] : [s.pitch]));
+    const visible = [...ownTexts, ...ownPitches];
     scanStrings(doc, json, ids, "cards", "a card id of another round or a zone", out, mode, found);
-    scanStrings(doc, json, texts, "cards", "a card text of another round or a zone", out, mode, found);
-    scanStrings(doc, json, pitches, "cards", "a pitch of an open round", out, mode, found);
+    scanStrings(doc, json, texts, "cards", "a card text of another round or a zone", out, mode, found, visible);
+    scanStrings(doc, json, pitches, "cards", "a pitch of an open round", out, mode, found, visible);
   }
   if (on("drafts")) scanStrings(doc, json, Object.values(drafts).flatMap((x) => [...x.red, ...x.green]), "drafts", "a draft text", out, mode, found);
   if (on("identity")) scanStrings(doc, json, [g.hostId, ...g.players.map((p) => p.uid), "seat:", "#k=", "token", "secret", ...g.votes.map((v) => v.voter)], "identity", "an identity string", out);

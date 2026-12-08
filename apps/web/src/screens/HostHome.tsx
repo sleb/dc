@@ -1,4 +1,4 @@
-import { TEXT_LIMITS } from "@dc/contracts";
+import { TEXT_LIMITS, type PackId } from "@dc/contracts";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
 import { useHostUser, useServices, type HostUser } from "../app/services";
@@ -190,13 +190,14 @@ function HostGames({ user }: { user: HostUser }) {
 
 const TARGETS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-/** Host name, score target and profanity filter; variants and spectators are not offered yet. */
+/** Host name, score target, profanity filter and content pack; variants and spectators are not offered yet. */
 function CreateGame() {
   const services = useServices();
   const [, navigate] = useLocation();
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const [filter, setFilter] = useState(true);
+  const [pack, setPack] = useState<PackId>("family");
   const [error, setError] = useState<{ key: MessageKey; seconds?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   /** One idempotency key per intent (LLD 7 section 7.4): kept while the request is unchanged and unanswered. */
@@ -205,7 +206,7 @@ function CreateGame() {
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    const body = { hostName: name.trim(), settings: { targetOverride: target ? Number(target) : null, profanity: filter ? ("on" as const) : ("off" as const) } };
+    const body = { hostName: name.trim(), settings: { targetOverride: target ? Number(target) : null, profanity: filter ? ("on" as const) : ("off" as const), pack } };
     const request = JSON.stringify(body);
     if (intent.current?.request !== request) intent.current = { request, key: services.uuid() };
     setError(null);
@@ -242,8 +243,44 @@ function CreateGame() {
       </label>
       <label className="flex min-h-11 items-center justify-between gap-3">
         <span>{t("settings.profanity")}</span>
-        <input type="checkbox" className="size-6" checked={filter} onChange={(e) => setFilter(e.target.checked)} />
+        <input
+          type="checkbox"
+          className="size-6"
+          checked={filter}
+          onChange={(e) => {
+            const on = e.target.checked;
+            setFilter(on);
+            // The adult pack is only offered with the filter off; turning the filter on resets the pick to Family.
+            if (on) setPack("family");
+          }}
+        />
       </label>
+      <div
+        role="radiogroup"
+        aria-labelledby="pack-label"
+        // The reason tells AT why Adult is disabled even though a disabled radio is skipped by keyboard navigation.
+        aria-describedby={filter ? "pack-reason pack-help" : "pack-help"}
+        className="flex flex-col gap-2"
+      >
+        <span id="pack-label" className="font-medium">{t("settings.pack")}</span>
+        {(["family", "adult"] as const).map((value) => (
+          <label key={value} className="flex min-h-11 items-center gap-3">
+            <input
+              type="radio"
+              name="pack"
+              value={value}
+              className="size-6"
+              checked={pack === value}
+              // Family is always offered; Adult only while the profanity filter is off.
+              disabled={value === "adult" && filter}
+              onChange={() => setPack(value)}
+            />
+            <span>{t(value === "family" ? "settings.packFamily" : "settings.packAdult")}</span>
+          </label>
+        ))}
+        {filter && <p id="pack-reason" className="text-sm text-muted">{t("settings.packAdultNeedsOff")}</p>}
+        <p id="pack-help" className="text-sm text-muted">{t("settings.packHelp")}</p>
+      </div>
       {error && <ErrorText>{t(error.key, { seconds: error.seconds ?? 0 })}</ErrorText>}
       <Button type="submit" disabled={busy || !name.trim() || length > TEXT_LIMITS.name}>{busy ? t("command.sending") : t("create.submit")}</Button>
     </form>

@@ -23,7 +23,7 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 > 1. Join once: `bun scripts/playtest.ts join --game <ROOM> --name "<NAME>" --seat <SEAT>`.
 > 2. Loop. Each time: run `view --seat <SEAT>`, read `view.you.turn` and `view.phase`, and do the one thing that turn asks for:
 >    - `lobby`: wait. The host starts the game.
->    - `write`: write your cards with `command saveDraft --payload '{"red":[...],"green":[...]}'`, then `command finishWriting`. The counts you owe are in `view.you.writeTarget`.
+>    - `write`: write your cards with `command saveDraft --payload '{"red":[...],"green":[]}'` (green is always empty: the pack supplies the green deck), then `command finishWriting`. The counts you owe are in `view.you.writeTarget`.
 >    - `submit`: pick a card from `view.you.hand` and send `command confirmSubmission --payload '{"cardId":"<id>","pitch":"<why>"}'` (a pitch is optional, and only if the host enabled pitches).
 >    - `judge`: when the cards are revealed, send `command pickWinner --payload '{"submissionId":"<id>"}'`.
 >    - `submitted`, `wait`, `ready`, `sit_out` (you joined mid-game and sit out until the next round), `paused`: nothing to do yet.

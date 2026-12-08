@@ -34,16 +34,15 @@ test("I8 removing a played card and a green card of resolved rounds redacts exac
   expect(after2).toEqual({ ...r2, green: { ...r2.green, text: null }, redacted: true });
 }, 300_000);
 
-test("I8 a hand card and a removal below the minimums are refused and write nothing", async () => {
+// Since 5.11 the pack supplies 120 green cards, so a real 3-player game is never at G_min. The below-minimum guard is proved
+// at the engine level (packages/engine/test/remove-card.test.ts V13); it returns at the store level with M9's tight reused decks.
+test("I8 a hand card is refused and writes nothing", async () => {
   const t = await Table.playing(3);
   await t.playRound();
   const g = await t.state();
   const hand = g.players.find((p) => p.hand.length > 0)?.hand[0] ?? "";
-  const r1 = await round(t.gameId, 1);
   const before = await snapshot(t.gameId);
   const h = await t.run({ kind: "user", uid: t.hostId }, { type: "removeCard", cardId: hand } as Command);
   expect(h.outcome).toMatchObject({ kind: "rejected", rejection: { code: "NOT_FOUND" } });
-  const b = await t.run({ kind: "user", uid: t.hostId }, { type: "removeCard", cardId: r1.green.id } as Command);
-  expect(b.outcome).toMatchObject({ kind: "rejected", rejection: { code: "NOT_PLAYABLE", detail: "below_minimum" } });
   expect(diff(before, await snapshot(t.gameId))).toEqual({ created: [], changed: [], deleted: [] });
 }, 300_000);

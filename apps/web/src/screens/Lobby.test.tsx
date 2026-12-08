@@ -45,6 +45,28 @@ describe("Lobby", () => {
     expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
   });
 
+  test("T8 the pack is one read-only line for every audience, with no picker", async () => {
+    const player = await renderGame(<Lobby />, "lobby__player");
+    expect(player.getByText("Content pack: Family")).toBeDefined();
+    expect(player.queryByRole("radiogroup")).toBeNull();
+    expect(player.queryByRole("radio")).toBeNull();
+    expect(player.queryByLabelText("Content pack")).toBeNull();
+    player.unmount();
+    const hostView = await host();
+    expect(hostView.getByText("Content pack: Family")).toBeDefined();
+    expect(hostView.queryByRole("radio")).toBeNull();
+    expect(hostView.queryByRole("combobox", { name: /pack/i })).toBeNull();
+  });
+
+  test("T8 an unknown pack id reads as a neutral label, never as Family", async () => {
+    const v = await renderGame(<Lobby />, "lobby__player");
+    const doc = parsed("lobby__player");
+    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, settings: { ...view.settings, pack: "mystery" } } });
+    expect(v.getByText("Content pack: Unknown pack")).toBeDefined();
+    expect(v.queryByText("Content pack: Family")).toBeNull();
+  });
+
   test("T8 fewer than three players: how many more are needed, and Start is off", async () => {
     const v = await host();
     expect(start(v).disabled).toBe(false);
@@ -71,6 +93,16 @@ describe("Lobby", () => {
     expect(v.getByRole("alert").textContent).toContain("That value isn't allowed");
     await click(v.getByRole("checkbox", { name: "Profanity filter" }));
     expect(v.sent()[1]).toEqual(["updateSettings", { patch: { profanity: "off" } }]);
+  });
+
+  test("T8 turning the filter on also resets an Adult pack to Family in one patch", async () => {
+    const v = await host();
+    const doc = parsed("lobby__host");
+    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, settings: { ...view.settings, profanity: "off", pack: "adult" } } });
+    expect(v.getByText("Content pack: Adult")).toBeDefined();
+    await click(v.getByRole("checkbox", { name: "Profanity filter" }));
+    expect(v.sent()).toEqual([["updateSettings", { patch: { profanity: "on", pack: "family" } }]]);
   });
 
   test("T8 remove asks first, then sends removePlayer; the host has no Remove for themselves", async () => {

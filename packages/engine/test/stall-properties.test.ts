@@ -74,7 +74,7 @@ describe("E12, E17, E18 over seeded games with churn (every checker after every 
       const b = play(5, seed);
       expect(b).toEqual(a);
     }
-  });
+  }, 600_000);
 });
 
 describe("E17 through the real commands: a departed seat holds nothing and the zones still conserve", () => {

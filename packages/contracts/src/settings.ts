@@ -7,6 +7,9 @@ export const VariantsSchema = z.object({
 export const SpectatorsSchema = z.object({ enabled: z.boolean(), vote: z.boolean() });
 export const TargetOverrideSchema = z.number().int().min(2).max(10).nullable();
 export const ProfanitySchema = z.enum(["on", "off"]);
+/** The built-in content pack (5.10); the setting is the only source (5.12, #136). */
+export const PackIdSchema = z.enum(["family", "adult"]);
+export type PackId = z.infer<typeof PackIdSchema>;
 export const WriteCountsOverrideSchema = z
   .object({ red: z.number().int().min(0).max(10), green: z.number().int().min(0).max(10) })
   .nullable();
@@ -15,6 +18,7 @@ export const WriteCountsOverrideSchema = z
 export const SettingsSchema = z.object({
   targetOverride: TargetOverrideSchema,
   profanity: ProfanitySchema,
+  pack: PackIdSchema,
   variants: VariantsSchema,
   spectators: SpectatorsSchema,
   writeCountsOverride: WriteCountsOverrideSchema,

@@ -101,13 +101,13 @@ describe("S1 startGame preconditions (7.1, 5.3)", () => {
 });
 
 describe("S2 startGame effects (7.2, 9.3)", () => {
-  test("a new deck: WRITING, target = defaultTarget(N), writeCounts {10, T}, every seated player gets writeTarget, event WritingStarted, the episode starts", () => {
+  test("a new deck: WRITING, target = defaultTarget(N), writeCounts {10, 0} (the pack supplies green), every seated player gets writeTarget, event WritingStarted, the episode starts", () => {
     const v = accepted(lobby(4), { type: "startGame" }, ctxFor({ now: 500 }));
     expect(v.aggregateChanged).toBe(true);
-    expect(v.state).toMatchObject({ phase: "WRITING", target: 8, writeCounts: { red: 10, green: 8 }, version: 4, paused: false, episode: "writing", episodeGen: 1, waitingSince: 500 });
-    expect(v.state.players.map((p) => [p.status, p.writeTarget])).toEqual(Array.from({ length: 4 }, () => ["writing", { red: 10, green: 8 }]));
+    expect(v.state).toMatchObject({ phase: "WRITING", target: 8, writeCounts: { red: 10, green: 0 }, version: 4, paused: false, episode: "writing", episodeGen: 1, waitingSince: 500 });
+    expect(v.state.players.map((p) => [p.status, p.writeTarget])).toEqual(Array.from({ length: 4 }, () => ["writing", { red: 10, green: 0 }]));
     expect(v.state.waitingOn).toEqual([pid(0), pid(1), pid(2), pid(3)]);
-    expect(v.events).toEqual([{ t: "WritingStarted", target: 8, writeCounts: { red: 10, green: 8 } }]);
+    expect(v.events).toEqual([{ t: "WritingStarted", target: 8, writeCounts: { red: 10, green: 0 } }]);
     expect(v.draftChanges).toEqual([]);
     expect(v.redactEnvelope).toBe(false);
   });
@@ -118,15 +118,17 @@ describe("S2 startGame effects (7.2, 9.3)", () => {
     expect(accepted(lobby(8), { type: "startGame" }).state.target).toBe(4);
     const s = { ...lobby(1).settings, targetOverride: 5 };
     const v = accepted(lobby(3, { settings: s }), { type: "startGame" });
-    expect(v.state).toMatchObject({ target: 5, writeCounts: { red: 10, green: 5 } });
+    expect(v.state).toMatchObject({ target: 5, writeCounts: { red: 10, green: 0 } });
   });
 
-  test("a reused deck, partial: n=5, T=7, existing 20 red and 10 green -> everyone writes 5 and 5", () => {
+  test("a reused deck, partial: n=5, T=7, existing 20 red and 10 green -> everyone writes 5 red and no green; the pack adds 270 cards", () => {
     const v = accepted(lobbyWithDeck(5, 20, 10), { type: "startGame" });
-    expect(v.state.writeCounts).toEqual({ red: 5, green: 5 });
+    expect(v.state.writeCounts).toEqual({ red: 5, green: 0 });
     expect(v.state.phase).toBe("WRITING");
     expect(v.state.players.every((p) => p.status === "writing")).toBe(true);
-    expect(Object.keys(v.state.cards)).toHaveLength(30);
+    expect(Object.keys(v.state.cards)).toHaveLength(30 + 270);
+    expect(v.state.pools.redReserve).toHaveLength(150);
+    expect(v.state.pools.greenDeck).toHaveLength(10 + 120);
   });
 
   test("a reused deck that suffices: everyone is ready at once and play starts in the same command (PlayStarted ... RoundOpened)", () => {
@@ -173,11 +175,12 @@ function expectedStart(n: number, ex: Counts, tOverride: number | null, override
   if (ex.red === 0 && ex.green === 0 && override !== null) return { ok: false, error: { code: "INVALID_ARGUMENT" } };
   if (n < 3) return { ok: false, error: { code: "NOT_PLAYABLE", detail: "players" } };
   const t = tOverride ?? dflt(n);
-  if (ex.red === 0 && ex.green === 0) return { ok: true, wc: { red: 10, green: t } };
-  if (override === null) return { ok: true, wc: { red: Math.ceil(Math.max(0, rMin(n) - ex.red) / n), green: Math.ceil(Math.max(0, gMin(n, t) - ex.green) / n) } };
+  // 5.11: a chosen pack supplies all green, so only the red minimum constrains the counts; green is never written.
+  if (ex.red === 0 && ex.green === 0) return { ok: true, wc: { red: 10, green: 0 } };
+  if (override === null) return { ok: true, wc: { red: Math.ceil(Math.max(0, rMin(n) - ex.red) / n), green: 0 } };
   const inRange = override.red >= 0 && override.red <= 10 && override.green >= 0 && override.green <= t;
-  const meets = ex.red + n * override.red >= rMin(n) && ex.green + n * override.green >= gMin(n, t);
-  return inRange && meets ? { ok: true, wc: override } : { ok: false, error: { code: "NOT_PLAYABLE", detail: "minimums" } };
+  const meets = ex.red + n * override.red >= rMin(n);
+  return inRange && meets ? { ok: true, wc: { red: override.red, green: 0 } } : { ok: false, error: { code: "NOT_PLAYABLE", detail: "minimums" } };
 }
 
 describe("E7s startGame is accepted iff the formulas say so", () => {
@@ -611,9 +614,9 @@ describe("X/G1 a scripted LOBBY, startGame, all finished, PLAYING game with roun
     expect((state as Game | null)?.phase).toBe("WRITING");
     const last = [0, 1, 2, 3];
     for (const i of last) {
-      step(seat(i), { type: "saveDraft", ...draft(5, 4, `p${i}`) }); // half-way
-      step(seat(i), { type: "saveDraft", ...draft(5, 4, `p${i} edit`) }); // text only: no version change
-      step(seat(i), { type: "saveDraft", ...draft(10, 8, `p${i}`) });
+      step(seat(i), { type: "saveDraft", ...draft(5, 0, `p${i}`) }); // half-way
+      step(seat(i), { type: "saveDraft", ...draft(5, 0, `p${i} edit`) }); // text only: no version change
+      step(seat(i), { type: "saveDraft", ...draft(10, 0, `p${i}`) });
     }
     const results: Accepted[] = [];
     for (const i of last) results.push(step(seat(i), { type: "finishWriting" }));
@@ -622,9 +625,9 @@ describe("X/G1 a scripted LOBBY, startGame, all finished, PLAYING game with roun
     expect(g.phase).toBe("PLAYING");
     expect(g.round).toMatchObject({ number: 1, phase: "SUBMITTING" });
     expect(g.players.every((p) => p.status === "active" && p.hand.length === 7)).toBe(true);
-    expect(Object.keys(g.cards)).toHaveLength(72);
+    expect(Object.keys(g.cards)).toHaveLength(270 + 40);
     expect(g.pools.redDeck).toHaveLength(12);
-    expect(g.pools.greenDeck).toHaveLength(31);
+    expect(g.pools.greenDeck).toHaveLength(120 - 1);
     expect(g.round?.roster).toHaveLength(4);
     expect(g.players.map((p) => p.id)).toContain(g.round?.judgeId ?? "");
     expect(results.slice(0, 3).every((r) => r.events.length === 1)).toBe(true);

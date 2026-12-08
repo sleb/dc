@@ -60,6 +60,7 @@ export function buildBase(game: Game): Base {
     settings: {
       targetOverride: s.targetOverride,
       profanity: s.profanity,
+      pack: s.pack ?? "family", // a pre-5.12 aggregate has no pack; it projects as family (5.12, #136)
       variants: { pitch: s.variants.pitch, writeIn: s.variants.writeIn, redraw: s.variants.redraw, peoplesChoice: s.variants.peoplesChoice },
       spectators: { enabled: s.spectators.enabled, vote: s.spectators.vote },
     },

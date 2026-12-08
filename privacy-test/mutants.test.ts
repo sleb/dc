@@ -21,8 +21,8 @@ const killedBy = (impl: ProjectorUnderTest, o: { seed: number; numRuns: number }
   }
 };
 
-test("the eleven mutants of 11.4 plus M-keyorder, M-shape and M-votes", () => {
-  expect(names).toEqual(["M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
+test("the eleven mutants of 11.4 plus M-pack, M-keyorder, M-shape and M-votes", () => {
+  expect(names).toEqual(["M-pack", "M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
 });
 
 describe("K2 every mutant is killed by the default configuration (expect toThrow)", () => {

@@ -84,6 +84,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
         ],
       },
       "settings": {
+        "pack": "family",
         "profanity": "on",
         "spectators": {
           "enabled": true,
@@ -154,7 +155,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
         },
       },
     },
-    "viewsRev": 1,
+    "viewsRev": 2,
   },
   "docId": "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
 }
@@ -285,6 +286,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
         ],
       },
       "settings": {
+        "pack": "family",
         "profanity": "on",
         "spectators": {
           "enabled": true,
@@ -307,7 +309,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
       "winnerId": null,
       "writeCounts": null,
     },
-    "viewsRev": 1,
+    "viewsRev": 2,
   },
   "docId": "host-uid",
 }
@@ -424,6 +426,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
         ],
       },
       "settings": {
+        "pack": "family",
         "profanity": "on",
         "spectators": {
           "enabled": true,
@@ -446,7 +449,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
       "winnerId": null,
       "writeCounts": null,
     },
-    "viewsRev": 1,
+    "viewsRev": 2,
   },
   "docId": "spectator",
 }
@@ -461,7 +464,7 @@ exports[`G1 envelope goldens disabled spectator 1`] = `
     "schema": 1,
     "version": 4,
     "view": null,
-    "viewsRev": 1,
+    "viewsRev": 2,
   },
   "docId": "spectator",
 }
@@ -482,7 +485,7 @@ exports[`G1 envelope goldens departed (left) 1`] = `
       "reason": "left",
       "version": 9,
     },
-    "viewsRev": 1,
+    "viewsRev": 2,
   },
   "docId": "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaad",
 }
@@ -504,7 +507,7 @@ exports[`G1 envelope goldens gone tombstone with clearDraft 1`] = `
       "reason": "gone",
       "version": 5,
     },
-    "viewsRev": 1,
+    "viewsRev": 2,
   },
   "docId": "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
 }
@@ -537,114 +540,114 @@ exports[`G1 the size table: serialized bytes of every doc of the 10-player maxim
     [
       "host-uid",
       "player",
-      35057,
+      35073,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaab",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaad",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaae",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaf",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaag",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaah",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaai",
       "player",
-      3013,
+      3029,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaj",
       "player",
-      3013,
+      3029,
     ],
     [
       "spectator",
       "spectator",
-      2766,
+      2782,
     ],
   ],
   "judging": [
     [
       "host-uid",
       "player",
-      14080,
+      14096,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaab",
       "player",
-      13388,
+      13404,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
       "player",
-      13928,
+      13944,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaad",
       "player",
-      13928,
+      13944,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaae",
       "player",
-      13928,
+      13944,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaf",
       "player",
-      13928,
+      13944,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaag",
       "player",
-      13928,
+      13944,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaah",
       "player",
-      13928,
+      13944,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaai",
       "player",
-      13928,
+      13944,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaj",
       "player",
-      13928,
+      13944,
     ],
     [
       "spectator",
       "spectator",
-      10930,
+      10946,
     ],
   ],
 }

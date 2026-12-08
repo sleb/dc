@@ -39,7 +39,7 @@ export function renameCards(g: Game, ids: ReadonlyMap<string, string>, retext: (
   return {
     ...g,
     cards: Object.fromEntries(Object.entries(g.cards).map(([id, c]) => [r(id), ids.has(id) ? { kind: c.kind, text: retext(c.text) } : c])),
-    pools: { redDeck: g.pools.redDeck.map(r), redDiscard: g.pools.redDiscard.map(r), greenDeck: g.pools.greenDeck.map(r), greenDiscard: g.pools.greenDiscard.map(r) },
+    pools: { redDeck: g.pools.redDeck.map(r), redReserve: g.pools.redReserve.map(r), redDiscard: g.pools.redDiscard.map(r), greenDeck: g.pools.greenDeck.map(r), greenDiscard: g.pools.greenDiscard.map(r) },
     players: g.players.map((p) => ({ ...p, hand: p.hand.map(r), scorePile: p.scorePile.map(r) })),
     round: g.round === null ? null : { ...g.round, greenCardId: r(g.round.greenCardId), submissions: g.round.submissions.map((s) => ({ ...s, cardId: r(s.cardId) })), revealOrder: g.round.revealOrder === null ? null : g.round.revealOrder.map(r) },
     history: g.history.map((h) => ({ ...h, greenCardId: r(h.greenCardId), winnerCardId: r(h.winnerCardId), plays: h.plays.map((p) => ({ playerId: p.playerId, cardId: r(p.cardId) })) })),
@@ -89,7 +89,7 @@ const N3: Transformation = {
       if (p.id === own(v)) return clone(p);
       return { ...clone(p), uid: keepUid.has(p.uid) ? p.uid : `rewritten-${i}-${p.uid.length}`, powerUsage: { writeIn: !p.powerUsage.writeIn, redraw: !p.powerUsage.redraw } };
     });
-    out.pools = { redDeck: [...g.pools.redDeck].reverse(), redDiscard: [...g.pools.redDiscard].reverse(), greenDeck: [...g.pools.greenDeck].reverse(), greenDiscard: [...g.pools.greenDiscard].reverse() };
+    out.pools = { redDeck: [...g.pools.redDeck].reverse(), redReserve: [...g.pools.redReserve].reverse(), redDiscard: [...g.pools.redDiscard].reverse(), greenDeck: [...g.pools.greenDeck].reverse(), greenDiscard: [...g.pools.greenDiscard].reverse() };
     let k = 0;
     const nd: Record<string, { red: string[]; green: string[] }> = {};
     for (const [pid, draft] of Object.entries(d)) nd[pid] = pid === own(v) ? clone(draft) : { red: draft.red.map(() => `D${String(k++).padStart(5, "0")}x`), green: draft.green.map(() => `D${String(k++).padStart(5, "0")}x`) };

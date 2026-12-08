@@ -30,7 +30,8 @@ export interface Player {
   powerUsage: { writeIn: boolean; redraw: boolean }; // server-only; once per game (E16)
 }
 
-export interface Pools { redDeck: CardId[]; redDiscard: CardId[]; greenDeck: CardId[]; greenDiscard: CardId[] }
+/** The red reserve is the tail of the pack supply: dealt only after `redDeck` is empty and before any discard reshuffle (8.4). */
+export interface Pools { redDeck: CardId[]; redReserve: CardId[]; redDiscard: CardId[]; greenDeck: CardId[]; greenDiscard: CardId[] }
 
 export interface Submission {
   playerId: PlayerId;
@@ -83,7 +84,7 @@ export interface Game {
   totalJoins: number;
   phase: Phase;
   paused: boolean;
-  settings: Settings;
+  settings: Settings; // `settings.pack` is the built-in content pack the game starts from (5.12, #136)
   target: number | null;
   writeCounts: { red: number; green: number } | null;
   cards: Record<CardId, Card>;
