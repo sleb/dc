@@ -37,7 +37,7 @@ export function makePlayer(n: number, over: Partial<Player> = {}): Player {
   };
 }
 
-/** A LOBBY game with the host seated as player 0. */
+/** A LOBBY game with the host seated as player 0. The pack is the `createGame` default (5.11, #135). */
 export function makeGame(over: Partial<Game> = {}): Game {
   return {
     id: GAME_ID,
@@ -48,12 +48,13 @@ export function makeGame(over: Partial<Game> = {}): Game {
     totalJoins: 0,
     phase: "LOBBY",
     paused: false,
+    pack: "family",
     settings: DEFAULT_SETTINGS,
     target: null,
     writeCounts: null,
     cards: {},
     players: [makePlayer(0)],
-    pools: { redDeck: [], redDiscard: [], greenDeck: [], greenDiscard: [] },
+    pools: { redDeck: [], redReserve: [], redDiscard: [], greenDeck: [], greenDiscard: [] },
     round: null,
     judgeCursor: null,
     history: [],
@@ -85,7 +86,7 @@ export function makeRound(over: Partial<Round> = {}): Round {
   };
 }
 
-export type Zone = "redDeck" | "redDiscard" | "greenDeck" | "greenDiscard" | { hand: PlayerId } | { scorePile: PlayerId };
+export type Zone = "redDeck" | "redReserve" | "redDiscard" | "greenDeck" | "greenDiscard" | { hand: PlayerId } | { scorePile: PlayerId };
 
 /** Register a card and put it in one zone (card-registration helper; keeps "a card exists iff it is in exactly one zone"). */
 export function addCard(game: Game, id: CardId, kind: CardKind, zone: Zone, text = `card ${id}`): Game {
