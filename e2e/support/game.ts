@@ -90,17 +90,13 @@ export async function personalLink(page: Page, screen = LOBBY): Promise<string> 
   return link;
 }
 
-/** Write the first round's ten red and two green cards, then finish (E1/E3 only need the round loop to start). */
+/** Write the first round's ten red cards (a pack supplies every green card), then finish (E1/E3 only need the round loop to start). */
 export async function writeCards(page: Page): Promise<void> {
   await expect(page.locator('[data-screen="write"]')).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveCount(0);
   for (let i = 1; i <= 10; i++) {
     if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
     await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
-  }
-  await page.getByRole("tab", { name: /^Green cards/ }).click();
-  for (let i = 1; i <= 2; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Green card ${i}`, exact: true }).fill(`Green card ${i}`);
   }
   const finish = page.getByRole("button", { name: "Finish writing" });
   await expect(finish).toBeEnabled({ timeout: 30_000 });

@@ -23,7 +23,7 @@ test("E2 two devices on one seat converge on a draft, and a reload restores it",
   await ana.getByRole("textbox", { name: "Red card 1", exact: true }).fill("My first car");
   await ana.getByRole("button", { name: "Add a card" }).click();
   await ana.getByRole("textbox", { name: "Red card 2", exact: true }).fill("The DMV");
-  await expect(ana.getByText(/^Still to go: 8 red, \d+ green$/)).toBeVisible();
+  await expect(ana.getByText(/^Still to go: 8 red$/)).toBeVisible();
 
   // A second device opens Ana's personal link: the same seat, and the server draft paints there.
   const link = await personalLink(ana, WRITE);
@@ -37,7 +37,7 @@ test("E2 two devices on one seat converge on a draft, and a reload restores it",
   await second.getByRole("button", { name: "Add a card" }).click();
   await second.getByRole("textbox", { name: "Red card 3", exact: true }).fill("Tax Day");
   await expect(ana.getByRole("textbox", { name: "Red card 3", exact: true })).toHaveValue("Tax Day");
-  await expect(ana.getByText(/^Still to go: 7 red, \d+ green$/)).toBeVisible();
+  await expect(ana.getByText(/^Still to go: 7 red$/)).toBeVisible();
 
   // A reload of the first restores the converged draft.
   await ana.reload();

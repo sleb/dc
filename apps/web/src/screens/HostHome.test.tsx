@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { fakeServices, resetUuids, G, gamesPage } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
@@ -122,7 +122,7 @@ describe("HostHome: signed in (T5, T6)", () => {
     expect(v.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
-  test("create: only the target and the profanity filter are offered, and no sign-out", async () => {
+  test("create: the target, the profanity filter and the pack are offered, and no sign-out", async () => {
     const v = await signedIn();
     expect(v.getByLabelText("Your name")).toBeDefined();
     expect(v.getByLabelText("Score target")).toBeDefined();
@@ -130,6 +130,53 @@ describe("HostHome: signed in (T5, T6)", () => {
     expect(v.getAllByRole("checkbox")).toHaveLength(1);
     expect(v.container.textContent).not.toMatch(/variant|spectat|sign out/i);
     expect((v.getByRole("button", { name: "Create game" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("create: Family is checked by default in a fieldset/radiogroup, and the profanity filter leaves it the only choice", async () => {
+    const v = await signedIn();
+    expect(v.getByRole("group", { name: "Content pack" })).toBeDefined();
+    const group = v.getByRole("radiogroup", { name: "Content pack" });
+    const family = within(group).getByRole("radio", { name: "Family" }) as HTMLInputElement;
+    const adult = within(group).getByRole("radio", { name: "Adult" }) as HTMLInputElement;
+    expect(family.checked).toBe(true);
+    expect(adult.checked).toBe(false);
+    expect(adult.disabled).toBe(true);
+    expect(family.disabled).toBe(false);
+    expect(family.tabIndex).toBe(0);
+    expect(v.getByText("The adult pack needs the profanity filter off.")).toBeDefined();
+    expect(v.getByText("The pack is fixed when the game starts.")).toBeDefined();
+    // Each radio row is a 44 px tap target.
+    for (const radio of [family, adult]) expect(radio.closest("label")!.className).toContain("min-h-11");
+  });
+
+  test("create: with the filter off both packs are offered; choosing Adult then turning the filter on resets to Family and disables it", async () => {
+    const v = await signedIn();
+    const filter = () => v.getByRole("checkbox", { name: "Profanity filter" }) as HTMLInputElement;
+    const family = () => v.getByRole("radio", { name: "Family" }) as HTMLInputElement;
+    const adult = () => v.getByRole("radio", { name: "Adult" }) as HTMLInputElement;
+    await act(async () => void fireEvent.click(filter()));
+    expect(adult().disabled).toBe(false);
+    expect(v.queryByText("The adult pack needs the profanity filter off.")).toBeNull();
+    await act(async () => void fireEvent.click(adult()));
+    expect(adult().checked).toBe(true);
+    await act(async () => void fireEvent.click(filter()));
+    expect(adult().checked).toBe(false);
+    expect(adult().disabled).toBe(true);
+    expect(family().checked).toBe(true);
+    expect(v.getByText("The adult pack needs the profanity filter off.")).toBeDefined();
+    // The reset pack still creates: Create is not blocked by the filter.
+    await type(v.getByLabelText("Your name"), "Maya");
+    await press(v, "Create game");
+    expect((v.fake.calls("create")[0]![1] as { settings: unknown }).settings).toEqual({ targetOverride: null, profanity: "on", pack: "family" });
+  });
+
+  test("create: an Adult pack chosen with the filter off is sent as settings.pack", async () => {
+    const v = await signedIn();
+    await act(async () => void fireEvent.click(v.getByRole("checkbox", { name: "Profanity filter" })));
+    await act(async () => void fireEvent.click(v.getByRole("radio", { name: "Adult" })));
+    await type(v.getByLabelText("Your name"), "Maya");
+    await press(v, "Create game");
+    expect((v.fake.calls("create")[0]![1] as { settings: unknown }).settings).toEqual({ targetOverride: null, profanity: "off", pack: "adult" });
   });
 
   test("create: one key per intent, the host role is remembered, the share sheet opens and the game is shown", async () => {
@@ -142,7 +189,7 @@ describe("HostHome: signed in (T5, T6)", () => {
     v.fake.create = { ok: true, gameId: G, roomCode: "BCDF", inviteUrl: "x", replay: false, sv: 1 };
     await press(v, "Create game");
     const [first, second] = v.fake.calls("create").map((c) => c[1]) as { idempotencyKey: string }[];
-    expect(first).toEqual({ idempotencyKey: "00000000-0000-4000-8000-000000000001", hostName: "Maya", settings: { targetOverride: 5, profanity: "off" } } as never);
+    expect(first).toEqual({ idempotencyKey: "00000000-0000-4000-8000-000000000001", hostName: "Maya", settings: { targetOverride: 5, profanity: "off", pack: "family" } } as never);
     expect(second).toEqual(first!);
     expect(v.fake.calls("rememberHost")).toEqual([["rememberHost", G, "Maya"]]);
     expect(uiStore.get().sheet).toEqual({ kind: "share", gameId: G, roomCode: "BCDF" });
@@ -157,7 +204,7 @@ describe("HostHome: signed in (T5, T6)", () => {
     await press(v, "Create game");
     const keys = v.fake.calls("create").map((c) => (c[1] as { idempotencyKey: string }).idempotencyKey);
     expect(new Set(keys).size).toBe(2);
-    expect((v.fake.calls("create")[0]![1] as { settings: unknown }).settings).toEqual({ targetOverride: null, profanity: "on" });
+    expect((v.fake.calls("create")[0]![1] as { settings: unknown }).settings).toEqual({ targetOverride: null, profanity: "on", pack: "family" });
     expect(screen(v.container)).toBe("host-home");
   });
 

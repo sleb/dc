@@ -45,6 +45,19 @@ describe("Lobby", () => {
     expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
   });
 
+  test("T8 the pack is one read-only line for every audience, with no picker", async () => {
+    const player = await renderGame(<Lobby />, "lobby__player");
+    expect(player.getByText("Content pack: Family")).toBeDefined();
+    expect(player.queryByRole("radiogroup")).toBeNull();
+    expect(player.queryByRole("radio")).toBeNull();
+    expect(player.queryByLabelText("Content pack")).toBeNull();
+    player.unmount();
+    const hostView = await host();
+    expect(hostView.getByText("Content pack: Family")).toBeDefined();
+    expect(hostView.queryByRole("radio")).toBeNull();
+    expect(hostView.queryByRole("combobox", { name: /pack/i })).toBeNull();
+  });
+
   test("T8 fewer than three players: how many more are needed, and Start is off", async () => {
     const v = await host();
     expect(start(v).disabled).toBe(false);

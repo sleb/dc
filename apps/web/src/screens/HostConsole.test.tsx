@@ -49,9 +49,8 @@ describe("HostConsole access and contents", () => {
     expect(v.getByRole("button", { name: "Share" })).toBeDefined();
     expect(within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.querySelector("[data-name]")?.textContent)).toEqual(["Name0", "Name1", "Name2", "Name3", "Name4", "Name5"]);
     expect(v.container.textContent).toContain("Waiting on: Name1");
-    expect(v.container.textContent).toContain("6 players");
-    expect(v.container.textContent).toContain("62");
-    expect(v.container.textContent).toContain("48");
+    expect(v.getByText("6 players. 62 red cards written. 48 green cards in the deck. Target 8.")).toBeDefined();
+    expect(v.container.textContent).not.toContain("green cards written");
     expect(v.container.textContent).not.toContain("card c_0000000000"); // never a hand
     expect(v.queryByRole("checkbox")).toBeNull();
     expect(v.container.textContent).not.toMatch(/variant|spectator/i);
@@ -62,8 +61,11 @@ describe("HostConsole access and contents", () => {
     expect(reveal.textContent).not.toContain("Name2");
   });
 
-  test("H2 lobby settings are the existing target and profanity controls only; after the lobby the target is frozen", async () => {
+  test("H2 lobby settings are the existing target and profanity controls plus the read-only pack line; after the lobby the target is frozen", async () => {
     const lobby = await host("lobby__host");
+    expect(lobby.getByText("Content pack: Family")).toBeDefined();
+    expect(lobby.queryByRole("radio")).toBeNull();
+    expect(lobby.queryByRole("radiogroup")).toBeNull();
     await act(async () => void fireEvent.change(lobby.getByLabelText("Score target"), { target: { value: "5" } }));
     expect(lobby.sent()).toEqual([["updateSettings", { patch: { targetOverride: 5 } }]]);
     await lobby.reply(rejection("INVALID_ARGUMENT"));

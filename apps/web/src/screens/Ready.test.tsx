@@ -11,15 +11,16 @@ const ready = (name = "writing__player-finished") => renderGame(<Ready />, name)
 
 // W2 (LLD 7 section 7.2): counts only, who we wait on, and the WRITING/PLAYING copy difference.
 describe("Ready", () => {
-  test("W2 shows the WRITING copy, the waiting players and their counts, and no draft text", async () => {
+  test("W2 shows the WRITING copy, the waiting players and their red counts, and no draft text or green", async () => {
     const v = await ready();
     expect(v.container.querySelector('[data-screen="ready"]')).not.toBeNull();
     expect(v.getByRole("heading", { name: "You're ready" })).toBeDefined();
     expect(v.getByText("Waiting for others to finish")).toBeDefined();
     expect(v.getByRole("list", { name: "Still to write" })).toBeDefined();
-    expect(v.getByText("Name0: 6 red, 2 green to go")).toBeDefined();
-    expect(v.getByText("Name2: 10 red, 3 green to go")).toBeDefined();
-    expect(v.getByText("Name3: 0 red, 1 green to go")).toBeDefined();
+    expect(v.getByText("Name0: 6 red to go")).toBeDefined();
+    expect(v.getByText("Name2: 10 red to go")).toBeDefined();
+    expect(v.getByText("Name3: 0 red to go")).toBeDefined();
+    expect(v.container.textContent).not.toMatch(/green/i);
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
     expect(v.container.querySelector("input")).toBeNull();
   });
