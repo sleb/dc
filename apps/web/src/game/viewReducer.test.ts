@@ -34,7 +34,8 @@ describe("game/viewReducer (LLD 7 section 4.2, WC1)", () => {
   });
 
   test("T3 draftSeq never decreases and applies even on a stale view region (WC9)", () => {
-    const draft = (version: number, draftSeq: number, card: string) => variant(NAME, { version, draftSeq, draft: { red: [card], green: [] } });
+    // Pin the rev too: `variant` otherwise inherits the fixture's current viewsRev, so a rev bump would silently turn the "stale" doc into a newer one.
+    const draft = (version: number, draftSeq: number, card: string) => variant(NAME, { version, viewsRev: 1, draftSeq, draft: { red: [card], green: [] } });
     const s = from(draft(9, 2, "two"));
     expect(s.draftRegion).toEqual({ seq: 2, draft: { red: ["two"], green: [] } });
     expect(from(draft(9, 2, "two"), draft(10, 1, "one")).draftRegion.seq).toBe(2);
