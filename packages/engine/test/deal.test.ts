@@ -118,6 +118,16 @@ describe("E5/E6 draw with the built-in pack reserve (8.4)", () => {
     expect(again.cards).toHaveLength(7);
   });
 
+  test("a short draw with a reserve: every pile empties and all supply is returned, without a throw", () => {
+    const rng = scriptedRng([0, 0, 0, 0, 0]); // reserve 3 (2 draws), discard 4 (3 draws)
+    const out = cards.draw(pools({ redDeck: ids(1, 2), redReserve: ids(10, 3), redDiscard: ids(20, 4) }), 50, rng);
+    expect(out.cards).toHaveLength(9);
+    expect(new Set(out.cards).size).toBe(9);
+    expect(out.pools.redDeck).toEqual([]);
+    expect(out.pools.redReserve).toEqual([]);
+    expect(out.pools.redDiscard).toEqual([]);
+  });
+
   test("the reserve shuffle is the only shuffle in the draw that crosses the boundary", () => {
     const rng = recordingRng("reserve");
     const out = cards.draw(pools({ redDeck: [cid(1)], redReserve: ids(50, 4), redDiscard: ids(20, 3) }), 3, rng);
