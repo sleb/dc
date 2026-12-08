@@ -163,12 +163,12 @@ stateDiagram-v2
 - E4. Idempotency: replaying a command with the same `(gameId, actor, idempotencyKey)` returns the original result and has no further effect.
 
 *Cards and decks*
-- E5. **Conservation.** Every card is in exactly one place: a pool, a hand, a discard, a score pile (green only), or the current round's submissions. No command creates or destroys a card except `writeIn` (creates) and `removeCard` (destroys, host/moderation; only a card that has been shown to the table, Q13).
-- E6. Hands hold at most 7 cards; after a round resolves, every player who played is topped up to 7 (reshuffling the red discard into the deck if the deck is exhausted).
-- E7. The green deck cannot run out before the game ends (`green count >= players × target`); late joiners add their green cards before they're active, preserving this. `WRITING -> PLAYING` is refused unless the pools meet the playability minimums below, which also determine how many cards each player must write (Q7, Q9).
+- E5. **Conservation.** Every card is in exactly one place: a pool, a hand, a discard, a score pile (green only), or the current round's submissions. No command creates or destroys a card except `writeIn` (creates) and `removeCard` (destroys, host/moderation; only a card that has been shown to the table, Q13). The built-in pack's cards enter the registry at `startGame` like an imported deck's do (5.10 ships the content and interface; insertion is 5.11, designed, not built here), so the registry remains the single source for every card.
+- E6. Hands hold at most 7 cards; after a round resolves, every player who played is topped up to 7 (reshuffling the red discard into the deck if the deck is exhausted). The red deck is the written deck followed by the pack's 150-card reserve; the reshuffle covers both.
+- E7. The green deck cannot run out before the game ends (`green count >= players × target`); late joiners add their green cards before they're active, preserving this. Green cards come from the chosen pack, not from players (120 family / 160 adult at launch, so 10 players × 8 fits). `WRITING -> PLAYING` is refused unless the pools meet the playability minimums below, which also determine how many red cards each player must write (Q7, Q9).
 
 *Anonymity*
-- E8. **No authorship in the pool.** A card's author is known only while it is in a private draft. When a player marks writing "finished", their cards move into the anonymous pools and the author link is dropped. Nothing after that point, including host tools and logs, can say who wrote a card. No stored event or log can be used to reconstruct authorship: card ids are not derived from replayable seeds, and events for card-minting commands (`finishWriting`, `importDeck`, `writeIn`) carry neither seed nor actor. Write-in cards stay in the game and recirculate like any card, and nothing stored or shown to other players marks a card or submission as a write-in (no `variant` in events, outbox rows, round docs or history; `powerUsage` is server-only and projected only to its owner; LLD 1, LLD 2). Accepted residual: players may guess a write-in from unfamiliar text.
+- E8. **No authorship in the pool.** A card's author is known only while it is in a private draft. When a player marks writing "finished", their cards move into the anonymous pools and the author link is dropped. Nothing after that point, including host tools and logs, can say who wrote a card. No stored event or log can be used to reconstruct authorship: card ids are not derived from replayable seeds, and events for card-minting commands (`finishWriting`, `importDeck`, `writeIn`) carry neither seed nor actor. Write-in cards stay in the game and recirculate like any card, and nothing stored or shown to other players marks a card or submission as a write-in (no `variant` in events, outbox rows, round docs or history; `powerUsage` is server-only and projected only to its owner; LLD 1, LLD 2). Pack cards are ordinary pool cards with no origin marker: nothing in the aggregate, a view, a round doc or a log distinguishes a system card from a written one. Accepted residual: players may guess a write-in from unfamiliar text, and may recognise supplied pack text.
 - E9. A submission's owner is recorded for the round but is not exposed to anyone (including the judge and host) until the round result is committed.
 - E10. `revealOrder` is fixed once at reveal time and persisted, so a refresh never reshuffles the judge's view.
 - E11. The judge can only pick a submission present in `revealOrder`, and only after the round is in `JUDGING`.
@@ -191,13 +191,14 @@ G_min = N × T                       // green
 R_min = 7N + max(2N, 7)             // red: the initial deal plus a draw pile of at least 2N, and never fewer than 7
 ```
 
-- *Green.* The most rounds a game can last before someone reaches `T` is `N(T-1) + 1`, so `N × T` is a safe, simple bound. It is also what a new deck supplies when every player writes `T` green cards.
-- *Red.* Each round draws at most `N-1` cards, so a draw pile of `2N` gives about two rounds before the first reshuffle, and the floor of 7 guarantees a Redraw (7 cards) is always possible. `R_min` never exceeds the new-deck total of `10N` (`N = 3`: 28 vs 30; `N = 4`: 36 vs 40; `N = 10`: 90 vs 100), so a brand-new game with everyone writing the standard counts always qualifies.
-- *Per-player write counts (Q7).* `existing_red` / `existing_green` are cards already supplied by a reused deck.
-  - New deck: each player writes 10 red and `T` green.
-  - Reused deck: each player writes `ceil(max(0, R_min - existing_red) / N)` red and `ceil(max(0, G_min - existing_green) / N)` green. Both are at most the new-deck counts.
-  - If a reused deck already meets both minimums, the host may choose any red count from 0 to 10 and green count from 0 to `T`, as long as the totals still meet the minimums.
-- *Late joiners.* `N` grows by one, so both minimums grow (the score target stays frozen at start). A late joiner writes the game's configured counts, or more if that is what it takes to restore `R_min` and `G_min` at the new `N`.
+- *Green.* The most rounds a game can last before someone reaches `T` is `N(T-1) + 1`, so `N × T` is a safe, simple bound. The pack supplies it (`N × T <= 100` at launch); players write no green cards.
+- *Red.* Each round draws at most `N-1` cards, so a draw pile of `2N` gives about two rounds before the first reshuffle, and the floor of 7 guarantees a Redraw (7 cards) is always possible. A new game supplies `10N` written cards plus the pack's 150-card reserve, comfortably above `R_min`, which never exceeds `10N` (`N = 3`: 28 vs 30; `N = 4`: 36 vs 40; `N = 10`: 90 vs 100). The reserve is not "existing": it never lowers the 10 red each player writes.
+- *Per-player write counts (Q7).* `existing_red` / `existing_green` are cards already supplied by a reused deck or an imported deck.
+  - New deck: each player writes 10 red and 0 green; the pack supplies the green.
+  - Reused deck: each player writes `ceil(max(0, R_min - existing_red) / N)` red, still capped at 10. Green is never written; the pack supplies `G_min`.
+  - If a reused deck already meets the red minimum, the host may choose any red count from 0 to 10, as long as the totals still meet it.
+- *Red no-repeat envelope.* With `R = N(T-1) + 1` maximum rounds, a full record needs `7N + (N-1)R` unique red cards. The written `10N` plus 150 covers it at 4–6 players (4/T8: 190 for 115; 5/T7: 200 for 159; 6/T6: 210 for 197); at 7/T5 (220 for 223) only the final round repeats, and 8–10 player record games are the accepted tail. 5.11 builds and proves the property against this envelope; it is not built here.
+- *Late joiners.* `N` grows by one, so both minimums grow (the score target stays frozen at start). The pack's green covers the larger table. A late joiner writes the game's configured 10 red, or more if that is what it takes to restore `R_min` at the new `N`; the authored minimum is unchanged.
 - *Removals.* A removed or departed player's hand returns to the red pool and their score pile to the green deck (E17), so card totals are unchanged while `N` shrinks, and the minimums can only get easier to meet.
 - *Enforcement.* `finishWriting` and `join` recompute the minimums; the host cannot start play (and a late joiner cannot be activated) while they're unmet. A `removeCard` that would drop the totals below the minimums is refused (`NOT_PLAYABLE`, detail `below_minimum`); the host's way out is `endGame`. The UI shows each player how many cards they still need to write.
 
@@ -215,8 +216,8 @@ execute(gameId, cmd, principal, idempotencyKey) -> CommandResult      // realize
 
 | Command | Actor | Phase | Effect |
 |---|---|---|---|
-| `createGame(settings)` | Host (own callable) | - | New game in `LOBBY`; allocates room code |
-| `updateSettings(...)` | Host | LOBBY (`profanity` also in WRITING, PLAYING) | Target, profanity filter, variants, spectators and (only when a reused deck already makes the game playable) cards each player writes, capped at the new-deck maximum. Nested `variants` and `spectators` objects are replaced, not merged |
+| `createGame(settings)` | Host (own callable) | - | New game in `LOBBY`; allocates room code. Settings carry the pack (`family`, or `adult` only when `profanity` is off) and the target |
+| `updateSettings(...)` | Host | LOBBY (`profanity` also in WRITING, PLAYING) | Target, pack (LOBBY only, frozen at start), profanity filter, variants, spectators and (only when a reused deck already makes the game playable) cards each player writes, capped at the new-deck maximum. Nested `variants` and `spectators` objects are replaced, not merged |
 | `join(name)` | Anyone (own callable) | any non-ended | Adds player (`LOBBY` or late-join into `WRITING` status); `ROOM_FULL` at 10 seated or at the total-join cap (`join_cap`) |
 | `leave()` | Player | LOBBY, WRITING, PLAYING | See E17 |
 | `removePlayer(id)` | Host | LOBBY, WRITING, PLAYING | See E17 |
@@ -363,6 +364,8 @@ check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, 
 ```
 
 ### 3.11 Deck Library (later phase)
+
+**Scope note (5.10, built interface).** The built-in family/adult packs (5.10–5.12) supply the red reserve and green deck; M9 keeps saved host decks only. `importDeck` stays reserved and unexposed until M9. The pack choice is a settings field and in-repo content, not a library entry.
 
 **Responsibility.** Let a host save a finished game's cards and seed future games.
 
