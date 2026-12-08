@@ -107,6 +107,20 @@ export function Write({ draft }: WriteProps = {}) {
 
   if (live === null) return null;
 
+  // A game started before 5.11 still owes green cards this screen cannot offer (5.13, #137). It cannot be finished
+  // here: the player would need a green field, so the only safe path is the host ending it. No migration; staging only.
+  if ((live.you.writeTarget?.green ?? 0) > 0) {
+    return (
+      <Screen id="write">
+        <header className="flex items-start justify-between gap-2">
+          <Title>{t("write.title")}</Title>
+          <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+        </header>
+        <p role="status">{t("write.legacy")}</p>
+      </Screen>
+    );
+  }
+
   const showExamples = async () => {
     if (examples !== null) {
       setExamples(null);

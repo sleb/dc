@@ -188,7 +188,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
           </label>
           <label className="flex min-h-11 items-center justify-between gap-3">
             <span>{t("settings.profanity")}</span>
-            <input type="checkbox" className="size-6" checked={live.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: { profanity: e.target.checked ? "on" : "off" } })} />
+            <input type="checkbox" className="size-6" checked={live.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: e.target.checked ? { profanity: "on", pack: "family" } : { profanity: "off" } })} />
           </label>
         </section>
       ) : (

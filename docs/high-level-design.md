@@ -125,7 +125,7 @@ handleIdentityRow(db, gameId, rowId) -> void             // outbox consumer: dis
 Game
   id, roomCode, hostId, settings, phase, version, paused, totalJoins
   players[]      { id, name, joinOrder, status, hand[], scorePile[], writeProgress, powerUsage }
-  pools          { redDeck[], redDiscard[], greenDeck[] }                   // anonymous (greenDiscard is unused and dropped)
+  pools          { redDeck[], redReserve[], redDiscard[], greenDeck[], greenDiscard[] }   // anonymous; greenDiscard is present but always empty
   round?         { number, judgeId, greenCard, phase, submissions[], revealOrder[] }
   history[]      RoundSummary (ids only; full RoundRecords are written once to rounds/{n})   // immutable
   votes[]        (People's Choice, if enabled; capped)
@@ -164,7 +164,7 @@ stateDiagram-v2
 
 *Cards and decks*
 - E5. **Conservation.** Every card is in exactly one place: a pool (the red reserve included), a hand, a discard, a score pile (green only), or the current round's submissions. No command creates or destroys a card except `writeIn` (creates) and `removeCard` (destroys, host/moderation; only a card that has been shown to the table, Q13); `startGame` also creates the chosen pack's cards (built, 5.11). The registry remains the single source for every card.
-- E6. Hands hold at most 7 cards; after a round resolves, every player who played is topped up to 7. The red deck is the written deck followed by the pack's 150-card reserve: the written deck is drawn first, then the reserve is shuffled in once and emptied, and only then is the discard reshuffled (built, 5.11).
+- E6. Hands hold at most 7 cards; after a round resolves, every player who played is topped up to 7. The red deck is the written deck followed by the pack's reserve (150 cards family / 210 adult): the written deck is drawn first, then the reserve is shuffled in once and emptied, and only then is the discard reshuffled (built, 5.11).
 - E7. The green deck cannot run out before the game ends (`green count >= players × target`); late joiners add their green cards before they're active, preserving this. Green cards come from the chosen pack, not from players (120 family / 160 adult at launch, so 10 players × 8 fits; built, 5.11). `WRITING -> PLAYING` is refused unless the pools meet the playability minimums below, which also determine how many red cards each player must write (Q7, Q9).
 
 *Anonymity*
@@ -192,7 +192,7 @@ R_min = 7N + max(2N, 7)             // red: the initial deal plus a draw pile of
 ```
 
 - *Green.* The most rounds a game can last before someone reaches `T` is `N(T-1) + 1`, so `N × T` is a safe, simple bound. The pack supplies it (`N × T <= 100` at launch); players write no green cards.
-- *Red.* Each round draws at most `N-1` cards, so a draw pile of `2N` gives about two rounds before the first reshuffle, and the floor of 7 guarantees a Redraw (7 cards) is always possible. A new game supplies `10N` written cards plus the pack's 150-card reserve, comfortably above `R_min`, which never exceeds `10N` (`N = 3`: 28 vs 30; `N = 4`: 36 vs 40; `N = 10`: 90 vs 100). The reserve is not "existing": it never lowers the 10 red each player writes.
+- *Red.* Each round draws at most `N-1` cards, so a draw pile of `2N` gives about two rounds before the first reshuffle, and the floor of 7 guarantees a Redraw (7 cards) is always possible. A new game supplies `10N` written cards plus the pack's reserve (150 family / 210 adult), comfortably above `R_min`, which never exceeds `10N` (`N = 3`: 28 vs 30; `N = 4`: 36 vs 40; `N = 10`: 90 vs 100). The reserve is not "existing": it never lowers the 10 red each player writes.
 - *Per-player write counts (Q7).* `existing_red` / `existing_green` are cards already supplied by a reused deck or an imported deck.
   - New deck: each player writes 10 red and 0 green; the pack supplies the green.
   - Reused deck: each player writes `ceil(max(0, R_min - existing_red) / N)` red, still capped at 10. Green is never written; the pack supplies `G_min`.

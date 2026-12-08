@@ -615,7 +615,7 @@
             <div class="list-item"><span class="avatar a3 sm">K</span><div class="grow"><span class="name">Kit</span></div><span class="sub">joined</span></div>
             <div class="list-item"><span class="avatar a6 sm">J</span><div class="grow"><span class="name">Jo</span></div><span class="sub">joined</span></div>
           </div>
-          <p class="copy">Everyone writes 10 red cards and 6 green cards. Play starts when the host does.</p>
+          <p class="copy">Everyone writes 10 red cards. The pack supplies the green cards. Play starts when the host does.</p>
           <div class="row" style="gap:6px; flex-wrap:wrap">
             <span class="chip">Target 6</span><span class="chip">Filter on</span><span class="chip">Pitch</span><span class="chip">Redraw</span>
           </div>
@@ -644,14 +644,14 @@
           <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
         </span></div>
         <div class="appbar">
-          <span class="title">Write your cards <small>4 red · 2 green to go</small></span>
+          <span class="title">Write your cards <small>4 red to go</small></span>
           <span class="chip live"><span class="dot"></span>Saved</span>
         </div>
         <div class="body tight">
-          <div class="seg" role="tablist">
-            <button class="on" role="tab" aria-selected="true">Red 6/10</button>
-            <button role="tab" aria-selected="false">Green 4/6</button>
+          <div class="seg">
+            <button class="on">Red 6/10</button>
           </div>
+          <p class="small muted">Green cards come from the pack.</p>
           <div style="display:flex; flex-direction:column; gap:8px">
             <div class="write-row"><span class="num">1</span><input value="My first car" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
             <div class="write-row"><span class="num">2</span><input value="The DMV" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -667,10 +667,10 @@
         </div>
         <div class="bottombar">
           <button class="btn primary" disabled>Finish writing</button>
-          <div class="hint">4 red and 2 green cards to go</div>
+          <div class="hint">4 red cards to go</div>
         </div>
       </div>
-      <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · segmented red/green lists, autosave state, Enter adds a row. Finish stays disabled until both targets are met.</span></figcaption>
+      <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · one red list (the pack supplies green; this mockup pre-dates the pack and had a segmented red/green list), autosave state, Enter adds a row. Finish stays disabled until the red target is met.</span></figcaption>
     </figure>
 
   </div>

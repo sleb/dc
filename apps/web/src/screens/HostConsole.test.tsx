@@ -64,7 +64,10 @@ describe("HostConsole access and contents", () => {
   test("H2 the playability red figure is a supply count, not written cards: a pack game's 150 reserve is 'in play'", async () => {
     const v = await host("judging__host");
     // The totals a 6-player family startGame reports at 5.11: 150 red (10 written each + the 150 reserve) and 120 green.
-    await v.push(withView("judging__host", (view) => ({ ...view, host: { ...view.host, playability: { n: 6, target: 6, totals: { red: 150, green: 120 }, rMin: 54, gMin: 36, meets: true } } }), 60));
+    await v.push(withView("judging__host", (view) => {
+      const panel = (view as Extract<typeof view, { audience: "host" }>).host;
+      return { ...view, host: { ...panel, playability: { n: 6, target: 6, totals: { red: 150, green: 120 }, rMin: 54, gMin: 36, meets: true } } };
+    }, 60));
     expect(v.getByText("6 players. 150 red cards in play. 120 green cards from the pack. Target 6.")).toBeDefined();
     expect(v.container.textContent).not.toContain("150 red cards written");
   });
