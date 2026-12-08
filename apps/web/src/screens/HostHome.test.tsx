@@ -161,6 +161,7 @@ describe("HostHome: signed in (T5, T6)", () => {
     await act(async () => void fireEvent.click(filter()));
     expect(adult().disabled).toBe(false);
     expect(v.queryByText("The adult pack needs the profanity filter off.")).toBeNull();
+    expect(v.getByRole("radiogroup", { name: "Content pack" }).getAttribute("aria-describedby")).toBe("pack-help");
     await act(async () => void fireEvent.click(adult()));
     expect(adult().checked).toBe(true);
     await act(async () => void fireEvent.click(filter()));
@@ -169,8 +170,6 @@ describe("HostHome: signed in (T5, T6)", () => {
     expect(family().checked).toBe(true);
     expect(v.getByText("The adult pack needs the profanity filter off.")).toBeDefined();
     expect(v.getByRole("radiogroup", { name: "Content pack" }).getAttribute("aria-describedby")).toBe("pack-reason pack-help");
-    await act(async () => void fireEvent.click(filter()));
-    expect(v.getByRole("radiogroup", { name: "Content pack" }).getAttribute("aria-describedby")).toBe("pack-help");
     // The reset pack still creates: Create is not blocked by the filter.
     await type(v.getByLabelText("Your name"), "Maya");
     await press(v, "Create game");

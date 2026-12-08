@@ -255,28 +255,32 @@ function CreateGame() {
           }}
         />
       </label>
-      <fieldset className="flex flex-col gap-2">
-        <legend>{t("settings.pack")}</legend>
-        <div role="radiogroup" aria-label={t("settings.pack")} className="flex flex-col gap-2">
-          {(["family", "adult"] as const).map((value) => (
-            <label key={value} className="flex min-h-11 items-center gap-3">
-              <input
-                type="radio"
-                name="pack"
-                value={value}
-                className="size-6"
-                checked={pack === value}
-                // Family is always offered; Adult only while the profanity filter is off.
-                disabled={value === "adult" && filter}
-                onChange={() => setPack(value)}
-              />
-              <span>{t(value === "family" ? "settings.packFamily" : "settings.packAdult")}</span>
-            </label>
-          ))}
-        </div>
-        {filter && <p className="text-sm text-muted">{t("settings.packAdultNeedsOff")}</p>}
-        <p className="text-sm text-muted">{t("settings.packHelp")}</p>
-      </fieldset>
+      <div
+        role="radiogroup"
+        aria-labelledby="pack-label"
+        // The reason tells AT why Adult is disabled even though a disabled radio is skipped by keyboard navigation.
+        aria-describedby={filter ? "pack-reason pack-help" : "pack-help"}
+        className="flex flex-col gap-2"
+      >
+        <span id="pack-label" className="font-medium">{t("settings.pack")}</span>
+        {(["family", "adult"] as const).map((value) => (
+          <label key={value} className="flex min-h-11 items-center gap-3">
+            <input
+              type="radio"
+              name="pack"
+              value={value}
+              className="size-6"
+              checked={pack === value}
+              // Family is always offered; Adult only while the profanity filter is off.
+              disabled={value === "adult" && filter}
+              onChange={() => setPack(value)}
+            />
+            <span>{t(value === "family" ? "settings.packFamily" : "settings.packAdult")}</span>
+          </label>
+        ))}
+        {filter && <p id="pack-reason" className="text-sm text-muted">{t("settings.packAdultNeedsOff")}</p>}
+        <p id="pack-help" className="text-sm text-muted">{t("settings.packHelp")}</p>
+      </div>
       {error && <ErrorText>{t(error.key, { seconds: error.seconds ?? 0 })}</ErrorText>}
       <Button type="submit" disabled={busy || !name.trim() || length > TEXT_LIMITS.name}>{busy ? t("command.sending") : t("create.submit")}</Button>
     </form>

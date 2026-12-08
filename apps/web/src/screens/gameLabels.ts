@@ -6,8 +6,8 @@ const PACK: Record<string, MessageKey> = { family: "settings.packFamily", adult:
 
 export const playerCount = (n: number): string => t(n === 1 ? "players.one" : "players.other", { n });
 
-/** The pack's display name; a pack id this client does not know reads as Family, the default. */
-export const packLabel = (pack: string): string => t(PACK[pack] ?? "settings.packFamily");
+/** The pack's display name; a pack id this client does not know is neutral, never mislabelled as Family. */
+export const packLabel = (pack: string): string => t(PACK[pack] ?? "settings.packUnknown");
 
 /** The one read-only pack line on the lobby and the console's lobby settings. */
 export const packLine = (pack: string): string => t("settings.packLine", { pack: packLabel(pack) });

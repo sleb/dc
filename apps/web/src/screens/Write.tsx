@@ -138,6 +138,7 @@ export function Write({ draft }: WriteProps = {}) {
       <p>{t("write.stillToGo", { red: left })}</p>
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-medium">{t("write.redCount", { n: written, max: target })}</h2>
+        <p className="text-sm text-muted">{t("write.packGreen")}</p>
         {written === 0 && <p className="text-sm text-muted">{t("write.empty")}</p>}
         <ul className="flex flex-col gap-2">
           {rows.map((text, index) => {
