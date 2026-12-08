@@ -13,6 +13,7 @@ export const HOST_UID = "host-uid";
 export const seatUidOf = (gameId: GameId, playerId: PlayerId): string => `seat:${gameId}:${playerId}`;
 
 export const DEFAULT_SETTINGS: Settings = {
+  pack: "family",
   targetOverride: null,
   profanity: "on",
   variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false },
@@ -37,7 +38,7 @@ export function makePlayer(n: number, over: Partial<Player> = {}): Player {
   };
 }
 
-/** A LOBBY game with the host seated as player 0. The pack is the `createGame` default (5.11, #135). */
+/** A LOBBY game with the host seated as player 0. The settings carry the `createGame` default pack (5.11, #135; settings in 5.12, #136). */
 export function makeGame(over: Partial<Game> = {}): Game {
   return {
     id: GAME_ID,
@@ -48,7 +49,6 @@ export function makeGame(over: Partial<Game> = {}): Game {
     totalJoins: 0,
     phase: "LOBBY",
     paused: false,
-    pack: "family",
     settings: DEFAULT_SETTINGS,
     target: null,
     writeCounts: null,

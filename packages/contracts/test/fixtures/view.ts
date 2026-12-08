@@ -9,6 +9,7 @@ export const C = (n: number): string => `c_${String(n).padStart(10, "0")}`;
 type Json = Record<string, unknown>;
 
 const settings = {
+  pack: "family",
   targetOverride: 3,
   profanity: "on",
   variants: { pitch: true, writeIn: true, redraw: true, peoplesChoice: true },

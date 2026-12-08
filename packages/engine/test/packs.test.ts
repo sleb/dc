@@ -8,9 +8,9 @@ import { getPack } from "../src/content";
 import { decide } from "../src/decide";
 import { makeProjector, viewersOf } from "../src/project";
 import { makeRng } from "../src/rng";
-import type { Accepted, Ctx, Draft, DomainEvent, Game, GameDrafts, RoundRecord } from "../src/types";
+import type { Accepted, Ctx, Draft, DomainEvent, Game, GameDrafts, RoundRecord, Settings } from "../src/types";
 import { checkAll, checkConservation, zoneIds } from "./support/checks";
-import { GAME_ID, HOST_UID, addCard, cid, counterMintId, ctxFor, makeGame, makePlayer, pid, recordingRng } from "./support/factories";
+import { GAME_ID, HOST_UID, DEFAULT_SETTINGS, addCard, cid, counterMintId, ctxFor, makeGame, makePlayer, pid, recordingRng } from "./support/factories";
 import { assertProperty } from "./support/fc";
 import { enumerators } from "./support/legal";
 import { cmd, host, seat } from "./support/run";
@@ -18,13 +18,20 @@ import { progressDriver, runScenario } from "./support/scenario";
 
 const env = (): Record<string, string | undefined> => ({ ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "3" });
 
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+const assertType = <_T extends true>(): void => undefined;
+// E1: the pack is a settings key, not a top-level aggregate field (5.12, #136).
+assertType<Equal<Game["settings"]["pack"], PackId>>();
+assertType<Equal<Game["settings"]["pack"], Settings["pack"]>>();
+assertType<Equal<"pack" extends keyof Game ? true : false, false>>();
+
 const accepted = (state: Game | null, c: object, ctx: Ctx): Accepted => {
   const r = decide(state, cmd(c), ctx);
   if (!r.ok) throw new Error(`expected an acceptance of ${JSON.stringify(c)}, got ${JSON.stringify(r.error)}`);
   return r.value;
 };
 
-const lobby = (pack: PackId, n: number): Game => makeGame({ pack, version: 3, players: Array.from({ length: n }, (_, i) => makePlayer(i)) });
+const lobby = (pack: PackId, n: number): Game => makeGame({ settings: { ...DEFAULT_SETTINGS, pack }, version: 3, players: Array.from({ length: n }, (_, i) => makePlayer(i)) });
 
 const startState = (pack: PackId, n: number, ctx: Ctx = ctxFor({ mintId: counterMintId(1000) })): Game => accepted(lobby(pack, n), { type: "startGame" }, ctx).state;
 
@@ -122,8 +129,10 @@ const uniqueCount = (run: RecordRun): number => new Set([...run.rounds.flatMap((
 // V2: startGame materialises the chosen pack in one command.
 
 describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
-  test("a factory game defaults to the family pack", () => {
-    expect(makeGame().pack).toBe("family");
+  test("a factory game defaults to the family pack in settings, with no top-level pack", () => {
+    const g = makeGame();
+    expect(g.settings.pack).toBe("family");
+    expect(Object.hasOwn(g, "pack")).toBe(false);
   });
 
   test.each([
@@ -131,7 +140,7 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
     ["family" as const, 10, 150, 120],
     ["adult" as const, 3, 210, 160],
     ["adult" as const, 10, 210, 160],
-  ])("%s at n=%i: %i red reserve + %i green deck, every id minted, keys sorted", (pack, n, red, green) => {
+  ])("%s at n=%i: %i red reserve + %i green deck, every id minted, keys sorted, writeCounts {10,0}", (pack, n, red, green) => {
     const mint = counterMintId(5000);
     const v = accepted(lobby(pack, n), { type: "startGame" }, ctxFor({ mintId: mint }));
     const s = v.state;
@@ -141,9 +150,19 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
     expect(s.pools.redDeck).toHaveLength(0);
     expect([...(s.pools.redReserve ?? [])].map((id) => s.cards[id]?.text)).toEqual([...getPack(pack).red]);
     expect(s.pools.greenDeck.map((id) => s.cards[id]?.text)).toEqual([...getPack(pack).green]);
+    expect(s.writeCounts).toEqual({ red: 10, green: 0 });
     const keys = Object.keys(s.cards);
     expect(keys).toEqual([...keys].sort());
     expect(keys.sort()).toEqual(Array.from({ length: red + green }, (_, k) => cid(5000 + k)).sort());
+  });
+
+  test("E6 a LOBBY pack change before start is honoured at startGame", () => {
+    const changed = accepted(lobby("family", 3), { type: "updateSettings", patch: { pack: "adult" } }, ctxFor({ actor: host })).state;
+    expect(changed.settings.pack).toBe("adult");
+    const started = accepted(changed, { type: "startGame" }, ctxFor({ mintId: counterMintId(5000) })).state;
+    expect(started.pools.redReserve ?? []).toHaveLength(210);
+    expect([...(started.pools.redReserve ?? [])].slice(0, 3).map((id) => started.cards[id]?.text)).toEqual([...getPack("adult").red].slice(0, 3));
+    expect(started.pools.greenDeck).toHaveLength(160);
   });
 
   test("the opening deal is entirely player-written; the reserve and the pack green are untouched by it", () => {
@@ -156,11 +175,27 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
     expect((run.state.pools.redReserve ?? []).length).toBeGreaterThan(0);
   });
 
-  test("a later updateSettings leaves the reserve, the green deck and the registry deep-equal", () => {
+  test("E7 after start, a pack patch is WRONG_PHASE and changes nothing; an accepted profanity patch leaves the pools and registry deep-equal", () => {
     const started = startState("family", 4);
-    const before = structuredClone({ reserve: started.pools.redReserve, green: started.pools.greenDeck, cards: started.cards });
+    const before = structuredClone({ reserve: started.pools.redReserve, green: started.pools.greenDeck, cards: started.cards, writeCounts: started.writeCounts });
+    const refused = decide(started, cmd({ type: "updateSettings", patch: { pack: "adult" } }), ctxFor({ actor: host }));
+    expect(refused.ok).toBe(false);
+    if (refused.ok) throw new Error("a post-start pack patch was accepted");
+    expect(refused.error).toEqual({ code: "WRONG_PHASE" });
+    expect({ reserve: started.pools.redReserve, green: started.pools.greenDeck, cards: started.cards, writeCounts: started.writeCounts }).toEqual(before);
     const after = accepted(started, { type: "updateSettings", patch: { profanity: "off" } }, ctxFor({ actor: host })).state;
-    expect({ reserve: after.pools.redReserve, green: after.pools.greenDeck, cards: after.cards }).toEqual(before);
+    expect({ reserve: after.pools.redReserve, green: after.pools.greenDeck, cards: after.cards, writeCounts: after.writeCounts }).toEqual(before);
+    expect(after.settings.pack).toBe("family");
+  });
+
+  test("E8 an aggregate with no pack (pre-5.12 shape) starts as family", () => {
+    const legacy = makeGame({ version: 3, players: [0, 1, 2].map((i) => makePlayer(i)) });
+    const withoutPack = { ...legacy, settings: { ...legacy.settings, pack: undefined } } as unknown as Game;
+    expect(Object.hasOwn(withoutPack.settings, "pack")).toBe(true); // the property is absent as a value, not from the type
+    const started = accepted(withoutPack, { type: "startGame" }, ctxFor({ mintId: counterMintId(5000) })).state;
+    expect(started.pools.redReserve ?? []).toHaveLength(150);
+    expect(started.pools.greenDeck).toHaveLength(120);
+    expect([...(started.pools.redReserve ?? [])].map((id) => started.cards[id]?.text)).toEqual([...getPack("family").red]);
   });
 });
 
@@ -297,20 +332,30 @@ describe("no per-card origin marker (E8)", () => {
     return value;
   };
   const projectAll = (g: Game): unknown => { const project = makeProjector(g); return viewersOf(g).map((t) => textual(g, project(t.viewer))); };
+  /** Drop `settings.pack` wherever it appears, so the rest of two views can be compared. */
+  const withoutPack = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(withoutPack);
+    if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "pack").map(([k, x]) => [k, withoutPack(x)]));
+    return v;
+  };
+  const spectatorPack = (g: Game): string => { const project = makeProjector(g); return project({ kind: "spectator", uid: null, isHost: false }).settings.pack; };
 
   test("every registry card is exactly {kind, text}", () => {
     const run = playRecord("adult", 3, 9, { maxRounds: 2 });
     for (const card of Object.values(run.state.cards)) expect(Object.keys(card).sort()).toEqual(["kind", "text"]);
   });
 
-  test("Game.pack is inert after startGame: no view, event or round record reads it", () => {
+  test("settings.pack is inert after startGame: no event, round record or card reads it; the view does project it", () => {
     const family = playRecord("family", 3, 9, { maxRounds: 1 });
-    const swapped: Game = { ...family.state, pack: "adult" };
-    expect(projectAll(swapped)).toEqual(projectAll(family.state));
+    const swapped: Game = { ...family.state, settings: { ...family.state.settings, pack: "adult" } };
+    expect(spectatorPack(swapped)).toBe("adult");
+    expect(spectatorPack(family.state)).toBe("family");
+    // The views differ only in the public setting; nothing else in the view, no card text included, reads it.
+    expect(withoutPack(projectAll(swapped))).toEqual(withoutPack(projectAll(family.state)));
 
-    // One more round from the same state, once with each pack value: the events, the records and the views are identical.
+    // One more round from the same state, once with each pack value: the events and records are identical.
     const round = (state: Game, pack: PackId): { state: Game; events: DomainEvent[]; records: RoundRecord[] } => {
-      let g: Game = { ...state, pack };
+      let g: Game = { ...state, settings: { ...state.settings, pack } };
       const events: DomainEvent[] = [];
       const records: RoundRecord[] = [];
       const judge = g.round?.judgeId;
@@ -332,7 +377,7 @@ describe("no per-card origin marker (E8)", () => {
     const asAdult = round(family.state, "adult");
     expect(asAdult.events).toEqual(asFamily.events);
     expect(asAdult.records).toEqual(asFamily.records);
-    expect(projectAll(asAdult.state)).toEqual(projectAll(asFamily.state));
+    expect(withoutPack(projectAll(asAdult.state))).toEqual(withoutPack(projectAll(asFamily.state)));
   });
 
   test("no command after startGame mints pack cards: finishWriting adds only the drafts, play adds nothing", () => {

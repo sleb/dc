@@ -183,6 +183,7 @@ describe("V7 enums: loose accepts unknown strings, strict rejects; literals stay
   const enumPaths: [string, string, Path][] = [
     ["phase", "spectatorLobby", ["phase"]], ["status in players[]", "spectatorLobby", ["players", 0, "status"]],
     ["round phase", "spectatorJudging", ["round", "phase"]], ["profanity", "spectatorLobby", ["settings", "profanity"]],
+    ["pack", "spectatorLobby", ["settings", "pack"]],
     ["you.turn", "player", ["you", "turn"]], ["you.status", "player", ["you", "status"]], ["departed reason", "departed", ["reason"]],
   ];
   for (const [label, name, p] of enumPaths) {
@@ -237,6 +238,7 @@ describe("V9 PublicSettings is Settings minus writeCountsOverride", () => {
   const samples: Record<string, unknown[]> = {
     targetOverride: [null, 1, 2, 10, 11, 2.5, "3"],
     profanity: ["on", "off", "ON", null, 1],
+    pack: ["family", "adult", "teen", "FAMILY", "", null, 1],
     variants: [{ pitch: true, writeIn: false, redraw: true, peoplesChoice: false }, { pitch: true }, {}, null, { pitch: true, writeIn: true, redraw: true, peoplesChoice: true, x: 1 }],
     spectators: [{ enabled: true, vote: false }, { enabled: true }, null, { enabled: "y", vote: true }],
   };
@@ -348,6 +350,34 @@ describe("V12 export surface", () => {
   });
 });
 
+describe("C5/C6 PublicSettings pack", () => {
+  const live = (): [string, Json][] => Object.entries(gameViews).filter(([, v]) => v["kind"] === "live") as [string, Json][];
+  test("C5 every live arm requires pack; the departed arm carries no settings", () => {
+    expect(live().length).toBeGreaterThan(0);
+    for (const [name, doc] of live()) {
+      expect([name, (doc["settings"] as Json)["pack"]]).toEqual([name, "family"]);
+      expect([name, ok(GameViewSchema, del(doc, ["settings", "pack"]))]).toEqual([name, false]);
+      expect([name, ok(GameViewLooseSchema, del(doc, ["settings", "pack"]))]).toEqual([name, false]);
+    }
+    expect(Object.hasOwn(gameViews["departed"] as Json, "settings")).toBe(false);
+    expect(ok(GameViewSchema, setAt(gameViews["departed"], ["settings"], { pack: "family" }))).toBe(false);
+  });
+  test("C6 the strict enum is the settings enum; the loose parser takes any future pack string and added keys", () => {
+    const allowed = ["family", "adult"];
+    for (const v of ["family", "adult", "future_pack", "FAMILY", "", "x".repeat(100)]) {
+      expect(ok(GameViewSchema, setAt(gameViews["spectatorLobby"], ["settings", "pack"], v)), `strict ${v}`).toBe(allowed.includes(v));
+      expect(ok(GameViewLooseSchema, setAt(gameViews["spectatorLobby"], ["settings", "pack"], v)), `loose ${v}`).toBe(true);
+    }
+    for (const v of [null, 1, true, ["family"]]) {
+      expect(ok(GameViewSchema, setAt(gameViews["spectatorLobby"], ["settings", "pack"], v))).toBe(false);
+      expect(ok(GameViewLooseSchema, setAt(gameViews["spectatorLobby"], ["settings", "pack"], v))).toBe(false);
+    }
+    const extra = setAt(gameViews["spectatorLobby"], ["settings", "futureSetting"], 1);
+    expect(ok(GameViewSchema, extra)).toBe(false);
+    expect(ok(GameViewLooseSchema, extra)).toBe(true);
+  });
+});
+
 // The view's settings pieces are declared again in view.ts (strict and loose need their own objects, so the shared schemas of settings.ts cannot be reused as they are). They must accept exactly what
 // settings.ts accepts, for every value either side could be given; this pins the two together.
 describe("view settings pieces accept what settings.ts accepts", () => {
@@ -364,6 +394,12 @@ describe("view settings pieces accept what settings.ts accepts", () => {
     for (const v of ["on", "off", "ON", "maybe", "", null, 1]) {
       expect(ok(GameViewSchema, viewWith({ profanity: v })), `profanity ${String(v)}`).toBe(ProfanitySchema.safeParse(v).success);
       expect(ok(GameViewLooseSchema, viewWith({ profanity: v })), `loose profanity ${String(v)}`).toBe(typeof v === "string");
+    }
+  });
+  test("pack: strict is the enum of settings.ts; loose takes any future string and nothing else", () => {
+    for (const v of ["family", "adult", "future_pack", "FAMILY", "", null, 1]) {
+      expect(ok(GameViewSchema, viewWith({ pack: v })), `pack ${String(v)}`).toBe(["family", "adult"].includes(v as string));
+      expect(ok(GameViewLooseSchema, viewWith({ pack: v })), `loose pack ${String(v)}`).toBe(typeof v === "string");
     }
   });
   test("variants and spectators: every key a boolean, none missing (extra keys are the strict view's own rule)", () => {

@@ -56,6 +56,26 @@ describe("PR1 purity and the projector instance (PJ1)", () => {
   });
 });
 
+describe("PJ pack in settings (5.12, #136)", () => {
+  test("P1 every viewer kind sees the game's pack, and it does not vary by viewer", () => {
+    for (const pack of ["family", "adult"] as const) {
+      const g: Game = { ...FIXTURES.lobby!(), settings: { ...FIXTURES.lobby!().settings, pack } };
+      const viewers = viewersOf(g);
+      expect(viewers.length).toBeGreaterThan(0);
+      for (const t of viewers) expect([t.docId, project(g, t.viewer).settings.pack]).toEqual([t.docId, pack]);
+    }
+  });
+  test("P2 an aggregate with no pack (pre-5.12 shape) projects as family, and the strict schema parses it", () => {
+    const g = FIXTURES.lobby!();
+    const legacy = { ...g, settings: { ...g.settings, pack: undefined } } as unknown as Game;
+    for (const t of viewersOf(legacy)) {
+      const view = project(legacy, t.viewer);
+      expect([t.docId, view.settings.pack]).toEqual([t.docId, "family"]);
+      expect(GameViewSchema.safeParse(view).success, t.docId).toBe(true);
+    }
+  });
+});
+
 describe("PR2 every view parses strictly, has no undefined and survives JSON (PJ2)", () => {
   const viewers = (g: Game): Viewer[] => viewersOf(g).map((t) => t.viewer);
   test("every fixture, every viewer, with and without a host seat", () => {

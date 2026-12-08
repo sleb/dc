@@ -50,6 +50,14 @@ describe("#31 the exported view fixture set", () => {
       expect(ViewDocSchema.safeParse(f.doc).success, f.fileName).toBe(true);
     }
   });
+
+  test("P4 every live fixture carries the public settings.pack; the corpus stays at 43 cells", () => {
+    const fixtures = fixtureViews();
+    expect(fixtures).toHaveLength(43);
+    const live = fixtures.flatMap((f) => (f.doc.view?.kind === "live" ? [f] : []));
+    expect(live.length).toBe(40); // 43 minus the three departed cells
+    for (const f of live) expect([f.fileName, f.doc.view?.settings.pack]).toEqual([f.fileName, "family"]);
+  });
 });
 
 describe("#31 the envelope compared with what the Store writes", () => {

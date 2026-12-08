@@ -92,4 +92,14 @@ describe("H1 host request/response pairs", () => {
     expect(CreateGameRequestSchema.safeParse({ v: V, idempotencyKey: "not-a-uuid", hostName: "Host" }).success).toBe(false);
     expect(CreateGameRequestSchema.safeParse({ v: V, idempotencyKey: KEY, hostName: "x".repeat(401) }).success).toBe(false);
   });
+
+  test("C3 createGame carries the pack in settings: family and adult pass, an unknown id fails, the request stays non-strict", () => {
+    for (const pack of ["family", "adult"]) {
+      const parsed = CreateGameRequestSchema.parse({ v: V, idempotencyKey: KEY, hostName: "Host", settings: { pack, extra: true } });
+      expect(parsed.settings).toEqual({ pack });
+    }
+    expect(CreateGameRequestSchema.safeParse({ v: V, idempotencyKey: KEY, hostName: "Host", settings: { pack: "teen" } }).success).toBe(false);
+    // An unknown envelope key is still stripped, not rejected.
+    expect(CreateGameRequestSchema.parse({ v: V, idempotencyKey: KEY, hostName: "Host", settings: { pack: "adult" }, extra: 1 })).toEqual({ v: V, idempotencyKey: KEY, hostName: "Host", settings: { pack: "adult" } });
+  });
 });
