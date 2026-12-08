@@ -61,7 +61,7 @@ const click = (v: View, name: string | RegExp) => act(async () => void fireEvent
 
 // W1 (LLD 7 sections 7.2, 9.1, 9.3).
 describe("Write", () => {
-  test("W1 renders the writer's red counts from writeTarget and the red header pill from you.cardsLeft, with no green anywhere", async () => {
+  test("W1 renders the writer's red counts from writeTarget and the red header pill from you.cardsLeft, and says where green comes from", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
     expect(v.container.querySelector('[data-screen="write"]')).not.toBeNull();
@@ -71,7 +71,7 @@ describe("Write", () => {
     expect(v.queryByRole("tabpanel")).toBeNull();
     expect(v.getByText("Red cards (0 of 10 written)")).toBeDefined();
     expect(v.getByText("Still to go: 10 red")).toBeDefined();
-    expect(v.queryByText(/green/i)).toBeNull();
+    expect(v.getByText("Green cards come from the pack.")).toBeDefined();
     expect(v.getByLabelText("Red card 1")).toBeDefined();
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.getByRole("button", { name: "Add a card" })).toBeDefined();
@@ -181,7 +181,7 @@ describe("Write", () => {
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.queryByDisplayValue("Hidden green")).toBeNull();
     expect(v.queryByText("Hidden green")).toBeNull();
-    expect(v.container.textContent).not.toMatch(/green/i);
+    expect(v.container.textContent).not.toContain("Hidden green");
   });
 
   test("W1 Finish is enabled only on a clean 0/0 draft and sends finishWriting", async () => {

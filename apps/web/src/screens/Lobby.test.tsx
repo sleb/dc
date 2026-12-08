@@ -58,6 +58,15 @@ describe("Lobby", () => {
     expect(hostView.queryByRole("combobox", { name: /pack/i })).toBeNull();
   });
 
+  test("T8 an unknown pack id reads as a neutral label, never as Family", async () => {
+    const v = await renderGame(<Lobby />, "lobby__player");
+    const doc = parsed("lobby__player");
+    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, settings: { ...view.settings, pack: "mystery" } } });
+    expect(v.getByText("Content pack: Unknown pack")).toBeDefined();
+    expect(v.queryByText("Content pack: Family")).toBeNull();
+  });
+
   test("T8 fewer than three players: how many more are needed, and Start is off", async () => {
     const v = await host();
     expect(start(v).disabled).toBe(false);

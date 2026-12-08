@@ -132,9 +132,9 @@ describe("HostHome: signed in (T5, T6)", () => {
     expect((v.getByRole("button", { name: "Create game" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  test("create: Family is checked by default in a fieldset/radiogroup, and the profanity filter leaves it the only choice", async () => {
+  test("create: Family is checked by default in one named radiogroup, and the profanity filter leaves it the only choice", async () => {
     const v = await signedIn();
-    expect(v.getByRole("group", { name: "Content pack" })).toBeDefined();
+    expect(v.queryByRole("group", { name: "Content pack" })).toBeNull(); // one name, not fieldset + radiogroup
     const group = v.getByRole("radiogroup", { name: "Content pack" });
     const family = within(group).getByRole("radio", { name: "Family" }) as HTMLInputElement;
     const adult = within(group).getByRole("radio", { name: "Adult" }) as HTMLInputElement;
@@ -144,7 +144,11 @@ describe("HostHome: signed in (T5, T6)", () => {
     expect(family.disabled).toBe(false);
     expect(family.tabIndex).toBe(0);
     expect(v.getByText("The adult pack needs the profanity filter off.")).toBeDefined();
-    expect(v.getByText("The pack is fixed when the game starts.")).toBeDefined();
+    expect(v.getByText("The pack supplies the green cards; you write the red ones. The pack is fixed when the game starts.")).toBeDefined();
+    // The disabled Adult reason and the help line describe the group, so AT hears them when it enters it.
+    expect(group.getAttribute("aria-describedby")).toBe("pack-reason pack-help");
+    expect(v.container.querySelector("#pack-reason")?.textContent).toBe("The adult pack needs the profanity filter off.");
+    expect(v.container.querySelector("#pack-help")?.textContent).toContain("The pack supplies the green cards");
     // Each radio row is a 44 px tap target.
     for (const radio of [family, adult]) expect(radio.closest("label")!.className).toContain("min-h-11");
   });
@@ -164,6 +168,9 @@ describe("HostHome: signed in (T5, T6)", () => {
     expect(adult().disabled).toBe(true);
     expect(family().checked).toBe(true);
     expect(v.getByText("The adult pack needs the profanity filter off.")).toBeDefined();
+    expect(v.getByRole("radiogroup", { name: "Content pack" }).getAttribute("aria-describedby")).toBe("pack-reason pack-help");
+    await act(async () => void fireEvent.click(filter()));
+    expect(v.getByRole("radiogroup", { name: "Content pack" }).getAttribute("aria-describedby")).toBe("pack-help");
     // The reset pack still creates: Create is not blocked by the filter.
     await type(v.getByLabelText("Your name"), "Maya");
     await press(v, "Create game");
