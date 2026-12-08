@@ -52,9 +52,32 @@ function manualDraft() {
 }
 
 const ok = (name: string, draftSeq?: number): CommandResponseLoose => ({
-  ok: true, version: 1, view: parsed(name).view!, replay: false, sv: 1, ...(draftSeq === undefined ? {} : { draftSeq }),
+  ok: true, version: 1, view: packGame(name).view!, replay: false, sv: 1, ...(draftSeq === undefined ? {} : { draftSeq }),
 });
-const write = (draft: DraftRuntime, fixture = "writing__player-writer") => renderGame(<Write draft={draft} />, fixture);
+
+/** The committed writing fixtures predate 5.11 and carry a green write target; a pack game composes green 0 (5.13). */
+function packGame(name: string): ViewDocLoose {
+  const doc = parsed(name);
+  const view = doc.view as LivePlayer;
+  const you = view.you;
+  return {
+    ...doc,
+    view: {
+      ...view,
+      you: {
+        ...you,
+        writeTarget: you.writeTarget === null ? null : { ...you.writeTarget, green: 0 },
+        cardsLeft: you.cardsLeft === null ? null : { ...you.cardsLeft, green: 0 },
+      },
+    },
+  };
+}
+
+const write = async (draft: DraftRuntime, fixture = "writing__player-writer") => {
+  const v = await renderGame(<Write draft={draft} />, null);
+  await v.push(packGame(fixture));
+  return v;
+};
 const type = (v: View, name: string, text: string) =>
   act(async () => void fireEvent.change(v.getByLabelText(name), { target: { value: text } }));
 const click = (v: View, name: string | RegExp) => act(async () => void fireEvent.click(v.getByRole("button", { name })));
@@ -176,12 +199,24 @@ describe("Write", () => {
   test("W5 a green draft in the region is never rendered: no green field, row or count", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
-    const doc = parsed("writing__player-writer");
+    const doc = packGame("writing__player-writer");
     await v.push({ ...doc, version: doc.version + 1, draftSeq: 1, draft: { red: [], green: ["Hidden green"] }, view: { ...(doc.view as LivePlayer), version: doc.view!.version + 1 } });
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.queryByDisplayValue("Hidden green")).toBeNull();
     expect(v.queryByText("Hidden green")).toBeNull();
     expect(v.container.textContent).not.toContain("Hidden green");
+  });
+
+  test("W6 a pre-pack game (green target above 0) is unsupported, with no green field and no Finish", async () => {
+    const clock = manualDraft();
+    const v = await renderGame(<Write draft={clock.runtime} />, "writing__player-writer");
+    expect(v.getByText(/This game predates the card pack/)).toBeDefined();
+    expect(v.getByText(/The host must end it/)).toBeDefined();
+    expect(v.queryByRole("textbox")).toBeNull();
+    expect(v.queryByRole("button", { name: "Finish writing" })).toBeNull();
+    expect(v.queryByLabelText(/^Green/)).toBeNull();
+    expect(v.queryByText("Green cards come from the pack.")).toBeNull();
+    expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
   });
 
   test("W1 Finish is enabled only on a clean 0/0 draft and sends finishWriting", async () => {
@@ -190,7 +225,7 @@ describe("Write", () => {
     const finish = () => v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement;
     expect(finish().disabled).toBe(true);
 
-    const doc = parsed("writing__player-writer");
+    const doc = packGame("writing__player-writer");
     const view = { ...(doc.view as LivePlayer), version: doc.view!.version + 1 };
     const draft = { red: Array.from({ length: 10 }, (_, i) => `Red ${i + 1}`), green: ["Green 1", "Green 2", "Green 3"] };
     await v.push({ ...doc, version: doc.version + 1, draftSeq: 1, draft, view: { ...view, you: { ...view.you, cardsLeft: { red: 0, green: 0 } } } });

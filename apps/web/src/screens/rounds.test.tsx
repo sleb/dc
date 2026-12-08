@@ -304,6 +304,16 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
     });
   }
 
+  test("a lobby spectator sees the read-only pack line; later phases do not repeat it", async () => {
+    const lobby = await render("lobby__spectator");
+    expect(screen(lobby)).toBe("board");
+    expect(lobby.getByText("Content pack: Family")).toBeDefined();
+    expect(lobby.queryByRole("radio")).toBeNull();
+    lobby.unmount();
+    const playing = await render("submitting__spectator");
+    expect(playing.queryByText(/Content pack/)).toBeNull();
+  });
+
   test("a disabled spectator doc shows the unavailable copy, not a skeleton for ever", async () => {
     const fak = fakeSeen();
     const v = await renderGame(<GameBody gameId={G} />, null, { fake: fak });

@@ -95,6 +95,16 @@ describe("Lobby", () => {
     expect(v.sent()[1]).toEqual(["updateSettings", { patch: { profanity: "off" } }]);
   });
 
+  test("T8 turning the filter on also resets an Adult pack to Family in one patch", async () => {
+    const v = await host();
+    const doc = parsed("lobby__host");
+    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, settings: { ...view.settings, profanity: "off", pack: "adult" } } });
+    expect(v.getByText("Content pack: Adult")).toBeDefined();
+    await click(v.getByRole("checkbox", { name: "Profanity filter" }));
+    expect(v.sent()).toEqual([["updateSettings", { patch: { profanity: "on", pack: "family" } }]]);
+  });
+
   test("T8 remove asks first, then sends removePlayer; the host has no Remove for themselves", async () => {
     const v = await host();
     expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
