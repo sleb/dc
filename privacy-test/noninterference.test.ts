@@ -47,7 +47,7 @@ describe("N1 re-mint ids and texts of every card outside allowed(t)", () => {
     const g = finished();
     const m = new Map(Object.keys(g.cards).map((id, i) => [id, cid(50_000 + i)]));
     const r = renameCards(g, m, (t) => `X${t}`);
-    const ids = [...r.pools.redDeck, ...r.pools.greenDeck, ...r.pools.redDiscard, ...r.pools.greenDiscard, ...r.players.flatMap((p) => [...p.hand, ...p.scorePile]), ...r.history.flatMap((h) => [h.greenCardId, h.winnerCardId, ...h.plays.map((p) => p.cardId)]), ...r.votes.map((v) => v.cardId)];
+    const ids = [...r.pools.redDeck, ...r.pools.redReserve, ...r.pools.greenDeck, ...r.pools.redDiscard, ...r.pools.greenDiscard, ...r.players.flatMap((p) => [...p.hand, ...p.scorePile]), ...r.history.flatMap((h) => [h.greenCardId, h.winnerCardId, ...h.plays.map((p) => p.cardId)]), ...r.votes.map((v) => v.cardId)];
     expect(ids.length).toBeGreaterThan(20);
     // (the fixture's history names a few cards that were never registered; those stay as they are)
     for (const id of ids) if (m.has(id) || r.cards[id] !== undefined || g.cards[id] === undefined) expect(r.cards[id] !== undefined || g.cards[id] === undefined, id).toBe(true);
