@@ -5,7 +5,7 @@ import { create, db } from "./support/harness";
 import { Table } from "./support/drive";
 import { HOST_NAME, newKey } from "./support/ids";
 
-// I26 (LLD 5 section 10.5, LLD 3 section 6.1; 5.12, #136): the pack setting is carried by createGame, stored in
+// I39 (LLD 5 section 10.2, LLD 3 section 6.1; 5.12, #136): the pack setting is carried by createGame, stored in
 // settings, materialised by startGame, and projected in the command response's view. A bad id is a typed rejection,
 // and an adult game with the profanity filter on is created (the server does not pair the two).
 

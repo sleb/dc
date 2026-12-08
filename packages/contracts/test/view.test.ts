@@ -18,6 +18,17 @@ assertType<Equal<GameView["audience"], "spectator" | "host" | "player" | "depart
 assertType<GameView extends GameViewLoose ? true : false>();
 assertType<Equal<ViewDoc["schema"], 1>>();
 assertType<Equal<RoundDoc["redacted"], boolean>>();
+// Every enum position EnumKey names is widened in the loose type. Dropping `pack` (or any other) from EnumKey fails here.
+type LiveLoose = Extract<GameViewLoose, { kind: "live" }>;
+type PlayerLoose = Extract<GameViewLoose, { audience: "player" }>;
+type DepartedLoose = Extract<GameViewLoose, { kind: "departed" }>;
+assertType<Equal<LiveLoose["phase"], string>>();
+assertType<Equal<LiveLoose["settings"]["profanity"], string>>();
+assertType<Equal<LiveLoose["settings"]["pack"], string>>();
+assertType<Equal<LiveLoose["players"][number]["status"], string>>();
+assertType<Equal<PlayerLoose["you"]["turn"], string>>();
+assertType<Equal<PlayerLoose["you"]["status"], string>>();
+assertType<Equal<DepartedLoose["reason"], string>>();
 
 interface Target { name: string; strict: Parser; loose: Parser; docs: Record<string, Json> }
 const targets: Target[] = [

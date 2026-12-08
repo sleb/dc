@@ -59,24 +59,31 @@ describe("PR1 purity and the projector instance (PJ1)", () => {
 describe("PJ pack in settings (5.12, #136)", () => {
   test("P1 every viewer kind sees the game's pack, and it does not vary by viewer", () => {
     for (const pack of ["family", "adult"] as const) {
-      const g: Game = { ...FIXTURES.lobby!(), settings: { ...FIXTURES.lobby!().settings, pack } };
-      const viewers = viewersOf(g);
-      expect(viewers.length).toBeGreaterThan(0);
-      for (const t of viewers) {
-        const view = project(g, t.viewer);
-        if (view.kind !== "live") throw new Error(`${t.docId}: not a live view`);
-        expect([t.docId, view.settings.pack]).toEqual([t.docId, pack]);
+      const seated = { ...FIXTURES.lobby!(), settings: { ...FIXTURES.lobby!().settings, pack } };
+      // The unseated host is a spectator target with `isHost`: it is the `audience: "host"` arm.
+      for (const g of [seated, unseatHost(seated)]) {
+        const viewers = viewersOf(g);
+        expect(viewers.length).toBeGreaterThan(0);
+        for (const t of viewers) {
+          const view = project(g, t.viewer);
+          if (view.kind !== "live") throw new Error(`${t.docId}: not a live view`);
+          expect([t.docId, view.settings.pack]).toEqual([t.docId, pack]);
+        }
       }
     }
   });
   test("P2 an aggregate with no pack (pre-5.12 shape) projects as family, and the strict schema parses it", () => {
     const g = FIXTURES.lobby!();
-    const legacy = { ...g, settings: { ...g.settings, pack: undefined } } as unknown as Game;
-    for (const t of viewersOf(legacy)) {
-      const view = project(legacy, t.viewer);
-      if (view.kind !== "live") throw new Error(`${t.docId}: not a live view`);
-      expect([t.docId, view.settings.pack]).toEqual([t.docId, "family"]);
-      expect(GameViewSchema.safeParse(view).success, t.docId).toBe(true);
+    const { pack: _pack, ...settingsWithoutPack } = g.settings;
+    const legacy = { ...g, settings: settingsWithoutPack } as unknown as Game;
+    expect(Object.hasOwn(legacy.settings, "pack")).toBe(false);
+    for (const state of [legacy, unseatHost(legacy)]) {
+      for (const t of viewersOf(state)) {
+        const view = project(state, t.viewer);
+        if (view.kind !== "live") throw new Error(`${t.docId}: not a live view`);
+        expect([t.docId, view.settings.pack]).toEqual([t.docId, "family"]);
+        expect(GameViewSchema.safeParse(view).success, t.docId).toBe(true);
+      }
     }
   });
 });

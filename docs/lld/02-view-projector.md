@@ -24,7 +24,7 @@ packages/engine/src/project/
   fanout.ts         # fanOut, fanOutWith (test seam), assertViewDoc, sameContent, draftRegion, ViewWrite, the region field lists
   size.ts           # utf8Length (the PJ14 counter)
   feed.ts           # toRoundDoc, projectFeed
-  rev.ts            # export const PROJECTOR_REV = 1
+  rev.ts            # export const PROJECTOR_REV = 2
 
 privacy-test/               # section 11: repo-level test root; imports @dc/engine and @dc/engine/test-support/*
 ```

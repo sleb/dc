@@ -190,8 +190,9 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
 
   test("E8 an aggregate with no pack (pre-5.12 shape) starts as family", () => {
     const legacy = makeGame({ version: 3, players: [0, 1, 2].map((i) => makePlayer(i)) });
-    const withoutPack = { ...legacy, settings: { ...legacy.settings, pack: undefined } } as unknown as Game;
-    expect(Object.hasOwn(withoutPack.settings, "pack")).toBe(true); // the property is absent as a value, not from the type
+    const { pack: _pack, ...settingsWithoutPack } = legacy.settings;
+    const withoutPack = { ...legacy, settings: settingsWithoutPack } as unknown as Game;
+    expect(Object.hasOwn(withoutPack.settings, "pack")).toBe(false);
     const started = accepted(withoutPack, { type: "startGame" }, ctxFor({ mintId: counterMintId(5000) })).state;
     expect(started.pools.redReserve ?? []).toHaveLength(150);
     expect(started.pools.greenDeck).toHaveLength(120);

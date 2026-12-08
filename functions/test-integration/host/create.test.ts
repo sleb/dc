@@ -3,7 +3,7 @@ import { CONTRACT_V, CreateGameResponseSchema, RejectionSchema } from "@dc/contr
 import { Timestamp } from "firebase-admin/firestore";
 import { keyHash } from "../../src/api/hash";
 import { EMULATOR_SECRETS } from "../../../scripts/write-emulator-secrets";
-import { APP_ORIGIN, callHttp, db, hostSession } from "./support";
+import { APP_ORIGIN, callHttp, db, errorOf, hostSession } from "./support";
 
 // H10 (LLD 5 section 3.1, LLD 3 section 6.1): createGame accepted writes the six Store documents, the host's player is
 // under `hostId`, the invite URL is `{APP_ORIGIN}/g/{gameId}`, the same key replays with the same ids, a bad name is a
@@ -51,6 +51,21 @@ test("H10 a bad host name is a typed rejection body with a version", async () =>
   const res = RejectionSchema.parse(await host.call("createGame", body(host, crypto.randomUUID(), "x".repeat(200))));
   expect(["CONTENT_REJECTED", "INVALID_ARGUMENT"]).toContain(res.reason);
   expect(res.version).toBeGreaterThanOrEqual(0);
+});
+
+test("H10 the real createGame carries settings.pack and rejects an unknown id as a shape failure before the handler", async () => {
+  const host = await hostSession();
+  const adult = CreateGameResponseSchema.parse(await host.call("createGame", { ...body(host), settings: { pack: "adult" } }));
+  expect(adult.ok).toBe(true);
+  if (!adult.ok) throw new Error("unreachable");
+  const stored = (await db.doc(`games/${adult.gameId}`).get()).data() as { settings?: { pack?: string } };
+  expect(stored.settings?.pack).toBe("adult");
+
+  // A malformed `pack` fails CreateGameRequestSchema's shape gate: invalid-argument, no rejection body and no game.
+  const before = await gamesOf(host.uid);
+  const err = await errorOf(host.call("createGame", { ...body(host), settings: { pack: "teen" } }));
+  expect(err?.code).toBe("functions/invalid-argument");
+  expect(await gamesOf(host.uid)).toHaveLength(before.length);
 });
 
 test("H10 create_uid and create_ip deny at N+1 with RATE_LIMITED and write no game", async () => {
