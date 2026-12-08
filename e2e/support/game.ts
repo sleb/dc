@@ -98,6 +98,10 @@ export async function writeCards(page: Page): Promise<void> {
     if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
     await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
   }
+  // The last fill leaves focus in its row, so the blur flush never runs and the final debounce races the previous save.
+  // A player leaves the field before tapping Finish; mirror that, then wait for the server count to reach zero.
+  await page.keyboard.press("Tab");
+  await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
   const finish = page.getByRole("button", { name: "Finish writing" });
   await expect(finish).toBeEnabled({ timeout: 30_000 });
   await finish.click();
