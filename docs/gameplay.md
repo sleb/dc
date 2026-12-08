@@ -39,7 +39,7 @@ The built-in reserve is sized to the record length, not to the typical game. Wit
 | 7 / 5 | 220 | 223 | only the final round repeats |
 | 10 / 4 | 250 | 349 | no repeat through round 20; repeats start in the tail |
 
-So the pack covers a full record-length game at 4 to 6 players; a 7-player record repeats only in its final round, and 8–10 player record games are the accepted tail. This is the envelope the reserve is built to; the mechanics that enforce it arrive with 5.11 (designed; see the status note under "Content").
+So the family reserve covers a full record-length game at the default target for the table size (4/T8, 5/T7, 6/T6); at 7/T5 (the default) only the final round repeats, and 8–10 player record games at their default target are the accepted tail. A host-raised target shortens the no-repeat range: 5 players at target 10 need 219 unique red cards against 200, and 6 players at target 7 need 227 against 210. The 150-card reserve stays at that size; the mechanics that enforce the envelope arrive with 5.11 (designed; see the status note under "Content").
 
 ## Setup
 
