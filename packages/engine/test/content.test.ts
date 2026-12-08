@@ -182,4 +182,16 @@ describe("V8 authored order is stable", () => {
     expect([...adult.red]).not.toEqual([...adult.red].sort());
     expect([...adult.green]).not.toEqual([...adult.green].sort());
   });
+
+  test("the authored order is pinned: first and last entries and the family/extras boundary (#134 review)", () => {
+    // Exact entries, so a reverse or deterministic shuffle at load fails, not only a sort.
+    expect(family.red.slice(0, 3)).toEqual(["Pizza", "Tacos", "Sushi"]);
+    expect(family.red.at(-1)).toBe("A yo-yo");
+    expect(family.green.slice(0, 2)).toEqual(["Sticky", "Dangerous"]);
+    expect(family.green.at(-1)).toBe("Utterly baffling");
+    expect(adult.red[family.red.length]).toBe("A hangover");
+    expect(adult.red.at(-1)).toBe("A liquid dinner");
+    expect(adult.green[family.green.length]).toBe("Unreasonably horny");
+    expect(adult.green.at(-1)).toBe("Dirtier than expected");
+  });
 });
