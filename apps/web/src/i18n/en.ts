@@ -248,7 +248,7 @@ export const en = {
   "write.redCount": "Red cards ({n} of {max} written)",
   "write.stillToGo": "Still to go: {red} red",
   "write.redWhat": "Red cards are nouns you write: a person, place, thing, event or idea. For example, \"The DMV\".",
-  "write.greenWhat": "Green cards are adjectives from the pack. For example, \"Sticky\".",
+  "write.greenWhat": "Green cards are adjectives or adjective phrases from the pack. For example, \"Sticky\".",
   "write.legacy": "This game predates the card pack and can't be finished here. The host must end it.",
   "write.redRow": "Red card {n}",
   "write.removeRed": "Remove red card {n}",

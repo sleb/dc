@@ -102,7 +102,7 @@ interface Player {
   status: PlayerStatus;
   hand: CardId[]; scorePile: CardId[];    // scorePile holds green cards
   writeTarget: { red: number; green: number } | null; // null in LOBBY (a seat is `writing` before startGame)
-  writeProgress: { red: number; green: number };      // counts in the saved draft (section 4.1); a full draft reads {0,0} still to write
+  writeProgress: { red: number; green: number };      // counts in the saved draft (section 4.1); a full draft has writeProgress === writeTarget, so cardsStillToWrite (9.5) is {0,0} while the seat is still `writing`
   powerUsage: { writeIn: boolean; redraw: boolean };  // server-only; enforces once-per-game (E16). Projected only to its owner (section 14, K-A)
 }
 

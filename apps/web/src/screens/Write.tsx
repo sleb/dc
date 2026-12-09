@@ -121,9 +121,10 @@ export function Write({ draft }: WriteProps = {}) {
     );
   }
 
-  // A full draft does not finish writing (LLD 7 section 6.3): say so plainly and name the next step. A plain paragraph, not a
-  // live region, so the save state stays the screen's one `role="status"`.
-  const fullDraft = live.you.status === "writing" && live.you.cardsLeft !== null && live.you.cardsLeft.red === 0;
+  // A full draft does not finish writing (LLD 7 section 6.3): say so plainly and name the next step. Shown only when Finish is
+  // actually available, so a dirty local edit cannot be told the draft is done. A plain paragraph, not a live region, so the
+  // save state's `role="status"` is not disturbed (a late joiner banner has one too).
+  const readyToFinish = canFinish;
 
   const showExamples = async () => {
     if (examples !== null) {
@@ -204,7 +205,7 @@ export function Write({ draft }: WriteProps = {}) {
         <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>
       )}
       <p role="status">{t(STATUS[draftStatus(state)])}</p>
-      {fullDraft && <p>{t("write.allWritten")}</p>}
+      {readyToFinish && <p>{t("write.allWritten")}</p>}
       <Button disabled={!canFinish} onClick={() => void store.finish()}>{t("write.finish")}</Button>
     </Screen>
   );
