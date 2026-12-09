@@ -104,6 +104,35 @@ describe("HostConsole access and contents", () => {
   });
 });
 
+// B1–B4 (LLD 7 sections 7.2, 7.5): the console's way back is a real link, stacked under the title and first in tab order.
+describe("HostConsole back link", () => {
+  /** The screen's tabbables in DOM order: the tab stops a browser would walk, minus disabled controls. */
+  const tabbables = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      (el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0,
+    );
+
+  test("B1-B3 a fresh mount at /g/:id/host has a Back to the game link to /g/:id, first in tab order and keyboard reachable", async () => {
+    // No in-app history: the mount is at the console's own URL, so only a real link can get back.
+    const v = await host();
+    const screen = v.container.querySelector<HTMLElement>('[data-screen="host-console"]')!;
+    const link = v.getByRole("link", { name: "Back to the game" });
+    expect(link.getAttribute("href")).toBe(`/g/${G}`);
+    // The header stacks the link under the h1 in the left column; Share keeps the right slot.
+    expect(tabbables(screen)[0]).toBe(link);
+    expect(tabbables(screen)).toContain(v.getByRole("button", { name: "Share" }));
+    expect((link as HTMLAnchorElement).tabIndex).toBe(0);
+    link.focus();
+    expect(document.activeElement).toBe(link);
+  });
+
+  test("B4 clicking the link navigates to /g/:id", async () => {
+    const v = await host();
+    await click(v.getByRole("link", { name: "Back to the game" }));
+    expect(v.at()).toBe(`/g/${G}`);
+  });
+});
+
 // H3 (LLD 7 section 9.4): remove a player, one command, NOT_FOUND copy, the slot spinner.
 describe("HostConsole remove player", () => {
   test("H3 confirm, one removePlayer on the host slot, NOT_FOUND copy and the slot spinner", async () => {
