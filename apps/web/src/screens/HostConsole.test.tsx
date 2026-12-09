@@ -295,6 +295,20 @@ describe("HostConsole pass judging", () => {
     expect(v.sent()).toEqual([["passJudging", {}]]);
     expect(v.f.calls.at(-1)!.request.expectedVersion).toBe(v.game.store.get().view!.version);
   });
+
+  test("H6 a host who is also the judge sees Pass judging and sends one passJudging with expectedVersion", async () => {
+    const v = await host("judging__host");
+    const hostId = "p_aaaaaaaa";
+    await v.push(withView("judging__host", (view) => {
+      const player = view as Extract<typeof view, { audience: "player" }>;
+      return { ...player, you: { ...player.you, isJudge: true }, round: { ...player.round!, judgeId: hostId } };
+    }));
+    expect(v.getByRole("button", { name: "Pass judging" })).toBeDefined();
+    await press(v, "Pass judging");
+    await pressIn(v, "Pass judging?", "Pass judging");
+    expect(v.sent()).toEqual([["passJudging", {}]]);
+    expect(v.f.calls.at(-1)!.request.expectedVersion).toBe(v.game.store.get().view!.version);
+  });
 });
 
 // H7 (LLD 3 section 6.4, API15): end is confirmed; delete needs the typed code, one key, and NOT_FOUND is success.

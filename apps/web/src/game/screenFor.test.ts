@@ -21,8 +21,9 @@ test("T7 the audience and the turn choose the screen", () => {
   expect(screenFor(view("lobby__host"))).toBe("lobby");
   const base = view("lobby__player") as Extract<GameViewLoose, { audience: "player" }>;
   const at = (turn: string, isJudge = false) => screenFor({ ...base, you: { ...base.you, turn, isJudge } });
-  const screens: Record<string, string> = { lobby: "lobby", write: "write", ready: "ready", submit: "hand", submitted: "submitted", judge: "judgeReveal", wait: "judgingWait", sit_out: "sitOut", paused: "paused", over: "over" };
+  const screens: Record<string, string> = { lobby: "lobby", write: "write", ready: "ready", submit: "hand", submitted: "submitted", judge: "judgeReveal", judge_wait: "judgingWait", wait: "judgingWait", sit_out: "sitOut", paused: "paused", over: "over" };
   for (const turn of YOU_TURNS) expect([turn, at(turn) as string]).toEqual([turn, screens[turn]!]);
+  expect(at("judge_wait", true)).toBe("judgingWait"); // a judge is never judge_wait, but the mapping does not depend on isJudge
   expect(at("wait", true)).toBe("judgeWait");
   expect(at("something_new")).toBe("unknown");
   expect(DEPARTED_REASONS.length).toBeGreaterThan(0);

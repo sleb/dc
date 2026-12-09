@@ -264,7 +264,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(v.sent()).toEqual([]);
   });
 
-  test("a non-judge sees the same order read-only; Yours is only their own card and only when they played", async () => {
+  test("a non-judge sees the same order read-only; Yours is only their own card and only when they played; the wait names the judge", async () => {
     const submitter = await render("judging__player-submitter");
     expect(screen(submitter)).toBe("judgingWait");
     expect(revealIds(submitter)).toEqual(live("judging__player-submitter").round!.reveal!.map((c) => c.submissionId));
@@ -272,10 +272,20 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(submitter.getByRole("group", { name: "3 cards in. Pick your favorite." })).toBeDefined();
     const own = cards(submitter).filter((c) => c.textContent?.includes("Yours"));
     expect(own.map((c) => c.getAttribute("data-submission-id"))).toEqual(["c_000000008i"]);
-    expect(submitter.container.textContent).toContain("Waiting for the judge to pick");
+    expect(submitter.container.textContent).toContain("Waiting on Name1 to pick a winner");
+    submitter.unmount();
 
     const spectator = await render("judging__player-non-submitter");
     expect(cards(spectator).filter((c) => c.textContent?.includes("Yours"))).toHaveLength(0);
+    expect(spectator.container.textContent).toContain("Waiting on Name1 to pick a winner");
+    spectator.unmount();
+
+    // A judge id missing from `players[]` must not render "Waiting on (blank) to pick".
+    const missing = await render("judging__player-submitter");
+    const view = live("judging__player-submitter") as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const orphan = { ...view, version: 10, round: { ...view.round!, judgeId: "p_aaaaaaaz" } };
+    await missing.push({ ...parsed("judging__player-submitter"), version: 10, view: orphan } as ViewDocLoose);
+    expect(missing.container.textContent).toContain("Waiting on the judge to pick a winner");
   });
 });
 
