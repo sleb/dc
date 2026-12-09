@@ -7,7 +7,7 @@ import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
-import { AnnounceContext, useAnnounce } from "../ui/announce";
+import { AnnounceContext, useAnnounce, useAnnouncer } from "../ui/announce";
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
@@ -156,7 +156,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
 export function Game({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
   const game = useContext(GameContext);
-  const [announced, setAnnounced] = useState("");
+  const { message, announce } = useAnnouncer();
   const body = () => {
     if (!s || s.status === "resolving" || s.status === "redeeming")
       return (
@@ -179,10 +179,10 @@ export function Game({ gameId }: { gameId: string }) {
   };
   const terminal = s?.status === "gone" || s?.status === "departed";
   return (
-    <AnnounceContext value={setAnnounced}>
+    <AnnounceContext value={announce}>
       {body()}
       {!terminal && <GameSheets gameId={gameId} />}
-      <LiveRegion>{announced}</LiveRegion>
+      <LiveRegion>{message}</LiveRegion>
     </AnnounceContext>
   );
 }

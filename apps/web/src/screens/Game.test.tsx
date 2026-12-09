@@ -95,7 +95,7 @@ describe("GameBody", () => {
     const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
 
-    const live = [...v.container.querySelectorAll("[aria-live]")];
+    const live = [...v.container.querySelectorAll('[aria-live="polite"].sr-only')];
     expect(live).toHaveLength(1);
     expect(live[0]!.textContent).toBe("Round 2 is in.");
     const toast = v.container.querySelector("[data-result]")!;
@@ -231,21 +231,33 @@ describe("Game router", () => {
     expect(v.queryByRole("dialog")).toBeNull();
   });
 
-  // C5 (LLD 7 section 9.2): a share-sheet copy announces through the game route's one region.
-  test("C5 a share-sheet copy announces once through the game route's live region", async () => {
+  // C5 (LLD 7 section 9.2): a share-sheet copy announces in the dialog's region, and a repeat still changes it.
+  test("C5 a share-sheet copy announces in the dialog's region and a repeat still changes it", async () => {
     const v = await renderGame(<Game gameId={G} />, "lobby__player");
-    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1); // the route shell at rest
     await act(async () => openSheet({ kind: "share", gameId: G, roomCode: "BCDF" }));
-    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Copy invite link" })));
-    expect(v.container.querySelector('[aria-live="polite"]')?.textContent).toBe("Copied");
-    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
+    const dialog = v.getByRole("dialog");
+    const dialogRegion = () => dialog.querySelector('[aria-live="polite"].sr-only');
+    const routeRegion = () => [...v.container.querySelectorAll('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"));
+    expect(dialogRegion()).not.toBeNull();
+    expect(routeRegion()).not.toBeNull();
+    const link = v.getByRole("button", { name: "Copy invite link" });
+    await act(async () => void fireEvent.click(link));
+    await v.settle();
+    expect(dialogRegion()?.textContent).toBe("Copied");
+    expect(routeRegion()?.textContent).toBe("");
+    await act(async () => void fireEvent.click(link));
+    expect(dialogRegion()?.textContent).toBe("");
+    await v.settle();
+    expect(dialogRegion()?.textContent).toBe("Copied");
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(2); // the route shell plus the open dialog
   });
 
-  // C9: the game route shell owns one region even when GameBody is not mounted.
-  test("C9 the game route has exactly one live region outside GameBody", async () => {
+  // C9: the game route shell owns one explicit region even when GameBody is not mounted.
+  test("C9 the game route has exactly one explicit live region outside GameBody", async () => {
     sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "needsLink", gameId: G, reason: "revoked" } } }));
     const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
     expect(screen(v)).toBe("needs-link");
-    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1);
   });
 });

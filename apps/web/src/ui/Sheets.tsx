@@ -53,7 +53,7 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
   return (
     <Dialog title={t("saveLink.title")} onClose={closeSheet}>
       <p>{t("saveLink.body")}</p>
-      <CopyButton text={link} label={t("link.copy")} />
+      <CopyButton text={link} label={t("link.copy")} look="primary" />
       {services.share && <Button look="ghost" onClick={() => void services.share?.({ url: link }).catch(() => {})}>{t("link.share")}</Button>}
       <Button look="ghost" onClick={closeSheet}>{t("saveLink.continue")}</Button>
     </Dialog>

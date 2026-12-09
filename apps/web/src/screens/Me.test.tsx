@@ -24,6 +24,7 @@ describe("Me", () => {
     const v = await seat();
     expect(v.container.textContent).toContain("Name1");
     await press(v, "Copy personal link");
+    await v.settle();
     expect(v.fake.calls("copy")).toEqual([["copy", `https://dc.test/g/${G}#k=${SECRET}`]]);
     expect(shown(v.getByRole("button", { name: "Copy personal link" }))).toBe("Copied");
     expect(region(v)).toBe("Copied");
@@ -41,6 +42,7 @@ describe("Me", () => {
     });
     const button = v.getByRole("button", { name: "Copy personal link" });
     await press(v, "Copy personal link");
+    await v.settle();
     expect(shown(button)).toBe("Couldn't copy");
     expect(region(v)).toBe("Try again.");
     expect((button as HTMLButtonElement).disabled).toBe(false);
@@ -49,10 +51,10 @@ describe("Me", () => {
     expect(shown(button)).toBe("Couldn't copy");
   });
 
-  // C9: the Me route shell owns exactly one live region.
-  test("C9 the Me route has exactly one live region", async () => {
+  // C9: the Me route shell owns exactly one explicit live region.
+  test("C9 the Me route has exactly one explicit live region", async () => {
     const v = await seat();
-    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1);
   });
 
   test("T9 with no stored link it says to ask the host", async () => {

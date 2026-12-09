@@ -18,7 +18,8 @@ const pressIn = (v: View, dialogName: string | RegExp, name: string | RegExp) =>
   return click(within(dialog).getByRole("button", { name }));
 };
 const shown = (button: HTMLElement) => [...button.querySelectorAll("span")].find((label) => !label.className.includes("invisible"))?.textContent;
-const region = (v: View) => v.container.querySelector('[aria-live="polite"]')?.textContent;
+const region = (v: View) => [...v.container.querySelectorAll('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"))?.textContent;
+const dialogRegion = (dialog: HTMLElement) => dialog.querySelector('[aria-live="polite"].sr-only')?.textContent;
 const host = (fixture = "submitting__host", opts: Parameters<typeof renderGame>[2] = {}) =>
   renderGame(<HostConsole gameId={G} />, fixture, { ...opts, path: `/g/${G}/host` });
 
@@ -130,9 +131,11 @@ describe("HostConsole reissue link", () => {
     expect(sheet.textContent).toContain(`https://dc.test/g/${G}#k=`);
     const copy = within(sheet).getByRole("button", { name: "Copy link" });
     await click(copy);
+    await v.settle();
     expect(v.fake.calls("copy")).toHaveLength(1);
     expect(shown(copy)).toBe("Copied");
-    expect(region(v)).toBe("Copied");
+    expect(dialogRegion(sheet)).toBe("Copied");
+    expect(region(v)).toBe("");
     expect(sheet.textContent).toContain(`https://dc.test/g/${G}#k=`);
   });
 
@@ -148,18 +151,20 @@ describe("HostConsole reissue link", () => {
     const sheet = v.getByRole("dialog", { name: "New link for Name1" });
     const copy = within(sheet).getByRole("button", { name: "Copy link" });
     await click(copy);
+    await v.settle();
     expect(shown(copy)).toBe("Couldn't copy");
-    expect(region(v)).toBe("Try again.");
+    expect(dialogRegion(sheet)).toBe("Try again.");
+    expect(region(v)).toBe("");
     expect((copy as HTMLButtonElement).disabled).toBe(false);
     expect(sheet.querySelector("[data-new-link]")?.textContent).toContain(`https://dc.test/g/${G}#k=`);
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 40)));
     expect(shown(copy)).toBe("Couldn't copy");
   });
 
-  // C9: the host console shell owns exactly one live region.
-  test("C9 the host console has exactly one live region", async () => {
+  // C9: the host console shell owns exactly one explicit live region.
+  test("C9 the host console has exactly one explicit live region", async () => {
     const v = await host();
-    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1);
   });
 
   test("H4 an unknown outcome says to reissue again and never retries", async () => {

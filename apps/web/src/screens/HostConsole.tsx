@@ -10,7 +10,7 @@ import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
 import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { AnnounceContext } from "../ui/announce";
+import { AnnounceContext, useAnnouncer } from "../ui/announce";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
@@ -75,7 +75,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
   const [deletePhase, setDeletePhase] = useState<Phase>("pending");
   const [deleteLimitedUntil, setDeleteLimitedUntil] = useState(0);
   const [reissueLimitedUntil, setReissueLimitedUntil] = useState(0);
-  const [announced, setAnnounced] = useState("");
+  const { message, announce } = useAnnouncer();
   const deleteRef = useRef<{ cancel(): void; kick(): void } | null>(null);
   useEffect(() => () => deleteRef.current?.cancel(), []);
   useEffect(() => {
@@ -276,9 +276,9 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
   );
 
   return (
-    <AnnounceContext value={setAnnounced}>
+    <AnnounceContext value={announce}>
       {screen}
-      <LiveRegion>{announced}</LiveRegion>
+      <LiveRegion>{message}</LiveRegion>
     </AnnounceContext>
   );
 }

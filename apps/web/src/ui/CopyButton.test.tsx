@@ -1,14 +1,36 @@
 import { expect, spyOn, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { fakeServices } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
-import { AnnounceContext } from "./announce";
+import { AnnounceContext, useAnnouncer } from "./announce";
 import { CopyButton } from "./CopyButton";
+import { LiveRegion } from "./LiveRegion";
 
 const labels = (button: HTMLElement) => [...button.querySelectorAll("span")];
 const shown = (button: HTMLElement) => labels(button).find((label) => !label.className.includes("invisible"))?.textContent;
 const click = (el: Element) => act(async () => void fireEvent.click(el));
 const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+function Harness({ children }: { children: ReactNode }) {
+  const { message, announce } = useAnnouncer();
+  return (
+    <AnnounceContext value={announce}>
+      {children}
+      <LiveRegion>{message}</LiveRegion>
+    </AnnounceContext>
+  );
+}
+
+const deferred = () => {
+  let resolve!: () => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
 
 // C1 (LLD 7 section 9.2): a successful copy flips the visible label, reverts, and keeps the accessible name.
 test("C1 success: one copy, the visible label flips to Copied and reverts, the name stays", async () => {
@@ -89,4 +111,67 @@ test("C4 unmounting before the revert clears the timer", async () => {
     setSpy.mockRestore();
     clearSpy.mockRestore();
   }
+});
+
+// C5: overlapping copies are tied to the latest click; a stale result never wins.
+test("C5 a stale failure never overwrites a newer success", async () => {
+  const fake = fakeServices();
+  const pending: ReturnType<typeof deferred>[] = [];
+  fake.services.copy = () => {
+    const d = deferred();
+    pending.push(d);
+    return d.promise;
+  };
+  const v = await renderWith(<Harness><CopyButton text="BCDF" label="Copy room code" revertAfterMs={5000} /></Harness>, { fake });
+  const button = v.getByRole("button", { name: "Copy room code" });
+  const region = () => v.container.querySelector('[aria-live="polite"].sr-only')?.textContent;
+  await click(button);
+  await click(button);
+  expect(pending).toHaveLength(2);
+  // The latest click succeeds first; the older click then fails.
+  await act(async () => {
+    pending[1]!.resolve();
+    await Promise.resolve();
+  });
+  await v.settle();
+  expect(shown(button)).toBe("Copied");
+  expect(region()).toBe("Copied");
+  await act(async () => {
+    pending[0]!.reject(new Error("slow"));
+    await Promise.resolve();
+  });
+  await v.settle();
+  expect(shown(button)).toBe("Copied");
+  expect(region()).toBe("Copied");
+});
+
+test("C5 a stale success never overwrites a newer failure", async () => {
+  const fake = fakeServices();
+  const pending: ReturnType<typeof deferred>[] = [];
+  fake.services.copy = () => {
+    const d = deferred();
+    pending.push(d);
+    return d.promise;
+  };
+  const v = await renderWith(<Harness><CopyButton text="BCDF" label="Copy room code" revertAfterMs={5000} /></Harness>, { fake });
+  const button = v.getByRole("button", { name: "Copy room code" });
+  const region = () => v.container.querySelector('[aria-live="polite"].sr-only')?.textContent;
+  await click(button);
+  await click(button);
+  expect(pending).toHaveLength(2);
+  // The latest click fails first; the older click then succeeds.
+  await act(async () => {
+    pending[1]!.reject(new Error("fast"));
+    await Promise.resolve();
+  });
+  await v.settle();
+  expect(shown(button)).toBe("Couldn't copy");
+  expect(region()).toBe("Try again.");
+  await act(async () => {
+    pending[0]!.resolve();
+    await Promise.resolve();
+  });
+  await v.settle();
+  expect(shown(button)).toBe("Couldn't copy");
+  expect(region()).toBe("Try again.");
 });
