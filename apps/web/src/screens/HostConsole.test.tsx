@@ -301,9 +301,10 @@ describe("HostConsole pass judging", () => {
     const hostId = "p_aaaaaaaa";
     await v.push(withView("judging__host", (view) => {
       const player = view as Extract<typeof view, { audience: "player" }>;
-      return { ...player, you: { ...player.you, isJudge: true }, round: { ...player.round!, judgeId: hostId } };
+      return { ...player, you: { ...player.you, turn: "judge", isJudge: true }, round: { ...player.round!, judgeId: hostId } };
     }));
-    expect(v.getByRole("button", { name: "Pass judging" })).toBeDefined();
+    expect(v.container.querySelector("[data-screen]")?.getAttribute("data-screen")).toBe("host-console");
+    expect((v.getByRole("button", { name: "Pass judging" }) as HTMLButtonElement).disabled).toBe(false);
     await press(v, "Pass judging");
     await pressIn(v, "Pass judging?", "Pass judging");
     expect(v.sent()).toEqual([["passJudging", {}]]);

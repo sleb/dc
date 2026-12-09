@@ -317,7 +317,7 @@ Notes on V3 and "opaque ids". `submissionId = cardId` (LLD 1 3.1) and card ids a
              "submittedBy": ["p_a1b", "p_c2d"],
              "reveal": [ { "submissionId": "c_q7w", "text": "Pizza", "pitch": null },
                          { "submissionId": "c_t4e", "text": "The DMV", "pitch": "ask anyone" } ] },
-  "you": { "playerId": "p_a1b", "turn": "wait", "hand": [ /* 7 cards, own */ ],
+  "you": { "playerId": "p_a1b", "turn": "judge_wait", "hand": [ /* 7 cards, own */ ],
            "yourSubmission": { "cardId": "c_q7w", "text": "Pizza", "pitch": null }, "...": "..." }, "...": "..." }
 ```
 
