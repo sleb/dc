@@ -95,7 +95,7 @@ describe("Write", () => {
     expect(v.getByText("Red cards (0 of 10 written)")).toBeDefined();
     expect(v.getByText("Still to go: 10 red")).toBeDefined();
     expect(v.getByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".')).toBeDefined();
-    expect(v.getByText('Green cards are adjectives from the pack. For example, "Sticky".')).toBeDefined();
+    expect(v.getByText('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".')).toBeDefined();
     expect(v.getByLabelText("Red card 1")).toBeDefined();
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.getByRole("button", { name: "Add a card" })).toBeDefined();
@@ -217,7 +217,7 @@ describe("Write", () => {
     expect(v.queryByRole("button", { name: "Finish writing" })).toBeNull();
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.queryByText(/^Red cards are nouns you write/)).toBeNull();
-    expect(v.queryByText(/^Green cards are adjectives from the pack/)).toBeNull();
+    expect(v.queryByText(/^Green cards are adjectives or adjective phrases from the pack/)).toBeNull();
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
   });
 
@@ -234,13 +234,32 @@ describe("Write", () => {
     const draft = { red: Array.from({ length: 10 }, (_, i) => `Red ${i + 1}`), green: ["Green 1", "Green 2", "Green 3"] };
     await v.push({ ...doc, version: doc.version + 1, draftSeq: 1, draft, view: { ...view, you: { ...view.you, cardsLeft: { red: 0, green: 0 } } } });
     // W7: a full draft while status is still writing says so, says saving is not finishing, and names Finish writing.
-    expect(v.getByText(/^All your cards are written\./)).toBeDefined();
+    const prompt = v.getByText(/^All your cards are written\./);
+    expect(prompt).toBeDefined();
     expect(v.getByText(/Saving doesn't finish writing/)).toBeDefined();
     expect(v.getByText(/tap Finish writing when you're ready/)).toBeDefined();
-    expect(v.getByRole("status").textContent).not.toContain("All your cards are written"); // a plain paragraph, not the live region
+    // A plain paragraph outside every live region, so a future live-region change fails here.
+    expect(prompt.tagName).toBe("P");
+    expect(prompt.closest('[role="status"], [aria-live]')).toBeNull();
     expect(finish().disabled).toBe(false);
     await click(v, "Finish writing");
     expect(v.sent()).toEqual([["finishWriting", {}]]);
+  });
+
+  test("W7 the full-draft prompt follows Finish: a dirty local edit hides it until the draft is clean again", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const doc = packGame("writing__player-writer");
+    const view = { ...(doc.view as LivePlayer), version: doc.view!.version + 1 };
+    const draft = { red: Array.from({ length: 10 }, (_, i) => `Red ${i + 1}`), green: ["Green 1", "Green 2", "Green 3"] };
+    await v.push({ ...doc, version: doc.version + 1, draftSeq: 1, draft, view: { ...view, you: { ...view.you, cardsLeft: { red: 0, green: 0 } } } });
+    expect(v.queryByText(/^All your cards are written/)).not.toBeNull();
+    // One card short locally but not yet saved: the server still says 0 left, so the prompt must not claim the draft is done.
+    await type(v, "Red card 1", "");
+    expect(v.queryByText(/^All your cards are written/)).toBeNull();
+    // Back to the saved draft: clean again, and the prompt returns without a save.
+    await type(v, "Red card 1", "Red 1");
+    expect(v.queryByText(/^All your cards are written/)).not.toBeNull();
   });
 
   test("W7 the full-draft prompt is absent once the player is ready", async () => {

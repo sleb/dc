@@ -16,6 +16,7 @@ describe("view semantics (LLD 2 sections 4.2, 5.1-5.3)", () => {
       const v = player(name);
       expect([name, v.phase]).toEqual([name, "LOBBY"]);
       expect([name, v.players.every((p) => p.status === "writing")]).toEqual([name, true]);
+      expect([name, v.players.every((p) => p.cardsLeft === null)]).toEqual([name, true]);
       expect([name, v.you.turn]).toEqual([name, "lobby"]);
       expect([name, v.you.cardsLeft]).toEqual([name, null]);
       expect([name, v.you.writeTarget]).toEqual([name, null]);
@@ -35,6 +36,14 @@ describe("view semantics (LLD 2 sections 4.2, 5.1-5.3)", () => {
         if (v.phase === "WRITING" || v.phase === "PLAYING") expect([name, p.id, p.status === "writing"]).toEqual([name, p.id, p.cardsLeft !== null]);
       }
     }
+  });
+
+  // V2: a full saved draft reads `{0,0}` while the seat is still `writing`; saving is not finishing, so the count stays non-null.
+  test("V2 a full draft reads cardsLeft {0,0} while the seat is still writing", () => {
+    const writer = player("writing__player-writer");
+    const full = { ...writer, you: { ...writer.you, cardsLeft: { red: 0, green: 0 } } };
+    expect([full.you.status, full.you.turn, full.you.cardsLeft]).toEqual(["writing", "write", { red: 0, green: 0 }]);
+    expect(full.you.cardsLeft).not.toBeNull();
   });
 
   // V2, the four named views: writer (counts left), ready (none), active (none), late joiner (counts left while PLAYING).
