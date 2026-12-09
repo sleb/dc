@@ -3,7 +3,7 @@
 // lobby and round headers; everyone else is sent back to the game.
 import type { GameViewLoose } from "@dc/contracts";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Redirect } from "wouter";
+import { Link, Redirect } from "wouter";
 import { useServices } from "../app/services";
 import type { Message } from "../commands/client";
 import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
@@ -144,7 +144,10 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
   const screen = (
     <Screen id="host-console">
       <header className="flex items-start justify-between gap-2">
-        <Title>{t("screen.hostConsole")}</Title>
+        <div className="flex flex-col gap-1">
+          <Title>{t("screen.hostConsole")}</Title>
+          <Link href={`/g/${gameId}`} className="underline">{t("me.back")}</Link>
+        </div>
         <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       </header>
       <p>{t("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
