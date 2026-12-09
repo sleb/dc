@@ -24,7 +24,7 @@ packages/engine/src/project/
   fanout.ts         # fanOut, fanOutWith (test seam), assertViewDoc, sameContent, draftRegion, ViewWrite, the region field lists
   size.ts           # utf8Length (the PJ14 counter)
   feed.ts           # toRoundDoc, projectFeed
-  rev.ts            # export const PROJECTOR_REV = 2
+  rev.ts            # export const PROJECTOR_REV = 3
 
 privacy-test/               # section 11: repo-level test root; imports @dc/engine and @dc/engine/test-support/*
 ```
@@ -211,7 +211,7 @@ There is deliberately no `result` field (the HLD's representative view had one).
 `you.turn` is computed once, here (`turn.ts`, `youTurn`), so the client never derives rules (C1, LLD 0 open question 5). Precedence as built (#28), first match wins: LOBBY; `over` (FINISHED or ENDED, which also beats a late joiner's `write`); `write` or `ready`; `paused`; `sit_out`; then the judge or submission state. A PLAYING game with no round (never the case once settled) falls back to `wait`.
 
 ```ts
-type YouTurn = "lobby" | "write" | "ready" | "submit" | "submitted" | "judge" | "wait" | "sit_out" | "paused" | "over";
+type YouTurn = "lobby" | "write" | "ready" | "submit" | "submitted" | "judge" | "judge_wait" | "wait" | "sit_out" | "paused" | "over";
 ```
 
 | Phase and state | `turn` |
@@ -224,8 +224,10 @@ type YouTurn = "lobby" | "write" | "ready" | "submit" | "submitted" | "judge" | 
 | SUBMITTING, judge | `wait` |
 | SUBMITTING, non-judge, no submission / has submission | `submit` / `submitted` |
 | JUDGING, judge | `judge` |
-| JUDGING, non-judge | `wait` |
+| JUDGING, non-judge | `judge_wait` |
 | FINISHED, ENDED | `over` |
+
+**As built (#123).** `judge_wait` separates "waiting on the judge to pick" from "others are still submitting"; the latter is `submitted` for a non-last submitter and `submit` for one who has not played. The last player to confirm closes the round in the same command (LLD 1 8.2 slot 4), so they never observe `submitted`: they go straight from `submit` to `judge_wait`. `wait` remains only for the SUBMITTING judge and the no-round fallback. `you.turn` is own-only (section 5.2) and the new value carries no data beyond the enum member. No timer and no nudge: the host's "Pass judging" control is the documented way out of an idle judge (gameplay.md "Stalled judge", LLD 7 7.4); a nudge and "show how long" are deferred to #139.
 
 ## 5. Redaction tables
 
@@ -402,6 +404,7 @@ At the game's scale the money is negligible either way (tech-stack section 10); 
 - The aggregate document carries `store.viewsRev` (LLD 3 2.2; it is not part of the Engine's `Game`). **Store contract (K-F, implemented by LLD 3):** on every user command, accepted with or without an aggregate change (and every aggregate-changing system command; a no-op `markReminded` writes nothing), if `store.viewsRev !== PROJECTOR_REV` (behind after a deploy; ahead after a rollback to older code, which fails safe by rebuilding everything, and which should still ship a higher constant so clients do not discard its docs) the Store runs `fanOut` with `storedRev = store.viewsRev` and writes `store.viewsRev = PROJECTOR_REV` in the same transaction, so the first command of any kind after a projector deploy (a draft-only `saveDraft` included) rewrites every doc once. Each written `ViewDoc` carries `viewsRev = PROJECTOR_REV`. `PROJECTOR_REV` only increases; a rollback of projector code ships with a higher constant so clients do not discard its docs.
 - Any change to the golden view corpus (section 11.5) must bump `PROJECTOR_REV`. **As built (2.3):** `privacy-test/rev.test.ts` fingerprints the 43 view goldens and the 7 envelope cells of `envelope-cells.ts` (what `fanOut` writes for a player, an unseated host, an enabled and a disabled spectator, a departed and a `gone` doc, and the draft region; sha256 of the sorted-key JSON of every `(cell name, value)`). `rev-pins.json` was generated once with the envelope cells included (rev 1 is unreleased, so that took no bump). The test compares the current fingerprint with `privacy-test/rev-pins.json`, which holds one pin per revision. It fails on a changed corpus without a bump, on a bump without a pin, on a gap, and on a revision below the newest pin; it needs no git state, so it works on batch branches. Changing a golden therefore means: bump `PROJECTOR_REV`, add the new fingerprint as the next pin, and keep the old pins. This replaces the earlier `git diff` wording; P8's `git diff --exit-code` after the tests is unchanged and still catches a snapshot regenerated and left uncommitted. Limits, stated: a view change that no golden covers is not detected; the current pin could be edited in place instead of bumping (review catches it; pin-history immutability in CI is not built); `RoundDoc` is outside the fingerprint (its golden is a snapshot only); and a stored `gone` tombstone cannot be rebuilt by a projector deploy (nothing in `viewersOf(next)` regenerates it).
 **As built (5.12, #136):** the view gained `settings.pack`, so `PROJECTOR_REV` moved to 2 and `rev-pins.json` kept pin 1 and added pin 2 (`183daae3…d00cd218`). A pre-5.12 aggregate with no `pack` is projected as `family`; nothing else in the view reads it.
+**As built (#123):** `you.turn` gained `judge_wait` for a JUDGING non-judge, so `PROJECTOR_REV` moved to 3 and `rev-pins.json` kept pins 1 and 2 and added pin 3 (`71e4a583…e6f57e29`). The 43 view fixtures were regenerated: every envelope's `viewsRev` moved to 3, and the three JUDGING cells with a player view (`judging/host`, `judging/player-submitter`, `judging/player-non-submitter`) changed `you.turn` from `wait` to `judge_wait`. The judge, spectator and unseated-host cells are unchanged apart from the envelope.
 - The skip is decided from `storedRev`, never from a caller's boolean: `fanOut(prev, next, {now, storedRev: 0})` disables it, and there is no flag a caller can set inconsistently with what is stored. **As built (2.4):** `fanOut` takes `{now, storedRev}` (there is no `skipUnchanged` boolean any more, added after review); a doc is skipped only when `storedRev === PROJECTOR_REV`, so a deploy behind or a rollback ahead rewrites every doc by construction, and a caller cannot ask for a skip it has no evidence for. Covered by `fanout.test.ts` (every fixture: an equal `storedRev` skips a version-only step, `0`, `PROJECTOR_REV - 1` and `PROJECTOR_REV + 1` write every doc) and by `store-sim.ts`, whose `commit` passes `store.viewsRev`.
 
 ### 8.3 Size budget
