@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, within } from "@testing-library/react";
+import { Route, Switch } from "wouter";
 import { rejection, renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import { resetSessions } from "../session/sessionStore";
+import { Game } from "./Game";
 import { HostConsole } from "./HostConsole";
 import { JudgeWait } from "./JudgeWait";
 
@@ -106,21 +108,44 @@ describe("HostConsole access and contents", () => {
 
 // B1–B4 (LLD 7 sections 7.2, 7.5): the console's way back is a real link, stacked under the title and first in tab order.
 describe("HostConsole back link", () => {
-  /** The screen's tabbables in DOM order: the tab stops a browser would walk, minus disabled controls. */
+  /** The screen's tab stops in DOM order: focusable controls, minus disabled, hidden, inert and closed-dialog ones. */
   const tabbables = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
-      (el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0,
+      (el) =>
+        !(el as HTMLButtonElement).disabled &&
+        el.tabIndex >= 0 &&
+        !el.closest("[hidden], [inert], dialog:not([open])"),
     );
+  const backLink = (v: View) => v.getByRole("link", { name: "Back to the game" });
 
-  test("B1-B3 a fresh mount at /g/:id/host has a Back to the game link to /g/:id, first in tab order and keyboard reachable", async () => {
+  // The game and its console on one router, so a click moves between them as it does in the app.
+  const GameAndConsole = () => (
+    <Switch>
+      <Route path="/g/:gameId">{(p) => <Game gameId={p.gameId} />}</Route>
+      <Route path="/g/:gameId/host">{(p) => <HostConsole gameId={p.gameId} />}</Route>
+    </Switch>
+  );
+
+  test("B1 a fresh mount at /g/:id/host has a Back to the game link to /g/:id", async () => {
     // No in-app history: the mount is at the console's own URL, so only a real link can get back.
     const v = await host();
+    expect(backLink(v).getAttribute("href")).toBe(`/g/${G}`);
+  });
+
+  test("B2 the link is the first tab stop after the h1, ahead of the Share button", async () => {
+    const v = await host();
     const screen = v.container.querySelector<HTMLElement>('[data-screen="host-console"]')!;
-    const link = v.getByRole("link", { name: "Back to the game" });
-    expect(link.getAttribute("href")).toBe(`/g/${G}`);
+    const link = backLink(v);
+    const h1 = v.getByRole("heading", { level: 1, name: "Host console" });
     // The header stacks the link under the h1 in the left column; Share keeps the right slot.
+    expect(h1.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tabbables(screen)[0]).toBe(link);
     expect(tabbables(screen)).toContain(v.getByRole("button", { name: "Share" }));
+  });
+
+  test("B3 the link is keyboard reachable", async () => {
+    const v = await host();
+    const link = backLink(v);
     expect((link as HTMLAnchorElement).tabIndex).toBe(0);
     link.focus();
     expect(document.activeElement).toBe(link);
@@ -128,7 +153,15 @@ describe("HostConsole back link", () => {
 
   test("B4 clicking the link navigates to /g/:id", async () => {
     const v = await host();
-    await click(v.getByRole("link", { name: "Back to the game" }));
+    await click(backLink(v));
+    expect(v.at()).toBe(`/g/${G}`);
+  });
+
+  test("B1-B4 in-app: arriving from the game, the back link returns to /g/:id", async () => {
+    const v = await renderGame(<GameAndConsole />, "submitting__host", { path: `/g/${G}` });
+    await click(v.getByRole("link", { name: "Host console" }));
+    expect(v.at()).toBe(`/g/${G}/host`);
+    await click(backLink(v));
     expect(v.at()).toBe(`/g/${G}`);
   });
 });
