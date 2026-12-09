@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CommandResponseLoose, GameViewLoose, ViewDocLoose } from "@dc/contracts";
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
@@ -229,5 +229,23 @@ describe("Game router", () => {
     const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
     expect(screen(v)).toBe("departed");
     expect(v.queryByRole("dialog")).toBeNull();
+  });
+
+  // C5 (LLD 7 section 9.2): a share-sheet copy announces through the game route's one region.
+  test("C5 a share-sheet copy announces once through the game route's live region", async () => {
+    const v = await renderGame(<Game gameId={G} />, "lobby__player");
+    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
+    await act(async () => openSheet({ kind: "share", gameId: G, roomCode: "BCDF" }));
+    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Copy invite link" })));
+    expect(v.container.querySelector('[aria-live="polite"]')?.textContent).toBe("Copied");
+    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
+  });
+
+  // C9: the game route shell owns one region even when GameBody is not mounted.
+  test("C9 the game route has exactly one live region outside GameBody", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "needsLink", gameId: G, reason: "revoked" } } }));
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(screen(v)).toBe("needs-link");
+    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
   });
 });

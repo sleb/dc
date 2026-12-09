@@ -10,6 +10,8 @@ beforeEach(resetSessions);
 
 type View = Awaited<ReturnType<typeof renderGame>>;
 const press = (v: View, name: string | RegExp) => act(async () => void fireEvent.click(v.getByRole("button", { name })));
+const shown = (button: HTMLElement) => [...button.querySelectorAll("span")].find((label) => !label.className.includes("invisible"))?.textContent;
+const region = (v: View) => v.container.querySelector('[aria-live="polite"]')?.textContent;
 const seat = (setup: (f: ReturnType<typeof fakeServices>) => void = (f) => void f.seats.set(G, { secret: SECRET, playerId: "p_aaaaaaab" })) => {
   const fake = fakeServices();
   setup(fake);
@@ -23,8 +25,34 @@ describe("Me", () => {
     expect(v.container.textContent).toContain("Name1");
     await press(v, "Copy personal link");
     expect(v.fake.calls("copy")).toEqual([["copy", `https://dc.test/g/${G}#k=${SECRET}`]]);
+    expect(shown(v.getByRole("button", { name: "Copy personal link" }))).toBe("Copied");
+    expect(region(v)).toBe("Copied");
     expect(v.container.innerHTML).not.toContain(SECRET);
     expect(v.container.textContent).not.toMatch(/sign out/i);
+  });
+
+  // C7: a failed copy says so, persists, stays retryable, and the secret stays hidden.
+  test("C7 a failed personal-link copy says Couldn't copy, persists, stays retryable, and the secret stays hidden", async () => {
+    const v = await seat((f) => {
+      f.seats.set(G, { secret: SECRET, playerId: "p_aaaaaaab" });
+      f.services.copy = async () => {
+        throw new Error("denied");
+      };
+    });
+    const button = v.getByRole("button", { name: "Copy personal link" });
+    await press(v, "Copy personal link");
+    expect(shown(button)).toBe("Couldn't copy");
+    expect(region(v)).toBe("Try again.");
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(v.container.innerHTML).not.toContain(SECRET);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 40)));
+    expect(shown(button)).toBe("Couldn't copy");
+  });
+
+  // C9: the Me route shell owns exactly one live region.
+  test("C9 the Me route has exactly one live region", async () => {
+    const v = await seat();
+    expect(v.container.querySelectorAll("[aria-live]")).toHaveLength(1);
   });
 
   test("T9 with no stored link it says to ask the host", async () => {
