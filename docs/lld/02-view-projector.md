@@ -160,10 +160,10 @@ interface PublicSettings {                      // Settings minus writeCountsOve
 
 interface PlayerPublic {
   id: PlayerId; name: string; joinOrder: number;
-  status: PlayerStatus;                         // writing | ready | active | left | removed
+  status: PlayerStatus;                         // writing | ready | active | left | removed; `writing` also in LOBBY, where writeTarget is null (LLD 1 3.2)
   isHost: boolean;                              // player.uid === game.hostId (the uid itself is never exposed, PJ7)
   score: number;                                // scorePile.length
-  cardsLeft: { red: number; green: number } | null;   // selector cardsStillToWrite, only while status == "writing"
+  cardsLeft: { red: number; green: number } | null;   // selector cardsStillToWrite; non-null only while status == "writing" with a non-null writeTarget (null in LOBBY), {0,0} when nothing is left
 }
 
 interface RoundPublic {
@@ -186,8 +186,8 @@ interface YouView {                             // the viewer's own secrets and 
   score: number;
   roomCode: string;                             // shown so players can invite; not given to spectators (R2)
   hand: { id: CardId; text: string }[];         // PLAYING and status == "active" only; [] otherwise
-  writeTarget: { red: number; green: number } | null;
-  cardsLeft: { red: number; green: number } | null;
+  writeTarget: { red: number; green: number } | null;   // own, only while status == "writing" with a target (null in LOBBY)
+  cardsLeft: { red: number; green: number } | null;     // own, same condition; {0,0} while writing with nothing left, not a finished state
   powerUsage: { writeIn: boolean; redraw: boolean };      // own only (PJ5)
   yourSubmission: { cardId: CardId; text: string; pitch: string | null } | null;   // SUBMITTING/JUDGING, own
   myVotes: Record<string, CardId>;              // keys = round numbers as strings, ascending; peoplesChoice only
@@ -240,7 +240,7 @@ Legend: **Y** visible; **own** the viewer's own value only; **-** absent (key om
 | `kind`, `gameId`, `version`, `audience` | Y | Y | Y | Y | Y | Y | `Dp` gets the reduced `DepartedView` only |
 | `phase`, `paused`, `settings`, `target`, `targetFrozen`, `writeCounts` | Y | Y | Y | Y | Y | - | `writeCounts` null before `startGame` |
 | `players[]` (`id`, `name`, `joinOrder`, `status`, `isHost`, `score`) | Y | Y | Y | Y | Y | - | departed players stay listed with `score: 0` |
-| `players[].cardsLeft` | Y | Y | Y | Y | Y | - | non-null only for status `writing` with a non-null `writeTarget` (WRITING, or a late joiner in PLAYING; null in LOBBY, #28); counts, never texts (V4) |
+| `players[].cardsLeft` | Y | Y | Y | Y | Y | - | non-null only for status `writing` with a non-null `writeTarget` (WRITING, or a late joiner in PLAYING; null in LOBBY, #28); `{0,0}` while writing with nothing left; counts, never texts (V4) |
 | `waitingOn` | Y | Y | Y | Y | Y | - | `[]` in LOBBY, FINISHED, ENDED |
 | `round` | Y | Y | Y | Y | Y | - | null outside PLAYING |
 | `round.green`, `number`, `judgeId`, `phase`, `expected` | Y | Y | Y | Y | Y | - | public by gameplay.md (the green card is revealed to all) |
@@ -259,7 +259,7 @@ Legend: **Y** visible; **own** the viewer's own value only; **-** absent (key om
 | `you.hand` | own | own | own | - | - | - | only PLAYING and status `active`; `[]` in every other phase, including FINISHED and ENDED (PJ9) |
 | `you.yourSubmission` | own | - | own | - | - | - | SUBMITTING and JUDGING for a non-judge who submitted; null once the round resolves. The card also appears in `reveal`, which is fine because the owner knows it |
 | `you.powerUsage` | own | own | own | - | - | - | never shown for other players: a visible write-in flag would identify the owner of the write-in card among the reveals (PJ5). It is the only place write-in or redraw usage appears; no `reveal` entry, `players[]` entry, `RoundDoc` or other viewer's doc marks a card or submission as a write-in (K-A) |
-| `you.writeTarget`, `cardsLeft` | own | own | own | - | - | - | status `writing` with a non-null `writeTarget` only (late joiners included); both null in LOBBY, never `{0, 0}` (#28) |
+| `you.writeTarget`, `cardsLeft` | own | own | own | - | - | - | status `writing` with a non-null `writeTarget` only (late joiners included); both null in LOBBY, where a seat is `writing` with no target yet (LLD 1 3.2). `cardsLeft` is `{0, 0}` while writing with nothing left, which is not a finished state: `finishWriting` is what flips the seat to `ready` (#124) |
 | `you.myVotes` | own | own | own | - | - | - | only with `peoplesChoice`; a spectator's votes are held by the client (open question 5) |
 | `you.roomCode` | own | own | own | - | - | - | not in the spectator doc (R2) |
 | `you.turn`, `isJudge`, `isHost`, `score`, `status`, `playerId` | own | own | own | - | - | - | |
@@ -270,7 +270,7 @@ Legend: **Y** visible; **own** the viewer's own value only; **-** absent (key om
 
 | Phase | What the views carry |
 |---|---|
-| LOBBY | Players and statuses, effective target preview, settings, host panel (playability). No `round`, no hands, `you.turn = lobby` |
+| LOBBY | Players and statuses, effective target preview, settings, host panel (playability). No `round`, no hands, `you.turn = lobby`. Every seat's status is `writing` (it has not finished writing) but `writeTarget` and `cardsLeft` are null until `startGame`, so a lobby view is not a bug (#124) |
 | WRITING | `cardsLeft` per writer, `waitingOn` = unfinished writers, own `draft` region. Others' drafts, and every card in the pools, are absent (V4, E8). After `finishWriting` the player sees only `ready`; their own cards are not shown back to them (they are anonymous now) |
 | PLAYING / SUBMITTING | Green card, `expected`, `submittedBy`, own hand and own `yourSubmission`. No texts of anyone else's submission, and no owner/card pairing in any view |
 | PLAYING / JUDGING | `reveal[]` for everyone in `revealOrder` order, `submittedBy`, own hand. No owners (E9) |
