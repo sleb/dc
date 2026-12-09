@@ -13,7 +13,7 @@ export function youTurn(game: Game, player: Player): YouTurn {
   if (round === null) return "wait"; // PLAYING always holds a round once settled; this is only a total fallback
   if (!round.roster.includes(player.id)) return "sit_out";
   const judge = round.judgeId === player.id;
-  if (round.phase === "JUDGING") return judge ? "judge" : "wait";
+  if (round.phase === "JUDGING") return judge ? "judge" : "judge_wait";
   if (judge) return "wait";
   return round.submissions.some((s) => s.playerId === player.id) ? "submitted" : "submit";
 }

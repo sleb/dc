@@ -16,6 +16,7 @@ export function screenFor(v: GameViewLoose): ScreenKey {
     case "submit": return "hand";
     case "submitted": return "submitted";
     case "judge": return "judgeReveal";
+    case "judge_wait": return "judgingWait";
     case "wait": return v.you.isJudge ? "judgeWait" : "judgingWait";
     case "sit_out": return "sitOut";
     case "paused": return "paused";

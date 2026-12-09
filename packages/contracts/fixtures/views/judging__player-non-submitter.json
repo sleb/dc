@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 2,
+  "viewsRev": 3,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 9,
@@ -135,7 +135,7 @@
       "status": "active",
       "isHost": false,
       "isJudge": false,
-      "turn": "wait",
+      "turn": "judge_wait",
       "score": 0,
       "roomCode": "BCDF",
       "hand": [

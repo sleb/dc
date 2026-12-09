@@ -9,7 +9,7 @@ import { NonNegInt } from "./wire";
 export const PHASES = ["LOBBY", "WRITING", "PLAYING", "FINISHED", "ENDED"] as const;
 export const PLAYER_STATUSES = ["writing", "ready", "active", "left", "removed"] as const;
 export const ROUND_PHASES = ["SUBMITTING", "JUDGING"] as const;
-export const YOU_TURNS = ["lobby", "write", "ready", "submit", "submitted", "judge", "wait", "sit_out", "paused", "over"] as const;
+export const YOU_TURNS = ["lobby", "write", "ready", "submit", "submitted", "judge", "judge_wait", "wait", "sit_out", "paused", "over"] as const;
 export const DEPARTED_REASONS = ["left", "removed", "gone"] as const;
 
 export const PhaseSchema = z.enum(PHASES);
