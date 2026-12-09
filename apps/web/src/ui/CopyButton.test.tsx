@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import { fakeServices } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
+import { AnnounceContext } from "./announce";
 import { CopyButton } from "./CopyButton";
 
 const labels = (button: HTMLElement) => [...button.querySelectorAll("span")];
@@ -12,12 +13,19 @@ const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout
 // C1 (LLD 7 section 9.2): a successful copy flips the visible label, reverts, and keeps the accessible name.
 test("C1 success: one copy, the visible label flips to Copied and reverts, the name stays", async () => {
   const fake = fakeServices();
-  const v = await renderWith(<CopyButton text="BCDF" label="Copy room code" revertAfterMs={30} />, { fake });
+  const announced: string[] = [];
+  const v = await renderWith(
+    <AnnounceContext value={(message) => void announced.push(message)}>
+      <CopyButton text="BCDF" label="Copy room code" revertAfterMs={30} />
+    </AnnounceContext>,
+    { fake },
+  );
   const button = v.getByRole("button", { name: "Copy room code" });
   await click(button);
   expect(fake.calls("copy")).toEqual([["copy", "BCDF"]]);
   expect(button.getAttribute("aria-label")).toBe("Copy room code");
   expect(shown(button)).toBe("Copied");
+  expect(announced).toEqual(["Copied"]);
   await wait(60);
   expect(shown(button)).toBe("Copy room code");
 });
