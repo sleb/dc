@@ -11,7 +11,7 @@ beforeEach(resetSessions);
 type View = Awaited<ReturnType<typeof renderGame>>;
 const press = (v: View, name: string | RegExp) => act(async () => void fireEvent.click(v.getByRole("button", { name })));
 const shown = (button: HTMLElement) => [...button.querySelectorAll("span")].find((label) => !label.className.includes("invisible"))?.textContent;
-const region = (v: View) => v.container.querySelector('[aria-live="polite"]')?.textContent;
+const region = (v: View) => v.container.querySelector('[aria-live="polite"].sr-only')?.textContent;
 const seat = (setup: (f: ReturnType<typeof fakeServices>) => void = (f) => void f.seats.set(G, { secret: SECRET, playerId: "p_aaaaaaab" })) => {
   const fake = fakeServices();
   setup(fake);

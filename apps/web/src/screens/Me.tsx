@@ -4,7 +4,7 @@ import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { applyTheme, readTheme, THEME_CHOICES, type ThemeChoice } from "../lib/theme";
-import { AnnounceContext, useAnnouncer } from "../ui/announce";
+import { AnnounceContext, ClearContext, useAnnouncer } from "../ui/announce";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
@@ -28,7 +28,7 @@ export function MeLive({ gameId }: { gameId: string }) {
     if (outcome.kind === "applied") navigate(`/g/${gameId}`);
   };
 
-  const { message, announce } = useAnnouncer();
+  const { message, announce, clear } = useAnnouncer();
 
   const screen = (
     <Screen id="me">
@@ -53,10 +53,12 @@ export function MeLive({ gameId }: { gameId: string }) {
   );
 
   return (
-    <AnnounceContext value={announce}>
-      {screen}
-      <LiveRegion>{message}</LiveRegion>
-    </AnnounceContext>
+    <ClearContext value={clear}>
+      <AnnounceContext value={announce}>
+        {screen}
+        <LiveRegion>{message}</LiveRegion>
+      </AnnounceContext>
+    </ClearContext>
   );
 }
 

@@ -273,11 +273,13 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     const own = cards(submitter).filter((c) => c.textContent?.includes("Yours"));
     expect(own.map((c) => c.getAttribute("data-submission-id"))).toEqual(["c_000000008i"]);
     expect(submitter.container.textContent).toContain("Waiting on Name1 to pick a winner");
+    expect(submitter.container.textContent).not.toContain("Judge:"); // the named wait line is the only judge mention
     submitter.unmount();
 
     const spectator = await render("judging__player-non-submitter");
     expect(cards(spectator).filter((c) => c.textContent?.includes("Yours"))).toHaveLength(0);
     expect(spectator.container.textContent).toContain("Waiting on Name1 to pick a winner");
+    expect(spectator.container.textContent).not.toContain("Judge:");
     spectator.unmount();
 
     // A judge id missing from `players[]` must not render "Waiting on (blank) to pick".

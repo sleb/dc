@@ -253,6 +253,23 @@ describe("Game router", () => {
     expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(2); // the route shell plus the open dialog
   });
 
+  // C9/§9.2: a route-level announcement while a dialog is open lands in the dialog's region, not the cleared route shell.
+  test("C9 a remote announcement while a dialog is open lands in the dialog's region", async () => {
+    const v = await renderGame(<Game gameId={G} />, "paused__judge");
+    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Share" })));
+    const dialog = v.getByRole("dialog");
+    const dialogRegion = () => dialog.querySelector('[aria-live="polite"].sr-only');
+    const routeRegion = () => [...v.container.querySelectorAll('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"));
+    expect(dialogRegion()).not.toBeNull();
+    expect(routeRegion()?.textContent).toBe("");
+    const doc = parsed("paused__judge");
+    const before = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const next = { ...before, version: before.version + 1, waitingOn: [before.you.playerId] };
+    await v.push({ ...doc, version: next.version, view: next } as ViewDocLoose);
+    expect(dialogRegion()?.textContent).toContain("It's your turn");
+    expect(routeRegion()?.textContent).toBe("");
+  });
+
   // C9: the game route shell owns one explicit region even when GameBody is not mounted.
   test("C9 the game route has exactly one explicit live region outside GameBody", async () => {
     sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "needsLink", gameId: G, reason: "revoked" } } }));

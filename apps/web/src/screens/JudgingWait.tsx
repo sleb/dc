@@ -5,7 +5,7 @@ import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { Loading, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, Progress, playerName, useLiveView } from "./roundUi";
+import { GreenCard, Progress, playerName, useLiveView } from "./roundUi";
 
 export function JudgingWait() {
   const game = useGameSession();
@@ -23,7 +23,6 @@ export function JudgingWait() {
         <Title>{t("round.judging", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
-      <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{judgeName === null ? t("round.waitingJudgeUnknown") : t("round.waitingJudge", { name: judgeName })}</p>
       <div role="group" className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>

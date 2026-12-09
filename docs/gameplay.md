@@ -49,7 +49,7 @@ So the family reserve covers a full record-length game at the default target for
 3. The host sets options: the pack (`family` always; `adult` only when the profanity filter is off; the create form's picker is built in 5.13, #137) and the score target (default by player count, see below). Both are frozen when the game starts. Players write 10 red cards each and no green cards. If the game reuses a saved deck, players write only enough red cards to make the game playable; saved decks hold written red cards only, so the pack still supplies the green deck and the reserve.
 4. The host starts the game once at least 3 players have joined.
 5. **Write cards:** Each player privately writes 10 red noun cards ("My first car", "The DMV"). The green cards come from the chosen pack, so players write no green cards. Cards are pooled anonymously and shuffled into a red deck; when that written deck empties, the pack's reserve (150 cards family / 210 adult) is shuffled in once, before any discard reshuffle (built, 5.11). No one sees who wrote what. Players can write over as many sittings as they like; play begins once everyone has finished. Players who get stuck can tap for a few example prompts.
-6. Each player is dealt 7 red cards from the written deck. The first judge is chosen at random. Duplicate texts are accepted: two players can write the same noun, and one hand can hold both cards.
+6. Each player is dealt 7 red cards from the written deck. The first judge is chosen at random. Duplicate texts are accepted: two players can write the same noun, and one hand can hold both cards (pinned by `packages/engine/test/writing.test.ts`).
 
 ## Round flow
 
