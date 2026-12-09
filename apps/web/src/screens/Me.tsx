@@ -4,7 +4,10 @@ import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { applyTheme, readTheme, THEME_CHOICES, type ThemeChoice } from "../lib/theme";
+import { AnnounceContext } from "../ui/announce";
+import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
+import { LiveRegion } from "../ui/LiveRegion";
 import { usePersonalLink } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 
@@ -25,7 +28,9 @@ export function MeLive({ gameId }: { gameId: string }) {
     if (outcome.kind === "applied") navigate(`/g/${gameId}`);
   };
 
-  return (
+  const [announced, setAnnounced] = useState("");
+
+  const screen = (
     <Screen id="me">
       <Title>{t("screen.me")}</Title>
       {!view ? (
@@ -46,17 +51,23 @@ export function MeLive({ gameId }: { gameId: string }) {
       )}
     </Screen>
   );
+
+  return (
+    <AnnounceContext value={setAnnounced}>
+      {screen}
+      <LiveRegion>{announced}</LiveRegion>
+    </AnnounceContext>
+  );
 }
 
 function PersonalLink({ gameId }: { gameId: string }) {
-  const services = useServices();
   const link = usePersonalLink(gameId);
   if (link === undefined) return <Loading rows={1} />;
   if (link === null) return <Note>{t("me.noLink")}</Note>;
   return (
     <>
       <Note>{t("saveLink.body")}</Note>
-      <Button look="ghost" onClick={() => void services.copy(link).catch(() => {})}>{t("link.copy")}</Button>
+      <CopyButton text={link} label={t("link.copy")} />
     </>
   );
 }

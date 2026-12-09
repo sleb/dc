@@ -10,7 +10,10 @@ import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
 import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
+import { AnnounceContext } from "../ui/announce";
+import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
+import { LiveRegion } from "../ui/LiveRegion";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { packLine } from "./gameLabels";
@@ -72,6 +75,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
   const [deletePhase, setDeletePhase] = useState<Phase>("pending");
   const [deleteLimitedUntil, setDeleteLimitedUntil] = useState(0);
   const [reissueLimitedUntil, setReissueLimitedUntil] = useState(0);
+  const [announced, setAnnounced] = useState("");
   const deleteRef = useRef<{ cancel(): void; kick(): void } | null>(null);
   useEffect(() => () => deleteRef.current?.cancel(), []);
   useEffect(() => {
@@ -137,7 +141,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
     setConfirm(null);
   };
 
-  return (
+  const screen = (
     <Screen id="host-console">
       <header className="flex items-start justify-between gap-2">
         <Title>{t("screen.hostConsole")}</Title>
@@ -256,7 +260,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       {confirm?.kind === "newLink" && (
         <Dialog title={t("host.reissueNew", { name: confirm.player.name })} onClose={close}>
           <p data-new-link className="break-all">{confirm.url}</p>
-          <Button look="ghost" onClick={() => void services.copy(confirm.url).catch(() => {})}>{t("host.copyLink")}</Button>
+          <CopyButton text={confirm.url} label={t("host.copyLink")} />
           <Button look="ghost" onClick={close}>{t("share.close")}</Button>
         </Dialog>
       )}
@@ -269,5 +273,12 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
         </Dialog>
       )}
     </Screen>
+  );
+
+  return (
+    <AnnounceContext value={setAnnounced}>
+      {screen}
+      <LiveRegion>{announced}</LiveRegion>
+    </AnnounceContext>
   );
 }

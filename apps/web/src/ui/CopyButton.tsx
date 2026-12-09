@@ -1,12 +1,68 @@
-// The shared copy control (LLD 7 section 9.2). Red placeholder: it copies but gives no feedback yet.
+// The one copy control (LLD 7 section 9.2): a stable accessible name, a visible label that flips to Copied or
+// Couldn't copy, and one announcement through the route's LiveRegion. The three labels share one grid cell, so the
+// button's width does not change; inactive labels are invisible rather than removed.
+import { useEffect, useRef, useState } from "react";
 import { useServices } from "../app/services";
+import { t } from "../i18n/t";
+import { useAnnounce } from "./announce";
 import { Button } from "./kit";
 
-export function CopyButton({ text, label }: { text: string; label: string; revertAfterMs?: number }) {
+type CopyState = "idle" | "copied" | "failed";
+
+export function CopyButton({ text, label, look = "ghost", className = "", revertAfterMs = 2000 }: {
+  text: string;
+  label: string;
+  look?: "primary" | "ghost" | "danger";
+  className?: string;
+  revertAfterMs?: number;
+}) {
   const services = useServices();
+  const announce = useAnnounce();
+  const [state, setState] = useState<CopyState>("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
+
+  const clear = () => {
+    if (timer.current === null) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clear();
+    };
+  }, []);
+
+  const copy = () => {
+    clear();
+    setState("idle");
+    void services.copy(text).then(
+      () => {
+        if (!mounted.current) return;
+        setState("copied");
+        announce(t("copy.copied"));
+        timer.current = setTimeout(() => {
+          if (!mounted.current) return;
+          timer.current = null;
+          setState("idle");
+        }, revertAfterMs);
+      },
+      () => {
+        if (!mounted.current) return;
+        setState("failed");
+        announce(t("copy.failedAnnounce"));
+      },
+    );
+  };
+
   return (
-    <Button look="ghost" aria-label={label} onClick={() => void services.copy(text).catch(() => {})}>
-      {label}
+    <Button look={look} className={`grid ${className}`} aria-label={label} onClick={copy}>
+      <span className={`col-start-1 row-start-1 ${state === "idle" ? "" : "invisible"}`}>{label}</span>
+      <span className={`col-start-1 row-start-1 ${state === "copied" ? "" : "invisible"}`}>{t("copy.copied")}</span>
+      <span className={`col-start-1 row-start-1 ${state === "failed" ? "" : "invisible"}`}>{t("copy.failed")}</span>
     </Button>
   );
 }

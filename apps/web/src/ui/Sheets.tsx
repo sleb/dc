@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useServices } from "../app/services";
 import { t } from "../i18n/t";
 import { closeSheet, useSheet } from "../lib/uiStore";
+import { CopyButton } from "./CopyButton";
 import { Button, Dialog, Note } from "./kit";
 
 /** The share and save-your-link sheets of one game (LLD 7 sections 6.1 and 7.4). */
@@ -14,15 +15,14 @@ export function GameSheets({ gameId }: { gameId: string }) {
 export function ShareSheet({ gameId, roomCode, onClose = closeSheet }: { gameId: string; roomCode: string; onClose?: () => void }) {
   const services = useServices();
   const url = `${services.origin}/g/${gameId}`;
-  const copy = (text: string) => void services.copy(text).catch(() => {});
   return (
     <Dialog title={t("share.title")} onClose={onClose}>
       <p>{t("share.code")} <strong className="text-2xl tracking-widest">{roomCode}</strong></p>
       <Note>{t("share.codeLife")}</Note>
-      <Button look="ghost" onClick={() => copy(roomCode)}>{t("share.copyCode")}</Button>
+      <CopyButton text={roomCode} label={t("share.copyCode")} />
       <p>{t("share.link")} <span className="break-all">{url}</span></p>
       <Note>{t("share.linkLife")}</Note>
-      <Button look="ghost" onClick={() => copy(url)}>{t("share.copyLink")}</Button>
+      <CopyButton text={url} label={t("share.copyLink")} />
       {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{t("share.share")}</Button>}
       <Button look="ghost" onClick={onClose}>{t("share.close")}</Button>
     </Dialog>
@@ -53,7 +53,7 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
   return (
     <Dialog title={t("saveLink.title")} onClose={closeSheet}>
       <p>{t("saveLink.body")}</p>
-      <Button onClick={() => void services.copy(link).catch(() => {})}>{t("link.copy")}</Button>
+      <CopyButton text={link} label={t("link.copy")} />
       {services.share && <Button look="ghost" onClick={() => void services.share?.({ url: link }).catch(() => {})}>{t("link.share")}</Button>}
       <Button look="ghost" onClick={closeSheet}>{t("saveLink.continue")}</Button>
     </Dialog>

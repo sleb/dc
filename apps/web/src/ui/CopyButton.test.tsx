@@ -60,7 +60,7 @@ test("C3 the three labels share one grid cell, inactive ones are invisible, and 
 test("C4 unmounting before the revert clears the timer", async () => {
   const realSet = globalThis.setTimeout;
   const realClear = globalThis.clearTimeout;
-  const ids: ReturnType<typeof setTimeout>[] = [];
+  const ids: unknown[] = [];
   const cleared: unknown[] = [];
   const setSpy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...args: unknown[]) => {
     const id = realSet(fn, ms, ...args);
@@ -69,7 +69,7 @@ test("C4 unmounting before the revert clears the timer", async () => {
   }) as typeof setTimeout);
   const clearSpy = spyOn(globalThis, "clearTimeout").mockImplementation(((id: ReturnType<typeof setTimeout>) => {
     cleared.push(id);
-    realClear(id);
+    realClear(id as unknown as Parameters<typeof realClear>[0]);
   }) as typeof clearTimeout);
   try {
     const v = await renderWith(<CopyButton text="BCDF" label="Copy room code" revertAfterMs={5000} />);

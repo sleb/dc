@@ -112,7 +112,7 @@ describe("HostConsole remove player", () => {
     expect(v.sent()).toEqual([]);
     await pressIn(v, "Remove Name1", "Remove");
     expect(v.sent()).toEqual([["removePlayer", { playerId: "p_aaaaaaab" }]]);
-    expect(v.getByRole("status").textContent).toBe("Sending...");
+    expect(v.getAllByRole("status").map((el) => el.textContent)).toContain("Sending...");
     await v.reply(rejection("NOT_FOUND"));
     expect(v.getByRole("alert").textContent).toBe("That player is no longer in the game.");
   });
@@ -255,7 +255,7 @@ describe("HostConsole end and delete", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]![1]).toMatchObject({ gameId: G });
     expect((sent[0]![1] as { idempotencyKey: string }).idempotencyKey).toBeTruthy();
-    expect(v.getByRole("status").textContent).toBe("Deleting the game...");
+    expect(v.getAllByRole("status").map((el) => el.textContent)).toContain("Deleting the game...");
   });
 
   test("H7 a NOT_FOUND delete is success and still shows deleting", async () => {
@@ -267,7 +267,7 @@ describe("HostConsole end and delete", () => {
     await act(async () => void fireEvent.change(within(dialog).getByLabelText("Room code"), { target: { value: "BCDF" } }));
     await click(within(dialog).getByRole("button", { name: "Delete game" }));
     await v.f.advance(1000);
-    expect(v.getByRole("status").textContent).toBe("Deleting the game...");
+    expect(v.getAllByRole("status").map((el) => el.textContent)).toContain("Deleting the game...");
   });
 
   test("H7 a RATE_LIMITED delete shows the seconds and disables the action for the window", async () => {

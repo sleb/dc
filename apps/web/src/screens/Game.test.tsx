@@ -70,7 +70,7 @@ describe("GameBody", () => {
 
   // A4/§9.2: a pause and resume can produce the same line again; the mounted region must change the DOM each time.
   test("T7 the mounted live region announces the same waited-on line again after a pause", async () => {
-    const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    const v = await renderGame(<Game gameId={G} />, "lobby__player");
     const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only')!;
     const at = (name: string, version: number): ViewDocLoose => {
       const doc = parsed(name);
@@ -88,7 +88,7 @@ describe("GameBody", () => {
   // V3 (LLD 7 sections 9.2, 11.1): the one LiveRegion announces a remote `resolved`; the toast is not a second region.
   test("T7/V3 a remote result is announced exactly once and the toast is not a live region", async () => {
     const fake = fakeServices();
-    const v = await renderGame(<GameBody gameId="g" />, "submitting__player-submitted", { fake });
+    const v = await renderGame(<Game gameId={G} />, "submitting__player-submitted", { fake });
     await v.settle();
     await act(async () => (v.f.listener("rounds").next(snap(roundDoc(2))), flush()));
     const doc = parsed("submitting__player-submitted");
@@ -105,7 +105,7 @@ describe("GameBody", () => {
   });
 
   test("T7 an own judge pick does not announce when the result snapshot lands first", async () => {
-    const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
+    const v = await renderGame(<Game gameId={G} />, "judging__judge");
     const before = parsed("judging__judge").view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     await act(async () => v.getAllByRole("radio")[0]!.click());
     await act(async () => v.getByRole("button", { name: /^Pick "/ }).click());
