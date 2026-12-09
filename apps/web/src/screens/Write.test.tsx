@@ -94,7 +94,8 @@ describe("Write", () => {
     expect(v.queryByRole("tabpanel")).toBeNull();
     expect(v.getByText("Red cards (0 of 10 written)")).toBeDefined();
     expect(v.getByText("Still to go: 10 red")).toBeDefined();
-    expect(v.getByText("Green cards come from the pack.")).toBeDefined();
+    expect(v.getByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".')).toBeDefined();
+    expect(v.getByText('Green cards are adjectives from the pack. For example, "Sticky".')).toBeDefined();
     expect(v.getByLabelText("Red card 1")).toBeDefined();
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.getByRole("button", { name: "Add a card" })).toBeDefined();
@@ -215,7 +216,8 @@ describe("Write", () => {
     expect(v.queryByRole("textbox")).toBeNull();
     expect(v.queryByRole("button", { name: "Finish writing" })).toBeNull();
     expect(v.queryByLabelText(/^Green/)).toBeNull();
-    expect(v.queryByText("Green cards come from the pack.")).toBeNull();
+    expect(v.queryByText(/^Red cards are nouns you write/)).toBeNull();
+    expect(v.queryByText(/^Green cards are adjectives from the pack/)).toBeNull();
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
   });
 
@@ -224,14 +226,27 @@ describe("Write", () => {
     const v = await write(clock.runtime);
     const finish = () => v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement;
     expect(finish().disabled).toBe(true);
+    // W7: with cards still to write, there is no full-draft prompt.
+    expect(v.queryByText(/^All your cards are written/)).toBeNull();
 
     const doc = packGame("writing__player-writer");
     const view = { ...(doc.view as LivePlayer), version: doc.view!.version + 1 };
     const draft = { red: Array.from({ length: 10 }, (_, i) => `Red ${i + 1}`), green: ["Green 1", "Green 2", "Green 3"] };
     await v.push({ ...doc, version: doc.version + 1, draftSeq: 1, draft, view: { ...view, you: { ...view.you, cardsLeft: { red: 0, green: 0 } } } });
+    // W7: a full draft while status is still writing says so, says saving is not finishing, and names Finish writing.
+    expect(v.getByText(/^All your cards are written\./)).toBeDefined();
+    expect(v.getByText(/Saving doesn't finish writing/)).toBeDefined();
+    expect(v.getByText(/tap Finish writing when you're ready/)).toBeDefined();
+    expect(v.getByRole("status").textContent).not.toContain("All your cards are written"); // a plain paragraph, not the live region
     expect(finish().disabled).toBe(false);
     await click(v, "Finish writing");
     expect(v.sent()).toEqual([["finishWriting", {}]]);
+  });
+
+  test("W7 the full-draft prompt is absent once the player is ready", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime, "writing__player-finished");
+    expect(v.queryByText(/^All your cards are written/)).toBeNull();
   });
 
   // O1 (5.8, #52; LLD 7 section 6.4): `online` flushes a dirty, idle draft at once, one in flight stays one, and a failed
