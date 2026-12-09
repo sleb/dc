@@ -246,10 +246,18 @@ describe("Game router", () => {
     await v.settle();
     expect(dialogRegion()?.textContent).toBe("Copied");
     expect(routeRegion()?.textContent).toBe("");
+    // A repeat must still change the DOM. Observe the region rather than sampling its intermediate empty frame, which races
+    // the announcer's 0 ms clear-then-set tick.
+    const seen: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => seen.push(...records));
+    observer.observe(dialogRegion()!, { childList: true, characterData: true, subtree: true });
     await act(async () => void fireEvent.click(link));
-    expect(dialogRegion()?.textContent).toBe("");
     await v.settle();
+    seen.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(seen.length).toBeGreaterThan(0);
     expect(dialogRegion()?.textContent).toBe("Copied");
+    expect(routeRegion()?.textContent).toBe("");
     expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(2); // the route shell plus the open dialog
   });
 

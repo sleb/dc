@@ -74,18 +74,25 @@ test("C5 share: the room code and invite link each flip to Copied and announce o
   const v = await renderWith(<GameSheets gameId={G} />, { fake });
   await act(async () => openSheet({ kind: "share", gameId: G, roomCode: "BCDF" }));
   const dialog = v.getByRole("dialog");
-  const region = () => dialog.querySelector('[aria-live="polite"].sr-only')?.textContent;
+  const region = () => dialog.querySelector<HTMLElement>('[aria-live="polite"].sr-only');
   const link = v.getByRole("button", { name: "Copy invite link" });
   await click(link);
   await v.settle();
   expect(shown(link)).toBe("Copied");
-  expect(region()).toBe("Copied");
+  expect(region()?.textContent).toBe("Copied");
   expect(shown(v.getByRole("button", { name: "Copy room code" }))).toBe("Copy room code");
+  // A repeat must still change the DOM. Observe the region rather than sampling its intermediate empty frame, which races
+  // the announcer's 0 ms clear-then-set tick.
+  const seen: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => seen.push(...records));
+  observer.observe(region()!, { childList: true, characterData: true, subtree: true });
   await click(v.getByRole("button", { name: "Copy room code" }));
-  expect(region()).toBe("");
   await v.settle();
+  seen.push(...observer.takeRecords());
+  observer.disconnect();
+  expect(seen.length).toBeGreaterThan(0);
   expect(shown(v.getByRole("button", { name: "Copy room code" }))).toBe("Copied");
-  expect(region()).toBe("Copied");
+  expect(region()?.textContent).toBe("Copied");
 });
 
 // C6: the save-link sheet flips and announces once; the personal link itself stays hidden.
