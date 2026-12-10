@@ -128,7 +128,7 @@ describe("the sorted rows and the leaders (S3, N2)", () => {
     const view = live("submitting__player-unsubmitted");
     // Score 2 for the last two seats, but in reverse array order; joinOrder 1 must still come first.
     const tied = view.players.map((p) => (p.id === "p_aaaaaaac" ? { ...p, score: 2, joinOrder: 5 } : p.id === "p_aaaaaaad" ? { ...p, score: 2, joinOrder: 1 } : { ...p, score: 0 }));
-    const shuffled = [...tied.slice(0, 2), ...tied.slice(2).reverse()];
+    const shuffled = [...tied].reverse();
     await act(async () => {
       v.f.listener().next(snap(bump("submitting__player-unsubmitted", (s) => ({ ...s, players: shuffled }))));
       await flush();
@@ -184,7 +184,12 @@ describe("nothing private in the block (S5, N3)", () => {
 describe("the block is not a live region (S6, N5)", () => {
   test("no aria-live, status or alert inside the block, and a score change does not announce", async () => {
     const v = await renderGame(<Game gameId={G} />, "submitting__player-unsubmitted", { fake: fakeServices() });
-    expect(block(v)!.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")).toHaveLength(0);
+    const el = block(v)!;
+    expect(el.hasAttribute("aria-live")).toBe(false);
+    expect(el.getAttribute("role")).not.toBe("status");
+    expect(el.getAttribute("role")).not.toBe("alert");
+    expect(el.closest("[aria-live], [role='status'], [role='alert']")).toBeNull();
+    expect(el.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")).toHaveLength(0);
 
     const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only');
     expect(region()).not.toBeNull();
