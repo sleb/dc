@@ -10,6 +10,7 @@ import { useStore } from "../lib/store";
 import { sessionStore } from "../session/sessionStore";
 import { Button, Screen, Title } from "../ui/kit";
 import { PauseReason, WritingList, stillWriting, type LivePlayer } from "./roundUi";
+import { Standings } from "./standings";
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -116,6 +117,7 @@ export function Write({ draft }: WriteProps = {}) {
           <Title>{t("write.title")}</Title>
           <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
         </header>
+        <Standings view={live} />
         <p role="status">{t("write.legacy")}</p>
       </Screen>
     );
@@ -150,6 +152,7 @@ export function Write({ draft }: WriteProps = {}) {
         <Title>{t("write.title")}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
+      <Standings view={live} />
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
       <PauseReason view={live} writer />
       <p>{t("write.stillToGo", { red: left })}</p>

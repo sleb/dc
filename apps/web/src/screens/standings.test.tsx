@@ -190,7 +190,7 @@ describe("the block is not a live region (S6, N5)", () => {
     expect(region()).not.toBeNull();
     const before = region()?.textContent;
     await act(async () => {
-      v.f.listener().next(snap(bump("submitting__player-unsubmitted", (s) => ({ ...s, players: s.players.map((p) => (p.id === s.you.playerId ? { ...p, score: 4 } : p)) }))));
+      v.f.listener().next(snap(bump("submitting__player-unsubmitted", (s) => ({ ...s, players: s.players.map((p) => (s.audience === "player" && p.id === s.you.playerId ? { ...p, score: 4 } : p)) }))));
       await flush();
     });
     expect(strip(v)).toBe("You 4 of 8 · Round 2");
@@ -232,7 +232,7 @@ describe("Me (S8)", () => {
     expect(block(seated)!.querySelector("details, [data-scores]")).toBeNull();
     seated.unmount();
 
-    const host = await renderGame(<MeLive gameId={G} />, "lobby__host", { kind: "host", fake: fakeServices(), path: `/g/${G}/me` });
+    const host = await renderGame(<MeLive gameId={G} />, "lobby__unseatedHost", { kind: "host", fake: fakeServices(), path: `/g/${G}/me` });
     expect(block(host)).toBeNull();
   });
 });

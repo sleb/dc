@@ -132,7 +132,7 @@ describe("ResultPanel", () => {
     await pushRound(v, roundDoc(1));
 
     expect(v.container.textContent).toContain('Winner: Name2 with "Winning 1"');
-    const disclosures = v.container.querySelectorAll("details");
+    const disclosures = v.container.querySelectorAll<HTMLDetailsElement>("[data-result] details");
     expect(disclosures).toHaveLength(1);
     const disclosure = disclosures[0]!;
     expect(disclosure.open).toBe(false); // native disclosure, collapsed by default
@@ -154,7 +154,7 @@ describe("ResultPanel", () => {
     const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
     await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
     expect(v.container.textContent).toContain("Round 2");
-    expect(v.container.querySelector("details")!.open).toBe(false);
+    expect(v.container.querySelector<HTMLDetailsElement>("[data-result] details")!.open).toBe(false);
   });
 
   // #115 review (4821445459): reset the disclosure by state, not by remounting `<details>`, so a remote result does not
@@ -164,7 +164,7 @@ describe("ResultPanel", () => {
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
     await v.settle();
     await pushRound(v, roundDoc(1));
-    const details = v.container.querySelector("details")!;
+    const details = v.container.querySelector<HTMLDetailsElement>("[data-result] details")!;
     const summary = details.querySelector("summary")!;
     fireEvent.click(summary);
     summary.focus();
@@ -177,7 +177,7 @@ describe("ResultPanel", () => {
     await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
 
     expect(v.container.textContent).toContain("Round 2");
-    expect(v.container.querySelector("details")).toBe(details); // the same element, not a remount
+    expect(v.container.querySelector<HTMLDetailsElement>("[data-result] details")).toBe(details); // the same element, not a remount
     expect(details.open).toBe(false);
     expect(document.activeElement).toBe(summary);
   });
@@ -201,7 +201,7 @@ describe("ResultPanel", () => {
     }));
     expect(v.container.textContent).toContain("Round 1");
     expect(v.container.textContent).toContain('Winner: Name2 with "[card removed]"');
-    const disclosure = v.container.querySelector("details")!;
+    const disclosure = v.container.querySelector<HTMLDetailsElement>("[data-result] details")!;
     expect(disclosure.open).toBe(false);
     fireEvent.click(disclosure.querySelector("summary")!);
     expect(v.container.textContent).toContain("Also played");

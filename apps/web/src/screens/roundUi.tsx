@@ -118,16 +118,3 @@ export function WritingList({ label, writers }: { label: string; writers: readon
   );
 }
 
-export function Scores({ view }: { view: LiveView }) {
-  const sorted = [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
-  return (
-    <ol aria-label={t("round.scores")} data-scores className="flex flex-col gap-1">
-      {sorted.map((p) => (
-        <li key={p.id} className="flex min-h-11 items-center justify-between gap-3">
-          <span data-name className="break-all">{p.name}</span>
-          <span className="font-semibold">{p.score}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
