@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 5,
+  "viewsRev": 6,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 9,
@@ -43,7 +43,8 @@
         "isHost": true,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaab",
@@ -53,7 +54,8 @@
         "isHost": false,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaac",
@@ -66,7 +68,8 @@
         "departure": {
           "round": 1,
           "withdrawn": false
-        }
+        },
+        "progress": null
       }
     ],
     "waitingOn": [],

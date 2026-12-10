@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 5,
+  "viewsRev": 6,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 4,
@@ -40,7 +40,8 @@
         "isHost": false,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaac",
@@ -50,7 +51,8 @@
         "isHost": false,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       }
     ],
     "waitingOn": [],

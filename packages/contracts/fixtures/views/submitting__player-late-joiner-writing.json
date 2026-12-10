@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 5,
+  "viewsRev": 6,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 9,
@@ -40,7 +40,8 @@
         "isHost": true,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaab",
@@ -50,7 +51,8 @@
         "isHost": false,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaac",
@@ -60,7 +62,8 @@
         "isHost": false,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaad",
@@ -70,7 +73,8 @@
         "isHost": false,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaae",
@@ -80,7 +84,8 @@
         "isHost": false,
         "score": 0,
         "cardsLeft": null,
-        "departure": null
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaaf",
@@ -93,7 +98,17 @@
           "red": 8,
           "green": 8
         },
-        "departure": null
+        "departure": null,
+        "progress": {
+          "saved": {
+            "red": 2,
+            "green": 0
+          },
+          "target": {
+            "red": 10,
+            "green": 8
+          }
+        }
       }
     ],
     "waitingOn": [
