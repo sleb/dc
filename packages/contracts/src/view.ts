@@ -49,9 +49,13 @@ export const makeViewSchemas = (mode: "strict" | "loose") => {
     variants: obj({ pitch: z.boolean(), writeIn: z.boolean(), redraw: z.boolean(), peoplesChoice: z.boolean() }),
     spectators: obj({ enabled: z.boolean(), vote: z.boolean() }),
   });
+  // departure (#126): who left mid-game, the round open then (null in WRITING) and whether they had played it (their card was withdrawn).
+  // A doc stored before PROJECTOR_REV 4 lacks it: loose reads absent as null, so the parsed value always has the key; strict requires it.
+  const Departure = obj({ round: Pos.nullable(), withdrawn: z.boolean() }).nullable();
   const PlayerPublic = obj({
     id: PlayerIdSchema, name: z.string(), joinOrder: NonNeg, status: en(PlayerStatusSchema),
     isHost: z.boolean(), score: NonNeg, cardsLeft: Counts.nullable(),
+    departure: mode === "strict" ? Departure : Departure.default(null),
   });
   const RevealCard = obj({ submissionId: CardIdSchema, text: z.string(), pitch: z.string().nullable() });
   // expected: who still owes a play. submittedBy: who played, and it is NOT the reveal: a play the host removed keeps its author here

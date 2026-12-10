@@ -21,6 +21,8 @@ function playerPublic(game: Game, p: Player): PlayerPublic {
     isHost: p.uid === game.hostId,
     score: isDepartedStatus(p.status) ? 0 : p.scorePile.length,
     cardsLeft: writing ? cardsStillToWrite(game, p.id) : null,
+    // Absent on seated players and on aggregates written before #126.
+    departure: p.departure === undefined ? null : { round: p.departure.round, withdrawn: p.departure.withdrawn },
   };
 }
 
