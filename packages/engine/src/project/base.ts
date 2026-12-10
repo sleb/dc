@@ -30,6 +30,10 @@ function playerPublic(game: Game, p: Player): PlayerPublic {
     cardsLeft: writing ? cardsStillToWrite(game, p.id) : null,
     // Absent on seated players and on aggregates written before #126.
     departure: p.departure === undefined ? null : { round: p.departure.round, withdrawn: p.departure.withdrawn },
+    // #132: counts only, field by field, under the same condition as cardsLeft; the writer's own target (a late joiner's differs from writeCounts).
+    progress: writing && p.writeTarget !== null
+      ? { saved: { red: p.writeProgress.red, green: p.writeProgress.green }, target: { red: p.writeTarget.red, green: p.writeTarget.green } }
+      : null,
   };
 }
 
