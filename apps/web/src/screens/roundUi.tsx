@@ -87,6 +87,25 @@ export function Progress({ view }: { view: LiveView }) {
   );
 }
 
+type Seat = LiveView["players"][number];
+type Writer = Seat & { progress: NonNullable<Seat["progress"]> };
+
+/** The seats still writing (#132): non-null `players[].progress`, in join order, optionally without the viewer. Never derived from waitingOn. */
+export function stillWriting(view: LiveView, exclude: string | null = null): Writer[] {
+  return view.players.filter((p): p is Writer => p.progress !== null && p.id !== exclude);
+}
+
+/** One row per writer, "Name: n of m red" (counts only; writing is red-only since 5.11, so green is not shown). */
+export function WritingList({ label, writers }: { label: string; writers: readonly Writer[] }) {
+  return (
+    <ul aria-label={label} className="flex flex-col gap-1">
+      {writers.map((p) => (
+        <li key={p.id} className="break-all">{t("progress.line", { name: p.name, saved: p.progress.saved.red, target: p.progress.target.red })}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function Scores({ view }: { view: LiveView }) {
   const sorted = [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
   return (
