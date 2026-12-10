@@ -334,3 +334,26 @@ describe("Write others writing (#132)", () => {
     expect([...v.getByRole("list", { name: "Others writing" }).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Name0: 6 red to go", "Name3: 0 red to go"]);
   });
 });
+
+// Cross-step review 4868049283: a late joiner still writing in a PLAYING pause is never told to wait for themselves.
+describe("Write for a late joiner in a PLAYING pause (#129)", () => {
+  const pausedLate = (needed: number, other = false): ViewDocLoose => {
+    const doc = packGame("submitting__player-late-joiner-writing");
+    const view = doc.view as LivePlayer;
+    const players = view.players.map((p) => (other && p.name === "Name4" ? { ...p, status: "writing" } : p));
+    return { ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, paused: true, pause: { cause: "too_few_active", needed }, players } } as ViewDocLoose;
+  };
+  test("alone, the line says you; with another writer, only they are named", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime, "submitting__player-late-joiner-writing");
+    await v.push(pausedLate(1));
+    expect(v.getByText("Waiting for you to finish writing")).toBeDefined();
+    expect(v.container.textContent).not.toContain("Waiting for Name5");
+    expect(v.container.textContent).not.toContain("Name5 is still writing");
+    v.unmount();
+    const w = await write(clock.runtime, "submitting__player-late-joiner-writing");
+    await w.push(pausedLate(1, true));
+    expect(w.getByText("Waiting for Name4 to finish writing")).toBeDefined();
+    expect(w.container.textContent).not.toMatch(/Waiting for [^.]*Name5/);
+  });
+});

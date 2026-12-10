@@ -155,6 +155,18 @@ test("B5 the pause line from pause {cause, needed}, singular and plural, and the
   expect(at({ cause: "too_few_active", needed: 2 }, writing)).toBe("Paused: too few active players; waiting for 2 more players; Name0 is still writing");
 });
 
+// Cross-step review 4868049283: a late joiner still writing in a PLAYING pause is never told to wait for themselves.
+test("B5 the viewer is left out of the writers: alone, the line says you; with others, only they are named", () => {
+  const v = live("submitting__player-late-joiner-writing");
+  const at = (pause: unknown, players = v.players) => lineOf(brief({ ...v, paused: true, pause, players } as GameViewLoose), "Paused");
+  expect(at({ cause: "too_few_active", needed: 1 })).toBe("Paused: too few active players; waiting for you to finish writing");
+  expect(at({ cause: "too_few_active", needed: 2 })).toBe("Paused: too few active players; waiting for 2 more players");
+  const two = v.players.map((p) => (p.name === "Name4" ? { ...p, status: "writing" } : p));
+  expect(at({ cause: "too_few_active", needed: 1 }, two)).toBe("Paused: too few active players; waiting for Name4 to finish writing");
+  expect(at({ cause: "too_few_active", needed: 2 }, two)).toBe("Paused: too few active players; waiting for 2 more players; Name4 is still writing");
+  for (const n of [1, 2]) expect(at({ cause: "too_few_active", needed: n }, two)).not.toContain("Name5");
+});
+
 test("B5 paused with pause null or absent still prints Paused; not paused prints no pause line", () => {
   const v = live("paused__judge");
   expect(lineOf(brief({ ...v, pause: null } as GameViewLoose), "Paused")).toBe("Paused");
