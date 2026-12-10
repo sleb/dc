@@ -21,6 +21,7 @@ exports[`GD1 goldens lobby/host 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "LOBBY",
   "players": [
@@ -105,6 +106,7 @@ exports[`GD1 goldens lobby/player 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "LOBBY",
   "players": [
@@ -204,6 +206,7 @@ exports[`GD1 goldens lobby/unseatedHost 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "LOBBY",
   "players": [
@@ -260,6 +263,7 @@ exports[`GD1 goldens lobby/spectator 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "LOBBY",
   "players": [
@@ -341,6 +345,7 @@ exports[`GD1 goldens writing/host-writer 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "WRITING",
   "players": [
@@ -457,6 +462,7 @@ exports[`GD1 goldens writing/player-writer 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "WRITING",
   "players": [
@@ -573,6 +579,7 @@ exports[`GD1 goldens writing/player-finished 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "WRITING",
   "players": [
@@ -698,6 +705,7 @@ exports[`GD1 goldens writing/unseatedHost 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "WRITING",
   "players": [
@@ -786,6 +794,7 @@ exports[`GD1 goldens writing/spectator 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "WRITING",
   "players": [
@@ -878,6 +887,7 @@ exports[`GD1 goldens submitting/judge 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -1033,6 +1043,7 @@ exports[`GD1 goldens submitting/player-submitted 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -1188,6 +1199,7 @@ exports[`GD1 goldens submitting/player-unsubmitted 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -1343,6 +1355,7 @@ exports[`GD1 goldens submitting/player-late-joiner-writing 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -1489,6 +1502,7 @@ exports[`GD1 goldens submitting/player-sitting-out 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -1654,6 +1668,7 @@ exports[`GD1 goldens submitting/host 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -1824,6 +1839,7 @@ exports[`GD1 goldens submitting/unseatedHost 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -1930,6 +1946,7 @@ exports[`GD1 goldens submitting/spectator 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -2038,6 +2055,7 @@ exports[`GD1 goldens judging/judge 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -2220,6 +2238,7 @@ exports[`GD1 goldens judging/player-submitter 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -2402,6 +2421,7 @@ exports[`GD1 goldens judging/player-non-submitter 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -2599,6 +2619,7 @@ exports[`GD1 goldens judging/host 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -2796,6 +2817,7 @@ exports[`GD1 goldens judging/unseatedHost 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -2930,6 +2952,7 @@ exports[`GD1 goldens judging/spectator 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [
@@ -3065,6 +3088,10 @@ exports[`GD1 goldens paused/judge 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": {
+    "cause": "too_few_active",
+    "needed": 1,
+  },
   "paused": true,
   "phase": "PLAYING",
   "players": [
@@ -3209,6 +3236,10 @@ exports[`GD1 goldens paused/host 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": {
+    "cause": "too_few_active",
+    "needed": 1,
+  },
   "paused": true,
   "phase": "PLAYING",
   "players": [
@@ -3353,6 +3384,10 @@ exports[`GD1 goldens paused/unseatedHost 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": {
+    "cause": "too_few_active",
+    "needed": 2,
+  },
   "paused": true,
   "phase": "PLAYING",
   "players": [
@@ -3433,6 +3468,10 @@ exports[`GD1 goldens paused/spectator 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": {
+    "cause": "too_few_active",
+    "needed": 1,
+  },
   "paused": true,
   "phase": "PLAYING",
   "players": [
@@ -3515,6 +3554,10 @@ exports[`GD1 goldens paused/no-judge-spectator 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": {
+    "cause": "too_few_active",
+    "needed": 1,
+  },
   "paused": true,
   "phase": "PLAYING",
   "players": [
@@ -3598,6 +3641,10 @@ exports[`GD1 goldens paused/no-judge-player 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": {
+    "cause": "too_few_active",
+    "needed": 1,
+  },
   "paused": true,
   "phase": "PLAYING",
   "players": [
@@ -3728,6 +3775,10 @@ exports[`GD1 goldens paused/judging-empty-spectator 1`] = `
   "awards": null,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": {
+    "cause": "too_few_active",
+    "needed": 1,
+  },
   "paused": true,
   "phase": "PLAYING",
   "players": [
@@ -3753,17 +3804,23 @@ exports[`GD1 goldens paused/judging-empty-spectator 1`] = `
     },
     {
       "cardsLeft": null,
-      "departure": null,
+      "departure": {
+        "round": 1,
+        "withdrawn": true,
+      },
       "id": "p_aaaaaaac",
       "isHost": false,
       "joinOrder": 2,
       "name": "Name2",
       "score": 0,
-      "status": "active",
+      "status": "left",
     },
     {
       "cardsLeft": null,
-      "departure": null,
+      "departure": {
+        "round": 1,
+        "withdrawn": false,
+      },
       "id": "p_aaaaaaad",
       "isHost": false,
       "joinOrder": 3,
@@ -3776,7 +3833,6 @@ exports[`GD1 goldens paused/judging-empty-spectator 1`] = `
   "round": {
     "expected": [
       "p_aaaaaaaa",
-      "p_aaaaaaac",
     ],
     "green": {
       "id": "c_00000000p0",
@@ -3786,9 +3842,7 @@ exports[`GD1 goldens paused/judging-empty-spectator 1`] = `
     "number": 1,
     "phase": "JUDGING",
     "reveal": [],
-    "submittedBy": [
-      "p_aaaaaaac",
-    ],
+    "submittedBy": [],
   },
   "settings": {
     "pack": "family",
@@ -3847,6 +3901,7 @@ exports[`GD1 goldens finished/winner 1`] = `
   },
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "FINISHED",
   "players": [
@@ -3968,6 +4023,7 @@ exports[`GD1 goldens finished/player 1`] = `
   },
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "FINISHED",
   "players": [
@@ -4106,6 +4162,7 @@ exports[`GD1 goldens finished/host 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "FINISHED",
   "players": [
@@ -4245,6 +4302,7 @@ exports[`GD1 goldens finished/unseatedHost 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "FINISHED",
   "players": [
@@ -4348,6 +4406,7 @@ exports[`GD1 goldens finished/spectator 1`] = `
   },
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "FINISHED",
   "players": [
@@ -4437,6 +4496,7 @@ exports[`GD1 goldens ended/player 1`] = `
   },
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "ENDED",
   "players": [
@@ -4559,6 +4619,7 @@ exports[`GD1 goldens ended/host 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "ENDED",
   "players": [
@@ -4683,6 +4744,7 @@ exports[`GD1 goldens ended/unseatedHost 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "ENDED",
   "players": [
@@ -4772,6 +4834,7 @@ exports[`GD1 goldens ended/spectator 1`] = `
   },
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "ENDED",
   "players": [
@@ -4893,6 +4956,7 @@ exports[`GD1 goldens departed/host-precedence 1`] = `
     "writeCountsOverride": null,
   },
   "kind": "live",
+  "pause": null,
   "paused": false,
   "phase": "PLAYING",
   "players": [

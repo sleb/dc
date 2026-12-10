@@ -882,6 +882,35 @@
                         "const": "live",
                         "type": "string"
                       },
+                      "pause": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cause": {
+                                "enum": [
+                                  "too_few_active",
+                                  "too_few_seated"
+                                ],
+                                "type": "string"
+                              },
+                              "needed": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "cause",
+                              "needed"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "paused": {
                         "type": "boolean"
                       },
@@ -1262,6 +1291,7 @@
                       "version",
                       "phase",
                       "paused",
+                      "pause",
                       "settings",
                       "target",
                       "targetFrozen",
@@ -1464,6 +1494,35 @@
                         "const": "live",
                         "type": "string"
                       },
+                      "pause": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cause": {
+                                "enum": [
+                                  "too_few_active",
+                                  "too_few_seated"
+                                ],
+                                "type": "string"
+                              },
+                              "needed": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "cause",
+                              "needed"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "paused": {
                         "type": "boolean"
                       },
@@ -1844,6 +1903,7 @@
                       "version",
                       "phase",
                       "paused",
+                      "pause",
                       "settings",
                       "target",
                       "targetFrozen",
@@ -2046,6 +2106,35 @@
                       "kind": {
                         "const": "live",
                         "type": "string"
+                      },
+                      "pause": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cause": {
+                                "enum": [
+                                  "too_few_active",
+                                  "too_few_seated"
+                                ],
+                                "type": "string"
+                              },
+                              "needed": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "cause",
+                              "needed"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "paused": {
                         "type": "boolean"
@@ -2625,6 +2714,7 @@
                       "version",
                       "phase",
                       "paused",
+                      "pause",
                       "settings",
                       "target",
                       "targetFrozen",

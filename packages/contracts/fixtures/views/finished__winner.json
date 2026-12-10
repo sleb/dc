@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 4,
+  "viewsRev": 5,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 9,
@@ -12,6 +12,7 @@
     "version": 9,
     "phase": "FINISHED",
     "paused": false,
+    "pause": null,
     "settings": {
       "targetOverride": null,
       "profanity": "on",
