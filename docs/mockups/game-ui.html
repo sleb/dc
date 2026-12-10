@@ -644,7 +644,7 @@
           <span class="chip live"><span class="dot"></span>Saved</span>
         </div>
         <div class="body tight">
-          <div class="standings-line"><span>You 0 of 6</span></div>
+          <div class="standings-line"><span>You 0 of 6</span><span>&gt; <b>Scores</b></span></div>
           <p><b>Red cards (10 of 10 written)</b></p>
           <p class="small muted">Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".</p>
           <p class="small muted">Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".</p>
@@ -895,7 +895,7 @@
           <span class="chip live"><span class="dot"></span>Live</span>
         </div>
         <div class="body tight">
-          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span><span>&gt; <b>Scores</b></span></div>
           <div class="green-wrap">
             <div class="green-meta"><span>Green card</span><span>First to 6</span></div>
             <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
@@ -942,7 +942,7 @@
           <span class="chip">Saved copy</span>
         </div>
         <div class="body">
-          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span><span>&gt; <b>Scores</b></span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:22px">Your card is in</h1>
           <div class="row" style="align-items:stretch">
@@ -986,7 +986,7 @@
           <span class="chip live"><span class="dot"></span>Live</span>
         </div>
         <div class="body">
-          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span><span>&gt; <b>Scores</b></span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:22px">3 of 5 have played</h1>
           <p class="copy">Waiting for the table. The round has no timer; the host can reveal early.</p>
@@ -1028,7 +1028,7 @@
           <span class="chip">Saved copy</span>
         </div>
         <div class="body tight">
-          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span><span>&gt; <b>Scores</b></span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:20px">Pick your favorite</h1>
           <div class="reveal-list" role="radiogroup" aria-label="Submitted cards">
@@ -1062,7 +1062,7 @@
           <span class="chip live"><span class="dot"></span>Live</span>
         </div>
         <div class="body tight">
-          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span><span>&gt; <b>Scores</b></span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:20px">Maya is picking</h1>
           <p class="copy">Read the cards, make your case in the group chat. No votes here.</p>
@@ -1133,7 +1133,7 @@
           <span class="title">Round 5 <small>Kit is judging</small></span>
         </div>
         <div class="body">
-          <div class="standings-line"><span>You 1 of 6 · Round 4</span></div>
+          <div class="standings-line"><span>You 1 of 6 · Round 4</span><span>&gt; <b>Scores</b></span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Overrated</span></div>
           <h1 class="screen-title" style="font-size:22px">You're sitting this one out</h1>
           <p class="copy">The round went on without you. Your hand is safe — you'll be dealt back in at the next round.</p>
@@ -1172,7 +1172,7 @@
           <span class="chip offline">Paused</span>
         </div>
         <div class="body center">
-          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span><span>&gt; <b>Scores</b></span></div>
           <div class="center-art"><svg viewBox="0 0 24 24" class="ico"><path d="M9 5v14M15 5v14"/></svg></div>
           <h1 class="screen-title">Paused until a third player joins</h1>
           <p class="copy" style="max-width:30ch">Two players isn't enough. Share the room code and the game picks up the moment someone joins.</p>
@@ -1187,7 +1187,7 @@
           <button class="btn danger">End game</button>
         </div>
       </div>
-      <figcaption><strong>Paused</strong><span><code>you.turn = paused</code> · fewer than 3 players. Host can share the invite or end the game; no round is named while paused. the strip and the closed <b>Scores</b> disclosure sit above the green card.</span></figcaption>
+      <figcaption><strong>Paused</strong><span><code>you.turn = paused</code> · fewer than 3 players. Host can share the invite or end the game; the pause copy does not name the round, but the strip shows it when there is one. the strip and the closed <b>Scores</b> disclosure sit above the green card.</span></figcaption>
     </figure>
 
   </div>
@@ -1216,12 +1216,14 @@
             <div class="step bronze"><span class="place">3</span><span class="slot"><span class="mini-red">Tax Day</span></span><span class="sub">Lee · R2</span></div>
           </div>
           <div class="panel" style="padding:8px 14px">
+            <div class="row between"><span class="sub" style="font-weight:700; text-transform:uppercase; letter-spacing:.05em">Scores</span><span class="sub">First to 6</span></div>
             <div class="score-row"><span class="avatar a5 sm">A</span><span class="grow name">Ana</span><span class="bar"><i style="width:100%"></i></span><span class="pts">6</span></div>
             <div class="score-row"><span class="avatar a2 sm">S</span><span class="grow name">Sam</span><span class="bar"><i style="width:67%"></i></span><span class="pts">4</span></div>
             <div class="score-row"><span class="avatar a4 sm">L</span><span class="grow name">Lee</span><span class="bar"><i style="width:67%"></i></span><span class="pts">4</span></div>
             <div class="score-row"><span class="avatar a3 sm">K</span><span class="grow name">Kit</span><span class="bar"><i style="width:50%"></i></span><span class="pts">3</span></div>
             <div class="score-row"><span class="avatar a6 sm">J</span><span class="grow name">Jo</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
             <div class="score-row"><span class="avatar a1 sm">M</span><span class="grow name">Maya</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
+            <div class="row between" style="padding-top:4px"><span class="sub">7 rounds played</span><span></span></div>
           </div>
           <div class="panel soft">
             <div class="row"><span class="tag">Award</span><div class="grow"><span class="name">People's Choice</span><div class="sub">Most votes across all rounds</div></div><span class="name">Lee</span></div>
@@ -1233,7 +1235,7 @@
           <button class="btn ghost">Back to home</button>
         </div>
       </div>
-      <figcaption><strong>Over</strong><span><code>phase = FINISHED</code> · winner, final scores, People's Choice and the top three plays from round docs.</span></figcaption>
+      <figcaption><strong>Over</strong><span><code>phase = FINISHED</code> · winner, the open Scores list with the rounds played, People's Choice and the top three plays from round docs.</span></figcaption>
     </figure>
 
     <!-- ============ HISTORY ============ -->
@@ -1307,6 +1309,7 @@
             <div class="score-row"><span class="avatar a3 sm">K</span><span class="grow name" style="font-size:13px">Kit</span><span class="bar"><i style="width:50%"></i></span><span class="pts">3</span></div>
             <div class="score-row"><span class="avatar a6 sm">J</span><span class="grow name" style="font-size:13px">Jo</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
             <div class="score-row"><span class="avatar a1 sm">M</span><span class="grow name" style="font-size:13px">Maya</span><span class="bar"><i style="width:33%"></i></span><span class="pts">2</span></div>
+            <div class="row between" style="padding-top:4px"><span class="sub">3 rounds played</span><span></span></div>
           </div>
           <div class="spacer"></div>
           <div class="panel">
