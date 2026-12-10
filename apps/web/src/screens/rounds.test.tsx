@@ -407,11 +407,28 @@ describe("why the game is paused (#129)", () => {
     expect(v.queryByText("Waiting for 1 more player")).toBeNull();
   });
 
+  const writer = (view: LivePlayerView, name: string, n: number) => ({ ...view.players[0]!, id: `p_aaaaaaa${n}`, name, joinOrder: 9 + n, status: "writing", isHost: false, score: 0, cardsLeft: { red: 3, green: 0 }, departure: null });
+
   test("W1 Paused names a late joiner who is still writing, from players[].status", async () => {
     const v = await render("paused__judge");
     expect(v.container.textContent).not.toContain("is still writing");
-    await v.push(bump("paused__judge", (view) => ({ ...view, players: [...view.players, { ...view.players[0]!, id: "p_aaaaaaas", name: "Sam", joinOrder: 9, status: "writing", isHost: false, score: 0, cardsLeft: { red: 3, green: 0 }, departure: null }] })));
+    expect(v.container.textContent).not.toContain("to finish writing");
+    // Two more needed, one writer: the count stays and the writer is named.
+    await v.push(bump("paused__judge", (view) => ({ ...view, pause: { cause: "too_few_active", needed: 2 }, players: [...view.players, writer(view, "Sam", 2)] })));
+    expect(v.getByText("Waiting for 2 more players")).toBeDefined();
     expect(v.getByText("Sam is still writing")).toBeDefined();
+  });
+
+  // Review 4867772748: when the seats still writing cover `needed`, the table waits for them, not for someone new.
+  test("W1 when the writers cover needed, Paused waits for them by name instead of a count", async () => {
+    const v = await render("paused__judge");
+    await v.push(bump("paused__judge", (view) => ({ ...view, players: [...view.players, writer(view, "Sam", 2)] })));
+    expect(v.getByText("Waiting for Sam to finish writing")).toBeDefined();
+    expect(v.queryByText("Waiting for 1 more player")).toBeNull();
+    expect(v.queryByText("Sam is still writing")).toBeNull();
+    await v.push({ ...bump("paused__judge", (view) => ({ ...view, pause: { cause: "too_few_active", needed: 2 }, players: [...view.players, writer(view, "Sam", 2), writer(view, "Kim", 3)] })), version: 99 } as ViewDocLoose);
+    expect(v.getByText("Waiting for Sam and Kim to finish writing")).toBeDefined();
+    expect(v.queryByText(/more player/)).toBeNull();
   });
 
   test("W2 the host's Paused screen links to the host console to end the game, with no End game button; a non-host has no link", async () => {
@@ -434,7 +451,22 @@ describe("why the game is paused (#129)", () => {
     }
     const playing = await render("submitting__spectator");
     expect(playing.queryByText(/more player/)).toBeNull();
-    expect(playing.queryByText("Game paused")).toBeNull();
+    playing.unmount();
+    // Review 4867772643: a WRITING pause on the Board never tells a spectator or the unseated host to keep writing.
+    for (const name of ["writing__spectator", "writing__unseatedHost"]) {
+      const w = await render(name);
+      const doc = parsed(name);
+      const view = doc.view as Extract<GameViewLoose, { kind: "live" }>;
+      await w.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, paused: true, pause: { cause: "too_few_seated", needed: 1 } } } as ViewDocLoose);
+      expect([name, screen(w)]).toEqual([name, "board"]);
+      expect(w.getByText("Waiting for 1 more player")).toBeDefined();
+      expect(w.getByText("Play starts once enough players have joined and everyone has finished writing. The host can also end it.")).toBeDefined();
+      expect(w.container.textContent).not.toContain("keep writing");
+      w.unmount();
+    }
+    const again = await render("submitting__spectator");
+    expect(again.queryByText(/more player/)).toBeNull();
+    expect(again.queryByText("Game paused")).toBeNull();
   });
 
   test("W5 no catalogue string says a third player; the paused copy carries no player id", async () => {
