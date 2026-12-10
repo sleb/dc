@@ -1,7 +1,7 @@
 // The viewer-independent part of a live view (LLD 2 sections 4.2, 5.1), built once per projector instance, field by field.
 // No object spread of a Game value anywhere in `project/` (lint): a field that is not named here cannot reach a view.
 import type { GameView } from "@dc/contracts";
-import { awards, cardText, cardsStillToWrite, effectiveTarget, expectedSubmitters, isDepartedStatus, revealList, waitingOn } from "../selectors";
+import { awards, cardText, cardsStillToWrite, effectiveTarget, expectedSubmitters, isDepartedStatus, pauseReason, revealList, waitingOn } from "../selectors";
 import type { Game, Player } from "../types";
 
 type Spectator = Extract<GameView, { audience: "spectator" }>;
@@ -10,6 +10,13 @@ export type Base = Omit<Spectator, "audience">;
 type RoundPublic = NonNullable<Base["round"]>;
 type PlayerPublic = Base["players"][number];
 type AwardsView = NonNullable<Base["awards"]>;
+type PauseView = Base["pause"];
+
+/** Why the game is paused (#129), from the same counts as settle's flag; null whenever the stored flag is false, so `pause` is null exactly when `paused` is. */
+function pauseView(game: Game): PauseView {
+  const r = game.paused ? pauseReason(game) : null;
+  return r === null ? null : { cause: r.cause, needed: r.needed };
+}
 
 function playerPublic(game: Game, p: Player): PlayerPublic {
   const writing = p.status === "writing" && p.writeTarget !== null;
@@ -59,6 +66,7 @@ export function buildBase(game: Game): Base {
     version: game.version,
     phase: game.phase,
     paused: game.paused,
+    pause: pauseView(game),
     settings: {
       targetOverride: s.targetOverride,
       profanity: s.profanity,

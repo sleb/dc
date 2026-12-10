@@ -11,17 +11,21 @@ export const PLAYER_STATUSES = ["writing", "ready", "active", "left", "removed"]
 export const ROUND_PHASES = ["SUBMITTING", "JUDGING"] as const;
 export const YOU_TURNS = ["lobby", "write", "ready", "submit", "submitted", "judge", "judge_wait", "wait", "sit_out", "paused", "over"] as const;
 export const DEPARTED_REASONS = ["left", "removed", "gone"] as const;
+/** Why a live game is paused (#129, LLD 2 4.2): too few active players in PLAYING, too few seated in WRITING. */
+export const PAUSE_CAUSES = ["too_few_active", "too_few_seated"] as const;
 
 export const PhaseSchema = z.enum(PHASES);
 export const PlayerStatusSchema = z.enum(PLAYER_STATUSES);
 export const RoundPhaseSchema = z.enum(ROUND_PHASES);
 export const YouTurnSchema = z.enum(YOU_TURNS);
 export const DepartedReasonSchema = z.enum(DEPARTED_REASONS);
+export const PauseCauseSchema = z.enum(PAUSE_CAUSES);
 export type Phase = z.infer<typeof PhaseSchema>;
 export type PlayerStatus = z.infer<typeof PlayerStatusSchema>;
 export type RoundPhase = z.infer<typeof RoundPhaseSchema>;
 export type YouTurn = z.infer<typeof YouTurnSchema>;
 export type DepartedReason = z.infer<typeof DepartedReasonSchema>;
+export type PauseCause = z.infer<typeof PauseCauseSchema>;
 
 /** The viewer's own unfinished draft text (LLD 1 `Draft`). */
 export const DraftSchema = z.strictObject({ red: z.array(z.string()), green: z.array(z.string()) });
@@ -85,8 +89,12 @@ export const makeViewSchemas = (mode: "strict" | "loose") => {
     playability: obj({ n: NonNeg, target: Pos, totals: Counts, rMin: NonNeg, gMin: NonNeg, meets: z.boolean() }),
     writeCountsOverride: Counts.nullable(),
   });
+  // pause (#129): why the game is paused and how many more players it needs, counts only; null exactly when paused is false.
+  // A doc stored before PROJECTOR_REV 5 lacks it: loose reads absent as null; strict requires it.
+  const Pause = obj({ cause: en(PauseCauseSchema), needed: Pos }).nullable();
   const Live = {
-    kind: z.literal("live"), gameId: GameIdSchema, version: NonNeg, phase: en(PhaseSchema), paused: z.boolean(), settings: PublicSettings,
+    kind: z.literal("live"), gameId: GameIdSchema, version: NonNeg, phase: en(PhaseSchema), paused: z.boolean(),
+    pause: mode === "strict" ? Pause : Pause.default(null), settings: PublicSettings,
     target: Pos, targetFrozen: z.boolean(), writeCounts: Counts.nullable(), players: z.array(PlayerPublic), waitingOn: z.array(PlayerIdSchema),
     round: RoundPublic.nullable(), resolved: NonNeg, winnerId: PlayerIdSchema.nullable(), awards: AwardsView.nullable(),
   };
@@ -116,8 +124,8 @@ export type GameView = z.infer<Strict["GameView"]>;
 export type ViewDoc = z.infer<Strict["ViewDoc"]>;
 export type RoundDoc = z.infer<Strict["RoundDoc"]>;
 
-/** The loose type: every enum position (phase, status, turn, profanity, pack, reason) is a plain string. */
-type EnumKey = "phase" | "status" | "turn" | "profanity" | "pack" | "reason";
+/** The loose type: every enum position (phase, status, turn, profanity, pack, reason, cause) is a plain string. */
+type EnumKey = "phase" | "status" | "turn" | "profanity" | "pack" | "reason" | "cause";
 type WidenEnums<T> = T extends readonly (infer U)[] ? WidenEnums<U>[]
   : T extends object ? { [K in keyof T]: K extends EnumKey ? string : WidenEnums<T[K]> } : T;
 export type GameViewLoose = WidenEnums<GameView>;
