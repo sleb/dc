@@ -1,4 +1,4 @@
-// The ready screen (LLD 7 section 7.2): counts only, who is still writing (players[].progress, #132), and the WRITING/PLAYING copy difference. Draft text is
+// The ready screen (LLD 7 section 7.2): counts only, who is still writing (players[].cardsLeft and progress, #132), and the WRITING/PLAYING copy difference. Draft text is
 // never shown back to the player who finished writing (LLD 2 section 5.3).
 import { Link } from "wouter";
 import { useGame, useGameSession } from "../game/GameSession";
@@ -11,7 +11,7 @@ export function Ready() {
   const view = useGame((s) => s.view);
   if (view === null || view.kind !== "live" || view.audience !== "player") return null;
   const live = view as LivePlayer;
-  // #132: the seats still writing, from players[].progress; in PLAYING, waitingOn also holds submitters and the judge, who are not listed.
+  // #132: the seats still writing (cardsLeft, with progress when present); in PLAYING, waitingOn also holds submitters and the judge, who are not listed.
   const waiting = stillWriting(live);
 
   return (

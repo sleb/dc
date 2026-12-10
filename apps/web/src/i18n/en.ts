@@ -280,6 +280,7 @@ export const en = {
   "write.empty": "No cards yet. Add one below.",
   "write.othersTitle": "Others writing",
   "progress.line": "{name}: {saved} of {target} red",
+  "progress.left": "{name}: {red} red to go",
   "ready.title": "You're ready",
   "ready.waiting": "Waiting for others to finish",
   "ready.playing": "You're in. You'll be dealt in at the next round",

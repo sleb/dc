@@ -88,19 +88,24 @@ export function Progress({ view }: { view: LiveView }) {
 }
 
 type Seat = LiveView["players"][number];
-type Writer = Seat & { progress: NonNullable<Seat["progress"]> };
+type Writer = Seat & { cardsLeft: NonNullable<Seat["cardsLeft"]> };
 
-/** The seats still writing (#132): non-null `players[].progress`, in join order, optionally without the viewer. Never derived from waitingOn. */
+/** The seats still writing: non-null `players[].cardsLeft`, in join order, optionally without the viewer. Never derived from waitingOn.
+ *  On rev 6 this is exactly the seats with `progress` (#132); a doc stored at rev 5 has `cardsLeft` but no `progress` (review 4867879739). */
 export function stillWriting(view: LiveView, exclude: string | null = null): Writer[] {
-  return view.players.filter((p): p is Writer => p.progress !== null && p.id !== exclude);
+  return view.players.filter((p): p is Writer => p.cardsLeft !== null && p.id !== exclude);
 }
 
-/** One row per writer, "Name: n of m red" (counts only; writing is red-only since 5.11, so green is not shown). */
+/** One row per writer: "Name: n of m red" from `progress` (#132), or "Name: n red to go" from `cardsLeft` on a rev-5 doc. Red only (red-only writing since 5.11). */
 export function WritingList({ label, writers }: { label: string; writers: readonly Writer[] }) {
   return (
     <ul aria-label={label} className="flex flex-col gap-1">
       {writers.map((p) => (
-        <li key={p.id} className="break-all">{t("progress.line", { name: p.name, saved: p.progress.saved.red, target: p.progress.target.red })}</li>
+        <li key={p.id} className="break-all">
+          {p.progress === null
+            ? t("progress.left", { name: p.name, red: p.cardsLeft.red })
+            : t("progress.line", { name: p.name, saved: p.progress.saved.red, target: p.progress.target.red })}
+        </li>
       ))}
     </ul>
   );
