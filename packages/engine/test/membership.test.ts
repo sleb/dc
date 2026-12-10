@@ -252,7 +252,7 @@ describe("V5 leave and removePlayer mid-game: the scenarios of E17 (8.5)", () =>
     expect(v.state.round).toMatchObject({ judgeId: pid(2), judgeReassigned: true, submissions: [], phase: "SUBMITTING", changedAtVersion: 10, revealOrder: null });
     expect(v.state.judgeCursor).toBe(2);
     expect(player(v.state, 2).hand).toEqual([cid(200), cid(201), cid(202), cid(203), cid(204), cid(205), cid(206)]);
-    expect(player(v.state, 1)).toMatchObject({ status: "left", hand: [] });
+    expect(player(v.state, 1)).toMatchObject({ status: "left", hand: [], departure: { round: 1, withdrawn: false } });
     expect(v.state.waitingOn).toEqual([pid(0), pid(3)]);
     expect(v.state.paused).toBe(false);
     expect(v.state.episodeGen).toBe(1);
@@ -265,6 +265,7 @@ describe("V5 leave and removePlayer mid-game: the scenarios of E17 (8.5)", () =>
     const v = accepted(g, { type: "removePlayer", playerId: pid(1) });
     expect(v.events).toEqual([{ t: "PlayerRemoved", playerId: pid(1) }, { t: "JudgeChanged", round: 1, from: pid(1), to: pid(2), reason: "removed" }]);
     expect(v.state.round).toMatchObject({ judgeId: pid(2), phase: "JUDGING", revealOrder: [cid(306)], submissions: [{ playerId: pid(3), cardId: cid(306) }] });
+    expect(player(v.state, 1).departure).toEqual({ round: 1, withdrawn: false });
     expect(player(v.state, 2).hand).toHaveLength(7);
     expect(v.state.waitingOn).toEqual([pid(2)]);
   });
@@ -275,6 +276,7 @@ describe("V5 leave and removePlayer mid-game: the scenarios of E17 (8.5)", () =>
     expect(v.events).toEqual([{ t: "PlayerLeft", playerId: pid(2) }]);
     expect(v.state.round).toMatchObject({ judgeId: pid(1), submissions: [], changedAtVersion: 5, phase: "SUBMITTING" });
     expect(sorted(v.state.pools.redDeck)).toEqual(sorted([...g.pools.redDeck, ...player(g, 2).hand, cid(206)]));
+    expect(player(v.state, 2).departure).toEqual({ round: 1, withdrawn: true });
     expect(v.state.waitingOn).toEqual([pid(0), pid(3)]);
   });
 
@@ -282,6 +284,7 @@ describe("V5 leave and removePlayer mid-game: the scenarios of E17 (8.5)", () =>
     const g = roundGame({ judge: 1, submitted: [2, 3], phase: "JUDGING" });
     const v = accepted(g, { type: "leave" }, seat(2));
     expect(v.state.round).toMatchObject({ phase: "JUDGING", revealOrder: [cid(306)], submissions: [{ playerId: pid(3), cardId: cid(306) }], changedAtVersion: 5 });
+    expect(player(v.state, 2).departure).toEqual({ round: 1, withdrawn: true });
     expect(v.events).toEqual([{ t: "PlayerLeft", playerId: pid(2) }]);
   });
 
@@ -293,6 +296,9 @@ describe("V5 leave and removePlayer mid-game: the scenarios of E17 (8.5)", () =>
     expect(v.events[2]).toMatchObject({ t: "RoundOpened", round: 1, judgeId: pid(3), greenCardId: g.pools.greenDeck[0] });
     expect(v.state.pools.greenDeck.at(-1)).toBe(cid(900));
     expect(v.state.round).toMatchObject({ judgeId: pid(3), judgeReassigned: false, phase: "SUBMITTING", submissions: [] });
+    // The void replaces the Round but keeps its number (history.length + 1), so the departure still names the open round.
+    expect(player(v.state, 2).departure).toEqual({ round: 1, withdrawn: true });
+    expect(v.state.round?.number).toBe(1);
   });
 
   test("a player with a score pile leaves: the pile returns to the green deck, the points leave with them (U2)", () => {
@@ -394,6 +400,17 @@ describe("#126 departure: who left mid-round, and whether their card was withdra
     const v = accepted(removed, { type: "leave" }, seat(2));
     expect(player(v.state, 2).departure).toEqual({ round: 1, withdrawn: true });
     expect(v.state.round?.revealOrder).toEqual([cid(306)]);
+  });
+
+  // L5, characterization (#126): settle slot 4 already closed the round; this pins it. Proven able to fail by skipping slot 4's `closing` branch.
+  test("L5 the last outstanding submitter leaves in SUBMITTING: the round closes allIn and goes to JUDGING with the others' cards", () => {
+    const g = roundGame({ judge: 1, submitted: [2, 3] });
+    const v = accepted(g, { type: "leave" }, seat(0));
+    expect(types(v.events)).toEqual(["PlayerLeft", "SubmissionsClosed"]);
+    expect(v.events[1]).toMatchObject({ t: "SubmissionsClosed", round: 1, judgeId: pid(1), reason: "allIn" });
+    expect(v.state.round).toMatchObject({ phase: "JUDGING", played: [pid(2), pid(3)] });
+    expect(sorted(v.state.round?.revealOrder ?? [])).toEqual(sorted([cid(206), cid(306)]));
+    expect(player(v.state, 0).departure).toEqual({ round: 1, withdrawn: false });
   });
 });
 

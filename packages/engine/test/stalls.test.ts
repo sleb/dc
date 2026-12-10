@@ -180,6 +180,7 @@ describe("V8 passJudging through the registry (7.2, gameplay 'Stalled judge')", 
     for (const v of [accepted(g, { type: "leave" }, seat(1)), accepted(g, { type: "removePlayer", playerId: pid(1) })]) {
       expect(types(v.events)).toEqual([v.events[0]?.t as string, "JudgeChanged", "RoundVoided", "RoundOpened"]);
       expect(round(v.state).judgeId).toBe(pid(2));
+      expect(v.state.players[1]?.departure).toEqual({ round: 1, withdrawn: false }); // #126: the judge had not played
     }
   });
 
