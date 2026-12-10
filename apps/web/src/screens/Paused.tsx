@@ -27,7 +27,6 @@ export function Paused() {
       </header>
       <p>{t("round.paused")}</p>
       <PauseReason view={player} />
-      {player.players.filter((p) => p.status === "writing").map((p) => <p key={p.id}>{t("pause.writing", { name: p.name })}</p>)}
       {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="underline">{t("pause.hostConsole")}</Link>}
       <JudgeLine view={player} />
       <GreenCard view={player} />

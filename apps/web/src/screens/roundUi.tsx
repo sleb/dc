@@ -16,15 +16,36 @@ export function useLiveView(): LiveView | null {
 
 export const playerName = (view: LiveView, id: string | null): string | null => (id === null ? null : view.players.find((p) => p.id === id)?.name ?? null);
 
-/** Why the game is paused and what happens next (#129, LLD 7 section 7.2), from `pause` alone: counts, no person. Nothing when it is null.
- * Separate keys for one and for more, rather than string surgery; an unknown cause from a newer server still gets the count. */
-export function PauseReason({ view }: { view: LiveView }) {
+/** "Sam", "Sam and Kim", "Sam, Kim and Lee": names from `players[]` only. */
+export function nameList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return t("pause.namesTwo", { a: names[0]!, b: names[1]! });
+  return t("pause.namesMany", { rest: names.slice(0, -1).join(", "), last: names[names.length - 1]! });
+}
+
+/**
+ * Why the game is paused and what happens next (#129, LLD 7 section 7.2), from `pause` and `players[]`: counts and names, no ids. Nothing when it is null.
+ * Separate keys for one and for more, rather than string surgery; an unknown cause from a newer server still gets the count.
+ * `writer` is false on the Board (spectators, the unseated host): a WRITING pause then gets a resume line that does not tell them to write (review 4867772643).
+ * In a PLAYING pause, seats still writing are late joiners; when they cover `needed`, the table is waiting for them, not for someone new, so they are named
+ * instead of the count (review 4867772748); otherwise the count stays and each is named.
+ */
+export function PauseReason({ view, writer = true }: { view: LiveView; writer?: boolean }) {
   const pause = view.pause;
   if (pause === null) return null;
-  const resume = pause.cause === "too_few_active" ? "pause.resumeActive" : pause.cause === "too_few_seated" ? "pause.resumeSeated" : null;
+  const writers = pause.cause === "too_few_active" ? view.players.filter((p) => p.status === "writing").map((p) => p.name) : [];
+  const covered = writers.length > 0 && writers.length >= pause.needed;
+  const resume = pause.cause === "too_few_active" ? "pause.resumeActive" : pause.cause === "too_few_seated" ? (writer ? "pause.resumeSeated" : "pause.resumeSeatedWatch") : null;
   return (
     <>
-      <p>{pause.needed === 1 ? t("pause.needOne") : t("pause.needMany", { n: pause.needed })}</p>
+      {covered ? (
+        <p>{t("pause.waitingWriters", { names: nameList(writers) })}</p>
+      ) : (
+        <>
+          <p>{pause.needed === 1 ? t("pause.needOne") : t("pause.needMany", { n: pause.needed })}</p>
+          {writers.map((name) => <p key={name}>{t("pause.writing", { name })}</p>)}
+        </>
+      )}
       {resume !== null && <p>{t(resume)}</p>}
     </>
   );

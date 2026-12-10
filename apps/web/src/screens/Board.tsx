@@ -20,7 +20,7 @@ export function Board() {
         <>
           {view.phase === "LOBBY" && <p>{packLine(view.settings.pack)}</p>}
           {view.paused && <p>{t("round.paused")}</p>}
-          <PauseReason view={view} />
+          <PauseReason view={view} writer={false} />
           {view.round && (
             <>
               <JudgeLine view={view} />
