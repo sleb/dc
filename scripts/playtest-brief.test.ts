@@ -79,6 +79,13 @@ test("B2 the other turns: lobby, write, ready, submit, submitted, judge_wait, wa
   expect(turnOf(future)).toBe("Your turn: dance");
 });
 
+test("B2 ready in WRITING waits for the others; ready in PLAYING (a late joiner who finished writing) is dealt in next round", () => {
+  expect(turnOf(fixture("writing__player-finished"))).toBe("Your turn: nothing; you finished writing, waiting for the others");
+  const v = live("submitting__player-late-joiner-writing") as Extract<Live, { audience: "player" }>;
+  const ready = { ...v, you: { ...v.you, status: "ready", turn: "ready" } } as GameViewLoose;
+  expect(turnOf(ready)).toBe("Your turn: nothing; you're in, and you'll be dealt in at the next round");
+});
+
 test("B2 a write turn on a doc without progress falls back to the cards left", () => {
   const v = live("writing__player-writer");
   const old = { ...v, players: v.players.map((p) => ({ ...p, progress: null })) } as GameViewLoose;
@@ -187,14 +194,15 @@ test("B7 a departed view prints one line", () => {
 
 test("B3 resolved rounds: who judged, who won with what, the pitch, a redacted round, and the earlier rounds not shown", () => {
   const v = live("submitting__judge");
-  const lines = brief(v, [roundDoc({ round: 1 }), roundDoc({ round: 2, judgeId: "p_aaaaaaaa", winnerId: "p_aaaaaaab", redacted: true, green: { id: "c_0000000900", text: null }, plays: [{ playerId: "p_aaaaaaab", cardId: "c_0000000001", text: null, pitch: null }] })], { skipped: 4 });
+  const lines = brief(v, [roundDoc({ round: 1 }), roundDoc({ round: 2, judgeId: "p_aaaaaaaa", winnerId: "p_aaaaaaab", redacted: true, green: { id: "c_0000000900", text: null }, plays: [{ playerId: "p_aaaaaaab", cardId: "c_0000000001", text: null, pitch: null }] })], { older: { from: 3, to: 6 } });
   const at = lines.indexOf("Since your last look:");
   expect(lines.slice(at, at + 4)).toEqual([
     "Since your last look:",
-    "  4 earlier rounds not shown; run round --n <N> for one",
+    "  Rounds 3–6 also resolved; run round --n <N> for one",
     '  Round 1: you judged "the green card"; Name2 won with "a single wet sock" (pitch: it squelches)',
     "  Round 2: Name0 judged; you won (text withdrawn)",
   ]);
+  expect(brief(v, [roundDoc({ round: 1 })], { older: { from: 4, to: 4 } })).toContain("  Round 4 also resolved; run round --n 4");
   expect(brief(v, [roundDoc({ round: 1 })], { first: true })).toContain("Last round:");
   expect(brief(v).some((l) => l.startsWith("Since") || l.startsWith("Last round"))).toBe(false);
 });

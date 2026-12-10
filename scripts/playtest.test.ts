@@ -675,7 +675,7 @@ test("P12b cursor k with resolved k+2 reads k+1 and k+2; more than 3 new rounds 
   const capped: number[] = [];
   const many = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(6) }), ...roundReader(capped) }, {}, withCursor(1));
   expect(capped).toEqual([4, 5, 6]);
-  expect(many.h.out.join("\n")).toContain("  2 earlier rounds not shown; run round --n <N> for one");
+  expect(many.h.out.join("\n")).toContain("  Rounds 2–3 also resolved; run round --n <N> for one");
   expect(stateOf(many.h)["seenResolved"]).toBe(6);
 
   const idle: number[] = [];
@@ -683,6 +683,30 @@ test("P12b cursor k with resolved k+2 reads k+1 and k+2; more than 3 new rounds 
   expect(idle).toEqual([]);
   expect(same.h.out.join("\n")).not.toContain("Since your last look:");
   expect(stateOf(same.h)["seenResolved"]).toBe(3);
+});
+
+test("P12b a cursor ahead of resolved reads nothing, prints no rounds and is saved back down to resolved", async () => {
+  const reads: number[] = [];
+  const { code, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(3) }), ...roundReader(reads) }, {}, withCursor(5));
+  expect(code).toBe(0);
+  expect(reads).toEqual([]);
+  expect(h.out.join("\n")).not.toMatch(/Since your last look:|Last round:|also resolved/);
+  expect(stateOf(h)["seenResolved"]).toBe(3);
+});
+
+test("P12b a failed read on the first look saves resolved - 1, so the next look reports that round as new", async () => {
+  const reads: number[] = [];
+  const first = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(3) }), ...roundReader(reads, (n) => (n === 3 ? { status: 503 } : undefined)) }, {}, withSession);
+  expect(first.code).toBe(0);
+  expect(reads).toEqual([3]);
+  expect(first.h.err.join("\n")).toContain("round 3");
+  expect(first.h.out.join("\n")).not.toMatch(/Last round:|Since your last look:/);
+  expect(stateOf(first.h)["seenResolved"]).toBe(2);
+
+  const next = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(3) }), ...roundReader(reads) }, {}, { "/state/s1.json": first.h.files.get("/state/s1.json") as string });
+  expect(reads).toEqual([3, 3]);
+  expect(next.h.out.join("\n")).toContain("Since your last look:\n  Round 3:");
+  expect(stateOf(next.h)["seenResolved"]).toBe(3);
 });
 
 test("P12b the cursor is saved only after the brief is printed", async () => {
