@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
+import { ViewDocLooseSchema, type CommandResponseLoose, type ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { memoryStorage } from "../../test/fakes/fakeStorage";
 import { G } from "../../test/fakes/fakeServices";
-import { parsed } from "../../test/fixtures";
+import { parsed, raw } from "../../test/fixtures";
 import type { DraftRuntime } from "../drafts/draftStore";
 import { RED_PROMPTS } from "../i18n/prompts";
 import { keys } from "../lib/storage";
@@ -298,5 +298,38 @@ describe("Write while paused (#129)", () => {
     await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, paused: true, pause: { cause: "too_few_seated", needed: 1 } } } as ViewDocLoose);
     expect(v.getByText("Waiting for 1 more player")).toBeDefined();
     expect(v.getByText("You can keep writing. Play starts once enough players have joined and everyone has finished. The host can also end it.")).toBeDefined();
+  });
+});
+
+// #132 W1, W3: Write lists the other seats still writing, "Name: n of m red" from players[].progress, counts only.
+describe("Write others writing (#132)", () => {
+  test("W1 lists every other seat with progress, not the viewer and not a ready seat, and shows no draft text", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const list = v.getByRole("list", { name: "Others writing" });
+    expect(v.getByRole("heading", { name: "Others writing" })).toBeDefined();
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Name0: 4 of 10 red", "Name3: 10 of 10 red"]);
+    expect(within(list).queryByText(/^Name2/)).toBeNull();
+    expect(within(list).queryByText(/^Name1/)).toBeNull();
+    expect(list.textContent).not.toMatch(/green/i);
+  });
+  test("W1 the section is absent when nobody else is writing (a late joiner alone)", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime, "submitting__player-late-joiner-writing");
+    expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
+    expect(v.queryByText("Others writing")).toBeNull();
+  });
+  test("W3 a doc stored before rev 6 (no progress) renders without error and shows no count rows", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const old = raw("writing__player-writer") as { version: number; view: { version: number; you: Record<string, unknown>; players: Record<string, unknown>[] } };
+    const doc = ViewDocLooseSchema.parse({
+      ...old, version: old.version + 1,
+      view: { ...old.view, version: old.view.version + 1, you: { ...old.view.you, writeTarget: { red: 10, green: 0 }, cardsLeft: { red: 6, green: 0 } }, players: old.view.players.map(({ progress: _p, ...rest }) => rest) },
+    });
+    await v.push(doc);
+    expect(v.container.querySelector('[data-screen="write"]')).not.toBeNull();
+    expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
+    expect(v.queryByText(/ of \d+ red$/)).toBeNull();
   });
 });
