@@ -9,7 +9,7 @@ import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
 import { sessionStore } from "../session/sessionStore";
 import { Button, Screen, Title } from "../ui/kit";
-import type { LivePlayer } from "./roundUi";
+import { PauseReason, type LivePlayer } from "./roundUi";
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -149,6 +149,7 @@ export function Write({ draft }: WriteProps = {}) {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
+      <PauseReason view={live} />
       <p>{t("write.stillToGo", { red: left })}</p>
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-medium">{t("write.redCount", { n: written, max: target })}</h2>

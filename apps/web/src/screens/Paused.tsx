@@ -1,12 +1,12 @@
-// Paused (LLD 7 section 7.2): invite someone with the existing share sheet, and keep Me (leave) reachable. No End game
-// here; that is 5.7's host console.
+// Paused (LLD 7 section 7.2): why (the view's `pause`, #129), what happens next, who is still writing; invite someone with
+// the existing share sheet, and keep Me (leave) reachable. No End game button here: the host gets a link to the console.
 import { useState } from "react";
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button, Screen, Title } from "../ui/kit";
 import { ShareSheet } from "../ui/Sheets";
-import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, PauseReason, Progress, useLiveView } from "./roundUi";
 
 export function Paused() {
   const game = useGameSession();
@@ -26,6 +26,9 @@ export function Paused() {
         </div>
       </header>
       <p>{t("round.paused")}</p>
+      <PauseReason view={player} />
+      {player.players.filter((p) => p.status === "writing").map((p) => <p key={p.id}>{t("pause.writing", { name: p.name })}</p>)}
+      {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="underline">{t("pause.hostConsole")}</Link>}
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <Progress view={player} />

@@ -425,10 +425,11 @@ describe("why the game is paused (#129)", () => {
   });
 
   test("W4 the spectator Board gives the reason; an unpaused Board does not", async () => {
-    for (const name of ["paused__spectator", "paused__unseatedHost", "paused__no-judge-spectator"]) {
+    // The unseated host's seat has left too (unseatHost), so one active player remains and two more are needed.
+    for (const [name, line] of [["paused__spectator", "Waiting for 1 more player"], ["paused__unseatedHost", "Waiting for 2 more players"], ["paused__no-judge-spectator", "Waiting for 1 more player"]] as const) {
       const v = await render(name);
       expect([name, screen(v)]).toEqual([name, "board"]);
-      expect([name, v.queryByText("Waiting for 1 more player") !== null]).toEqual([name, true]);
+      expect([name, v.queryByText(line) !== null]).toEqual([name, true]);
       v.unmount();
     }
     const playing = await render("submitting__spectator");

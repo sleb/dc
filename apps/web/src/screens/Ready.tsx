@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
-import type { LivePlayer } from "./roundUi";
+import { PauseReason, type LivePlayer } from "./roundUi";
 
 export function Ready() {
   const game = useGameSession();
@@ -23,6 +23,7 @@ export function Ready() {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       <p>{t(live.phase === "WRITING" ? "ready.waiting" : "ready.playing")}</p>
+      <PauseReason view={live} />
       {waiting.length === 0 ? (
         <Note>{t("ready.everyone")}</Note>
       ) : (

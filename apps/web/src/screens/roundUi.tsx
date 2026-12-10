@@ -16,6 +16,20 @@ export function useLiveView(): LiveView | null {
 
 export const playerName = (view: LiveView, id: string | null): string | null => (id === null ? null : view.players.find((p) => p.id === id)?.name ?? null);
 
+/** Why the game is paused and what happens next (#129, LLD 7 section 7.2), from `pause` alone: counts, no person. Nothing when it is null.
+ * Separate keys for one and for more, rather than string surgery; an unknown cause from a newer server still gets the count. */
+export function PauseReason({ view }: { view: LiveView }) {
+  const pause = view.pause;
+  if (pause === null) return null;
+  const resume = pause.cause === "too_few_active" ? "pause.resumeActive" : pause.cause === "too_few_seated" ? "pause.resumeSeated" : null;
+  return (
+    <>
+      <p>{pause.needed === 1 ? t("pause.needOne") : t("pause.needMany", { n: pause.needed })}</p>
+      {resume !== null && <p>{t(resume)}</p>}
+    </>
+  );
+}
+
 export function JudgeLine({ view }: { view: LiveView }) {
   const name = playerName(view, view.round?.judgeId ?? null);
   return name === null ? null : <p data-judge={name}>{t("round.judge", { name })}</p>;
