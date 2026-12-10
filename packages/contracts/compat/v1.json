@@ -1002,6 +1002,63 @@
                             "name": {
                               "type": "string"
                             },
+                            "progress": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "saved": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "target": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "saved",
+                                    "target"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "score": {
                               "maximum": 9007199254740991,
                               "minimum": 0,
@@ -1026,7 +1083,8 @@
                             "isHost",
                             "score",
                             "cardsLeft",
-                            "departure"
+                            "departure",
+                            "progress"
                           ],
                           "type": "object"
                         },
@@ -1614,6 +1672,63 @@
                             "name": {
                               "type": "string"
                             },
+                            "progress": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "saved": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "target": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "saved",
+                                    "target"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "score": {
                               "maximum": 9007199254740991,
                               "minimum": 0,
@@ -1638,7 +1753,8 @@
                             "isHost",
                             "score",
                             "cardsLeft",
-                            "departure"
+                            "departure",
+                            "progress"
                           ],
                           "type": "object"
                         },
@@ -2227,6 +2343,63 @@
                             "name": {
                               "type": "string"
                             },
+                            "progress": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "saved": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "target": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "saved",
+                                    "target"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "score": {
                               "maximum": 9007199254740991,
                               "minimum": 0,
@@ -2251,7 +2424,8 @@
                             "isHost",
                             "score",
                             "cardsLeft",
-                            "departure"
+                            "departure",
+                            "progress"
                           ],
                           "type": "object"
                         },
