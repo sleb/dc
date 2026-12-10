@@ -288,6 +288,21 @@ test("P6 a missing or refused view doc is an error naming the next step", async 
   expect(denied.h.err.join("")).toContain("rejoin");
 });
 
+// #132 C1: the seat CLI's `view` output carries players[].progress (saved and target counts per writer), as the projector writes it.
+test("P6 view of a WRITING doc prints players[].progress for each writer, with no update warning", async () => {
+  const doc = JSON.parse(await readFile(join(import.meta.dir, "../packages/contracts/fixtures/views/writing__player-writer.json"), "utf8")) as Record<string, unknown>;
+  const { code, h } = await run(["view", "--seat", "s1"], { readViewDoc: async () => ({ status: 200, doc }) }, {}, withSession);
+  expect(code).toBe(0);
+  expect(h.err.join("")).not.toContain("update");
+  const printed = JSON.parse(h.out.join("\n")) as { view: { players: { name: string; progress: unknown }[] } };
+  expect(printed.view.players.map((p) => [p.name, p.progress])).toEqual([
+    ["Name0", { saved: { red: 4, green: 1 }, target: { red: 10, green: 3 } }],
+    ["Name1", null],
+    ["Name2", { saved: { red: 0, green: 0 }, target: { red: 10, green: 3 } }],
+    ["Name3", { saved: { red: 10, green: 2 }, target: { red: 10, green: 3 } }],
+  ]);
+});
+
 test("P6 view without a session names join", async () => {
   const { code, text } = await run(["view", "--seat", "nobody"]);
   expect(code).toBe(1);
