@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 3,
+  "viewsRev": 4,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 12,
@@ -44,7 +44,8 @@
         "cardsLeft": {
           "red": 6,
           "green": 2
-        }
+        },
+        "departure": null
       },
       {
         "id": "p_aaaaaaab",
@@ -53,7 +54,8 @@
         "status": "ready",
         "isHost": false,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": null
       },
       {
         "id": "p_aaaaaaac",
@@ -65,7 +67,8 @@
         "cardsLeft": {
           "red": 10,
           "green": 3
-        }
+        },
+        "departure": null
       },
       {
         "id": "p_aaaaaaad",
@@ -77,7 +80,8 @@
         "cardsLeft": {
           "red": 0,
           "green": 1
-        }
+        },
+        "departure": null
       }
     ],
     "waitingOn": [

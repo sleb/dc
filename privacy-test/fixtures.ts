@@ -62,10 +62,10 @@ export function judging(): Game {
   return withPitch(named(roundGame({ n: 6, judge: 1, submitted: [4, 2, 3], phase: "JUDGING", extra: { settings: settings({ pitch: true }), waitingOn: [pid(1)], ...NOISE } })), 3, "PITCH-P3");
 }
 
-/** Three players, one of whom left: two active, paused, round 1 open and empty. */
+/** Three players, one of whom left: two active, paused, round 1 open and empty. The leaver had not played, so nothing was withdrawn (#126). */
 export function paused(): Game {
   const g = park(roundGame({ n: 3, judge: 1, extra: { settings: settings() } }), 2, "left");
-  return named({ ...g, paused: true, ...NOISE });
+  return named({ ...g, paused: true, players: g.players.map((p) => (p.id === pid(2) ? { ...p, departure: { round: 1, withdrawn: false } } : p)), ...NOISE });
 }
 
 /** Paused after the last candidate judge was evicted: no judge. */

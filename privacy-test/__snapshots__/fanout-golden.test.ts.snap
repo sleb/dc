@@ -18,6 +18,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
       "players": [
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaaa",
           "isHost": true,
           "joinOrder": 0,
@@ -27,6 +28,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaab",
           "isHost": false,
           "joinOrder": 1,
@@ -36,6 +38,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaac",
           "isHost": false,
           "joinOrder": 2,
@@ -45,6 +48,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaad",
           "isHost": false,
           "joinOrder": 3,
@@ -54,6 +58,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaae",
           "isHost": false,
           "joinOrder": 4,
@@ -155,7 +160,7 @@ exports[`G1 envelope goldens player (a non-host in SUBMITTING) 1`] = `
         },
       },
     },
-    "viewsRev": 3,
+    "viewsRev": 4,
   },
   "docId": "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
 }
@@ -194,6 +199,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
       "players": [
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaaa",
           "isHost": true,
           "joinOrder": 0,
@@ -203,6 +209,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaab",
           "isHost": false,
           "joinOrder": 1,
@@ -212,6 +219,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaac",
           "isHost": false,
           "joinOrder": 2,
@@ -221,6 +229,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaad",
           "isHost": false,
           "joinOrder": 3,
@@ -230,6 +239,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaae",
           "isHost": false,
           "joinOrder": 4,
@@ -239,6 +249,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaaf",
           "isHost": false,
           "joinOrder": 5,
@@ -309,7 +320,7 @@ exports[`G1 envelope goldens unseated host 1`] = `
       "winnerId": null,
       "writeCounts": null,
     },
-    "viewsRev": 3,
+    "viewsRev": 4,
   },
   "docId": "host-uid",
 }
@@ -333,6 +344,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
       "players": [
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaaa",
           "isHost": true,
           "joinOrder": 0,
@@ -342,6 +354,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaab",
           "isHost": false,
           "joinOrder": 1,
@@ -351,6 +364,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaac",
           "isHost": false,
           "joinOrder": 2,
@@ -360,6 +374,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaad",
           "isHost": false,
           "joinOrder": 3,
@@ -369,6 +384,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaae",
           "isHost": false,
           "joinOrder": 4,
@@ -378,6 +394,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
         },
         {
           "cardsLeft": null,
+          "departure": null,
           "id": "p_aaaaaaaf",
           "isHost": false,
           "joinOrder": 5,
@@ -449,7 +466,7 @@ exports[`G1 envelope goldens enabled spectator 1`] = `
       "winnerId": null,
       "writeCounts": null,
     },
-    "viewsRev": 3,
+    "viewsRev": 4,
   },
   "docId": "spectator",
 }
@@ -464,7 +481,7 @@ exports[`G1 envelope goldens disabled spectator 1`] = `
     "schema": 1,
     "version": 4,
     "view": null,
-    "viewsRev": 3,
+    "viewsRev": 4,
   },
   "docId": "spectator",
 }
@@ -485,7 +502,7 @@ exports[`G1 envelope goldens departed (left) 1`] = `
       "reason": "left",
       "version": 9,
     },
-    "viewsRev": 3,
+    "viewsRev": 4,
   },
   "docId": "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaad",
 }
@@ -507,7 +524,7 @@ exports[`G1 envelope goldens gone tombstone with clearDraft 1`] = `
       "reason": "gone",
       "version": 5,
     },
-    "viewsRev": 3,
+    "viewsRev": 4,
   },
   "docId": "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
 }
@@ -540,114 +557,114 @@ exports[`G1 the size table: serialized bytes of every doc of the 10-player maxim
     [
       "host-uid",
       "player",
-      35073,
+      35243,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaab",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaad",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaae",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaf",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaag",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaah",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaai",
       "player",
-      3029,
+      3199,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaj",
       "player",
-      3029,
+      3199,
     ],
     [
       "spectator",
       "spectator",
-      2782,
+      2952,
     ],
   ],
   "judging": [
     [
       "host-uid",
       "player",
-      14102,
+      14272,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaab",
       "player",
-      13404,
+      13574,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaac",
       "player",
-      13950,
+      14120,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaad",
       "player",
-      13950,
+      14120,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaae",
       "player",
-      13950,
+      14120,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaf",
       "player",
-      13950,
+      14120,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaag",
       "player",
-      13950,
+      14120,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaah",
       "player",
-      13950,
+      14120,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaai",
       "player",
-      13950,
+      14120,
     ],
     [
       "seat:gameaaaaaaaaaaaaaaaa:p_aaaaaaaj",
       "player",
-      13950,
+      14120,
     ],
     [
       "spectator",
       "spectator",
-      10946,
+      11116,
     ],
   ],
 }
