@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
+import { ViewDocLooseSchema } from "../packages/contracts/src/view";
 import { GID, P1, gameViews, roundDocs, viewDocs } from "../packages/contracts/test/fixtures/view";
 import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main } from "./playtest";
 import type { PlaytestDeps } from "./playtest";
@@ -643,7 +644,8 @@ test("P12a view --brief prints text lines, not JSON; plain view is byte-for-byte
   expect(text).toContain("Cy left; their card was withdrawn");
 
   const plain = await run(["view", "--seat", "s1"], {}, {}, withSession);
-  expect(plain.h.out).toEqual([JSON.stringify({ ok: true, version: 7, view: gameViews["player"] })]);
+  // The loose parse fixes the key order, as it did before #131; the one-off comparison against the step base is in the ledger.
+  expect(plain.h.out).toEqual([JSON.stringify({ ok: true, version: 7, view: ViewDocLooseSchema.parse(viewDocs["playerNoDraftRegion"]).view })]);
   expect(stateOf(plain.h)["seenResolved"]).toBeUndefined();
 });
 

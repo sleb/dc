@@ -3,7 +3,7 @@
 // callables (`joinGame`, `rejoin`, `command`) and of the seat's own projected view, exactly as the web client is.
 //
 //   bun scripts/playtest.ts join --game <gameId|ROOM> --name <name> [--seat <label>]
-//   bun scripts/playtest.ts view [--seat <label>]
+//   bun scripts/playtest.ts view [--brief] [--seat <label>]
 //   bun scripts/playtest.ts command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
 //   bun scripts/playtest.ts round [--n <round>] [--seat <label>]
 //   bun scripts/playtest.ts rejoin [--seat <label>]
@@ -11,8 +11,10 @@
 //   bun scripts/playtest.ts cleanup [--seat <label> | --all]
 //
 // Every subcommand takes `--project <id>` (default deepcuts-staging; a `demo-*` project means the local emulators),
-// `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout; a typed server rejection is JSON on
-// stdout with exit 1; anything else is one `playtest:` line on stderr. Exit codes: 0 ok, 1 failed or rejected, 2 usage or
+// `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout, except `view --brief` (#131), which
+// prints a few plain text lines (phase, turn, green card, judge, scores, hand, departures, pause, progress and the rounds
+// resolved since the seat's last brief look); a typed server rejection is JSON on stdout with exit 1; anything else is one
+// `playtest:` line on stderr. Exit codes: 0 ok, 1 failed or rejected, 2 usage or
 // a refused project. No token, debug token or rejoin secret is ever printed: every value the run obtains is registered
 // and redacted from everything it prints. The session (player id, refresh token, rejoin secret) lives in a gitignored
 // state file written mode 0600 (`.playtest/<seat>.json` by default).
@@ -29,7 +31,9 @@ import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
 import { CommandResponseLooseSchema, LOOSE_RESPONSES } from "../packages/contracts/src/callables";
 import { GameIdSchema } from "../packages/contracts/src/ids";
 import { RoundDocLooseSchema, RoundDocSchema, ViewDocLooseSchema, ViewDocSchema } from "../packages/contracts/src/view";
+import type { RoundDocLoose } from "../packages/contracts/src/view";
 import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
+import { formatBrief } from "./playtest-brief";
 import type { FlagSpec } from "./cli";
 import { APPCHECK_API, IDENTITY_API, adminHeaders, callCallable, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId } from "./staging-client";
 import type { CallResult } from "./staging-client";
@@ -42,6 +46,8 @@ const TOKEN_PREFIX = "playtest";
 const ORPHAN_AFTER_MS = 5 * 60 * 1000;
 const SEAT_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const SECRET_FRAGMENT = /#k=([A-Za-z0-9_-]{22})$/;
+/** The most resolved rounds one `view --brief` reads; older new ones get a pointer line. */
+const BRIEF_ROUNDS = 3;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The dependency seam
@@ -113,7 +119,7 @@ const FLAGS: Record<string, FlagSpec> = {
 
 const USAGE = `usage: bun scripts/playtest.ts <join|view|round|command|rejoin|leave|cleanup> [options]
   join --game <gameId|ROOM> --name <name> [--seat <label>]
-  view [--seat <label>]
+  view [--brief] [--seat <label>]     --brief prints plain text lines instead of JSON
   round [--n <round>] [--seat <label>]
   command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
   rejoin [--seat <label>]
@@ -133,6 +139,7 @@ interface Parsed {
   sub: Sub;
   type?: string;
   all: boolean;
+  brief: boolean;
   /** `--seat` was given explicitly (cleanup then removes that seat's state). */
   seatGiven: boolean;
   project: string;
@@ -151,7 +158,8 @@ function parseArgv(argv: readonly string[]): Parsed {
   const [sub, ...rest] = argv;
   if (!SUBS.includes(sub as Sub)) throw new UsageError(sub === undefined ? "no subcommand" : `unknown subcommand ${sub}`);
   const all = rest.includes("--all");
-  const args = rest.filter((a) => a !== "--all");
+  const brief = rest.includes("--brief");
+  const args = rest.filter((a) => a !== "--all" && a !== "--brief");
   let type: string | undefined;
   if (sub === "command" && args[0] !== undefined && !args[0].startsWith("--")) type = args.shift();
   const flags = parseFlags(args, FLAGS);
@@ -159,6 +167,7 @@ function parseArgv(argv: readonly string[]): Parsed {
   if (sub === "command" && type === undefined) throw new UsageError("command needs a type, for example `command saveDraft --payload '{\"red\":[],\"green\":[]}'`");
   if (flags["n"] !== undefined && sub !== "round") throw new UsageError("--n applies to round only");
   if (all && sub !== "leave" && sub !== "cleanup") throw new UsageError("--all applies to leave and cleanup only");
+  if (brief && sub !== "view") throw new UsageError("--brief applies to view only");
   const seat = String(flags["seat"]);
   if (!SEAT_RE.test(seat)) throw new UsageError("--seat must be 1 to 32 letters, digits, - or _");
   if (all && flags["state"] !== undefined) throw new UsageError("--all and --state cannot be combined");
@@ -167,6 +176,7 @@ function parseArgv(argv: readonly string[]): Parsed {
     sub: sub as Sub,
     ...(type === undefined ? {} : { type }),
     all,
+    brief,
     seatGiven: rest.includes("--seat"),
     project: String(flags["project"]),
     allow: flags["allow-project"] === undefined ? undefined : String(flags["allow-project"]),
@@ -201,6 +211,8 @@ interface SeatState {
   joinKey?: string;
   joinTarget?: string;
   joinName?: string;
+  /** The last resolved round `view --brief` reported (#131); only the brief view writes it. */
+  seenResolved?: number;
 }
 
 interface Ctx {
@@ -217,6 +229,8 @@ const track = (ctx: Ctx, ...values: (string | undefined)[]): void => {
 const safe = (ctx: Ctx, text: string): string => [...ctx.secrets].sort((a, b) => b.length - a.length).reduce((t, s) => t.replaceAll(s, "<redacted>"), text);
 const say = (ctx: Ctx, value: unknown): void => ctx.d.out(safe(ctx, JSON.stringify(value)));
 const warn = (ctx: Ctx, line: string): void => ctx.d.err(`playtest: ${safe(ctx, line)}`);
+/** Plain text lines (`view --brief` only), through the same redaction. */
+const sayText = (ctx: Ctx, lines: readonly string[]): void => ctx.d.out(safe(ctx, lines.join("\n")));
 
 const pathFor = (ctx: Ctx, seat: string): string => (ctx.p.statePath !== undefined && seat === ctx.p.seat ? ctx.p.statePath : join(ctx.d.stateDir, `${seat}.json`));
 
@@ -313,8 +327,11 @@ function rejected(ctx: Ctx, r: Rejected): number {
 /** What the token endpoint answers when the refresh token itself is dead. */
 const AUTH_REJECTED = /TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND/;
 
-/** A fresh ID token for the seat; the rotated refresh token is saved. A refused refresh means the seat is gone. */
-async function idTokenFor(ctx: Ctx, seat: string, state: SeatState, appCheck: string): Promise<string> {
+/**
+ * A fresh ID token for the seat; the rotated refresh token is saved, and the state as saved is returned so a later write
+ * cannot put the old refresh token back. A refused refresh means the seat is gone.
+ */
+async function idTokenFor<S extends SeatState>(ctx: Ctx, seat: string, state: S, appCheck: string): Promise<{ idToken: string; state: S }> {
   if (state.refreshToken === undefined) throw new SessionLost(`seat ${seat} has no signed-in session; run \`rejoin --seat ${seat}\``);
   let fresh: { idToken: string; refreshToken: string };
   try {
@@ -325,8 +342,10 @@ async function idTokenFor(ctx: Ctx, seat: string, state: SeatState, appCheck: st
     throw new Failure(`could not refresh seat ${seat}'s session (${messageOf(e)}); the session is kept, try again`);
   }
   track(ctx, fresh.idToken, fresh.refreshToken);
-  if (fresh.refreshToken !== state.refreshToken) await save(ctx, seat, { ...state, refreshToken: fresh.refreshToken });
-  return fresh.idToken;
+  if (fresh.refreshToken === state.refreshToken) return { idToken: fresh.idToken, state };
+  const saved = { ...state, refreshToken: fresh.refreshToken };
+  await save(ctx, seat, saved);
+  return { idToken: fresh.idToken, state: saved };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -351,11 +370,57 @@ async function cmdView(ctx: Ctx): Promise<number> {
   const state = await load(ctx, seat);
   needSession(seat, state);
   return withAppCheck(ctx, async (appCheck) => {
-    const doc = await readView(ctx, seat, state, appCheck, await idTokenFor(ctx, seat, state, appCheck));
+    const fresh = await idTokenFor(ctx, seat, state, appCheck);
+    const doc = await readView(ctx, seat, state, appCheck, fresh.idToken);
     if (doc.view === null) throw new Failure(`seat ${seat} has no view yet`);
+    if (ctx.p.brief) return brief(ctx, seat, fresh.state, doc.view, appCheck, fresh.idToken);
     say(ctx, { ok: true, version: doc.version, view: doc.view, ...(doc.draft === undefined ? {} : { draft: doc.draft }), ...(doc.draftSeq === undefined ? {} : { draftSeq: doc.draftSeq }) });
     return 0;
   });
+}
+
+/**
+ * `view --brief`: reads the rounds resolved since the seat's cursor (the newest BRIEF_ROUNDS of them; with no cursor, only
+ * the last one), prints the brief, then saves the cursor. A round that cannot be read is a warning: the cursor stops
+ * before it, so the next look tries it again, and the exit is still 0.
+ */
+async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string }, view: NonNullable<Awaited<ReturnType<typeof readView>>["view"]>, appCheck: string, idToken: string): Promise<number> {
+  if (view.kind === "departed") {
+    sayText(ctx, formatBrief(view, { rounds: [] }));
+    return 0;
+  }
+  const first = state.seenResolved === undefined;
+  const after = first ? Math.max(view.resolved - 1, 0) : Math.min(state.seenResolved as number, view.resolved);
+  const from = Math.max(after + 1, view.resolved - BRIEF_ROUNDS + 1);
+  const rounds: RoundDocLoose[] = [];
+  let seen = view.resolved;
+  for (let n = from; n <= view.resolved; n += 1) {
+    const r = await readBriefRound(ctx, state.gameId, n, appCheck, idToken);
+    if (r === null) {
+      seen = n - 1;
+      break;
+    }
+    rounds.push(r);
+  }
+  sayText(ctx, formatBrief(view, { rounds, skipped: from - after - 1, first }));
+  if (state.seenResolved !== seen) await save(ctx, seat, { ...state, seenResolved: seen });
+  return 0;
+}
+
+async function readBriefRound(ctx: Ctx, gameId: string, n: number, appCheck: string, idToken: string): Promise<RoundDocLoose | null> {
+  let res: { status: number; doc?: unknown };
+  try {
+    res = await ctx.d.readRoundDoc(gameId, n, idToken, appCheck);
+  } catch (e) {
+    warn(ctx, `could not read round ${n} (${messageOf(e)}); the next brief look tries again, or run \`round --n ${n}\``);
+    return null;
+  }
+  const loose = res.status === 200 ? RoundDocLooseSchema.safeParse(res.doc) : null;
+  if (loose === null || !loose.success) {
+    warn(ctx, `could not read round ${n} (${res.status === 200 ? "a shape this CLI does not know; update the repo (git pull)" : `HTTP ${res.status}`}); the next brief look tries again, or run \`round --n ${n}\``);
+    return null;
+  }
+  return loose.data;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -367,7 +432,7 @@ async function cmdRound(ctx: Ctx): Promise<number> {
   const state = await load(ctx, seat);
   needSession(seat, state);
   return withAppCheck(ctx, async (appCheck) => {
-    const idToken = await idTokenFor(ctx, seat, state, appCheck);
+    const { idToken } = await idTokenFor(ctx, seat, state, appCheck);
     let n = ctx.p.n;
     if (n === undefined) {
       const { view } = await readView(ctx, seat, state, appCheck, idToken);
@@ -491,7 +556,7 @@ async function cmdCommand(ctx: Ctx): Promise<number> {
   // Shape and payload are checked before any network call: a usage error costs no debug token.
   buildEnvelope(ctx, state.gameId, key, undefined);
   return withAppCheck(ctx, async (appCheck) => {
-    const idToken = await idTokenFor(ctx, seat, state, appCheck);
+    const { idToken } = await idTokenFor(ctx, seat, state, appCheck);
     let expected = ctx.p.expectedVersion;
     if (expected === undefined && REQUIRES_EXPECTED.has(ctx.p.type ?? "")) {
       // A fresh view each time (LLD 5 6.2): never a stale cached version, and a STALE answer is never resent.
@@ -548,7 +613,7 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
     let code = failed ? 1 : 0;
     for (const [seat, state] of held) {
       try {
-        const idToken = await idTokenFor(ctx, seat, state, appCheck);
+        const { idToken } = await idTokenFor(ctx, seat, state, appCheck);
         const envelope = { v: CONTRACT_V, gameId: state.gameId, idempotencyKey: ctx.d.uuid(), type: "leave", payload: {} };
         const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken);
         if (!res.ok && isGameOver(res.rejection)) {
