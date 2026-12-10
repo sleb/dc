@@ -112,6 +112,26 @@ describe("departure notice (#126)", () => {
     expect(notices(v).map((n) => n.querySelector("span")?.textContent)).toEqual(["Name1 was removed"]);
   });
 
+  // Review 4867654118: an unseated host stays on a live host view after removing or leaving their own seat; that is their
+  // own departure, so it gets no toast and no announcement. Another player's departure beside it still does.
+  test("W4 an unseated host is not told about their own seat's departure, only about others'", async () => {
+    for (const status of ["removed", "left"] as const) {
+      const v = await renderGame(<Game gameId={G} />, "judging__unseatedHost", { kind: "host", fake: fakeRemembered() });
+      await v.settle();
+      await v.push(withDepartures("judging__unseatedHost", 50, { p_aaaaaaaa: { status, departure: { round: 1, withdrawn: true } } }));
+      await v.settle();
+      expect([status, notices(v).length, region(v).textContent]).toEqual([status, 0, ""]);
+      await v.push(withDepartures("judging__unseatedHost", 51, {
+        p_aaaaaaaa: { status, departure: { round: 1, withdrawn: true } },
+        [OTHER]: { status: "left", departure: { round: 1, withdrawn: false } },
+      }));
+      await v.settle();
+      expect([status, notices(v).map((n) => n.querySelector("span")?.textContent), region(v).textContent]).toEqual([status, ["Name1 left"], "Name1 left"]);
+      v.unmount();
+      resetSessions();
+    }
+  });
+
   test("W3 the spectator Board shows it too, and neither the notice nor any label carries card text or ids", async () => {
     const v = await renderGame(<Game gameId={G} />, "submitting__spectator");
     await v.settle();
