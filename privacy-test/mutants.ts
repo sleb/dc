@@ -67,6 +67,19 @@ export const MUTANTS: Record<string, Mutant> = {
       return { ...view, players: view.players.map((p) => { const dr = d[p.id]; return dr === undefined ? p : { ...p, cardsLeft: { red: p.cardsLeft?.red ?? 0, green: p.cardsLeft?.green ?? 0, draft: [...dr.red, ...dr.green] } }; }) } as GameView;
     },
   }))() },
+  // other players' draft texts in players[].progress (#132): the counts field is the natural place to "show what they wrote"
+  "M-draft-progress": { seed: SEED, numRuns: RUNS, killedBy: ["drafts"], impl: ((): ProjectorUnderTest => ({
+    ...REAL,
+    project: (g, v, d) => {
+      const view = REAL.project(g, v, d);
+      if (view.kind !== "live") return view;
+      return { ...view, players: view.players.map((p) => {
+        const dr = d[p.id];
+        const pr = p.progress;
+        return dr === undefined || pr === null || pr === undefined ? p : { ...p, progress: { saved: { ...pr.saved }, target: { ...pr.target }, draft: [...dr.red, ...dr.green] } };
+      }) } as GameView;
+    },
+  }))() },
   // uid and hostId
   "M-uid": { seed: SEED, numRuns: RUNS, killedBy: ["identity"], impl: wrapView((view, g) => ({ ...view, hostId: g.hostId, players: view.players.map((p) => ({ ...p, uid: player(g, p.id)?.uid })) }) as unknown as GameView) },
   // a `you` block in the spectator view

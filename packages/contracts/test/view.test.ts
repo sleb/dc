@@ -67,8 +67,8 @@ const viewNorm = (p: Path): string => norm(p[0] === "view" && p.length > 1 ? p.s
 
 const OPTIONAL_KEYS = new Set(["draft", "draftSeq", "host(player)"]);
 // #126: a view doc stored before PROJECTOR_REV 4 has no players[].departure; the web (loose) reads it as null, the server (strict) requires it.
-// #129: likewise `pause` before PROJECTOR_REV 5.
-const LOOSE_ONLY_OPTIONAL = new Set(["players[].departure", "pause"]);
+// #129: likewise `pause` before PROJECTOR_REV 5. #132: likewise players[].progress before PROJECTOR_REV 6.
+const LOOSE_ONLY_OPTIONAL = new Set(["players[].departure", "pause", "players[].progress"]);
 const optionalKey = (root: Json, p: Path): string => {
   const last = p[p.length - 1];
   const parent = get(root, p.slice(0, -1)) as Json;
@@ -97,7 +97,7 @@ describe("V1 valid fixtures parse strict and loose", () => {
 
 describe("V2 fixtures exercise every nullable", () => {
   const NULLABLE = [
-    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "players[].departure", "pause", "awards", "winnerId", "settings.targetOverride",
+    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "players[].departure", "players[].progress", "pause", "awards", "winnerId", "settings.targetOverride",
     "you.yourSubmission", "you.yourSubmission.pitch", "you.writeTarget", "you.cardsLeft", "host.writeCountsOverride", "view", "draft", "green.text",
     "plays[].text", "plays[].pitch",
   ];
@@ -443,7 +443,7 @@ describe("#126 players[].departure", () => {
   });
   test("it follows cardsLeft in schema order", () => {
     const shape = Object.keys((((makeViewSchemas("strict").GameView as unknown as { options: { shape: { players: { element: { shape: Json } } } }[] }).options[0]!).shape.players.element.shape));
-    expect(shape.slice(-2)).toEqual(["cardsLeft", "departure"]);
+    expect(shape[shape.indexOf("cardsLeft") + 1]).toBe("departure");
   });
   test("loose reads a missing departure (a doc written before rev 4) as null; strict rejects it", () => {
     const doc = del(gameViews["spectatorLobby"]!, ["players", 0, "departure"]);
@@ -485,5 +485,33 @@ describe("#129 pause", () => {
     const parsed = GameViewLooseSchema.parse(missing) as LiveLoose;
     expect(parsed.pause).toBeNull();
     expect((GameViewLooseSchema.parse(gameViews["spectatorPausedEmptyReveal"]) as LiveLoose).pause).toEqual({ cause: "too_few_active", needed: 1 });
+  });
+});
+
+// #132 G5: per-player writing progress, counts only: what each writer has saved and their own target, null when not writing.
+describe("#132 players[].progress", () => {
+  const at: Path = ["players", 1, "progress"];
+  const doc = (): Json => gameViews["spectatorLobby"]!;
+  const playerShape = (): string[] => Object.keys((((makeViewSchemas("strict").GameView as unknown as { options: { shape: { players: { element: { shape: Json } } } }[] }).options[0]!).shape.players.element.shape));
+  test("strict and loose take null or {saved, target} of non-negative counts; a bad shape or an extra key (a draft) fails strict", () => {
+    for (const v of [null, { saved: { red: 0, green: 0 }, target: { red: 10, green: 0 } }, { saved: { red: 4, green: 2 }, target: { red: 10, green: 8 } }]) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc(), at, v)), ok(GameViewLooseSchema, setAt(doc(), at, v))]).toEqual([JSON.stringify(v), true, true]);
+    }
+    const bad = [{ saved: { red: -1, green: 0 }, target: { red: 1, green: 0 } }, { saved: { red: 1, green: 0 } }, { target: { red: 1, green: 0 } }, { saved: { red: 1.5, green: 0 }, target: { red: 2, green: 0 } }, { saved: { red: "1", green: 0 }, target: { red: 2, green: 0 } }, 3, true];
+    for (const v of bad) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc(), at, v)), ok(GameViewLooseSchema, setAt(doc(), at, v))]).toEqual([JSON.stringify(v), false, false]);
+    }
+    const draft = { saved: { red: 1, green: 0 }, target: { red: 2, green: 0 }, draft: ["secret"] };
+    expect(ok(GameViewSchema, setAt(doc(), at, draft))).toBe(false);
+  });
+  test("it is the last player key, right after departure, in schema order", () => {
+    expect(playerShape().slice(-3)).toEqual(["cardsLeft", "departure", "progress"]);
+  });
+  test("loose reads a missing progress (a doc written before rev 6) as null; strict rejects it", () => {
+    const missing = del(doc(), ["players", 0, "progress"]);
+    expect(ok(GameViewSchema, missing)).toBe(false);
+    const parsed = GameViewLooseSchema.parse(missing) as Extract<GameViewLoose, { kind: "live" }>;
+    expect(parsed.players[0]!.progress).toBeNull();
+    expect((GameViewLooseSchema.parse(doc()) as Extract<GameViewLoose, { kind: "live" }>).players[0]!.progress).toEqual({ saved: { red: 3, green: 1 }, target: { red: 4, green: 3 } });
   });
 });

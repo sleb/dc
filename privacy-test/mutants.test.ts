@@ -21,8 +21,8 @@ const killedBy = (impl: ProjectorUnderTest, o: { seed: number; numRuns: number }
   }
 };
 
-test("the eleven mutants of 11.4 plus M-pack, M-keyorder, M-shape and M-votes", () => {
-  expect(names).toEqual(["M-pack", "M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
+test("the eleven mutants of 11.4 plus M-pack, M-keyorder, M-shape, M-votes and M-draft-progress (#132)", () => {
+  expect(names).toEqual(["M-pack", "M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-draft-progress", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
 });
 
 describe("K2 every mutant is killed by the default configuration (expect toThrow)", () => {
@@ -83,6 +83,7 @@ describe("the mutants are what the table says", () => {
     }
     expect(MUTANTS["M-owner"]!.killedBy).toEqual(["ownership"]);
     expect(MUTANTS["M-draft"]!.killedBy).toEqual(["drafts"]);
+    expect(MUTANTS["M-draft-progress"]!.killedBy).toEqual(["drafts"]);
     expect(MUTANTS["M-uid"]!.killedBy).toEqual(["identity"]);
     expect(MUTANTS["M-spec"]!.killedBy).toEqual(["subset"]);
     expect(MUTANTS["M-deck"]!.killedBy).toEqual(["cards"]);

@@ -18,9 +18,9 @@ const settings = {
 const settingsNull = { ...settings, targetOverride: null, profanity: "off" };
 
 const players = [
-  { id: P1, name: "Ada", joinOrder: 0, status: "writing", isHost: true, score: 0, cardsLeft: { red: 1, green: 2 }, departure: null },
-  { id: P2, name: "Bo", joinOrder: 1, status: "active", isHost: false, score: 2, cardsLeft: null, departure: null },
-  { id: P3, name: "Cy", joinOrder: 2, status: "left", isHost: false, score: 1, cardsLeft: null, departure: { round: 2, withdrawn: true } },
+  { id: P1, name: "Ada", joinOrder: 0, status: "writing", isHost: true, score: 0, cardsLeft: { red: 1, green: 2 }, departure: null, progress: { saved: { red: 3, green: 1 }, target: { red: 4, green: 3 } } },
+  { id: P2, name: "Bo", joinOrder: 1, status: "active", isHost: false, score: 2, cardsLeft: null, departure: null, progress: null },
+  { id: P3, name: "Cy", joinOrder: 2, status: "left", isHost: false, score: 1, cardsLeft: null, departure: { round: 2, withdrawn: true }, progress: null },
 ];
 
 const live = (over: Json): Json => ({
