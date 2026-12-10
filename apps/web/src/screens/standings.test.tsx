@@ -26,6 +26,20 @@ const strip = (v: { container: HTMLElement }) => block(v)?.querySelector("[data-
 const rows = (v: { container: HTMLElement }) => [...(block(v)?.querySelectorAll<HTMLElement>("[data-scores] [data-name]") ?? [])].map((e) => e.textContent);
 const leaders = (v: { container: HTMLElement }) => [...(block(v)?.querySelectorAll<HTMLElement>("[data-leader]") ?? [])].map((e) => e.textContent);
 
+/** The property names the block reads off a view or player record, with comments ignored and method calls skipped. */
+function readFields(source: string): string[] {
+  const src = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  const chain = /\b(?:view|player|p|a|b|mine)((?:\??\.(?!\s*\()[A-Za-z_$][\w$]*\b(?!\s*\())+)/g;
+  const fields = new Set<string>();
+  for (const match of src.matchAll(chain)) {
+    for (const part of match[1]!.split(".")) {
+      const field = part.replace(/^\?/, "");
+      if (field !== "") fields.add(field);
+    }
+  }
+  return [...fields].sort();
+}
+
 async function render(name: string): Promise<Rendered> {
   const fake = fakeServices();
   // A remembered seat keeps the result toast from covering a screen under test (#115); resolved 0 on Over.
@@ -74,7 +88,7 @@ describe("the strip on the nine player live screens (S1, S4, N4)", () => {
     });
   }
 
-  test("writing and ready show zeroes and no round segment", async () => {
+  test("writing and ready show zeroes and no round segment when the view has no round", async () => {
     for (const name of ["writing__player-writer", "writing__player-finished"]) {
       const v = await render(name);
       expect([name, strip(v)]).toEqual([name, "You 0 of 3"]);
@@ -84,6 +98,16 @@ describe("the strip on the nine player live screens (S1, S4, N4)", () => {
       expect(leaders(v)).toEqual([]);
       v.unmount();
     }
+  });
+
+  // Ruling 4 (review 4868520120): Ready is also the late-joiner screen in PLAYING, where `round` is live and the strip names it.
+  test("a Ready view in PLAYING with a live round shows the round segment", async () => {
+    const v = await render("submitting__player-late-joiner-writing");
+    await v.push(bump("submitting__player-late-joiner-writing", (s) =>
+      s.audience === "player" ? { ...s, you: { ...s.you, status: "ready", turn: "ready", cardsLeft: null, writeTarget: null } } : s,
+    ));
+    expect(screen(v)).toBe("ready");
+    expect(strip(v)).toBe("You 0 of 8 · Round 1");
   });
 });
 
@@ -97,6 +121,7 @@ describe("the open list on the Board and Over (S2)", () => {
     expect(strip(v)).toBe(`First to ${view.target} points · Round ${view.round!.number}`);
     expect(block(v)!.querySelector("summary")).toBeNull();
     expect(block(v)!.querySelector("[data-scores]")!.closest("details")).toBeNull();
+    expect(v.getByRole("heading", { name: "Scores" })).toBeDefined();
     expect(rows(v)).toEqual([...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder).map((p) => p.name));
     expect(block(v)!.textContent).toContain("1 round played");
   });
@@ -108,6 +133,7 @@ describe("the open list on the Board and Over (S2)", () => {
     expect(v.container.querySelectorAll("[data-standings]")).toHaveLength(1);
     expect(strip(v)).toBe(`You ${own(view)!.score} of ${view.target}`);
     expect(block(v)!.querySelector("summary")).toBeNull();
+    expect(v.getByRole("heading", { name: "Scores" })).toBeDefined();
     expect(v.getByRole("list", { name: "Scores" })).toBeDefined();
     expect(block(v)!.textContent).toContain("3 rounds played");
   });
@@ -169,49 +195,68 @@ describe("nothing private in the block (S5, N3)", () => {
     });
   }
 
-  test("the block source reads only players, target, resolved, round.number and the viewer's own id", async () => {
+  test("the block source reads exactly the permitted view and player fields", async () => {
     const src = readFileSync(new URL("./standings.tsx", import.meta.url), "utf8");
-    expect(src).toContain("playerId");
-    expect(src).toContain("joinOrder");
-    expect(src).toContain("resolved");
-    for (const word of ["green", "reveal", "pitch", "draft", "submission", "judge", "hand", "cardsLeft", "progress", "waitingOn", "writeTarget", "pause", "yourSubmission"]) {
-      expect([word, src.includes(word)]).toEqual([word, false]);
-    }
+    expect(readFields(src)).toEqual([
+      "audience", "id", "joinOrder", "name", "number", "playerId", "players", "resolved", "round", "score", "target", "you",
+    ]);
+    // Test the test: the extractor catches a new read, so the allowlist cannot pass on the title alone.
+    expect(readFields(`${src}\nconst extra = view.phase;`)).toContain("phase");
+    expect(readFields("const leaked = player.settings;")).toEqual(["settings"]);
   });
 });
 
-// S6/N5: the block is not a second live region and a pushed score change leaves the route announcement unchanged.
+// S6/N5: the block is not a second live region, and a pushed score change adds no announcement to the route's region.
 describe("the block is not a live region (S6, N5)", () => {
-  test("no aria-live, status or alert inside the block, and a score change does not announce", async () => {
-    const v = await renderGame(<Game gameId={G} />, "submitting__player-unsubmitted", { fake: fakeServices() });
+  test("no aria-live, status, alert or log on the block, and a score change adds no announcement", async () => {
+    const v = await renderGame(<Game gameId={G} />, "lobby__player", { fake: fakeServices() });
+    const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only');
+    expect(region()).not.toBeNull();
+    expect(region()?.textContent).toBe("");
+
+    // Drive a real announcement from the lobby into the viewer's waited-on Hand view, so a broken region cannot pass below.
+    const turn = parsed("submitting__player-unsubmitted");
+    await v.push({ ...turn, version: 30, view: { ...(turn.view as Live), version: 30 } } as ViewDocLoose);
+    expect(region()?.textContent).toContain("It's your turn. Pick a red card.");
+    expect(region()?.textContent).toContain("Round 1 is in.");
+
     const el = block(v)!;
     expect(el.hasAttribute("aria-live")).toBe(false);
     expect(el.getAttribute("role")).not.toBe("status");
     expect(el.getAttribute("role")).not.toBe("alert");
-    expect(el.closest("[aria-live], [role='status'], [role='alert']")).toBeNull();
+    expect(el.getAttribute("role")).not.toBe("log");
+    expect(el.closest("[aria-live], [role='status'], [role='alert'], [role='log']")).toBeNull();
     expect(el.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")).toHaveLength(0);
 
-    const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only');
-    expect(region()).not.toBeNull();
-    const before = region()?.textContent;
-    await act(async () => {
-      v.f.listener().next(snap(bump("submitting__player-unsubmitted", (s) => ({ ...s, players: s.players.map((p) => (s.audience === "player" && p.id === s.you.playerId ? { ...p, score: 4 } : p)) }))));
-      await flush();
-    });
+    const score = (version: number, value: number): ViewDocLoose => {
+      const doc = parsed("submitting__player-unsubmitted");
+      const view = doc.view as PlayerLive;
+      return {
+        ...doc, version,
+        view: { ...view, version, players: view.players.map((p) => (p.id === view.you.playerId ? { ...p, score: value } : p)) },
+      } as ViewDocLoose;
+    };
+    await v.push(score(31, 4));
     expect(strip(v)).toBe("You 4 of 8 · Round 2");
-    expect(region()?.textContent).toBe(before ?? "");
+    // A silent snapshot clears the route's region rather than keeping stale text; it never announces the score.
+    expect(region()?.textContent).toBe("");
+    const afterFirst = region()?.textContent;
+    await v.push(score(32, 6));
+    expect(strip(v)).toBe("You 6 of 8 · Round 2");
+    expect(region()?.textContent).toBe(afterFirst ?? "");
   });
 });
 
 // S7: a native disclosure, closed by default, its content only inside it, and focus stays on the summary.
 describe("the closed Scores disclosure (S7)", () => {
-  test("closed by default, 44 px native summary, opens and closes with focus staying", async () => {
+  test("closed by default, a native (non-flex) summary, opens and closes with focus staying", async () => {
     const v = await render("submitting__player-unsubmitted");
     const details = block(v)!.querySelector("details")!;
     const summary = details.querySelector("summary")!;
     expect(details.open).toBe(false);
     expect(summary.tagName).toBe("SUMMARY");
-    expect(summary.className).toContain("min-h-11");
+    expect(summary.className).toContain("min-h-11"); // the class half; the real 44 px measurement is in e2e
+    expect(summary.className).not.toContain("flex"); // display:flex suppresses the native marker (ruling 1)
     const scores = block(v)!.querySelector("[data-scores]")!;
     expect(scores.closest("details")).toBe(details);
     expect(v.container.querySelectorAll("[data-scores]")).toHaveLength(1);

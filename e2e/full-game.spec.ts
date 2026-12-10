@@ -64,6 +64,9 @@ async function standingsKeyboard(page: Page): Promise<void> {
   const summary = hand.locator("[data-standings] summary");
   const rows = hand.locator("[data-standings] [data-scores]");
   await expect(summary).toHaveText("Scores");
+  const box = await summary.boundingBox();
+  if (box === null) throw new Error("the Scores summary has no layout box");
+  expect(box.height, "the Scores summary is at least 44 px tall").toBeGreaterThanOrEqual(44);
   await expect(rows).toBeHidden();
   // The strip sits between the "My seat" link and the summary, so one Tab from the link lands on the summary.
   await hand.getByRole("link", { name: "My seat" }).focus();

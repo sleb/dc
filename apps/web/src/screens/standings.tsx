@@ -50,12 +50,13 @@ export function Standings({ view, list = "closed" }: { view: LiveView; list?: Li
       <Strip view={view} />
       {list === "open" ? (
         <>
+          <h3 className="font-medium">{t("round.scores")}</h3>
           <ScoreRows view={view} top={top} />
           <p data-standings-played className="text-sm text-muted">{played}</p>
         </>
       ) : list === "closed" ? (
         <details>
-          <summary className="flex min-h-11 cursor-pointer items-center font-medium">{t("round.scores")}</summary>
+          <summary className="min-h-11 cursor-pointer py-2 font-medium">{t("round.scores")}</summary>
           <ScoreRows view={view} top={top} />
           <p data-standings-played className="text-sm text-muted">{played}</p>
         </details>
