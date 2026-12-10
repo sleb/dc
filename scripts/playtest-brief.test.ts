@@ -1,0 +1,215 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { RoundDocLooseSchema, ViewDocLooseSchema } from "../packages/contracts/src/view";
+import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
+import { formatBrief } from "./playtest-brief";
+
+// B1 to B8 (issue #131): the pure formatter behind `view --brief`. Every view here is a projector fixture, parsed with the
+// loose schema exactly as the CLI parses what it reads, and edited only where a case needs a field the fixtures lack.
+
+type Live = Extract<GameViewLoose, { kind: "live" }>;
+
+const fixture = (name: string): GameViewLoose => {
+  const raw = JSON.parse(readFileSync(join(import.meta.dir, "../packages/contracts/fixtures/views", `${name}.json`), "utf8")) as unknown;
+  const view = ViewDocLooseSchema.parse(raw).view;
+  if (view === null) throw new Error(`${name} has no view`);
+  return view;
+};
+const live = (name: string): Live => fixture(name) as Live;
+const brief = (view: GameViewLoose, rounds: RoundDocLoose[] = [], extra: Partial<Parameters<typeof formatBrief>[1]> = {}): string[] => formatBrief(view, { rounds, ...extra });
+const lineOf = (lines: string[], prefix: string): string | undefined => lines.find((l) => l.startsWith(prefix));
+const turnOf = (view: GameViewLoose): string => lineOf(brief(view), "Your turn:") ?? "(none)";
+
+const roundDoc = (over: Record<string, unknown>): RoundDocLoose =>
+  RoundDocLooseSchema.parse({
+    schema: 1, round: 1, judgeId: "p_aaaaaaab", winnerId: "p_aaaaaaac", winnerCardId: "c_0000000001", green: { id: "c_0000000900", text: "the green card" },
+    plays: [{ playerId: "p_aaaaaaac", cardId: "c_0000000001", text: "a single\n  wet sock", pitch: "it squelches" }, { playerId: "p_aaaaaaad", cardId: "c_0000000002", text: "other", pitch: null }],
+    absent: [], resolvedAt: 0, redacted: false, ...over,
+  });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B1: the phase line
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B1 the first line is the round, the phase, the resolved count and the version", () => {
+  expect(brief(fixture("submitting__judge"))[0]).toBe("Round 2 · PLAYING · 1 resolved · v9");
+  expect(brief(fixture("writing__player-writer"))[0]).toBe("WRITING · 0 resolved · v12");
+  expect(brief(fixture("paused__judge"))[0]).toBe("Round 1 · PLAYING · paused · 0 resolved · v9");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B2: the turn line, for every YOU_TURNS value
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B2 a judge whose view says wait reads as waiting to judge, with counts and names, never a bare wait", () => {
+  const turn = turnOf(fixture("submitting__judge"));
+  expect(turn).toBe("Your turn: you are the judge for round 2; waiting for plays (2 of 4 in; waiting on Name0, Name4)");
+  expect(turn).not.toMatch(/^Your turn: wait/);
+});
+
+test("B2 a judge with the cards revealed gets the pickWinner command and every play as id: text (pitch)", () => {
+  const lines = brief(fixture("judging__judge"));
+  expect(lineOf(lines, "Your turn:")).toBe(`Your turn: judge round 1: pick a winner with command pickWinner --payload '{"submissionId":"<id>"}'`);
+  const at = lines.indexOf("Plays:");
+  expect(at).toBeGreaterThan(0);
+  expect(lines.slice(at + 1, at + 4)).toEqual([
+    "  c_000000008i: card c_000000008i (pitch: PITCH-P3)",
+    "  c_000000005q: card c_000000005q",
+    "  c_00000000ba: card c_00000000ba",
+  ]);
+});
+
+test("B2 the other turns: lobby, write, ready, submit, submitted, judge_wait, wait, sit_out, paused, over and an unknown one", () => {
+  expect(turnOf(fixture("lobby__player"))).toBe("Your turn: nothing yet; waiting for the host to start the game");
+  expect(turnOf(fixture("writing__player-writer"))).toBe("Your turn: write: 0 of 10 red saved (saveDraft, then finishWriting)");
+  expect(turnOf(fixture("writing__player-finished"))).toBe("Your turn: nothing; you finished writing, waiting for the others");
+  expect(turnOf(fixture("submitting__player-unsubmitted"))).toMatch(/^Your turn: play a card from your hand: command confirmSubmission --payload '\{"cardId":"<id>"/);
+  expect(turnOf(fixture("submitting__player-submitted"))).toMatch(/^Your turn: nothing; you played ".+"; waiting for plays \(\d+ of \d+ in; waiting on .+\)$/);
+  expect(turnOf(fixture("judging__player-submitter"))).toBe("Your turn: nothing; waiting for Name1 to pick a winner");
+  expect(turnOf(fixture("submitting__player-sitting-out"))).toBe("Your turn: nothing; you sit out until the next round");
+  expect(turnOf(fixture("paused__judge"))).toBe("Your turn: nothing; the game is paused");
+  expect(turnOf(fixture("finished__player"))).toBe("Your turn: nothing; the game is over; Name2 won");
+  expect(turnOf(fixture("finished__winner"))).toBe("Your turn: nothing; the game is over; you won");
+  expect(turnOf(fixture("ended__player"))).toBe("Your turn: nothing; the game is over");
+  const notJudge = live("submitting__judge");
+  const plainWait = { ...notJudge, you: { ...(notJudge as Extract<Live, { audience: "player" }>).you, isJudge: false } } as GameViewLoose;
+  expect(turnOf(plainWait)).toBe("Your turn: nothing; waiting for plays (2 of 4 in; waiting on Name0, Name4)");
+  const future = { ...notJudge, you: { ...(notJudge as Extract<Live, { audience: "player" }>).you, turn: "dance" } } as GameViewLoose;
+  expect(turnOf(future)).toBe("Your turn: dance");
+});
+
+test("B2 a write turn on a doc without progress falls back to the cards left", () => {
+  const v = live("writing__player-writer");
+  const old = { ...v, players: v.players.map((p) => ({ ...p, progress: null })) } as GameViewLoose;
+  expect(turnOf(old)).toBe("Your turn: write: 10 red to go (saveDraft, then finishWriting)");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B3: green card, judge, scores, hand
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B3 green card, judge by name (you marked), scores by name in players[] order, hand as id: text", () => {
+  const lines = brief(fixture("submitting__judge"));
+  expect(lineOf(lines, "Green:")).toBe('Green: c_00000000p0: "the green card"');
+  expect(lineOf(lines, "Judge:")).toBe("Judge: Name1 (you)");
+  expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 1 · Name3 0 · Name4 0");
+  const at = lines.indexOf("Hand:");
+  expect(lines[at + 1]).toBe("  c_000000002s: card c_000000002s");
+  expect(lineOf(brief(fixture("submitting__player-unsubmitted")), "Judge:")).toMatch(/^Judge: Name\d$/);
+});
+
+test("B3 card text is collapsed to one line, never truncated; a left or removed player is marked in the scores", () => {
+  const v = live("paused__judge") as Extract<Live, { audience: "player" }>;
+  const long = "x".repeat(300);
+  const edited = { ...v, you: { ...v.you, hand: [{ id: "c_0000000010", text: `a lukewarm\n\n   apology\t${long}` }] } } as GameViewLoose;
+  const lines = brief(edited);
+  expect(lines).toContain(`  c_0000000010: a lukewarm apology ${long}`);
+  expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 (left)");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B4: departures
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B4 a departure in the open round is one line in the web's words: left or removed, withdrawn or not", () => {
+  expect(brief(fixture("paused__judge"))).toContain("Name2 left");
+  const v = live("paused__judge");
+  const as = (status: string, withdrawn: boolean) =>
+    brief({ ...v, players: v.players.map((p) => (p.name === "Name2" ? { ...p, status, departure: { round: 1, withdrawn } } : p)) } as GameViewLoose);
+  expect(as("left", true)).toContain("Name2 left; their card was withdrawn");
+  expect(as("removed", false)).toContain("Name2 was removed");
+  expect(as("removed", true)).toContain("Name2 was removed; their card was withdrawn");
+});
+
+test("B4 the viewer's own seat, another round, a null round and a null or absent departure print nothing", () => {
+  const v = live("paused__judge");
+  const quiet = (players: unknown[]) => brief({ ...v, players } as GameViewLoose).filter((l) => / left| was removed/.test(l));
+  expect(quiet(v.players.map((p) => (p.name === "Name2" ? { ...p, departure: { round: 2, withdrawn: true } } : p)))).toEqual([]);
+  expect(quiet(v.players.map((p) => (p.name === "Name2" ? { ...p, departure: { round: null, withdrawn: false } } : p)))).toEqual([]);
+  expect(quiet(v.players.map((p) => (p.name === "Name2" ? { ...p, departure: null } : p)))).toEqual([]);
+  expect(quiet(v.players.map(({ departure: _d, ...p }) => p))).toEqual([]);
+  // The viewer (Name1, the judge) is the one who left: skipped.
+  expect(quiet(v.players.map((p) => (p.name === "Name1" ? { ...p, status: "left", departure: { round: 1, withdrawn: false } } : { ...p, departure: null })))).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B5: pause
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B5 the pause line from pause {cause, needed}, singular and plural, and the writers the table waits for", () => {
+  const v = live("paused__judge");
+  const at = (pause: unknown, players = v.players) => lineOf(brief({ ...v, pause, players } as GameViewLoose), "Paused");
+  expect(at({ cause: "too_few_active", needed: 1 })).toBe("Paused: too few active players; waiting for 1 more player");
+  expect(at({ cause: "too_few_seated", needed: 3 })).toBe("Paused: too few players seated; waiting for 3 more players");
+  expect(at({ cause: "new_cause", needed: 2 })).toBe("Paused: waiting for 2 more players");
+  const writing = v.players.map((p) => (p.name === "Name0" ? { ...p, status: "writing" } : p));
+  expect(at({ cause: "too_few_active", needed: 1 }, writing)).toBe("Paused: too few active players; waiting for Name0 to finish writing");
+  expect(at({ cause: "too_few_active", needed: 2 }, writing)).toBe("Paused: too few active players; waiting for 2 more players; Name0 is still writing");
+});
+
+test("B5 paused with pause null or absent still prints Paused; not paused prints no pause line", () => {
+  const v = live("paused__judge");
+  expect(lineOf(brief({ ...v, pause: null } as GameViewLoose), "Paused")).toBe("Paused");
+  const { pause: _p, ...absent } = v;
+  expect(lineOf(brief(absent as GameViewLoose), "Paused")).toBe("Paused");
+  expect(lineOf(brief(fixture("submitting__judge")), "Paused")).toBeUndefined();
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B6: progress
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B6 the other writers as Name: n of m red, in players[] order, without the viewer", () => {
+  expect(lineOf(brief(fixture("writing__player-writer")), "Still writing:")).toBe("Still writing: Name0: 4 of 10 red · Name3: 10 of 10 red");
+});
+
+test("B6 a writer without progress (a doc before #132) falls back to n red to go; no writers prints nothing", () => {
+  const v = live("writing__player-writer");
+  const old = { ...v, players: v.players.map(({ progress: _p, ...p }) => p) } as GameViewLoose;
+  expect(lineOf(brief(old), "Still writing:")).toBe("Still writing: Name0: 6 red to go · Name3: 0 red to go");
+  expect(lineOf(brief(fixture("submitting__judge")), "Still writing:")).toBeUndefined();
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B7: a departed view
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B7 a departed view prints one line", () => {
+  expect(brief(fixture("departed__left"))).toEqual(["You left"]);
+  expect(brief(fixture("departed__removed"))).toEqual(["The host removed you"]);
+  expect(brief(fixture("departed__gone"))).toEqual(["This game has ended for you"]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The rounds since the last look
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B3 resolved rounds: who judged, who won with what, the pitch, a redacted round, and the earlier rounds not shown", () => {
+  const v = live("submitting__judge");
+  const lines = brief(v, [roundDoc({ round: 1 }), roundDoc({ round: 2, judgeId: "p_aaaaaaaa", winnerId: "p_aaaaaaab", redacted: true, green: { id: "c_0000000900", text: null }, plays: [{ playerId: "p_aaaaaaab", cardId: "c_0000000001", text: null, pitch: null }] })], { skipped: 4 });
+  const at = lines.indexOf("Since your last look:");
+  expect(lines.slice(at, at + 4)).toEqual([
+    "Since your last look:",
+    "  4 earlier rounds not shown; run round --n <N> for one",
+    '  Round 1: Name1 judged "the green card"; Name2 won with "a single wet sock" (pitch: it squelches)',
+    "  Round 2: Name0 judged; you won (text withdrawn)",
+  ]);
+  expect(brief(v, [roundDoc({ round: 1 })], { first: true })).toContain("Last round:");
+  expect(brief(v).some((l) => l.startsWith("Since") || l.startsWith("Last round"))).toBe(false);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B8: a doc from before #126, #129 and #132
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B8 a doc without pause, departure and progress, parsed with ViewDocLooseSchema, formats without throwing", () => {
+  for (const name of ["paused__judge", "writing__player-writer", "judging__judge", "submitting__judge", "finished__player"]) {
+    const raw = JSON.parse(readFileSync(join(import.meta.dir, "../packages/contracts/fixtures/views", `${name}.json`), "utf8")) as { view: Record<string, unknown> };
+    const { pause: _p, ...rest } = raw.view;
+    const players = (rest["players"] as Record<string, unknown>[]).map(({ departure: _d, progress: _g, ...p }) => p);
+    const view = ViewDocLooseSchema.parse({ ...raw, view: { ...rest, players } }).view as GameViewLoose;
+    expect(() => brief(view)).not.toThrow();
+    expect(brief(view)[0]).toMatch(/ · v\d+$/);
+  }
+});

@@ -8,7 +8,7 @@ import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main } 
 import type { PlaytestDeps } from "./playtest";
 import type { CallResult } from "./staging-client";
 
-// P1 to P9 (issue #111): the seat CLI decides what to send, what to store and what to print, so that is tested here with
+// P1 to P9 (issue #111), P10 (#117) and P12 (#131): the seat CLI decides what to send, what to store and what to print, so that is tested here with
 // every effect injected. The emulator row (P11) is functions/test-integration/playtest-cli.test.ts.
 
 const SECRETS = {
@@ -123,7 +123,7 @@ test("P1 a refused project exits 2 before any effect, for every subcommand", asy
     registerDebugToken: boom, exchangeDebugToken: boom, call: boom, signInWithCustomToken: boom, refreshIdToken: boom, readViewDoc: boom, readRoundDoc: boom, listDebugTokens: boom, deleteDebugToken: boom,
     state: { read: boom, write: boom, remove: boom, list: boom },
   };
-  for (const argv of [["join", "--game", GID, "--name", "Bot"], ["view"], ["command", "leave"], ["rejoin"], ["leave"], ["leave", "--all"], ["round", "--n", "2"], ["cleanup"], ["cleanup", "--all"]]) {
+  for (const argv of [["join", "--game", GID, "--name", "Bot"], ["view"], ["view", "--brief"], ["command", "leave"], ["rejoin"], ["leave"], ["leave", "--all"], ["round", "--n", "2"], ["cleanup"], ["cleanup", "--all"]]) {
     const { code, text } = await run([...argv, "--project", "deepcuts-prod"], none);
     expect(code).toBe(2);
     expect(text).toContain("deepcuts-prod");
@@ -618,13 +618,135 @@ test("P10 --n must be a whole number of 1 or more and belongs to round only; rou
   expect(none.h.err.join("")).toContain("no session for seat s1");
 });
 
+// ---------------------------------------------------------------------------------------------------------------------
+// P12 (issue #131): view --brief, plain text lines and the seen-rounds cursor
+// ---------------------------------------------------------------------------------------------------------------------
+
+const viewAt = (resolved: number, view: Record<string, unknown> = {}): Record<string, unknown> => ({
+  ...(viewDocs["playerNoDraftRegion"] as Record<string, unknown>), view: { ...(gameViews["player"] as Record<string, unknown>), resolved, ...view },
+});
+const withCursor = (seenResolved: number): Record<string, string> => ({ "/state/s1.json": JSON.stringify({ ...(JSON.parse(SESSION) as object), seenResolved }) });
+/** Round reads recorded by number; each answers the plain fixture renumbered, or what `answer` says for that round. */
+const roundReader = (reads: number[], answer: (n: number) => { status: number; doc?: unknown } | undefined = () => undefined): Partial<PlaytestDeps> => ({
+  readRoundDoc: async (_g, n) => (reads.push(n), answer(n) ?? { status: 200, doc: { ...(roundDocs["plain"] as object), round: n } }),
+});
+const briefArgv = ["view", "--brief", "--seat", "s1"];
+
+test("P12a view --brief prints text lines, not JSON; plain view is byte-for-byte unchanged and writes no cursor", async () => {
+  const b = await run(briefArgv, {}, {}, withSession);
+  expect(b.code).toBe(0);
+  const text = b.h.out.join("\n");
+  expect(() => JSON.parse(text)).toThrow();
+  expect(text.split("\n")[0]).toBe("Round 2 · PLAYING · 0 resolved · v7");
+  expect(text).toContain("Your turn: play a card from your hand");
+  expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left)");
+  expect(text).toContain("Cy left; their card was withdrawn");
+
+  const plain = await run(["view", "--seat", "s1"], {}, {}, withSession);
+  expect(plain.h.out).toEqual([JSON.stringify({ ok: true, version: 7, view: gameViews["player"] })]);
+  expect(stateOf(plain.h)["seenResolved"]).toBeUndefined();
+});
+
+test("P12b with no cursor the brief shows only the last resolved round and saves the cursor", async () => {
+  const reads: number[] = [];
+  const { code, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(2) }), ...roundReader(reads) }, {}, withSession);
+  expect(code).toBe(0);
+  expect(reads).toEqual([2]);
+  const text = h.out.join("\n");
+  expect(text).toContain("Last round:");
+  expect(text).toContain('  Round 2: Bo judged "the green card"; you won with "first"');
+  expect(stateOf(h)["seenResolved"]).toBe(2);
+
+  const none = await run(briefArgv, roundReader(reads), {}, withSession);
+  expect(reads).toEqual([2]);
+  expect(none.h.out.join("\n")).not.toContain("Last round:");
+  expect(stateOf(none.h)["seenResolved"]).toBe(0);
+});
+
+test("P12b cursor k with resolved k+2 reads k+1 and k+2; more than 3 new rounds are capped with a pointer; nothing new reads nothing", async () => {
+  const reads: number[] = [];
+  const two = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(3) }), ...roundReader(reads) }, {}, withCursor(1));
+  expect(reads).toEqual([2, 3]);
+  expect(two.h.out.join("\n")).toContain("Since your last look:");
+  expect(stateOf(two.h)["seenResolved"]).toBe(3);
+
+  const capped: number[] = [];
+  const many = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(6) }), ...roundReader(capped) }, {}, withCursor(1));
+  expect(capped).toEqual([4, 5, 6]);
+  expect(many.h.out.join("\n")).toContain("  2 earlier rounds not shown; run round --n <N> for one");
+  expect(stateOf(many.h)["seenResolved"]).toBe(6);
+
+  const idle: number[] = [];
+  const same = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(3) }), ...roundReader(idle) }, {}, withCursor(3));
+  expect(idle).toEqual([]);
+  expect(same.h.out.join("\n")).not.toContain("Since your last look:");
+  expect(stateOf(same.h)["seenResolved"]).toBe(3);
+});
+
+test("P12b the cursor is saved only after the brief is printed", async () => {
+  const order: string[] = [];
+  const h = harness({ readViewDoc: async () => ({ status: 200, doc: viewAt(2) }) });
+  h.files.set("/state/s1.json", SESSION);
+  const { out, state } = h.deps;
+  h.deps.out = (line) => (order.push("out"), out(line));
+  h.deps.state = { ...state, write: async (path, text) => (order.push(text.includes("seenResolved") ? "cursor" : "write"), state.write(path, text)) };
+  expect(await main(briefArgv, h.deps)).toBe(0);
+  expect(order.filter((e) => e !== "write")).toEqual(["out", "cursor"]);
+});
+
+test("P12b a failed round read warns, keeps the cursor before that round, prints the rest and exits 0", async () => {
+  for (const fail of [() => ({ status: 503 }), () => { throw new Error("socket closed"); }, () => ({ status: 200, doc: { round: "x" } })]) {
+    const reads: number[] = [];
+    const { code, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(3) }), ...roundReader(reads, (n) => (n === 2 ? fail() : undefined)) }, {}, withCursor(0));
+    expect(code).toBe(0);
+    expect(h.err.join("\n")).toMatch(/^playtest: .*round 2/m);
+    expect(h.out.join("\n")).toContain("  Round 1:");
+    expect(h.out.join("\n")).not.toContain("  Round 3:");
+    expect(stateOf(h)["seenResolved"]).toBe(1);
+  }
+});
+
+test("P12b a redacted round prints (text withdrawn)", async () => {
+  const { h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(10) }), ...roundReader([], () => ({ status: 200, doc: roundDocs["redacted"] })) }, {}, withSession);
+  expect(h.out.join("\n")).toContain("  Round 10: Bo judged; you won (text withdrawn)");
+});
+
+test("P12c the cursor save keeps the rotated refresh token", async () => {
+  const { h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(2) }) }, {}, withSession);
+  expect(stateOf(h)).toMatchObject({ refreshToken: SECRETS.refresh2, seenResolved: 2, rejoinSecret: SECRETS.secret });
+});
+
+test("P12d --brief on any other subcommand is a usage error, exit 2, before any effect", async () => {
+  for (const argv of [["round", "--brief"], ["command", "redraw", "--brief"], [...joinArgv, "--brief"], ["rejoin", "--brief"], ["leave", "--brief"], ["cleanup", "--brief"]]) {
+    const { code, h } = await run([...argv, "--seat", "s1"], {}, {}, withSession);
+    expect(`${argv.join(" ")}: ${code}`).toBe(`${argv.join(" ")}: 2`);
+    expect(h.calls).toEqual([]);
+    expect(h.events).toEqual([]);
+    expect(h.err.join("")).toContain("--brief applies to view only");
+  }
+});
+
+test("P2 view --brief redacts a secret embedded in the hand, the reveal or a round's text", async () => {
+  const p = gameViews["player"] as { you: Record<string, unknown> };
+  const doc = viewAt(2, {
+    round: { number: 2, judgeId: P1, phase: "JUDGING", green: { id: "c_0000000900", text: "g" }, expected: [], submittedBy: [], reveal: [{ submissionId: "c_0000000001", text: `leak ${SECRETS.refresh2}`, pitch: null }] },
+    you: { ...p.you, hand: [{ id: "c_0000000010", text: `leak ${SECRETS.refresh}` }] },
+  });
+  const round = { ...(roundDocs["plain"] as Record<string, unknown>), plays: [{ playerId: P1, cardId: "c_0000000001", text: `leak ${SECRETS.secret}`, pitch: null }] };
+  const { code, text, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc }), readRoundDoc: async () => ({ status: 200, doc: round }) }, {}, withSession);
+  expect(code).toBe(0);
+  for (const secret of ALL) expect(text).not.toContain(secret);
+  expect(h.out.join("\n").match(/<redacted>/g)?.length).toBe(3);
+});
+
 // A failing effect throws what a real one does: a message echoing what it was sent. Anything the CLI sent, it must redact.
 const echoing = (...args: unknown[]): never => {
   throw new Error(`boom ${JSON.stringify(args)}`);
 };
-const subcommands: { argv: string[]; seed?: Record<string, string> }[] = [
+const subcommands: { argv: string[]; seed?: Record<string, string>; over?: Partial<PlaytestDeps> }[] = [
   { argv: joinArgv },
   { argv: ["view", "--seat", "s1"], seed: withSession },
+  { argv: ["view", "--brief", "--seat", "s1"], seed: withSession, over: { readViewDoc: async () => ({ status: 200, doc: resolvedView }) } },
   { argv: ["command", "redraw", "--seat", "s1"], seed: withSession },
   { argv: ["command", "passJudging", "--seat", "s1"], seed: withSession },
   { argv: ["rejoin", "--seat", "s1"], seed: withSession },
@@ -649,9 +771,9 @@ const failures: [string, Partial<PlaytestDeps>][] = [
 ];
 
 test("P2 no sentinel secret reaches stdout or stderr for any subcommand, with every effect failing in turn", async () => {
-  for (const { argv, seed } of subcommands) {
+  for (const { argv, seed, over: base } of subcommands) {
     for (const [label, over] of failures) {
-      const { text } = await run(argv, { mintToken: () => SECRETS.debug, ...(argv[0] === "join" ? { uuid: () => SECRETS.joinKey } : {}), ...over }, {}, seed);
+      const { text } = await run(argv, { mintToken: () => SECRETS.debug, ...(argv[0] === "join" ? { uuid: () => SECRETS.joinKey } : {}), ...base, ...over }, {}, seed);
       for (const secret of ALL) expect(`${argv.join(" ")} / ${label}: ${text.includes(secret) ? secret : "clean"}`).toBe(`${argv.join(" ")} / ${label}: clean`);
     }
   }
@@ -662,8 +784,8 @@ test("P2 a server rejection that echoes a secret is redacted, and a successful r
   const { text } = await run(["command", "redraw", "--seat", "s1"], {}, { command: echo }, withSession);
   for (const secret of ALL) expect(text).not.toContain(secret);
   expect(text).toContain("<redacted>");
-  for (const { argv, seed } of subcommands) {
-    const { text: okText } = await run(argv, argv[0] === "join" ? { uuid: () => SECRETS.joinKey } : {}, {}, seed);
+  for (const { argv, seed, over } of subcommands) {
+    const { text: okText } = await run(argv, { ...(argv[0] === "join" ? { uuid: () => SECRETS.joinKey } : {}), ...over }, {}, seed);
     for (const secret of ALL) expect(okText).not.toContain(secret);
   }
 });
