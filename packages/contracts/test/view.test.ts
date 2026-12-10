@@ -230,8 +230,8 @@ describe("V7 enums: loose accepts unknown strings, strict rejects; literals stay
 });
 
 describe("V8 enum tuples", () => {
-  test("YOU_TURNS are the ten LLD 2 4.4 values in order", () => {
-    expect([...YOU_TURNS]).toEqual(["lobby", "write", "ready", "submit", "submitted", "judge", "wait", "sit_out", "paused", "over"]);
+  test("YOU_TURNS are the eleven LLD 2 4.4 values in order", () => {
+    expect([...YOU_TURNS]).toEqual(["lobby", "write", "ready", "submit", "submitted", "judge", "judge_wait", "wait", "sit_out", "paused", "over"]);
   });
   test("the other tuples", () => {
     expect([...PHASES]).toEqual(["LOBBY", "WRITING", "PLAYING", "FINISHED", "ENDED"]);

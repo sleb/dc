@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, within } from "@testing-library/react";
+import { Route, Switch } from "wouter";
 import { rejection, renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import { resetSessions } from "../session/sessionStore";
+import { Game } from "./Game";
 import { HostConsole } from "./HostConsole";
 import { JudgeWait } from "./JudgeWait";
 
@@ -17,6 +19,8 @@ const pressIn = (v: View, dialogName: string | RegExp, name: string | RegExp) =>
   const dialog = v.getByRole("dialog", { name: dialogName });
   return click(within(dialog).getByRole("button", { name }));
 };
+const shown = (button: HTMLElement) => [...button.querySelectorAll("span")].find((label) => !label.className.includes("invisible"))?.textContent;
+const dialogRegion = (dialog: HTMLElement) => dialog.querySelector('[aria-live="polite"].sr-only')?.textContent;
 const host = (fixture = "submitting__host", opts: Parameters<typeof renderGame>[2] = {}) =>
   renderGame(<HostConsole gameId={G} />, fixture, { ...opts, path: `/g/${G}/host` });
 
@@ -101,6 +105,66 @@ describe("HostConsole access and contents", () => {
   });
 });
 
+// B1–B4 (LLD 7 sections 7.2, 7.5): the console's way back is a real link, stacked under the title and first in tab order.
+describe("HostConsole back link", () => {
+  /** The screen's tab stops in DOM order: focusable controls, minus disabled, hidden, inert and closed-dialog ones. */
+  const tabbables = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      (el) =>
+        !(el as HTMLButtonElement).disabled &&
+        el.tabIndex >= 0 &&
+        !el.closest("[hidden], [inert], dialog:not([open])"),
+    );
+  const backLink = (v: View) => v.getByRole("link", { name: "Back to the game" });
+
+  // The game and its console on one router, so a click moves between them as it does in the app.
+  const GameAndConsole = () => (
+    <Switch>
+      <Route path="/g/:gameId">{(p) => <Game gameId={p.gameId} />}</Route>
+      <Route path="/g/:gameId/host">{(p) => <HostConsole gameId={p.gameId} />}</Route>
+    </Switch>
+  );
+
+  test("B1 a fresh mount at /g/:id/host has a Back to the game link to /g/:id", async () => {
+    // No in-app history: the mount is at the console's own URL, so only a real link can get back.
+    const v = await host();
+    expect(backLink(v).getAttribute("href")).toBe(`/g/${G}`);
+  });
+
+  test("B2 the link is the first tab stop after the h1, ahead of the Share button", async () => {
+    const v = await host();
+    const screen = v.container.querySelector<HTMLElement>('[data-screen="host-console"]')!;
+    const link = backLink(v);
+    const h1 = v.getByRole("heading", { level: 1, name: "Host console" });
+    // The header stacks the link under the h1 in the left column; Share keeps the right slot.
+    expect(h1.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tabbables(screen)[0]).toBe(link);
+    expect(tabbables(screen)).toContain(v.getByRole("button", { name: "Share" }));
+  });
+
+  test("B3 the link is keyboard reachable", async () => {
+    const v = await host();
+    const link = backLink(v);
+    expect((link as HTMLAnchorElement).tabIndex).toBe(0);
+    link.focus();
+    expect(document.activeElement).toBe(link);
+  });
+
+  test("B4 clicking the link navigates to /g/:id", async () => {
+    const v = await host();
+    await click(backLink(v));
+    expect(v.at()).toBe(`/g/${G}`);
+  });
+
+  test("B1-B4 in-app: arriving from the game, the back link returns to /g/:id", async () => {
+    const v = await renderGame(<GameAndConsole />, "submitting__host", { path: `/g/${G}` });
+    await click(v.getByRole("link", { name: "Host console" }));
+    expect(v.at()).toBe(`/g/${G}/host`);
+    await click(backLink(v));
+    expect(v.at()).toBe(`/g/${G}`);
+  });
+});
+
 // H3 (LLD 7 section 9.4): remove a player, one command, NOT_FOUND copy, the slot spinner.
 describe("HostConsole remove player", () => {
   test("H3 confirm, one removePlayer on the host slot, NOT_FOUND copy and the slot spinner", async () => {
@@ -110,7 +174,7 @@ describe("HostConsole remove player", () => {
     expect(v.sent()).toEqual([]);
     await pressIn(v, "Remove Name1", "Remove");
     expect(v.sent()).toEqual([["removePlayer", { playerId: "p_aaaaaaab" }]]);
-    expect(v.getByRole("status").textContent).toBe("Sending...");
+    expect(v.getAllByRole("status").map((el) => el.textContent)).toContain("Sending...");
     await v.reply(rejection("NOT_FOUND"));
     expect(v.getByRole("alert").textContent).toBe("That player is no longer in the game.");
   });
@@ -126,8 +190,42 @@ describe("HostConsole reissue link", () => {
     expect(v.fake.calls("reissue")).toEqual([["reissue", { gameId: G, playerId: "p_aaaaaaab" }]]);
     const sheet = v.getByRole("dialog", { name: "New link for Name1" });
     expect(sheet.textContent).toContain(`https://dc.test/g/${G}#k=`);
-    await pressIn(v, "New link for Name1", "Copy link");
+    const copy = within(sheet).getByRole("button", { name: "Copy link" });
+    await click(copy);
+    await v.settle();
     expect(v.fake.calls("copy")).toHaveLength(1);
+    expect(shown(copy)).toBe("Copied");
+    expect(dialogRegion(sheet)).toBe("Copied");
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1); // only the dialog's
+    expect(sheet.textContent).toContain(`https://dc.test/g/${G}#k=`);
+  });
+
+  // C8: a failed new-link copy says so, persists, stays retryable, and the new link stays visible.
+  test("C8 a failed new-link copy says Couldn't copy, persists, and the new link stays visible", async () => {
+    const fake = fakeServices();
+    fake.services.copy = async () => {
+      throw new Error("denied");
+    };
+    const v = await host("submitting__host", { fake });
+    await press(v, "Reissue link for Name1");
+    await pressIn(v, "Reissue link for Name1", "Reissue link");
+    const sheet = v.getByRole("dialog", { name: "New link for Name1" });
+    const copy = within(sheet).getByRole("button", { name: "Copy link" });
+    await click(copy);
+    await v.settle();
+    expect(shown(copy)).toBe("Couldn't copy");
+    expect(dialogRegion(sheet)).toBe("Try again.");
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1); // only the dialog's
+    expect((copy as HTMLButtonElement).disabled).toBe(false);
+    expect(sheet.querySelector("[data-new-link]")?.textContent).toContain(`https://dc.test/g/${G}#k=`);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 40)));
+    expect(shown(copy)).toBe("Couldn't copy");
+  });
+
+  // C9: the console has no route-shell region; its only announcements happen inside its dialogs.
+  test("C9 the host console has no route-shell live region at rest", async () => {
+    const v = await host();
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(0);
   });
 
   test("H4 an unknown outcome says to reissue again and never retries", async () => {
@@ -196,6 +294,21 @@ describe("HostConsole pass judging", () => {
     expect(v.sent()).toEqual([["passJudging", {}]]);
     expect(v.f.calls.at(-1)!.request.expectedVersion).toBe(v.game.store.get().view!.version);
   });
+
+  test("H6 a host who is also the judge sees Pass judging and sends one passJudging with expectedVersion", async () => {
+    const v = await host("judging__host");
+    const hostId = "p_aaaaaaaa";
+    await v.push(withView("judging__host", (view) => {
+      const player = view as Extract<typeof view, { audience: "player" }>;
+      return { ...player, you: { ...player.you, turn: "judge", isJudge: true }, round: { ...player.round!, judgeId: hostId } };
+    }));
+    expect(v.container.querySelector("[data-screen]")?.getAttribute("data-screen")).toBe("host-console");
+    expect((v.getByRole("button", { name: "Pass judging" }) as HTMLButtonElement).disabled).toBe(false);
+    await press(v, "Pass judging");
+    await pressIn(v, "Pass judging?", "Pass judging");
+    expect(v.sent()).toEqual([["passJudging", {}]]);
+    expect(v.f.calls.at(-1)!.request.expectedVersion).toBe(v.game.store.get().view!.version);
+  });
 });
 
 // H7 (LLD 3 section 6.4, API15): end is confirmed; delete needs the typed code, one key, and NOT_FOUND is success.
@@ -223,7 +336,7 @@ describe("HostConsole end and delete", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]![1]).toMatchObject({ gameId: G });
     expect((sent[0]![1] as { idempotencyKey: string }).idempotencyKey).toBeTruthy();
-    expect(v.getByRole("status").textContent).toBe("Deleting the game...");
+    expect(v.getAllByRole("status").map((el) => el.textContent)).toContain("Deleting the game...");
   });
 
   test("H7 a NOT_FOUND delete is success and still shows deleting", async () => {
@@ -235,7 +348,7 @@ describe("HostConsole end and delete", () => {
     await act(async () => void fireEvent.change(within(dialog).getByLabelText("Room code"), { target: { value: "BCDF" } }));
     await click(within(dialog).getByRole("button", { name: "Delete game" }));
     await v.f.advance(1000);
-    expect(v.getByRole("status").textContent).toBe("Deleting the game...");
+    expect(v.getAllByRole("status").map((el) => el.textContent)).toContain("Deleting the game...");
   });
 
   test("H7 a RATE_LIMITED delete shows the seconds and disables the action for the window", async () => {

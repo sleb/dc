@@ -1,6 +1,8 @@
 // The few primitives every screen shares (LLD 7 section 9): 44 px targets, token colours, one column.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { t } from "../i18n/t";
+import { AnnounceContext, useAnnouncer, useClear } from "./announce";
+import { LiveRegion } from "./LiveRegion";
 
 /** `round` is the round number only (never card text or ids), for the E3 round-advance assertion. */
 export const Screen = ({ id, round, children }: { id: string; round?: number; children: ReactNode }) => (
@@ -59,6 +61,8 @@ export function Loading({ rows = 3, slowAfterMs = 10_000, onRetry = () => window
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const clearParent = useClear();
+  const { message, announce } = useAnnouncer(); // its writer goes on top of the active-sink stack while the dialog is open
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
@@ -68,11 +72,18 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       if (opener instanceof HTMLElement) opener.focus();
     };
   }, []);
+  // The route shell's region is outside the modal, so clear it when a dialog opens: only the active surface carries text.
+  useEffect(() => {
+    clearParent();
+  }, [clearParent]);
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => (e.preventDefault(), onClose())} className="m-auto w-full max-w-sm rounded-xl bg-bg p-4 text-fg">
       <div className="flex flex-col gap-3">
         <h2 id={id} className="text-xl font-semibold">{title}</h2>
-        {children}
+        <AnnounceContext value={announce}>
+          {children}
+          <LiveRegion>{message}</LiveRegion>
+        </AnnounceContext>
       </div>
     </dialog>
   );

@@ -4,6 +4,8 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Command } from "@dc/contracts";
 import { decide } from "../src/decide";
+import { project } from "../src/project";
+import type { Viewer } from "../src/project";
 import { REGISTRY } from "../src/registry";
 import { makeRng } from "../src/rng";
 import type { Accepted, Actor, Ctx, DomainEvent, Game, Rejection } from "../src/types";
@@ -32,6 +34,12 @@ const unseat = (g: Game, i: number): Game => {
   return { ...g, players: g.players.filter((_, k) => k !== i), pools: { ...g.pools, redDeck: [...g.pools.redDeck, ...(gone?.hand ?? [])] } };
 };
 const types = (events: readonly DomainEvent[]): string[] => events.map((e) => e.t);
+const viewerOf = (n: number): Viewer => ({ kind: "player", uid: n === 0 ? HOST_UID : seatUidOf(GAME_ID, pid(n)), playerId: pid(n), isHost: n === 0 });
+const turnOf = (g: Game, n: number): string => {
+  const v = project(g, viewerOf(n));
+  if (v.audience !== "player") throw new Error(`seat ${n} is not a player view`);
+  return v.you.turn;
+};
 const PRIOR = [{ round: 1, judgeId: pid(0), greenCardId: cid(1), plays: [], winnerCardId: cid(2), winnerId: pid(2) }]; // one resolved round behind a score of 1
 const V = 5; // roundGame's changedAtVersion
 const confirm = (cardId: string, extra: object = {}) => ({ type: "confirmSubmission", cardId, expectedVersion: V, ...extra });
@@ -84,6 +92,18 @@ describe("R2 the last expected submitter closes the round in the same command (8
     expect(v.state.version).toBe(g.version + 1);
     const ref = makeRng("allin").shuffle([cid(6), cid(206), cid(300)]);
     expect(v.state.round?.revealOrder).toEqual(ref);
+  });
+
+  test("the turn after a confirm (LLD 2 4.4): a non-last submitter is `submitted`; the last submitter closes to JUDGING and is `judge_wait`, the judge is `judge`", () => {
+    const early = accepted(submitting(), confirm(cid(200)), as(2)).state;
+    expect(early.round?.phase).toBe("SUBMITTING");
+    expect(turnOf(early, 2)).toBe("submitted");
+    expect(turnOf(early, 1)).toBe("wait"); // the judge still waits for the others
+    const closed = accepted(lastOut(), confirm(cid(300)), as(3)).state;
+    expect(closed.round?.phase).toBe("JUDGING");
+    expect(turnOf(closed, 3)).toBe("judge_wait"); // the last submitter, not the judge
+    expect(turnOf(closed, 0)).toBe("judge_wait");
+    expect(turnOf(closed, 1)).toBe("judge");
   });
 
   test("E10: the reveal order depends on the seed and not on who confirmed last: the same cards in a different confirm order give the same set, varied orders across seeds", () => {

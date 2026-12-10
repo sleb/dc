@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CommandResponseLoose, GameViewLoose, ViewDocLoose } from "@dc/contracts";
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
@@ -70,7 +70,7 @@ describe("GameBody", () => {
 
   // A4/§9.2: a pause and resume can produce the same line again; the mounted region must change the DOM each time.
   test("T7 the mounted live region announces the same waited-on line again after a pause", async () => {
-    const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    const v = await renderGame(<Game gameId={G} />, "lobby__player");
     const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only')!;
     const at = (name: string, version: number): ViewDocLoose => {
       const doc = parsed(name);
@@ -88,14 +88,14 @@ describe("GameBody", () => {
   // V3 (LLD 7 sections 9.2, 11.1): the one LiveRegion announces a remote `resolved`; the toast is not a second region.
   test("T7/V3 a remote result is announced exactly once and the toast is not a live region", async () => {
     const fake = fakeServices();
-    const v = await renderGame(<GameBody gameId="g" />, "submitting__player-submitted", { fake });
+    const v = await renderGame(<Game gameId={G} />, "submitting__player-submitted", { fake });
     await v.settle();
     await act(async () => (v.f.listener("rounds").next(snap(roundDoc(2))), flush()));
     const doc = parsed("submitting__player-submitted");
     const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     await v.push({ ...doc, version: 10, view: { ...view, version: 10, resolved: 2 } } as ViewDocLoose);
 
-    const live = [...v.container.querySelectorAll("[aria-live]")];
+    const live = [...v.container.querySelectorAll('[aria-live="polite"].sr-only')];
     expect(live).toHaveLength(1);
     expect(live[0]!.textContent).toBe("Round 2 is in.");
     const toast = v.container.querySelector("[data-result]")!;
@@ -105,7 +105,7 @@ describe("GameBody", () => {
   });
 
   test("T7 an own judge pick does not announce when the result snapshot lands first", async () => {
-    const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
+    const v = await renderGame(<Game gameId={G} />, "judging__judge");
     const before = parsed("judging__judge").view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     await act(async () => v.getAllByRole("radio")[0]!.click());
     await act(async () => v.getByRole("button", { name: /^Pick "/ }).click());
@@ -229,5 +229,60 @@ describe("Game router", () => {
     const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
     expect(screen(v)).toBe("departed");
     expect(v.queryByRole("dialog")).toBeNull();
+  });
+
+  // C5 (LLD 7 section 9.2): a share-sheet copy announces in the dialog's region, and a repeat still changes it.
+  test("C5 a share-sheet copy announces in the dialog's region and a repeat still changes it", async () => {
+    const v = await renderGame(<Game gameId={G} />, "lobby__player");
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1); // the route shell at rest
+    await act(async () => openSheet({ kind: "share", gameId: G, roomCode: "BCDF" }));
+    const dialog = v.getByRole("dialog");
+    const dialogRegion = () => dialog.querySelector('[aria-live="polite"].sr-only');
+    const routeRegion = () => [...v.container.querySelectorAll('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"));
+    expect(dialogRegion()).not.toBeNull();
+    expect(routeRegion()).not.toBeNull();
+    const link = v.getByRole("button", { name: "Copy invite link" });
+    await act(async () => void fireEvent.click(link));
+    await v.settle();
+    expect(dialogRegion()?.textContent).toBe("Copied");
+    expect(routeRegion()?.textContent).toBe("");
+    // A repeat must still change the DOM. Observe the region rather than sampling its intermediate empty frame, which races
+    // the announcer's 0 ms clear-then-set tick.
+    const seen: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => seen.push(...records));
+    observer.observe(dialogRegion()!, { childList: true, characterData: true, subtree: true });
+    await act(async () => void fireEvent.click(link));
+    await v.settle();
+    seen.push(...observer.takeRecords());
+    observer.disconnect();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(dialogRegion()?.textContent).toBe("Copied");
+    expect(routeRegion()?.textContent).toBe("");
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(2); // the route shell plus the open dialog
+  });
+
+  // C9/§9.2: a route-level announcement while a dialog is open lands in the dialog's region, not the cleared route shell.
+  test("C9 a remote announcement while a dialog is open lands in the dialog's region", async () => {
+    const v = await renderGame(<Game gameId={G} />, "paused__judge");
+    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Share" })));
+    const dialog = v.getByRole("dialog");
+    const dialogRegion = () => dialog.querySelector('[aria-live="polite"].sr-only');
+    const routeRegion = () => [...v.container.querySelectorAll('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"));
+    expect(dialogRegion()).not.toBeNull();
+    expect(routeRegion()?.textContent).toBe("");
+    const doc = parsed("paused__judge");
+    const before = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const next = { ...before, version: before.version + 1, waitingOn: [before.you.playerId] };
+    await v.push({ ...doc, version: next.version, view: next } as ViewDocLoose);
+    expect(dialogRegion()?.textContent).toContain("It's your turn");
+    expect(routeRegion()?.textContent).toBe("");
+  });
+
+  // C9: the game route shell owns one explicit region even when GameBody is not mounted.
+  test("C9 the game route has exactly one explicit live region outside GameBody", async () => {
+    sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: { status: "needsLink", gameId: G, reason: "revoked" } } }));
+    const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
+    expect(screen(v)).toBe("needs-link");
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1);
   });
 });

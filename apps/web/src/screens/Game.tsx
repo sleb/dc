@@ -7,6 +7,7 @@ import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
+import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/announce";
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
@@ -58,7 +59,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const unavailable = useGame((s) => s.spectatorUnavailable);
   const key = view ? screenFor(view) : null;
   const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
-  const [announced, setAnnounced] = useState("");
+  const announce = useAnnounce();
   // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
   const [barInset, setBarInset] = useState(0);
   const barAnchor = useRef<HTMLDivElement | null>(null);
@@ -74,7 +75,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     if (shouldMoveFocus(before.key, key, cause)) focusScreenHeading(key!);
     const message = announcement(before.view, view, cause);
     // Always write the region (empty included): a repeat of the same line after a pause must still be a DOM change.
-    setAnnounced(message ?? "");
+    announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
   // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver so a wrapped confirm label or
@@ -144,7 +145,6 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   return (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
-      <LiveRegion>{announced}</LiveRegion>
       <CommandNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
       {body}
@@ -156,6 +156,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
 export function Game({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
   const game = useContext(GameContext);
+  const { message, announce, clear } = useAnnouncer();
   const body = () => {
     if (!s || s.status === "resolving" || s.status === "redeeming")
       return (
@@ -178,10 +179,13 @@ export function Game({ gameId }: { gameId: string }) {
   };
   const terminal = s?.status === "gone" || s?.status === "departed";
   return (
-    <>
-      {body()}
-      {!terminal && <GameSheets gameId={gameId} />}
-    </>
+    <ClearContext value={clear}>
+      <AnnounceContext value={announce}>
+        {body()}
+        {!terminal && <GameSheets gameId={gameId} />}
+        <LiveRegion>{message}</LiveRegion>
+      </AnnounceContext>
+    </ClearContext>
   );
 }
 

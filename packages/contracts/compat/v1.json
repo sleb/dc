@@ -2435,6 +2435,7 @@
                               "submit",
                               "submitted",
                               "judge",
+                              "judge_wait",
                               "wait",
                               "sit_out",
                               "paused",

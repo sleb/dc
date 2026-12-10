@@ -101,8 +101,8 @@ interface Player {
   name: string; joinOrder: number;        // monotonic per game, never reused
   status: PlayerStatus;
   hand: CardId[]; scorePile: CardId[];    // scorePile holds green cards
-  writeTarget: { red: number; green: number } | null;
-  writeProgress: { red: number; green: number };      // counts in the saved draft (section 4.1)
+  writeTarget: { red: number; green: number } | null; // null in LOBBY (a seat is `writing` before startGame)
+  writeProgress: { red: number; green: number };      // counts in the saved draft (section 4.1); a full draft has writeProgress === writeTarget, so cardsStillToWrite (9.5) is {0,0} while the seat is still `writing`
   powerUsage: { writeIn: boolean; redraw: boolean };  // server-only; enforces once-per-game (E16). Projected only to its owner (section 14, K-A)
 }
 
@@ -598,7 +598,7 @@ Removals (E17): hands return to the red deck, so red totals are unchanged while 
 
 ### 9.5 Cards still to write
 
-`cardsStillToWrite(game, playerId) = writeTarget - writeProgress` (never negative). It is a selector; the Projector surfaces it (LLD 0 open question 5: the client does not recompute it). `saveDraft` keeps `writeProgress` at the saved counts, and `finishWriting` sets it to `writeTarget`, so a finished writer owes nothing.
+`cardsStillToWrite(game, playerId) = writeTarget - writeProgress` (never negative). It is a selector; the Projector surfaces it (LLD 0 open question 5: the client does not recompute it). `saveDraft` keeps `writeProgress` at the saved counts, and `finishWriting` sets it to `writeTarget`, so a finished writer owes nothing. A full saved draft therefore reads `{0, 0}` while the seat is still `writing`: saving is not finishing, and only `finishWriting` flips the status to `ready` (LLD 2 sections 4.2 and 5.2, #124). The Projector surfaces it as `cardsLeft` only while `status == "writing"` with a non-null `writeTarget`; it is null in LOBBY and for `ready` or `active` seats.
 
 ## 10. Idempotency and concurrency boundary
 

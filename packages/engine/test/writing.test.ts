@@ -396,6 +396,22 @@ describe("W2 finishWriting (7.1, 7.2)", () => {
     expect([...v.state.pools.greenDeck].sort()).toEqual([cid(4), cid(5), cid(5002)].sort());
   });
 
+  test("two players may write the same noun: both cards are registered and reach the deck or a hand", () => {
+    const g = gameWithDeck(3, 30, 24, {
+      phase: "WRITING", version: 5, target: 8, writeCounts: { red: 2, green: 0 },
+      players: [0, 1, 2].map((i) => makePlayer(i, { status: "writing", writeTarget: { red: 2, green: 0 } })),
+    });
+    const mine = (tag: string): Draft => ({ red: [tag, "Tuesday"], green: [] });
+    let state = g;
+    state = accepted(state, { type: "finishWriting" }, as(1, { mintId: counterMintId(5000), drafts: { [pid(1)]: mine("Alpha") } })).state;
+    state = accepted(state, { type: "finishWriting" }, as(2, { mintId: counterMintId(6000), drafts: { [pid(2)]: mine("Beta") } })).state;
+    state = accepted(state, { type: "finishWriting" }, as(0, { mintId: counterMintId(7000), drafts: { [pid(0)]: { red: ["Gamma", "Wednesday"], green: [] } } })).state;
+    expect(state.phase).toBe("PLAYING");
+    expect(Object.values(state.cards).filter((c) => c.kind === "red" && c.text === "Tuesday")).toHaveLength(2);
+    const zones = [...state.pools.redDeck, ...state.players.flatMap((p) => p.hand)];
+    expect(zones.filter((id) => state.cards[id]?.text === "Tuesday")).toHaveLength(2);
+  });
+
   test("a mintId that collides with the registry is retried (mintCardId), and the batch still registers distinct ids", () => {
     const g = gameWithDeck(4, 1, 0, { phase: "WRITING", version: 5, target: 8, writeCounts: T, players: writing().players });
     const ids = [cid(1), cid(1), cid(7), cid(7), cid(8)]; // cid(1) is taken, then the first minted id repeats

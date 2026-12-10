@@ -3,13 +3,14 @@
 // lobby and round headers; everyone else is sent back to the game.
 import type { GameViewLoose } from "@dc/contracts";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Redirect } from "wouter";
+import { Link, Redirect } from "wouter";
 import { useServices } from "../app/services";
 import type { Message } from "../commands/client";
 import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
 import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
+import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -137,10 +138,13 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
     setConfirm(null);
   };
 
-  return (
+  const screen = (
     <Screen id="host-console">
       <header className="flex items-start justify-between gap-2">
-        <Title>{t("screen.hostConsole")}</Title>
+        <div className="flex flex-col gap-1">
+          <Title>{t("screen.hostConsole")}</Title>
+          <Link href={`/g/${gameId}`} className="underline">{t("me.back")}</Link>
+        </div>
         <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       </header>
       <p>{t("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
@@ -256,7 +260,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       {confirm?.kind === "newLink" && (
         <Dialog title={t("host.reissueNew", { name: confirm.player.name })} onClose={close}>
           <p data-new-link className="break-all">{confirm.url}</p>
-          <Button look="ghost" onClick={() => void services.copy(confirm.url).catch(() => {})}>{t("host.copyLink")}</Button>
+          <CopyButton text={confirm.url} label={t("host.copyLink")} />
           <Button look="ghost" onClick={close}>{t("share.close")}</Button>
         </Dialog>
       )}
@@ -270,4 +274,6 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       )}
     </Screen>
   );
+
+  return screen;
 }

@@ -26,7 +26,7 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 >    - `write`: write your cards with `command saveDraft --payload '{"red":[...],"green":[]}'` (green is always empty: the pack supplies the green deck), then `command finishWriting`. The counts you owe are in `view.you.writeTarget`.
 >    - `submit`: pick a card from `view.you.hand` and send `command confirmSubmission --payload '{"cardId":"<id>","pitch":"<why>"}'` (a pitch is optional, and only if the host enabled pitches).
 >    - `judge`: when the cards are revealed, send `command pickWinner --payload '{"submissionId":"<id>"}'`.
->    - `submitted`, `wait`, `ready`, `sit_out` (you joined mid-game and sit out until the next round), `paused`: nothing to do yet.
+>    - `submitted`, `judge_wait` (waiting on the judge to pick a winner), `wait`, `ready`, `sit_out` (you joined mid-game and sit out until the next round), `paused`: nothing to do yet.
 >    - `over`: the game is finished. Stop.
 >
 >    After a round resolves (`view.resolved` rises), run `round --seat <SEAT>` for the last resolved round, or `round --n <N> --seat <SEAT>` for an earlier one. It prints the judge, the winner (`winner.text`, `winner.pitch`), the green card and every play, so you can see what won and why.

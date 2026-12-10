@@ -304,13 +304,6 @@
   .banner .actions { display: flex; gap: 6px; margin-top: 7px; }
   .banner .btn { width: auto; min-height: 34px; font-size: 12px; padding: 0 11px; border-radius: 9px; }
 
-  .seg { display: flex; background: var(--soft); border-radius: 12px; padding: 3px; gap: 3px; }
-  .seg button {
-    appearance: none; border: 0; font: inherit; font-size: 13px; font-weight: 650; color: var(--muted);
-    flex: 1; min-height: 38px; border-radius: 9px; background: transparent; cursor: pointer;
-  }
-  .seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-
   .write-row { display: flex; align-items: center; gap: 9px; }
   .write-row .num { width: 16px; font-size: 12px; color: var(--muted); text-align: right; flex: none; }
   .write-row input {
@@ -644,14 +637,13 @@
           <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
         </span></div>
         <div class="appbar">
-          <span class="title">Write your cards <small>4 red to go</small></span>
+          <span class="title">Write your cards <small>0 red to go</small></span>
           <span class="chip live"><span class="dot"></span>Saved</span>
         </div>
         <div class="body tight">
-          <div class="seg">
-            <button class="on">Red 6/10</button>
-          </div>
-          <p class="small muted">Green cards come from the pack.</p>
+          <p><b>Red cards (10 of 10 written)</b></p>
+          <p class="small muted">Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".</p>
+          <p class="small muted">Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".</p>
           <div style="display:flex; flex-direction:column; gap:8px">
             <div class="write-row"><span class="num">1</span><input value="My first car" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
             <div class="write-row"><span class="num">2</span><input value="The DMV" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -659,18 +651,22 @@
             <div class="write-row"><span class="num">4</span><input value="Airport pickup" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
             <div class="write-row"><span class="num">5</span><input value="Grandma's lasagna" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
             <div class="write-row"><span class="num">6</span><input value="Taco Tuesday" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">7</span><input value="Sunday brunch" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">8</span><input value="The Moon" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">9</span><input value="Tax Day" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+            <div class="write-row"><span class="num">10</span><input value="Monday mornings" readonly><button class="remove" aria-label="Remove card"><svg viewBox="0 0 24 24" class="ico sm"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
           </div>
-          <button class="btn ghost" style="border-style:dashed">+ Add a card <span class="muted small">80 left</span></button>
+          <button class="btn ghost" style="border-style:dashed" disabled>+ Add a card <span class="muted small">80 left</span></button>
           <div class="row between"><button class="textlink">Need ideas? Show examples</button><span class="sub">Saved 12:04</span></div>
           <div class="spacer"></div>
           <p class="small muted">Cards are pooled anonymously. Nobody sees who wrote what.</p>
         </div>
         <div class="bottombar">
-          <button class="btn primary" disabled>Finish writing</button>
-          <div class="hint">4 red cards to go</div>
+          <p class="small">All your cards are written. Saving doesn't finish writing: tap Finish writing when you're ready.</p>
+          <button class="btn primary">Finish writing</button>
         </div>
       </div>
-      <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · one red list (the pack supplies green; this mockup pre-dates the pack and had a segmented red/green list), autosave state, Enter adds a row. Finish stays disabled until the red target is met.</span></figcaption>
+      <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · one red list (the pack supplies green), the two type lines with examples, autosave state, Enter adds a row, and the full-draft prompt above Finish (shown only once Finish is available).</span></figcaption>
     </figure>
 
   </div>
@@ -1072,7 +1068,7 @@
           <p class="small muted">The owner of the winning card is revealed with the result.</p>
         </div>
       </div>
-      <figcaption><strong>Judging (non-judge)</strong><span><code>you.turn = wait</code>, not judge · same reveal read-only; your own card is tagged only from your own submission.</span></figcaption>
+      <figcaption><strong>Judging (non-judge)</strong><span><code>you.turn = judge_wait</code>, not judge · same reveal read-only; the wait names the judge ("Waiting on Maya to pick a winner"); your own card is tagged only from your own submission.</span></figcaption>
     </figure>
 
     <!-- ============ RESULT ============ -->
