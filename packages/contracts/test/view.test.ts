@@ -65,6 +65,8 @@ function objectPaths(v: unknown, p: Path = [], inView = false): Path[] {
 const viewNorm = (p: Path): string => norm(p[0] === "view" && p.length > 1 ? p.slice(1) : p);
 
 const OPTIONAL_KEYS = new Set(["draft", "draftSeq", "host(player)"]);
+// #126: a view doc stored before PROJECTOR_REV 4 has no players[].departure; the web (loose) reads it as null, the server (strict) requires it.
+const LOOSE_ONLY_OPTIONAL = new Set(["players[].departure"]);
 const optionalKey = (root: Json, p: Path): string => {
   const last = p[p.length - 1];
   const parent = get(root, p.slice(0, -1)) as Json;
@@ -93,7 +95,7 @@ describe("V1 valid fixtures parse strict and loose", () => {
 
 describe("V2 fixtures exercise every nullable", () => {
   const NULLABLE = [
-    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "awards", "winnerId", "settings.targetOverride",
+    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "players[].departure", "awards", "winnerId", "settings.targetOverride",
     "you.yourSubmission", "you.yourSubmission.pitch", "you.writeTarget", "you.cardsLeft", "host.writeCountsOverride", "view", "draft", "green.text",
     "plays[].text", "plays[].pitch",
   ];
@@ -149,7 +151,9 @@ describe("V4 a missing key fails both modes unless it is a named optional", () =
             const mutated = del(doc, path);
             const opt = OPTIONAL_KEYS.has(optionalKey(doc, path));
             if (opt) seenOptional.add(optionalKey(doc, path));
-            for (const s of [t.strict, t.loose]) expect([path.join("."), ok(s, mutated)]).toEqual([path.join("."), opt]);
+            const looseOnly = LOOSE_ONLY_OPTIONAL.has(viewNorm(path));
+            expect([path.join("."), ok(t.strict, mutated)]).toEqual([path.join("."), opt]);
+            expect([path.join("."), ok(t.loose, mutated)]).toEqual([path.join("."), opt || looseOnly]);
           }
         }
       });
@@ -421,5 +425,29 @@ describe("view settings pieces accept what settings.ts accepts", () => {
     for (const v of sp) expect(ok(GameViewSchema, viewWith({ spectators: v })), `spectators ${JSON.stringify(v)}`).toBe(SpectatorsSchema.safeParse(v).success);
     expect(ok(GameViewSchema, viewWith({ variants: { ...full, extra: 1 } }))).toBe(false);
     expect(ok(GameViewLooseSchema, viewWith({ variants: { ...full, extra: 1 } }))).toBe(true);
+  });
+});
+
+describe("#126 players[].departure", () => {
+  const at: Path = ["players", 2, "departure"];
+  test("strict and loose take null, a round number or null, and withdrawn; bad shapes fail both", () => {
+    const doc = gameViews["spectatorLobby"]!;
+    for (const v of [null, { round: 1, withdrawn: true }, { round: null, withdrawn: false }]) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc, at, v)), ok(GameViewLooseSchema, setAt(doc, at, v))]).toEqual([JSON.stringify(v), true, true]);
+    }
+    for (const v of [{ round: 0, withdrawn: true }, { round: 1 }, { withdrawn: true }, { round: 1.5, withdrawn: false }, { round: 1, withdrawn: "yes" }, true]) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc, at, v)), ok(GameViewLooseSchema, setAt(doc, at, v))]).toEqual([JSON.stringify(v), false, false]);
+    }
+  });
+  test("it follows cardsLeft in schema order", () => {
+    const shape = Object.keys((((makeViewSchemas("strict").GameView as unknown as { options: { shape: { players: { element: { shape: Json } } } }[] }).options[0]!).shape.players.element.shape));
+    expect(shape.slice(-2)).toEqual(["cardsLeft", "departure"]);
+  });
+  test("loose reads a missing departure (a doc written before rev 4) as null; strict rejects it", () => {
+    const doc = del(gameViews["spectatorLobby"]!, ["players", 0, "departure"]);
+    expect(ok(GameViewSchema, doc)).toBe(false);
+    const parsed = GameViewLooseSchema.parse(doc) as Extract<GameViewLoose, { kind: "live" }>;
+    expect(parsed.players[0]!.departure).toBeNull();
+    expect(parsed.players[2]!.departure).toEqual({ round: 2, withdrawn: true });
   });
 });

@@ -116,6 +116,11 @@ export function fakeServices() {
         const game = fake.remembered.find((g) => g.gameId === gameId);
         if (game) game.lastSeenResolved = Math.max(game.lastSeenResolved, resolved);
       },
+      markSeenDeparture: async (gameId, playerId) => {
+        log("markSeenDeparture", gameId, playerId);
+        const game = fake.remembered.find((g) => g.gameId === gameId);
+        if (game && !(game.seenDepartures ?? []).includes(playerId)) game.seenDepartures = [...(game.seenDepartures ?? []), playerId];
+      },
     },
     rememberHost: async (gameId, name) => log("rememberHost", gameId, name),
     copy: async (text) => log("copy", text),

@@ -353,6 +353,50 @@ describe("V5 leave and removePlayer mid-game: the scenarios of E17 (8.5)", () =>
   });
 });
 
+describe("#126 departure: who left mid-round, and whether their card was withdrawn (8.5)", () => {
+  // L1
+  test("L1 a submitter leaves in SUBMITTING: departure {round, withdrawn: true}, the card leaves submissions and the round carries on", () => {
+    const g = roundGame({ judge: 1, submitted: [2, 3] });
+    const v = accepted(g, { type: "leave" }, seat(2));
+    expect(player(v.state, 2).departure).toEqual({ round: 1, withdrawn: true });
+    expect(v.state.round).toMatchObject({ phase: "SUBMITTING", submissions: [{ playerId: pid(3), cardId: cid(306) }] });
+  });
+
+  // L2
+  test("L2 a revealed submitter is removed in JUDGING: departure {round, withdrawn: true}, the card leaves revealOrder", () => {
+    const g = roundGame({ judge: 1, submitted: [2, 3], phase: "JUDGING" });
+    const v = accepted(g, { type: "removePlayer", playerId: pid(3) });
+    expect(player(v.state, 3).departure).toEqual({ round: 1, withdrawn: true });
+    expect(v.state.round).toMatchObject({ phase: "JUDGING", revealOrder: [cid(206)] });
+  });
+
+  // L3
+  test("L3 a non-submitter leaves: withdrawn false; the judge leaves: withdrawn false; a leave in WRITING: round null; in LOBBY no record is left", () => {
+    const g = roundGame({ judge: 1, submitted: [2] });
+    expect(player(accepted(g, { type: "leave" }, seat(3)).state, 3).departure).toEqual({ round: 1, withdrawn: false });
+    expect(player(accepted(g, { type: "leave" }, seat(1)).state, 1).departure).toEqual({ round: 1, withdrawn: false });
+    const judging = roundGame({ judge: 1, submitted: [2, 3], phase: "JUDGING" });
+    expect(player(accepted(judging, { type: "removePlayer", playerId: pid(1) }).state, 1).departure).toEqual({ round: 1, withdrawn: false });
+    const writing = buildGame({ n: 4, phase: "WRITING", ready: [true, true, false, false], handSize: 0, judge: 0, submitted: [], paused: false });
+    expect(player(accepted(writing, { type: "removePlayer", playerId: pid(3) }).state, 3).departure).toEqual({ round: null, withdrawn: false });
+    const lobby = makeGame({ players: [0, 1, 2].map((i) => makePlayer(i)) });
+    const v = accepted(lobby, { type: "leave" }, seat(1));
+    expect(v.state.players.some((p) => p.id === pid(1))).toBe(false);
+    expect(v.state.players.every((p) => p.departure === undefined)).toBe(true);
+  });
+
+  // L4: withdrawn means "had played this round", not "the card was still in the reveal" (LLD 1 OQ 20).
+  test("L4 the author of a host-removed card leaves in JUDGING: withdrawn true (they had played), and the reveal is unchanged", () => {
+    const g = roundGame({ judge: 1, submitted: [2, 3], phase: "JUDGING" });
+    const removed = accepted(g, { type: "removeCard", cardId: cid(206) }).state;
+    expect(removed.round?.revealOrder).toEqual([cid(306)]);
+    expect(removed.round?.played).toContain(pid(2));
+    const v = accepted(removed, { type: "leave" }, seat(2));
+    expect(player(v.state, 2).departure).toEqual({ round: 1, withdrawn: true });
+    expect(v.state.round?.revealOrder).toEqual([cid(306)]);
+  });
+});
+
 describe("review: a departed id cannot come back mid-game", () => {
   test("leave, rejoin attempt with the same playerId (INVALID_ARGUMENT, no second record), then the live seat's second leave still works for others", () => {
     const g = roundGame({ judge: 1, extra: { writeCounts: { red: 10, green: 8 } } });

@@ -41,8 +41,19 @@ describe("RD1 the shared part is the same for every viewer", () => {
 });
 
 describe("RD2 players[]", () => {
-  test("each entry carries exactly id, name, joinOrder, status, isHost, score, cardsLeft: no uid, no hand, no pile, no write progress", () => {
-    for (const p of live(project(submitting(), SPEC)).players) expect(Object.keys(p).sort()).toEqual(["cardsLeft", "id", "isHost", "joinOrder", "name", "score", "status"]);
+  test("each entry carries exactly id, name, joinOrder, status, isHost, score, cardsLeft, departure: no uid, no hand, no pile, no write progress", () => {
+    for (const p of live(project(submitting(), SPEC)).players) expect(Object.keys(p)).toEqual(["id", "name", "joinOrder", "status", "isHost", "score", "cardsLeft", "departure"]);
+  });
+  // #126 L7: departure is public in every audience; an aggregate written before #126 has no Player.departure and projects null.
+  test("departure: the engine's record as is, the same for every audience, and null for a player without one (an old aggregate)", () => {
+    const g = submitting();
+    expect(spec(g).players.map((p) => p.departure)).toEqual([null, null, null, null, null]);
+    const gone = { ...g, players: g.players.map((p) => (p.id === pid(2) ? { ...p, status: "left" as const, departure: { round: 1, withdrawn: true } } : p.id === pid(3) ? { ...p, status: "removed" as const, departure: { round: null, withdrawn: false } } : p)) };
+    for (const t of viewersOf(gone)) {
+      const v = project(gone, t.viewer);
+      if (v.kind !== "live") continue;
+      expect(v.players.map((p) => p.departure)).toEqual([null, null, { round: 1, withdrawn: true }, { round: null, withdrawn: false }, null]);
+    }
   });
   test("isHost is true for the host's seat only, and is derived without exposing the uid", () => {
     const players = spec(submitting()).players;
