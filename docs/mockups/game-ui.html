@@ -185,6 +185,9 @@
   .green-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
   .green-meta b { color: var(--text); font-weight: 650; }
 
+  /* live standings strip (#142) */
+  .standings-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: -2px 0 4px; font-size: 12px; color: var(--muted); }
+  .standings-line b { color: var(--text); font-weight: 650; }
   /* hand */
   .hand-head { display: flex; align-items: baseline; justify-content: space-between; }
   .hand-head span:first-child { font-size: 14px; font-weight: 650; }
@@ -641,6 +644,7 @@
           <span class="chip live"><span class="dot"></span>Saved</span>
         </div>
         <div class="body tight">
+          <div class="standings-line"><span>You 0 of 6</span></div>
           <p><b>Red cards (10 of 10 written)</b></p>
           <p class="small muted">Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".</p>
           <p class="small muted">Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".</p>
@@ -666,7 +670,7 @@
           <button class="btn primary">Finish writing</button>
         </div>
       </div>
-      <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · one red list (the pack supplies green), the two type lines with examples, autosave state, Enter adds a row, and the full-draft prompt above Finish (shown only once Finish is available).</span></figcaption>
+      <figcaption><strong>Writing</strong><span><code>you.turn = write</code> · one red list (the pack supplies green), the two type lines with examples, autosave state, Enter adds a row, and the full-draft prompt above Finish (shown only once Finish is available). the strip tops the screen ("You 0 of 6") and the closed <b>Scores</b> disclosure opens the table.</span></figcaption>
     </figure>
 
   </div>
@@ -891,6 +895,7 @@
           <span class="chip live"><span class="dot"></span>Live</span>
         </div>
         <div class="body tight">
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
           <div class="green-wrap">
             <div class="green-meta"><span>Green card</span><span>First to 6</span></div>
             <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
@@ -921,7 +926,7 @@
           <div class="row between"><button class="textlink" style="color:var(--muted)">Redraw hand (once)</button><span class="sub">One tap plays it</span></div>
         </div>
       </div>
-      <figcaption><strong>Hand (play a card)</strong><span><code>you.turn = submit</code> · select is local, Confirm is the only command. Green card always on top; progress is a separate panel, never aligned to cards.</span></figcaption>
+      <figcaption><strong>Hand (play a card)</strong><span><code>you.turn = submit</code> · select is local, Confirm is the only command. Green card always on top; progress is a separate panel, never aligned to cards. the strip and the closed <b>Scores</b> disclosure sit above the green card; the hand and the confirm bar stay above the fold.</span></figcaption>
     </figure>
 
     <!-- ============ SUBMITTED ============ -->
@@ -937,6 +942,7 @@
           <span class="chip">Saved copy</span>
         </div>
         <div class="body">
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:22px">Your card is in</h1>
           <div class="row" style="align-items:stretch">
@@ -964,7 +970,7 @@
           </div>
         </div>
       </div>
-      <figcaption><strong>Submitted</strong><span><code>you.turn = submitted</code> · read-only confirmation, who's still out, and the second notification-prompt slot.</span></figcaption>
+      <figcaption><strong>Submitted</strong><span><code>you.turn = submitted</code> · read-only confirmation, who's still out, and the second notification-prompt slot. the strip and the closed <b>Scores</b> disclosure sit above the green card.</span></figcaption>
     </figure>
 
     <!-- ============ JUDGE WAITING ============ -->
@@ -980,6 +986,7 @@
           <span class="chip live"><span class="dot"></span>Live</span>
         </div>
         <div class="body">
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:22px">3 of 5 have played</h1>
           <p class="copy">Waiting for the table. The round has no timer; the host can reveal early.</p>
@@ -1005,7 +1012,7 @@
           <div class="hint">The host can reveal at any time</div>
         </div>
       </div>
-      <figcaption><strong>Judge waiting</strong><span><code>you.turn = wait</code>, <code>you.isJudge</code> · reveal is disabled with nothing in; only the host can close submissions early.</span></figcaption>
+      <figcaption><strong>Judge waiting</strong><span><code>you.turn = wait</code>, <code>you.isJudge</code> · reveal is disabled with nothing in; only the host can close submissions early. the strip and the closed <b>Scores</b> disclosure sit above the green card.</span></figcaption>
     </figure>
 
     <!-- ============ JUDGE REVEAL ============ -->
@@ -1021,6 +1028,7 @@
           <span class="chip">Saved copy</span>
         </div>
         <div class="body tight">
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:20px">Pick your favorite</h1>
           <div class="reveal-list" role="radiogroup" aria-label="Submitted cards">
@@ -1038,7 +1046,7 @@
           <div class="hint">Cards stay in this order until you pick</div>
         </div>
       </div>
-      <figcaption><strong>Judge reveal</strong><span><code>you.turn = judge</code> · exactly <code>round.reveal</code> order, no owners, selection is local until Pick. Pitch shows only when the variant is on.</span></figcaption>
+      <figcaption><strong>Judge reveal</strong><span><code>you.turn = judge</code> · exactly <code>round.reveal</code> order, no owners, selection is local until Pick. Pitch shows only when the variant is on. the strip and the closed <b>Scores</b> disclosure sit above the cards.</span></figcaption>
     </figure>
 
     <!-- ============ JUDGING WAIT ============ -->
@@ -1054,6 +1062,7 @@
           <span class="chip live"><span class="dot"></span>Live</span>
         </div>
         <div class="body tight">
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <h1 class="screen-title" style="font-size:20px">Maya is picking</h1>
           <p class="copy">Read the cards, make your case in the group chat. No votes here.</p>
@@ -1068,7 +1077,7 @@
           <p class="small muted">The owner of the winning card is revealed with the result.</p>
         </div>
       </div>
-      <figcaption><strong>Judging (non-judge)</strong><span><code>you.turn = judge_wait</code>, not judge · same reveal read-only; the wait names the judge ("Waiting on Maya to pick a winner"); your own card is tagged only from your own submission.</span></figcaption>
+      <figcaption><strong>Judging (non-judge)</strong><span><code>you.turn = judge_wait</code>, not judge · same reveal read-only; the wait names the judge ("Waiting on Maya to pick a winner"); your own card is tagged only from your own submission. the strip and the closed <b>Scores</b> disclosure sit above the cards.</span></figcaption>
     </figure>
 
     <!-- ============ RESULT ============ -->
@@ -1124,6 +1133,7 @@
           <span class="title">Round 5 <small>Kit is judging</small></span>
         </div>
         <div class="body">
+          <div class="standings-line"><span>You 1 of 6 · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Overrated</span></div>
           <h1 class="screen-title" style="font-size:22px">You're sitting this one out</h1>
           <p class="copy">The round went on without you. Your hand is safe — you'll be dealt back in at the next round.</p>
@@ -1146,7 +1156,7 @@
           <p class="small muted">Nothing to do here. We'll let you know when the next round opens.</p>
         </div>
       </div>
-      <figcaption><strong>Sit out</strong><span><code>you.turn = sit_out</code> · missed the round; hand is kept and dealt back in next round.</span></figcaption>
+      <figcaption><strong>Sit out</strong><span><code>you.turn = sit_out</code> · missed the round; hand is kept and dealt back in next round. the strip and the closed <b>Scores</b> disclosure sit above the green card.</span></figcaption>
     </figure>
 
     <!-- ============ PAUSED ============ -->
@@ -1162,6 +1172,7 @@
           <span class="chip offline">Paused</span>
         </div>
         <div class="body center">
+          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
           <div class="center-art"><svg viewBox="0 0 24 24" class="ico"><path d="M9 5v14M15 5v14"/></svg></div>
           <h1 class="screen-title">Paused until a third player joins</h1>
           <p class="copy" style="max-width:30ch">Two players isn't enough. Share the room code and the game picks up the moment someone joins.</p>
@@ -1176,7 +1187,7 @@
           <button class="btn danger">End game</button>
         </div>
       </div>
-      <figcaption><strong>Paused</strong><span><code>you.turn = paused</code> · fewer than 3 players. Host can share the invite or end the game; no round is named while paused.</span></figcaption>
+      <figcaption><strong>Paused</strong><span><code>you.turn = paused</code> · fewer than 3 players. Host can share the invite or end the game; no round is named while paused. the strip and the closed <b>Scores</b> disclosure sit above the green card.</span></figcaption>
     </figure>
 
   </div>
@@ -1194,6 +1205,7 @@
         </span></div>
         <div class="appbar"><span class="title">Game over</span></div>
         <div class="body tight">
+          <div class="standings-line"><span>You 6 of 6</span></div>
           <div class="center-text" style="padding-top:2px">
             <div class="sub" style="font-weight:700; letter-spacing:.08em; text-transform:uppercase">First to 6</div>
             <h1 class="screen-title" style="font-size:30px; margin-top:4px">Ana wins</h1>
@@ -1275,6 +1287,7 @@
           <span class="chip live"><span class="dot"></span>Live</span>
         </div>
         <div class="body">
+          <div class="standings-line"><span>First to 6 points · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <div class="panel soft">
             <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><div class="name">Maya is judging</div><div class="sub">4 of 5 have played</div></div></div>
@@ -1305,7 +1318,7 @@
           <button class="btn ghost">Leave</button>
         </div>
       </div>
-      <figcaption><strong>Spectator board</strong><span><code>audience = spectator</code> · live read-only board, no hand, no owners on unrevealed cards; vote appears on resolved rounds.</span></figcaption>
+      <figcaption><strong>Spectator board</strong><span><code>audience = spectator</code> · live read-only board, no hand, no owners on unrevealed cards; the standings strip tops it and the full list is open with the rounds played; vote appears on resolved rounds.</span></figcaption>
     </figure>
 
   </div>
@@ -1371,7 +1384,7 @@
         <div class="body">
           <div class="row" style="gap:12px">
             <span class="avatar a5 lg">A</span>
-            <div class="grow"><h1 class="screen-title" style="font-size:20px">Ana</h1><div class="sub">Sticky Fingers · 3 points</div></div>
+            <div class="grow"><h1 class="screen-title" style="font-size:20px">Ana</h1><div class="sub">Sticky Fingers · 3 of 6 points</div></div>
           </div>
           <h2 class="section">Your personal link</h2>
           <div class="panel">
@@ -1394,7 +1407,7 @@
           <button class="btn danger">Leave this device</button>
         </div>
       </div>
-      <figcaption><strong>Me / this device</strong><span><code>/g/:id/me</code> · personal link, notification state, diagnostics; leaving clears the local seat, draft and cache.</span></figcaption>
+      <figcaption><strong>Me / this device</strong><span><code>/g/:id/me</code> · personal link, notification state, diagnostics; the seated player's points and the target, with no list; leaving clears the local seat, draft and cache.</span></figcaption>
     </figure>
 
     <!-- ============ DEPARTED ============ -->

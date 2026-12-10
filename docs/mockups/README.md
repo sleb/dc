@@ -54,7 +54,10 @@ visual mock.
 ## Regenerating the previews
 
 Chrome headless, at 1× scale. Read the page height first, then render at that size so there is no
-dead space at the bottom:
+dead space at the bottom. Where Chrome is not installed, the Playwright Chromium that the e2e suite
+already pins does the same render: a two-line script (`chromium.launch()`, then `page.screenshot({
+fullPage: true })` at viewport width 1500) produced the 1500 × 9649 renders in `preview/` for #142.
+The light and dark pages are the same height, so one render per theme is enough.
 
 ```sh
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
