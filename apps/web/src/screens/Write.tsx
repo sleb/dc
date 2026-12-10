@@ -9,7 +9,7 @@ import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
 import { sessionStore } from "../session/sessionStore";
 import { Button, Screen, Title } from "../ui/kit";
-import type { LivePlayer } from "./roundUi";
+import { PauseReason, WritingList, stillWriting, type LivePlayer } from "./roundUi";
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -121,6 +121,8 @@ export function Write({ draft }: WriteProps = {}) {
     );
   }
 
+  const others = stillWriting(live, live.you.playerId);
+
   const showExamples = async () => {
     if (examples !== null) {
       setExamples(null);
@@ -149,6 +151,7 @@ export function Write({ draft }: WriteProps = {}) {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
+      <PauseReason view={live} writer />
       <p>{t("write.stillToGo", { red: left })}</p>
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-medium">{t("write.redCount", { n: written, max: target })}</h2>
@@ -196,6 +199,13 @@ export function Write({ draft }: WriteProps = {}) {
           </ul>
         )}
       </section>
+      {/* #132: how far along everyone else is, counts only (players[].progress); absent when nobody else is writing. */}
+      {others.length > 0 && (
+        <section className="flex flex-col gap-1">
+          <h2 className="text-lg font-medium">{t("write.othersTitle")}</h2>
+          <WritingList label={t("write.othersTitle")} writers={others} />
+        </section>
+      )}
       {state.error !== null && !(state.error.key === "reject.profanity" && flaggedActive) && (
         <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>
       )}

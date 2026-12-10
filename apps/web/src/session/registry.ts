@@ -2,7 +2,8 @@ import type { KeyValueStore } from "../lib/kv";
 export type Role = "host" | "seat" | "spectator";
 export type SeatRecord = { secret: string; playerId: string };
 /** LLD 7 section 6.1: cosmetic; the host list is rebuilt by `listGamesByHost`. */
-export type GameRecord = { role: Role; name?: string; lastOpenedAt: number; lastSeenResolved: number; lastWaitingOnMe: boolean; lastSeenAt: number };
+/** `seenDepartures` (#126): departed player ids whose leave notice was dismissed; it goes with the record (WC15). */
+export type GameRecord = { role: Role; name?: string; lastOpenedAt: number; lastSeenResolved: number; lastWaitingOnMe: boolean; lastSeenAt: number; seenDepartures?: string[] };
 export type Registry = {
   getSeat(gameId: string): Promise<SeatRecord | undefined>;
   putSeat(gameId: string, seat: SeatRecord): Promise<void>;
@@ -14,6 +15,8 @@ export type Registry = {
   deleteGame(gameId: string): Promise<void>;
   /** Advances an existing record's seen resolved round; never creates a record and never moves it back. */
   markSeenResolved(gameId: string, resolved: number): Promise<void>;
+  /** Adds a dismissed leave notice's player id to an existing record, once; never creates a record (#126). */
+  markSeenDeparture(gameId: string, playerId: string): Promise<void>;
   /** Every remembered game, most recently opened first. */
   listGames(): Promise<(GameRecord & { gameId: string })[]>;
 };
@@ -32,6 +35,12 @@ export function createRegistry(seats: KeyValueStore, games: KeyValueStore): Regi
       const game = await games.get<GameRecord>(id);
       if (!game || game.lastSeenResolved >= resolved) return;
       await games.set(id, { ...game, lastSeenResolved: resolved });
+    },
+    markSeenDeparture: async (id, playerId) => {
+      const game = await games.get<GameRecord>(id);
+      const seen = game?.seenDepartures ?? [];
+      if (!game || seen.includes(playerId)) return;
+      await games.set(id, { ...game, seenDepartures: [...seen, playerId] });
     },
     listGames: async () => (await games.entries<GameRecord>()).map(([gameId, g]) => ({ ...g, gameId })).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt),
   };

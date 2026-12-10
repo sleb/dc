@@ -1,8 +1,10 @@
 // The one polite live region's content (LLD 7 section 9.2): a remote transition into a waited-on state says it is your
-// turn plus the screen's line once, and a new resolved round says the result once. Own actions and plain snapshots are
-// silent; the region never repeats per snapshot.
+// turn plus the screen's line once, a new resolved round says the result once, and a player who leaves the open round is
+// named once, for every live audience (#126). Own actions, plain snapshots and the first view are silent; the region never
+// repeats per snapshot.
 import type { GameViewLoose } from "@dc/contracts";
 import { t } from "../i18n/t";
+import { departureLines } from "./departures";
 import { screenFor } from "./screenFor";
 import type { ChangeCause } from "./viewReducer";
 
@@ -14,6 +16,10 @@ const waitedOn = (view: GameViewLoose | null): boolean =>
 export function announcement(previous: GameViewLoose | null, next: GameViewLoose | null, cause: ChangeCause): string | null {
   if (cause !== "remote" || next === null) return null;
   const lines: string[] = [];
+  if (previous !== null) {
+    const told = new Set(departureLines(previous).map((d) => d.id));
+    for (const d of departureLines(next)) if (!told.has(d.id)) lines.push(d.line);
+  }
   if (waitedOn(next) && !waitedOn(previous)) {
     const key = screenFor(next);
     const line = key in LINE ? t(LINE[key as keyof typeof LINE]) : null;

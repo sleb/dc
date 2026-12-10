@@ -42,4 +42,18 @@ describe("announcement (A4, LLD 7 section 9.2)", () => {
     expect(announcement(live("lobby__player"), live("judging__judge"), "remote")).toContain("judge");
     expect(doc("judging__judge").view).toBeDefined();
   });
+
+  // #126: a remote departure in the current round is told once to every live audience, by name; another round's is not.
+  test("a remote departure in the current round is announced once, for players, the host and spectators", () => {
+    for (const name of ["judging__player-submitter", "judging__host", "submitting__spectator"]) {
+      const before = parsed(name).view as Extract<GameViewLoose, { kind: "live" }>;
+      const round = before.round!.number;
+      const gone = before.players.find((p) => p.id !== (before.audience === "player" ? before.you.playerId : ""))!;
+      const after = { ...before, version: before.version + 1, players: before.players.map((p) => (p.id === gone.id ? { ...p, status: "removed", departure: { round, withdrawn: false } } : p)) };
+      expect([name, announcement(before, after, "remote")]).toEqual([name, `${gone.name} was removed`]);
+      expect([name, announcement(after, { ...after, version: after.version + 1 }, "remote")]).toEqual([name, null]);
+      const other = { ...before, version: before.version + 1, players: before.players.map((p) => (p.id === gone.id ? { ...p, status: "left", departure: { round: round + 1, withdrawn: true } } : p)) };
+      expect([name, announcement(before, other, "remote")]).toEqual([name, null]);
+    }
+  });
 });

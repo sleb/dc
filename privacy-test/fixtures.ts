@@ -62,10 +62,10 @@ export function judging(): Game {
   return withPitch(named(roundGame({ n: 6, judge: 1, submitted: [4, 2, 3], phase: "JUDGING", extra: { settings: settings({ pitch: true }), waitingOn: [pid(1)], ...NOISE } })), 3, "PITCH-P3");
 }
 
-/** Three players, one of whom left: two active, paused, round 1 open and empty. */
+/** Three players, one of whom left: two active, paused, round 1 open and empty. The leaver had not played, so nothing was withdrawn (#126). */
 export function paused(): Game {
   const g = park(roundGame({ n: 3, judge: 1, extra: { settings: settings() } }), 2, "left");
-  return named({ ...g, paused: true, ...NOISE });
+  return named({ ...g, paused: true, players: g.players.map((p) => (p.id === pid(2) ? { ...p, departure: { round: 1, withdrawn: false } } : p)), ...NOISE });
 }
 
 /** Paused after the last candidate judge was evicted: no judge. */
@@ -74,10 +74,12 @@ export function pausedNoJudge(): Game {
   return { ...g, round: { ...must(g.round), judgeId: null } };
 }
 
-/** A paused JUDGING round whose reveal list was emptied by removeCard. */
+/** A paused JUDGING round whose reveal list was emptied: the only player who played (2) left, so the play was withdrawn, and so did player 3, leaving two active.
+ * #129: before, only player 3 left and three stayed active, a paused flag the engine cannot reach (computePaused is false at 3 active); the view's `pause` is derived from the counts, so the fixture is now coherent. */
 export function pausedJudgingEmpty(): Game {
-  const g = park(roundGame({ n: 4, judge: 1, submitted: [2], phase: "JUDGING", extra: { settings: settings() } }), 3, "left");
-  return named({ ...g, paused: true, round: { ...must(g.round), submissions: [], revealOrder: [] } });
+  const g = park(park(roundGame({ n: 4, judge: 1, submitted: [2], phase: "JUDGING", extra: { settings: settings() } }), 3, "left"), 2, "left");
+  const players = g.players.map((p) => (p.id === pid(2) ? { ...p, departure: { round: 1, withdrawn: true } } : p.id === pid(3) ? { ...p, departure: { round: 1, withdrawn: false } } : p));
+  return named({ ...g, paused: true, players, round: { ...must(g.round), submissions: [], revealOrder: [], played: [] } });
 }
 
 /** An active player who joined at a boundary after the roster was fixed: on no roster. */

@@ -882,6 +882,35 @@
                         "const": "live",
                         "type": "string"
                       },
+                      "pause": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cause": {
+                                "enum": [
+                                  "too_few_active",
+                                  "too_few_seated"
+                                ],
+                                "type": "string"
+                              },
+                              "needed": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "cause",
+                              "needed"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "paused": {
                         "type": "boolean"
                       },
@@ -926,6 +955,38 @@
                                 }
                               ]
                             },
+                            "departure": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "round": {
+                                      "anyOf": [
+                                        {
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "withdrawn": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "round",
+                                    "withdrawn"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "id": {
                               "pattern": "^p_[a-z2-7]{8}$",
                               "type": "string"
@@ -940,6 +1001,63 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "progress": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "saved": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "target": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "saved",
+                                    "target"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "score": {
                               "maximum": 9007199254740991,
@@ -964,7 +1082,9 @@
                             "status",
                             "isHost",
                             "score",
-                            "cardsLeft"
+                            "cardsLeft",
+                            "departure",
+                            "progress"
                           ],
                           "type": "object"
                         },
@@ -1229,6 +1349,7 @@
                       "version",
                       "phase",
                       "paused",
+                      "pause",
                       "settings",
                       "target",
                       "targetFrozen",
@@ -1431,6 +1552,35 @@
                         "const": "live",
                         "type": "string"
                       },
+                      "pause": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cause": {
+                                "enum": [
+                                  "too_few_active",
+                                  "too_few_seated"
+                                ],
+                                "type": "string"
+                              },
+                              "needed": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "cause",
+                              "needed"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "paused": {
                         "type": "boolean"
                       },
@@ -1475,6 +1625,38 @@
                                 }
                               ]
                             },
+                            "departure": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "round": {
+                                      "anyOf": [
+                                        {
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "withdrawn": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "round",
+                                    "withdrawn"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "id": {
                               "pattern": "^p_[a-z2-7]{8}$",
                               "type": "string"
@@ -1489,6 +1671,63 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "progress": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "saved": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "target": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "saved",
+                                    "target"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "score": {
                               "maximum": 9007199254740991,
@@ -1513,7 +1752,9 @@
                             "status",
                             "isHost",
                             "score",
-                            "cardsLeft"
+                            "cardsLeft",
+                            "departure",
+                            "progress"
                           ],
                           "type": "object"
                         },
@@ -1778,6 +2019,7 @@
                       "version",
                       "phase",
                       "paused",
+                      "pause",
                       "settings",
                       "target",
                       "targetFrozen",
@@ -1981,6 +2223,35 @@
                         "const": "live",
                         "type": "string"
                       },
+                      "pause": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cause": {
+                                "enum": [
+                                  "too_few_active",
+                                  "too_few_seated"
+                                ],
+                                "type": "string"
+                              },
+                              "needed": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "cause",
+                              "needed"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "paused": {
                         "type": "boolean"
                       },
@@ -2025,6 +2296,38 @@
                                 }
                               ]
                             },
+                            "departure": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "round": {
+                                      "anyOf": [
+                                        {
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "withdrawn": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "round",
+                                    "withdrawn"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "id": {
                               "pattern": "^p_[a-z2-7]{8}$",
                               "type": "string"
@@ -2039,6 +2342,63 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "progress": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "saved": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "target": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "green": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "red": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "red",
+                                        "green"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "saved",
+                                    "target"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "score": {
                               "maximum": 9007199254740991,
@@ -2063,7 +2423,9 @@
                             "status",
                             "isHost",
                             "score",
-                            "cardsLeft"
+                            "cardsLeft",
+                            "departure",
+                            "progress"
                           ],
                           "type": "object"
                         },
@@ -2526,6 +2888,7 @@
                       "version",
                       "phase",
                       "paused",
+                      "pause",
                       "settings",
                       "target",
                       "targetFrozen",

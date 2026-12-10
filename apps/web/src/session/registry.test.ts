@@ -39,6 +39,19 @@ test("markSeenResolved advances an existing record only, never regresses and nev
   expect((await r.getGame("g"))?.lastSeenResolved).toBe(3);
 });
 
+test("#126 markSeenDeparture adds a departed id to an existing record once, and never creates one", async () => {
+  const r = createRegistry(memoryKv(), memoryKv());
+  await r.markSeenDeparture("missing", "p_abcdefgh");
+  expect(await r.getGame("missing")).toBeUndefined();
+  await r.putGame("g", { role: "spectator", lastOpenedAt: 1, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 2 });
+  await r.markSeenDeparture("g", "p_abcdefgh");
+  await r.markSeenDeparture("g", "p_abcdefgh");
+  await r.markSeenDeparture("g", "p_bbcdefgh");
+  expect((await r.getGame("g"))?.seenDepartures).toEqual(["p_abcdefgh", "p_bbcdefgh"]);
+  await r.deleteGame("g"); // leave, removal, deletion and Gone delete the record (cleanupGame, WC15), and the seen ids with it
+  expect(await r.getGame("g")).toBeUndefined();
+});
+
 test("listGames returns every remembered game, most recently opened first", async () => {
   const r = createRegistry(memoryKv(), memoryKv());
   const record = (lastOpenedAt: number): GameRecord => ({ role: "seat", lastOpenedAt, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 });

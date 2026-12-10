@@ -1,11 +1,15 @@
 // #28: what each viewer sees, field by field, from the tables of LLD 2 sections 5.1 to 5.3 (RD1 to RD6). Written from the tables, not from the output.
 import { describe, expect, test } from "bun:test";
 import type { GameView } from "@dc/contracts";
-import { project, viewersOf } from "@dc/engine";
+import { decide, project, viewersOf } from "@dc/engine";
 import type { Game } from "@dc/engine";
-import { HOST_UID, cid, pid } from "@dc/engine/test-support/factories";
+import { HOST_UID, cid, ctxFor, makeGame, makePlayer, pid } from "@dc/engine/test-support/factories";
+import { cmd, seat } from "@dc/engine/test-support/run";
 import { roundGame } from "@dc/engine/test-support/round-fixtures";
-import { ended, finished, judging, lateJoiner, lobby, must, P, HU, SPEC, paused, pausedJudgingEmpty, pausedNoJudge, settings, sitOut, submitting, unseatHost, uidOf, writing, FIXTURES } from "./fixtures";
+import type { GameDrafts } from "@dc/engine";
+import { checkDoc } from "./oracle";
+import { storedDoc } from "./stored";
+import { DEP, ended, finished, judging, lateJoiner, lobby, must, P, HU, SPEC, paused, pausedJudgingEmpty, pausedNoJudge, settings, sitOut, submitting, unseatHost, uidOf, writing, FIXTURES } from "./fixtures";
 
 type Live = Extract<GameView, { kind: "live" }>;
 type Player = Extract<GameView, { audience: "player" }>;
@@ -41,8 +45,53 @@ describe("RD1 the shared part is the same for every viewer", () => {
 });
 
 describe("RD2 players[]", () => {
-  test("each entry carries exactly id, name, joinOrder, status, isHost, score, cardsLeft: no uid, no hand, no pile, no write progress", () => {
-    for (const p of live(project(submitting(), SPEC)).players) expect(Object.keys(p).sort()).toEqual(["cardsLeft", "id", "isHost", "joinOrder", "name", "score", "status"]);
+  test("each entry carries exactly id, name, joinOrder, status, isHost, score, cardsLeft, departure, progress: no uid, no hand, no pile, no raw writeProgress", () => {
+    for (const g of [submitting(), writing(), lobby(), lateJoiner()]) for (const p of live(project(g, SPEC)).players) expect(Object.keys(p)).toEqual(["id", "name", "joinOrder", "status", "isHost", "score", "cardsLeft", "departure", "progress"]);
+  });
+  // #132 G1: progress is the writer's saved counts and own target, under the same condition as cardsLeft; null otherwise.
+  test("progress: {saved, target} for a writer with a target, null for ready, active, LOBBY and departed players; a late joiner carries their own target", () => {
+    expect(spec(writing()).players.map((p) => p.progress)).toEqual([
+      { saved: { red: 4, green: 1 }, target: { red: 10, green: 3 } },
+      null,
+      { saved: { red: 0, green: 0 }, target: { red: 10, green: 3 } },
+      { saved: { red: 10, green: 2 }, target: { red: 10, green: 3 } },
+    ]);
+    expect(spec(lobby()).players.map((p) => p.progress)).toEqual([null, null, null]);
+    expect(spec(submitting()).players.map((p) => p.progress)).toEqual([null, null, null, null, null]);
+    const late = spec(lateJoiner());
+    expect(late.players[5]?.progress).toEqual({ saved: { red: 2, green: 0 }, target: { red: 10, green: 8 } });
+    expect(late.players[5]?.progress?.target).not.toEqual(late.writeCounts);
+    expect(late.players.slice(0, 5).map((p) => p.progress)).toEqual([null, null, null, null, null]);
+    const lost = { ...writing(), players: writing().players.map((p) => (p.id === pid(0) ? { ...p, status: "left" as const } : p.id === pid(2) ? { ...p, status: "removed" as const } : p)) };
+    expect(spec(lost).players.map((p) => p.progress === null)).toEqual([true, true, true, false]);
+  });
+  // #132 G3: the same value in every live audience (spectator, seated host, unseated host, player); a departed view has no players at all.
+  test("progress is the same for every live audience, and a departed view carries none", () => {
+    for (const g of [writing(), lateJoiner()]) {
+      const want = JSON.stringify(spec(g).players.map((p) => p.progress));
+      expect(want).toContain("saved");
+      const audiences = new Set<string>();
+      for (const t of viewersOf(g)) {
+        const v = project(g, t.viewer);
+        if (v.kind !== "live") { expect(JSON.stringify(v)).not.toContain("progress"); continue; }
+        audiences.add(v.audience === "player" && v.you.isHost ? "seatedHost" : v.audience);
+        expect(JSON.stringify(v.players.map((p) => p.progress)), t.docId).toBe(want);
+      }
+      expect([...audiences].sort()).toEqual(["player", "seatedHost", "spectator"]);
+      const h = unseatHost(g);
+      expect(JSON.stringify(live(project(h, HU)).players.map((p) => p.progress))).toBe(JSON.stringify(spec(h).players.map((p) => p.progress)));
+    }
+  });
+  // #126 L7: departure is public in every audience; an aggregate written before #126 has no Player.departure and projects null.
+  test("departure: the engine's record as is, the same for every audience, and null for a player without one (an old aggregate)", () => {
+    const g = submitting();
+    expect(spec(g).players.map((p) => p.departure)).toEqual([null, null, null, null, null]);
+    const gone = { ...g, players: g.players.map((p) => (p.id === pid(2) ? { ...p, status: "left" as const, departure: { round: 1, withdrawn: true } } : p.id === pid(3) ? { ...p, status: "removed" as const, departure: { round: null, withdrawn: false } } : p)) };
+    for (const t of viewersOf(gone)) {
+      const v = project(gone, t.viewer);
+      if (v.kind !== "live") continue;
+      expect(v.players.map((p) => p.departure)).toEqual([null, null, { round: 1, withdrawn: true }, { round: null, withdrawn: false }, null]);
+    }
   });
   test("isHost is true for the host's seat only, and is derived without exposing the uid", () => {
     const players = spec(submitting()).players;
@@ -298,5 +347,90 @@ describe("RD6 paused and degenerate rounds (5.3)", () => {
   test("roundGame sanity: a plain PLAYING game has no winner and no awards", () => {
     const v = spec(roundGame({ n: 4, judge: 1 }));
     expect([v.winnerId, v.awards, v.resolved]).toEqual([null, null, 0]);
+  });
+});
+
+// #129 V1: the view says why the game is paused, counts only, the same for every audience, right after `paused`.
+describe("RD7 pause: the computed reason (#129)", () => {
+  const leave = (g: Game, i: number): Game => {
+    const r = decide(g, cmd({ type: "leave" }), ctxFor({ actor: seat(i) }));
+    if (!r.ok) throw new Error(`leave rejected: ${JSON.stringify(r.error)}`);
+    return r.value.state;
+  };
+  const pauses = (g: Game) => viewersOf(g).flatMap((t) => { const v = project(g, t.viewer); return v.kind === "live" ? [v.pause] : []; });
+  test("a leave in a 3-active JUDGING round projects {too_few_active, 1} to every audience; an unpaused game projects null", () => {
+    const g = roundGame({ n: 3, judge: 1, submitted: [0, 2], phase: "JUDGING" });
+    expect(pauses(g).every((p) => p === null)).toBe(true);
+    const after = leave(g, 2);
+    expect(after.paused).toBe(true);
+    const all = pauses(after);
+    expect(all.length).toBeGreaterThan(2);
+    for (const p of all) expect(p).toStrictEqual({ cause: "too_few_active", needed: 1 });
+    expect(spec(after).pause).toStrictEqual({ cause: "too_few_active", needed: 1 });
+  });
+  test("a leave in WRITING with 3 seated projects {too_few_seated, 1}", () => {
+    const g = makeGame({ phase: "WRITING", target: 3, writeCounts: { red: 10, green: 0 }, players: [0, 1, 2].map((i) => makePlayer(i, { status: "writing", writeTarget: { red: 10, green: 0 }, writeProgress: { red: 0, green: 0 } })) });
+    const after = leave(g, 2);
+    expect(after.paused).toBe(true);
+    for (const p of pauses(after)) expect(p).toStrictEqual({ cause: "too_few_seated", needed: 1 });
+  });
+  test("pause follows paused in key order, is null exactly when paused is false, and carries counts only", () => {
+    for (const [name, make] of Object.entries(FIXTURES)) {
+      const g = make();
+      for (const t of viewersOf(g)) {
+        const v = project(g, t.viewer);
+        if (v.kind !== "live") continue;
+        const keys = Object.keys(v);
+        expect([name, keys[keys.indexOf("paused") + 1]]).toEqual([name, "pause"]);
+        expect([name, v.pause === null]).toEqual([name, !v.paused]);
+        if (v.pause !== null) expect(Object.keys(v.pause)).toEqual(["cause", "needed"]);
+      }
+    }
+    expect(spec(paused()).pause).toStrictEqual({ cause: "too_few_active", needed: 1 });
+    expect(spec(lobby()).pause).toBeNull();
+  });
+});
+
+// #132 P1: per-player writing progress is counts only. Every seat has a non-empty saved draft; no seat's doc, the spectator's or the
+// unseated host's carries another player's draft text, and every players[].progress holds numbers and nothing else.
+describe("RD8 writing progress carries counts, never draft text (#132)", () => {
+  const drafts = (g: Game): GameDrafts => Object.fromEntries(g.players.map((p, i) => [p.id, { red: [`DRAFTRED-${i}-a`, `DRAFTRED-${i}-b`], green: [`DRAFTGRN-${i}`] }]));
+  const numbersOnly = (v: unknown): boolean => (v !== null && typeof v === "object" ? Object.values(v).every(numbersOnly) : typeof v === "number");
+  test("WRITING with a draft on every seat: the oracle's drafts detector and a direct scan find no other player's draft text; progress is numbers only", () => {
+    for (const g of [writing(), unseatHost(writing()), lateJoiner()]) {
+      const d = drafts(g);
+      let withProgress = 0;
+      for (const t of viewersOf(g)) {
+        const doc = storedDoc(g, d, t.viewer, project(g, t.viewer));
+        expect(checkDoc(g, d, t.viewer, doc), t.docId).toEqual([]);
+        const own = t.viewer.kind === "player" ? t.viewer.playerId : null;
+        const json = JSON.stringify(doc);
+        for (const [id, x] of Object.entries(d)) if (id !== own) for (const text of [...x.red, ...x.green]) expect(json, `${t.docId} has ${text}`).not.toContain(text);
+        const view = doc.view as Live | null;
+        if (view === null || view.kind !== "live") continue;
+        for (const p of view.players) {
+          if (p.progress === null) continue;
+          withProgress++;
+          expect(numbersOnly(p.progress), `${t.docId} ${p.id}`).toBe(true);
+          expect(Object.keys(p.progress)).toEqual(["saved", "target"]);
+        }
+      }
+      expect(withProgress).toBeGreaterThan(0);
+    }
+  });
+  test("test of the test: a planted draft text in a writer's progress is caught by the drafts detector and the direct scan", () => {
+    const g = writing();
+    const d = drafts(g);
+    const viewer = P(1);
+    const doc = structuredClone(storedDoc(g, d, viewer, project(g, viewer))) as { view: Live };
+    const planted = { ...doc, view: { ...doc.view, players: doc.view.players.map((p, i) => (i === 0 ? { ...p, progress: { ...p.progress, note: "DRAFTRED-0-a" } } : p)) } };
+    expect(checkDoc(g, d, viewer, planted).map((f) => f.detector)).toContain("drafts");
+    expect(JSON.stringify(planted)).toContain("DRAFTRED-0-a");
+  });
+  test("a departed viewer's doc has no players and no draft text", () => {
+    const g = writing();
+    const json = JSON.stringify(project(g, DEP(1, "left")));
+    expect(json).not.toContain("progress");
+    expect(json).not.toContain("DRAFT");
   });
 });

@@ -31,7 +31,7 @@ export function activateReady(game: Game, rng: Rng): { state: Game; events: Doma
  * 1 the hand, then the seat's submission card, are appended to `redDeck`, which is shuffled (a write-in submission, which never was in the hand, goes to `redDiscard` instead);
  * the submission leaves `round.submissions` and `revealOrder` without bumping `changedAtVersion` (Q6);
  * 2 the score pile is appended to `greenDeck`, which is shuffled (red before green, the points leave with the player, U2);
- * 3 a draft is deleted only for a `writing` seat (Q7); 4 `status` is set and hand and pile are emptied; 5 the judge is replaced by `reassignJudge`, which picks the next active player even when the eviction pauses the game and leaves a null judge only when no candidate exists (LLD 1 8.3).
+ * 3 a draft is deleted only for a `writing` seat (Q7); 4 `status` and `departure` are set and hand and pile are emptied; 5 the judge is replaced by `reassignJudge`, which picks the next active player even when the eviction pauses the game and leaves a null judge only when no candidate exists (LLD 1 8.3).
  * Returns the side-effect events only (`JudgeChanged`); the caller adds `PlayerLeft` or `PlayerRemoved` first. `episodeStarted` is true when the judge changed.
  * LOBBY deletes the record instead and never gets here. Pure.
  */
@@ -48,6 +48,8 @@ export function evictPlayer(game: Game, playerId: PlayerId, status: "left" | "re
   }
   const redDeck = release.length === 0 ? game.pools.redDeck : rng.shuffle([...game.pools.redDeck, ...release]);
   const greenDeck = gone.scorePile.length === 0 ? game.pools.greenDeck : rng.shuffle([...game.pools.greenDeck, ...gone.scorePile]);
+  // "Withdrawn" means the seat had played this round, not that its card was still in the reveal: a host-removed card's author counts (#126, LLD 1 OQ 20).
+  const departure = { round: round?.number ?? null, withdrawn: mine !== undefined || (round?.played.includes(playerId) ?? false) };
   // `played` loses the seat even when the card is already gone (a host removal), so a leaver is never counted as having played (LLD 1 open question 20).
   const left: Round | null = round === null
     ? null
@@ -59,7 +61,7 @@ export function evictPlayer(game: Game, playerId: PlayerId, status: "left" | "re
     };
   let state: Game = {
     ...game,
-    players: game.players.map((p): Player => (p === gone ? { ...p, status, hand: [], scorePile: [] } : p)),
+    players: game.players.map((p): Player => (p === gone ? { ...p, status, hand: [], scorePile: [], departure } : p)),
     pools: { ...game.pools, redDeck, redDiscard, greenDeck },
     round: left,
   };

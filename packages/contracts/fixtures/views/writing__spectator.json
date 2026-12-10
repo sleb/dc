@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 3,
+  "viewsRev": 6,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 12,
@@ -12,6 +12,7 @@
     "version": 12,
     "phase": "WRITING",
     "paused": false,
+    "pause": null,
     "settings": {
       "targetOverride": null,
       "profanity": "on",
@@ -44,6 +45,17 @@
         "cardsLeft": {
           "red": 6,
           "green": 2
+        },
+        "departure": null,
+        "progress": {
+          "saved": {
+            "red": 4,
+            "green": 1
+          },
+          "target": {
+            "red": 10,
+            "green": 3
+          }
         }
       },
       {
@@ -53,7 +65,9 @@
         "status": "ready",
         "isHost": false,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaac",
@@ -65,6 +79,17 @@
         "cardsLeft": {
           "red": 10,
           "green": 3
+        },
+        "departure": null,
+        "progress": {
+          "saved": {
+            "red": 0,
+            "green": 0
+          },
+          "target": {
+            "red": 10,
+            "green": 3
+          }
         }
       },
       {
@@ -77,6 +102,17 @@
         "cardsLeft": {
           "red": 0,
           "green": 1
+        },
+        "departure": null,
+        "progress": {
+          "saved": {
+            "red": 10,
+            "green": 2
+          },
+          "target": {
+            "red": 10,
+            "green": 3
+          }
         }
       }
     ],

@@ -1,5 +1,5 @@
 import { awards, votesFor } from "./rules/awards";
-import { defaultTarget, meetsMinimums, gMin, rMin, totals } from "./rules/playability";
+import { defaultTarget, meetsMinimums, gMin, MIN_PLAYERS, rMin, totals } from "./rules/playability";
 import type { CardId, Game, Player, PlayerId, PlayerStatus } from "./types";
 
 export { awards, votesFor };
@@ -37,6 +37,21 @@ export function shownToTable(g: Game, cardId: CardId): boolean {
 
 export function isPaused(g: Game): boolean {
   return g.paused;
+}
+
+/** Why a game is paused (LLD 1 section 8.1, #129): PLAYING needs 3 active, WRITING needs 3 seated, any other phase never pauses. `needed` is how many more it takes.
+ * The one definition: `computePaused` (settle slot 2) is `pauseReason(g) !== null`. Counts only; no person pauses a game, so there is no "who". */
+export type PauseReason = { cause: "too_few_active" | "too_few_seated"; needed: number };
+export function pauseReason(g: Game): PauseReason | null {
+  if (g.phase === "PLAYING") {
+    const active = activePlayers(g).length;
+    return active < MIN_PLAYERS ? { cause: "too_few_active", needed: MIN_PLAYERS - active } : null;
+  }
+  if (g.phase === "WRITING") {
+    const here = seated(g).length;
+    return here < MIN_PLAYERS ? { cause: "too_few_seated", needed: MIN_PLAYERS - here } : null;
+  }
+  return null;
 }
 
 /** The target in force: the one frozen at `startGame`, else the host's override, else the default for the seated count (LOBBY has no frozen target yet). */

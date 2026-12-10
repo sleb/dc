@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 3,
+  "viewsRev": 6,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 9,
@@ -12,6 +12,10 @@
     "version": 9,
     "phase": "PLAYING",
     "paused": true,
+    "pause": {
+      "cause": "too_few_active",
+      "needed": 1
+    },
     "settings": {
       "targetOverride": null,
       "profanity": "on",
@@ -38,7 +42,9 @@
         "status": "active",
         "isHost": true,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaab",
@@ -47,16 +53,23 @@
         "status": "active",
         "isHost": false,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaac",
         "name": "Name2",
         "joinOrder": 2,
-        "status": "active",
+        "status": "left",
         "isHost": false,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": {
+          "round": 1,
+          "withdrawn": true
+        },
+        "progress": null
       },
       {
         "id": "p_aaaaaaad",
@@ -65,7 +78,12 @@
         "status": "left",
         "isHost": false,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": {
+          "round": 1,
+          "withdrawn": false
+        },
+        "progress": null
       }
     ],
     "waitingOn": [],
@@ -78,12 +96,9 @@
         "text": "the green card"
       },
       "expected": [
-        "p_aaaaaaaa",
-        "p_aaaaaaac"
+        "p_aaaaaaaa"
       ],
-      "submittedBy": [
-        "p_aaaaaaac"
-      ],
+      "submittedBy": [],
       "reveal": []
     },
     "resolved": 0,

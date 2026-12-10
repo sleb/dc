@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "viewsRev": 3,
+  "viewsRev": 6,
   "gameId": "gameaaaaaaaaaaaaaaaa",
   "enabled": true,
   "version": 4,
@@ -12,6 +12,7 @@
     "version": 4,
     "phase": "LOBBY",
     "paused": false,
+    "pause": null,
     "settings": {
       "targetOverride": null,
       "profanity": "on",
@@ -38,7 +39,9 @@
         "status": "writing",
         "isHost": true,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaab",
@@ -47,7 +50,9 @@
         "status": "writing",
         "isHost": false,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": null,
+        "progress": null
       },
       {
         "id": "p_aaaaaaac",
@@ -56,7 +61,9 @@
         "status": "writing",
         "isHost": false,
         "score": 0,
-        "cardsLeft": null
+        "cardsLeft": null,
+        "departure": null,
+        "progress": null
       }
     ],
     "waitingOn": [],

@@ -58,6 +58,32 @@ describe("view semantics (LLD 2 sections 4.2, 5.1-5.3)", () => {
     expect([late.you.status, late.you.turn, late.you.cardsLeft, late.you.writeTarget]).toEqual(["writing", "write", { red: 8, green: 8 }, { red: 10, green: 8 }]);
   });
 
+  // #132 W4: players[].progress follows cardsLeft: null in LOBBY and for ready and active seats, {saved, target} for every writing seat
+  // (a full draft reads saved == target while the seat is still writing), and saved + cardsLeft = target per colour.
+  test("W4 players[].progress is non-null exactly when cardsLeft is, and agrees with it", () => {
+    let writers = 0;
+    for (const name of FIXTURE_NAMES) {
+      const v = parsed(name).view;
+      if (v === null || v.kind !== "live") continue;
+      for (const p of v.players) {
+        expect([name, p.id, p.progress === null]).toEqual([name, p.id, p.cardsLeft === null]);
+        if (p.progress === null || p.cardsLeft === null) continue;
+        writers++;
+        for (const k of ["red", "green"] as const) expect([name, p.id, k, p.cardsLeft[k]]).toEqual([name, p.id, k, Math.max(0, p.progress.target[k] - p.progress.saved[k])]);
+      }
+    }
+    expect(writers).toBeGreaterThan(0);
+    expect(player("lobby__player").players.map((p) => p.progress)).toEqual([null, null, null]);
+    const w = player("writing__player-writer").players;
+    expect(w.map((p) => p.progress)).toEqual([
+      { saved: { red: 4, green: 1 }, target: { red: 10, green: 3 } },
+      null,
+      { saved: { red: 0, green: 0 }, target: { red: 10, green: 3 } },
+      { saved: { red: 10, green: 2 }, target: { red: 10, green: 3 } },
+    ]);
+    expect(player("submitting__player-late-joiner-writing").players[5]?.progress).toEqual({ saved: { red: 2, green: 0 }, target: { red: 10, green: 8 } });
+  });
+
   // V3: finishing writing flips the seat to `ready` and drops the counts; it does not wait for the phase to change.
   test("V3 a finished writer is ready with no counts while the phase is still WRITING", () => {
     const v = player("writing__player-finished");

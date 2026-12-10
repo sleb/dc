@@ -1,4 +1,4 @@
-// #30 K1 to K3 (LLD 2 11.4): the anonymity suite must be shown to fail on leaks. 14 hand-written mutants, fixed seeds. K1: each named detector fires alone (the others off, so a kill is never
+// #30 K1 to K3 (LLD 2 11.4): the anonymity suite must be shown to fail on leaks. 16 hand-written mutants, fixed seeds. K1: each named detector fires alone (the others off, so a kill is never
 // only "the strict parse caught the extra key"); K2: every mutant is killed by the default configuration; K3: the real projector survives it (anonymity.test.ts).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { DETECTORS, AnonymityViolation, runAnonymitySuite } from "./anonymity";
@@ -21,8 +21,8 @@ const killedBy = (impl: ProjectorUnderTest, o: { seed: number; numRuns: number }
   }
 };
 
-test("the eleven mutants of 11.4 plus M-pack, M-keyorder, M-shape and M-votes", () => {
-  expect(names).toEqual(["M-pack", "M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
+test("the eleven mutants of 11.4 plus M-pack, M-keyorder, M-shape, M-votes and M-draft-progress (#132)", () => {
+  expect(names).toEqual(["M-pack", "M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-draft-progress", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
 });
 
 describe("K2 every mutant is killed by the default configuration (expect toThrow)", () => {
@@ -83,6 +83,7 @@ describe("the mutants are what the table says", () => {
     }
     expect(MUTANTS["M-owner"]!.killedBy).toEqual(["ownership"]);
     expect(MUTANTS["M-draft"]!.killedBy).toEqual(["drafts"]);
+    expect(MUTANTS["M-draft-progress"]!.killedBy).toEqual(["drafts"]);
     expect(MUTANTS["M-uid"]!.killedBy).toEqual(["identity"]);
     expect(MUTANTS["M-spec"]!.killedBy).toEqual(["subset"]);
     expect(MUTANTS["M-deck"]!.killedBy).toEqual(["cards"]);

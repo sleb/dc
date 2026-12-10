@@ -154,6 +154,36 @@ describe("PR2 every view parses strictly, has no undefined and survives JSON (PJ
   });
 });
 
+// #132 G2: players[].progress is non-null exactly when players[].cardsLeft is, and cardsLeft = max(0, target - saved) per colour, over real decide output.
+describe("PR3 writing progress agrees with cardsLeft (#132)", () => {
+  test("every state of churned and straight games, every live view: progress and cardsLeft are null together, and saved + cardsLeft covers the target", () => {
+    const seen = { writers: 0 };
+    const placeholders: Picks = Array.from({ length: 500 }, () => ({ kind: "legal" as const, pick: 0 }));
+    const c = decide(null, { type: "createGame", gameId: "gameaaaaaaaaaaaaaaaa", roomCode: "BCDF", hostId: HOST_UID, hostPlayerId: pid(0), hostName: "Host" }, {
+      now: 1, rng: { seed: "s", int: () => 0, shuffle: (x) => [...x] }, mintId: () => "c_0000000000", actor: { kind: "user", uid: HOST_UID }, drafts: {},
+    });
+    if (!c.ok) throw new Error("createGame");
+    assertProperty(fc.property(fc.integer({ min: 3, max: 7 }), fc.integer(), fc.boolean(), (n, seed, churn) => {
+      const drive = churn ? membershipDriver(`${seed}`, n, enumerators) : progressDriver(`${seed}`, n, enumerators, true);
+      const trace = runScenario(decide, c.value.state, placeholders, { seed, table: enumerators, drive });
+      for (const g of trace.states) {
+        if (g === null) continue;
+        for (const t of viewersOf(g)) {
+          const view = project(g, t.viewer);
+          if (view.kind !== "live") continue;
+          for (const p of view.players) {
+            expect(p.progress === null).toBe(p.cardsLeft === null);
+            if (p.progress === null || p.cardsLeft === null) continue;
+            seen.writers++;
+            for (const k of ["red", "green"] as const) expect(p.cardsLeft[k]).toBe(Math.max(0, p.progress.target[k] - p.progress.saved[k]));
+          }
+        }
+      }
+    }), { ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "8" });
+    expect(seen.writers).toBeGreaterThan(0);
+  });
+});
+
 describe("DP1 the departed view (4.3, 5.4)", () => {
   const g = park(park(roundGame({ n: 4, judge: 1, submitted: [2], extra: { roomCode: "ROOM" } }), 3, "left"), 2, "removed");
   test("exactly kind, audience, gameId, version, reason", () => {

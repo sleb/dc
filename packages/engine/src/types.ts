@@ -28,6 +28,12 @@ export interface Player {
   writeTarget: { red: number; green: number } | null;
   writeProgress: { red: number; green: number }; // counts in the saved draft
   powerUsage: { writeIn: boolean; redraw: boolean }; // server-only; once per game (E16)
+  /**
+   * Set by `evictPlayer` when a seat leaves or is removed after LOBBY (8.5, #126): the round open at the time (null in WRITING), and whether the
+   * seat had played that round (in `submissions`, or in `played` while JUDGING), so its card was withdrawn. Absent on seated players and on
+   * aggregates written before #126 (the projector reads absent as null). Public: it restates who left and `submittedBy`.
+   */
+  departure?: { round: number | null; withdrawn: boolean };
 }
 
 /** The red reserve is the tail of the pack supply: dealt only after `redDeck` is empty and before any discard reshuffle (8.4). */

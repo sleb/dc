@@ -1,20 +1,18 @@
-// The ready screen (LLD 7 section 7.2): counts only, who we wait on, and the WRITING/PLAYING copy difference. Draft text is
+// The ready screen (LLD 7 section 7.2): counts only, who is still writing (players[].cardsLeft and progress, #132), and the WRITING/PLAYING copy difference. Draft text is
 // never shown back to the player who finished writing (LLD 2 section 5.3).
 import { Link } from "wouter";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
-import type { LivePlayer } from "./roundUi";
+import { PauseReason, WritingList, stillWriting, type LivePlayer } from "./roundUi";
 
 export function Ready() {
   const game = useGameSession();
   const view = useGame((s) => s.view);
   if (view === null || view.kind !== "live" || view.audience !== "player") return null;
   const live = view as LivePlayer;
-  const waiting = live.waitingOn.flatMap((id) => {
-    const player = live.players.find((p) => p.id === id);
-    return player === undefined ? [] : [player];
-  });
+  // #132: the seats still writing (cardsLeft, with progress when present); in PLAYING, waitingOn also holds submitters and the judge, who are not listed.
+  const waiting = stillWriting(live);
 
   return (
     <Screen id="ready">
@@ -23,21 +21,13 @@ export function Ready() {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       <p>{t(live.phase === "WRITING" ? "ready.waiting" : "ready.playing")}</p>
+      <PauseReason view={live} writer={false} />
       {waiting.length === 0 ? (
         <Note>{t("ready.everyone")}</Note>
       ) : (
         <>
           <h2 className="text-lg font-medium">{t("ready.stillToWrite")}</h2>
-          <ul aria-label={t("ready.stillToWrite")} className="flex flex-col gap-1">
-            {waiting.map((player) => (
-              <li key={player.id}>
-                {t("ready.left", {
-                  name: player.name,
-                  red: player.cardsLeft?.red ?? 0,
-                })}
-              </li>
-            ))}
-          </ul>
+          <WritingList label={t("ready.stillToWrite")} writers={waiting} />
         </>
       )}
     </Screen>
