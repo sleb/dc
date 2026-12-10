@@ -21,17 +21,17 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 > You act only through `bun scripts/playtest.ts ... --seat <SEAT>`. Do not read the repo's source, Firestore, the emulator or anyone else's state file, and never print or look inside `.playtest/`. Everything you may know is what `view` and `round` print. Keep any scratch notes in `.playtest/<SEAT>.scratch/` and nowhere else.
 >
 > 1. Join once: `bun scripts/playtest.ts join --game <ROOM> --name "<NAME>" --seat <SEAT>`.
-> 2. Loop. Each time: run `view --seat <SEAT>`, read `view.you.turn` and `view.phase`, and do the one thing that turn asks for:
+> 2. Loop. Each time: run `view --brief --seat <SEAT>`. It prints a few lines: the round and phase, `Your turn:` (what to do, with the command to send), the green card, the judge, the scores, your hand as `id: text`, who left, why the game is paused, who is still writing, and the rounds resolved since your last look. Do the one thing your turn asks for. Run plain `view --seat <SEAT>` (the full JSON) only when you need a detail the brief leaves out. The turns, as `view.you.turn` names them:
 >    - `lobby`: wait. The host starts the game.
->    - `write`: write your cards with `command saveDraft --payload '{"red":[...],"green":[]}'` (green is always empty: the pack supplies the green deck), then `command finishWriting`. The counts you owe are in `view.you.writeTarget`.
->    - `submit`: pick a card from `view.you.hand` and send `command confirmSubmission --payload '{"cardId":"<id>","pitch":"<why>"}'` (a pitch is optional, and only if the host enabled pitches).
->    - `judge`: when the cards are revealed, send `command pickWinner --payload '{"submissionId":"<id>"}'`.
+>    - `write`: write your cards with `command saveDraft --payload '{"red":[...],"green":[]}'` (green is always empty: the pack supplies the green deck), then `command finishWriting`. The brief's turn line says how many red you have saved of how many you owe (`view.you.writeTarget` in the full view).
+>    - `submit`: pick a card from your `Hand:` and send `command confirmSubmission --payload '{"cardId":"<id>","pitch":"<why>"}'` (a pitch is optional, and only if the host enabled pitches).
+>    - `judge`: the cards are revealed under `Plays:` as `<id>: text (pitch: ...)`; send `command pickWinner --payload '{"submissionId":"<id>"}'` with the id of the one you pick. While plays are still coming in, the brief says you are the judge and waits for plays: nothing to do yet.
 >    - `submitted`, `judge_wait` (waiting on the judge to pick a winner), `wait`, `ready`, `sit_out` (you joined mid-game and sit out until the next round), `paused`: nothing to do yet.
 >    - `over`: the game is finished. Stop.
 >
->    After a round resolves (`view.resolved` rises), run `round --seat <SEAT>` for the last resolved round, or `round --n <N> --seat <SEAT>` for an earlier one. It prints the judge, the winner (`winner.text`, `winner.pitch`), the green card and every play, so you can see what won and why.
+>    When a round resolves, the brief's `Since your last look:` lines say who judged and who won with what (at most the 3 newest; it names older ones). For every play in a round, run `round --n <N> --seat <SEAT>` (`round --seat <SEAT>` for the last one). It prints the judge, the winner (`winner.text`, `winner.pitch`), the green card and every play, so you can see what won and why.
 > 3. When nothing is yours to do, wait about 5 seconds (`sleep 5`) and look again, in a short foreground loop (a few looks per command; do not background it). Do not hammer `view`. Stop after 40 minutes with nothing to do and report that.
-> 4. If a command is rejected, read the `reason`. `STALE` or `WRONG_PHASE`: run `view` again and decide from what you now see; do not repeat blindly. `RATE_LIMITED`: wait `retryAfterMs`. Never loop on a rejection more than three times.
+> 4. If a command is rejected, read the `reason`. `STALE` or `WRONG_PHASE`: run `view --brief` again and decide from what you now see; do not repeat blindly. `RATE_LIMITED`: wait `retryAfterMs`. Never loop on a rejection more than three times.
 > 5. If an error says the session is no longer valid, run `rejoin --seat <SEAT>` once and carry on. If a command's outcome is unknown (a network error), re-run the same command with the `--key` the error printed.
 > 6. When the game ends or you are told to stop, run `leave --seat <SEAT>`. After the game is over `leave` exits 0 with `"note":"game over"`; that is expected, not an error.
 >
