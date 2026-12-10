@@ -319,7 +319,7 @@ describe("Write others writing (#132)", () => {
     expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
     expect(v.queryByText("Others writing")).toBeNull();
   });
-  test("W3 a doc stored before rev 6 (no progress) renders without error and shows no count rows", async () => {
+  test("W3 a doc stored before rev 6 (no progress) lists the other writers from cardsLeft as n red to go", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
     const old = raw("writing__player-writer") as { version: number; view: { version: number; you: Record<string, unknown>; players: Record<string, unknown>[] } };
@@ -329,7 +329,8 @@ describe("Write others writing (#132)", () => {
     });
     await v.push(doc);
     expect(v.container.querySelector('[data-screen="write"]')).not.toBeNull();
-    expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
+    // Review 4867879739: the other writers still come from cardsLeft, with the pre-#132 "n red to go" line.
     expect(v.queryByText(/ of \d+ red$/)).toBeNull();
+    expect([...v.getByRole("list", { name: "Others writing" }).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Name0: 6 red to go", "Name3: 0 red to go"]);
   });
 });

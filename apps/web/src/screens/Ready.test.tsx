@@ -83,13 +83,15 @@ describe("Ready writing progress (#132)", () => {
     expect(v.getByText("Everyone else is ready.")).toBeDefined();
     expect(v.queryByRole("list", { name: "Still to write" })).toBeNull();
   });
-  test("W3 a doc stored before rev 6 (no progress) renders without error and shows no count rows", async () => {
+  test("W3 a doc stored before rev 6 (no progress) lists the writers from cardsLeft as n red to go, not Everyone else is ready.", async () => {
     const v = await ready();
     const old = raw("writing__player-finished") as { version: number; view: { version: number; players: Record<string, unknown>[] } };
     const doc = ViewDocLooseSchema.parse({ ...old, version: old.version + 1, view: { ...old.view, version: old.view.version + 1, players: old.view.players.map(({ progress: _p, ...rest }) => rest) } });
     await v.push(doc);
     expect(v.container.querySelector('[data-screen="ready"]')).not.toBeNull();
+    // Review 4867879739: the writers still come from cardsLeft, with the pre-#132 "n red to go" line, never "Everyone else is ready.".
     expect(v.queryByText(/ of \d+ red/)).toBeNull();
-    expect(v.queryByText(/red to go/)).toBeNull();
+    expect([...v.getByRole("list", { name: "Still to write" }).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Name0: 6 red to go", "Name2: 10 red to go", "Name3: 0 red to go"]);
+    expect(v.queryByText("Everyone else is ready.")).toBeNull();
   });
 });
