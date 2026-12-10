@@ -1,4 +1,4 @@
-// #30 K1 to K3 (LLD 2 11.4): the anonymity suite must be shown to fail on leaks. 14 hand-written mutants, fixed seeds. K1: each named detector fires alone (the others off, so a kill is never
+// #30 K1 to K3 (LLD 2 11.4): the anonymity suite must be shown to fail on leaks. 16 hand-written mutants, fixed seeds. K1: each named detector fires alone (the others off, so a kill is never
 // only "the strict parse caught the extra key"); K2: every mutant is killed by the default configuration; K3: the real projector survives it (anonymity.test.ts).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { DETECTORS, AnonymityViolation, runAnonymitySuite } from "./anonymity";
