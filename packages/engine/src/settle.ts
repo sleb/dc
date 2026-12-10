@@ -3,7 +3,7 @@ import { meetsMinimums, MIN_PLAYERS, totals } from "./rules/playability";
 import { activateReady } from "./rules/membership";
 import { beginPlay, closeRound, reassignJudge, voidRound } from "./rules/rounds";
 import { waitingFields } from "./rules/waiting";
-import { activePlayers, seated } from "./selectors";
+import { activePlayers, pauseReason, seated } from "./selectors";
 import type { DomainEvent, Game, Rng } from "./types";
 
 /**
@@ -51,11 +51,9 @@ const beginPlaySlot: SettleSlot = {
   },
 };
 
-/** `paused` (LLD 1 section 8.1): PLAYING needs 3 active, WRITING needs 3 seated, any other phase is never paused. */
+/** `paused` (LLD 1 section 8.1): PLAYING needs 3 active, WRITING needs 3 seated, any other phase is never paused. The counts live in `pauseReason` (#129). */
 export function computePaused(g: Game): boolean {
-  if (g.phase === "PLAYING") return activePlayers(g).length < 3;
-  if (g.phase === "WRITING") return seated(g).length < 3;
-  return false;
+  return pauseReason(g) !== null;
 }
 
 /**
