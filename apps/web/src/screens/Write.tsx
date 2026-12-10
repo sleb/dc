@@ -151,7 +151,7 @@ export function Write({ draft }: WriteProps = {}) {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
-      <PauseReason view={live} />
+      <PauseReason view={live} writer />
       <p>{t("write.stillToGo", { red: left })}</p>
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-medium">{t("write.redCount", { n: written, max: target })}</h2>

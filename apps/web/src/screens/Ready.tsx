@@ -21,7 +21,7 @@ export function Ready() {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       <p>{t(live.phase === "WRITING" ? "ready.waiting" : "ready.playing")}</p>
-      <PauseReason view={live} />
+      <PauseReason view={live} writer={false} />
       {waiting.length === 0 ? (
         <Note>{t("ready.everyone")}</Note>
       ) : (

@@ -26,19 +26,26 @@ export function nameList(names: readonly string[]): string {
 /**
  * Why the game is paused and what happens next (#129, LLD 7 section 7.2), from `pause` and `players[]`: counts and names, no ids. Nothing when it is null.
  * Separate keys for one and for more, rather than string surgery; an unknown cause from a newer server still gets the count.
- * `writer` is false on the Board (spectators, the unseated host): a WRITING pause then gets a resume line that does not tell them to write (review 4867772643).
+ * `writer` comes from the screen: true on Write only. Ready (after finishWriting), Paused and the Board (spectators, the unseated host) pass false, so a WRITING pause
+ * never tells them to keep writing (reviews 4867772643, 4868049119).
  * In a PLAYING pause, seats still writing are late joiners; when they cover `needed`, the table is waiting for them, not for someone new, so they are named
- * instead of the count (review 4867772748); otherwise the count stays and each is named.
+ * instead of the count (review 4867772748); otherwise the count stays and each is named. The viewer's own seat is never one of them (cross-step review
+ * 4868049283): if the viewer is the only one writing and that covers `needed`, the line is "Waiting for you to finish writing".
  */
-export function PauseReason({ view, writer = true }: { view: LiveView; writer?: boolean }) {
+export function PauseReason({ view, writer }: { view: LiveView; writer: boolean }) {
   const pause = view.pause;
   if (pause === null) return null;
-  const writers = pause.cause === "too_few_active" ? view.players.filter((p) => p.status === "writing").map((p) => p.name) : [];
+  const self = view.audience === "player" ? view.you.playerId : null;
+  const writing = pause.cause === "too_few_active" ? view.players.filter((p) => p.status === "writing") : [];
+  const writers = writing.filter((p) => p.id !== self).map((p) => p.name);
+  const onlyYou = writers.length === 0 && writing.length > 0 && pause.needed <= 1;
   const covered = writers.length > 0 && writers.length >= pause.needed;
   const resume = pause.cause === "too_few_active" ? "pause.resumeActive" : pause.cause === "too_few_seated" ? (writer ? "pause.resumeSeated" : "pause.resumeSeatedWatch") : null;
   return (
     <>
-      {covered ? (
+      {onlyYou ? (
+        <p>{t("pause.waitingYou")}</p>
+      ) : covered ? (
         <p>{t("pause.waitingWriters", { names: nameList(writers) })}</p>
       ) : (
         <>

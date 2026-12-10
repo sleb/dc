@@ -26,7 +26,7 @@ export function Paused() {
         </div>
       </header>
       <p>{t("round.paused")}</p>
-      <PauseReason view={player} />
+      <PauseReason view={player} writer={false} />
       {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="underline">{t("pause.hostConsole")}</Link>}
       <JudgeLine view={player} />
       <GreenCard view={player} />

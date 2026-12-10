@@ -45,7 +45,7 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
 
   lines.push([round === null ? null : `Round ${round.number}`, view.phase, view.paused ? "paused" : null, `${view.resolved} resolved`, `v${view.version}`].filter((s) => s !== null).join(" · "));
   if (you !== null) lines.push(`Your turn: ${turnLine(view, you, nameOf)}`);
-  if (view.paused) lines.push(pauseLine(view));
+  if (view.paused) lines.push(pauseLine(view, youId));
   if (round !== null) {
     lines.push(`Green: ${round.green.id}: "${oneLine(round.green.text)}"`);
     if (round.judgeId !== null) {
@@ -111,14 +111,19 @@ function turnLine(view: Live, you: Extract<Live, { audience: "player" }>["you"],
   }
 }
 
-/** The web's `PauseReason`, on one line: the cause, then who or how many the table is waiting for. */
-function pauseLine(view: Live): string {
+/** The web's `PauseReason`, on one line: the cause, then who or how many the table is waiting for. The viewer's own seat is never a writer to wait for;
+ * alone, it is "you" (cross-step review 4868049283). */
+function pauseLine(view: Live, youId: string | null): string {
   const pause = view.pause ?? null;
   if (pause === null) return "Paused";
-  const writers = pause.cause === "too_few_active" ? view.players.filter((p) => p.status === "writing").map((p) => p.name) : [];
+  const writing = pause.cause === "too_few_active" ? view.players.filter((p) => p.status === "writing") : [];
+  const writers = writing.filter((p) => p.id !== youId).map((p) => p.name);
+  const onlyYou = writers.length === 0 && writing.length > 0 && pause.needed <= 1;
   const covered = writers.length > 0 && writers.length >= pause.needed;
   const parts = [CAUSES[pause.cause] ?? null];
-  if (covered) {
+  if (onlyYou) {
+    parts.push("waiting for you to finish writing");
+  } else if (covered) {
     parts.push(`waiting for ${nameList(writers)} to finish writing`);
   } else {
     parts.push(`waiting for ${pause.needed} more ${plural(pause.needed, "player", "players")}`);

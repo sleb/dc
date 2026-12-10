@@ -224,6 +224,7 @@ export const en = {
   "pause.resumeSeated": "You can keep writing. Play starts once enough players have joined and everyone has finished. The host can also end it.",
   "pause.resumeSeatedWatch": "Play starts once enough players have joined and everyone has finished writing. The host can also end it.",
   "pause.waitingWriters": "Waiting for {names} to finish writing",
+  "pause.waitingYou": "Waiting for you to finish writing",
   "pause.namesTwo": "{a} and {b}",
   "pause.namesMany": "{rest} and {last}",
   "pause.writing": "{name} is still writing",
