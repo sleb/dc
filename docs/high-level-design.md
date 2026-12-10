@@ -444,7 +444,7 @@ rounds  (ordered by `round`)          -> resolved RoundDocs  (the catch-up feed)
 ```
 { audience: 'player', gameId, version, phase, paused, settings, target, targetFrozen, writeCounts,
   you: { playerId, status, isHost, isJudge, turn, score, hand[], writeTarget, cardsLeft, powerUsage, yourSubmission?, myVotes },
-  players: [{id, name, score, status, isHost, cardsLeft}],
+  players: [{id, name, score, status, isHost, cardsLeft, departure, progress}],   // progress: saved and target counts while writing (#132)
   waitingOn: [playerId],                                   // a top-level list, not a per-player flag
   round?: { number, judgeId, green, phase, expected[], submittedBy: [playerId],     // who, not what
             reveal?: [{submissionId, text, pitch}] },                               // no owners
