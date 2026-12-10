@@ -12,8 +12,8 @@ type Seat = Live["players"][number];
 export interface BriefInput {
   /** Resolved rounds to report, oldest first (at most a few; the CLI caps them). */
   rounds: readonly RoundDocLoose[];
-  /** Newer rounds resolved before `rounds[0]` that were not read: a pointer line names them. */
-  skipped?: number;
+  /** New rounds, older than `rounds`, that were not read (the cap): a pointer line names them. */
+  older?: { from: number; to: number };
   /** The seat has no cursor yet: the rounds are headed "Last round", not "Since your last look". */
   first?: boolean;
 }
@@ -61,10 +61,12 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
   }
   if (you !== null && you.hand.length > 0) lines.push("Hand:", ...you.hand.map((c) => `  ${c.id}: ${oneLine(c.text)}`));
   lines.push(...departureLines(view, youId));
-  if (input.rounds.length > 0 || (input.skipped ?? 0) > 0) {
+  const older = input.older !== undefined && input.older.from <= input.older.to ? input.older : null;
+  if (input.rounds.length > 0 || older !== null) {
     lines.push(input.first ? "Last round:" : "Since your last look:");
-    const skipped = input.skipped ?? 0;
-    if (skipped > 0) lines.push(`  ${skipped} earlier ${plural(skipped, "round", "rounds")} not shown; run round --n <N> for one`);
+    if (older !== null) {
+      lines.push(older.from === older.to ? `  Round ${older.from} also resolved; run round --n ${older.from}` : `  Rounds ${older.from}–${older.to} also resolved; run round --n <N> for one`);
+    }
     for (const r of input.rounds) lines.push(`  ${roundLine(r, nameOf)}`);
   }
   return lines;
@@ -87,7 +89,8 @@ function turnLine(view: Live, you: Extract<Live, { audience: "player" }>["you"],
       const owed = progress !== null ? `${progress.saved.red} of ${progress.target.red} red saved` : `${you.cardsLeft?.red ?? own?.cardsLeft?.red ?? 0} red to go`;
       return `write: ${owed} (saveDraft, then finishWriting)`;
     }
-    case "ready": return "nothing; you finished writing, waiting for the others";
+    // A late joiner who finished writing in PLAYING is also `ready`: nobody waits on them (the web's `ready.playing`).
+    case "ready": return view.phase === "PLAYING" ? "nothing; you're in, and you'll be dealt in at the next round" : "nothing; you finished writing, waiting for the others";
     case "submit": {
       const pitch = view.settings.variants.pitch ? `,"pitch":"<why, optional>"` : "";
       return `play a card from your hand: command confirmSubmission --payload '{"cardId":"<id>"${pitch}}'`;

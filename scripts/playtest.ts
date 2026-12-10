@@ -402,7 +402,7 @@ async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string
     }
     rounds.push(r);
   }
-  sayText(ctx, formatBrief(view, { rounds, skipped: from - after - 1, first }));
+  sayText(ctx, formatBrief(view, { rounds, older: { from: after + 1, to: from - 1 }, first }));
   if (state.seenResolved !== seen) await save(ctx, seat, { ...state, seenResolved: seen });
   return 0;
 }
