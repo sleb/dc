@@ -2,9 +2,10 @@
 import type { ReactNode } from "react";
 import { t } from "../i18n/t";
 
-export function Toast({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
+/** `announced`: the game route's one LiveRegion already says this line (LLD 7 section 9.2), so the toast is not a second live region. */
+export function Toast({ children, onDismiss, announced = false }: { children: ReactNode; onDismiss?: () => void; announced?: boolean }) {
   return (
-    <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-lg border border-muted p-3">
+    <div {...(!announced && { role: "status", "aria-live": "polite" as const })} className="flex items-center justify-between gap-3 rounded-lg border border-muted p-3">
       <span>{children}</span>
       {onDismiss && <button type="button" className="min-h-11 shrink-0 underline" onClick={onDismiss}>{t("result.dismiss")}</button>}
     </div>

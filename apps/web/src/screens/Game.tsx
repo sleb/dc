@@ -14,6 +14,7 @@ import { LiveRegion } from "../ui/LiveRegion";
 import { GameSheets } from "../ui/Sheets";
 import { Board } from "./Board";
 import { Departed } from "./Departed";
+import { DepartureNotice } from "./DepartureNotice";
 import { Gone } from "./Gone";
 import { Hand } from "./Hand";
 import { Join } from "./Join";
@@ -146,6 +147,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
+      <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
       {body}
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
