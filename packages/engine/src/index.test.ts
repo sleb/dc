@@ -8,7 +8,7 @@ import type { Pack, PackId } from "./index";
 describe("V9 public entry point", () => {
   test("exports exactly the names that exist so far (LLD 1 section 2.1); the Projector's exports (LLD 2) and `exportPools` (M9) extend this list later", async () => {
     const names = Object.keys(await import("./index")).sort();
-    expect(names).toEqual(["EngineInvariantError", "PACK_IDS", "PROJECTOR_REV", "REMINDER_INTERVAL_MS", "DRAFT_REGION_FIELDS", "VIEW_REGION_FIELDS", "draftRegion", "fanOut", "getPack", "projectFeed", "toRoundDoc", "actorRole", "activePlayers", "awards", "cardText", "cardsStillToWrite", "checkText", "decide", "docIdOf", "effectiveTarget", "expectedSubmitters", "handOf", "isDepartedStatus", "isPaused", "isSeatedStatus", "makeProjector", "makeRng", "ownSubmission", "playabilityReport", "playability", "project", "revealList", "seated", "seatUid", "shownToTable", "submissionOwner", "submittedBy", "viewerFor", "viewersOf", "votesFor", "waitingOn"].sort());
+    expect(names).toEqual(["EngineInvariantError", "PACK_IDS", "PROJECTOR_REV", "REMINDER_INTERVAL_MS", "DRAFT_REGION_FIELDS", "VIEW_REGION_FIELDS", "draftRegion", "fanOut", "getPack", "projectFeed", "toRoundDoc", "actorRole", "activePlayers", "awards", "cardText", "cardsStillToWrite", "checkText", "decide", "docIdOf", "effectiveTarget", "expectedSubmitters", "handOf", "isDepartedStatus", "isPaused", "isSeatedStatus", "makeProjector", "makeRng", "ownSubmission", "pauseReason", "playabilityReport", "playability", "project", "revealList", "seated", "seatUid", "shownToTable", "submissionOwner", "submittedBy", "viewerFor", "viewersOf", "votesFor", "waitingOn"].sort());
   });
 
   test("the pack interface is exported: getPack, PACK_IDS and the Pack/PackId types (#134)", () => {

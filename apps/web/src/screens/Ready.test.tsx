@@ -41,3 +41,16 @@ describe("Ready", () => {
     expect(v.container.textContent).not.toContain("Secret draft text");
   });
 });
+
+// #129 W3: a WRITING pause is shown on Ready: the reason and what happens next, and nothing when not paused.
+describe("Ready while paused (#129)", () => {
+  test("W3 shows the reason line when pause is set and nothing when it is null", async () => {
+    const v = await ready();
+    expect(v.queryByText(/more player/)).toBeNull();
+    const doc = parsed("writing__player-finished");
+    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, paused: true, pause: { cause: "too_few_seated", needed: 2 } } } as ViewDocLoose);
+    expect(v.getByText("Waiting for 2 more players")).toBeDefined();
+    expect(v.getByText("You can keep writing. Play starts once enough players have joined and everyone has finished. The host can also end it.")).toBeDefined();
+  });
+});

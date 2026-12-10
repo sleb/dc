@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import * as contracts from "../src";
 import {
-  DEPARTED_REASONS, GameViewLooseSchema, GameViewSchema, PHASES, PLAYER_STATUSES, ROUND_PHASES, RoundDocLooseSchema, RoundDocSchema,
+  DEPARTED_REASONS, GameViewLooseSchema, PAUSE_CAUSES, GameViewSchema, PHASES, PLAYER_STATUSES, ROUND_PHASES, RoundDocLooseSchema, RoundDocSchema,
   ProfanitySchema, SettingsSchema, SpectatorsSchema, TargetOverrideSchema, VariantsSchema, ViewDocLooseSchema, ViewDocSchema, YOU_TURNS, makeViewSchemas,
 } from "../src";
 import type { GameView, GameViewLoose, RoundDoc, ViewDoc } from "../src";
@@ -27,6 +27,7 @@ assertType<Equal<LiveLoose["settings"]["profanity"], string>>();
 assertType<Equal<LiveLoose["settings"]["pack"], string>>();
 assertType<Equal<LiveLoose["players"][number]["status"], string>>();
 assertType<Equal<PlayerLoose["you"]["turn"], string>>();
+assertType<Equal<NonNullable<LiveLoose["pause"]>["cause"], string>>();
 assertType<Equal<PlayerLoose["you"]["status"], string>>();
 assertType<Equal<DepartedLoose["reason"], string>>();
 
@@ -66,7 +67,8 @@ const viewNorm = (p: Path): string => norm(p[0] === "view" && p.length > 1 ? p.s
 
 const OPTIONAL_KEYS = new Set(["draft", "draftSeq", "host(player)"]);
 // #126: a view doc stored before PROJECTOR_REV 4 has no players[].departure; the web (loose) reads it as null, the server (strict) requires it.
-const LOOSE_ONLY_OPTIONAL = new Set(["players[].departure"]);
+// #129: likewise `pause` before PROJECTOR_REV 5.
+const LOOSE_ONLY_OPTIONAL = new Set(["players[].departure", "pause"]);
 const optionalKey = (root: Json, p: Path): string => {
   const last = p[p.length - 1];
   const parent = get(root, p.slice(0, -1)) as Json;
@@ -95,7 +97,7 @@ describe("V1 valid fixtures parse strict and loose", () => {
 
 describe("V2 fixtures exercise every nullable", () => {
   const NULLABLE = [
-    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "players[].departure", "awards", "winnerId", "settings.targetOverride",
+    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "players[].departure", "pause", "awards", "winnerId", "settings.targetOverride",
     "you.yourSubmission", "you.yourSubmission.pitch", "you.writeTarget", "you.cardsLeft", "host.writeCountsOverride", "view", "draft", "green.text",
     "plays[].text", "plays[].pitch",
   ];
@@ -449,5 +451,39 @@ describe("#126 players[].departure", () => {
     const parsed = GameViewLooseSchema.parse(doc) as Extract<GameViewLoose, { kind: "live" }>;
     expect(parsed.players[0]!.departure).toBeNull();
     expect(parsed.players[2]!.departure).toEqual({ round: 2, withdrawn: true });
+  });
+});
+
+describe("#129 pause", () => {
+  const at: Path = ["pause"];
+  const doc = (): Json => gameViews["spectatorLobby"]!;
+  test("the causes are too_few_active and too_few_seated", () => {
+    expect([...PAUSE_CAUSES]).toEqual(["too_few_active", "too_few_seated"]);
+  });
+  test("strict and loose take null or a cause with a positive needed; a bad shape fails both, an unknown cause fails strict only", () => {
+    for (const v of [null, { cause: "too_few_active", needed: 1 }, { cause: "too_few_seated", needed: 2 }, { cause: "too_few_active", needed: 3 }]) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc(), at, v)), ok(GameViewLooseSchema, setAt(doc(), at, v))]).toEqual([JSON.stringify(v), true, true]);
+    }
+    for (const v of [{ cause: "too_few_active", needed: 0 }, { cause: "too_few_active" }, { needed: 1 }, { cause: "too_few_active", needed: 1.5 }, { cause: "too_few_active", needed: 1, who: "p_aaaaaaaa" }, true, 1]) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc(), at, v))]).toEqual([JSON.stringify(v), false]);
+    }
+    for (const v of [{ cause: "too_few_active", needed: 0 }, { cause: "too_few_active" }, { needed: 1 }, true]) {
+      expect([JSON.stringify(v), ok(GameViewLooseSchema, setAt(doc(), at, v))]).toEqual([JSON.stringify(v), false]);
+    }
+    const unknown = { cause: "host_paused", needed: 1 };
+    expect([ok(GameViewSchema, setAt(doc(), at, unknown)), ok(GameViewLooseSchema, setAt(doc(), at, unknown))]).toEqual([false, true]);
+  });
+  test("it follows paused in schema order, for every live audience", () => {
+    for (const o of (makeViewSchemas("strict").GameView as unknown as { options: { shape: Json }[] }).options.slice(0, 3)) {
+      const keys = Object.keys(o.shape);
+      expect(keys[keys.indexOf("paused") + 1]).toBe("pause");
+    }
+  });
+  test("loose reads a missing pause (a doc written before rev 5) as null; strict rejects it", () => {
+    const missing = del(gameViews["spectatorPausedEmptyReveal"]!, at);
+    expect(ok(GameViewSchema, missing)).toBe(false);
+    const parsed = GameViewLooseSchema.parse(missing) as LiveLoose;
+    expect(parsed.pause).toBeNull();
+    expect((GameViewLooseSchema.parse(gameViews["spectatorPausedEmptyReveal"]) as LiveLoose).pause).toEqual({ cause: "too_few_active", needed: 1 });
   });
 });

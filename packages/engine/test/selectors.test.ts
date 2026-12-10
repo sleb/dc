@@ -7,6 +7,7 @@ import * as engine from "../src/index";
 import * as sel from "../src/selectors";
 import { defaultTarget, gMin, meetsMinimums, rMin, totals } from "../src/rules/playability";
 import type { Game, Vote } from "../src/types";
+import { computePaused } from "../src/settle";
 import { cid, deepFreeze, makeGame, makePlayer, pid } from "./support/factories";
 import { assertProperty } from "./support/fc";
 import { arbShape, buildGame } from "./support/scenario";
@@ -24,6 +25,7 @@ function everything(g: Game): Record<string, unknown> {
     expectedSubmitters: sel.expectedSubmitters(g), waitingOn: sel.waitingOn(g), submittedBy: sel.submittedBy(g), cardText: sel.cardText(g, c), handOf: sel.handOf(g, p),
     revealList: sel.revealList(g), ownSubmission: sel.ownSubmission(g, p), submissionOwner: sel.submissionOwner(g, c), shownToTable: sel.shownToTable(g, c),
     cardsStillToWrite: sel.cardsStillToWrite(g, p), playabilityReport: sel.playabilityReport(g), awards: sel.awards(g), votesFor: sel.votesFor(g, 1, c),
+    pauseReason: sel.pauseReason(g),
   };
 }
 
@@ -235,12 +237,54 @@ describe("SEL6 the seated and departed status predicates", () => {
 describe("SEL5 the public export list is pinned; two selectors are server-only", () => {
   test("index exports every selector but exportPools (M9), and the server-only ones are named so in their doc comment", async () => {
     const names = Object.keys(engine);
-    for (const n of ["seated", "activePlayers", "isPaused", "effectiveTarget", "expectedSubmitters", "waitingOn", "submittedBy", "cardText", "handOf", "revealList", "ownSubmission", "submissionOwner", "shownToTable", "cardsStillToWrite", "playabilityReport", "awards", "votesFor"]) expect(names).toContain(n);
+    for (const n of ["seated", "activePlayers", "isPaused", "effectiveTarget", "expectedSubmitters", "waitingOn", "submittedBy", "cardText", "handOf", "revealList", "ownSubmission", "submissionOwner", "shownToTable", "cardsStillToWrite", "playabilityReport", "awards", "votesFor", "pauseReason"]) expect(names).toContain(n);
     expect(names).not.toContain("exportPools");
     const src = await Bun.file(new URL("../src/selectors.ts", import.meta.url)).text();
     for (const n of ["submissionOwner", "shownToTable"]) {
       const at = src.indexOf(`export function ${n}`);
       expect(src.slice(Math.max(0, at - 700), at)).toMatch(/server-only/i);
     }
+  });
+});
+
+// #129 P1, P2: why the game is paused (LLD 1 section 8.1). The same counts as computePaused: active players in PLAYING, seated players in WRITING.
+describe("#129 pauseReason", () => {
+  const STATUSES = ["writing", "ready", "active", "left", "removed"] as const;
+  const withStatuses = (phase: Game["phase"], statuses: readonly (typeof STATUSES)[number][]): Game =>
+    makeGame({ phase, players: statuses.map((status, i) => makePlayer(i, { status })) });
+
+  test("P1 PLAYING with 2, 1 and 0 active is too_few_active with needed 1, 2 and 3; ready and writing seats are not active", () => {
+    expect(sel.pauseReason(withStatuses("PLAYING", ["active", "active", "active"]))).toBeNull();
+    expect(sel.pauseReason(withStatuses("PLAYING", ["active", "active", "left"]))).toStrictEqual({ cause: "too_few_active", needed: 1 });
+    expect(sel.pauseReason(withStatuses("PLAYING", ["active", "ready", "writing", "removed"]))).toStrictEqual({ cause: "too_few_active", needed: 2 });
+    expect(sel.pauseReason(withStatuses("PLAYING", ["ready", "writing", "ready", "left"]))).toStrictEqual({ cause: "too_few_active", needed: 3 });
+  });
+
+  test("P1 WRITING with 2 and 1 seated is too_few_seated with needed 1 and 2; ready and writing both hold a seat", () => {
+    expect(sel.pauseReason(withStatuses("WRITING", ["writing", "ready", "writing"]))).toBeNull();
+    expect(sel.pauseReason(withStatuses("WRITING", ["writing", "ready", "left"]))).toStrictEqual({ cause: "too_few_seated", needed: 1 });
+    expect(sel.pauseReason(withStatuses("WRITING", ["ready", "removed", "left"]))).toStrictEqual({ cause: "too_few_seated", needed: 2 });
+  });
+
+  test("P1 LOBBY, FINISHED and ENDED never have a reason, however few are seated", () => {
+    for (const phase of ["LOBBY", "FINISHED", "ENDED"] as const) expect(sel.pauseReason(withStatuses(phase, ["writing"]))).toBeNull();
+  });
+
+  test("P2 for every generated state: a reason exactly when computePaused, and needed is 3 minus the count it pauses on", () => {
+    const arb = fc.record({ phase: fc.constantFrom("LOBBY", "WRITING", "PLAYING", "FINISHED", "ENDED"), statuses: fc.array(fc.constantFrom(...STATUSES), { minLength: 1, maxLength: 8 }) });
+    assertProperty(fc.property(arb, ({ phase, statuses }) => {
+      const g = withStatuses(phase, statuses);
+      const r = sel.pauseReason(g);
+      expect(r !== null).toBe(computePaused(g));
+      const active = statuses.filter((s) => s === "active").length;
+      const seated = statuses.filter((s) => s === "active" || s === "ready" || s === "writing").length;
+      if (phase === "PLAYING") expect(r).toStrictEqual(active < 3 ? { cause: "too_few_active", needed: 3 - active } : null);
+      else if (phase === "WRITING") expect(r).toStrictEqual(seated < 3 ? { cause: "too_few_seated", needed: 3 - seated } : null);
+      else expect(r).toBeNull();
+    }), env());
+    assertProperty(fc.property(arbShape, (shape) => {
+      const g = buildGame(shape);
+      expect(sel.pauseReason(g) !== null).toBe(computePaused(g));
+    }), env());
   });
 });

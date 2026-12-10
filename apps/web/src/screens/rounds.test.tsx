@@ -205,14 +205,14 @@ describe("waiting screens (R3, R4, R7)", () => {
 
     const paused = await render("paused__judge");
     expect(screen(paused)).toBe("paused");
-    expect(paused.container.textContent).toContain("Paused until a third player joins");
+    expect(paused.container.textContent).toContain("Game paused");
     expect(paused.getByRole("button", { name: "Share" })).toBeDefined();
     expect(paused.getByRole("link", { name: "My seat" })).toBeDefined();
     expect(paused.queryByRole("button", { name: /end game/i })).toBeNull();
     paused.unmount();
 
     const noJudge = await render("paused__no-judge-player");
-    expect(noJudge.container.textContent).toContain("Paused until a third player joins");
+    expect(noJudge.container.textContent).toContain("Waiting for 1 more player");
     expect(noJudge.container.textContent).not.toContain("Judge:");
   });
 });
@@ -383,5 +383,65 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.textContent).toContain("Name3");
     await act(async () => v.getByRole("button", { name: "Dismiss" }).click());
     expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+});
+
+// #129 W1, W2, W4, W5 (LLD 7 section 7.2): the paused screens say why, what happens next and, for the host, where to end it.
+describe("why the game is paused (#129)", () => {
+  type LivePlayerView = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+  const bump = (name: string, edit: (v: LivePlayerView) => LivePlayerView): ViewDocLoose => {
+    const doc = parsed(name);
+    return { ...doc, version: doc.version + 1, view: { ...edit(doc.view as LivePlayerView), version: doc.version + 1 } } as ViewDocLoose;
+  };
+
+  test("W1 Paused gives the reason, what happens next, Share and Me", async () => {
+    expect(live("paused__judge").pause).toEqual({ cause: "too_few_active", needed: 1 });
+    const v = await render("paused__judge");
+    expect(screen(v)).toBe("paused");
+    expect(v.getByText("Waiting for 1 more player")).toBeDefined();
+    expect(v.getByText("The game picks up again once enough players have joined and finished writing. The host can also end it.")).toBeDefined();
+    expect(v.getByRole("button", { name: "Share" })).toBeDefined();
+    expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
+    await v.push(bump("paused__judge", (view) => ({ ...view, pause: { cause: "too_few_active", needed: 2 } })));
+    expect(v.getByText("Waiting for 2 more players")).toBeDefined();
+    expect(v.queryByText("Waiting for 1 more player")).toBeNull();
+  });
+
+  test("W1 Paused names a late joiner who is still writing, from players[].status", async () => {
+    const v = await render("paused__judge");
+    expect(v.container.textContent).not.toContain("is still writing");
+    await v.push(bump("paused__judge", (view) => ({ ...view, players: [...view.players, { ...view.players[0]!, id: "p_aaaaaaas", name: "Sam", joinOrder: 9, status: "writing", isHost: false, score: 0, cardsLeft: { red: 3, green: 0 }, departure: null }] })));
+    expect(v.getByText("Sam is still writing")).toBeDefined();
+  });
+
+  test("W2 the host's Paused screen links to the host console to end the game, with no End game button; a non-host has no link", async () => {
+    const host = await render("paused__host");
+    const link = host.getByRole("link", { name: "End the game from the host console" });
+    expect(link.getAttribute("href")).toBe(`/g/${G}/host`);
+    expect(host.queryByRole("button", { name: /end game/i })).toBeNull();
+    host.unmount();
+    const player = await render("paused__judge");
+    expect(player.queryByRole("link", { name: "End the game from the host console" })).toBeNull();
+  });
+
+  test("W4 the spectator Board gives the reason; an unpaused Board does not", async () => {
+    for (const name of ["paused__spectator", "paused__unseatedHost", "paused__no-judge-spectator"]) {
+      const v = await render(name);
+      expect([name, screen(v)]).toEqual([name, "board"]);
+      expect([name, v.queryByText("Waiting for 1 more player") !== null]).toEqual([name, true]);
+      v.unmount();
+    }
+    const playing = await render("submitting__spectator");
+    expect(playing.queryByText(/more player/)).toBeNull();
+    expect(playing.queryByText("Game paused")).toBeNull();
+  });
+
+  test("W5 no catalogue string says a third player; the paused copy carries no player id", async () => {
+    const { en } = await import("../i18n/en");
+    expect(Object.entries(en).filter(([, text]) => /third player/i.test(text))).toEqual([]);
+    expect(en["round.paused"]).toBe("Game paused");
+    expect(en["reject.paused"]).toBe("The game is paused until more players join.");
+    const v = await render("paused__host");
+    for (const p of live("paused__host").players) expect(v.container.querySelector("main")!.textContent).not.toContain(p.id);
   });
 });

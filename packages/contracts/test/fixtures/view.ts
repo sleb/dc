@@ -29,6 +29,7 @@ const live = (over: Json): Json => ({
   version: 7,
   phase: "LOBBY",
   paused: false,
+  pause: null,
   settings: settingsNull,
   target: 5,
   targetFrozen: false,
@@ -87,7 +88,7 @@ export const gameViews: Record<string, Json> = {
     waitingOn: [P2], targetFrozen: true,
   }),
   spectatorPausedEmptyReveal: live({
-    audience: "spectator", phase: "PLAYING", paused: true, round: round({ judgeId: null, reveal: [] }),
+    audience: "spectator", phase: "PLAYING", paused: true, pause: { cause: "too_few_active", needed: 1 }, round: round({ judgeId: null, reveal: [] }),
   }),
   spectatorFinished: live({
     audience: "spectator", phase: "FINISHED", winnerId: P2, resolved: 5, targetFrozen: true,

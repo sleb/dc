@@ -1,9 +1,10 @@
 // #28: what each viewer sees, field by field, from the tables of LLD 2 sections 5.1 to 5.3 (RD1 to RD6). Written from the tables, not from the output.
 import { describe, expect, test } from "bun:test";
 import type { GameView } from "@dc/contracts";
-import { project, viewersOf } from "@dc/engine";
+import { decide, project, viewersOf } from "@dc/engine";
 import type { Game } from "@dc/engine";
-import { HOST_UID, cid, pid } from "@dc/engine/test-support/factories";
+import { HOST_UID, cid, ctxFor, makeGame, makePlayer, pid } from "@dc/engine/test-support/factories";
+import { cmd, seat } from "@dc/engine/test-support/run";
 import { roundGame } from "@dc/engine/test-support/round-fixtures";
 import { ended, finished, judging, lateJoiner, lobby, must, P, HU, SPEC, paused, pausedJudgingEmpty, pausedNoJudge, settings, sitOut, submitting, unseatHost, uidOf, writing, FIXTURES } from "./fixtures";
 
@@ -309,5 +310,46 @@ describe("RD6 paused and degenerate rounds (5.3)", () => {
   test("roundGame sanity: a plain PLAYING game has no winner and no awards", () => {
     const v = spec(roundGame({ n: 4, judge: 1 }));
     expect([v.winnerId, v.awards, v.resolved]).toEqual([null, null, 0]);
+  });
+});
+
+// #129 V1: the view says why the game is paused, counts only, the same for every audience, right after `paused`.
+describe("RD7 pause: the computed reason (#129)", () => {
+  const leave = (g: Game, i: number): Game => {
+    const r = decide(g, cmd({ type: "leave" }), ctxFor({ actor: seat(i) }));
+    if (!r.ok) throw new Error(`leave rejected: ${JSON.stringify(r.error)}`);
+    return r.value.state;
+  };
+  const pauses = (g: Game) => viewersOf(g).flatMap((t) => { const v = project(g, t.viewer); return v.kind === "live" ? [v.pause] : []; });
+  test("a leave in a 3-active JUDGING round projects {too_few_active, 1} to every audience; an unpaused game projects null", () => {
+    const g = roundGame({ n: 3, judge: 1, submitted: [0, 2], phase: "JUDGING" });
+    expect(pauses(g).every((p) => p === null)).toBe(true);
+    const after = leave(g, 2);
+    expect(after.paused).toBe(true);
+    const all = pauses(after);
+    expect(all.length).toBeGreaterThan(2);
+    for (const p of all) expect(p).toStrictEqual({ cause: "too_few_active", needed: 1 });
+    expect(spec(after).pause).toStrictEqual({ cause: "too_few_active", needed: 1 });
+  });
+  test("a leave in WRITING with 3 seated projects {too_few_seated, 1}", () => {
+    const g = makeGame({ phase: "WRITING", target: 3, writeCounts: { red: 10, green: 0 }, players: [0, 1, 2].map((i) => makePlayer(i, { status: "writing", writeTarget: { red: 10, green: 0 }, writeProgress: { red: 0, green: 0 } })) });
+    const after = leave(g, 2);
+    expect(after.paused).toBe(true);
+    for (const p of pauses(after)) expect(p).toStrictEqual({ cause: "too_few_seated", needed: 1 });
+  });
+  test("pause follows paused in key order, is null exactly when paused is false, and carries counts only", () => {
+    for (const [name, make] of Object.entries(FIXTURES)) {
+      const g = make();
+      for (const t of viewersOf(g)) {
+        const v = project(g, t.viewer);
+        if (v.kind !== "live") continue;
+        const keys = Object.keys(v);
+        expect([name, keys[keys.indexOf("paused") + 1]]).toEqual([name, "pause"]);
+        expect([name, v.pause === null]).toEqual([name, !v.paused]);
+        if (v.pause !== null) expect(Object.keys(v.pause)).toEqual(["cause", "needed"]);
+      }
+    }
+    expect(spec(paused()).pause).toStrictEqual({ cause: "too_few_active", needed: 1 });
+    expect(spec(lobby()).pause).toBeNull();
   });
 });
