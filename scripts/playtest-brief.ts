@@ -1,0 +1,152 @@
+// The brief view for an agent seat (issue #131): `bun scripts/playtest.ts view --brief` prints these lines instead of the
+// view JSON. Pure: a loose-parsed view and the resolved rounds the CLI read in, to plain text lines. The CLI prints them
+// through its redaction. Fields added after a doc was stored (`departure` #126, `pause` #129, `progress` #132) are read
+// with `?? null`, so an older doc formats too. Where the web says the same thing, the words follow `apps/web/src/i18n/en.ts`
+// (`round.departed.*`, `pause.*`, `progress.*`, `departed.*`). Card text is collapsed to one line and never truncated.
+
+import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
+
+type Live = Extract<GameViewLoose, { kind: "live" }>;
+type Seat = Live["players"][number];
+
+export interface BriefInput {
+  /** Resolved rounds to report, oldest first (at most a few; the CLI caps them). */
+  rounds: readonly RoundDocLoose[];
+  /** Newer rounds resolved before `rounds[0]` that were not read: a pointer line names them. */
+  skipped?: number;
+  /** The seat has no cursor yet: the rounds are headed "Last round", not "Since your last look". */
+  first?: boolean;
+}
+
+const DEPARTED: Record<string, string> = { left: "You left", removed: "The host removed you", gone: "This game has ended for you" };
+const CAUSES: Record<string, string> = { too_few_active: "too few active players", too_few_seated: "too few players seated" };
+
+/** Whitespace, newlines included, collapsed: one card is one line. */
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
+
+/** "Sam", "Sam and Kim", "Sam, Kim and Lee" (the web's `nameList`). */
+function nameList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
+  if (view.kind === "departed") return [DEPARTED[view.reason] ?? `You are no longer seated (${view.reason})`];
+  const you = view.audience === "player" ? view.you : null;
+  const youId = you?.playerId ?? null;
+  const nameOf = (id: string | null): string => {
+    if (id === null) return "nobody";
+    if (id === youId) return "you";
+    return view.players.find((p) => p.id === id)?.name ?? "a former player";
+  };
+  const round = view.round;
+  const lines: string[] = [];
+
+  lines.push([round === null ? null : `Round ${round.number}`, view.phase, view.paused ? "paused" : null, `${view.resolved} resolved`, `v${view.version}`].filter((s) => s !== null).join(" · "));
+  if (you !== null) lines.push(`Your turn: ${turnLine(view, you, nameOf)}`);
+  if (view.paused) lines.push(pauseLine(view));
+  if (round !== null) {
+    lines.push(`Green: ${round.green.id}: "${oneLine(round.green.text)}"`);
+    if (round.judgeId !== null) {
+      const judge = view.players.find((p) => p.id === round.judgeId)?.name ?? "a former player";
+      lines.push(`Judge: ${judge}${round.judgeId === youId ? " (you)" : ""}`);
+    }
+  }
+  lines.push(`Scores: ${view.players.map((p) => `${p.name} ${p.score}${p.status === "left" || p.status === "removed" ? ` (${p.status})` : ""}`).join(" · ")}`);
+  const writers = view.players.filter((p) => p.id !== youId && ((p.progress ?? null) !== null || p.cardsLeft !== null));
+  if (writers.length > 0) lines.push(`Still writing: ${writers.map(progressLine).join(" · ")}`);
+  if (round?.reveal) {
+    if (round.reveal.length > 0) lines.push("Plays:", ...round.reveal.map((c) => `  ${c.submissionId}: ${oneLine(c.text)}${c.pitch === null ? "" : ` (pitch: ${oneLine(c.pitch)})`}`));
+  }
+  if (you !== null && you.hand.length > 0) lines.push("Hand:", ...you.hand.map((c) => `  ${c.id}: ${oneLine(c.text)}`));
+  lines.push(...departureLines(view, youId));
+  if (input.rounds.length > 0 || (input.skipped ?? 0) > 0) {
+    lines.push(input.first ? "Last round:" : "Since your last look:");
+    const skipped = input.skipped ?? 0;
+    if (skipped > 0) lines.push(`  ${skipped} earlier ${plural(skipped, "round", "rounds")} not shown; run round --n <N> for one`);
+    for (const r of input.rounds) lines.push(`  ${roundLine(r, nameOf)}`);
+  }
+  return lines;
+}
+
+function turnLine(view: Live, you: Extract<Live, { audience: "player" }>["you"], nameOf: (id: string | null) => string): string {
+  const round = view.round;
+  const plays = (): string => {
+    if (round === null) return "";
+    const submitted = new Set(round.submittedBy);
+    const waiting = round.expected.filter((id) => !submitted.has(id)).map(nameOf);
+    const inCount = round.expected.length - waiting.length;
+    return ` (${inCount} of ${round.expected.length} in${waiting.length > 0 ? `; waiting on ${waiting.join(", ")}` : ""})`;
+  };
+  switch (you.turn) {
+    case "lobby": return "nothing yet; waiting for the host to start the game";
+    case "write": {
+      const own = view.players.find((p) => p.id === you.playerId);
+      const progress = own?.progress ?? null;
+      const owed = progress !== null ? `${progress.saved.red} of ${progress.target.red} red saved` : `${you.cardsLeft?.red ?? own?.cardsLeft?.red ?? 0} red to go`;
+      return `write: ${owed} (saveDraft, then finishWriting)`;
+    }
+    case "ready": return "nothing; you finished writing, waiting for the others";
+    case "submit": {
+      const pitch = view.settings.variants.pitch ? `,"pitch":"<why, optional>"` : "";
+      return `play a card from your hand: command confirmSubmission --payload '{"cardId":"<id>"${pitch}}'`;
+    }
+    case "submitted": {
+      const mine = you.yourSubmission === null ? "" : ` you played "${oneLine(you.yourSubmission.text)}";`;
+      return `nothing;${mine} waiting for plays${plays()}`;
+    }
+    case "judge": return `judge round ${round?.number ?? "?"}: pick a winner with command pickWinner --payload '{"submissionId":"<id>"}'`;
+    case "judge_wait": return `nothing; waiting for ${round === null ? "the judge" : nameOf(round.judgeId)} to pick a winner`;
+    case "wait":
+      if (you.isJudge && round !== null) return `you are the judge for round ${round.number}; waiting for plays${plays()}`;
+      return round !== null && round.reveal === null ? `nothing; waiting for plays${plays()}` : "nothing; waiting";
+    case "sit_out": return "nothing; you sit out until the next round";
+    case "paused": return "nothing; the game is paused";
+    case "over": return view.winnerId === null ? "nothing; the game is over" : `nothing; the game is over; ${nameOf(view.winnerId)} won`;
+    default: return you.turn;
+  }
+}
+
+/** The web's `PauseReason`, on one line: the cause, then who or how many the table is waiting for. */
+function pauseLine(view: Live): string {
+  const pause = view.pause ?? null;
+  if (pause === null) return "Paused";
+  const writers = pause.cause === "too_few_active" ? view.players.filter((p) => p.status === "writing").map((p) => p.name) : [];
+  const covered = writers.length > 0 && writers.length >= pause.needed;
+  const parts = [CAUSES[pause.cause] ?? null];
+  if (covered) {
+    parts.push(`waiting for ${nameList(writers)} to finish writing`);
+  } else {
+    parts.push(`waiting for ${pause.needed} more ${plural(pause.needed, "player", "players")}`);
+    for (const name of writers) parts.push(`${name} is still writing`);
+  }
+  return `Paused: ${parts.filter((p) => p !== null).join("; ")}`;
+}
+
+/** "Name: n of m red" from `progress` (#132), or "Name: n red to go" from `cardsLeft` on an older doc; red only, as on the web. */
+function progressLine(p: Seat): string {
+  const progress = p.progress ?? null;
+  return progress !== null ? `${p.name}: ${progress.saved.red} of ${progress.target.red} red` : `${p.name}: ${p.cardsLeft?.red ?? 0} red to go`;
+}
+
+/** The web's `departureLines`: each other seat whose departure names the open round. */
+function departureLines(view: Live, youId: string | null): string[] {
+  const round = view.round;
+  if (round === null) return [];
+  return view.players.flatMap((p) => {
+    if (view.audience === "host" ? p.isHost : p.id === youId) return [];
+    const d = p.departure ?? null;
+    if (d === null || d.round !== round.number) return [];
+    const verb = p.status === "removed" ? "was removed" : "left";
+    return [`${p.name} ${verb}${d.withdrawn ? "; their card was withdrawn" : ""}`];
+  });
+}
+
+function roundLine(r: RoundDocLoose, nameOf: (id: string | null) => string): string {
+  const green = r.green.text === null ? "" : ` "${oneLine(r.green.text)}"`;
+  const won = r.plays.find((p) => p.playerId === r.winnerId && p.cardId === r.winnerCardId);
+  const text = won?.text ?? null;
+  const what = r.redacted || text === null ? " (text withdrawn)" : ` with "${oneLine(text)}"${won?.pitch ? ` (pitch: ${oneLine(won.pitch)})` : ""}`;
+  return `Round ${r.round}: ${nameOf(r.judgeId)} judged${green}; ${nameOf(r.winnerId)} won${what}`;
+}

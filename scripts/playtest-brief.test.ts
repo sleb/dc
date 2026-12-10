@@ -192,7 +192,7 @@ test("B3 resolved rounds: who judged, who won with what, the pitch, a redacted r
   expect(lines.slice(at, at + 4)).toEqual([
     "Since your last look:",
     "  4 earlier rounds not shown; run round --n <N> for one",
-    '  Round 1: Name1 judged "the green card"; Name2 won with "a single wet sock" (pitch: it squelches)',
+    '  Round 1: you judged "the green card"; Name2 won with "a single wet sock" (pitch: it squelches)',
     "  Round 2: Name0 judged; you won (text withdrawn)",
   ]);
   expect(brief(v, [roundDoc({ round: 1 })], { first: true })).toContain("Last round:");
