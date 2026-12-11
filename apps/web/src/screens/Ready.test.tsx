@@ -77,8 +77,9 @@ describe("Ready writing progress (#132)", () => {
     }));
     expect(v.getByText("Name0: 4 of 10 red")).toBeDefined();
     expect(v.getByText("Name2: 0 of 10 red")).toBeDefined();
-    expect(v.queryByText(/^Name3/)).toBeNull();
-    expect(v.getByRole("list", { name: "Still to write" }).querySelectorAll("li").length).toBe(2);
+    const still = v.getByRole("list", { name: "Still to write" });
+    expect(still.textContent).not.toContain("Name3");
+    expect(still.querySelectorAll("li").length).toBe(2);
   });
   test("W2 with no seat writing it says Everyone else is ready.", async () => {
     const v = await pushed((view) => ({ ...view, phase: "PLAYING", players: view.players.map((p): Seat => ({ ...p, cardsLeft: null, progress: null })) }));

@@ -4,7 +4,8 @@ import { Link } from "wouter";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, PauseReason, Progress, Scores, useLiveView, playerName } from "./roundUi";
+import { GreenCard, JudgeLine, PauseReason, Progress, useLiveView, playerName } from "./roundUi";
+import { Standings } from "./standings";
 import { packLine } from "./gameLabels";
 
 export function Board() {
@@ -18,6 +19,7 @@ export function Board() {
       {unavailable && <p role="status">{t("round.spectatorOff")}</p>}
       {view && (
         <>
+          <Standings view={view} list="open" />
           {view.phase === "LOBBY" && <p>{packLine(view.settings.pack)}</p>}
           {view.paused && <p>{t("round.paused")}</p>}
           <PauseReason view={view} writer={false} />
@@ -29,7 +31,6 @@ export function Board() {
             </>
           )}
           {winner !== null && <p>{t("over.winner", { name: winner })}</p>}
-          <Scores view={view} />
         </>
       )}
       <Note><Link href="/" className="underline">{t("home.back")}</Link></Note>

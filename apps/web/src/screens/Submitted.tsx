@@ -4,6 +4,7 @@ import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Loading, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { Standings } from "./standings";
 
 export function Submitted() {
   const game = useGameSession();
@@ -22,6 +23,7 @@ export function Submitted() {
         <Title>{t("round.heading", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
+      <Standings view={player} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
       {own && <p>{t("round.submitted", { text: own.text })}</p>}

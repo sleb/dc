@@ -9,6 +9,7 @@ import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
 import { usePersonalLink } from "../ui/Sheets";
+import { Standings } from "./standings";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 
 /** `/g/:id/me` of an open game (LLD 7 section 7.2). Notifications and diagnostics come later (M6). */
@@ -21,6 +22,7 @@ export function MeLive({ gameId }: { gameId: string }) {
   const locked = useLocked("lifecycle");
   const host = game.kind === "host";
   const you = view?.audience === "player" ? view.you : null;
+  const seated = view !== null && view.kind === "live" && view.audience === "player" ? view : null;
   const name = view && view.audience !== "departed" && you ? view.players.find((p) => p.id === you.playerId)?.name : null;
 
   const leave = async () => {
@@ -38,6 +40,7 @@ export function MeLive({ gameId }: { gameId: string }) {
       ) : (
         <>
           {name && <p className="break-all text-xl">{name}</p>}
+          {seated && <Standings view={seated} list="none" />}
           {host ? <p>{t("me.hostNote")}</p> : <PersonalLink gameId={gameId} />}
           <ThemeControl />
           <SlotStatus slot="lifecycle" />

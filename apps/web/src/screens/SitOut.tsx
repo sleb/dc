@@ -4,6 +4,7 @@ import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Loading, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { Standings } from "./standings";
 
 export function SitOut() {
   const game = useGameSession();
@@ -18,6 +19,7 @@ export function SitOut() {
         <Title>{t("round.heading", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
+      <Standings view={player} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.sitOut")}</p>

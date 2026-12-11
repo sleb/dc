@@ -5,6 +5,7 @@ import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
 import { PauseReason, WritingList, stillWriting, type LivePlayer } from "./roundUi";
+import { Standings } from "./standings";
 
 export function Ready() {
   const game = useGameSession();
@@ -20,6 +21,7 @@ export function Ready() {
         <Title>{t("ready.title")}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
+      <Standings view={live} />
       <p>{t(live.phase === "WRITING" ? "ready.waiting" : "ready.playing")}</p>
       <PauseReason view={live} writer={false} />
       {waiting.length === 0 ? (

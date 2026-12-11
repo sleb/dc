@@ -7,7 +7,8 @@ import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { Screen, Title } from "../ui/kit";
 import { ResultPanel } from "./ResultPanel";
-import { playerName, Scores, useLiveView } from "./roundUi";
+import { playerName, useLiveView } from "./roundUi";
+import { Standings } from "./standings";
 
 export function Over() {
   const game = useGameSession();
@@ -44,8 +45,7 @@ export function Over() {
           </ul>
         </>
       )}
-      <h3 className="font-medium">{t("round.scores")}</h3>
-      <Scores view={view} />
+      <Standings view={view} list="open" />
       {view.awards && view.awards.podium.length > 0 && (
         <section aria-label={t("over.podium")} className="flex flex-col gap-2">
           <h3 className="font-medium">{t("over.podium")}</h3>
