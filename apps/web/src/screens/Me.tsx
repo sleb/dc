@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
+import { setReduceMotion, readReduceMotion } from "../lib/reduceMotion";
 import { applyTheme, readTheme, THEME_CHOICES, type ThemeChoice } from "../lib/theme";
 import { AnnounceContext, ClearContext, useAnnouncer } from "../ui/announce";
 import { CopyButton } from "../ui/CopyButton";
@@ -43,6 +44,7 @@ export function MeLive({ gameId }: { gameId: string }) {
           {seated && <Standings view={seated} list="none" />}
           {host ? <p>{t("me.hostNote")}</p> : <PersonalLink gameId={gameId} />}
           <ThemeControl />
+          <ReduceMotionControl />
           <SlotStatus slot="lifecycle" />
           {error}
           {you && <Button look="danger" disabled={locked} onClick={() => setAsking(true)}>{t("me.leave")}</Button>}
@@ -100,6 +102,22 @@ function ThemeControl() {
           </Button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** #158 (LLD 7 sections 6.1 and 7.2): `dc.reduceMotion`. The table's motion reads it through `useReducedMotion`, with the system setting. */
+function ReduceMotionControl() {
+  const services = useServices();
+  const [on, setOn] = useState(() => readReduceMotion(services.local));
+  const toggle = () => {
+    setReduceMotion(!on, services.local);
+    setOn(!on);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <Button look={on ? "primary" : "ghost"} aria-pressed={on} onClick={toggle}>{t("motion.label")}</Button>
+      <Note>{t("motion.hint")}</Note>
     </div>
   );
 }

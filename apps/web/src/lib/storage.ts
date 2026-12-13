@@ -17,6 +17,7 @@ export const keys = {
   hostEmail: "dc.hostEmail",
   hostSends: "dc.hostSends",
   theme: "dc.theme",
+  reduceMotion: "dc.reduceMotion",
   joinPending: "dc.join.pending",
   draft: (gameId: string) => `dc.draft.${gameId}`,
   votes: (gameId: string) => `dc.votes.${gameId}`,
