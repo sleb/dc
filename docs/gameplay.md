@@ -113,7 +113,7 @@ The host can override the target in setup. If a round could somehow produce a ti
 
 ## Optional variants
 
-Off by default, except Pitch it, which is on by default (owner decision, #151). The host can enable the others in setup; the host switch for Pitch it is a later step, so until it lands a new game always has pitches on.
+Off by default, except Pitch it, which is on by default (owner decision, #151). The host can enable the others in setup; the host switch for Pitch it is the unfiled M6 host pitch-switch step (#151 owner ruling), so until it lands a new game always has pitches on.
 
 - **Pitch it:** On by default. Players can add a short written justification (up to 140 characters) with their card; it is optional, and the field asks players not to say whose card it is. It is shown with the card during judging, to the judge and to the other players; nobody sees it before the reveal. It is free text, so it can hint at who wrote the card; that risk is accepted.
 - **Write-in:** Once per game, a player can write a new red card on the spot instead of playing one from their hand. Write-in cards are red nouns, like every other red card in the deck, and they join the deck afterwards; nothing marks them as write-ins.
