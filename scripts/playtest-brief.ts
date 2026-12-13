@@ -2,9 +2,10 @@
 // view JSON. Pure: a loose-parsed view and the resolved rounds the CLI read in, to plain text lines. The CLI prints them
 // through its redaction. Fields added after a doc was stored (`departure` #126, `pause` #129, `progress` #132) are read
 // with `?? null`, so an older doc formats too. Where the web says the same thing, the words follow `apps/web/src/i18n/en.ts`
-// (`round.departed.*`, `pause.*`, `progress.*`, `departed.*`, `over.*`, `standings.*`). Card text is collapsed to one line
-// and never truncated. #148 adds the target and any seat one win short to the live scores, the write payload shape, and the
-// game-over block: sorted standings, the winner (or the host-ended note) and the last resolved round.
+// (`round.departed.*`, `pause.*`, `progress.*`, `departed.*`, `over.*`). The live scores' `· first to N` target clause is
+// brief-specific per the #148 ruling, not a web string. Card text is collapsed to one line and never truncated. #148 adds
+// the target clause and any seat one win short to the live scores, the write payload shape, and the game-over block:
+// sorted standings, the winner (or the host-ended note) and the last resolved round.
 
 import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
 
