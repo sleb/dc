@@ -389,7 +389,7 @@ Events are named in section 11. "Settle" is the post-step in 8.2, run after ever
 
 | Command | State effects | Events (in order) |
 |---|---|---|
-| `createGame` | Game in LOBBY, `version = 1`, host seated as `joinOrder 0`, status `writing`, `writeTarget: null`; defaults for `settings` (profanity `on`, pack `family`, all variants off, spectators off) | `GameCreated` |
+| `createGame` | Game in LOBBY, `version = 1`, host seated as `joinOrder 0`, status `writing`, `writeTarget: null`; defaults for `settings` (profanity `on`, pack `family`, pitch on, the other variants off, spectators off) | `GameCreated` |
 | `updateSettings` | Shallow merge of the patch: top-level keys replace, so nested `variants` and `spectators` objects are replaced, not merged (a `null` target override clears it) | `SettingsUpdated{keys}` |
 | `join` | `totalJoins += 1`. Append player, `joinOrder = max(totalJoins, every joinOrder so far) + 1` (so an order is never reused after a LOBBY leaver's record is deleted), status `writing`. In LOBBY `writeTarget: null`. In WRITING or PLAYING `writeTarget = lateJoinerRequirement` (9.4) | `PlayerJoined{playerId}` |
 | `leave`, `removePlayer` | `evictPlayer` (8.5); in LOBBY the player record is deleted instead. `draftChanges` holds a null draft only for an evicted `writing` seat (Q7: a ready or active seat has no draft document) | `PlayerLeft{playerId}` or `PlayerRemoved{playerId}`, then the evict side-effect events (`JudgeChanged`; `RoundVoided`/`RoundOpened`, `PausedChanged`, `PlayStarted` and the rest come from settle) |
@@ -408,6 +408,8 @@ Events are named in section 11. "Settle" is the post-step in 8.2, run after ever
 | `endGame` | `abortRound` (hand-played submissions back to owners' hands, write-in submissions to `redDiscard`, green card back to green deck bottom), `phase = ENDED`, `round = null`, `paused = false` (set by the handler, so no `PausedChanged` is emitted, Q4), waiting fields cleared by settle step 5 | `GameEnded` only |
 | `deleteGame` | state unchanged | `GameDeleted` |
 | `markReminded` | `reminderDueAt = now + REMINDER_INTERVAL_MS`; `version` bumps; `episode`, `episodeGen`, `waitingSince` unchanged | none (the EventDoc is still written, with `events: []`; the Store adds one `Reminder` outbox row, 7.4) |
+
+**As built (#151).** `defaultSettings()` in `commands/lobby.ts` returns `variants: { pitch: true, writeIn: false, redraw: false, peoplesChoice: false }`, so a fresh `createGame` has pitch on and every other variant off; a nested `settings.variants` patch still wins at create. `updateSettings` still accepts `variants.pitch: false` in LOBBY (and replaces the object wholesale); outside LOBBY a `variants` patch remains `WRONG_PHASE`. `lobby.test.ts` pins the defaults with a test-only `CREATE_DEFAULTS`; the shared fixture `DEFAULT_SETTINGS` deliberately keeps pitch off so the committed view fixtures and privacy goldens do not move. The judge/pitch guards of §7.1 and Moderation are unchanged.
 
 ### 7.3 `deleteGame`
 
