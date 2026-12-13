@@ -1,7 +1,7 @@
 // The deleteGame cascade fixture (#36, LLD 3 sections 6.4 and 10.3): 4 seated players, one resolved round, a late
 // joiner's saved draft, a LOBBY leaver (no player record, only a seeded `seats/*` row) and a non-LOBBY departure whose
 // uid survives only in `seatUids`. The documentation shapes of pushSubs, joinIdem, notifLog, seats, hosts decks and
-// hosts idem are seeded here because their real writers are #41/#42/#43/M6; the cascade must still remove the ones that
+// hosts idem are seeded here because their real writers are #41/#42/#43/M7; the cascade must still remove the ones that
 // name the game and leave the other game's rows alone.
 import type { Firestore } from "firebase-admin/firestore";
 import { Timestamp } from "firebase-admin/firestore";

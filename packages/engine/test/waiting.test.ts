@@ -1,4 +1,4 @@
-// #22 (1.2) V7: the waiting fields as a pure function. #24 (1.7): `markReminded` (M1 to M7) and the X8 scenarios (X8-a to X8-c) through the real REGISTRY; the property is in waiting-properties.test.ts.
+// #22 (1.2) V7: the waiting fields as a pure function. #24 (1.7): `markReminded` (M1 to M6) and the X8 scenarios (X8-a to X8-c) through the real REGISTRY; the property is in waiting-properties.test.ts.
 import { describe, expect, test } from "bun:test";
 import type { Command } from "@dc/contracts";
 import { decide } from "../src/decide";
@@ -330,7 +330,7 @@ describe("M5 markReminded is a no-op, not a rejection, unless episode, episodeGe
   });
 });
 
-describe("M7 markReminded is not a round command: not stale-checked, does not need play", () => {
+describe("M6 markReminded is not a round command: not stale-checked, does not need play", () => {
   test("a missing, low or absurd expectedVersion changes nothing (no STALE, no INVALID_ARGUMENT)", () => {
     const g = playing4();
     expect(open(g).changedAtVersion).toBeGreaterThan(0);
