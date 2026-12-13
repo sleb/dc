@@ -365,7 +365,7 @@ check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, 
 
 ### 3.11 Deck Library (later phase)
 
-**Scope note (5.10, built interface).** The built-in family/adult packs (5.10–5.12) supply the red reserve and green deck; M9 keeps saved host decks only. `importDeck` stays reserved and unexposed until M9. The pack choice is a settings field and in-repo content, not a library entry.
+**Scope note (5.10, built interface).** The built-in family/adult packs (5.10–5.12) supply the red reserve and green deck; M10 keeps saved host decks only. `importDeck` stays reserved and unexposed until M10. The pack choice is a settings field and in-repo content, not a library entry.
 
 **Responsibility.** Let a host save a finished game's cards and seed future games.
 

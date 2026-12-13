@@ -12,7 +12,7 @@ import { diff, snapshot, touched, viewProblems } from "./support/inspect";
 
 // V5, V6 (LLD 3 sections 2.5, 5.7, 6.4 and 10.3): the size fixture. Built through the real commands inside test:integration,
 // under a 5-minute build bound; if it overruns, LLD 3's crafted-history fallback applies and "the full real round count"
-// moves to Not proven here (#37). 500 votes are Admin-patched with the real Game.votes shape because castVote is M7.
+// moves to Not proven here (#37). 500 votes are Admin-patched with the real Game.votes shape because castVote is M8.
 const NAME = "midsize10" as const;
 const ID = FIXTURE_IDS[NAME];
 const ROOT = join(import.meta.dir, "..", "..", "..");

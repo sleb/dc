@@ -182,7 +182,7 @@ describe("EV2 the catalog equals LLD 1 section 11; deferred tags have no emitter
     expect([...section.matchAll(/\{ t: "(\w+)"/g)].map((m) => m[1]).sort()).toStrictEqual(declared);
   });
 
-  test("DeckImported (M9), HandRedrawn and VoteCast (M7) are in the union but nothing emits them yet; GameDeleted is emitted since #36", () => {
+  test("DeckImported (M10), HandRedrawn and VoteCast (M8) are in the union but nothing emits them yet; GameDeleted is emitted since #36", () => {
     const code = src();
     for (const t of DEFERRED) expect(code).not.toContain(`t: "${t}"`);
     for (const t of Object.keys(CATALOG).filter((k) => !DEFERRED.includes(k))) expect(code).toContain(`t: "${t}"`);

@@ -3,7 +3,7 @@ import type { Command } from "@dc/contracts";
 import { Table } from "./support/drive";
 import { clear, db } from "./support/harness";
 
-// I11 E8 event log (LLD 3 section 9, ST15). importDeck is M9; writeIn and K-A are M7.
+// I11 E8 event log (LLD 3 section 9, ST15). importDeck is M10; writeIn and K-A are M8.
 beforeAll(clear);
 
 test("I11 the raw finishWriting event doc has neither seed nor actorPlayerId; the startGame (shuffle) doc has both", async () => {

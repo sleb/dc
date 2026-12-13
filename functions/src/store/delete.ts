@@ -1,7 +1,7 @@
 // The deleteGame cascade (LLD 3 section 6.4, S5, ST9): phase 0's job builder and the runner. The runner is ordered so
 // clients lose the views first and the aggregate survives as the resume marker until the last stage; each stage commits
 // its progress, and every stage is idempotent so a crash at either boundary resumes. The deployed trigger and the real
-// identity port are #43 and the hourly redrive is M6; here the emulator-only harness op is the caller.
+// identity port are #43 and the hourly redrive is M7; here the emulator-only harness op is the caller.
 import type { DocumentSnapshot, Firestore, Query } from "firebase-admin/firestore";
 import { FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 import type { GameId, Uid } from "@dc/contracts";

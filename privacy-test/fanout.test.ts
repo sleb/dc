@@ -1,5 +1,5 @@
 // #29: P1 and P2 (purity, strict parse and invariants), F1 to F9 (the fan-out algorithm), D1 (the draft region), X1 (speed). LLD 2 PJ1, PJ2, 8.1, 8.4.
-// castVote is unregistered until M7, so vote-driven skip cases are hand-built states.
+// castVote is unregistered until M8, so vote-driven skip cases are hand-built states.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { VIEW_SCHEMA, ViewDocSchema } from "@dc/contracts";

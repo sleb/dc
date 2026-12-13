@@ -10,7 +10,7 @@ import { newKey } from "./support/ids";
 
 // I28-I38 (LLD 3 sections 6.4 and 10.3, S5, ST8, ST9, ST16): phase 0, the ordered resumable cascade, the identity
 // union, replay/commands during deletion, room-code ownership, the stuck-job line and the host-ledger keyset scan. The
-// runner is the emulator-only harness op; the deployed trigger, the real purgeSeats and the hourly redrive are #43/M6.
+// runner is the emulator-only harness op; the deployed trigger, the real purgeSeats and the hourly redrive are #43/M7.
 const NOW = 5_000_000;
 const HOUR = 3_600_000;
 const TTL = 7 * 86_400_000;

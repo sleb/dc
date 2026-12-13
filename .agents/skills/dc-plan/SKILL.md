@@ -89,5 +89,5 @@ Only when the user says to:
 - **Public thread hygiene.** The issue is public. Never put personal emails, billing account IDs, project numbers, tokens, or secret values in the plan, issue body, comments or commits. Use placeholders such as `<BILLING_ACCOUNT_ID>` and `<BUDGET_ALERT_EMAIL>`, and have scripts take real values as flags or env vars at run time.
 - **Be honest about limits.** If a check only proves presence and not runtime behaviour, say which later step proves it. Don't claim a seam is proven.
 - **Account facts matter.** A personal Google account has no GCP organization, so org policies can't be set. Ask about account facts that change the design.
-- **Stay in scope.** One step is one PR, or one commit range in a batch PR (`dc-ship-milestone`). Leave other environments and neighbouring steps (for example prod, M8) out, and say so.
+- **Stay in scope.** One step is one PR, or one commit range in a batch PR (`dc-ship-milestone`). Leave other environments and neighbouring steps (for example prod, M9) out, and say so.
 - **Never start work early.** Planning ends at the posted comment and the artifact cleanup.

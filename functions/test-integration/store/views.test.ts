@@ -8,7 +8,7 @@ import { canonical, diff, eventVersions, snapshot, viewProblems } from "./suppor
 import { newKey, pid } from "./support/ids";
 
 // I6, I25 Skip-unchanged and viewsRev (K-F, LLD 3 sections 5.6 and 10.1). The stale state is the built `viewsStale` fixture (#37);
-// castVote is M7.
+// castVote is M8.
 beforeAll(async () => {
   await clear();
   await seedFixture("viewsStale");

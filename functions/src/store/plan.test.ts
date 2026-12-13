@@ -483,7 +483,7 @@ describe("K-A: the ledger records the public command type (review 4714480063)", 
     if (r === null) throw new Error("round");
     const p = m.game.players.find((x) => x.status === "active" && x.id !== r.judgeId);
     if (p === undefined) throw new Error("player");
-    // writeIn is not registered until M7: a fake decide accepts it as the hand play it must look like.
+    // writeIn is not registered until M8: a fake decide accepts it as the hand play it must look like.
     const fake: PlanDeps = { ...DEPS, decide: (s, _c, x) => decide(s, { type: "confirmSubmission", cardId: p.hand[0], expectedVersion: r.changedAtVersion } as Command, x) };
     const out = plan({ game: docOf(m.game), idem: null }, input(m.game, userOf(p.uid), { type: "writeIn", text: "CARD-SENTINEL-wi", expectedVersion: r.changedAtVersion } as Command), {}, fake);
     const idem = out.writes.find((w) => w.path.includes("/idem/"));

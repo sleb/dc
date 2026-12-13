@@ -17,7 +17,7 @@ export default defineConfig(({ command, mode }) => {
   }
   // LLD 7 section 10.1: Firestore imports `re2js` for pipeline regexes only; stubbed to stay in the entry budget.
   const alias = [{ find: /^re2js$/, replacement: resolve(import.meta.dirname, "re2js-stub.js") }];
-  // LLD 7 sections 8.3-8.4: one worker at /sw.js, the shell precache and a prompt update. Push is M6.
+  // LLD 7 sections 8.3-8.4: one worker at /sw.js, the shell precache and a prompt update. Push is M7.
   const pwa = VitePWA({
     strategies: "injectManifest",
     srcDir: "src/sw",

@@ -44,7 +44,7 @@ SECRETS="RATE_LIMIT_HASH_SALT LOG_HASH_SALT SEAT_DERIVATION_KEY"
 # The public web API key may call only these services (V15). It is public by design (it ships in the bundle), so the
 # restriction is defence in depth. securetoken refreshes sessions, identitytoolkit signs in, firestore carries the
 # client listeners, firebaseappcheck exchanges App Check tokens (smoke.ts does it server-side), and
-# firebaseinstallations plus fcmregistrations arrive with web push in M6. Do not add an HTTP-referrer restriction:
+# firebaseinstallations plus fcmregistrations arrive with web push in M7. Do not add an HTTP-referrer restriction:
 # scripts/smoke.ts exchanges the App Check debug token with no Referer.
 WEB_KEY_SERVICES="identitytoolkit.googleapis.com securetoken.googleapis.com firestore.googleapis.com
 firebaseappcheck.googleapis.com firebaseinstallations.googleapis.com fcmregistrations.googleapis.com"

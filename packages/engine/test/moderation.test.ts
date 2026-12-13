@@ -1,5 +1,5 @@
 // #25 (1.8): the Moderation module of LLD 1 section 12, as a pure function: `normalize` (V1), `check` (V2), M4 (V3) and the reason codes (V9, M3).
-// The placeholder wordlist holds obviously fake tokens only; real content is M7's (open question 11). fast-check 4 has no `fullUnicodeString`; `string({unit: "binary"})` is its full-Unicode generator.
+// The placeholder wordlist holds obviously fake tokens only; real content is M8's (open question 11). fast-check 4 has no `fullUnicodeString`; `string({unit: "binary"})` is its full-Unicode generator.
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { Glob } from "bun";
