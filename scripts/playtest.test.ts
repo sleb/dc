@@ -632,6 +632,8 @@ const roundReader = (reads: number[], answer: (n: number) => { status: number; d
   readRoundDoc: async (_g, n) => (reads.push(n), answer(n) ?? { status: 200, doc: { ...(roundDocs["plain"] as object), round: n } }),
 });
 const briefArgv = ["view", "--brief", "--seat", "s1"];
+/** The player view at another phase (or with other fields) for the #148 game-over cases. */
+const atPhase = (phase: string, resolved: number, over: Record<string, unknown> = {}): Record<string, unknown> => viewAt(resolved, { phase, ...over });
 
 test("P12a view --brief prints text lines, not JSON; plain view is byte-for-byte unchanged and writes no cursor", async () => {
   const b = await run(briefArgv, {}, {}, withSession);
@@ -640,7 +642,7 @@ test("P12a view --brief prints text lines, not JSON; plain view is byte-for-byte
   expect(() => JSON.parse(text)).toThrow();
   expect(text.split("\n")[0]).toBe("Round 2 · PLAYING · 0 resolved · v7");
   expect(text).toContain("Your turn: play a card from your hand");
-  expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left)");
+  expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
   expect(text).toContain("Cy left; their card was withdrawn");
 
   const plain = await run(["view", "--seat", "s1"], {}, {}, withSession);
@@ -762,6 +764,74 @@ test("P2 view --brief redacts a secret embedded in the hand, the reveal or a rou
   const { code, text, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc }), readRoundDoc: async () => ({ status: 200, doc: round }) }, {}, withSession);
   expect(code).toBe(0);
   for (const secret of ALL) expect(text).not.toContain(secret);
+  expect(h.out.join("\n").match(/<redacted>/g)?.length).toBe(3);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P12e (#148): the game-over block also reads the last resolved round, once, without moving the cursor
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("P12e at FINISHED with the cursor at resolved the last round is read once, printed as Final round, and the cursor stays put", async () => {
+  const reads: number[] = [];
+  const read: Partial<PlaytestDeps> = { readViewDoc: async () => ({ status: 200, doc: atPhase("FINISHED", 2) }), ...roundReader(reads) };
+  const first = await run(briefArgv, read, {}, withCursor(2));
+  expect(first.code).toBe(0);
+  expect(reads).toEqual([2]);
+  const text = first.h.out.join("\n");
+  expect(text.match(/Final round:/g)).toHaveLength(1);
+  expect(text).toContain("Final round: Round 2:");
+  expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
+  expect(stateOf(first.h)["seenResolved"]).toBe(2);
+
+  // A second identical look prints the same bytes and writes nothing: the refresh token is not rotated again.
+  const h = harness(read);
+  h.files.set("/state/s1.json", first.h.files.get("/state/s1.json") as string);
+  let writes = 0;
+  const state = h.deps.state;
+  h.deps.state = { ...state, write: async (path, value) => (writes += 1, state.write(path, value)) };
+  expect(await main(briefArgv, h.deps)).toBe(0);
+  expect(writes).toBe(0);
+  expect(h.out.join("\n")).toBe(text);
+  expect(reads).toEqual([2, 2]);
+});
+
+test("P12e with the cursor behind, the new-rounds loop already covers the final round: no extra read, no duplicate line", async () => {
+  const reads: number[] = [];
+  const { code, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: atPhase("ENDED", 3) }), ...roundReader(reads) }, {}, withCursor(1));
+  expect(code).toBe(0);
+  expect(reads).toEqual([2, 3]);
+  const text = h.out.join("\n");
+  expect(text.match(/Final round:/g)).toHaveLength(1);
+  expect(text).toContain("Final round: Round 3:");
+  expect(text).toContain("The host ended this game");
+  expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
+  expect(stateOf(h)["seenResolved"]).toBe(3);
+});
+
+test("P12e a failed final read warns, still prints the standings and exits 0 with the cursor unchanged", async () => {
+  for (const fail of [() => ({ status: 503 }), () => { throw new Error("socket closed"); }, () => ({ status: 200, doc: { round: "x" } })]) {
+    const reads: number[] = [];
+    const r = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: atPhase("FINISHED", 2) }), ...roundReader(reads, (n) => (n === 2 ? fail() : undefined)) }, {}, withCursor(2));
+    expect(r.code).toBe(0);
+    expect(reads).toEqual([2]);
+    expect(r.h.err.join("\n")).toMatch(/^playtest: .*round 2/m);
+    expect(r.h.out.join("\n")).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
+    expect(r.h.out.join("\n")).not.toContain("Final round:");
+    expect(stateOf(r.h)["seenResolved"]).toBe(2);
+  }
+});
+
+test("P2 view --brief redacts a secret in the final round's green text, play text and pitch", async () => {
+  const doc = atPhase("FINISHED", 2);
+  const round = {
+    ...(roundDocs["plain"] as Record<string, unknown>), round: 2,
+    green: { id: "c_0000000900", text: `leak ${SECRETS.refresh}` },
+    plays: [{ playerId: P1, cardId: "c_0000000001", text: `leak ${SECRETS.secret}`, pitch: `leak ${SECRETS.refresh2}` }],
+  };
+  const { code, text, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc }), readRoundDoc: async () => ({ status: 200, doc: round }) }, {}, withCursor(2));
+  expect(code).toBe(0);
+  for (const secret of ALL) expect(text).not.toContain(secret);
+  expect(h.out.join("\n")).toContain("Final round:");
   expect(h.out.join("\n").match(/<redacted>/g)?.length).toBe(3);
 });
 
