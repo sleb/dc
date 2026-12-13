@@ -5,6 +5,8 @@ import { createGame, joinByCode, signInAsHost, type Created } from "./support/ga
 test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
+/** E1 (#151): one round-1 play carries a pitch, the other stays blank. */
+const PITCH_TEXT = "Round one pitch: ask anyone";
 
 /** Fill the writing screen at the first round's target: ten red cards (the pack supplies green). */
 async function writeAll(page: Page): Promise<void> {
@@ -82,12 +84,18 @@ async function standingsKeyboard(page: Page): Promise<void> {
 
 async function playRound(pages: Page[], round: number): Promise<string> {
   let plays = 0;
+  let pitched = false;
   for (const p of pages) {
     const state = await waitForRoundScreen(p);
     const shown = await screen(p, state).getAttribute("data-round");
     if (shown !== String(round)) throw new Error(`round ${round}: ${state} shows data-round=${shown ?? "missing"}`);
     if (state === "hand" && round === 1) await standingsKeyboard(p);
     if (state !== "hand") continue;
+    // #151 E1: the first round-1 hand enters a pitch; the other stays blank (the omitted key is proved in rounds.test.tsx).
+    if (round === 1 && !pitched) {
+      await screen(p, "hand").getByRole("textbox", { name: "Pitch it (optional)" }).fill(PITCH_TEXT);
+      pitched = true;
+    }
     await screen(p, "hand").locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
     plays += 1;
@@ -97,6 +105,12 @@ async function playRound(pages: Page[], round: number): Promise<string> {
   // The judge does not submit: exactly the other seated players play each round.
   expect(plays, `round ${round}: only ${plays} of ${pages.length - 1} non-judges played`).toBe(pages.length - 1);
   const judge = await judgeReveal(pages);
+  // #151 E1: the entered pitch reaches the judge once; the blank play adds no pitch line.
+  if (round === 1) {
+    const revealScreen = screen(judge, "judgeReveal");
+    await expect(revealScreen.getByText(PITCH_TEXT, { exact: true })).toHaveCount(1);
+    await expect(revealScreen.locator('[role="radiogroup"] p')).toHaveCount(1);
+  }
   const name = await screen(judge, "judgeReveal").locator("[data-judge]").getAttribute("data-judge");
   if (name === null) throw new Error(`round ${round}: the judge line is missing or unnamed`);
   await screen(judge, "judgeReveal").locator('[role="radio"]').first().click();
