@@ -97,7 +97,7 @@ describe("Write", () => {
     expect(v.getByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".')).toBeDefined();
     expect(v.getByText('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".')).toBeDefined();
     expect(v.getByLabelText("Red card 1")).toBeDefined();
-    expect(v.queryByLabelText(/^Green/)).toBeNull();
+    expect(v.queryByRole("textbox", { name: /^Green/ })).toBeNull();
     expect(v.getByRole("button", { name: "Add a card" })).toBeDefined();
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
   });
@@ -202,7 +202,7 @@ describe("Write", () => {
     const v = await write(clock.runtime);
     const doc = packGame("writing__player-writer");
     await v.push({ ...doc, version: doc.version + 1, draftSeq: 1, draft: { red: [], green: ["Hidden green"] }, view: { ...(doc.view as LivePlayer), version: doc.view!.version + 1 } });
-    expect(v.queryByLabelText(/^Green/)).toBeNull();
+    expect(v.queryByRole("textbox", { name: /^Green/ })).toBeNull();
     expect(v.queryByDisplayValue("Hidden green")).toBeNull();
     expect(v.queryByText("Hidden green")).toBeNull();
     expect(v.container.textContent).not.toContain("Hidden green");
