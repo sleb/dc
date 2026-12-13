@@ -12,6 +12,7 @@ import { GameContext, useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
+import { PitchSwitch } from "../ui/PitchSwitch";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { packLine } from "./gameLabels";
@@ -194,6 +195,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
             <span>{t("settings.profanity")}</span>
             <input type="checkbox" className="size-6" checked={live.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: e.target.checked ? { profanity: "on", pack: "family" } : { profanity: "off" } })} />
           </label>
+          <PitchSwitch variants={live.settings.variants} disabled={hostLocked} send={send} />
         </section>
       ) : (
         live.targetFrozen && <p>{t("host.targetFixed", { n: live.target })}</p>

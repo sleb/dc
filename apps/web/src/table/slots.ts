@@ -82,6 +82,8 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
  * and a caption of up to three 13 px lines ("Removed, card withdrawn" wraps to three at the narrowest seat).
  */
 export const SEAT_LINES_PX = { chrome: 6, badges: 38, name: 16, score: 16, caption: 39, gaps: 4 } as const;
+/** The writing meter (#160) sits inside the caption slot under at most two caption lines: 26 + 6 + 2 fits the 39 px slot. */
+export const METER_PX = { h: 6, gap: 2 } as const;
 export const SEAT_PX = { w: 92, h: 120 } as const;
 /** The seat is `min(SEAT_PX.w, SEAT_FRACTION of the table box)` wide, so the 12% and 88% side seats fit a 360 px phone. */
 export const SEAT_FRACTION = 0.22;
@@ -96,6 +98,12 @@ export const seatHeightCss = (): string => rem(SEAT_PX.h);
  * `MEASURED_1280x720`), and a column of this width reuses the proven 360 px geometry.
  */
 export const TABLE_BOX_PX = { phone: { w: 390, h: 640 }, narrow: { w: 360, h: 640 }, tablet: { w: 768, h: 640 }, column: { w: 360, h: 640 } } as const;
+/**
+ * The green card on the felt (#163): a mini card centred in the table box. No seat of any N from 3 to 10 and any viewer slot touches
+ * it at box widths 360 to 768 (`slots.test.ts`, MO16): the side columns end at 12% and 88%, the top and bottom seats of 3 to 6 sit
+ * 30 px or more away vertically.
+ */
+export const GREEN_AREA_PX = { w: 80, h: 112 } as const;
 /**
  * Measured, not estimated: Chromium 1280x720 and the real `GameBody` and `TableScene` with `tableView({ n: 4 })` fixtures
  * (a throwaway Vite harness over the fake game deps, not committed), reading `getBoundingClientRect` of the standings header,

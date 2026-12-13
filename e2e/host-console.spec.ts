@@ -154,3 +154,32 @@ test("a delete sends every open device to Gone and clears the host's registry en
   }
   await expect.poll(async () => registryEntry(page, game.gameId), { timeout: 15_000 }).toBeNull();
 });
+
+// E-5 (6.5a, #162): the host turns Pitch off in the lobby and a seat's Hand has no pitch field. The lobby axe scan in
+// a11y.spec.ts (X1) covers the control (it is part of the host lobby). Written here, run at the slice gate.
+test("the host turns Pitch off in the lobby and a seat's hand has no pitch field", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const ana = await device();
+  const sam = await device();
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+
+  const pitch = page.getByRole("checkbox", { name: "Pitch" });
+  await expect(pitch).toBeChecked();
+  // click(), not check()/uncheck(): the box is controlled, so the state flips only after the server round trip.
+  await pitch.click();
+  await expect(pitch).not.toBeChecked();
+  await pitch.click(); // re-ticking sends the current variants with pitch on
+  await expect(pitch).toBeChecked();
+  await pitch.click();
+  await expect(pitch).not.toBeChecked();
+
+  await page.getByRole("button", { name: "Start game" }).click();
+  const pages = [page, ana, sam];
+  for (const p of pages) await writeCards(p);
+  const seat = await waitForScreen(pages, '[data-screen="hand"]');
+  await seat.locator('[data-screen="hand"] [role="radio"]').first().click();
+  await expect(seat.getByRole("button", { name: /^Play "/ })).toBeVisible();
+  await expect(seat.getByLabel(/^pitch/i)).toHaveCount(0);
+});

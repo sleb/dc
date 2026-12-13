@@ -5,6 +5,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
+import { useRovingRadios } from "../ui/roving";
 import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -22,6 +23,8 @@ export function Hand() {
   const locked = useLocked("submit");
   const [pitch, setPitch] = useState("");
   const pitchId = useId();
+  const hand = player?.you.hand ?? [];
+  const roving = useRovingRadios(hand.length, hand.findIndex((c) => c.id === selection.selected));
   const roundNumber = round?.number ?? null;
   // The pitch draft belongs to one round (#151): a new round starts blank, and it is never persisted.
   useEffect(() => setPitch(""), [roundNumber]);
@@ -40,6 +43,8 @@ export function Hand() {
     if (!selected || pitchOver) return;
     const outcome = await send("confirmSubmission", pitchOn && pitchText !== "" ? { cardId: selected.id, pitch: pitchText } : { cardId: selected.id });
     if (outcome.kind === "rejected" && outcome.reason === "STALE") selection.stale();
+    // The card is not in the server's hand (LLD 7 section 9.4): drop the pick, show the copy, never resend.
+    if (outcome.kind === "rejected" && outcome.reason === "NOT_IN_HAND") selection.clear();
   };
 
   return (
@@ -53,30 +58,30 @@ export function Hand() {
       <Progress view={player} />
       <h2 className="text-lg font-medium">{t("round.hand", { n: player.you.hand.length })}</h2>
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex flex-col gap-3">
-        {player.you.hand.map((card) => (
-          <Card key={card.id} kind="red" text={card.text} interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} />
+        {player.you.hand.map((card, i) => (
+          <Card key={card.id} cardId={card.id} kind="red" text={card.text} interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
-      {pitchOn && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={pitchId} className="text-sm font-medium">{t("round.pitchLabel")}</label>
-          <input
-            id={pitchId}
-            value={pitch}
-            disabled={locked}
-            autoComplete="off"
-            aria-invalid={pitchOver ? true : undefined}
-            aria-describedby={`${pitchId}-hint ${pitchId}-count`}
-            onChange={(e) => setPitch(e.target.value)}
-            className="min-h-11 rounded-lg border border-muted bg-bg px-3"
-          />
-          <span id={`${pitchId}-hint`} className="text-sm text-muted">{t("round.pitchHint")}</span>
-          <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
-        </div>
-      )}
       <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+        {pitchOn && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor={pitchId} className="text-sm font-medium">{t("round.pitchLabel")}</label>
+            <input
+              id={pitchId}
+              value={pitch}
+              disabled={locked}
+              autoComplete="off"
+              aria-invalid={pitchOver ? true : undefined}
+              aria-describedby={`${pitchId}-hint ${pitchId}-count`}
+              onChange={(e) => setPitch(e.target.value)}
+              className="min-h-11 rounded-lg border border-muted bg-bg px-3"
+            />
+            <span id={`${pitchId}-hint`} className="text-sm text-muted">{t("round.pitchHint")}</span>
+            <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
+          </div>
+        )}
         <Button disabled={selected === null || locked || pitchOver} onClick={() => void play()}>
           {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
         </Button>

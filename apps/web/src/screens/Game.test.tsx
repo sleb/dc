@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { CommandResponseLoose, GameViewLoose, ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent } from "@testing-library/react";
 import { renderGame } from "../../test/game";
@@ -8,6 +9,8 @@ import { renderWith } from "../../test/render";
 import { parsed, roundDoc } from "../../test/fixtures";
 import { openSheet, resetUi } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
+import { setReduceMotion } from "../lib/reduceMotion";
+import { MotionDepsContext } from "../motion/useMotion";
 import { Game, GameBody } from "./Game";
 import { resetCommandNotice } from "./commandUi";
 
@@ -98,6 +101,24 @@ describe("GameBody", () => {
     expect(region().textContent).toBe("");
     await v.push(at("submitting__player-unsubmitted", 32));
     expect(region().textContent).toContain("It's your turn");
+  });
+
+  // MO15 (#163): motion decorates the end state; the one live-region line is the same with reduced motion on and off.
+  test("MO15 the live-region line is identical with reduced motion on and off, and announce.ts does not import motion/", async () => {
+    const lines: string[] = [];
+    for (const reduced of [false, true]) {
+      setReduceMotion(reduced);
+      const animate = () => ({ cancel() {}, onfinish: null });
+      const v = await renderGame(<MotionDepsContext value={{ animate, rect: () => ({ left: 1, top: 1, width: 9, height: 9 }) }}><Game gameId={G} /></MotionDepsContext>, "lobby__player");
+      const doc = parsed("submitting__player-unsubmitted");
+      await v.push({ ...doc, version: 30, view: { ...doc.view!, version: 30 } } as ViewDocLoose);
+      lines.push(v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only')!.textContent!);
+      v.unmount();
+    }
+    setReduceMotion(false);
+    expect(lines[0]).toContain("It's your turn");
+    expect(lines[1]).toBe(lines[0]!);
+    expect(readFileSync(new URL("../game/announce.ts", import.meta.url), "utf8")).not.toMatch(/motion\//);
   });
 
   // V3 (LLD 7 sections 9.2, 11.1): the one LiveRegion announces a remote `resolved`; the toast is not a second region.

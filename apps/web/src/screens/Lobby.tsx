@@ -4,6 +4,7 @@ import { Link } from "wouter";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button, Confirm, Note, Screen, Title } from "../ui/kit";
+import { PitchSwitch } from "../ui/PitchSwitch";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { playerCount, packLine } from "./gameLabels";
@@ -71,6 +72,7 @@ export function Lobby() {
             <span>{t("settings.profanity")}</span>
             <input type="checkbox" className="size-6" checked={view.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: e.target.checked ? { profanity: "on", pack: "family" } : { profanity: "off" } })} />
           </label>
+          <PitchSwitch variants={view.settings.variants} disabled={hostLocked} send={send} />
           <SlotStatus slot="host" />
           {error}
           <SlotStatus slot="lifecycle" />

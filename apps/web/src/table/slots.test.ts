@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, layoutFor, MEASURED_1280x720, SEAT_LINES_PX, SEAT_PX, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
+import { assignSlots, GREEN_AREA_PX, layoutFor, MEASURED_1280x720, METER_PX, SEAT_LINES_PX, SEAT_PX, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -205,6 +205,11 @@ describe("geometry (V7)", () => {
     expect(SEAT_LINES_PX.badges).toBeGreaterThanOrEqual(3 * 12 + 2); // three 12 px badges and the gaps between them
     expect(Number(SEAT_LINES_PX.caption)).toBe(3 * 13);
   });
+  // #160 W9: the writing caption (two 13 px lines) plus the meter and its gap fit the caption slot that exists already.
+  test("W9 two caption lines and the meter fit the 39 px caption slot, so the seat size is unchanged", () => {
+    expect(2 * 13 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
+    expect(SEAT_PX).toEqual({ w: 92, h: 120 });
+  });
   test("at 1280x720 the screen's green card ends above the result toast, and the table column fits under the header", () => {
     const m = MEASURED_1280x720;
     expect(m.header + m.greenOffset + m.greenH).toBeLessThan(m.toastTop);
@@ -216,5 +221,18 @@ describe("geometry (V7)", () => {
     expect(source).toContain("TABLE_BOX_PX.phone.h");
     expect(TABLE_BOX_PX.phone.h).toBe(TABLE_BOX_PX.column.h);
     expect(Number(TABLE_BOX_PX.column.w)).toBe(22.5 * 16);
+  });
+  // MO16 (#163): the felt's green card box (centred, `GREEN_AREA_PX`) touches no seat for N 3 to 10, every viewer slot, at every box width.
+  for (const [key, label] of [["phone", "390x844"], ["narrow", "360x800"], ["tablet", "768x1024"], ["column", "360 px column"]] as const) {
+    test(`MO16 ${label}: the green-area box intersects no seat for N 3 to 10 and every viewer slot`, () => {
+      const box = TABLE_BOX_PX[key];
+      const g = { x0: box.w / 2 - GREEN_AREA_PX.w / 2, x1: box.w / 2 + GREEN_AREA_PX.w / 2, y0: box.h / 2 - GREEN_AREA_PX.h / 2, y1: box.h / 2 + GREEN_AREA_PX.h / 2 };
+      for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+        for (const r of rects(n, viewer, key)) expect(g.x0 < r.x1 && r.x0 < g.x1 && g.y0 < r.y1 && r.y0 < g.y1, `${label} N=${n} viewer ${viewer}`).toBe(false);
+      }
+    });
+  }
+  test("MO16 the green area is a mini card: 80 by 112 px", () => {
+    expect(GREEN_AREA_PX).toEqual({ w: 80, h: 112 });
   });
 });

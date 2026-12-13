@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
-import { HAND_MARKER, pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
+import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
+import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
 import { parsed } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
+import { setReduceMotion } from "../lib/reduceMotion";
+import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
 
@@ -69,12 +72,9 @@ describe("TableScene (V4)", () => {
     const v = await scene({ n: 7, phase: "PLAYING" });
     const felt = v.container.querySelector("[data-felt]")!;
     expect(felt.getAttribute("aria-hidden")).toBe("true");
-    for (const area of ["green", "pool"]) {
-      const el = felt.querySelector(`[data-area='${area}']`)!;
-      expect(el).not.toBeNull();
-      expect(el.children.length).toBe(0);
-      expect(el.textContent).toBe("");
-    }
+    expect(felt.querySelector("[data-area='pool']")!.children.length).toBe(0);
+    expect(felt.querySelector("[data-area='pool']")!.textContent).toBe("");
+    expect(felt.querySelector("[data-area='green']")).not.toBeNull();
     const sprites = [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] svg")];
     expect(sprites.length).toBe(7);
     for (const svg of sprites) expect(svg.closest("[aria-hidden='true']")).not.toBeNull();
@@ -210,5 +210,281 @@ describe("TableScene (V4)", () => {
     const v = await renderGame(<TableScene><Screen id="probe"><h1>Probe</h1></Screen></TableScene>, null);
     expect(v.container.querySelector("[data-table-scene]")).toBeNull();
     expect(v.getByRole("heading", { name: "Probe" })).toBeDefined();
+  });
+});
+
+// #160 (LLD 7 section 7.1a, as built in 6.4): each writing seat shows its saved count and a meter, from `progress` alone.
+/** The committed writing fixtures predate 5.13 and carry a green write target; a pack game composes green 0 (as Write.test does). */
+async function packWrite(fixture: string) {
+  const v = await renderGame(<GameBody gameId="g" />, fixture);
+  const doc = parsed(fixture);
+  const view = doc.view as unknown as { version: number; you: { writeTarget: object | null; cardsLeft: object | null } };
+  const you = { ...view.you, writeTarget: view.you.writeTarget === null ? null : { ...view.you.writeTarget, green: 0 }, cardsLeft: view.you.cardsLeft === null ? null : { ...view.you.cardsLeft, green: 0 } };
+  await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, you } } as unknown as ViewDocLoose);
+  return v;
+}
+
+describe("writing scene seats (#160)", () => {
+  const meters = (li: Element) => [...li.querySelectorAll("[role='meter']")];
+  test("W2 a writing seat has a named meter 0 to target at the saved count; none on finished, other bases or a late joiner", async () => {
+    const v = await scene({ n: 4, phase: "WRITING", ready: [3], readyKeepsProgress: true, saved: { 0: 4, 1: 0, 2: 10, 3: 6 } });
+    const [a, b, c, d] = seats(v.container);
+    const m = meters(a!)[0]!;
+    expect(m.getAttribute("aria-valuenow")).toBe("4");
+    expect(m.getAttribute("aria-valuemin")).toBe("0");
+    expect(m.getAttribute("aria-valuemax")).toBe("10");
+    expect(m.getAttribute("aria-label")).toContain("Name0");
+    expect(meters(b!)[0]!.getAttribute("aria-valuenow")).toBe("0");
+    expect(meters(c!)[0]!.getAttribute("aria-valuenow")).toBe("10");
+    expect(a!.querySelector("[data-caption]")!.textContent).toBe("Writing 4 of 10");
+    expect(meters(d!).length).toBe(0);
+    expect(d!.querySelector("[data-caption]")!.textContent).toContain("Finished writing");
+    for (const o of [{ phase: "LOBBY" }, { phase: "PLAYING", roundPhase: "SUBMITTING" }, { phase: "PLAYING", roundPhase: "JUDGING" }, { phase: "FINISHED" }] as const) {
+      const w = await scene({ n: 4, ...o });
+      expect(w.container.querySelectorAll("[role='meter']").length).toBe(0);
+      w.unmount();
+    }
+    const late = await scene({ n: 5, phase: "PLAYING", lateJoiner: true });
+    expect(late.container.querySelectorAll("[role='meter']").length).toBe(0);
+    const gone = await scene({ n: 4, phase: "WRITING", departed: [1] });
+    expect(meters(seats(gone.container)[1]!).length).toBe(0);
+  });
+
+  test("W3 counts only: the DOM holds each seat's progress numbers, never cardsLeft or the viewer's hand", async () => {
+    const v = await scene({ n: 4, phase: "WRITING", saved: { 0: 1, 1: 2, 3: 9 } });
+    const captions = seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent);
+    expect(captions).toEqual(["Writing 1 of 10", "Writing 2 of 10", "Writing 3 of 10", "Writing 9 of 10"]);
+    // Every writer's cardsLeft differs (41 to 44) from its saved count: none of them may appear in any seat's text or meter.
+    const live = tableViewOf({ n: 4, phase: "WRITING" }) as unknown as { players: Array<{ cardsLeft: { red: number } | null }> };
+    const cardsLeft = live.players.map((p) => String(p.cardsLeft!.red));
+    expect(cardsLeft).toEqual(["41", "42", "43", "44"]);
+    for (const li of seats(v.container)) {
+      const meter = li.querySelector("[role='meter']")!;
+      const shown = [li.textContent!, meter.getAttribute("aria-valuenow")!, meter.getAttribute("aria-valuemax")!, meter.getAttribute("aria-label")!, meter.innerHTML];
+      for (const n of cardsLeft) expect([n, shown.some((x) => x.includes(n))]).toEqual([n, false]);
+    }
+    expect(v.container.textContent).not.toContain(HAND_MARKER);
+  });
+
+  test("W7 a rev-5 doc without progress renders a plain Writing caption and no meter", async () => {
+    const doc = tableView({ n: 4, phase: "WRITING" });
+    const view = doc.view as unknown as { players: Array<Record<string, unknown>> };
+    const old = { ...doc, view: { ...view, players: view.players.map(({ progress: _p, ...rest }) => rest) } };
+    const v = await renderGame(<TableScene><Screen id="probe"><h1>Probe</h1></Screen></TableScene>, null);
+    await v.push(ViewDocLooseSchema.parse(old));
+    expect(seats(v.container)[0]!.querySelector("[data-caption]")!.textContent).toBe("Writing");
+    expect(v.container.querySelectorAll("[role='meter']").length).toBe(0);
+  });
+
+  test("W6 the table, the primer and the Write screen share one scene: the late joiner caption and banner, no meter", async () => {
+    const v = await packWrite("submitting__player-late-joiner-writing");
+    expect(v.container.querySelector("[data-table-scene]")).not.toBeNull();
+    await v.findByText("You joined a game in progress. Write your cards, then you'll be dealt in next round");
+    expect(v.getByText("How a round works")).toBeDefined();
+    expect(v.container.querySelectorAll("[role='meter']").length).toBe(0);
+    expect(v.container.textContent).toContain("Dealt in next round");
+  });
+
+  test("W8 the primer precedes the red list inside the scene", async () => {
+    const v = await packWrite("writing__player-writer");
+    const primer = await v.findByText("How a round works");
+    const list = v.container.querySelector("[data-screen='write'] input")!;
+    expect(before(primer, list)).toBe(true);
+    expect(before(list, primer)).toBe(false); // negative control: `before` reads DOM order, not just truth
+  });
+
+  test("W5 a finished seat reads Finished writing and Ready renders in the scene", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "writing__player-finished");
+    expect(await v.findByRole("heading", { name: "You're ready" })).toBeDefined();
+    expect(v.container.querySelector("[data-screen='ready']")).not.toBeNull();
+    const mine = v.container.querySelector("[data-viewer]")!;
+    expect(mine.querySelector("[data-caption]")!.textContent).toContain("Finished writing");
+    expect(mine.querySelector("[role='meter']")).toBeNull();
+    expect(v.getByRole("heading", { name: "You're ready" })).toBeDefined();
+  });
+});
+
+// HT6 and HT7 (#161; LLD 7 section 7.1a): a face-down card on each seat that has played, only while submitting.
+describe("face-down card on a seat that has played (HT6, HT7)", () => {
+  async function game(o: TableViewOptions) {
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push(tableView(o));
+    return v;
+  }
+  const marks = (c: HTMLElement) => [...c.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map((li) => li.querySelector("[data-facedown]"));
+  const SUBMITTING = { phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+
+  test("HT7 one aria-hidden marker per seat in submittedBy, equal to the count, caption still Played", async () => {
+    for (const n of [3, 5, 10]) {
+      const v = await game({ n, ...SUBMITTING, viewerSubmitted: true });
+      const found = marks(v.container);
+      const by = tableViewOf({ n, ...SUBMITTING, viewerSubmitted: true });
+      const submittedBy = by.kind === "live" ? by.round!.submittedBy : [];
+      expect(submittedBy.length).toBeGreaterThan(0);
+      expect(found.filter(Boolean)).toHaveLength(submittedBy.length);
+      found.forEach((m, i) => {
+        expect(m !== null).toBe(submittedBy.includes(pid(i)));
+        if (m) {
+          expect(m.getAttribute("aria-hidden")).toBe("true");
+          expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] > li")[i]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+        }
+      });
+      v.unmount();
+    }
+  });
+
+  test("HT7 absent in the lobby, writing, judging, and for a departed or late-joining seat", async () => {
+    const cases: TableViewOptions[] = [
+      { n: 5, phase: "LOBBY" }, { n: 5, phase: "WRITING" }, { n: 5, phase: "PLAYING", roundPhase: "JUDGING" }, { n: 5, phase: "FINISHED" },
+      { n: 5, ...SUBMITTING, departed: [2], viewerIndex: 3 }, { n: 5, ...SUBMITTING, lateJoiner: true, viewerIndex: 3, departed: [2] },
+    ];
+    for (const o of cases) {
+      const v = await game(o);
+      expect(marks(v.container).filter(Boolean)).toHaveLength(0);
+      v.unmount();
+    }
+    const late = await game({ n: 5, ...SUBMITTING, lateJoiner: true, viewerIndex: 3 });
+    expect(marks(late.container)[4]).toBeNull();
+    expect(marks(late.container).filter(Boolean)).toHaveLength(1);
+  });
+
+  test("HT6 a submitted viewer sees Submitted: no radios, no hand text, their play once, one main", async () => {
+    const v = await game({ n: 5, ...SUBMITTING, viewerSubmitted: true });
+    expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen")).toBe("submitted");
+    expect(v.queryAllByRole("radio")).toHaveLength(0);
+    expect(v.container.textContent).not.toContain(HAND_MARKER);
+    expect(v.container.textContent!.split(`You played: ${SUBMISSION_MARKER}`)).toHaveLength(2);
+    expect(v.container.querySelectorAll("main")).toHaveLength(1);
+    expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(1);
+    expect(v.container.querySelector("[data-viewer] [data-facedown]")).not.toBeNull();
+  });
+});
+
+// MO14, MO15, MO16 (#163; LLD 7 section 7.1a): the skip handler, reduced motion and the felt's green card, on an injected `animate`.
+describe("motion in the scene (MO14 to MO16)", () => {
+  type Rec = { el: Element; options: KeyframeAnimationOptions; cancelled: boolean };
+  let recs: Rec[];
+  const animate = (el: Element, _k: Keyframe[], options: KeyframeAnimationOptions) => {
+    const rec = { el, options, cancelled: false };
+    recs.push(rec);
+    return { cancel: () => void (rec.cancelled = true), onfinish: null as (() => void) | null };
+  };
+  const rect = () => ({ left: 5, top: 5, width: 100, height: 60 });
+  const bump = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+  const SUBMITTED = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", viewerSubmitted: true } as const;
+  const HAND = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+  beforeEach(() => ((recs = []), setReduceMotion(false)));
+
+  /** A viewer who has played (no hand), then the next view deals seven cards: seven flights on the injected `animate`. */
+  async function dealing() {
+    const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId="g" /></MotionDepsContext>, null);
+    await v.push(tableView(SUBMITTED));
+    await v.push(bump(tableView(HAND), 10));
+    return v;
+  }
+  const running = () => recs.filter((r) => !r.cancelled).length;
+  const sceneRoot = (v: { container: HTMLElement }) => v.container.querySelector("[data-table-scene]")!;
+  const press = async (target: Element, type: string, init: object = {}) => {
+    const event = new Event(type, { bubbles: true, cancelable: true, ...init });
+    Object.assign(event, init);
+    await act(async () => void target.dispatchEvent(event));
+    return event;
+  };
+
+  test("MO13 seven deal flights are drawn in the aria-hidden layer, a sibling of the hand, and the cards are in place", async () => {
+    const v = await dealing();
+    const layer = v.container.querySelector("[data-motion-layer]")!;
+    expect(layer.getAttribute("aria-hidden")).toBe("true");
+    expect(layer.querySelectorAll("[data-flight='deal']")).toHaveLength(7);
+    expect(layer.contains(v.container.querySelector("[data-confirm-bar]"))).toBe(false);
+    expect(v.container.querySelector("[role='radiogroup']")!.contains(layer)).toBe(false);
+    expect(v.container.querySelectorAll("[data-card-id]")).toHaveLength(7);
+    expect(v.queryAllByRole("radio")).toHaveLength(7);
+  });
+
+  test("MO14 pointerdown on the scene root and on the confirm bar finishes the plan, and is never prevented", async () => {
+    for (const pick of [(c: HTMLElement) => sceneRoot({ container: c }), (c: HTMLElement) => c.querySelector("[data-confirm-bar]")!, (c: HTMLElement) => c.querySelector("[data-seat]")!]) {
+      recs = [];
+      const v = await dealing();
+      expect(running()).toBeGreaterThan(0);
+      const event = await press(pick(v.container), "pointerdown");
+      expect(running()).toBe(0);
+      expect(event.defaultPrevented).toBe(false);
+      expect(v.container.querySelectorAll("[data-flight]")).toHaveLength(0);
+      v.unmount();
+    }
+  });
+
+  test("MO14 pointerdown in the header slot does not finish the plan", async () => {
+    const v = await dealing();
+    const header = v.container.querySelector("[data-scene-header]")!;
+    expect(header).not.toBeNull();
+    const before = running();
+    await press(header, "pointerdown");
+    expect(running()).toBe(before);
+  });
+
+  test("MO14 a keydown finishes in the bubble phase, but not one that is already defaultPrevented, and never prevents", async () => {
+    const v = await dealing();
+    const card = v.container.querySelector("[data-card-id]")!;
+    const before = running();
+    const arrow = fireEvent.keyDown(card, { key: "ArrowDown" });
+    expect(arrow).toBe(false); // the hand's roving prevented it
+    expect(running()).toBe(before);
+    const tab = await press(card, "keydown", { key: "Tab" });
+    expect(running()).toBe(0);
+    expect(tab.defaultPrevented).toBe(false);
+  });
+
+  test("MO15 reduced motion makes zero animate calls and shows the end state at once", async () => {
+    setReduceMotion(true);
+    const v = await dealing();
+    expect(recs).toHaveLength(0);
+    expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
+    expect(v.queryAllByRole("radio")).toHaveLength(7);
+    setReduceMotion(false);
+  });
+
+  test("MO16 the felt carries an aria-hidden mini green card with the screen's text; the screen's green card stays", async () => {
+    const v = await dealing();
+    const area = v.container.querySelector("[data-area='green']")!;
+    const mini = area.querySelector("[data-felt-green]")!;
+    expect(mini.getAttribute("aria-hidden")).toBe("true");
+    const screenGreen = v.container.querySelector("[data-screen] section[aria-label='Green card'] [data-card]")!;
+    expect(mini.textContent).toContain("the green card");
+    expect(screenGreen.textContent).toContain("the green card");
+    expect(v.container.querySelectorAll("[data-felt] [data-felt-green]")).toHaveLength(1);
+  });
+
+  test("MO16 no green card on the felt without a round, and the lobby has none", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push(tableView({ n: 4, phase: "LOBBY" }));
+    expect(v.container.querySelector("[data-felt-green]")).toBeNull();
+  });
+
+  // Review: the seat boxes kept for the next glide are the final ones, not the first keyframe of a glide that is still running.
+  test("two consecutive joins each glide from the previous final box", async () => {
+    const calls: Array<{ el: Element; transform: unknown; rec: Rec }> = [];
+    const gl = (el: Element, k: Keyframe[], options: KeyframeAnimationOptions) => {
+      const a = animate(el, k, options);
+      const rec = recs.at(-1)!;
+      if (el.hasAttribute("data-seat-id") && k[0]!["transform"] !== undefined) calls.push({ el, transform: k[0]!["transform"], rec });
+      return a;
+    };
+    // A running (not cancelled) glide shows the seat at its first keyframe, as `fill: "backwards"` does; otherwise at its final box.
+    const place = (el: Element) => {
+      const seat = el.closest("[data-seat-id]");
+      if (seat !== null && calls.some((c) => c.el === seat && !c.rec.cancelled)) return { left: -5000, top: 0, width: 10, height: 10 };
+      const list = [...document.querySelectorAll("[data-seat-id]")];
+      return { left: list.indexOf(el as HTMLElement) * 100 + list.length, top: 0, width: 10, height: 10 };
+    };
+    const v = await renderGame(<MotionDepsContext value={{ animate: gl, rect: place }}><GameBody gameId="g" /></MotionDepsContext>, null);
+    await v.push(tableView({ n: 3, phase: "LOBBY" }));
+    await v.push(bump(tableView({ n: 4, phase: "LOBBY" }), 10));
+    const first = calls.length;
+    expect(first).toBe(3);
+    expect(calls.map((c) => c.transform)).toEqual(Array(3).fill("translate(-1px, 0px)"));
+    await v.push(bump(tableView({ n: 5, phase: "LOBBY" }), 11));
+    expect(calls.slice(first).map((c) => c.transform)).toEqual(Array(4).fill("translate(-1px, 0px)"));
   });
 });

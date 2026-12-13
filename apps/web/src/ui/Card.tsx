@@ -1,5 +1,6 @@
 // The red and green card of LLD 7 section 9.1. Structural only: colours, shapes, chip, glyph and states. It takes plain
 // strings and knows nothing about ownership. 5.8 owns the contrast, focus and motion audit.
+import type { KeyboardEventHandler, Ref } from "react";
 import { t } from "../i18n/t";
 
 export type CardKind = "red" | "green";
@@ -14,7 +15,13 @@ export type CardProps = {
   you?: boolean;
   onSelect?: () => void;
   submissionId?: string;
+  /** The hand card's id, as a hook for the motion stage (6.6): an id only, never text. */
+  cardId?: string;
   className?: string;
+  /** Roving tabindex (`ui/roving.ts`): only meaningful on an interactive card. */
+  tabIndex?: number;
+  onKeyDown?: KeyboardEventHandler;
+  ref?: Ref<HTMLButtonElement>;
 };
 
 const KIND_CLASS = {
@@ -22,7 +29,7 @@ const KIND_CLASS = {
   green: "rounded-t-[26px] rounded-b-lg bg-card-green text-card-green-text",
 } as const;
 
-export function Card({ kind, text, interactive = false, selected = false, disabled = false, you = false, onSelect, submissionId, className = "" }: CardProps) {
+export function Card({ kind, text, interactive = false, selected = false, disabled = false, you = false, onSelect, submissionId, cardId, className = "", tabIndex, onKeyDown, ref }: CardProps) {
   const state = disabled ? "disabled" : selected ? "selected" : "default";
   const classes = [
     "flex min-h-[88px] w-full flex-col gap-1 p-4 text-left text-lg leading-snug whitespace-normal break-words [overflow-wrap:anywhere]",
@@ -42,10 +49,10 @@ export function Card({ kind, text, interactive = false, selected = false, disabl
       <span className="text-lg">{text}</span>
     </>
   );
-  const attrs = { "data-card": true, "data-kind": kind, "data-shape": kind === "red" ? "rounded" : "pill", "data-state": state, ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }) };
+  const attrs = { "data-card": true, "data-kind": kind, "data-shape": kind === "red" ? "rounded" : "pill", "data-state": state, ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }), ...(cardId === undefined ? {} : { "data-card-id": cardId }) };
   if (!interactive) return <div {...attrs} className={classes}>{body}</div>;
   return (
-    <button type="button" role="radio" aria-checked={selected} disabled={disabled} onClick={onSelect} {...attrs} className={classes}>
+    <button ref={ref} type="button" role="radio" aria-checked={selected} disabled={disabled} tabIndex={tabIndex} onKeyDown={onKeyDown} onClick={onSelect} {...attrs} className={classes}>
       {body}
     </button>
   );
