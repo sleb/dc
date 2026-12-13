@@ -780,7 +780,7 @@ test("P12e at FINISHED with the cursor at resolved the last round is read once, 
   const text = first.h.out.join("\n");
   expect(text.match(/Final round:/g)).toHaveLength(1);
   expect(text).toContain("Final round: Round 2:");
-  expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
+  expect(text).toContain("Scores: Bo 2 · Cy 1 (left) · Ada 0 · first to 5");
   expect(stateOf(first.h)["seenResolved"]).toBe(2);
 
   // A second identical look prints the same bytes and writes nothing: the refresh token is not rotated again.
@@ -803,8 +803,10 @@ test("P12e with the cursor behind, the new-rounds loop already covers the final 
   const text = h.out.join("\n");
   expect(text.match(/Final round:/g)).toHaveLength(1);
   expect(text).toContain("Final round: Round 3:");
+  expect(text.match(/Round 3:/g)).toHaveLength(1);
+  expect(text).toContain("  Round 2:");
   expect(text).toContain("The host ended this game");
-  expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
+  expect(text).toContain("Scores: Bo 2 · Cy 1 (left) · Ada 0 · first to 5");
   expect(stateOf(h)["seenResolved"]).toBe(3);
 });
 
@@ -815,7 +817,7 @@ test("P12e a failed final read warns, still prints the standings and exits 0 wit
     expect(r.code).toBe(0);
     expect(reads).toEqual([2]);
     expect(r.h.err.join("\n")).toMatch(/^playtest: .*round 2/m);
-    expect(r.h.out.join("\n")).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
+    expect(r.h.out.join("\n")).toContain("Scores: Bo 2 · Cy 1 (left) · Ada 0 · first to 5");
     expect(r.h.out.join("\n")).not.toContain("Final round:");
     expect(stateOf(r.h)["seenResolved"]).toBe(2);
   }

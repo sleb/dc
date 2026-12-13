@@ -2,7 +2,9 @@
 // view JSON. Pure: a loose-parsed view and the resolved rounds the CLI read in, to plain text lines. The CLI prints them
 // through its redaction. Fields added after a doc was stored (`departure` #126, `pause` #129, `progress` #132) are read
 // with `?? null`, so an older doc formats too. Where the web says the same thing, the words follow `apps/web/src/i18n/en.ts`
-// (`round.departed.*`, `pause.*`, `progress.*`, `departed.*`). Card text is collapsed to one line and never truncated.
+// (`round.departed.*`, `pause.*`, `progress.*`, `departed.*`, `over.*`, `standings.*`). Card text is collapsed to one line
+// and never truncated. #148 adds the target and any seat one win short to the live scores, the write payload shape, and the
+// game-over block: sorted standings, the winner (or the host-ended note) and the last resolved round.
 
 import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
 
@@ -16,10 +18,17 @@ export interface BriefInput {
   older?: { from: number; to: number };
   /** The seat has no cursor yet: the rounds are headed "Last round", not "Since your last look". */
   first?: boolean;
+  /** At FINISHED/ENDED, the last resolved round, when the rounds above did not include it (#148). */
+  finalRound?: RoundDocLoose | null;
 }
+
+/** The game is over: the brief adds the sorted standings, the winner (or the host-ended note) and the last round. */
+export const isGameOver = (phase: string): boolean => phase === "FINISHED" || phase === "ENDED";
 
 const DEPARTED: Record<string, string> = { left: "You left", removed: "The host removed you", gone: "This game has ended for you" };
 const CAUSES: Record<string, string> = { too_few_active: "too few active players", too_few_seated: "too few players seated" };
+/** The write turn names the shape the payload takes (LLD 1 `saveDraft`: `{red, green}`, then `finishWriting`). */
+const SAVE_DRAFT = `command saveDraft --payload '{"red":["<noun>",…],"green":[]}', then command finishWriting`;
 
 /** Whitespace, newlines included, collapsed: one card is one line. */
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -53,7 +62,18 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
       lines.push(`Judge: ${judge}${round.judgeId === youId ? " (you)" : ""}`);
     }
   }
-  lines.push(`Scores: ${view.players.map((p) => `${p.name} ${p.score}${p.status === "left" || p.status === "removed" ? ` (${p.status})` : ""}`).join(" · ")}`);
+  // While the game is live: players[] order, then the target, then any active seat one win short (#148). At
+  // FINISHED/ENDED: score order then joinOrder, the winner (or the host-ended note), and the last resolved round.
+  const over = isGameOver(view.phase);
+  const standings = over ? [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder) : view.players;
+  const oneAway = over ? [] : view.players.filter((p) => p.status === "active" && p.score === view.target - 1).map((p) => p.name);
+  const scores = standings.map((p) => `${p.name} ${p.score}${p.status === "left" || p.status === "removed" ? ` (${p.status})` : ""}`).join(" · ");
+  const tail = [`first to ${view.target}`, oneAway.length > 0 ? `${nameList(oneAway)} one to win` : null].filter((s) => s !== null);
+  lines.push(`Scores: ${scores} · ${tail.join(" · ")}`);
+  if (over) {
+    lines.push(view.winnerId === null ? "The host ended this game" : `Winner: ${view.players.find((p) => p.id === view.winnerId)?.name ?? "a former player"}`);
+    if (input.finalRound !== undefined && input.finalRound !== null) lines.push(`Final round: ${roundLine(input.finalRound, nameOf)}`);
+  }
   const writers = view.players.filter((p) => p.id !== youId && ((p.progress ?? null) !== null || p.cardsLeft !== null));
   if (writers.length > 0) lines.push(`Still writing: ${writers.map(progressLine).join(" · ")}`);
   if (round?.reveal) {
@@ -87,7 +107,7 @@ function turnLine(view: Live, you: Extract<Live, { audience: "player" }>["you"],
       const own = view.players.find((p) => p.id === you.playerId);
       const progress = own?.progress ?? null;
       const owed = progress !== null ? `${progress.saved.red} of ${progress.target.red} red saved` : `${you.cardsLeft?.red ?? own?.cardsLeft?.red ?? 0} red to go`;
-      return `write: ${owed} (saveDraft, then finishWriting)`;
+      return `write: ${owed} (${SAVE_DRAFT})`;
     }
     // A late joiner who finished writing in PLAYING is also `ready`: nobody waits on them (the web's `ready.playing`).
     case "ready": return view.phase === "PLAYING" ? "nothing; you're in, and you'll be dealt in at the next round" : "nothing; you finished writing, waiting for the others";
