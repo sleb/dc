@@ -332,5 +332,8 @@ export const en = {
   "history.play": "{name}: {text}",
   "history.sitOut": "Sat out: {names}",
   "history.link": "History",
+  "round.pitchLabel": "Pitch it (optional)",
+  "round.pitchHint": "Don't say whose card it is",
+  "round.pitchCount": "{n} of {max} characters",
 } as const;
 export type MessageKey = keyof typeof en;

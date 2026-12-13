@@ -1,4 +1,6 @@
 // The hand (LLD 7 sections 7.2, 7.4 and 9.2): pick then confirm, one `confirmSubmission`, no optimistic game state.
+import { TEXT_LIMITS } from "@dc/contracts";
+import { useEffect, useId, useState } from "react";
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
@@ -19,14 +21,25 @@ export function Hand() {
   const selection = useSelection(round?.number ?? 0, round?.phase ?? "", ids);
   const { send, error } = useSend();
   const locked = useLocked("submit");
+  const [pitch, setPitch] = useState("");
+  const pitchId = useId();
+  const roundNumber = round?.number ?? null;
+  // The pitch draft belongs to one round (#151): a new round starts blank, and it is never persisted.
+  useEffect(() => setPitch(""), [roundNumber]);
 
   if (!player) return <Screen id="hand"><Loading /></Screen>;
   if (!round) return <Screen id="hand"><Loading rows={7} /></Screen>;
   const selected = player.you.hand.find((c) => c.id === selection.selected) ?? null;
 
+  const pitchOn = player.settings.variants.pitch;
+  // Code points, as the server counts them (LLD 7 OQ5): the trimmed text, never UTF-16 units and never maxLength.
+  const pitchText = pitch.trim();
+  const pitchLength = [...pitchText].length;
+  const pitchOver = pitchOn && pitchLength > TEXT_LIMITS.pitch;
+
   const play = async () => {
-    if (!selected) return;
-    const outcome = await send("confirmSubmission", { cardId: selected.id });
+    if (!selected || pitchOver) return;
+    const outcome = await send("confirmSubmission", pitchOn && pitchText !== "" ? { cardId: selected.id, pitch: pitchText } : { cardId: selected.id });
     if (outcome.kind === "rejected" && outcome.reason === "STALE") selection.stale();
   };
 
@@ -48,8 +61,25 @@ export function Hand() {
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
+      {pitchOn && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={pitchId} className="text-sm font-medium">{t("round.pitchLabel")}</label>
+          <input
+            id={pitchId}
+            value={pitch}
+            disabled={locked}
+            autoComplete="off"
+            aria-invalid={pitchOver ? true : undefined}
+            aria-describedby={`${pitchId}-hint ${pitchId}-count`}
+            onChange={(e) => setPitch(e.target.value)}
+            className="min-h-11 rounded-lg border border-muted bg-bg px-3"
+          />
+          <span id={`${pitchId}-hint`} className="text-sm text-muted">{t("round.pitchHint")}</span>
+          <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
+        </div>
+      )}
       <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
-        <Button disabled={selected === null || locked} onClick={() => void play()}>
+        <Button disabled={selected === null || locked || pitchOver} onClick={() => void play()}>
           {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
         </Button>
         <SlotStatus slot="submit" />

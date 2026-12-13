@@ -148,7 +148,7 @@ describe("E1 guard order, pinned with combined failures", () => {
 describe("L3 createGame (7.2)", () => {
   test("builds the LOBBY aggregate: version 1, host seat 0 writing with the host's uid, defaults, createdAt = ctx.now, GameCreated", () => {
     const a = accepted(null, { ...CREATE, hostName: "  Hostess  " }, host, { now: 4242 });
-    expect(a.state).toEqual(makeGame({ createdAt: 4242, version: 1, totalJoins: 0, players: [makePlayer(0, { name: "Hostess" })] }));
+    expect(a.state).toEqual(makeGame({ settings: CREATED_SETTINGS, createdAt: 4242, version: 1, totalJoins: 0, players: [makePlayer(0, { name: "Hostess" })] }));
     expect(a.events).toEqual([{ t: "GameCreated", hostPlayerId: pid(0) }]);
     expect(a.aggregateChanged).toBe(true);
     expect(a.deleteGame).toBeUndefined();

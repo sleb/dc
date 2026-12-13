@@ -15,12 +15,12 @@ import type { Of } from "./common";
 import { cleanedText, textRejection } from "./text";
 
 const SETTING_KEYS = ["targetOverride", "profanity", "pack", "variants", "spectators", "writeCountsOverride"] as const satisfies readonly (keyof Settings)[];
-/** A fresh default Settings each call, so no nested object is shared between games. */
+/** A fresh default Settings each call, so no nested object is shared between games. The pitch is on by default (#151, owner decision 2026-12-12); the other variants stay off. */
 const defaultSettings = (): Settings => ({
   targetOverride: null,
   profanity: "on",
   pack: "family",
-  variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false },
+  variants: { pitch: true, writeIn: false, redraw: false, peoplesChoice: false },
   spectators: { enabled: false, vote: false },
   writeCountsOverride: null,
 });

@@ -119,7 +119,7 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     for (const c of cards(v)) for (const p of live("submitting__player-unsubmitted").players) expect(c.textContent).not.toContain(p.name);
     expect(v.queryByRole("button", { name: /^Play "/ })).toBeNull();
     expect(v.queryByRole("button", { name: /redraw/i })).toBeNull();
-    expect(v.queryByLabelText(/pitch/i)).toBeNull(); // the fixture's variant is off (#151 H1)
+    expect(v.getByLabelText(/^pitch/i)).toBeDefined(); // the contract fixtures have every variant on; the off case is in "Hand pitch field" (#151 H1)
   });
 
   test("confirm reads Play \"X\" only once a card is selected and sends exactly one confirmSubmission", async () => {
@@ -181,11 +181,11 @@ describe("Hand pitch field (#151 H1 to H7, LLD 7 sections 7.2, 7.3)", () => {
   const withPitch = (on: boolean, round?: number) => {
     const doc = parsed(FIXTURE);
     const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
-    return { ...doc, view: { ...view, version: view.version + (round === undefined ? 0 : 1), round: round === undefined ? view.round : { ...view.round!, number: round }, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: on } } } } as ViewDocLoose;
+    return { ...doc, view: { ...view, version: view.version + 1, round: round === undefined ? view.round : { ...view.round!, number: round }, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: on } } } } as ViewDocLoose;
   };
   async function open(on = true) {
     const v = await render(FIXTURE);
-    if (on) await v.push(withPitch(true));
+    await v.push(withPitch(on));
     return v;
   }
   const field = (v: { getByLabelText: (n: RegExp) => HTMLElement }) => v.getByLabelText(/^pitch/i) as HTMLInputElement;
