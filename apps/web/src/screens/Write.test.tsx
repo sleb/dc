@@ -357,3 +357,41 @@ describe("Write for a late joiner in a PLAYING pause (#129)", () => {
     expect(w.container.textContent).not.toMatch(/Waiting for [^.]*Name5/);
   });
 });
+
+// The primer (#150): static, always visible, above the red list, and reads nothing from the view.
+describe("Writing primer (#150)", () => {
+  const primer = (v: View) => v.container.querySelector<HTMLElement>('[data-part="writing-primer"]');
+  test("P1 the heading, three round lines and three pairs render for a writer", async () => {
+    const v = await write(manualDraft().runtime);
+    const p = primer(v)!;
+    expect(p).not.toBeNull();
+    expect(within(p).getByRole("heading", { level: 2 })).toBeDefined();
+    expect(p.querySelectorAll("p").length).toBeGreaterThanOrEqual(3);
+    const list = within(p).getByRole("list", { name: /./ });
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Sticky: A melted popsicle", "Overrated: The Mona Lisa", "Dangerous: A slip 'n slide",
+    ]);
+  });
+  test("P2 the primer precedes the red list in DOM order", async () => {
+    const v = await write(manualDraft().runtime);
+    const input = v.container.querySelector("input, textarea")!;
+    expect(primer(v)!.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  test("P3 the primer has no control or tab stop", async () => {
+    const v = await write(manualDraft().runtime);
+    expect(primer(v)!.querySelectorAll("button, a, input, textarea, select, [tabindex]").length).toBe(0);
+  });
+  test("P4 a PLAYING late joiner's live green and other text never reach the primer", async () => {
+    const plain = await write(manualDraft().runtime, "submitting__player-late-joiner-writing");
+    const base = primer(plain)!.textContent;
+    plain.unmount();
+    const doc = packGame("submitting__player-late-joiner-writing");
+    const view = doc.view as LivePlayer;
+    const live = { ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, round: { ...view.round!, green: { ...view.round!.green, text: "Zesty-live-green" } } } } as ViewDocLoose;
+    const v = await write(manualDraft().runtime, "submitting__player-late-joiner-writing");
+    await v.push(live);
+    expect(primer(v)!.textContent).toBe(base);
+    expect(primer(v)!.textContent).not.toContain("Zesty-live-green");
+    expect(primer(v)!.textContent).not.toContain("the green card");
+  });
+});
