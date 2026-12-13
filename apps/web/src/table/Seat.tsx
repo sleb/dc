@@ -10,7 +10,7 @@ const BADGE = "rounded border border-muted px-1 text-[10px] leading-3";
 
 /**
  * One seat: avatar, name, score, public status and the judge and host markers, all as text so colour and motion are never the
- * only signal. A departed seat is faded and still reads. It is placed by the four custom properties that `index.css` picks
+ * only signal. A departed seat fades its avatar only, so its text keeps full contrast. It is placed by the four custom properties that `index.css` picks
  * between by orientation.
  */
 export function Seat({ seat, base, landscape, portrait }: { seat: SeatModel; base: Base; landscape: Point; portrait: Point }) {
@@ -27,10 +27,10 @@ export function Seat({ seat, base, landscape, portrait }: { seat: SeatModel; bas
       {...(seat.isViewer && { "data-viewer": "" })}
       {...(gone && { "data-departed": "" })}
       style={style}
-      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col gap-px overflow-hidden rounded-lg border bg-seat p-1 text-xs text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : "border-muted"} ${gone ? "opacity-60" : ""}`}
+      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col gap-px overflow-hidden rounded-lg border bg-seat p-1 text-xs text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : "border-muted"}`}
     >
       <div className="flex h-7 items-start gap-1">
-        <Avatar id={seat.id} />
+        <span className={gone ? "opacity-60 grayscale" : ""}><Avatar id={seat.id} /></span>
         <span className="flex flex-wrap gap-0.5">
           {seat.isJudge && <span data-badge="judge" className={BADGE}>{t("table.judge")}</span>}
           {seat.isHost && <span data-badge="host" className={BADGE}>{t("table.host")}</span>}
