@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, layoutFor, MEASURED_1280x720, SEAT_LINES_PX, SEAT_PX, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
+import { assignSlots, layoutFor, MEASURED_1280x720, METER_PX, SEAT_LINES_PX, SEAT_PX, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -204,6 +204,11 @@ describe("geometry (V7)", () => {
     expect(Object.values(SEAT_LINES_PX).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(SEAT_PX.h);
     expect(SEAT_LINES_PX.badges).toBeGreaterThanOrEqual(3 * 12 + 2); // three 12 px badges and the gaps between them
     expect(Number(SEAT_LINES_PX.caption)).toBe(3 * 13);
+  });
+  // #160 W9: the writing caption (two 13 px lines) plus the meter and its gap fit the caption slot that exists already.
+  test("W9 two caption lines and the meter fit the 39 px caption slot, so the seat size is unchanged", () => {
+    expect(2 * 13 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
+    expect(SEAT_PX).toEqual({ w: 92, h: 120 });
   });
   test("at 1280x720 the screen's green card ends above the result toast, and the table column fits under the header", () => {
     const m = MEASURED_1280x720;

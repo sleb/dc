@@ -20,6 +20,10 @@ export type TableViewOptions = {
   viewerIndex?: number;
   /** The last seat joined late: status `writing` during PLAYING. */
   lateJoiner?: boolean;
+  /** Seats (WRITING only) that finished writing: status `ready`, no progress (#160). */
+  ready?: number[];
+  /** Replaces a writing seat's saved red count (#160); its target stays 10. */
+  saved?: Record<number, number>;
   /** Replaces the generated `players[]` entries' names (index to name). */
   names?: Record<number, string>;
 };
@@ -34,13 +38,14 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
   const departed = new Set(o.departed ?? []);
   const playing = phase === "PLAYING";
   const writingNow = (i: number) => phase === "WRITING" || (playing && o.lateJoiner === true && i === n - 1);
+  const writingSeat = (i: number) => writingNow(i) && !departed.has(i) && !(o.ready?.includes(i) === true);
   const players = Array.from({ length: n }, (_, i) => ({
     id: pid(i), name: o.names?.[i] ?? `Name${i}`, joinOrder: i,
-    status: departed.has(i) ? "left" : writingNow(i) ? "writing" : "active",
+    status: departed.has(i) ? "left" : o.ready?.includes(i) === true && phase === "WRITING" ? "ready" : writingNow(i) ? "writing" : "active",
     isHost: i === 0, score: departed.has(i) ? 0 : i % 4,
-    cardsLeft: writingNow(i) && !departed.has(i) ? { red: 7, green: 0 } : null,
+    cardsLeft: writingSeat(i) ? { red: 7, green: 0 } : null,
     departure: departed.has(i) ? { round: 2, withdrawn: i === 3 } : null,
-    progress: writingNow(i) && !departed.has(i) ? { saved: { red: 3, green: 0 }, target: { red: 10, green: 0 } } : null,
+    progress: writingSeat(i) ? { saved: { red: o.saved?.[i] ?? 3, green: 0 }, target: { red: 10, green: 0 } } : null,
   }));
   const submitter = Math.min(2, n - 1) === judge ? 0 : Math.min(2, n - 1);
   const submitted = playing ? [pid(submitter)] : [];

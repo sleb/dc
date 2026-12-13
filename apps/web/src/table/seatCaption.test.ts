@@ -12,7 +12,23 @@ describe("seatCaption", () => {
   test("lobby, writing and ready", () => {
     expect(seatCaption(seat(), "lobby")).toBe("Joined");
     expect(seatCaption(seat({ status: "writing" }), "writing")).toBe("Writing");
-    expect(seatCaption(seat({ status: "ready" }), "writing")).toBe("Ready");
+  });
+  // #160 W1: the writing caption is the saved red count against the target, from `progress` alone (never `cardsLeft`, never a draft).
+  test.each([
+    [{ saved: { red: 3, green: 0 }, target: { red: 10, green: 0 } }, "Writing 3 of 10"],
+    [{ saved: { red: 0, green: 0 }, target: { red: 10, green: 0 } }, "Writing 0 of 10"],
+    [{ saved: { red: 10, green: 4 }, target: { red: 10, green: 8 } }, "Writing 10 of 10"],
+    [null, "Writing"],
+  ])("W1 a writing seat with progress %j reads %s", (progress, text) => {
+    expect(seatCaption(seat({ status: "writing", progress }), "writing")).toBe(text);
+  });
+  test("W1 a finished seat reads Finished writing, whatever its progress", () => {
+    expect(seatCaption(seat({ status: "ready" }), "writing")).toBe("Finished writing");
+    expect(seatCaption(seat({ status: "ready", progress: { saved: { red: 1, green: 0 }, target: { red: 10, green: 0 } } }), "writing")).toBe("Finished writing");
+  });
+  test("W1 a late joiner keeps Dealt in next round even with progress", () => {
+    const progress = { saved: { red: 2, green: 0 }, target: { red: 10, green: 0 } };
+    expect(seatCaption(seat({ status: "writing", progress }), "submitting")).toBe("Dealt in next round");
   });
   test("submitting: the judge is thinking, a player who played shows a face-down card, others are choosing", () => {
     expect(seatCaption(seat({ isJudge: true }), "submitting")).toBe("Thinking");

@@ -395,3 +395,16 @@ describe("Writing primer (#150)", () => {
     expect(primer(v)!.textContent).not.toContain("the green card");
   });
 });
+
+// #160 W4: with the table beside it, Write still names its rows and counter, and only the viewer's own draft is on the page.
+describe("Write beside the table (#160)", () => {
+  test("W4 own draft text is the only draft text in the DOM, and the rows, counter and Finish keep their names", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    await type(v, "Red card 1", "My own sentinel draft");
+    expect((v.getByLabelText("Red card 1") as HTMLInputElement).value).toBe("My own sentinel draft");
+    expect(v.getByText("21 of 80 characters")).toBeDefined();
+    expect(v.getByRole("button", { name: "Finish writing" })).toBeDefined();
+    expect(v.container.textContent).not.toContain("SECRET-HAND");
+  });
+});

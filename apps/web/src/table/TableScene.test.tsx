@@ -5,6 +5,7 @@ import { renderGame } from "../../test/game";
 import { HAND_MARKER, pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
+import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
 import { parsed } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
 import { Seat } from "./Seat";
@@ -210,5 +211,88 @@ describe("TableScene (V4)", () => {
     const v = await renderGame(<TableScene><Screen id="probe"><h1>Probe</h1></Screen></TableScene>, null);
     expect(v.container.querySelector("[data-table-scene]")).toBeNull();
     expect(v.getByRole("heading", { name: "Probe" })).toBeDefined();
+  });
+});
+
+// #160 (LLD 7 section 7.1a, as built in 6.4): each writing seat shows its saved count and a meter, from `progress` alone.
+/** The committed writing fixtures predate 5.13 and carry a green write target; a pack game composes green 0 (as Write.test does). */
+async function packWrite(fixture: string) {
+  const v = await renderGame(<GameBody gameId="g" />, fixture);
+  const doc = parsed(fixture);
+  const view = doc.view as unknown as { version: number; you: { writeTarget: object | null; cardsLeft: object | null } };
+  const you = { ...view.you, writeTarget: view.you.writeTarget === null ? null : { ...view.you.writeTarget, green: 0 }, cardsLeft: view.you.cardsLeft === null ? null : { ...view.you.cardsLeft, green: 0 } };
+  await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, you } } as unknown as ViewDocLoose);
+  return v;
+}
+
+describe("writing scene seats (#160)", () => {
+  const meters = (li: Element) => [...li.querySelectorAll("[role='meter']")];
+  test("W2 a writing seat has a named meter 0 to target at the saved count; none on finished, other bases or a late joiner", async () => {
+    const v = await scene({ n: 4, phase: "WRITING", ready: [3], saved: { 0: 4, 1: 0, 2: 10 } });
+    const [a, b, c, d] = seats(v.container);
+    const m = meters(a!)[0]!;
+    expect(m.getAttribute("aria-valuenow")).toBe("4");
+    expect(m.getAttribute("aria-valuemin")).toBe("0");
+    expect(m.getAttribute("aria-valuemax")).toBe("10");
+    expect(m.getAttribute("aria-label")).toContain("Name0");
+    expect(meters(b!)[0]!.getAttribute("aria-valuenow")).toBe("0");
+    expect(meters(c!)[0]!.getAttribute("aria-valuenow")).toBe("10");
+    expect(a!.querySelector("[data-caption]")!.textContent).toBe("Writing 4 of 10");
+    expect(meters(d!).length).toBe(0);
+    expect(d!.querySelector("[data-caption]")!.textContent).toContain("Finished writing");
+    for (const o of [{ phase: "LOBBY" }, { phase: "PLAYING", roundPhase: "SUBMITTING" }, { phase: "PLAYING", roundPhase: "JUDGING" }, { phase: "FINISHED" }] as const) {
+      const w = await scene({ n: 4, ...o });
+      expect(w.container.querySelectorAll("[role='meter']").length).toBe(0);
+      w.unmount();
+    }
+    const late = await scene({ n: 5, phase: "PLAYING", lateJoiner: true });
+    expect(late.container.querySelectorAll("[role='meter']").length).toBe(0);
+    const gone = await scene({ n: 4, phase: "WRITING", departed: [1] });
+    expect(meters(seats(gone.container)[1]!).length).toBe(0);
+  });
+
+  test("W3 counts only: the DOM holds each seat's progress numbers, never cardsLeft or the viewer's hand", async () => {
+    const v = await scene({ n: 4, phase: "WRITING", saved: { 0: 1, 1: 2, 3: 9 } });
+    const captions = seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent);
+    expect(captions).toEqual(["Writing 1 of 10", "Writing 2 of 10", "Writing 3 of 10", "Writing 9 of 10"]);
+    expect(v.container.querySelector("ol[aria-label='Seats at the table']")!.textContent).not.toContain("7 of");
+    expect(v.container.textContent).not.toContain(HAND_MARKER);
+  });
+
+  test("W7 a rev-5 doc without progress renders a plain Writing caption and no meter", async () => {
+    const doc = tableView({ n: 4, phase: "WRITING" });
+    const view = doc.view as unknown as { players: Array<Record<string, unknown>> };
+    const old = { ...doc, view: { ...view, players: view.players.map(({ progress: _p, ...rest }) => rest) } };
+    const v = await renderGame(<TableScene><Screen id="probe"><h1>Probe</h1></Screen></TableScene>, null);
+    await v.push(ViewDocLooseSchema.parse(old));
+    expect(seats(v.container)[0]!.querySelector("[data-caption]")!.textContent).toBe("Writing");
+    expect(v.container.querySelectorAll("[role='meter']").length).toBe(0);
+  });
+
+  test("W6 the table, the primer and the Write screen share one scene: the late joiner caption and banner, no meter", async () => {
+    const v = await packWrite("submitting__player-late-joiner-writing");
+    expect(v.container.querySelector("[data-table-scene]")).not.toBeNull();
+    await v.findByText("You joined a game in progress. Write your cards, then you'll be dealt in next round");
+    expect(v.container.querySelectorAll("[role='meter']").length).toBe(0);
+    expect(v.container.textContent).toContain("Dealt in next round");
+    expect(await v.findByText("You joined a game in progress. Write your cards, then you'll be dealt in next round")).toBeDefined();
+  });
+
+  test("W8 the primer precedes the red list inside the scene", async () => {
+    const v = await packWrite("writing__player-writer");
+    const primer = await v.findByText("How a round works");
+    const list = v.container.querySelector("[data-screen='write'] input")!;
+    expect(primer).not.toBeNull();
+    expect(before(primer, list)).toBe(true);
+  });
+
+  test("W5 a finished seat reads Finished writing and Ready renders in the scene", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "writing__player-finished");
+    expect(await v.findByRole("heading", { name: "You're ready" })).toBeDefined();
+    expect(v.container.querySelector("[data-screen='ready']")).not.toBeNull();
+    const mine = v.container.querySelector("[data-viewer]")!;
+    expect(mine.querySelector("[data-caption]")!.textContent).toContain("Finished writing");
+    expect(mine.querySelector("[role='meter']")).toBeNull();
+    expect(v.getByRole("heading", { name: "You're ready" })).toBeDefined();
   });
 });
