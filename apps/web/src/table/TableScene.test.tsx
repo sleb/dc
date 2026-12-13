@@ -356,7 +356,7 @@ describe("face-down card on a seat that has played (HT6, HT7)", () => {
     expect(v.container.textContent).not.toContain(HAND_MARKER);
     expect(v.container.textContent!.split(`You played: ${SUBMISSION_MARKER}`)).toHaveLength(2);
     expect(v.container.querySelectorAll("main")).toHaveLength(1);
-    expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(2);
+    expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(1);
     expect(v.container.querySelector("[data-viewer] [data-facedown]")).not.toBeNull();
   });
 });

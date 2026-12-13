@@ -19,6 +19,8 @@ export function Seat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
   } as CSSProperties;
   const caption = seatCaption(seat, base);
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
+  // A face-down card in the pool (#161): only while submitting, from the public `submittedBy` alone; judging shows none, so a card never says whose it is.
+  const facedown = !gone && base === "submitting" && seat.played;
   const finished = !gone && base === "writing" && seat.status === "ready";
   return (
     <li
@@ -31,6 +33,7 @@ export function Seat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
     >
       <div className="flex items-start gap-0.5" style={{ height: SEAT_LINES_PX.badges }}>
         <span className={gone ? "opacity-60 grayscale" : ""}><Avatar id={seat.id} size={24} /></span>
+        {facedown && <span data-facedown aria-hidden="true" className="absolute left-1 top-[30px] h-3 w-2 rounded-[2px] border border-card-red-text bg-card-red" />}
         <span data-badges className="flex flex-col items-start gap-px">
           {seat.isJudge && <span data-badge="judge" className={BADGE}>{t("table.judge")}</span>}
           {seat.leader && <span data-badge="leader" className={BADGE}>{t("standings.leader")}</span>}
