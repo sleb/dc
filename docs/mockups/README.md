@@ -79,3 +79,15 @@ HEIGHT=$("$CHROME" --headless=new --disable-gpu --window-size=1500,1300 \
 - Never put an owner on an unrevealed card. The judge's “Yours” tag and the result panel's names
   are the only places ownership appears.
 - Keep card text wrapping and never truncate it; the narrowest card here is about 160 px.
+
+## M6 table mockups
+
+`m6-table-ui.html` is a gallery for M6, Polished table UI: pixel-art seats around a felt table for the
+lobby, writing (with the #150 primer), deal and green-card flip, hand with the #151 pitch field,
+submitted, judging as a player and as the judge, winner and score tick, pause and departure, game over,
+a ten-seat spectator, table talk (#147), the host pitch switch (6.5a), a landscape frame, the 3/4/10
+seat layouts (#145) and the view-diff motion map (#144). Same tokens, mock data and `?theme=dark` /
+`?screen=<id>` parameters as `game-ui.html`; ids: `lobby`, `writing`, `deal`, `hand`, `submitted`,
+`judging`, `judge-pick`, `result`, `pause`, `over`, `spectator-10`, `talk`, `host-pitch`, `landscape`,
+`layouts`, `motion`. Previews: `preview/m6-table-ui-{light,dark}.png`. These are proposals; the pixel
+style is not taken from the #53 playtest screenshot, and LLD 7 wins on any disagreement.
