@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Cuts — M6 notification UI mockups</title>
+<style>
+  /* ---------- tokens (LLD 7 section 9.1) ---------- */
+  :root {
+    --bg: #EFEEE8;
+    --surface: #FAFAF7;
+    --raised: #FFFFFF;
+    --text: #1A1A1A;
+    --muted: #5C5C57;
+    --line: #E1E0D8;
+    --soft: #ECEBE3;
+    --red: #B3261E;
+    --green: #1B6B3A;
+    --focus: #2457D6;
+    --accent: #9A5B08;
+    --ink: #1A1A1A;
+    --ink-text: #FFFFFF;
+    --good-soft: #E4F0E8;
+    --danger-soft: #F8E7E5;
+    --shadow: 0 1px 2px rgba(26, 26, 26, .06), 0 8px 24px rgba(26, 26, 26, .06);
+    --bezel: #17171A;
+    --bezel-2: #3C3C42;
+    --gallery-text: #26261F;
+    --gallery-muted: #66665D;
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    --bg: #0C0C0C;
+    --surface: #121212;
+    --raised: #1B1B1A;
+    --text: #F2F2EE;
+    --muted: #B4B4AE;
+    --line: #2B2B29;
+    --soft: #232322;
+    --focus: #8AB4FF;
+    --accent: #F5C26B;
+    --ink: #F2F2EE;
+    --ink-text: #121212;
+    --good-soft: #17301F;
+    --danger-soft: #3A1B19;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
+    --gallery-text: #F2F2EE;
+    --gallery-muted: #A9A9A2;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--gallery-text);
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 0 24px 96px;
+  }
+
+  /* ---------- page chrome ---------- */
+  .page-head {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 40px 0 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .page-head h1 { margin: 0; font-size: 34px; letter-spacing: -0.02em; }
+  .page-head p { margin: 8px 0 0; color: var(--gallery-muted); max-width: 62ch; line-height: 1.5; }
+  .page-head code { font-size: .92em; background: var(--soft); color: var(--gallery-text); padding: 1px 5px; border-radius: 4px; }
+  .head-tools { display: flex; gap: 10px; align-items: center; }
+  .tool-btn {
+    appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--gallery-text);
+    font: inherit; font-size: 14px; font-weight: 600; padding: 9px 14px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; min-height: 40px;
+  }
+  .tool-btn:hover { border-color: var(--gallery-muted); }
+  .tool-btn svg { width: 16px; height: 16px; }
+
+  .legend {
+    max-width: 1440px; margin: 18px auto 0; padding: 14px 18px;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+    display: flex; flex-wrap: wrap; gap: 8px 26px; color: var(--gallery-muted); font-size: 14px;
+  }
+  .legend b { color: var(--gallery-text); font-weight: 600; }
+
+  main { max-width: 1440px; margin: 0 auto; }
+  .group {
+    margin: 56px 0 4px;
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  .group h2 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  .group span { color: var(--gallery-muted); font-size: 14px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(414px, 1fr));
+    gap: 46px 34px;
+    padding-top: 26px;
+    justify-items: center;
+  }
+  figure.mock { margin: 0; width: 390px; max-width: 100%; }
+  figure.mock figcaption { margin-top: 20px; }
+  figure.mock figcaption strong { display: block; font-size: 15px; font-weight: 650; }
+  figure.mock figcaption span { display: block; margin-top: 3px; color: var(--gallery-muted); font-size: 13px; line-height: 1.45; }
+
+  /* ---------- device ---------- */
+  .phone {
+    width: 390px; height: 844px; max-width: 100%;
+    background: var(--surface); color: var(--text);
+    border-radius: 46px; overflow: hidden; position: relative;
+    display: flex; flex-direction: column;
+    box-shadow: 0 0 0 10px var(--bezel), 0 0 0 12px var(--bezel-2), 0 34px 64px -18px rgba(0,0,0,.45);
+    font-size: 16px; line-height: 1.35;
+  }
+  .statusbar {
+    height: 30px; flex: 0 0 30px; display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 26px 3px; font-size: 12px; font-weight: 650; color: var(--text);
+  }
+  .statusbar .right { display: flex; align-items: center; gap: 5px; }
+  .statusbar svg { width: 15px; height: 11px; fill: currentColor; }
+
+  .appbar {
+    flex: 0 0 52px; display: flex; align-items: center; gap: 10px;
+    padding: 0 12px 0 8px; border-bottom: 1px solid var(--line);
+  }
+  .appbar .title { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .appbar .title small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .brand { font-size: 19px; font-weight: 800; letter-spacing: -0.03em; flex: 1; }
+  .iconbtn {
+    appearance: none; border: 0; background: transparent; color: var(--text);
+    width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; cursor: pointer; flex: none;
+  }
+  .iconbtn:hover { background: var(--soft); }
+  .ico { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.sm { width: 15px; height: 15px; }
+
+  .body {
+    flex: 1; min-height: 0; padding: 14px 16px 24px;
+    display: flex; flex-direction: column; gap: 12px;
+    overflow: hidden;
+  }
+  .body.center { justify-content: center; align-items: center; text-align: center; gap: 14px; }
+  .body.tight { gap: 10px; }
+  .spacer { flex: 1; }
+
+  h1.screen-title { margin: 0; font-size: 24px; font-weight: 750; letter-spacing: -0.02em; }
+  h2.section { margin: 8px 0 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  p.lede { margin: 0; color: var(--muted); font-size: 15px; }
+  p.copy { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .center-text { text-align: center; }
+
+  /* ---------- cards ---------- */
+  .card {
+    color: #fff; padding: 13px 15px; font-size: 18px; line-height: 1.3;
+    position: relative; overflow-wrap: anywhere; text-align: left;
+    display: flex; flex-direction: column; gap: 8px; justify-content: center;
+  }
+  .card.red { background: var(--red); border-radius: 8px; box-shadow: 0 2px 0 rgba(0,0,0,.14); }
+  /* Arch top: a fixed 26px top radius and 12px bottom at every width (LLD 7 section 9.1; #113). Never a full/pill radius. */
+  .card.green {
+    background: var(--green); border-radius: 26px 26px 12px 12px;
+    box-shadow: 0 2px 0 rgba(0,0,0,.16); font-size: 22px; font-weight: 550;
+  }
+  .card .kind {
+    display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+    font-size: 10px; font-weight: 800; letter-spacing: .14em;
+    padding: 2px 7px; background: rgba(255,255,255,.2); color: #fff;
+  }
+  .card.red .kind { border-radius: 3px; }
+  .card.green .kind { border-radius: 999px; }
+  .kind .glyph { width: 7px; height: 7px; background: #fff; display: inline-block; }
+  .card.red .kind .glyph { border-radius: 1px; }
+  .card.green .kind .glyph { border-radius: 50%; }
+  .card .cardtext { font-weight: 550; }
+  .card.red.blank { background: transparent; border: 1.5px dashed var(--line); color: var(--muted); box-shadow: none; }
+
+  .green-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .green-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .green-meta b { color: var(--text); font-weight: 650; }
+
+  /* live standings strip (#142) */
+  .standings-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: -2px 0 4px; font-size: 12px; color: var(--muted); }
+  .standings-line b { color: var(--text); font-weight: 650; }
+  /* hand */
+  .hand-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .hand-head span:first-child { font-size: 14px; font-weight: 650; }
+  .hand-head span:last-child { font-size: 12px; color: var(--muted); }
+  .hand { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+  .hand .card { min-height: 86px; cursor: pointer; }
+  .hand .card.selected {
+    transform: translateY(-4px);
+    outline: 3px solid var(--focus); outline-offset: 2px;
+    box-shadow: 0 6px 14px rgba(0,0,0,.22);
+  }
+  .hand .card .check {
+    position: absolute; top: -9px; right: -7px; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--focus); color: #fff; display: grid; place-items: center;
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+  .hand .card .check svg { width: 14px; height: 14px; stroke: #fff; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .hand .card .kind { font-size: 9px; }
+
+  /* progress */
+  .progress { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pchip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+    border-radius: 999px; background: var(--soft); color: var(--text);
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  .pchip.done { background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .pchip.done { color: #8FD3A7; }
+  .pchip.done svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .pchip.waiting { background: var(--soft); color: var(--muted); }
+  .pchip.waiting .dot { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; }
+  .pchip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  /* fields and buttons */
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > span { font-size: 13px; font-weight: 650; color: var(--muted); }
+  .field input {
+    font: inherit; font-size: 16px; color: var(--text); background: var(--raised);
+    border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; min-height: 50px; width: 100%;
+  }
+  .field input::placeholder { color: var(--muted); opacity: .8; }
+  .field.code input { font-size: 26px; font-weight: 800; letter-spacing: .3em; text-transform: uppercase; text-align: center; }
+  .btn {
+    appearance: none; font: inherit; font-size: 16px; font-weight: 650;
+    min-height: 50px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; cursor: pointer;
+  }
+  .btn.primary { background: var(--ink); color: var(--ink-text); }
+  .btn.primary:disabled { background: var(--soft); color: var(--muted); cursor: default; }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+  .btn.small-btn { min-height: 38px; font-size: 13px; border-radius: 10px; width: auto; padding: 0 12px; }
+  .btn.danger { background: transparent; color: #C0392B; border-color: color-mix(in srgb, #C0392B 40%, transparent); }
+  [data-theme="dark"] .btn.danger { color: #F08A7E; border-color: color-mix(in srgb, #F08A7E 40%, transparent); }
+  .btn.linkish { background: transparent; color: var(--focus); min-height: 36px; font-size: 14px; width: auto; padding: 0 6px; }
+  .bottombar {
+    flex: none; border-top: 1px solid var(--line); background: var(--surface);
+    padding: 10px 16px max(18px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .bottombar .row { display: flex; gap: 10px; align-items: center; }
+  .bottombar .hint { font-size: 12px; color: var(--muted); text-align: center; }
+  .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 2px 0; }
+  .divider::before, .divider::after { content: ""; height: 1px; background: var(--line); flex: 1; }
+  .textlink { appearance: none; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--focus); text-decoration: none; cursor: pointer; }
+
+  /* generic rows and panels */
+  .panel { border: 1px solid var(--line); background: var(--raised); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .panel.soft { background: var(--soft); border-color: transparent; }
+  .panel.flat { background: transparent; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row.between { justify-content: space-between; }
+  .row .grow { flex: 1; min-width: 0; }
+  .avatar {
+    width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    font-size: 12px; font-weight: 750; color: #fff; letter-spacing: .02em;
+  }
+  .avatar.sm { width: 27px; height: 27px; font-size: 10px; }
+  .avatar.lg { width: 54px; height: 54px; font-size: 17px; }
+  .a1 { background: #6B4E9E; } .a2 { background: #2C6E8F; } .a3 { background: #8A5A2B; }
+  .a4 { background: #3E7A57; } .a5 { background: #9E4B63; } .a6 { background: #56618F; }
+  .name { font-size: 15px; font-weight: 600; }
+  .sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .tag {
+    font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 6px; background: var(--soft); color: var(--muted);
+  }
+  .tag.host { background: var(--ink); color: var(--ink-text); }
+  .tag.you { background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .tag.you { color: #8FD3A7; }
+  .tag.red { background: var(--red); color: #fff; }
+  .tag.green { background: var(--green); color: #fff; }
+
+  .list { display: flex; flex-direction: column; }
+  .list-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .list-item:last-child { border-bottom: 0; }
+  .split { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700;
+    letter-spacing: .02em; padding: 5px 9px; border-radius: 999px; background: var(--soft); color: var(--muted);
+    white-space: nowrap;
+  }
+  .chip.live { background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .chip.live { color: #8FD3A7; }
+  .chip.live .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .chip.offline { background: var(--danger-soft); color: #A33A2E; }
+  [data-theme="dark"] .chip.offline { color: #F08A7E; }
+
+  .banner {
+    display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    color: var(--text); font-size: 13px; line-height: 1.4;
+  }
+  .banner .ico { flex: none; margin-top: 1px; color: var(--accent); }
+  .banner b { display: block; font-size: 13px; }
+  .banner .actions { display: flex; gap: 6px; margin-top: 7px; }
+  .banner .btn { width: auto; min-height: 34px; font-size: 12px; padding: 0 11px; border-radius: 9px; }
+
+  .write-row { display: flex; align-items: center; gap: 9px; }
+  .write-row .num { width: 16px; font-size: 12px; color: var(--muted); text-align: right; flex: none; }
+  .write-row input {
+    font: inherit; font-size: 15px; color: var(--text); background: var(--raised);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; flex: 1; min-width: 0;
+  }
+  .write-row .remove {
+    appearance: none; border: 0; background: transparent; color: var(--muted); width: 30px; height: 30px;
+    border-radius: 8px; display: grid; place-items: center; cursor: pointer; flex: none;
+  }
+  .write-row .remove:hover { background: var(--soft); color: var(--text); }
+
+  .reveal-list { display: flex; flex-direction: column; gap: 9px; }
+  .reveal-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    background: var(--red); color: #fff; border: 0; border-radius: 8px; padding: 11px 12px;
+    font: inherit; font-size: 16px; font-weight: 550; line-height: 1.3; min-height: 50px; position: relative;
+    box-shadow: 0 2px 0 rgba(0,0,0,.14); cursor: pointer;
+  }
+  .reveal-item .radio {
+    width: 19px; height: 19px; border-radius: 50%; border: 2px solid rgba(255,255,255,.72);
+    flex: none; display: grid; place-items: center;
+  }
+  .reveal-item .radio i { width: 9px; height: 9px; border-radius: 50%; background: #fff; display: none; }
+  .reveal-item.is-selected { transform: translateY(-2px); outline: 3px solid var(--focus); outline-offset: 2px; }
+  .reveal-item.is-selected .radio { border-color: #fff; background: #fff; }
+  .reveal-item.is-selected .radio i { display: block; background: var(--red); }
+  .reveal-item .body-text { flex: 1; min-width: 0; }
+  .reveal-item .pitch { display: block; font-size: 12px; font-weight: 400; font-style: italic; opacity: .9; margin-top: 2px; }
+  .reveal-item.readonly { opacity: .92; }
+  .reveal-item .yours {
+    font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    background: #fff; color: var(--red); padding: 3px 6px; border-radius: 4px; flex: none;
+  }
+  .reveal-item.is-muted { filter: saturate(.55) brightness(.92); }
+
+  .big-code { display: flex; gap: 8px; justify-content: center; }
+  .big-code span {
+    width: 54px; height: 64px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line);
+    display: grid; place-items: center; font-size: 26px; font-weight: 800; letter-spacing: 0;
+  }
+
+  .score-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .score-row .pts { font-size: 16px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .score-row .bar { flex: 1; height: 7px; background: var(--soft); border-radius: 999px; overflow: hidden; }
+  .score-row .bar i { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+
+  .feed-item { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .feed-item:last-child { border-bottom: 0; }
+  .feed-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .feed-head .round { font-weight: 700; color: var(--text); }
+  .mini-green {
+    background: var(--green); color: #fff; border-radius: 12px 12px 6px 6px;
+    padding: 5px 10px; font-size: 13px; font-weight: 600; display: inline-block; align-self: flex-start;
+  }
+  .mini-red {
+    background: var(--red); color: #fff; border-radius: 5px; padding: 4px 8px;
+    font-size: 12px; font-weight: 600; display: inline-block;
+  }
+  .feed-play { font-size: 13px; color: var(--muted); }
+  .feed-play b { color: var(--text); font-weight: 600; }
+  .vote-btn {
+    align-self: flex-start; appearance: none; border: 1px solid var(--line); background: transparent;
+    color: var(--text); font: inherit; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer; min-height: 32px;
+  }
+  .vote-btn.on { background: var(--good-soft); color: var(--green); border-color: transparent; }
+  [data-theme="dark"] .vote-btn.on { color: #8FD3A7; }
+
+  .podium { display: flex; align-items: flex-end; justify-content: center; gap: 12px; padding-top: 6px; }
+  .podium .step { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; }
+  .podium .step .place { font-size: 10px; font-weight: 800; letter-spacing: .1em; color: var(--muted); }
+  .podium .step .slot {
+    width: 100%; border-radius: 10px 10px 4px 4px; background: var(--soft);
+    display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center;
+  }
+  .podium .step .slot .mini-red { font-size: 11px; }
+  .podium .gold .slot { height: 86px; background: color-mix(in srgb, #C9A227 24%, var(--soft)); }
+  .podium .silver .slot { height: 66px; }
+  .podium .bronze .slot { height: 50px; background: color-mix(in srgb, #B87333 18%, var(--soft)); }
+
+  .toggle { width: 44px; height: 26px; border-radius: 999px; background: var(--green); position: relative; flex: none; }
+  .toggle::after { content: ""; position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+  .toggle.off { background: var(--soft); }
+  .toggle.off::after { right: auto; left: 3px; background: var(--surface); border: 1px solid var(--line); }
+
+  .check-chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--raised);
+    font-size: 13px; font-weight: 600; color: var(--muted);
+  }
+  .check-chip.on { border-color: transparent; background: var(--good-soft); color: var(--green); }
+  [data-theme="dark"] .check-chip.on { color: #8FD3A7; }
+  .check-chip .box {
+    width: 17px; height: 17px; border-radius: 5px; border: 1.5px solid currentColor;
+    display: grid; place-items: center; flex: none;
+  }
+  .check-chip.on .box { background: currentColor; border-color: currentColor; }
+  .check-chip .box svg { width: 11px; height: 11px; fill: none; stroke: var(--surface); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  .stepper {
+    display: inline-flex; align-items: center; border: 1px solid var(--line);
+    border-radius: 10px; overflow: hidden; background: var(--raised); flex: none;
+  }
+  .stepper button {
+    appearance: none; border: 0; background: transparent; color: var(--text);
+    width: 38px; height: 38px; font: inherit; font-size: 19px; cursor: pointer;
+  }
+  .stepper span { min-width: 30px; text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+  .spinner { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--soft); border-top-color: var(--green); }
+  @media (prefers-reduced-motion: no-preference) { .spinner { animation: spin 1s linear infinite; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .step-num {
+    width: 22px; height: 22px; border-radius: 50%; background: var(--surface);
+    border: 1px solid var(--line); display: grid; place-items: center;
+    font-size: 11px; font-weight: 750; flex: none;
+  }
+  .center-art { width: 64px; height: 64px; border-radius: 20px; background: var(--soft); display: grid; place-items: center; color: var(--muted); }
+  .center-art .ico { width: 28px; height: 28px; }
+
+  @media (max-width: 900px) {
+    body { padding: 0 14px 64px; }
+    .page-head { padding-top: 26px; }
+    .grid { grid-template-columns: 1fr; gap: 40px; }
+    .phone { transform-origin: top center; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .phone { transition: box-shadow .2s ease; }
+  }
+
+  /* ---------- M6 additions ---------- */
+  .bellchip { position: relative; }
+  .bellchip.off { color: var(--muted); }
+  .bellchip.on { color: var(--green); }
+  [data-theme="dark"] .bellchip.on { color: #8FD3A7; }
+  .bellchip.x { color: var(--red); }
+  [data-theme="dark"] .bellchip.x { color: #F08A7E; }
+  .iconbtn.sm { width: 28px; height: 28px; font-size: 14px; color: var(--muted); }
+  .banner.prompt { background: var(--raised); border-color: var(--line); }
+  .banner.prompt .ico { color: var(--text); }
+  .banner.ok { background: var(--good-soft); border-color: transparent; }
+  .banner.ok .ico { color: var(--green); }
+  [data-theme="dark"] .banner.ok .ico { color: #8FD3A7; }
+  .banner.turn { background: var(--ink); color: var(--ink-text); border-color: transparent; align-items: center; font-size: 15px; font-weight: 650; }
+  .banner.turn .ico { color: var(--ink-text); margin-top: 0; }
+  .banner.turn .iconbtn { color: var(--ink-text); opacity: .75; }
+  .banner.warn { background: var(--danger-soft); border-color: color-mix(in srgb, var(--red) 28%, transparent); }
+  .banner.warn .ico { color: var(--red); }
+  [data-theme="dark"] .banner.warn .ico { color: #F08A7E; }
+  .banner.muted { background: var(--soft); border-color: transparent; }
+  .banner.muted .ico { color: var(--muted); }
+  .banner .btn.linkish { min-height: 34px; }
+  .banner .btn.primary { background: var(--ink); color: var(--ink-text); }
+  .banner.working .spinner.sm { width: 18px; height: 18px; border-width: 2.5px; flex: none; margin-top: 1px; }
+  .toggle.disabled { opacity: .45; }
+  .inl { font-weight: 700; }
+
+  /* sheet */
+  .phone .dimmed { filter: none; }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface);
+    border-radius: 24px 24px 0 0; padding: 10px 18px 28px; display: flex; flex-direction: column; gap: 12px;
+    box-shadow: 0 -10px 30px rgba(0,0,0,.25);
+  }
+  .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--line); align-self: center; }
+  .sheetstep { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); }
+  .sheetstep .step-num { background: var(--ink); color: var(--ink-text); border: 0; width: 24px; height: 24px; font-size: 12px; }
+
+  /* lock screen */
+  .phone.lock, .phone.home {
+    background: linear-gradient(165deg, #243B6B 0%, #5A3A7E 52%, #C2587A 100%); color: #fff;
+  }
+  .phone.lock .statusbar, .phone.home .statusbar { color: #fff; }
+  .lockclock { text-align: center; margin-top: 54px; }
+  .lockclock .date { font-size: 17px; font-weight: 600; opacity: .9; }
+  .lockclock .time { font-size: 84px; font-weight: 300; letter-spacing: -.03em; line-height: 1.05; }
+  .pstack { margin: 30px 12px 0; display: flex; flex-direction: column; gap: 8px; }
+  .lockbar { display: flex; justify-content: space-between; padding: 0 40px 36px; }
+  .lockbar .lk { width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.2); }
+  .push {
+    display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px;
+    background: rgba(250,250,250,.78); color: #111; border-radius: 20px;
+    backdrop-filter: blur(14px);
+  }
+  .push .pico { width: 38px; height: 38px; border-radius: 9px; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; flex: none; }
+  .push .grow { flex: 1; min-width: 0; }
+  .push b { font-size: 14px; font-weight: 650; }
+  .push .when { font-size: 12px; color: #55555A; }
+  .push .pbody { font-size: 14px; line-height: 1.35; color: #222; margin-top: 1px; }
+  .push .row.between { display: flex; justify-content: space-between; align-items: baseline; }
+
+  /* catalogue */
+  figure.mock.wide { width: 100%; max-width: 860px; grid-column: 1 / -1; }
+  .catalog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 18px 18px 8px; }
+  .catalog h3 { margin: 0 0 12px; font-size: 16px; }
+  .catalog .cat { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+  .catalog .cat:first-of-type { border-top: 0; }
+  .catalog .kind { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .catalog .push { background: var(--soft); backdrop-filter: none; color: var(--text); padding: 8px 12px; border-radius: 14px; }
+  .catalog .push b { color: var(--text); }
+  .catalog .push .pbody { color: var(--text); }
+  .catalog .push .when { color: var(--muted); }
+  .catalog .push .pico { width: 28px; height: 28px; font-size: 10px; border-radius: 7px; }
+
+  /* tab strip + home */
+  .tabstrip { display: flex; gap: 4px; padding: 6px 10px 0; margin-top: 8px; }
+  .tab { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-radius: 10px 10px 0 0; background: rgba(255,255,255,.18); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab.active { background: var(--surface); color: var(--text); font-weight: 600; }
+  .tab .fav { color: var(--green); font-size: 10px; } .tab .fav.off { color: var(--muted); }
+  .homegrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 8px; padding: 46px 18px 0; text-align: center; font-size: 11px; }
+  .app { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .app .ic { width: 58px; height: 58px; border-radius: 14px; background: rgba(255,255,255,.28); position: relative; display: grid; place-items: center; font-weight: 800; font-size: 16px; }
+  .app .ic.dc { background: var(--ink); color: #fff; }
+  .app .i1{background:#3B82F6}.app .i2{background:#34A853}.app .i3{background:#F5C518}.app .i4{background:#E0556F}.app .i5{background:#111}.app .i6{background:#EA4C89}.app .i7{background:#4DB6E8}
+  .badge { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; border-radius: 11px; background: #E5322D; color: #fff; font-size: 13px; display: grid; place-items: center; padding: 0 5px; box-shadow: 0 0 0 2px rgba(255,255,255,.4); }
+  .phone.home .panel.soft { background: rgba(255,255,255,.2); color: #fff; }
+  .phone.home .sub { color: #fff; }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <div>
+    <h1>Deep Cuts — M6 notification UI mockups</h1>
+    <p>Static proposals for the client side of M6: the permission prompt, notification status chip, banners, iOS install flow, in-page your-turn signals, the Me screen's notification controls and the push copy itself. Drawn from <code>docs/lld/07-web-client.md</code> §8 and <code>docs/lld/06-notifications-scheduler.md</code> §3.5. Same tokens and mock data as <code>game-ui.html</code>. Nothing here is hooked up to the app.</p>
+  </div>
+  <div class="head-tools">
+    <button class="tool-btn" id="themeToggle" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8Z"/></svg>
+      Dark
+    </button>
+    <a class="tool-btn" href="game-ui.html">M5 screens</a>
+    <a class="tool-btn" href="../lld/07-web-client.md">LLD 7</a>
+  </div>
+</header>
+
+<div class="legend">
+  <span><b>Viewer</b> Ana (seat), Android Chrome unless stated</span>
+  <span><b>Room</b> KQBD</span>
+  <span><b>Status</b> <code>NotifStatus</code> · LLD 7 §8.1</span>
+  <span><b>Copy</b> generic: no names, no card text</span>
+</div>
+
+<main>
+  <div class="group" id="ask"><h2>Ask &amp; register</h2><span>prompt card → browser prompt → registered</span></div>
+  <div class="grid">
+
+    <figure class="mock" id="prompt-writing">
+      <div class="phone "><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><span class="title">Write your cards <small>7 red to go</small></span><button class="iconbtn bellchip off" aria-label="Turn on alerts"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></button><span class="chip live"><span class="dot"></span>Saved</span></div><div class="body tight"><div class="standings-line"><span>You 0 of 6</span><span>&gt; <b>Scores</b></span></div>
+<div class="banner prompt"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg><div class="grow"><b>Get a ping when it's your turn</b>Including when it's time to write your cards.
+<div class="actions"><button class="btn primary">Turn on</button><button class="btn ghost">Not now</button></div></div></div>
+<p><b>Red cards (3 of 10 written)</b></p>
+<p class="small muted">Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".</p>
+<div class="write-row"><span class="num">1</span><input value="A haunted Roomba" readonly></div>
+<div class="write-row"><span class="num">2</span><input value="My landlord's cat" readonly></div>
+<div class="write-row"><span class="num">3</span><input value="Gas station sushi" readonly></div>
+<div class="write-row"><span class="num">4</span><input placeholder="Write a red card" readonly></div>
+<div class="write-row"><span class="num">5</span><input placeholder="Write a red card" readonly></div>
+<div class="spacer"></div></div><div class="bottombar"><button class="btn primary" disabled>Finish writing</button><div class="hint">Still to go: 7 red</div></div></div>
+      <figcaption><strong>Prompt card · Writing</strong><span><code>permission_default</code> · the in-app card shown right after join or create and to a late joiner still writing. The browser permission dialog opens only from “Turn on”. “Not now” hides the card for 14 days; the bell chip stays.</span></figcaption>
+    </figure>
+
+    <figure class="mock" id="prompt-working">
+      <div class="phone "><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><span class="title">Lobby <small>Room KQBD · works 72 h</small></span><button class="iconbtn bellchip on" aria-label="Alerts on"><svg viewBox="0 0 24 24" class="ico" style="fill:currentColor"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></button><button class="iconbtn" aria-label="Share invite"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 12v7a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-7"/></svg></button></div><div class="body tight"><div class="split"><h1 class="screen-title" style="font-size:22px">6 players</h1><span class="chip">First to 6</span></div>
+<div class="banner prompt working"><div class="spinner sm"></div><div class="grow"><b>Waiting for your browser…</b>Choose “Allow” in the browser prompt to finish.</div></div>
+<div class="banner ok"><svg viewBox="0 0 24 24" class="ico" style="fill:currentColor"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg><div class="grow"><b>Alerts are on for this game</b>You'll get a ping on this device when it's your turn.</div><button class="textlink" style="font-size:12px">Undo</button></div>
+<div class="panel" style="padding:6px 12px">
+<div class="list-item"><span class="avatar a1 sm">M</span><div class="grow"><span class="name">Maya</span></div><span class="tag host">Host</span></div>
+<div class="list-item"><span class="avatar a5 sm">A</span><div class="grow"><span class="name">Ana</span></div><span class="tag you">You</span></div>
+<div class="list-item"><span class="avatar a2 sm">S</span><div class="grow"><span class="name">Sam</span></div><span class="sub">joined</span></div>
+</div>
+<p class="copy">The two banners above are two moments of the same slot, drawn together: progress first, then the confirmation. Only one shows at a time.</p>
+<div class="spacer"></div></div><div class="bottombar"><div class="hint">Waiting for the host to start</div></div></div>
+      <figcaption><strong>Turning on · registered</strong><span><code>permission_default → registered</code> · after “Turn on” the card shows progress while the browser prompt and <code>registerPush</code> run, then collapses to a confirmation and the bell chip fills. No card text is ever shown here.</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="group" id="in-app"><h2>In-app signals</h2><span>your-turn banner · tab title, favicon, badge</span></div>
+  <div class="grid">
+
+    <figure class="mock" id="your-turn">
+      <div class="phone "><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><span class="title">Round 4 <small>Maya is judging</small></span><button class="iconbtn bellchip on" aria-label="Alerts on"><svg viewBox="0 0 24 24" class="ico" style="fill:currentColor"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></button></div><div class="body tight"><div class="banner turn"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg><div class="grow"><b>It's your turn: pick a red card</b></div><button class="iconbtn sm" aria-label="Dismiss">✕</button></div>
+<div class="standings-line"><span>You 3 of 6</span><span>&gt; <b>Scores</b></span></div>
+<div class="green-wrap"><div class="card green"><span class="kind"><i class="glyph"></i>GREEN</span><span class="cardtext">Sticky</span></div>
+<div class="green-meta"><span><b>3 of 5</b> played</span><span>First to 6</span></div></div>
+<div class="progress"><span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span><span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Lee</span><span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Kit</span><span class="pchip waiting"><span class="dot"></span>Jo</span><span class="pchip waiting"><span class="dot"></span>You</span></div>
+<div class="hand-head"><span>Your hand</span><span>Pick one</span></div>
+<div class="hand"><div class="card red"><span class="kind"><i class="glyph"></i>RED</span><span class="cardtext">Gas station sushi</span></div><div class="card red"><span class="kind"><i class="glyph"></i>RED</span><span class="cardtext">My landlord's cat</span></div><div class="card red"><span class="kind"><i class="glyph"></i>RED</span><span class="cardtext">A haunted Roomba</span></div><div class="card red"><span class="kind"><i class="glyph"></i>RED</span><span class="cardtext">The DMV</span></div></div><div class="spacer"></div></div><div class="bottombar"><button class="btn primary" disabled>Pick a card</button></div></div>
+      <figcaption><strong>Your-turn banner · Hand</strong><span><code>waitingOn ∋ you</code> · the in-page signal that needs no push: shown on open and on every transition into a waited-on state, with a polite live-region announcement. Same rule for writing, playing, judging and resume.</span></figcaption>
+    </figure>
+
+    <figure class="mock" id="tab-badge">
+      <div class="phone home"><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+<div class="tabstrip"><div class="tab active"><span class="fav">●</span><span>(1) Your turn - Deep Cuts</span></div><div class="tab"><span class="fav off">●</span><span>Deep Cuts</span></div></div>
+<div class="homegrid">
+<div class="app"><span class="ic i1"></span>Mail</div><div class="app"><span class="ic i2"></span>Maps</div><div class="app"><span class="ic i3"></span>Notes</div><div class="app"><span class="ic i4"></span>Photos</div>
+<div class="app"><span class="ic i5"></span>Clock</div><div class="app"><span class="ic dc">DC<b class="badge">2</b></span>Deep Cuts</div><div class="app"><span class="ic i6"></span>Music</div><div class="app"><span class="ic i7"></span>Weather</div>
+</div>
+<div class="spacer"></div><div class="panel soft" style="margin:0 16px 24px"><span class="sub">Badge counts games waiting on you, not messages. Two games here: the tab above is the one in view.</span></div></div>
+      <figcaption><strong>Tab title, favicon dot and app badge</strong><span><code>waitingOn ∋ you</code> · generic title <code>(1) Your turn - Deep Cuts</code> with a favicon dot, <code>setAppBadge(1)</code> while visible and waited on, cleared when acted on. The badge from a push counts unseen games and clears once a server-confirmed view is applied.</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="group" id="fix"><h2>When it isn't working</h2><span>blocked · other states · iOS install · repair</span></div>
+  <div class="grid">
+
+    <figure class="mock" id="denied">
+      <div class="phone "><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><span class="title">Write your cards <small>7 red to go</small></span><button class="iconbtn bellchip x" aria-label="Alerts are blocked"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6.3 6.3C6.1 6.8 6 7.4 6 8c0 7-3 8-3 8h13"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><path d="M2 2l20 20"/></svg></button><span class="chip live"><span class="dot"></span>Saved</span></div><div class="body tight"><div class="banner warn"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6.3 6.3C6.1 6.8 6 7.4 6 8c0 7-3 8-3 8h13"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><path d="M2 2l20 20"/></svg><div class="grow"><b>Alerts are blocked on this device</b>Chrome on Android: tap the lock icon in the address bar, then Permissions → Notifications → Allow. Then come back to this tab.
+<div class="actions"><button class="btn ghost">Check again</button><button class="btn ghost">Other browsers</button><button class="btn linkish">Dismiss</button></div></div></div>
+<div class="standings-line"><span>You 0 of 6</span><span>&gt; <b>Scores</b></span></div>
+<p><b>Red cards (3 of 10 written)</b></p>
+<div class="write-row"><span class="num">1</span><input value="A haunted Roomba" readonly></div>
+<div class="write-row"><span class="num">2</span><input value="My landlord's cat" readonly></div>
+<div class="write-row"><span class="num">3</span><input value="Gas station sushi" readonly></div>
+<div class="write-row"><span class="num">4</span><input placeholder="Write a red card" readonly></div>
+<div class="spacer"></div></div><div class="bottombar"><button class="btn primary" disabled>Finish writing</button><div class="hint">Still to go: 7 red</div></div></div>
+      <figcaption><strong>Blocked · per-platform fix</strong><span><code>permission_denied</code> · persistent banner, dismissible for the session, on Lobby, Writing and Hand. The bell chip shows the slashed state. Text is chosen by platform: Chrome/Android, desktop Chrome, Safari, iOS home-screen app.</span></figcaption>
+    </figure>
+
+    <figure class="mock" id="banner-variants">
+      <div class="phone "><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><span class="title">Banner states <small>gallery, not a screen</small></span></div><div class="body tight"><div class="banner prompt"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg><div class="grow"><b>Install to get alerts</b>On iPhone, alerts need the app on your Home Screen.<div class="actions"><button class="btn primary">Show me how</button><button class="btn linkish">Dismiss</button></div></div></div><div class="banner warn"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6.3 6.3C6.1 6.8 6 7.4 6 8c0 7-3 8-3 8h13"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><path d="M2 2l20 20"/></svg><div class="grow"><b>Alerts didn't turn on</b>We couldn't register this device. It's usually temporary.<div class="actions"><button class="btn primary">Try again</button><button class="btn linkish">Dismiss</button></div></div></div><div class="banner muted"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6.3 6.3C6.1 6.8 6 7.4 6 8c0 7-3 8-3 8h13"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><path d="M2 2l20 20"/></svg><div class="grow"><b>This browser can't send alerts</b>The game still shows “your turn” whenever you open it.<div class="actions"><button class="btn linkish">Dismiss</button></div></div></div><div class="banner muted"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6.3 6.3C6.1 6.8 6 7.4 6 8c0 7-3 8-3 8h13"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><path d="M2 2l20 20"/></svg><div class="grow"><b>Alerts need iOS 16.4 or later</b>Update iOS to get pings. Until then the game shows “your turn” when you open it.<div class="actions"><button class="btn linkish">Dismiss</button></div></div></div><div class="spacer"></div></div></div>
+      <figcaption><strong>Banner variants</strong><span>Every non-<code>registered</code> status has its own copy and one next step. <code>ios_needs_install</code> opens the install sheet; <code>registration_failed</code> retries; <code>unsupported</code> has no fix, so it only explains and offers dismiss. Each is dismissible per session.</span></figcaption>
+    </figure>
+
+    <figure class="mock" id="ios-install">
+      <div class="phone"><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button><span class="title">Lobby <small>Room KQBD</small></span><button class="iconbtn bellchip off" aria-label="Turn on alerts"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></button></div>
+<div class="body tight dimmed"><div class="split"><h1 class="screen-title" style="font-size:22px">6 players</h1><span class="chip">First to 6</span></div><div class="panel"><div class="list-item"><span class="avatar a1 sm">M</span><span class="name">Maya</span></div><div class="list-item"><span class="avatar a5 sm">A</span><span class="name">Ana</span></div></div></div>
+<div class="scrim"></div>
+<div class="sheet"><div class="grab"></div>
+<div class="row between"><h1 class="screen-title" style="font-size:20px">Get alerts on iPhone</h1><button class="iconbtn" aria-label="Close">✕</button></div>
+<p class="copy">Apple only sends web alerts to apps on your Home Screen. It takes about a minute.</p>
+<div class="sheetstep"><span class="step-num">1</span><div class="grow"><span class="name">Copy your personal link</span><div class="sub">Your seat lives in Safari. The Home Screen app starts empty, so you'll paste this once.</div><button class='btn ghost small-btn' style='margin-top:6px'>Copy personal link</button></div></div>
+<div class="sheetstep"><span class="step-num">2</span><div class="grow"><span class="name">Add to Home Screen</span><div class="sub">Tap Share <span class="inl">⬆︎</span>, then “Add to Home Screen”.</div></div></div>
+<div class="sheetstep"><span class="step-num">3</span><div class="grow"><span class="name">Open Deep Cuts from your Home Screen</span><div class="sub">Choose “Paste a link” and paste the one you copied.</div></div></div>
+<div class="sheetstep"><span class="step-num">4</span><div class="grow"><span class="name">Tap “Turn on notifications”</span><div class="sub">It appears on the lobby and writing screens.</div></div></div>
+</div></div>
+      <figcaption><strong>iOS install sheet</strong><span><code>ios_needs_install</code> · four steps, opened from the bell chip. Step 1 comes first because Safari and the Home Screen app keep separate storage: the installed app starts with no seat until the link is pasted.</span></figcaption>
+    </figure>
+
+    <figure class="mock" id="me-registered">
+      <div class="phone "><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button><span class="title">This device</span></div><div class="body tight"><div class="row" style="gap:12px"><span class="avatar a5 lg">A</span><div class="grow"><h1 class="screen-title" style="font-size:20px">Ana</h1><div class="sub">Sticky Fingers · 3 of 6 points</div></div></div>
+<div class="banner warn"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6.3 6.3C6.1 6.8 6 7.4 6 8c0 7-3 8-3 8h13"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><path d="M2 2l20 20"/></svg><div class="grow"><b>Turn alerts don't seem to be reaching this device</b>You've missed two. Resetting re-registers this browser.<div class="actions"><button class="btn primary">Reset alerts</button><button class="btn linkish">Hide</button></div></div></div>
+<h2 class="section">Notifications</h2>
+<div class="panel">
+<div class="row"><div class="grow"><div class="name" style="font-size:14px">Turn alerts</div><div class="sub">On for this device · Sticky Fingers</div></div><span class="toggle" aria-label="On"></span></div>
+<div class="row"><span class="sub">Registered today, 09:32 · Chrome on Android</span></div>
+</div>
+<div class="panel soft"><span class="sub">You'll hear when it's time to write, when it's your turn or to judge, when the game resumes, a round has a winner, and a reminder if you're still holding things up after a day. Alerts never show card text or names.</span></div>
+<h2 class="section">Troubleshooting</h2>
+<div class="panel flat" style="padding:0"><button class="btn ghost" style="justify-content:space-between">Copy diagnostics <span class="muted">›</span></button></div>
+<div class="spacer"></div></div><div class="bottombar"><button class="btn danger">Leave this device</button></div></div>
+      <figcaption><strong>Me · notifications on</strong><span><code>registered</code> · per-device state, last registration, and the “not reaching you” hint: two consecutive missed notices show the hint with a repair button that runs <code>unregisterPush → deleteToken → getToken → registerPush</code>. The hint is never an error and never blocks play.</span></figcaption>
+    </figure>
+
+    <figure class="mock" id="me-off">
+      <div class="phone "><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button><span class="title">This device</span></div><div class="body tight"><h2 class="section">Notifications</h2>
+<div class="panel">
+<div class="row"><div class="grow"><div class="name" style="font-size:14px">Turn alerts</div><div class="sub">Off on this device</div></div><span class="toggle off" aria-label="Off"></span></div>
+</div>
+<h2 class="section">When the browser blocks them</h2>
+<div class="panel">
+<div class="row"><div class="grow"><div class="name" style="font-size:14px">Turn alerts</div><div class="sub">Blocked in this browser. Open site settings → Notifications → Allow, then check again.</div></div><span class="toggle off disabled" aria-label="Blocked"></span></div>
+<button class="btn ghost small-btn" style="align-self:flex-start">Check again</button>
+</div>
+<h2 class="section">When this browser can't</h2>
+<div class="panel">
+<div class="row"><div class="grow"><div class="name" style="font-size:14px">Turn alerts</div><div class="sub">Not available in this browser. The game still shows “your turn” when you open it.</div></div><span class="toggle off disabled" aria-label="Unavailable"></span></div>
+</div>
+<div class="spacer"></div></div></div>
+      <figcaption><strong>Me · off and blocked</strong><span><code>permission_default</code> / <code>permission_denied</code> · turning off calls <code>unregisterPush</code> for each game on this device. When the browser has blocked alerts, the switch is disabled and the row says how to unblock instead.</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="group" id="push"><h2>The push itself</h2><span>lock screen · every string</span></div>
+  <div class="grid">
+
+    <figure class="mock" id="lock-screen">
+      <div class="phone lock"><div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+<div class="lockclock"><div class="date">Sunday, December 13</div><div class="time">9:41</div></div>
+<div class="pstack">
+<div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Your turn</b><span class="when">now</span></div><div class="pbody">A new green card is up. Pick a red card to play.</div></div></div>
+<div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Reminder</b><span class="when">2m ago</span></div><div class="pbody">A round is still waiting for your card.</div></div></div>
+<div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Time to write</b><span class="when">1h ago</span></div><div class="pbody">The game has started. Write your cards.</div></div></div>
+</div><div class="spacer"></div><div class="lockbar"><span class="lk"></span><span class="lk"></span></div></div>
+      <figcaption><strong>Push notifications · lock screen</strong><span>Server-owned, data-only copy from LLD 6 §3.5: generic strings, never names or card text, so a lock screen reveals nothing. A newer notice for the same game replaces the older one (same <code>tag</code>) and still alerts.</span></figcaption>
+    </figure>
+
+    <figure class="mock wide" id="push-copy">
+      <div class="catalog"><h3>Every notification, as the worker shows it</h3><div class="cat"><span class="kind">write</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Time to write</b><span class="when">now</span></div><div class="pbody">The game has started. Write your cards.</div></div></div></div><div class="cat"><span class="kind">turn</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Your turn</b><span class="when">now</span></div><div class="pbody">A new green card is up. Pick a red card to play.</div></div></div></div><div class="cat"><span class="kind">turn_after_result</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Your turn</b><span class="when">now</span></div><div class="pbody">The last round has a winner and a new green card is up. Pick a card to play.</div></div></div></div><div class="cat"><span class="kind">judge</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Time to judge</b><span class="when">now</span></div><div class="pbody">All the cards are in. Pick your favorite.</div></div></div></div><div class="cat"><span class="kind">judge_now</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Time to judge</b><span class="when">now</span></div><div class="pbody">Judging was passed to you and all the cards are in.</div></div></div></div><div class="cat"><span class="kind">judge_assigned</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>You're judging</b><span class="when">now</span></div><div class="pbody">Judging was passed to you. The cards are still coming in.</div></div></div></div><div class="cat"><span class="kind">owe_card</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Your turn</b><span class="when">now</span></div><div class="pbody">Judging moved on, so this round is waiting for your card.</div></div></div></div><div class="cat"><span class="kind">resumed</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Game resumed</b><span class="when">now</span></div><div class="pbody">The game is going again and it's waiting on you.</div></div></div></div><div class="cat"><span class="kind">result</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Round result</b><span class="when">now</span></div><div class="pbody">The round has a winner. Open the game to see who played what.</div></div></div></div><div class="cat"><span class="kind">game_over</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Game over</b><span class="when">now</span></div><div class="pbody">The game has a winner. Open it to see the final result.</div></div></div></div><div class="cat"><span class="kind">game_ended</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Game ended</b><span class="when">now</span></div><div class="pbody">The host ended the game.</div></div></div></div><div class="cat"><span class="kind">reminder_write</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Reminder</b><span class="when">now</span></div><div class="pbody">The game is waiting for you to finish writing your cards.</div></div></div></div><div class="cat"><span class="kind">reminder_play</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Reminder</b><span class="when">now</span></div><div class="pbody">A round is still waiting for your card.</div></div></div></div><div class="cat"><span class="kind">reminder_judge</span><div class="push "><span class="pico">DC</span><div class="grow"><div class="row between"><b>Reminder</b><span class="when">now</span></div><div class="pbody">Your friends are waiting for you to pick a winner.</div></div></div></div></div>
+      <figcaption><strong>Notification copy catalogue</strong><span>All 14 <code>NotifKind</code> strings from LLD 6 §3.5. The client renders no copy of its own; this is the server table, drawn once for review. Click opens <code>/g/{gameId}</code>. An unknown payload version shows “Something happened in your game” and opens <code>/</code>.</span></figcaption>
+    </figure>
+  </div>
+
+</main>
+<script>
+  const root = document.documentElement;
+  const toggle = document.getElementById('themeToggle');
+  if (new URLSearchParams(location.search).get('theme') === 'dark') {
+    root.dataset.theme = 'dark';
+    toggle.setAttribute('aria-pressed', 'true');
+    toggle.lastChild.textContent = ' Light';
+  }
+  const params = new URLSearchParams(location.search);
+  const screen = params.get('screen');
+  if (screen) {
+    const target = document.getElementById(screen);
+    if (target) {
+      let keep;
+      if (target.classList.contains('mock')) {
+        keep = target.parentElement;
+        document.querySelectorAll('.mock:not(#' + screen + ')').forEach(el => { el.style.display = 'none'; });
+      } else {
+        keep = target.nextElementSibling;
+      }
+      document.querySelectorAll('main > .group, main > .grid').forEach(el => {
+        if (el !== target && el !== keep) el.style.display = 'none';
+      });
+      document.querySelector('.page-head').style.display = 'none';
+      document.querySelector('.legend').style.display = 'none';
+      document.querySelector('main').style.paddingTop = '32px';
+    }
+  }
+  if (params.has('measure')) document.title = 'height:' + document.body.scrollHeight;
+  toggle.addEventListener('click', () => {
+    const dark = root.dataset.theme !== 'dark';
+    if (dark) root.dataset.theme = 'dark'; else delete root.dataset.theme;
+    toggle.setAttribute('aria-pressed', String(dark));
+    toggle.lastChild.textContent = ' ' + (dark ? 'Light' : 'Dark');
+  });
+</script>
+</body>
+</html>

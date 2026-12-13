@@ -79,3 +79,14 @@ HEIGHT=$("$CHROME" --headless=new --disable-gpu --window-size=1500,1300 \
 - Never put an owner on an unrevealed card. The judge's “Yours” tag and the result panel's names
   are the only places ownership appears.
 - Keep card text wrapping and never truncate it; the narrowest card here is about 160 px.
+
+## M6 notification mockups
+
+`m6-notifications.html` is the same kind of gallery for the M6 client work in
+[LLD 7](../lld/07-web-client.md) §8 and the push copy in [LLD 6](../lld/06-notifications-scheduler.md)
+§3.5: the prompt card, bell chip states, your-turn banner, tab title and app badge, the blocked and
+fallback banners, the iOS install sheet, the Me screen's notification controls and the "not reaching
+you" repair, the lock-screen push and the full copy catalogue. Same tokens, mock data and `?theme=dark` /
+`?screen=<id>` parameters; ids: `prompt-writing`, `prompt-working`, `your-turn`, `tab-badge`, `denied`,
+`banner-variants`, `ios-install`, `me-registered`, `me-off`, `lock-screen`, `push-copy`. Full-page renders
+are in `preview/m6-notifications-{light,dark}.png`. Where a mock and the LLD disagree, the LLD wins.
