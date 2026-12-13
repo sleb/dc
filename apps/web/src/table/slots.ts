@@ -82,6 +82,8 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
  * and a caption of up to three 13 px lines ("Removed, card withdrawn" wraps to three at the narrowest seat).
  */
 export const SEAT_LINES_PX = { chrome: 6, badges: 38, name: 16, score: 16, caption: 39, gaps: 4 } as const;
+/** The writing meter (#160) sits inside the caption slot under at most two caption lines: 26 + 6 + 2 fits the 39 px slot. */
+export const METER_PX = { h: 6, gap: 2 } as const;
 export const SEAT_PX = { w: 92, h: 120 } as const;
 /** The seat is `min(SEAT_PX.w, SEAT_FRACTION of the table box)` wide, so the 12% and 88% side seats fit a 360 px phone. */
 export const SEAT_FRACTION = 0.22;

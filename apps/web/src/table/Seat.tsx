@@ -3,7 +3,7 @@ import { t } from "../i18n/t";
 import { Avatar } from "./Avatar";
 import { seatCaption } from "./seatCaption";
 import type { Base, SeatModel } from "./selectTable";
-import { SEAT_LINES_PX, seatHeightCss, seatWidthCss, type Point } from "./slots";
+import { METER_PX, SEAT_LINES_PX, seatHeightCss, seatWidthCss, type Point } from "./slots";
 
 const BADGE = "rounded border border-muted px-0.5 text-[10px] leading-3";
 
@@ -18,6 +18,8 @@ export function Seat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
     left: `${at.x}%`, top: `${at.y}%`,
   } as CSSProperties;
   const caption = seatCaption(seat, base);
+  const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
+  const finished = !gone && base === "writing" && seat.status === "ready";
   return (
     <li
       data-seat
@@ -40,7 +42,25 @@ export function Seat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
         {seat.isViewer && <span className="sr-only"> {t("table.you")}</span>}
       </span>
       <span data-score>{t("table.points", { n: seat.score })}</span>
-      <span data-caption className="line-clamp-3 text-[11px] leading-[13px] text-muted">{caption}</span>
+      <div className="flex flex-col overflow-hidden" style={{ height: SEAT_LINES_PX.caption, gap: METER_PX.gap }}>
+        <span data-caption className={`${meter === null ? "line-clamp-3" : "line-clamp-2"} text-[11px] leading-[13px] text-muted`}>
+          {finished && <span aria-hidden="true">{"\u2713 "}</span>}
+          {caption}
+        </span>
+        {meter !== null && (
+          <div
+            role="meter"
+            aria-label={t("table.meterName", { name: seat.name })}
+            aria-valuemin={0}
+            aria-valuemax={meter.target.red}
+            aria-valuenow={Math.min(meter.saved.red, meter.target.red)}
+            style={{ height: METER_PX.h }}
+            className="shrink-0 overflow-hidden rounded-full border border-muted"
+          >
+            <div className="h-full bg-muted" style={{ width: `${meter.target.red === 0 ? 0 : Math.min(100, (100 * meter.saved.red) / meter.target.red)}%` }} />
+          </div>
+        )}
+      </div>
     </li>
   );
 }

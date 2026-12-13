@@ -21,7 +21,7 @@ export type SeatModel = {
   isJudge: boolean;
   isViewer: boolean;
   departure: Departure | null;
-  /** Carried, not rendered until 6.4. */
+  /** The saved and target counts: drawn as the writing caption and meter (#160); never a draft. */
   progress: Progress | null;
   slot: number;
   /** Holds the top score (never at 0), from `players[].score` alone (#159). */
