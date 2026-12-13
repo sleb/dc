@@ -20,6 +20,9 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const box = (await page.locator("ol[aria-label='Players']").boundingBox())!;
     for (const seat of await seats.all()) {
+      // Nothing inside a seat may be clipped: badges, name, score and caption all fit (the three-badge worst case is the
+      // same box, since the badge column reserves three rows).
+      expect(await seat.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), "seat content is clipped").toBe(true);
       const b = (await seat.boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(box.x - 1);
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);

@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { act, render } from "@testing-library/react";
+import { useState } from "react";
 import { renderGame } from "../../test/game";
 import { HAND_MARKER, pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
+import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
@@ -158,6 +161,34 @@ describe("TableScene (V4)", () => {
     expect(v.getByLabelText("probe")).toBe(input);
     expect(input.value).toBe("typed");
     expect(document.activeElement).toBe(input);
+  });
+
+  test("a screen with no table (table false) keeps its node when the table comes back", async () => {
+    let toggle!: (on: boolean) => void;
+    const App = () => {
+      const [table, setTable] = useState(false);
+      toggle = setTable;
+      return <TableScene table={table}><Screen id="probe"><input aria-label="probe" /></Screen></TableScene>;
+    };
+    const v = await renderGame(<App />, null);
+    await v.push(tableView({ n: 4, phase: "PLAYING" }));
+    expect(v.container.querySelector("[data-table-scene]")).toBeNull();
+    const input = v.getByLabelText("probe");
+    await act(async () => toggle(true));
+    expect(v.container.querySelector("[data-table-scene]")).not.toBeNull();
+    expect(v.getByLabelText("probe")).toBe(input);
+  });
+
+  test("a seat with judge, leader and host shows all three badges stacked, and a long caption is clamped, not truncated", () => {
+    const model = { id: pid(1), name: "Quinn", score: 3, status: "removed", joinOrder: 1, isHost: true, isJudge: true, isViewer: false, leader: true, departure: { round: 2, withdrawn: true }, progress: null, slot: 1, played: false };
+    const { container } = render(<ol><Seat seat={model} base="judging" landscape={{ x: 50, y: 84 }} portrait={{ x: 14, y: 88 }} /></ol>);
+    const column = container.querySelector("[data-badges]")!;
+    expect(column.className).toContain("flex-col");
+    expect([...column.children].map((b) => b.textContent)).toEqual(["Judge", "Leader", "Host"]);
+    const caption = container.querySelector("[data-caption]")!;
+    expect(caption.textContent).toBe("Removed, card withdrawn");
+    expect(caption.className).toContain("line-clamp-3");
+    expect(caption.className).not.toContain("truncate");
   });
 
   test("no view yet or a departed view draws the children alone", async () => {

@@ -8,10 +8,17 @@ const media = (): MediaQueryList | null => (typeof window.matchMedia === "functi
 
 function subscribe(onChange: () => void): () => void {
   const list = media();
-  list?.addEventListener("change", onChange);
+  // Older Safari has only the deprecated addListener/removeListener on a MediaQueryList.
+  if (list !== null) {
+    if (typeof list.addEventListener === "function") list.addEventListener("change", onChange);
+    else list.addListener?.(onChange);
+  }
   const unsubscribe = subscribeReduceMotion(onChange);
   return () => {
-    list?.removeEventListener("change", onChange);
+    if (list !== null) {
+      if (typeof list.removeEventListener === "function") list.removeEventListener("change", onChange);
+      else list.removeListener?.(onChange);
+    }
     unsubscribe();
   };
 }

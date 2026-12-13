@@ -12,20 +12,19 @@ const HEIGHT = `${TABLE_BOX_PX.landscape.h / 16}rem`;
  * The table scene shell (LLD 7 section 7.1a, #158). Seats around a felt table, with the existing screen below it. DOM order
  * is the reading order: the header slot (6.3 mounts the standings), the decorative felt, the screen, the Spectating banner,
  * then the seats. The grid places them: the header and banner on top, the felt and seats sharing the table row, the screen
- * under it. The green and pool areas and the pause, departure and result layers are inert here (6.5, 6.7, 6.8). With no
- * live view it draws the children alone.
+ * under it. With no table (no live view, or `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. The green and pool areas and the pause, departure and result layers are inert here (6.5, 6.7, 6.8). 
  */
-export function TableScene({ header, children }: { header?: ReactNode; children: ReactNode }) {
+export function TableScene({ header, table = true, children }: { header?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
-  const model = view === null ? null : selectTable(view);
+  const model = view === null || !table ? null : selectTable(view);
   const landscape = model === null ? [] : layoutFor(model.n, "landscape", model.viewerSlot);
   const portrait = model === null ? [] : layoutFor(model.n, "portrait", model.viewerSlot);
   const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
-  // One tree whether or not there is a table, so the screen keeps its position (and its state and focus) when the first
-  // view arrives or a departed view replaces a live one: only the siblings around it come and go.
+  // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;
+  // only the siblings around the screen come and go.
   return (
     <TableContext value={model !== null}>
-      <div {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className="mx-auto grid w-full max-w-4xl grid-cols-1">
+      <div {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid w-full max-w-4xl grid-cols-1"}>
         {model !== null && header !== undefined && <div className="col-start-1 row-start-1">{header}</div>}
         {model !== null && (
           <div
@@ -38,7 +37,7 @@ export function TableScene({ header, children }: { header?: ReactNode; children:
             <div data-area="pool" />
           </div>
         )}
-        <div className="col-start-1 row-start-4">{children}</div>
+        <div className={model === null ? "contents" : "col-start-1 row-start-4"}>{children}</div>
         {model !== null && model.layers.includes("spectator") && (
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center text-sm font-medium">{t("table.spectating")}</p>
         )}

@@ -65,6 +65,24 @@ describe("useReducedMotion (V6)", () => {
     expect(stored).toEqual({ "dc.reduceMotion": "off" });
   });
 
+  test("a MediaQueryList with only addListener and removeListener still follows the query", () => {
+    let added: Array<() => void> = [];
+    window.matchMedia = ((query: string) => ({
+      matches: media, media: query,
+      addListener: (fn: () => void) => added.push(fn),
+      removeListener: (fn: () => void) => (added = added.filter((l) => l !== fn)),
+    })) as unknown as typeof window.matchMedia;
+    const { result, unmount } = renderHook(() => useReducedMotion());
+    expect(added.length).toBe(1);
+    act(() => {
+      media = true;
+      for (const fn of added) fn();
+    });
+    expect(result.current).toBe(true);
+    unmount();
+    expect(added.length).toBe(0);
+  });
+
   test("a missing matchMedia reads as no preference", () => {
     (window as { matchMedia?: unknown }).matchMedia = undefined;
     expect(renderHook(() => useReducedMotion()).result.current).toBe(false);

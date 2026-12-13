@@ -76,10 +76,18 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
   return assignSlots(view.players).slotOf.get(view.you.playerId) ?? 0;
 }
 
-/** Seat box and table box in CSS px at the default root size; `Seat` and `TableScene` size themselves from these. */
-export const SEAT_PX = { w: 92, h: 92 } as const;
+/**
+ * Seat box in CSS px at the default root size. The height is the sum of `SEAT_LINES_PX`: the border and padding, the badge
+ * column (room for the judge, leader and host badges stacked, as at 79 px they cannot sit side by side), the name, the score
+ * and a caption of up to three 13 px lines ("Removed, card withdrawn" wraps to three at the narrowest seat).
+ */
+export const SEAT_LINES_PX = { chrome: 6, badges: 38, name: 16, score: 16, caption: 39, gaps: 4 } as const;
+export const SEAT_PX = { w: 92, h: 120 } as const;
 /** The seat is `min(SEAT_PX.w, SEAT_FRACTION of the table box)` wide, so the 12% and 88% side seats fit a 360 px phone. */
 export const SEAT_FRACTION = 0.22;
-export const seatWidth = (boxWidth: number): number => Math.min(SEAT_PX.w, SEAT_FRACTION * boxWidth);
-/** 390 px is the phone viewport; 896 px is the `max-w-4xl` column of a 1280 px viewport. `narrow` is a 360 px phone (portrait). Height is 32.5 rem. */
-export const TABLE_BOX_PX = { portrait: { w: 390, h: 520 }, landscape: { w: 896, h: 520 }, narrow: { w: 360, h: 520 } } as const;
+const rem = (px: number) => `${px / 16}rem`;
+/** The one place the seat's CSS size is written; `Seat` uses these and the geometry test parses `seatWidthCss`. */
+export const seatWidthCss = (): string => `min(${rem(SEAT_PX.w)}, ${SEAT_FRACTION * 100}%)`;
+export const seatHeightCss = (): string => rem(SEAT_PX.h);
+/** 390 px is the phone viewport; 896 px is the `max-w-4xl` column of a 1280 px viewport. `narrow` is a 360 px phone (portrait). Height is 40 rem. */
+export const TABLE_BOX_PX = { portrait: { w: 390, h: 640 }, landscape: { w: 896, h: 640 }, narrow: { w: 360, h: 640 } } as const;

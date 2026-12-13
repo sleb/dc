@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, layoutFor, SEAT_PX, seatPositions, seatWidth, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
+import { assignSlots, layoutFor, SEAT_PX, SEAT_LINES_PX, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -166,10 +166,16 @@ describe("layoutFor (V2)", () => {
 
 // V7: the seat boxes of every N fit the table box at 390x844 (portrait) and 1280x720 (landscape): no overlap, nothing out.
 describe("geometry (V7)", () => {
+  /** Evaluates the CSS string `Seat` really uses, `min(Xrem, Y%)`, at a box width, so the test proves what is drawn. */
+  const cssWidth = (boxWidth: number): number => {
+    const m = /^min\(([\d.]+)rem, ([\d.]+)%\)$/.exec(seatWidthCss());
+    if (m === null) throw new Error(`unexpected seat width ${seatWidthCss()}`);
+    return Math.min(Number(m[1]) * 16, (Number(m[2]) / 100) * boxWidth);
+  };
   type Rect = { x0: number; y0: number; x1: number; y1: number };
   const rects = (n: number, o: Orientation, viewer: number, key: keyof typeof TABLE_BOX_PX = o): Rect[] => {
     const box = TABLE_BOX_PX[key];
-    const w = seatWidth(box.w);
+    const w = cssWidth(box.w);
     return layoutFor(n, o, viewer).map((p) => {
       const cx = (p.x / 100) * box.w;
       const cy = (p.y / 100) * box.h;
@@ -192,7 +198,12 @@ describe("geometry (V7)", () => {
     expect(TABLE_BOX_PX.portrait.w).toBe(390);
     expect(TABLE_BOX_PX.landscape.w).toBe(896);
     expect(TABLE_BOX_PX.narrow.w).toBe(360);
-    expect(seatWidth(360)).toBeLessThan(SEAT_PX.w);
-    expect(seatWidth(896)).toBe(SEAT_PX.w);
+    expect(cssWidth(360)).toBeLessThan(SEAT_PX.w);
+    expect(cssWidth(896)).toBe(SEAT_PX.w);
+  });
+  test("the seat's stacked lines (border and padding, three badges, name, score, three caption lines, gaps) fit its height", () => {
+    expect(Object.values(SEAT_LINES_PX).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(SEAT_PX.h);
+    expect(SEAT_LINES_PX.badges).toBeGreaterThanOrEqual(3 * 12 + 2); // three 12 px badges and the gaps between them
+    expect(Number(SEAT_LINES_PX.caption)).toBe(3 * 13);
   });
 });

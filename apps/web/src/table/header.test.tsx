@@ -167,7 +167,7 @@ describe("the leader on the seat plates (H3)", () => {
     const li = plates(v.container).find((p) => p.querySelector("[data-badge='leader']"))!;
     expect(li).toBeDefined();
     expect(li.className).toContain("overflow-hidden");
-    expect(li.querySelector("[data-badge='leader']")!.parentElement!.className).toContain("flex-wrap");
+    expect(li.querySelector("[data-badge='leader']")!.parentElement!.className).toContain("flex-col");
     expect(li.querySelector("[data-name]")!.className).toContain("truncate");
   });
 });

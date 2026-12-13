@@ -157,7 +157,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
-      {key !== null && TABLE_KEYS.has(key) ? <TableScene header={header}>{body}</TableScene> : body}
+      <TableScene header={header} table={key !== null && TABLE_KEYS.has(key)}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
     </>
   );
