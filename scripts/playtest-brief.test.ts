@@ -5,7 +5,7 @@ import { RoundDocLooseSchema, ViewDocLooseSchema } from "../packages/contracts/s
 import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
 import { formatBrief } from "./playtest-brief";
 
-// B1 to B8 (issue #131): the pure formatter behind `view --brief`. Every view here is a projector fixture, parsed with the
+// B1 to B9 (issue #131): the pure formatter behind `view --brief`. Every view here is a projector fixture, parsed with the
 // loose schema exactly as the CLI parses what it reads, and edited only where a case needs a field the fixtures lack.
 
 type Live = Extract<GameViewLoose, { kind: "live" }>;
@@ -113,7 +113,7 @@ test("B3a every live phase names the target and keeps players[] order", () => {
   expect(lineOf(brief(fixture("paused__judge")), "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 (left) · first to 8");
 });
 
-// B3b (#148): only an active seat one short of the target is named; two read as the web's nameList; a finished game is silent.
+// B3b (#148): a seat not left or removed that is one short of the target is named; two read as the web's nameList; a finished game is silent.
 test("B3b a seat one win from the target is named; left seats and a finished game are not", () => {
   const v = live("submitting__judge");
   const at = (players: unknown[], extra: Record<string, unknown> = {}): string | undefined =>
@@ -124,6 +124,10 @@ test("B3b a seat one win from the target is named; left seats and a finished gam
   expect(at(scored({ Name0: 7, Name2: 7 }))).toBe("Scores: Name0 7 · Name1 0 · Name2 7 · Name3 0 · Name4 0 · first to 8 · Name0 and Name2 one to win");
   // A left seat never qualifies.
   expect(at(scored({ Name0: 7 }, { Name0: "left" }))).toBe("Scores: Name0 7 (left) · Name1 0 · Name2 1 · Name3 0 · Name4 0 · first to 8");
+  // A WRITING table still names its ready and writing seats one win short.
+  const w = live("writing__player-writer");
+  const writing = { ...w, players: w.players.map((p) => (p.name === "Name1" || p.name === "Name2" ? { ...p, score: 2 } : p)) } as GameViewLoose;
+  expect(lineOf(brief(writing), "Scores:")).toBe("Scores: Name0 0 · Name1 2 · Name2 2 · Name3 0 · first to 3 · Name1 and Name2 one to win");
   // Suppressed at FINISHED/ENDED, even with a seat at target - 1 and the target moved.
   const finished = live("finished__winner");
   const over = { ...finished, target: 4 } as GameViewLoose;
@@ -266,7 +270,11 @@ test("B9b at ENDED the brief sorts the standings, says the host ended it, and pr
 
 test("B9c a tie at the top follows joinOrder; no final round prints nothing; a redacted one says so; a spectator still gets Winner", () => {
   const v = live("finished__winner");
-  const tie = { ...v, players: v.players.map((p) => (p.name === "Name1" ? { ...p, score: 3 } : p)) } as GameViewLoose;
+  // players[] order is Name0, Name2, Name1, Name3 while joinOrder still says Name1 before Name2: a score-only stable sort
+  // would put Name2 first among the tied leaders, so only the joinOrder tie-break passes.
+  const order = ["Name0", "Name2", "Name1", "Name3"];
+  const players = order.flatMap((name) => v.players.filter((p) => p.name === name));
+  const tie = { ...v, players: players.map((p) => (p.name === "Name1" ? { ...p, score: 3 } : p)) } as GameViewLoose;
   expect(lineOf(brief(tie), "Scores:")).toBe("Scores: Name1 3 · Name2 3 · Name3 1 · Name0 0 · first to 3");
   expect(brief(fixture("finished__winner"), [], { finalRound: null }).some((l) => l.startsWith("Final round:"))).toBe(false);
   expect(lineOf(brief(fixture("finished__winner"), [], { finalRound: null }), "Winner:")).toBe("Winner: Name2");

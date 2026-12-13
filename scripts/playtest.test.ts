@@ -773,7 +773,7 @@ test("P2 view --brief redacts a secret embedded in the hand, the reveal or a rou
 
 test("P12e at FINISHED with the cursor at resolved the last round is read once, printed as Final round, and the cursor stays put", async () => {
   const reads: number[] = [];
-  const read: Partial<PlaytestDeps> = { readViewDoc: async () => ({ status: 200, doc: atPhase("FINISHED", 2) }), ...roundReader(reads) };
+  const read: Partial<PlaytestDeps> = { readViewDoc: async () => ({ status: 200, doc: atPhase("FINISHED", 2, { winnerId: P1 }) }), ...roundReader(reads) };
   const first = await run(briefArgv, read, {}, withCursor(2));
   expect(first.code).toBe(0);
   expect(reads).toEqual([2]);
@@ -781,6 +781,8 @@ test("P12e at FINISHED with the cursor at resolved the last round is read once, 
   expect(text.match(/Final round:/g)).toHaveLength(1);
   expect(text).toContain("Final round: Round 2:");
   expect(text).toContain("Scores: Bo 2 · Cy 1 (left) · Ada 0 · first to 5");
+  expect(text).toContain("Winner: Ada");
+  expect(text).not.toContain("The host ended this game");
   expect(stateOf(first.h)["seenResolved"]).toBe(2);
 
   // A second identical look prints the same bytes and writes nothing: the refresh token is not rotated again.

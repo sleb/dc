@@ -62,11 +62,11 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
       lines.push(`Judge: ${judge}${round.judgeId === youId ? " (you)" : ""}`);
     }
   }
-  // While the game is live: players[] order, then the target, then any active seat one win short (#148). At
+  // While the game is live: players[] order, then the target, then any seat not left or removed that is one win short (#148). At
   // FINISHED/ENDED: score order then joinOrder, the winner (or the host-ended note), and the last resolved round.
   const over = isGameOver(view.phase);
   const standings = over ? [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder) : view.players;
-  const oneAway = over ? [] : view.players.filter((p) => p.status === "active" && p.score === view.target - 1).map((p) => p.name);
+  const oneAway = over ? [] : view.players.filter((p) => p.status !== "left" && p.status !== "removed" && p.score === view.target - 1).map((p) => p.name);
   const scores = standings.map((p) => `${p.name} ${p.score}${p.status === "left" || p.status === "removed" ? ` (${p.status})` : ""}`).join(" · ");
   const tail = [`first to ${view.target}`, oneAway.length > 0 ? `${nameList(oneAway)} one to win` : null].filter((s) => s !== null);
   lines.push(`Scores: ${scores} · ${tail.join(" · ")}`);
