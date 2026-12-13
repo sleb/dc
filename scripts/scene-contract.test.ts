@@ -62,9 +62,10 @@ export function readsOf(transitions: string): string[][] {
     .map((cell) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] as string));
 }
 
-describe("LLD 7 section 7.1a table scene contract (#155)", async () => {
-  const lld7 = await read("docs/lld/07-web-client.md");
-  const lld2 = await read("docs/lld/02-view-projector.md");
+const lld7 = await read("docs/lld/07-web-client.md");
+const lld2 = await read("docs/lld/02-view-projector.md");
+
+describe("LLD 7 section 7.1a table scene contract (#155)", () => {
   const contract = section(lld7, "### 7.1a Table scene contract");
   const headings = contract
     .split("\n")
