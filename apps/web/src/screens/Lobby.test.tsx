@@ -85,7 +85,7 @@ describe("Lobby", () => {
 
   test("T8 host controls: target and profanity send updateSettings; no variant or spectator toggles", async () => {
     const v = await host();
-    expect(v.getAllByRole("checkbox")).toHaveLength(1);
+    expect(v.getAllByRole("checkbox")).toHaveLength(2); // profanity and pitch (#162)
     expect(v.container.textContent).not.toMatch(/variant|spectat/i);
     await act(async () => void fireEvent.change(v.getByLabelText("Score target"), { target: { value: "5" } }));
     expect(v.sent()).toEqual([["updateSettings", { patch: { targetOverride: 5 } }]]);
@@ -147,5 +147,71 @@ describe("Lobby", () => {
     const v = await renderGame(<Lobby />, "lobby__host", { kind: "host", cached: true });
     expect(start(v).disabled).toBe(true);
     expect((v.getByLabelText("Score target") as HTMLSelectElement).disabled).toBe(true);
+  });
+});
+
+// 6.5a (#162; LLD 7 sections 7.2, 7.5; LLD 5 section 2.4): the host's pitch switch. `variants` is replaced wholesale, so the
+// patch carries the current object with only `pitch` flipped.
+type LiveV = Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+const withPitch = (fixture: string, pitch: boolean, version: number): ViewDocLoose => {
+  const doc = parsed(fixture);
+  const view = doc.view as LiveV;
+  return { ...doc, version, view: { ...view, version, settings: { ...view.settings, variants: { ...view.settings.variants, pitch } } } } as ViewDocLoose;
+};
+const pitchBox = (v: View) => v.getByRole("checkbox", { name: "Pitch" }) as HTMLInputElement;
+
+describe("Lobby host pitch switch (P1 to P8)", () => {
+  test("P1 the host sees a Pitch checkbox that equals variants.pitch", async () => {
+    const v = await host();
+    await v.push(withPitch("lobby__host", false, 70));
+    expect(pitchBox(v).checked).toBe(false);
+    await v.push(withPitch("lobby__host", true, 71));
+    expect(pitchBox(v).checked).toBe(true);
+  });
+
+  test("P2 and P3 off then on: one command each, the patch is only variants, current with pitch flipped", async () => {
+    const v = await host();
+    await v.push(withPitch("lobby__host", true, 70));
+    const variants = (parsed("lobby__host").view as LiveV).settings.variants;
+    await click(pitchBox(v));
+    expect(v.sent()).toEqual([["updateSettings", { patch: { variants: { ...variants, pitch: false } } }]]);
+    expect(Object.keys((v.sent()[0]![1] as { patch: object }).patch)).toEqual(["variants"]);
+    await v.reply({ ok: true, version: 71, sv: 1 } as never);
+    await v.push(withPitch("lobby__host", false, 71));
+    await click(pitchBox(v));
+    expect(v.sent()[1]).toEqual(["updateSettings", { patch: { variants: { ...variants, pitch: true } } }]);
+    expect(v.sent()).toHaveLength(2);
+  });
+
+  test("P4 a player and a spectator have no pitch control", async () => {
+    const p = await renderGame(<Lobby />, "lobby__player");
+    expect(p.queryByRole("checkbox", { name: "Pitch" })).toBeNull();
+    p.unmount();
+    const s = await renderGame(<Lobby />, "lobby__spectator");
+    expect(s.queryByRole("checkbox", { name: "Pitch" })).toBeNull();
+  });
+
+  test("P6 a WRONG_PHASE rejection shows the section 9.4 copy and the checkbox keeps the view value", async () => {
+    const v = await host();
+    await v.push(withPitch("lobby__host", true, 70));
+    await click(pitchBox(v));
+    await v.reply(rejection("WRONG_PHASE"));
+    expect(v.getByRole("alert").textContent).toContain("That isn't available right now. The game has moved on.");
+    expect(pitchBox(v).checked).toBe(true);
+  });
+
+  test("P7 the checkbox is disabled while the host slot is sending", async () => {
+    const v = await host();
+    await click(pitchBox(v));
+    expect(pitchBox(v).disabled).toBe(true);
+  });
+
+  test("P8 accessible name, a 44 px target and the hint through aria-describedby", async () => {
+    const v = await host();
+    const box = pitchBox(v);
+    expect(box.closest("label")!.className).toContain("min-h-11");
+    const hint = box.getAttribute("aria-describedby");
+    expect(hint).not.toBeNull();
+    expect(document.getElementById(hint!)!.textContent).toBe("Players can add a short line when they play a card.");
   });
 });

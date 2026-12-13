@@ -47,7 +47,7 @@ describe("HostConsole access and contents", () => {
     expect(v.getByRole("heading", { name: "Host console" })).toBeDefined();
   });
 
-  test("H2 room code and share, players, waitingOn and playability; no hands or owners, and no variant or spectator toggles", async () => {
+  test("H2 room code and share, players, waitingOn and playability; no hands or owners, and outside the lobby no settings controls, write-in, redraw, vote or spectator toggles", async () => {
     const v = await host("judging__host");
     expect(v.container.textContent).toContain("BCDF");
     expect(v.getByRole("button", { name: "Share" })).toBeDefined();
@@ -84,7 +84,7 @@ describe("HostConsole access and contents", () => {
     expect(lobby.sent()).toEqual([["updateSettings", { patch: { profanity: "on", pack: "family" } }]]);
   });
 
-  test("H2 lobby settings are the existing target and profanity controls plus the read-only pack line; after the lobby the target is frozen", async () => {
+  test("H2 lobby settings are the target, profanity and pitch controls plus the read-only pack line (no write-in, redraw, vote or spectator toggles); after the lobby the target is frozen", async () => {
     const lobby = await host("lobby__host");
     expect(lobby.getByText("Content pack: Family")).toBeDefined();
     expect(lobby.queryByRole("radio")).toBeNull();
@@ -94,8 +94,8 @@ describe("HostConsole access and contents", () => {
     await lobby.reply(rejection("INVALID_ARGUMENT"));
     await act(async () => void fireEvent.click(lobby.getByRole("checkbox", { name: "Profanity filter" })));
     expect(lobby.sent()[1]).toEqual(["updateSettings", { patch: { profanity: "off" } }]);
-    expect(lobby.getAllByRole("checkbox")).toHaveLength(1);
-    expect(lobby.container.textContent).not.toMatch(/variant|spectat/i);
+    expect(lobby.getAllByRole("checkbox").map((c) => c.closest("label")!.textContent)).toEqual(["Profanity filter", "Pitch"]);
+    expect(lobby.container.textContent).not.toMatch(/variant|spectat|write-in|redraw|vote/i);
     lobby.unmount();
 
     const playing = await host("judging__host");
@@ -384,5 +384,28 @@ describe("HostConsole remove card", () => {
     await v.reply(rejection("NOT_PLAYABLE", "below_minimum"));
     expect(v.getByRole("alert").textContent).toBe("Removing this would leave too few cards to keep playing. You can end the game instead.");
     expect(v.getByRole("button", { name: "End game" })).toBeDefined();
+  });
+});
+
+// 6.5a (#162): the same shared pitch switch in the console's LOBBY section; none outside the lobby.
+describe("HostConsole pitch switch (P5)", () => {
+  test("P5 LOBBY: a Pitch checkbox equals variants.pitch, and each tap sends one patch of the current variants with pitch flipped", async () => {
+    const lobby = await host("lobby__host");
+    await lobby.push(withView("lobby__host", (view) => ({ ...view, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: true } } }), 60));
+    const box = lobby.getByRole("checkbox", { name: "Pitch" }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    const variants = (parsed("lobby__host").view as { settings: { variants: object } }).settings.variants;
+    await act(async () => void fireEvent.click(box));
+    expect(lobby.sent()).toEqual([["updateSettings", { patch: { variants: { ...variants, pitch: false } } }]]);
+    await lobby.reply({ ok: true, version: 61, sv: 1 } as never);
+    await lobby.push(withView("lobby__host", (view) => ({ ...view, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: false } } }), 61));
+    expect((lobby.getByRole("checkbox", { name: "Pitch" }) as HTMLInputElement).checked).toBe(false);
+    await act(async () => void fireEvent.click(lobby.getByRole("checkbox", { name: "Pitch" })));
+    expect(lobby.sent()[1]).toEqual(["updateSettings", { patch: { variants: { ...variants, pitch: true } } }]);
+  });
+
+  test("P5 outside LOBBY there is no Pitch control", async () => {
+    const v = await host("judging__host");
+    expect(v.queryByRole("checkbox", { name: "Pitch" })).toBeNull();
   });
 });
