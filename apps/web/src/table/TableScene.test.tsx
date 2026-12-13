@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
 import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
@@ -8,6 +8,8 @@ import { Screen } from "../ui/kit";
 import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
 import { parsed } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
+import { setReduceMotion } from "../lib/reduceMotion";
+import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
 
@@ -70,12 +72,9 @@ describe("TableScene (V4)", () => {
     const v = await scene({ n: 7, phase: "PLAYING" });
     const felt = v.container.querySelector("[data-felt]")!;
     expect(felt.getAttribute("aria-hidden")).toBe("true");
-    for (const area of ["green", "pool"]) {
-      const el = felt.querySelector(`[data-area='${area}']`)!;
-      expect(el).not.toBeNull();
-      expect(el.children.length).toBe(0);
-      expect(el.textContent).toBe("");
-    }
+    expect(felt.querySelector("[data-area='pool']")!.children.length).toBe(0);
+    expect(felt.querySelector("[data-area='pool']")!.textContent).toBe("");
+    expect(felt.querySelector("[data-area='green']")).not.toBeNull();
     const sprites = [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] svg")];
     expect(sprites.length).toBe(7);
     for (const svg of sprites) expect(svg.closest("[aria-hidden='true']")).not.toBeNull();
@@ -358,5 +357,108 @@ describe("face-down card on a seat that has played (HT6, HT7)", () => {
     expect(v.container.querySelectorAll("main")).toHaveLength(1);
     expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(1);
     expect(v.container.querySelector("[data-viewer] [data-facedown]")).not.toBeNull();
+  });
+});
+
+// MO14, MO15, MO16 (#163; LLD 7 section 7.1a): the skip handler, reduced motion and the felt's green card, on an injected `animate`.
+describe("motion in the scene (MO14 to MO16)", () => {
+  type Rec = { el: Element; options: KeyframeAnimationOptions; cancelled: boolean };
+  let recs: Rec[];
+  const animate = (el: Element, _k: Keyframe[], options: KeyframeAnimationOptions) => {
+    const rec = { el, options, cancelled: false };
+    recs.push(rec);
+    return { cancel: () => void (rec.cancelled = true), onfinish: null as (() => void) | null };
+  };
+  const rect = () => ({ left: 5, top: 5, width: 100, height: 60 });
+  const bump = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+  const SUBMITTED = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", viewerSubmitted: true } as const;
+  const HAND = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+  beforeEach(() => ((recs = []), setReduceMotion(false)));
+
+  /** A viewer who has played (no hand), then the next view deals seven cards: seven flights on the injected `animate`. */
+  async function dealing() {
+    const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId="g" /></MotionDepsContext>, null);
+    await v.push(tableView(SUBMITTED));
+    await v.push(bump(tableView(HAND), 10));
+    return v;
+  }
+  const running = () => recs.filter((r) => !r.cancelled).length;
+  const sceneRoot = (v: { container: HTMLElement }) => v.container.querySelector("[data-table-scene]")!;
+  const press = async (target: Element, type: string, init: object = {}) => {
+    const event = new Event(type, { bubbles: true, cancelable: true, ...init });
+    Object.assign(event, init);
+    await act(async () => void target.dispatchEvent(event));
+    return event;
+  };
+
+  test("MO13 seven deal flights are drawn in the aria-hidden layer, a sibling of the hand, and the cards are in place", async () => {
+    const v = await dealing();
+    const layer = v.container.querySelector("[data-motion-layer]")!;
+    expect(layer.getAttribute("aria-hidden")).toBe("true");
+    expect(layer.querySelectorAll("[data-flight='deal']")).toHaveLength(7);
+    expect(layer.contains(v.container.querySelector("[data-confirm-bar]"))).toBe(false);
+    expect(v.container.querySelector("[role='radiogroup']")!.contains(layer)).toBe(false);
+    expect(v.container.querySelectorAll("[data-card-id]")).toHaveLength(7);
+    expect(v.queryAllByRole("radio")).toHaveLength(7);
+  });
+
+  test("MO14 pointerdown on the scene root and on the confirm bar finishes the plan, and is never prevented", async () => {
+    for (const pick of [(c: HTMLElement) => sceneRoot({ container: c }), (c: HTMLElement) => c.querySelector("[data-confirm-bar]")!, (c: HTMLElement) => c.querySelector("[data-seat]")!]) {
+      recs = [];
+      const v = await dealing();
+      expect(running()).toBeGreaterThan(0);
+      const event = await press(pick(v.container), "pointerdown");
+      expect(running()).toBe(0);
+      expect(event.defaultPrevented).toBe(false);
+      expect(v.container.querySelectorAll("[data-flight]")).toHaveLength(0);
+      v.unmount();
+    }
+  });
+
+  test("MO14 pointerdown in the header slot does not finish the plan", async () => {
+    const v = await dealing();
+    const header = v.container.querySelector("[data-scene-header]")!;
+    expect(header).not.toBeNull();
+    const before = running();
+    await press(header, "pointerdown");
+    expect(running()).toBe(before);
+  });
+
+  test("MO14 a keydown finishes in the bubble phase, but not one that is already defaultPrevented, and never prevents", async () => {
+    const v = await dealing();
+    const card = v.container.querySelector("[data-card-id]")!;
+    const before = running();
+    const arrow = fireEvent.keyDown(card, { key: "ArrowDown" });
+    expect(arrow).toBe(false); // the hand's roving prevented it
+    expect(running()).toBe(before);
+    const tab = await press(card, "keydown", { key: "Tab" });
+    expect(running()).toBe(0);
+    expect(tab.defaultPrevented).toBe(false);
+  });
+
+  test("MO15 reduced motion makes zero animate calls and shows the end state at once", async () => {
+    setReduceMotion(true);
+    const v = await dealing();
+    expect(recs).toHaveLength(0);
+    expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
+    expect(v.queryAllByRole("radio")).toHaveLength(7);
+    setReduceMotion(false);
+  });
+
+  test("MO16 the felt carries an aria-hidden mini green card with the screen's text; the screen's green card stays", async () => {
+    const v = await dealing();
+    const area = v.container.querySelector("[data-area='green']")!;
+    const mini = area.querySelector("[data-felt-green]")!;
+    expect(mini.getAttribute("aria-hidden")).toBe("true");
+    const screenGreen = v.container.querySelector("[data-screen] section[aria-label='Green card'] [data-card]")!;
+    expect(mini.textContent).toContain("the green card");
+    expect(screenGreen.textContent).toContain("the green card");
+    expect(v.container.querySelectorAll("[data-felt] [data-felt-green]")).toHaveLength(1);
+  });
+
+  test("MO16 no green card on the felt without a round, and the lobby has none", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push(tableView({ n: 4, phase: "LOBBY" }));
+    expect(v.container.querySelector("[data-felt-green]")).toBeNull();
   });
 });
