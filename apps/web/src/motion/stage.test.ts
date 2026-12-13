@@ -73,6 +73,8 @@ describe("stage flights (MO13, MO10)", () => {
 
   test("a card that is missing or has no box gets no flight", () => {
     boxes.set(card(1), { left: 0, top: 0, width: 0, height: 0 });
+    // A seat with a real box is never a fallback target.
+    boxes.set(el(`<li data-seat data-seat-id="p_x"></li>`), { left: 1, top: 1, width: 50, height: 50 });
     playPlan([{ step: "deal", motions: [deal(0), deal(1), deal(2, "c_gone")] }], deps());
     expect(flights()).toHaveLength(1);
   });
