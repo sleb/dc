@@ -20,7 +20,7 @@ const defaultSettings = (): Settings => ({
   targetOverride: null,
   profanity: "on",
   pack: "family",
-  variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false },
+  variants: { pitch: true, writeIn: false, redraw: false, peoplesChoice: false },
   spectators: { enabled: false, vote: false },
   writeCountsOverride: null,
 });
