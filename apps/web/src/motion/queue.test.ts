@@ -95,4 +95,12 @@ describe("baseline rule (MO12)", () => {
     expect(log[0]!.finished).toBe(true);
     expect(queue.offer(live(written(7, 8), 1))[0]!.motions[0]).toMatchObject({ from: 0.6, to: 0.7 });
   });
+
+  test("an equal pair that confirms records it without playing, so the next real change plays", () => {
+    const { queue, log } = harness();
+    expect(queue.offer(live(written(1, 5), 1, { confirmed: false, conn: "saved" }))).toEqual([]);
+    expect(queue.offer(live(written(1, 5), 1, { confirmed: true, conn: "live" }))).toEqual([]);
+    expect(log).toHaveLength(0);
+    expect(queue.offer(live(written(4, 6), 1)).length).toBe(1);
+  });
 });

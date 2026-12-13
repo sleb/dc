@@ -461,4 +461,30 @@ describe("motion in the scene (MO14 to MO16)", () => {
     await v.push(tableView({ n: 4, phase: "LOBBY" }));
     expect(v.container.querySelector("[data-felt-green]")).toBeNull();
   });
+
+  // Review: the seat boxes kept for the next glide are the final ones, not the first keyframe of a glide that is still running.
+  test("two consecutive joins each glide from the previous final box", async () => {
+    const calls: Array<{ el: Element; transform: unknown; rec: Rec }> = [];
+    const gl = (el: Element, k: Keyframe[], options: KeyframeAnimationOptions) => {
+      const a = animate(el, k, options);
+      const rec = recs.at(-1)!;
+      if (el.hasAttribute("data-seat-id")) calls.push({ el, transform: k[0]!["transform"], rec });
+      return a;
+    };
+    // A running (not cancelled) glide shows the seat at its first keyframe, as `fill: "backwards"` does; otherwise at its final box.
+    const place = (el: Element) => {
+      const seat = el.closest("[data-seat-id]");
+      if (seat !== null && calls.some((c) => c.el === seat && !c.rec.cancelled)) return { left: -5000, top: 0, width: 10, height: 10 };
+      const list = [...document.querySelectorAll("[data-seat-id]")];
+      return { left: list.indexOf(el as HTMLElement) * 100 + list.length, top: 0, width: 10, height: 10 };
+    };
+    const v = await renderGame(<MotionDepsContext value={{ animate: gl, rect: place }}><GameBody gameId="g" /></MotionDepsContext>, null);
+    await v.push(tableView({ n: 3, phase: "LOBBY" }));
+    await v.push(bump(tableView({ n: 4, phase: "LOBBY" }), 10));
+    const first = calls.length;
+    expect(first).toBe(3);
+    expect(calls.map((c) => c.transform)).toEqual(Array(3).fill("translate(-1px, 0px)"));
+    await v.push(bump(tableView({ n: 5, phase: "LOBBY" }), 11));
+    expect(calls.slice(first).map((c) => c.transform)).toEqual(Array(4).fill("translate(-1px, 0px)"));
+  });
 });
