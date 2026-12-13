@@ -65,4 +65,13 @@ describe("selectTable", () => {
     expect(model.seats[4]!.progress).toEqual({ saved: { red: 3, green: 0 }, target: { red: 10, green: 0 } });
     expect(JSON.stringify(model)).not.toContain(HAND_MARKER);
   });
+
+  // #159: the leader mark is derived from players[].score alone (no new view field).
+  test("seats at the top score are leaders, and nobody is at 0", () => {
+    const model = selectTable(tableViewOf({ n: 7, phase: "PLAYING" }))!;
+    // Fixture scores are index % 4, so only index 3 reaches the top score of 3.
+    expect(model.seats.filter((s) => s.leader).map((s) => s.id)).toEqual([pid(3)]);
+    const lobby = selectTable(tableViewOf({ n: 3, phase: "LOBBY" }))!;
+    expect(lobby.seats.some((s) => s.leader)).toBe(false);
+  });
 });
