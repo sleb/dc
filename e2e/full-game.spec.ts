@@ -58,19 +58,19 @@ async function waitForRoundScreen(page: Page): Promise<string> {
   return found!;
 }
 
-/** S9 (#142): the "Scores" disclosure is native and keyboard-operable with focus staying on the summary. */
+/** S9 (#142, #159): the "Scores" disclosure sits in the table header, before the screen, and is keyboard-operable with focus staying on the summary. */
 async function standingsKeyboard(page: Page): Promise<void> {
   const hand = screen(page, "hand");
-  const summary = hand.locator("[data-standings] summary");
-  const rows = hand.locator("[data-standings] [data-scores]");
+  const summary = page.locator("[data-standings] summary");
+  const rows = page.locator("[data-standings] [data-scores]");
   await expect(summary).toHaveText("Scores");
   const box = await summary.boundingBox();
   if (box === null) throw new Error("the Scores summary has no layout box");
   expect(box.height, "the Scores summary is at least 44 px tall").toBeGreaterThanOrEqual(44);
   await expect(rows).toBeHidden();
-  // The strip sits between the "My seat" link and the summary, so one Tab from the link lands on the summary.
+  // The header precedes the screen: shift-Tab from the "My seat" link walks back to the summary within the header.
   await hand.getByRole("link", { name: "My seat" }).focus();
-  await page.keyboard.press("Tab");
+  for (let i = 0; i < 12 && !(await summary.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Shift+Tab");
   await expect(summary).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(rows).toBeVisible();
