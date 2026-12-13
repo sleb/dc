@@ -108,9 +108,9 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
 
   // Seat B: pointer, no pitch. A pointerdown on a card is not prevented and moves nothing.
   const card = pointer.getByRole("radio").nth(2);
+  await card.hover(); // scrolls the card into view first: the box is viewport-relative, so measure after the scroll
   const before = await card.boundingBox();
   const outcome = pointer.evaluate(() => new Promise<boolean>((resolve) => document.addEventListener("pointerdown", (e) => queueMicrotask(() => resolve(e.defaultPrevented)), { once: true })));
-  await card.hover();
   await pointer.mouse.down();
   expect(await outcome).toBe(false);
   expect(await card.boundingBox()).toEqual(before);
