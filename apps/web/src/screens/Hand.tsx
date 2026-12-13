@@ -59,7 +59,7 @@ export function Hand() {
       <h2 className="text-lg font-medium">{t("round.hand", { n: player.you.hand.length })}</h2>
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex flex-col gap-3">
         {player.you.hand.map((card, i) => (
-          <Card key={card.id} kind="red" text={card.text} interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
+          <Card key={card.id} cardId={card.id} kind="red" text={card.text} interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}

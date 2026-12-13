@@ -40,6 +40,8 @@ export type TableModel = {
   target: number;
   resolved: number;
   round: { number: number; phase: string } | null;
+  /** The round's green card, public to everyone: drawn small on the felt (#163). */
+  green: { id: string; text: string } | null;
 };
 
 const baseOf = (phase: string, roundPhase: string | undefined): Base =>
@@ -74,5 +76,6 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     base: baseOf(view.phase, view.round?.phase), layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
+    green: view.round?.green ?? null,
   };
 }

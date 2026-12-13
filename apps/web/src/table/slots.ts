@@ -99,6 +99,12 @@ export const seatHeightCss = (): string => rem(SEAT_PX.h);
  */
 export const TABLE_BOX_PX = { phone: { w: 390, h: 640 }, narrow: { w: 360, h: 640 }, tablet: { w: 768, h: 640 }, column: { w: 360, h: 640 } } as const;
 /**
+ * The green card on the felt (#163): a mini card centred in the table box. No seat of any N from 3 to 10 and any viewer slot touches
+ * it at box widths 360 to 768 (`slots.test.ts`, MO16): the side columns end at 12% and 88%, the top and bottom seats of 3 to 6 sit
+ * 30 px or more away vertically.
+ */
+export const GREEN_AREA_PX = { w: 80, h: 112 } as const;
+/**
  * Measured, not estimated: Chromium 1280x720 and the real `GameBody` and `TableScene` with `tableView({ n: 4 })` fixtures
  * (a throwaway Vite harness over the fake game deps, not committed), reading `getBoundingClientRect` of the standings header,
  * the screen's green card and the #115 result toast. Header 68 px; the green card sits 104 px below the screen's top and is

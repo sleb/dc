@@ -25,6 +25,7 @@ export function Seat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
   return (
     <li
       data-seat
+      data-seat-id={seat.id}
       data-slot={seat.slot}
       {...(seat.isViewer && { "data-viewer": "" })}
       {...(gone && { "data-departed": "" })}
@@ -63,7 +64,7 @@ export function Seat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
             style={{ height: METER_PX.h }}
             className="shrink-0 overflow-hidden rounded-full border border-muted"
           >
-            <div className="h-full bg-muted" style={{ width: `${meter.target.red === 0 ? 0 : Math.min(100, (100 * meter.saved.red) / meter.target.red)}%` }} />
+            <div data-meter-fill className="h-full bg-muted" style={{ width: `${meter.target.red === 0 ? 0 : Math.min(100, (100 * meter.saved.red) / meter.target.red)}%` }} />
           </div>
         )}
       </div>
