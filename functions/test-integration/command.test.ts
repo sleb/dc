@@ -269,7 +269,7 @@ describe("V12 the §10.2 rows", () => {
       const refused = expectRejection(await attempt(spectator, t.gameId, "startGame", {}));
       expect(refused).toMatchObject({ ok: false, reason: "NOT_AUTHORIZED", version: 0 });
       expect(await counterOf("vote_uid", spectator.uid)).toMatchObject({ count: 1 });
-      // `castVote` reaches the Engine and returns its answer (guard 0, INVALID_ARGUMENT until M7 registers it), never NOT_AUTHORIZED.
+      // `castVote` reaches the Engine and returns its answer (guard 0, INVALID_ARGUMENT until M8 registers it), never NOT_AUTHORIZED.
       const vote = expectRejection(await attempt(spectator, t.gameId, "castVote", { round: 1, submissionId: "c_aaaaaaaaaa" }));
       expect(vote.reason).toBe("INVALID_ARGUMENT");
       // Guard 0 still read the aggregate, so the decision version is the game's version (not the wire's 0).

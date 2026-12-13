@@ -1,5 +1,5 @@
 // The app-shell worker (LLD 7 sections 8.3-8.4): precache the built shell, serve a navigation fallback except Hosting's
-// `/__/` namespace, and activate on the update banner's SKIP_WAITING message. No push, receipts or badge: M6 owns those.
+// `/__/` namespace, and activate on the update banner's SKIP_WAITING message. No push, receipts or badge: M7 owns those.
 // Built by vite-plugin-pwa `injectManifest`, which replaces `self.__WB_MANIFEST` with the hashed build files.
 
 type ManifestEntry = { url: string; revision: string | null };

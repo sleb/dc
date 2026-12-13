@@ -11,6 +11,7 @@ import { sessionStore } from "../session/sessionStore";
 import { Button, Screen, Title } from "../ui/kit";
 import { PauseReason, WritingList, stillWriting, type LivePlayer } from "./roundUi";
 import { Standings } from "./standings";
+import { WritingPrimer } from "./writingPrimer";
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -158,6 +159,7 @@ export function Write({ draft }: WriteProps = {}) {
       <p>{t("write.stillToGo", { red: left })}</p>
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-medium">{t("write.redCount", { n: written, max: target })}</h2>
+        <WritingPrimer />
         <p className="text-sm text-muted">{t("write.redWhat")}</p>
         <p className="text-sm text-muted">{t("write.greenWhat")}</p>
         {written === 0 && <p className="text-sm text-muted">{t("write.empty")}</p>}

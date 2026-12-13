@@ -1,4 +1,4 @@
-// Submitted (LLD 7 section 7.2): the viewer's own play and the wait. No other player's card, no notification prompt (M6).
+// Submitted (LLD 7 section 7.2): the viewer's own play and the wait. No other player's card, no notification prompt (M7).
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";

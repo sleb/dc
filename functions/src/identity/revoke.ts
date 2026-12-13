@@ -3,7 +3,7 @@
 // leaves a disabled tombstone for a player who never signed in) and revokes refresh tokens, then writes `processedAt` —
 // the one field only this handler writes on identity rows (ID18). Every step is idempotent and the seat update comes
 // first, so a crash at any boundary is safe to redeliver; a seat or row the cascade has already deleted is a completed
-// no-op (Firestore NOT_FOUND on the write), never a retry. The trigger is at-least-once; M6's hourly redrive imports the
+// no-op (Firestore NOT_FOUND on the write), never a retry. The trigger is at-least-once; M7's hourly redrive imports the
 // exported handler and never calls `revokeSeat` directly.
 import type { GameId, PlayerId, Uid } from "@dc/contracts";
 import { seatUid } from "@dc/engine";
@@ -121,7 +121,7 @@ const productionDeps = (): IdentityRowDeps => ({
 
 /**
  * The deployed trigger (LLD 3 section 6.4, LLD 4 section 6.2): at-least-once delivery, `retry: true`, `fn-runtime`. The
- * hourly redrive that sweeps rows this missed is M6's scheduler and calls `handleIdentityRow` itself.
+ * hourly redrive that sweeps rows this missed is M7's scheduler and calls `handleIdentityRow` itself.
  */
 export const identityOutbox = onDocumentCreated(
   {

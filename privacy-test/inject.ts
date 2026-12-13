@@ -1,7 +1,7 @@
 // #30: what the scenario generators cannot produce on their own. `writeIn`, `redraw` and `castVote` are unregistered (guard 0 rejects them, LLD 1 15.1), so no driver can reach a write-in submission,
 // a spent redraw or a vote. This module (1) rewrites the texts a driver types to unique fixed-width sentinels (H2), and (2) decorates an after-state with the shapes of LLD 1 section 3 that already
 // exist in types.ts (H4): `Submission.writeIn`, `powerUsage`, valid `Vote`s. A decorated state is checked, never fed back into `decide`, except by the tests that say so.
-// When M7 registers the three commands the generators reach these states by themselves and the injector can be switched off (steps 7.2 to 7.4).
+// When M8 registers the three commands the generators reach these states by themselves and the injector can be switched off (steps 8.2 to 8.4).
 import type { Command } from "@dc/contracts";
 import type { Game, Player, Vote } from "@dc/engine";
 import type { Driver } from "@dc/engine/test-support/scenario";

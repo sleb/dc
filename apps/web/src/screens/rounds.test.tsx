@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { GameViewLoose, ViewDocLoose } from "@dc/contracts";
-import { act } from "@testing-library/react";
-import { renderGame } from "../../test/game";
+import { TEXT_LIMITS } from "@dc/contracts";
+import { act, fireEvent } from "@testing-library/react";
+import { rejection, renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { FIXTURE_NAMES, parsed, roundDoc } from "../../test/fixtures";
@@ -118,7 +119,7 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     for (const c of cards(v)) for (const p of live("submitting__player-unsubmitted").players) expect(c.textContent).not.toContain(p.name);
     expect(v.queryByRole("button", { name: /^Play "/ })).toBeNull();
     expect(v.queryByRole("button", { name: /redraw/i })).toBeNull();
-    expect(v.queryByLabelText(/pitch/i)).toBeNull();
+    expect(v.getByLabelText(/^pitch/i)).toBeDefined(); // the contract fixtures have every variant on; the off case is in "Hand pitch field" (#151 H1)
   });
 
   test("confirm reads Play \"X\" only once a card is selected and sends exactly one confirmSubmission", async () => {
@@ -171,6 +172,134 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     expect(gone.queryByRole("radio", { checked: true })).toBeNull();
     expect(gone.fake.tab.get(keys.selection(G, 2))).toBeNull();
     expect(gone.f.calls).toHaveLength(1);
+  });
+});
+
+// #151: the optional pitch field, shown only when the pitch variant is on (it is on by default for new games).
+describe("Hand pitch field (#151 H1 to H7, LLD 7 sections 7.2, 7.3)", () => {
+  const FIXTURE = "submitting__player-unsubmitted";
+  const withPitch = (on: boolean, round?: number) => {
+    const doc = parsed(FIXTURE);
+    const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    return { ...doc, view: { ...view, version: view.version + 1, round: round === undefined ? view.round : { ...view.round!, number: round }, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: on } } } } as ViewDocLoose;
+  };
+  async function open(on = true) {
+    const v = await render(FIXTURE);
+    await v.push(withPitch(on));
+    return v;
+  }
+  const field = (v: { getByLabelText: (n: RegExp) => HTMLElement }) => v.getByLabelText(/^pitch/i) as HTMLInputElement;
+  const type = (v: Awaited<ReturnType<typeof open>>, value: string) => act(async () => void fireEvent.change(field(v), { target: { value } }));
+  const pick = (v: Awaited<ReturnType<typeof open>>) => act(async () => v.getAllByRole("radio")[2]!.click());
+  const play = (v: Awaited<ReturnType<typeof open>>) => act(async () => v.getByRole("button", { name: /^Play "/ }).click());
+
+  test("H1 variant on: a labelled field, the hint and a live code point counter; variant off: none of it", async () => {
+    const off = await open(false);
+    expect(off.queryByLabelText(/pitch/i)).toBeNull();
+    expect(off.container.textContent).not.toContain("whose card it is");
+    off.unmount();
+    const v = await open();
+    expect(field(v)).toBeDefined();
+    expect(v.container.textContent).toContain("Don't say whose card it is");
+    expect(v.container.textContent).toContain(`0 of ${TEXT_LIMITS.pitch}`);
+    await type(v, "so smooth");
+    expect(v.container.textContent).toContain(`9 of ${TEXT_LIMITS.pitch}`);
+  });
+
+  test("H2 a blank or whitespace-only pitch sends no pitch key", async () => {
+    for (const value of ["", "   "]) {
+      const v = await open();
+      await type(v, value);
+      await pick(v);
+      await play(v);
+      expect(v.sent()).toEqual([["confirmSubmission", { cardId: "c_00000000b6" }]]);
+      expect("pitch" in (v.f.calls[0]!.request.payload as object)).toBe(false);
+      v.unmount();
+    }
+  });
+
+  test("H3 a pitch is sent trimmed; it can be edited and cleared before confirming", async () => {
+    const v = await open();
+    await pick(v);
+    await type(v, "first try");
+    await type(v, "  the real one  ");
+    await play(v);
+    expect(v.sent()).toEqual([["confirmSubmission", { cardId: "c_00000000b6", pitch: "the real one" }]]);
+    v.unmount();
+    const cleared = await open();
+    await pick(cleared);
+    await type(cleared, "oops");
+    await type(cleared, "");
+    await play(cleared);
+    expect(cleared.sent()).toEqual([["confirmSubmission", { cardId: "c_00000000b6" }]]);
+  });
+
+  test("H4 over 140 code points blocks the send with an error-state counter; 140 astral characters are allowed; a server TOO_LONG shows the standard line", async () => {
+    const v = await open();
+    await pick(v);
+    await type(v, "x".repeat(TEXT_LIMITS.pitch + 1));
+    expect(field(v).getAttribute("aria-invalid")).toBe("true");
+    expect(v.container.querySelector("[data-pitch-count]")!.className).toContain("text-danger");
+    expect((v.getByRole("button", { name: /^Play "/ }) as HTMLButtonElement).disabled).toBe(true);
+    await play(v);
+    expect(v.sent()).toEqual([]);
+    const astral = "\u{1F600}".repeat(TEXT_LIMITS.pitch);
+    await type(v, astral);
+    expect(field(v).getAttribute("aria-invalid")).not.toBe("true");
+    expect(v.container.textContent).toContain(`${TEXT_LIMITS.pitch} of ${TEXT_LIMITS.pitch}`);
+    await play(v);
+    expect(v.sent()).toEqual([["confirmSubmission", { cardId: "c_00000000b6", pitch: astral }]]);
+    await v.reply(rejection("CONTENT_REJECTED", "TOO_LONG"));
+    expect(v.container.textContent).toContain("That's too long");
+    await type(v, "x".repeat(TEXT_LIMITS.pitch + 1));
+    expect(field(v).getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("H8 the length is counted as the server cleans it (NFC, collapsed whitespace); astral 141 stays blocked", async () => {
+    const spaced = "x  ".repeat(70).trim(); // 208 raw code points, 139 cleaned
+    const decomposed = "e\u0301".repeat(100); // 200 raw code points, 100 cleaned
+    for (const text of [spaced, decomposed]) {
+      expect([...text].length).toBeGreaterThan(TEXT_LIMITS.pitch);
+      const v = await open();
+      await pick(v);
+      await type(v, text);
+      expect(field(v).getAttribute("aria-invalid")).not.toBe("true");
+      await play(v);
+      expect(v.sent()).toEqual([["confirmSubmission", { cardId: "c_00000000b6", pitch: text }]]);
+      v.unmount();
+    }
+    const v = await open();
+    await pick(v);
+    await type(v, "\u{1F600}".repeat(TEXT_LIMITS.pitch + 1));
+    expect(field(v).getAttribute("aria-invalid")).toBe("true");
+    await play(v);
+    expect(v.sent()).toEqual([]);
+  });
+
+  test("H5 labelled, reachable by keyboard, a 44 px target, not a live region, disabled while a send is in flight", async () => {
+    const v = await open();
+    const input = field(v);
+    expect(input.tabIndex).toBeGreaterThanOrEqual(0);
+    expect(input.className).toContain("min-h-11");
+    expect(input.closest("[aria-live], [role='status'], [role='alert']")).toBeNull();
+    expect(input.getAttribute("aria-describedby")).toBeTruthy();
+    await pick(v);
+    await type(v, "hello");
+    await play(v);
+    expect(field(v).disabled).toBe(true);
+  });
+
+  test("H6 the draft is not carried into a new round", async () => {
+    const v = await open();
+    await type(v, "round two pitch");
+    await v.push(withPitch(true, 3));
+    expect(field(v).value).toBe("");
+  });
+
+  test("H7 the counter limit is the contract's TEXT_LIMITS.pitch", async () => {
+    expect(TEXT_LIMITS.pitch).toBe(140);
+    const v = await open();
+    expect(v.container.querySelector("[data-pitch-count]")!.textContent).toContain(`of ${TEXT_LIMITS.pitch}`);
   });
 });
 

@@ -218,6 +218,12 @@ describe("P1 the pitch (7.1, 5.4; guard 8 since #25, the full matrix is in moder
     expect(accepted(withPitch(false), confirm(cid(200)), as(2)).state.round?.submissions[0]).toStrictEqual({ playerId: pid(2), cardId: cid(200) });
   });
 
+  test("#151 D3 a game made by createGame accepts a pitch with no settings change", () => {
+    const created = accepted(null, { type: "createGame", gameId: GAME_ID, roomCode: "BCDF", hostId: HOST_UID, hostPlayerId: pid(0), hostName: "Host" }, ctxFor({ actor: userActor(HOST_UID) })).state.settings;
+    const g = submitting({ extra: { settings: created } });
+    expect(accepted(g, confirm(cid(200), { pitch: "smooth" }), as(2)).state.round?.submissions[0]?.pitch).toBe("smooth");
+  });
+
   test("variant on: the pitch is stored trimmed on the Submission and is not in any event", () => {
     const v = accepted(withPitch(true), confirm(cid(200), { pitch: "  smooth operator  " }), as(2));
     expect(v.state.round?.submissions[0]).toStrictEqual({ playerId: pid(2), cardId: cid(200), pitch: "smooth operator" });
@@ -411,7 +417,7 @@ describe("E15 FINISHED is terminal (8.8)", () => {
       seen.add(c.type);
       const who = c.type === "join" ? userActor(seatUidOf(GAME_ID, pid(9))) : actor; // join is for the seat uid of its playerId
       const r = decide(deepFreeze(structuredClone(finished)), c, ctxFor({ actor: who }));
-      if (c.type === "endGame" || c.type === "deleteGame") { expect(r.ok).toBe(true); continue; } // E15: endGame (#23) and deleteGame (#36); castVote is not registered until M7
+      if (c.type === "endGame" || c.type === "deleteGame") { expect(r.ok).toBe(true); continue; } // E15: endGame (#23) and deleteGame (#36); castVote is not registered until M8
       expect(r).toStrictEqual({ ok: false, error: { code: "WRONG_PHASE" } });
     }
     expect([...seen].sort()).toEqual(Object.keys(REGISTRY).sort());

@@ -12,7 +12,7 @@ import { usePersonalLink } from "../ui/Sheets";
 import { Standings } from "./standings";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 
-/** `/g/:id/me` of an open game (LLD 7 section 7.2). Notifications and diagnostics come later (M6). */
+/** `/g/:id/me` of an open game (LLD 7 section 7.2). Notifications and diagnostics come later (M7). */
 export function MeLive({ gameId }: { gameId: string }) {
   const view = useGame((s) => s.view);
   const game = useGameSession();

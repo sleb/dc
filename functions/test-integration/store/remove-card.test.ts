@@ -35,7 +35,7 @@ test("I8 removing a played card and a green card of resolved rounds redacts exac
 }, 300_000);
 
 // Since 5.11 the pack supplies 120 green cards, so a real 3-player game is never at G_min. The below-minimum guard is proved
-// at the engine level (packages/engine/test/remove-card.test.ts V13); it returns at the store level with M9's tight reused decks.
+// at the engine level (packages/engine/test/remove-card.test.ts V13); it returns at the store level with M10's tight reused decks.
 test("I8 a hand card is refused and writes nothing", async () => {
   const t = await Table.playing(3);
   await t.playRound();

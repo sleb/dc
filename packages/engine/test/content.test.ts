@@ -1,7 +1,7 @@
 // 5.10 (#134): the built-in family/adult card packs (V1-V8). Content plus a typed accessor:
 // counts and shape only. Whether the text is funny, family-safe or free of near-duplicates in meaning is the
 // owner's cut; 5.11 proves the reserve and draw mechanics. The moderation `on` pass runs against the checked-in
-// placeholder wordlist (fake tokens until M7), so it proves the checker is wired, not that the text is safe.
+// placeholder wordlist (fake tokens until M8), so it proves the checker is wired, not that the text is safe.
 import { describe, expect, test } from "bun:test";
 import { TEXT_LIMITS } from "@dc/contracts";
 import { checkText } from "../src";
@@ -136,7 +136,7 @@ describe("V6 the family pack is clean under moderation on", () => {
   });
 
   test("the checker is wired: a fixture term is refused in a card", () => {
-    // The checked-in wordlist is placeholder fake tokens (M7 owns the real list). This proves the pass is real.
+    // The checked-in wordlist is placeholder fake tokens (M8 owns the real list). This proves the pass is real.
     expect(checkText("a totally zorblat evening", "card", "on").ok).toBe(false);
     expect(checkText("a totally zorblat evening", "card", "off").ok).toBe(true);
   });
