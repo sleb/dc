@@ -167,11 +167,12 @@ test("the host turns Pitch off in the lobby and a seat's hand has no pitch field
 
   const pitch = page.getByRole("checkbox", { name: "Pitch" });
   await expect(pitch).toBeChecked();
-  await pitch.uncheck();
+  // click(), not check()/uncheck(): the box is controlled, so the state flips only after the server round trip.
+  await pitch.click();
   await expect(pitch).not.toBeChecked();
-  await pitch.check(); // re-ticking sends the current variants with pitch on
+  await pitch.click(); // re-ticking sends the current variants with pitch on
   await expect(pitch).toBeChecked();
-  await pitch.uncheck();
+  await pitch.click();
   await expect(pitch).not.toBeChecked();
 
   await page.getByRole("button", { name: "Start game" }).click();
