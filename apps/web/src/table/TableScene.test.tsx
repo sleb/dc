@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
-import { HAND_MARKER, pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
+import { HAND_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
 import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
@@ -228,7 +228,7 @@ async function packWrite(fixture: string) {
 describe("writing scene seats (#160)", () => {
   const meters = (li: Element) => [...li.querySelectorAll("[role='meter']")];
   test("W2 a writing seat has a named meter 0 to target at the saved count; none on finished, other bases or a late joiner", async () => {
-    const v = await scene({ n: 4, phase: "WRITING", ready: [3], saved: { 0: 4, 1: 0, 2: 10 } });
+    const v = await scene({ n: 4, phase: "WRITING", ready: [3], readyKeepsProgress: true, saved: { 0: 4, 1: 0, 2: 10, 3: 6 } });
     const [a, b, c, d] = seats(v.container);
     const m = meters(a!)[0]!;
     expect(m.getAttribute("aria-valuenow")).toBe("4");
@@ -255,7 +255,15 @@ describe("writing scene seats (#160)", () => {
     const v = await scene({ n: 4, phase: "WRITING", saved: { 0: 1, 1: 2, 3: 9 } });
     const captions = seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent);
     expect(captions).toEqual(["Writing 1 of 10", "Writing 2 of 10", "Writing 3 of 10", "Writing 9 of 10"]);
-    expect(v.container.querySelector("ol[aria-label='Seats at the table']")!.textContent).not.toContain("7 of");
+    // Every writer's cardsLeft differs (41 to 44) from its saved count: none of them may appear in any seat's text or meter.
+    const live = tableViewOf({ n: 4, phase: "WRITING" }) as unknown as { players: Array<{ cardsLeft: { red: number } | null }> };
+    const cardsLeft = live.players.map((p) => String(p.cardsLeft!.red));
+    expect(cardsLeft).toEqual(["41", "42", "43", "44"]);
+    for (const li of seats(v.container)) {
+      const meter = li.querySelector("[role='meter']")!;
+      const shown = [li.textContent!, meter.getAttribute("aria-valuenow")!, meter.getAttribute("aria-valuemax")!, meter.getAttribute("aria-label")!, meter.innerHTML];
+      for (const n of cardsLeft) expect([n, shown.some((x) => x.includes(n))]).toEqual([n, false]);
+    }
     expect(v.container.textContent).not.toContain(HAND_MARKER);
   });
 
@@ -273,17 +281,17 @@ describe("writing scene seats (#160)", () => {
     const v = await packWrite("submitting__player-late-joiner-writing");
     expect(v.container.querySelector("[data-table-scene]")).not.toBeNull();
     await v.findByText("You joined a game in progress. Write your cards, then you'll be dealt in next round");
+    expect(v.getByText("How a round works")).toBeDefined();
     expect(v.container.querySelectorAll("[role='meter']").length).toBe(0);
     expect(v.container.textContent).toContain("Dealt in next round");
-    expect(await v.findByText("You joined a game in progress. Write your cards, then you'll be dealt in next round")).toBeDefined();
   });
 
   test("W8 the primer precedes the red list inside the scene", async () => {
     const v = await packWrite("writing__player-writer");
     const primer = await v.findByText("How a round works");
     const list = v.container.querySelector("[data-screen='write'] input")!;
-    expect(primer).not.toBeNull();
     expect(before(primer, list)).toBe(true);
+    expect(before(list, primer)).toBe(false); // negative control: `before` reads DOM order, not just truth
   });
 
   test("W5 a finished seat reads Finished writing and Ready renders in the scene", async () => {
