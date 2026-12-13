@@ -38,6 +38,8 @@ const CREATE = { type: "createGame", gameId: GAME_ID, roomCode: "BCDF", hostId: 
 const JOIN = { type: "join", playerId: pid(5), name: "Newcomer" };
 const patch = (p: unknown) => ({ type: "updateSettings", patch: p });
 const VARIANTS = { pitch: true, writeIn: true, redraw: false, peoplesChoice: true };
+/** What `createGame` really produces (#151): the fixture base DEFAULT_SETTINGS keeps pitch off, the real default has it on. */
+const CREATED_SETTINGS = { ...DEFAULT_SETTINGS, variants: { ...DEFAULT_SETTINGS.variants, pitch: true } };
 
 describe("the real registry holds the lobby, writing and round commands", () => {
   test("keys are the five lobby types, the three writing types (#21), the three round types (#22), passJudging and endGame (#23), markReminded (#24), removeCard (#25) and deleteGame (#36)", () => {
@@ -155,7 +157,7 @@ describe("L3 createGame (7.2)", () => {
 
   test("settings default and merge: provided keys win, absent keys keep their defaults, nested objects are whole", () => {
     const s = accepted(null, { ...CREATE, settings: { profanity: "off", targetOverride: 4, spectators: { enabled: true, vote: false } } }).state.settings;
-    expect(s).toEqual({ ...DEFAULT_SETTINGS, profanity: "off", targetOverride: 4, spectators: { enabled: true, vote: false } });
+    expect(s).toEqual({ ...CREATED_SETTINGS, profanity: "off", targetOverride: 4, spectators: { enabled: true, vote: false } });
   });
 
   test("two created games do not share nested settings objects", () => {
@@ -163,11 +165,22 @@ describe("L3 createGame (7.2)", () => {
     const b = accepted(null, CREATE).state.settings;
     expect(a.variants).not.toBe(b.variants);
     expect(a.spectators).not.toBe(b.spectators);
-    (a.variants as { pitch: boolean }).pitch = true;
+    (a.variants as { pitch: boolean }).pitch = false;
     (a.spectators as { enabled: boolean }).enabled = true;
-    expect(b.variants.pitch).toBe(false);
+    expect(b.variants.pitch).toBe(true);
     expect(b.spectators.enabled).toBe(false);
-    expect(accepted(null, CREATE).state.settings).toEqual(DEFAULT_SETTINGS);
+    expect(accepted(null, CREATE).state.settings).toEqual(CREATED_SETTINGS);
+  });
+
+  test("#151 D1 pitch is on by default and the other variants stay off", () => {
+    expect(accepted(null, CREATE).state.settings.variants).toEqual({ pitch: true, writeIn: false, redraw: false, peoplesChoice: false });
+  });
+
+  test("#151 D2 a host can still turn the pitch off in the LOBBY; outside it the patch is WRONG_PHASE", () => {
+    const lobby = accepted(null, CREATE).state;
+    const off = { pitch: false, writeIn: false, redraw: false, peoplesChoice: false };
+    expect(accepted(lobby, patch({ variants: off })).state.settings.variants).toEqual(off);
+    expect(rejected({ ...lobby, phase: "WRITING" }, patch({ variants: off }))).toStrictEqual({ code: "WRONG_PHASE" });
   });
 
   test("settings out of range, malformed or with an override and no deck are INVALID_ARGUMENT", () => {
