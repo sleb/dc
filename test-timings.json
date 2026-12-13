@@ -25,6 +25,7 @@
     "packages/engine/test/membership.test.ts": 1235,
     "scripts/ops-apply.test.ts": 1011,
     "scripts/scan-secrets.test.ts": 948,
+    "scripts/scene-contract.test.ts": 40,
     "functions/src/store/plan.test.ts": 910,
     "packages/engine/test/round-commands.test.ts": 889,
     "packages/engine/test/packs.test.ts": 881,

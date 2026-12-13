@@ -428,9 +428,135 @@ The **round result** is not a turn: when `view.resolved > registry.lastSeenResol
 
 **As built in the M5 playtest pass** (#115): the default is a fixed, viewport-bottom toast (`fixed inset-x-0 bottom-0 z-40`, `max-h-[min(45dvh,22rem)]` with the panel itself scrolling) rendered after the screen's `<main>`. The wrapper is `pointer-events-none` and the panel is `pointer-events-auto`, so only the panel blocks taps; the skeleton stays `pointer-events-none` because it has no controls. The bottom inset is the **measured** distance from the viewport edge to the confirm bar's top — its height plus the screen's bottom padding — because `GameBody` watches `[data-confirm-bar]` with a `ResizeObserver`, re-queries it on the screen key, and passes 0 when the screen has none; a wrapped confirm label or a slot status line cannot be covered. The layer's padding is `max(env(safe-area-inset-bottom), 12px, inset)`, which also holds a bar-less screen off the edge. The `max-h` cap is what keeps the toast clear of the green card. The winner line always shows; "Also played" and "Sat out" share one native `<details>` with a scroll-capped body, closed by default and closed again by a newer `resolved` through controlled state, not a remount, so focus is not dropped. Dismiss is a sticky footer of the scrolling panel, so opening the disclosure cannot push it below the fold. There is no timer and no auto-dismiss: the toast stays until Dismiss or a newer `resolved` replaces it. `Over` passes `variant="inline"` and keeps the full result in flow, with no disclosure. The toast is `role="region"` with the neutral label "Round result" (no card text or ids in an `aria-label`, §7.4) and is **not** an `aria-live` region: the one `LiveRegion` announces the new result (§9.2). Dismiss is the existing 44 px ghost button, a native `<button>` (Enter/Space activate it), and there is no global Escape handler, so it cannot compete with the native dialog cancel.
 
+### 7.1a Table scene contract
+
+The table is the live view of the game: seats around a shared table, the green card, a central pool of played cards. This section is the contract for every scene, every motion and every skip rule (#155, decisions #144, #145, #147). The visual reference is the screenshot in issue #53; where it and this section disagree, the LLD wins. Everything here derives from public fields of LLD 2 section 4.2, the #144 whitelist: `phase`, `round.number`, `round.green`, `round.submittedBy`, `round.reveal`, `round.judgeId`, `players[].score`, `players[].progress`, `players[].cardsLeft`, `players[].departure`, `players[].status`, `players[].joinOrder`, `players[].name`, `players[].id`, `resolved`, `target`, `waitingOn`, `pause`, `paused`, plus the viewer's own `you.hand`, `you.yourSubmission` and `you.turn`. This step adds exactly these named fields, all in LLD 2 section 4.2: `audience`, `round.phase`, `winnerId`, `version`, `players[].isHost`, `awards`; and one read outside the view, `rounds/{resolved}` (the `RoundDoc` of LLD 2 section 7, which exists only after `pickWinner`, so it carries no anonymity risk). A motion plan never reads another seat's hand, a draft, an owner of a pending card or any field outside this list. `players[].talk` (the table-talk bubble, #147) is not in the view yet: the server and web halves are 6.10 and 6.11, and until then the bubble falls back to public status. The scenes map onto the screens of section 7.2 and `screenFor` (7.1); they add no screen and no command.
+
+#### Scenes
+
+Scenes are layers over one base scene, not exclusive states. The base scene is exactly one of lobby (`phase` LOBBY), writing (`phase` WRITING), submitting or judging (`phase` PLAYING, by `round.phase`), or over (`phase` FINISHED or ENDED). Pause (`paused`), departure (a seat with `players[].departure`), spectator (`audience`) and result (`resolved` rose in this view) are layers drawn over whichever base scene applies. When one view carries both, the layer's motion plays first and the base scene's motion after it, in the step order of Timing.
+
+#### Scene: lobby
+
+Base scene, `phase` LOBBY. Seats appear in `joinOrder` as players join; each shows avatar, `players[].name`, the host marker and status text. The green and pool areas are empty. A new seat arrives with a 250 ms fade (no flight). Start and settings stay in the lobby screen of 7.2.
+
+#### Scene: writing
+
+Base scene, `phase` WRITING, or a late joiner in PLAYING with status `writing`. Each writing seat shows "writing N of 10" from `players[].progress` (saved over target, red counts only) and a meter. No cards are on the table. The viewer's own draft region is the writing screen of 7.2.
+
+#### Scene: submitting
+
+Base scene, `round.phase` SUBMITTING. The green card is face up in the centre, the judge seat wears the judge badge and shows "thinking", and each id in `round.submittedBy` has sent one face-down card to the central pool. The hand is shown only for the viewer's own `you.hand`; every other seat shows no hand at all, only its avatar, name and status.
+
+#### Scene: judging
+
+Base scene, `round.phase` JUDGING. The pool is rebuilt and its cards flip face up in `round.reveal` order (see Transitions). There is no seat link between a card and a seat: the pool has no seat slots and cards sit in reveal order only. The judge picks; non-judges read. Pending cards carry no owner for anyone, including the judge and the host (WC5).
+
+#### Scene: result
+
+A layer, drawn when `resolved` has risen. The winning card lifts and scores tick. The card is the one whose `submissionId` equals `winnerCardId` of `rounds/{resolved}`, taken from the previous view's `round.reveal`. The winning seat is the one seat, among seats present in both views, whose `players[].score` rose when `resolved` rose; scores can fall when a player leaves (their points leave with them, gameplay.md), so a fall is never read as a win. Before the round doc has loaded the lift is skipped (the score tick and the announcement still play); when there is no previous view (a reconnect or a cached snapshot) the end state is shown with no lift. FINISHED also carries `winnerId`.
+
+#### Scene: pause
+
+A layer, `paused` true. The table dims by an opacity change only, the queue finishes instantly, and the reason line comes from `pause` (section 7.2, #129). Seats keep their slots. Resuming plays the plan for the new view as usual.
+
+#### Scene: departure
+
+A layer. A seat whose `players[].departure` becomes non-null greys out in place and says "Left" or "Removed" (from `players[].status`) and, when `departure.withdrawn` is true, "card withdrawn"; the announcement copy is the `round.departed.*` keys of `game/departures.ts`. The seat keeps its slot (see Slots) until a late joiner displaces it. A withdrawn card leaves the pool, or the reveal, in the same view: it dissolves in place and never travels toward any seat. A departed viewer sees the Departed screen of 7.2 instead of the table.
+
+#### Scene: over
+
+Base scene, `phase` FINISHED or ENDED. On the view where `phase` becomes FINISHED the final `resolved` plan plays first (the last winner lift and score tick), then the table folds into the podium and the final scores from `players[].score`, `winnerId`, `awards` and `target`. ENDED has no winner and folds directly. After the fold no card motion plays.
+
+#### Scene: spectator
+
+A layer, `audience` spectator, or host outside LOBBY. The same table with a "Spectating" banner, no hand, and the privacy mask: public status only. A spectator or unseated host uses viewer slot 0 for layout. Spectating disabled shows the 7.2 copy, not a table.
+
+#### Seat model
+
+- **Avatar.** A deterministic sprite chosen from `players[].id` (never from the name or any private value), drawn from a curated palette where every foreground/background pair is contrast-checked at 4.5:1 for text and 3:1 for graphics (verified in 6.2 and 6.9, not here).
+- **Seat contents.** Avatar, `players[].name`, `players[].score` and status text from `players[].status`. Colour and motion are never the only signal.
+- **The #145 mask.** While writing a seat shows "writing N of 10" from `players[].progress`, never counts of other kinds; once it has played, a face-down card; the judge shows "thinking"; a departed seat is faded. There is no idle animation anywhere on the table: a seat moves only in a plan.
+- **The #147 bubble.** A seat's bubble shows its public status text. Table talk (`players[].talk`) replaces it when 6.10 and 6.11 land, and it clears when the next round opens.
+- **Judge.** A badge on the seat named by `round.judgeId`, with the text "Judge". The judge is not a different seat shape.
+- **Host.** The host marker comes from `players[].isHost`.
+- **Spectator banner.** "Spectating" under the header.
+- **Privacy mask.** Seats show public status only: never a hand, a draft text, a card owner for a pending play, or a push or notification state.
+- **Order.** Reading order is `players[]` order, which is `joinOrder`.
+
+#### Slots
+
+Slot identity is a pure function of the current view's `players[]`, so a live client and a reloaded one agree.
+
+- **Assignment.** Take `players[]` in `joinOrder`. The first 10 take slots 0 to 9 in that order. Each later entry takes the slot of the departed holder with the lowest `departure.round` (a null round counts as 0; tie: lowest `joinOrder`) among holders not already displaced, and that holder is displaced. The join cap (seated at 10 or more is ROOM_FULL, LLD 1 `join` guard) guarantees such a holder exists whenever an eleventh or later entry exists. A displaced record stays in `players[]` but is excluded from the table; its score left with it (a leaver's points leave with them, gameplay.md), so nothing about it is drawn.
+- **Limits, stated plainly.** The rule uses current data only. If a seat departs after a joiner took another departed seat's slot, a tie-break on current data can differ from what a live client first drew, and the displaced holder could change; this is rare (it needs two departures in the same round with all 10 slots used) and the table redraws from the current view. Lobby leavers are removed from `players[]`, so slots in the lobby follow the current list and later seats move up. If 6.2 finds these limits unacceptable, the alternative is a stable server-exposed `slot` field (an LLD 2 and LLD 1 change; not made here).
+- **N.** N is the number of occupied slots: seated players plus departed seats not yet displaced. Occupied slots are exactly 0 to N-1. Displacement keeps N, a departure keeps N, a join raises N.
+- **Late joiner.** A new late seat shows "dealt in next round" and receives no cards until the next round.
+- **Layout.** Coordinates are percent of the table box, x to the right and y down. Every list below runs clockwise from the viewer: first the viewer, then left, top, right. The seat in slot s sits at list position (s - viewerSlot) mod N, so the viewer is always list position 0, and list position 0 has the maximum y of its list (ties allowed). A spectator or unseated host uses viewerSlot 0. A 6.2 unit test asserts the maximum-y, distinct-positions and in-bounds properties for every N from 3 to 10, both orientations and every viewerSlot.
+- **N changes.** Slot identity never changes. Existing seats glide once, 250 ms, only when a join raises N (and, in the lobby only, when a leaver lowers it); a departure or a displacement never glides (the departed seat fades out and the joiner fades in at its slot). Reduced motion jumps.
+- **3 seats:** (50,86) (14,30) (86,30)
+- **4 seats:** (50,86) (12,50) (50,14) (88,50)
+- **10 seats, landscape:** (50,84) (30,84) (10,84) (10,16) (30,16) (50,16) (70,16) (90,16) (90,84) (70,84)
+- **10 seats, portrait (390x844):** (14,88) (14,69) (14,50) (14,31) (14,12) (86,12) (86,31) (86,50) (86,69) (86,88)
+- **5 and 6 seats** (both orientations) sit on an ellipse: position k of N is x = round(50 - 38 sin(2 pi k / N)), y = round(50 + 36 cos(2 pi k / N)).
+- **7 to 9 seats** take entries of the 10-seat list of the same orientation: position k of N is entry floor(10 k / N), so the viewer stays at entry 0.
+
+#### Transitions
+
+Every motion has a row. Reads names only fields of the whitelist above, as tokens and nothing else. A plan is computed from the previous and the new view and plays no motion the new view does not show.
+
+| Motion | Trigger | Reads | Duration and easing |
+|---|---|---|---|
+| Green flip | `round.number` rises and `round.green` changes | `round.number`, `round.green` | 400 ms, ease-in-out |
+| Deal | the viewer's hand gains cards | `you.hand` | 80 ms stagger, 240 ms flight, ease-out, capped at 7 cards |
+| Seat to pool | `round.submittedBy` grows | `round.submittedBy`, `players[].joinOrder` | 60 ms stagger, 300 ms flight, ease-out; ids arriving in one diff fly in `joinOrder` |
+| Pool rebuild | `round.phase` becomes JUDGING | `round.phase`, `round.reveal` | 0 ms: no motion, the pool is replaced |
+| Reveal flip | `round.reveal` appears | `round.reveal` | 120 ms stagger, 300 ms each, ease-in-out, in `reveal` order |
+| Winner lift | `resolved` rises | `resolved`, `round.reveal`, `rounds/{resolved}` | 500 ms, ease-out |
+| Score tick | `players[].score` changes | `players[].score`, `resolved` | 250 ms |
+| Writing meter | `players[].progress` grows | `players[].progress`, `players[].id` | 200 ms |
+| Round-phase crossfade | `round.phase` changes | `round.phase`, `phase` | 250 ms crossfade |
+| Scene change | `phase` changes | `phase` | 250 ms crossfade |
+| Withdrawn card dissolve | a departure with `departure.withdrawn` and `round.submittedBy` or `round.reveal` shrinks | `players[].departure`, `round.submittedBy`, `round.reveal` | 250 ms fade in place, never toward a seat |
+| Seat departure fade | `players[].departure` becomes non-null | `players[].departure`, `players[].status` | 250 ms fade |
+| Lobby seat fade | `players[]` gains a seat in LOBBY | `players[].id`, `phase` | 250 ms fade |
+| N glide | a join raises the occupied-slot count | `players[].joinOrder`, `players[].status` | 250 ms glide, ease-out |
+| Pause dim | `paused` changes | `paused`, `pause` | 250 ms opacity |
+| Over fold | `phase` becomes FINISHED or ENDED | `phase`, `winnerId`, `awards`, `players[].score`, `target` | 400 ms, after the final result plan |
+
+**Anonymity (the pool).** Plays are anonymous. A face-down card flies from its seat to a seat-less central pool, in real submission order as far as it is observable (`round.submittedBy` is sorted by `joinOrder`, not by time, PJ6, so order is observable only across successive views; ids arriving in one diff fly in `joinOrder`). On the SUBMITTING to JUDGING transition the pool is rebuilt: face-down cards are interchangeable, so no node or key from the arrival is reused and no position carries over from arrival order. The reveal flips are keyed only by `submissionId`, in `reveal` order, with no seat link, so no seat is ever paired with a card before `pickWinner`. The #144 ruling that cards fly in from seats in real submission order while the reveal uses `revealOrder` is paired with a test in 6.7 that the two do not correlate (arrival order against reveal order). The dissolve of a withdrawn card is in place for the same reason: the pairing is derivable from the diff, so the animation must not draw it.
+
+#### Timing
+
+- **Ordering key.** The queue is ordered by the pair (`version`, `viewsRev`) lexicographically, the rule of section 4.2. A newer view finishes the current motion instantly (jump to its end state) and starts the plan for the new view. Never queue: no backlog, no replay of intermediate views. An equal pair re-applied (a command response and its snapshot at the same `version`) plays no plan, and a lower pair is dropped. A rebuild at the same `version` and a higher `viewsRev` is a new view whose plan is empty unless a field changed.
+- **First view.** The first applied view and a cached "Saved copy" snapshot have no previous view, so `planMotion(null, view)` is empty: the end state is shown at once.
+- **Parallel and sequence.** Within one step, motions run in parallel, each with its own stagger. A plan is its steps in this fixed order, in sequence: (1) departure (dissolve and fade, 250 ms), (2) scene (crossfades, glide and dim, 250 ms), (3) result (winner lift 500 ms then score tick 250 ms, 750 ms), (4) green flip (400 ms), (5) deal (6 x 80 + 240 = 720 ms at most), (6) seat to pool (8 x 60 + 300 = 780 ms at most), (7) reveal (8 x 120 + 300 = 1260 ms at most), (8) over fold (400 ms). A step lasts the longest of its motions (delay plus duration); a plan lasts the sum of its steps.
+- **Cap.** If a plan lasts more than 1800 ms, every delay and duration in it is multiplied by 1800 / plan length, so the plan lasts exactly 1800 ms; otherwise nothing changes. The worst case, result plus green flip plus deal, lasts 750 + 400 + 720 = 1870 ms and compresses by 0.963. 6.6 tests this rule on `planMotion` output.
+- **Easing.** Arrivals use ease-out, `cubic-bezier(.2,.7,.2,1)`; flips use ease-in-out.
+- **Reads.** A plan is a pure function of two views and the round doc, so it is tested without a DOM (`planMotion`, 6.6).
+- **Deviation from 9.1.** The 9.1 motion bullet's 120 to 200 ms applies to UI transitions (buttons, sheets, focus); the table scale in this section is deliberately longer, and 9.1 says so.
+
+#### Skip
+
+- **`prefers-reduced-motion`** and a per-device "Reduce motion" setting (in Me, stored locally) both finish every plan at once: the end state is shown with no flight, flip or stagger.
+- **Tap or key.** A capture-phase `pointerdown` (and `keydown`) on the scene root, and on the confirm bar, finishes the queue and never calls `preventDefault`. The header is outside the scene root and does not skip.
+- **Nothing moves under the finger.** The interactive hand and reveal cards are always in their final layout boxes; a flight is drawn on an `aria-hidden` visual layer. Finishing the queue on `pointerdown` therefore never moves a tap target, so the click lands on the card the user touched.
+- **Nothing by motion alone.** No row of the transition table conveys state by motion alone. Under reduced motion the end state is shown plus the announcement below.
+
+#### Accessibility
+
+No-fallback: the table needs no canvas to be usable.
+
+- **DOM first.** Seats, names, scores, the hand, the reveal and the controls are semantic HTML. Canvas or SVG is decorative and `aria-hidden`.
+- **Keyboard order.** Header, standings, green card, pool or reveal, hand, confirm bar, seats last. Roving tabindex in hands and reveal lists (9.2).
+- **Reading order.** Green card, then who has played (a list in `joinOrder`, never aligned with pool cards), then the reveal in `reveal` order, then the hand.
+- **Announcements.** The table adds no copy of its own. The one polite line is the one of 9.2 as built in `game/announce.ts`, produced from the same previous and next views: each new leaver once, leave line first (`round.departed.*`); then "It's your turn." plus the screen's line when the viewer newly becomes waited on; then "Round N is in." for a new `resolved`. The parts are joined in that priority order in one line. Own actions, plain snapshots and the first view announce nothing. Motion never replaces or repeats the line, and the line never names an owner for a pending card.
+- **Focus.** Motion never moves focus. Own-action screen changes follow the 9.2 rule; remote updates only announce.
+- **Not proven here.** The axe and contrast walk (6.2, 6.9) and screen-reader behaviour (6.9).
+
 ### 7.2 Screen and flow inventory
 
-Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 section 2.4) or callables. Empty/loading/error states common to all game screens: loading = skeleton shaped like the screen until the first applied view; connection chip states `Saved copy`, `Offline`, `Reconnecting` (hidden when live); errors per section 9.5 appear as a toast, or inline for form fields.
+Field names are LLD 2 section 4.2. The table scenes and their motions for these screens are section 7.1a. "Cmds" are client command types (LLD 5 section 2.4) or callables. Empty/loading/error states common to all game screens: loading = skeleton shaped like the screen until the first applied view; connection chip states `Saved copy`, `Offline`, `Reconnecting` (hidden when live); errors per section 9.5 appear as a toast, or inline for form fields.
 
 | Screen | Shown when | View fields rendered | Cmds | Empty / loading / error specifics |
 |---|---|---|---|---|
@@ -730,7 +856,7 @@ self.addEventListener("message", (e) => { if (e.data?.type === "SKIP_WAITING") s
 - **Color is never the only signal.** Red and green cards also differ by shape, the "RED"/"GREEN" chip text and an icon, so red-green color blindness cannot swap them. A unit test computes WCAG contrast for every text/background pair of the token table and fails below 4.5:1 (text) or 3:1 (UI); Playwright axe covers the rest.
 - **Dark mode.** `prefers-color-scheme` by default; `data-theme="light|dark"` on `<html>` overrides (stored in `dc.theme`); `color-scheme` and two `theme-color` metas are set accordingly.
 - **Card component. As built in 5.6** (#50): `<Card kind="red|green" interactive selected disabled you>` renders a red flat-topped rounded card or a green arch (26px top and 12px bottom corners at every width), both with a `RED`/`GREEN` chip and a kind glyph, minimum height 88 px, text that wraps with `overflow-wrap: anywhere` and never truncates (80 code points fits). Selected is raised with a 3 px outline and a check glyph; `you` adds the "Yours" chip. `interactive` renders the full-width `<button role="radio" aria-checked>` used in hands and judge reveals; a result or podium card is a static element with no radio role. Props take plain strings and a `submissionId` used only as a DOM key, never an owner; the component has no knowledge of ownership. The card fills are tokens in `styles/index.css`; the 5.8 (#52) contrast, token, focus and motion audit covers them. **As built in #113**: the green top radius is a bounded `rounded-t-[26px]`, not `rounded-t-full`, which grew with the card's height and clipped padded content at narrow widths; `data-shape="pill"` stays as a DOM hook. Class assertions in `Card.test.tsx` pin it (happy-dom loads no CSS); rendered pixels at 320px, 200% zoom and the light theme are not proven here.
-- **Motion.** Transitions 120 to 200 ms, only via `motion-safe:`; under `prefers-reduced-motion` every transition and stagger is removed and nothing depends on animation to convey state.
+- **Motion.** UI transitions 120 to 200 ms; the table scene motions use the longer scale and caps of section 7.1a (green flip 400 ms, reveal flips 300 ms, winner lift 500 ms, one plan capped at 1.8 s), a deliberate amendment from #155. All only via `motion-safe:`; under `prefers-reduced-motion` every transition and stagger is removed and nothing depends on animation to convey state.
 
 **As built in 5.8** (#52): `styles/tokens.test.ts` parses the stylesheet's light and dark values and asserts every text/background pair at 4.5:1 and the focus ring on the page surface at 3:1; `styles/motion.test.ts` fails any `animate-*`/`transition-*` utility without `motion-safe:`. The three-state System / Light / Dark control on Me writes `dc.theme`, sets or removes `data-theme` on `<html>`, and keeps both `theme-color` metas in step; CSS owns `color-scheme`. Axe is the only proof of computed colours.
 - **Touch and layout.** Minimum target 44x44 CSS px, 8 px between targets; primary actions in a bottom bar padded with `max(env(safe-area-inset-bottom), 12px)`; `viewport-fit=cover`; `h-dvh` shells; no hover-only affordances; content max width 640 px centered on desktop. The thumb zone holds Confirm, Pick, Reveal, Finish; destructive host actions are behind confirm sheets away from the bar.
@@ -739,6 +865,7 @@ self.addEventListener("message", (e) => { if (e.data?.type === "SKIP_WAITING") s
 
 - **Focus on screen change.** When the viewer's own action changes the screen (confirm, pick, finish), focus moves (built in 5.8, #52) to the new screen's `<h1 tabindex="-1">`. When a **remote** update changes the screen, focus does not move; a polite live region announces it ("It's your turn" plus the screen's line); 5.8 (#52) wired that announcement. Dialogs use `<dialog>` with native focus trap and return focus to the trigger.
 - **Live regions.** `LiveRegion` (`aria-live="polite"`, `role="status"`) is mounted once in the game route shells that carry one — `Game` (covering `GameBody` and `GameSheets`) and `MeLive` — and once inside an open `Dialog`, as built in 5.8 (#52) and moved out of `GameBody` in #121; the host console has no route-shell region, because its only copy controls live in dialogs that own theirs (#124 cross-step review). `Toast` keeps its own region for local toasts, except with `announced` (#126's leave notice), whose line the route's `LiveRegion` already says. The shell or dialog owns the announcement state through `useAnnouncer` and provides it through `AnnounceContext`; `GameBody` and the shared `CopyButton` announce through `useAnnounce`, and a control outside a provider still works with a no-op. `useAnnouncer` registers its writer on a module-level active-sink stack and `announce` writes to the top one, so a route-level announcement while a dialog is open lands in the dialog's region; opening a dialog also clears the route shell's own region (through `ClearContext`), so only the active surface carries text. `useAnnouncer` clears the region and writes the line on the next tick, so a repeat of the same line is still a DOM change. The mounted region announces a remote transition into a waited-on state ("It's your turn" plus the screen's line) once, a new `resolved` once, and (#126) each player who leaves the open round once, for every live audience, the leave line first; own actions and the first view never announce, and errors that block use `role="alert"`. `game/announce.ts` is the pure copy; `game/Game.test.tsx` covers the announcement and `focus.test.tsx` covers focus only. **As built in #142**: the standings block is a region-less read (`data-standings`), never `aria-live`, `role="status"`, `role="alert"` or `role="log"`, so a pushed score changes its rows and adds no announcement; on the game route a silent snapshot clears the route region rather than keeping stale text, and `MeLive` renders the strip without a per-view writer, so it announces nothing there either. **As built in the M5 playtest pass** (#115): the result toast is `role="region"` with the neutral label "Round result" and is deliberately **not** a second `aria-live` region, so a remote `resolved` produces exactly one announcement ("Round N is in.") from the existing `LiveRegion`; a new `resolved` replaces the toast and closes its disclosure. Dismiss is a native 44 px `<button>` (Enter/Space activate it); there is no global Escape listener, and appearing never moves focus. **As built in #121**: the five copy controls use one `CopyButton` with a stable `aria-label` (the base label) and three stacked labels in one grid cell, so the width cannot change; the visible label flips to "Copied" for about two seconds after success, or to "Couldn't copy" on failure and stays there until the next attempt, while the button remains enabled and retryable. The result is announced once through the active surface's region — the route shell, or the open dialog ("Copied", or the neutral "Try again."); the personal link stays hidden, and the room code, invite link and host's new link stay visible and selectable. Risk (WCAG 2.5.3, Label in Name): the visible "Copied"/"Couldn't copy" is not contained in the stable accessible name; the live region carries the result, axe does not check 2.5.3, and the next playtest table is the human check.
+- **Table scenes (#155).** Section 7.1a owns the keyboard order, reading order, live-region copy and the rule that motion never moves focus; the two rules above apply to it unchanged.
 - **Focus as built in 5.8** (#52): `Title` is `<h1 tabindex="-1">`; `GameState.cause` distinguishes an own command result from a remote snapshot; `GameBody` moves focus only for an own screen change and never on first mount. `game/focus.ts` holds the pure rule.
 - **Semantics.** Hands and reveal lists are `radiogroup`s with roving tabindex, arrow-key navigation and Space/Enter select; confirm bars are real buttons with the full action text as the name; progress lists are `<ul>` with "played"/"waiting" text, not icons alone; the connection chip has a text label. As built in 5.13 (#137): the create form's pack picker is one named `radiogroup` ("Content pack") of native radios, each a 44 px `min-h-11` label row, with no duplicated fieldset name; with the profanity filter on, Adult is disabled and the group's `aria-describedby` carries the reason ("The adult pack needs the profanity filter off.") and the help line, so AT learns the option exists and why it is unavailable. The writing rows keep accessible names ("Red card 1", "Remove red card 1") in the one red list, which explains the two card types in two muted lines.
 - **Legibility.** User zoom is never disabled; card text is at least 18 px; contrast per section 9.1; the document `lang` is `en`.
