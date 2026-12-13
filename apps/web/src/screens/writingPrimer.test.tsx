@@ -5,15 +5,19 @@ import { en } from "../i18n/en";
 
 const primerKeys = Object.keys(en).filter((k) => k.startsWith("write.primer"));
 
+// Imports and reads, not bare words: hooks, the two packages, `.view` / `.round` member access and `draft` as an identifier.
+const READS = /\b(?:useGame|useGameSession)\b|@dc\/(?:engine|contracts)|\.(?:view|round)\b|\bround\.green\b|\bdraft\b/u;
+
 describe("writingPrimer source (P5)", () => {
   test("is props-free and reads no game state, view, round, draft or content package", () => {
     const src = readFileSync(new URL("./writingPrimer.tsx", import.meta.url), "utf8");
     expect(src).toContain("export function WritingPrimer()");
-    for (const banned of ["useGame", "useGameSession", "view", "round", "draft", "@dc/engine", "@dc/contracts"]) {
-      expect([banned, src.includes(banned)]).toEqual([banned, false]);
+    expect(src.match(READS)).toBeNull();
+    // Test the test: the guard catches each kind of read, and the mutation of reading round.green.
+    for (const read of ["const x = useGame((s) => s.view.round);", "useGameSession()", 'import { x } from "@dc/engine";', 'import { y } from "@dc/contracts";', "const g = round.green;", "const d = draft;", "v.view"]) {
+      expect([read, READS.test(read)]).toEqual([read, true]);
     }
-    // Test the test: the guard catches a read.
-    expect("const x = useGame((s) => s.view.round);".includes("useGame")).toBe(true);
+    expect(READS.test("<p>{t('write.primerTitle')}</p> // a round of the game")).toBe(false);
   });
 });
 
