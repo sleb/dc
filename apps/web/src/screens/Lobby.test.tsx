@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { ViewDocLoose } from "@dc/contracts";
+import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { G } from "../../test/fakes/fakeServices";
@@ -176,8 +176,7 @@ describe("Lobby host pitch switch (P1 to P8)", () => {
     await click(pitchBox(v));
     expect(v.sent()).toEqual([["updateSettings", { patch: { variants: { ...variants, pitch: false } } }]]);
     expect(Object.keys((v.sent()[0]![1] as { patch: object }).patch)).toEqual(["variants"]);
-    await v.reply({ ok: true, version: 71, sv: 1 } as never);
-    await v.push(withPitch("lobby__host", false, 71));
+    await v.reply({ ok: true, version: 71, replay: false, sv: 1, view: withPitch("lobby__host", false, 71).view } as CommandResponseLoose);
     await click(pitchBox(v));
     expect(v.sent()[1]).toEqual(["updateSettings", { patch: { variants: { ...variants, pitch: true } } }]);
     expect(v.sent()).toHaveLength(2);

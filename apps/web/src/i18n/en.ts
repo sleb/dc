@@ -120,6 +120,8 @@ export const en = {
   "settings.target": "Score target",
   "settings.targetAuto": "Automatic",
   "settings.profanity": "Profanity filter",
+  "settings.pitch": "Pitch",
+  "settings.pitchHint": "Players can add a short line when they play a card.",
   "settings.pack": "Content pack",
   "settings.packFamily": "Family",
   "settings.packAdult": "Adult",
