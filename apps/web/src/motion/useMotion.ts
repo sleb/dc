@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Key
 import { useGame } from "../game/GameSession";
 import { useReducedMotion } from "../table/useReducedMotion";
 import { createMotionQueue } from "./queue";
-import { playPlan, type Animate, type Box } from "./stage";
+import { playPlan, type Anim, type Animate, type Box } from "./stage";
 
 export type MotionDeps = { animate: Animate; rect: (el: Element) => Box };
 /** Tests inject `animate` and `rect` (happy-dom has neither WAAPI nor layout); in the app this is absent and the browser's own are used. */
@@ -19,7 +19,9 @@ const browserAnimate: Animate | null = typeof Element !== "undefined" && typeof 
   const animation = el.animate(keyframes, options);
   // A cancelled animation rejects `finished` (an AbortError); nobody awaits it, so mark it handled.
   animation.finished?.catch(() => {});
-  return animation;
+  const anim: Anim = { cancel: () => animation.cancel(), onfinish: null };
+  animation.onfinish = () => anim.onfinish?.();
+  return anim;
 } : null;
 
 const seatBoxes = (root: HTMLElement, rect: (el: Element) => Box): Map<string, Box> =>

@@ -21,7 +21,7 @@ const view = (o: TableViewOptions, patch: Patch = {}): GameViewLoose => {
 const PLAYING = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
 const all = (plan: Plan): Motion[] => plan.flatMap((s) => s.motions);
 const kinds = (plan: Plan) => all(plan).map((m) => m.kind);
-const green = (id: string | null, number: number) => ({ number, green: id === null ? null : { id, text: "g" } }) as Patch["round"];
+const green = (id: string | null, number: number) => ({ number, green: id === null ? null : { id, text: "g" } }) as NonNullable<Patch["round"]>;
 
 describe("green flip (MO1)", () => {
   test("round.number rises and round.green.id changes: one 400 ms ease-in-out flip, null to 1 included", () => {
@@ -82,7 +82,7 @@ describe("writing meter (MO3)", () => {
 
 describe("crossfades (MO4)", () => {
   test("a round-phase change or a scene change fades the new screen in over 250 ms; both in one view is one fade", () => {
-    const fade = { kind: "fade", delay: 0, duration: 250, easing: "ease-out" };
+    const fade: Motion = { kind: "fade", delay: 0, duration: 250, easing: "ease-out" };
     expect(all(planMotion(view(PLAYING), view({ ...PLAYING, roundPhase: "JUDGING" })))).toEqual([fade]);
     expect(all(planMotion(view({ n: 5, phase: "LOBBY" }), view({ n: 5, phase: "WRITING" })))).toEqual([fade]);
     // both the scene and the round phase change here (and the round starts), still one fade
