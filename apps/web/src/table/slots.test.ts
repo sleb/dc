@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, layoutFor, SEAT_PX, SEAT_LINES_PX, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
+import { assignSlots, HEADER_BUDGET_PX, LANDSCAPE_VIEWPORT_H, layoutFor, SCREEN_FIRST_BLOCK_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -164,46 +165,63 @@ describe("layoutFor (V2)", () => {
   });
 });
 
-// V7: the seat boxes of every N fit the table box at 390x844 (portrait) and 1280x720 (landscape): no overlap, nothing out.
+// V7: the seat boxes of every N fit the table box at 360x800 and 390x844 (portrait) and 1280x720 (landscape): no overlap,
+// nothing out. Sizes are the CSS strings `Seat` really sets, parsed here.
 describe("geometry (V7)", () => {
-  /** Evaluates the CSS string `Seat` really uses, `min(Xrem, Y%)`, at a box width, so the test proves what is drawn. */
-  const cssWidth = (boxWidth: number): number => {
-    const m = /^min\(([\d.]+)rem, ([\d.]+)%\)$/.exec(seatWidthCss());
-    if (m === null) throw new Error(`unexpected seat width ${seatWidthCss()}`);
+  /** Evaluates `min(Xrem, Y%)` at a box width. */
+  const cssWidth = (o: Orientation, boxWidth: number): number => {
+    const css = seatWidthCss(o);
+    const m = /^min\(([\d.]+)rem, ([\d.]+)%\)$/.exec(css);
+    if (m === null) throw new Error(`unexpected seat width ${css}`);
     return Math.min(Number(m[1]) * 16, (Number(m[2]) / 100) * boxWidth);
   };
+  const cssHeight = (o: Orientation): number => Number(/^([\d.]+)rem$/.exec(seatHeightCss(o))![1]) * 16;
   type Rect = { x0: number; y0: number; x1: number; y1: number };
-  const rects = (n: number, o: Orientation, viewer: number, key: keyof typeof TABLE_BOX_PX = o): Rect[] => {
+  const rects = (n: number, o: Orientation, viewer: number, key: keyof typeof TABLE_BOX_PX): Rect[] => {
     const box = TABLE_BOX_PX[key];
-    const w = cssWidth(box.w);
+    const w = cssWidth(o, box.w);
+    const h = cssHeight(o);
     return layoutFor(n, o, viewer).map((p) => {
       const cx = (p.x / 100) * box.w;
       const cy = (p.y / 100) * box.h;
-      return { x0: cx - w / 2, y0: cy - SEAT_PX.h / 2, x1: cx + w / 2, y1: cy + SEAT_PX.h / 2 };
+      return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
     });
   };
   for (const [o, key, label] of [["portrait", "portrait", "390x844"], ["landscape", "landscape", "1280x720"], ["portrait", "narrow", "360x800"]] as const) {
-    test(`${label}: every N from 3 to 10 has no overlap and stays inside the box`, () => {
+    test(`${label}: every N from 3 to 10 and every viewer slot has no overlap and stays inside the box`, () => {
       const box = TABLE_BOX_PX[key];
-      for (let n = 3; n <= 10; n++) {
-        const all = rects(n, o, 0, key);
+      for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+        const all = rects(n, o, viewer, key);
         all.forEach((r, i) => {
-          expect(r.x0 >= 0 && r.y0 >= 0 && r.x1 <= box.w && r.y1 <= box.h).toBe(true);
-          for (const q of all.slice(i + 1)) expect(r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1).toBe(false);
+          expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= box.w + 0.01 && r.y1 <= box.h + 0.01, `${label} N=${n}`).toBe(true);
+          for (const q of all.slice(i + 1)) expect(r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1, `${label} N=${n} overlap`).toBe(false);
         });
       }
     });
   }
-  test("the portrait box is the 390 px viewport and the landscape box the 56 rem column of a 1280 px viewport", () => {
+  test("the boxes are the viewports' columns, and the narrow seat is clamped by its share of the box", () => {
     expect(TABLE_BOX_PX.portrait.w).toBe(390);
     expect(TABLE_BOX_PX.landscape.w).toBe(896);
     expect(TABLE_BOX_PX.narrow.w).toBe(360);
-    expect(cssWidth(360)).toBeLessThan(SEAT_PX.w);
-    expect(cssWidth(896)).toBe(SEAT_PX.w);
+    expect(cssWidth("portrait", 360)).toBeLessThan(SEAT_PX.portrait.w);
+    expect(cssWidth("portrait", 896)).toBe(SEAT_PX.portrait.w);
+    expect(cssWidth("landscape", 896)).toBe(SEAT_PX.landscape.w);
   });
-  test("the seat's stacked lines (border and padding, three badges, name, score, three caption lines, gaps) fit its height", () => {
-    expect(Object.values(SEAT_LINES_PX).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(SEAT_PX.h);
-    expect(SEAT_LINES_PX.badges).toBeGreaterThanOrEqual(3 * 12 + 2); // three 12 px badges and the gaps between them
-    expect(Number(SEAT_LINES_PX.caption)).toBe(3 * 13);
+  test("each orientation's stacked lines (border and padding, badges, name, score, caption, gaps) fit the seat height", () => {
+    for (const o of ["portrait", "landscape"] as const) {
+      const lines = SEAT_LINES_PX[o];
+      expect(Object.values(lines).reduce((a, b) => a + b, 0), o).toBeLessThanOrEqual(SEAT_PX[o].h);
+    }
+    expect(SEAT_LINES_PX.portrait.badges).toBeGreaterThanOrEqual(3 * 12 + 2); // three 12 px badges stacked, and the gaps
+    expect(Number(SEAT_LINES_PX.portrait.caption)).toBe(3 * 13);
+    expect(Number(SEAT_LINES_PX.landscape.caption)).toBe(2 * 13);
+    expect(Number(SEAT_LINES_PX.landscape.badges)).toBe(12); // one row: judge, leader and host fit side by side in the wide seat
+  });
+  test("at 1280x720 the landscape table, the header and the screen's first block fit the viewport", () => {
+    expect(TABLE_BOX_PX.landscape.h + HEADER_BUDGET_PX + SCREEN_FIRST_BLOCK_PX).toBeLessThanOrEqual(LANDSCAPE_VIEWPORT_H);
+  });
+  test("TableScene writes the box heights TABLE_BOX_PX names", () => {
+    const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
+    expect(source).toContain(`h-[${TABLE_BOX_PX.portrait.h / 16}rem] landscape:h-[${TABLE_BOX_PX.landscape.h / 16}rem]`);
   });
 });

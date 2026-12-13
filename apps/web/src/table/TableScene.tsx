@@ -4,9 +4,10 @@ import { t } from "../i18n/t";
 import { TableContext } from "../ui/TableContext";
 import { Seat } from "./Seat";
 import { selectTable } from "./selectTable";
-import { layoutFor, TABLE_BOX_PX } from "./slots";
+import { layoutFor } from "./slots";
 
-const HEIGHT = `${TABLE_BOX_PX.landscape.h / 16}rem`;
+/** 40 rem tall in portrait, 18 rem in landscape (`TABLE_BOX_PX`; a test reads these classes back). */
+const HEIGHT = "h-[40rem] landscape:h-[18rem]";
 
 /**
  * The table scene shell (LLD 7 section 7.1a, #158). Seats around a felt table, with the existing screen below it. DOM order
@@ -30,8 +31,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <div
             data-felt
             aria-hidden="true"
-            style={{ height: HEIGHT }}
-            className="col-start-1 row-start-3 mx-4 my-2 grid place-items-center rounded-[50%] border-4 border-felt-edge bg-felt"
+            className={`${HEIGHT} col-start-1 row-start-3 mx-4 my-2 grid place-items-center rounded-[50%] border-4 border-felt-edge bg-felt`}
           >
             <div data-area="green" />
             <div data-area="pool" />
@@ -42,7 +42,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center text-sm font-medium">{t("table.spectating")}</p>
         )}
         {model !== null && (
-          <ol aria-label={t("table.players")} style={{ height: HEIGHT }} className="relative col-start-1 row-start-3">
+          <ol aria-label={t("table.players")} className={`${HEIGHT} relative col-start-1 row-start-3`}>
             {model.seats.map((seat) => (
               <Seat key={seat.id} seat={seat} base={model.base} landscape={landscape[seat.slot]!} portrait={portrait[seat.slot]!} />
             ))}

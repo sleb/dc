@@ -58,17 +58,21 @@
   }
 }
 
-/* The table seats (LLD 7 section 7.1a): a seat's position is two custom properties per orientation, so the orientation is
+/* The table seats (LLD 7 section 7.1a): a seat's position and size are custom properties per orientation, so the orientation is
    chosen by CSS and no script reads the viewport. */
 @layer components {
   [data-seat] {
     left: var(--lx);
     top: var(--ly);
+    width: var(--lw);
+    height: var(--lh);
   }
   @media (orientation: portrait) {
     [data-seat] {
       left: var(--px);
       top: var(--py);
+      width: var(--pw);
+      height: var(--ph);
     }
   }
 }
