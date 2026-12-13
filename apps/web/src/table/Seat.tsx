@@ -3,7 +3,7 @@ import { t } from "../i18n/t";
 import { Avatar } from "./Avatar";
 import { seatCaption } from "./seatCaption";
 import type { Base, SeatModel } from "./selectTable";
-import { SEAT_PX, type Point } from "./slots";
+import { SEAT_FRACTION, SEAT_PX, type Point } from "./slots";
 
 const rem = (px: number) => `${px / 16}rem`;
 const BADGE = "rounded border border-muted px-1 text-[10px] leading-3";
@@ -16,7 +16,7 @@ const BADGE = "rounded border border-muted px-1 text-[10px] leading-3";
 export function Seat({ seat, base, landscape, portrait }: { seat: SeatModel; base: Base; landscape: Point; portrait: Point }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
   const style = {
-    width: rem(SEAT_PX.w), height: rem(SEAT_PX.h),
+    width: `min(${rem(SEAT_PX.w)}, ${SEAT_FRACTION * 100}%)`, height: rem(SEAT_PX.h),
     "--lx": `${landscape.x}%`, "--ly": `${landscape.y}%`, "--px": `${portrait.x}%`, "--py": `${portrait.y}%`,
   } as CSSProperties;
   const caption = seatCaption(seat, base);

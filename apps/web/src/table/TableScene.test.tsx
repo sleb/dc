@@ -148,6 +148,18 @@ describe("TableScene (V4)", () => {
     expect(pid(0)).toBe("p_aaaaaaaa");
   });
 
+  test("the screen keeps its state when the first view arrives", async () => {
+    const v = await renderGame(<TableScene><Screen id="probe"><input aria-label="probe" /></Screen></TableScene>, null);
+    const input = v.getByLabelText("probe") as HTMLInputElement;
+    input.focus();
+    input.value = "typed";
+    await v.push(tableView({ n: 4, phase: "PLAYING" }));
+    expect(v.container.querySelector("[data-table-scene]")).not.toBeNull();
+    expect(v.getByLabelText("probe")).toBe(input);
+    expect(input.value).toBe("typed");
+    expect(document.activeElement).toBe(input);
+  });
+
   test("no view yet or a departed view draws the children alone", async () => {
     const v = await renderGame(<TableScene><Screen id="probe"><h1>Probe</h1></Screen></TableScene>, null);
     expect(v.container.querySelector("[data-table-scene]")).toBeNull();

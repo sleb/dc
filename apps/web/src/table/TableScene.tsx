@@ -18,33 +18,38 @@ const HEIGHT = `${TABLE_BOX_PX.landscape.h / 16}rem`;
 export function TableScene({ header, children }: { header?: ReactNode; children: ReactNode }) {
   const view = useGame((s) => s.view);
   const model = view === null ? null : selectTable(view);
-  if (model === null) return <>{children}</>;
-  const landscape = layoutFor(model.n, "landscape", model.viewerSlot);
-  const portrait = layoutFor(model.n, "portrait", model.viewerSlot);
-  const active = (layer: string) => (model.layers as string[]).includes(layer);
+  const landscape = model === null ? [] : layoutFor(model.n, "landscape", model.viewerSlot);
+  const portrait = model === null ? [] : layoutFor(model.n, "portrait", model.viewerSlot);
+  const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
+  // One tree whether or not there is a table, so the screen keeps its position (and its state and focus) when the first
+  // view arrives or a departed view replaces a live one: only the siblings around it come and go.
   return (
-    <TableContext value>
-      <div data-table-scene data-base={model.base} className="mx-auto grid w-full max-w-4xl grid-cols-1">
-        {header !== undefined && <div className="col-start-1 row-start-1">{header}</div>}
-        <div
-          data-felt
-          aria-hidden="true"
-          style={{ height: HEIGHT }}
-          className="col-start-1 row-start-3 mx-4 my-2 grid place-items-center rounded-[50%] border-4 border-felt-edge bg-felt"
-        >
-          <div data-area="green" />
-          <div data-area="pool" />
-        </div>
+    <TableContext value={model !== null}>
+      <div {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className="mx-auto grid w-full max-w-4xl grid-cols-1">
+        {model !== null && header !== undefined && <div className="col-start-1 row-start-1">{header}</div>}
+        {model !== null && (
+          <div
+            data-felt
+            aria-hidden="true"
+            style={{ height: HEIGHT }}
+            className="col-start-1 row-start-3 mx-4 my-2 grid place-items-center rounded-[50%] border-4 border-felt-edge bg-felt"
+          >
+            <div data-area="green" />
+            <div data-area="pool" />
+          </div>
+        )}
         <div className="col-start-1 row-start-4">{children}</div>
-        {model.layers.includes("spectator") && (
+        {model !== null && model.layers.includes("spectator") && (
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center text-sm font-medium">{t("table.spectating")}</p>
         )}
-        <ol aria-label={t("table.players")} style={{ height: HEIGHT }} className="relative col-start-1 row-start-3">
-          {model.seats.map((seat) => (
-            <Seat key={seat.id} seat={seat} base={model.base} landscape={landscape[seat.slot]!} portrait={portrait[seat.slot]!} />
-          ))}
-        </ol>
-        {(["pause", "departure", "result"] as const).map((layer) => (
+        {model !== null && (
+          <ol aria-label={t("table.players")} style={{ height: HEIGHT }} className="relative col-start-1 row-start-3">
+            {model.seats.map((seat) => (
+              <Seat key={seat.id} seat={seat} base={model.base} landscape={landscape[seat.slot]!} portrait={portrait[seat.slot]!} />
+            ))}
+          </ol>
+        )}
+        {model !== null && (["pause", "departure", "result"] as const).map((layer) => (
           <div key={layer} data-layer={layer} data-active={active(layer)} hidden />
         ))}
       </div>

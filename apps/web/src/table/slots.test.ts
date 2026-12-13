@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, layoutFor, SEAT_PX, seatPositions, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
+import { assignSlots, layoutFor, SEAT_PX, seatPositions, seatWidth, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -167,19 +167,20 @@ describe("layoutFor (V2)", () => {
 // V7: the seat boxes of every N fit the table box at 390x844 (portrait) and 1280x720 (landscape): no overlap, nothing out.
 describe("geometry (V7)", () => {
   type Rect = { x0: number; y0: number; x1: number; y1: number };
-  const rects = (n: number, o: Orientation, viewer: number): Rect[] => {
-    const box = TABLE_BOX_PX[o];
+  const rects = (n: number, o: Orientation, viewer: number, key: keyof typeof TABLE_BOX_PX = o): Rect[] => {
+    const box = TABLE_BOX_PX[key];
+    const w = seatWidth(box.w);
     return layoutFor(n, o, viewer).map((p) => {
       const cx = (p.x / 100) * box.w;
       const cy = (p.y / 100) * box.h;
-      return { x0: cx - SEAT_PX.w / 2, y0: cy - SEAT_PX.h / 2, x1: cx + SEAT_PX.w / 2, y1: cy + SEAT_PX.h / 2 };
+      return { x0: cx - w / 2, y0: cy - SEAT_PX.h / 2, x1: cx + w / 2, y1: cy + SEAT_PX.h / 2 };
     });
   };
-  for (const [o, label] of [["portrait", "390x844"], ["landscape", "1280x720"]] as const) {
+  for (const [o, key, label] of [["portrait", "portrait", "390x844"], ["landscape", "landscape", "1280x720"], ["portrait", "narrow", "360x800"]] as const) {
     test(`${label}: every N from 3 to 10 has no overlap and stays inside the box`, () => {
-      const box = TABLE_BOX_PX[o];
+      const box = TABLE_BOX_PX[key];
       for (let n = 3; n <= 10; n++) {
-        const all = rects(n, o, 0);
+        const all = rects(n, o, 0, key);
         all.forEach((r, i) => {
           expect(r.x0 >= 0 && r.y0 >= 0 && r.x1 <= box.w && r.y1 <= box.h).toBe(true);
           for (const q of all.slice(i + 1)) expect(r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1).toBe(false);
@@ -190,5 +191,8 @@ describe("geometry (V7)", () => {
   test("the portrait box is the 390 px viewport and the landscape box the 56 rem column of a 1280 px viewport", () => {
     expect(TABLE_BOX_PX.portrait.w).toBe(390);
     expect(TABLE_BOX_PX.landscape.w).toBe(896);
+    expect(TABLE_BOX_PX.narrow.w).toBe(360);
+    expect(seatWidth(360)).toBeLessThan(SEAT_PX.w);
+    expect(seatWidth(896)).toBe(SEAT_PX.w);
   });
 });

@@ -198,7 +198,7 @@ export const en = {
   "motion.hint": "Turns off animations on the table. Your device's own setting always applies too.",
   "table.players": "Players",
   "table.spectating": "Spectating",
-  "table.points": "{n} pts",
+  "table.points": "Score {n}",
   "table.you": "(you)",
   "table.judge": "Judge",
   "table.host": "Host",

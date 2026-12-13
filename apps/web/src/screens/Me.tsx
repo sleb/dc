@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { setReduceMotion, readReduceMotion } from "../lib/reduceMotion";
+import { readReduceMotion, setReduceMotion, subscribeReduceMotion } from "../lib/reduceMotion";
 import { applyTheme, readTheme, THEME_CHOICES, type ThemeChoice } from "../lib/theme";
 import { AnnounceContext, ClearContext, useAnnouncer } from "../ui/announce";
 import { CopyButton } from "../ui/CopyButton";
@@ -108,12 +108,9 @@ function ThemeControl() {
 
 /** #158 (LLD 7 sections 6.1 and 7.2): `dc.reduceMotion`. The table's motion reads it through `useReducedMotion`, with the system setting. */
 function ReduceMotionControl() {
-  const services = useServices();
-  const [on, setOn] = useState(() => readReduceMotion(services.local));
-  const toggle = () => {
-    setReduceMotion(!on, services.local);
-    setOn(!on);
-  };
+  // The same storage the hook reads (`safeLocal`), and the pressed state follows the stored value, never a copy of it.
+  const on = useSyncExternalStore(subscribeReduceMotion, () => readReduceMotion());
+  const toggle = () => setReduceMotion(!on);
   return (
     <div className="flex flex-col gap-2">
       <Button look={on ? "primary" : "ghost"} aria-pressed={on} onClick={toggle}>{t("motion.label")}</Button>

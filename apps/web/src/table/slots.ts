@@ -77,6 +77,9 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
 }
 
 /** Seat box and table box in CSS px at the default root size; `Seat` and `TableScene` size themselves from these. */
-export const SEAT_PX = { w: 92, h: 84 } as const;
-/** 390 px is the phone viewport; 896 px is the `max-w-4xl` column of a 1280 px viewport. Height is 30 rem. */
-export const TABLE_BOX_PX = { portrait: { w: 390, h: 480 }, landscape: { w: 896, h: 480 } } as const;
+export const SEAT_PX = { w: 92, h: 92 } as const;
+/** The seat is `min(SEAT_PX.w, SEAT_FRACTION of the table box)` wide, so the 12% and 88% side seats fit a 360 px phone. */
+export const SEAT_FRACTION = 0.22;
+export const seatWidth = (boxWidth: number): number => Math.min(SEAT_PX.w, SEAT_FRACTION * boxWidth);
+/** 390 px is the phone viewport; 896 px is the `max-w-4xl` column of a 1280 px viewport. `narrow` is a 360 px phone (portrait). Height is 32.5 rem. */
+export const TABLE_BOX_PX = { portrait: { w: 390, h: 520 }, landscape: { w: 896, h: 520 }, narrow: { w: 360, h: 520 } } as const;
