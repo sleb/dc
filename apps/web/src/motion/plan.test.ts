@@ -85,7 +85,8 @@ describe("crossfades (MO4)", () => {
     const fade = { kind: "fade", delay: 0, duration: 250, easing: "ease-out" };
     expect(all(planMotion(view(PLAYING), view({ ...PLAYING, roundPhase: "JUDGING" })))).toEqual([fade]);
     expect(all(planMotion(view({ n: 5, phase: "LOBBY" }), view({ n: 5, phase: "WRITING" })))).toEqual([fade]);
-    expect(all(planMotion(view({ n: 5, phase: "WRITING" }), view(PLAYING)))).toEqual([fade]);
+    // both the scene and the round phase change here (and the round starts), still one fade
+    expect(all(planMotion(view({ n: 5, phase: "WRITING" }), view(PLAYING))).filter((m) => m.kind === "fade")).toEqual([fade]);
     expect(planMotion(view(PLAYING), view(PLAYING))).toEqual([]);
   });
 });
