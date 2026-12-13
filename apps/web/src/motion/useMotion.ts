@@ -1,0 +1,67 @@
+// The motion driver (LLD 7 section 7.1a; #163): the one place that reads the game store for motion. After React commits a new view
+// it offers it to the queue, which plays the plan on the stage, and it exposes the skip handlers for the scene root. Reduced motion
+// (the `useReducedMotion` hook, the only reader of the media query and the setting) finishes everything at once.
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useGame } from "../game/GameSession";
+import { useReducedMotion } from "../table/useReducedMotion";
+import { createMotionQueue } from "./queue";
+import { playPlan, type Animate, type Box } from "./stage";
+
+export type MotionDeps = { animate: Animate; rect: (el: Element) => Box };
+/** Tests inject `animate` and `rect` (happy-dom has neither WAAPI nor layout); in the app this is absent and the browser's own are used. */
+export const MotionDepsContext = createContext<Partial<MotionDeps> | null>(null);
+
+const browserRect = (el: Element): Box => {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+};
+const browserAnimate: Animate | null = typeof Element !== "undefined" && typeof Element.prototype.animate === "function" ? (el, keyframes, options) => {
+  const animation = el.animate(keyframes, options);
+  // A cancelled animation rejects `finished` (an AbortError); nobody awaits it, so mark it handled.
+  animation.finished?.catch(() => {});
+  return animation;
+} : null;
+
+const seatBoxes = (root: HTMLElement, rect: (el: Element) => Box): Map<string, Box> =>
+  new Map([...root.querySelectorAll<HTMLElement>("[data-seat-id]")].map((el) => [el.dataset["seatId"]!, rect(el)]));
+
+export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<HTMLElement | null>) {
+  const view = useGame((s) => s.view);
+  const viewsRev = useGame((s) => s.viewsRev);
+  const confirmed = useGame((s) => s.confirmed);
+  const conn = useGame((s) => s.conn);
+  const reduced = useReducedMotion();
+  const injected = useContext(MotionDepsContext);
+  const latest = useRef({ reduced, injected });
+  latest.current = { reduced, injected };
+  const before = useRef<ReadonlyMap<string, Box>>(new Map());
+  const queue = useRef<ReturnType<typeof createMotionQueue> | null>(null);
+  queue.current ??= createMotionQueue((plan) => {
+    const [r, l] = [root.current, layer.current];
+    const animate = latest.current.injected?.animate ?? browserAnimate;
+    if (r === null || l === null || animate === null) return { finish() {} };
+    return playPlan(plan, { root: r, layer: l, animate, rect: latest.current.injected?.rect ?? browserRect, reduced: latest.current.reduced, before: before.current });
+  });
+
+  // After the commit (so the DOM is in its end state), before paint: offer the view, then remember where the seats are.
+  useLayoutEffect(() => {
+    queue.current!.offer({ view, viewsRev, confirmed, conn });
+    if (root.current !== null) before.current = seatBoxes(root.current, latest.current.injected?.rect ?? browserRect);
+  }, [view, viewsRev]);
+  useEffect(() => {
+    if (reduced) queue.current!.finish();
+  }, [reduced]);
+  useEffect(() => () => queue.current!.finish(), []);
+
+  // Skip (LLD 7 Skip): a tap or key finishes the plan and is never prevented or stopped, so the click still lands where the finger was.
+  // The header slot (standings) does not skip, and a keydown a hand card's roving already prevented is the hand's own.
+  const inHeader = (e: { target: EventTarget }) => e.target instanceof Element && e.target.closest("[data-scene-header]") !== null;
+  return {
+    onPointerDownCapture: (e: PointerEvent<HTMLElement>) => {
+      if (!inHeader(e)) queue.current!.finish();
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (!e.defaultPrevented) queue.current!.finish();
+    },
+  };
+}

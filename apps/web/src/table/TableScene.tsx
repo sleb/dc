@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
+import { useMotion } from "../motion/useMotion";
 import { TableContext } from "../ui/TableContext";
 import { Seat } from "./Seat";
 import { selectTable } from "./selectTable";
-import { layoutFor, TABLE_BOX_PX } from "./slots";
+import { GREEN_AREA_PX, layoutFor, TABLE_BOX_PX } from "./slots";
 
 const HEIGHT = `${TABLE_BOX_PX.phone.h / 16}rem`;
 
@@ -19,25 +20,35 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const view = useGame((s) => s.view);
   const model = view === null || !table ? null : selectTable(view);
   const layout = model === null ? [] : layoutFor(model.n, "portrait", model.viewerSlot);
+  const root = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const skip = useMotion(root, layer);
   const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
   // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;
   // only the siblings around the screen come and go.
   return (
     <TableContext value={model !== null}>
-      <div {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid w-full max-w-4xl grid-cols-1 landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem]"}>
-        {model !== null && header !== undefined && <div className="col-start-1 row-start-1 landscape:col-span-2">{header}</div>}
+      <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid w-full max-w-4xl grid-cols-1 landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem]"}>
+        {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 landscape:col-span-2">{header}</div>}
         {model !== null && (
           <div
             data-felt
             aria-hidden="true"
             style={{ height: HEIGHT }}
-            className="col-start-1 row-start-3 mx-4 grid landscape:col-start-2 place-items-center rounded-[50%] border-4 border-felt-edge bg-felt"
+            className="relative col-start-1 row-start-3 mx-4 grid landscape:col-start-2 place-items-center rounded-[50%] border-4 border-felt-edge bg-felt"
           >
-            <div data-area="green" />
+            {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
+            <div data-area="green" style={{ width: GREEN_AREA_PX.w, height: GREEN_AREA_PX.h }} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+              {model.green !== null && (
+                <div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center text-[11px] leading-tight text-card-green-text">
+                  <span className="line-clamp-6">{model.green.text}</span>
+                </div>
+              )}
+            </div>
             <div data-area="pool" />
           </div>
         )}
-        <div className={model === null ? "contents" : "col-start-1 row-start-4 landscape:row-start-3"}>{children}</div>
+        <div data-screen-wrap className={model === null ? "contents" : "col-start-1 row-start-4 landscape:row-start-3"}>{children}</div>
         {model !== null && model.layers.includes("spectator") && (
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center landscape:col-span-2 text-sm font-medium">{t("table.spectating")}</p>
         )}
@@ -48,6 +59,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
             ))}
           </ol>
         )}
+        {model !== null && <div ref={layer} data-motion-layer aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />}
         {model !== null && (["pause", "departure", "result"] as const).map((layer) => (
           <div key={layer} data-layer={layer} data-active={active(layer)} hidden />
         ))}
