@@ -51,7 +51,8 @@ async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
     const felt = (await p.locator("[data-felt] [data-felt-green]").textContent())!.trim();
     expect(felt.length).toBeGreaterThan(0);
     await expect(p.locator('[data-screen] section[aria-label="Green card"] [data-card]')).toContainText(felt);
-    if (onHand) await expect(p.locator('[aria-live="polite"].sr-only')).toContainText("It's your turn");
+    // The live-region line is not asserted here: it is spoken for a remote change only (LLD 7 section 9.2), so the seat whose own
+    // "Finish writing" closed the phase hears nothing, and any later view clears it. `Game.test.tsx` MO15 proves the line is the same with reduced motion on and off.
   }
 }
 
