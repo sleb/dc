@@ -5,7 +5,7 @@
 // (`round.departed.*`, `pause.*`, `progress.*`, `departed.*`, `over.*`). The live scores' `· first to N` target clause is
 // brief-specific per the #148 ruling, not a web string. Card text is collapsed to one line and never truncated. #148 adds
 // the target clause and any seat one win short to the live scores, the write payload shape, and the game-over block:
-// sorted standings, the winner (or the host-ended note) and the last resolved round.
+// sorted standings, the host-ended note (always at ENDED) and the winner when there is one, and the last resolved round.
 
 import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
 
@@ -72,7 +72,12 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
   const tail = [`first to ${view.target}`, oneAway.length > 0 ? `${nameList(oneAway)} one to win` : null].filter((s) => s !== null);
   lines.push(`Scores: ${scores} · ${tail.join(" · ")}`);
   if (over) {
-    lines.push(view.winnerId === null ? "The host ended this game" : `Winner: ${view.players.find((p) => p.id === view.winnerId)?.name ?? "a former player"}`);
+    // The web's `Over` shows the ended body and the winner together, and `endGame` can leave a winnerId set (#152 review).
+    // FINISHED has the winner or the host-ended note; ENDED always says the host ended it, then the winner when there is one.
+    const winner = view.winnerId === null ? null : (view.players.find((p) => p.id === view.winnerId)?.name ?? "a former player");
+    if (view.phase === "ENDED") lines.push("The host ended this game");
+    if (winner !== null) lines.push(`Winner: ${winner}`);
+    else if (view.phase !== "ENDED") lines.push("The host ended this game");
     if (input.finalRound !== undefined && input.finalRound !== null) lines.push(`Final round: ${roundLine(input.finalRound, nameOf)}`);
   }
   const writers = view.players.filter((p) => p.id !== youId && ((p.progress ?? null) !== null || p.cardsLeft !== null));

@@ -122,8 +122,9 @@ test("B3b a seat one win from the target is named; left seats and a finished gam
     v.players.map((p) => ({ ...p, score: scores[p.name] ?? p.score, status: status[p.name] ?? p.status }));
   expect(at(scored({ Name2: 7 }))).toBe("Scores: Name0 0 · Name1 0 · Name2 7 · Name3 0 · Name4 0 · first to 8 · Name2 one to win");
   expect(at(scored({ Name0: 7, Name2: 7 }))).toBe("Scores: Name0 7 · Name1 0 · Name2 7 · Name3 0 · Name4 0 · first to 8 · Name0 and Name2 one to win");
-  // A left seat never qualifies.
+  // A left or removed seat never qualifies.
   expect(at(scored({ Name0: 7 }, { Name0: "left" }))).toBe("Scores: Name0 7 (left) · Name1 0 · Name2 1 · Name3 0 · Name4 0 · first to 8");
+  expect(at(scored({ Name0: 7 }, { Name0: "removed" }))).toBe("Scores: Name0 7 (removed) · Name1 0 · Name2 1 · Name3 0 · Name4 0 · first to 8");
   // A WRITING table still names its ready and writing seats one win short.
   const w = live("writing__player-writer");
   const writing = { ...w, players: w.players.map((p) => (p.name === "Name1" || p.name === "Name2" ? { ...p, score: 2 } : p)) } as GameViewLoose;
@@ -132,6 +133,9 @@ test("B3b a seat one win from the target is named; left seats and a finished gam
   const finished = live("finished__winner");
   const over = { ...finished, target: 4 } as GameViewLoose;
   expect(lineOf(brief(over), "Scores:")).toBe("Scores: Name2 3 · Name3 1 · Name0 0 · Name1 0 · first to 4");
+  const e = live("ended__player");
+  const ended = { ...e, players: e.players.map((p) => (p.name === "Name2" ? { ...p, score: 7 } : p)) } as GameViewLoose;
+  expect(lineOf(brief(ended), "Scores:")).toBe("Scores: Name2 7 · Name0 0 · Name1 0 · Name3 0 · first to 8");
 });
 
 test("B3 card text is collapsed to one line, never truncated; a left or removed player is marked in the scores", () => {
@@ -260,12 +264,18 @@ test("B9a at FINISHED the brief sorts the standings, keeps the target, names the
   expect(lines.slice(at, at + 3)).toEqual([scores, "Winner: Name2", final]);
 });
 
-test("B9b at ENDED the brief sorts the standings, says the host ended it, and prints the final round with no Winner line", () => {
+test("B9b at ENDED the brief sorts the standings, says the host ended it, and adds the winner when there is one", () => {
   const lines = brief(fixture("ended__player"), [], { finalRound: roundDoc({ round: 1 }) });
   expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 · Name3 0 · first to 8");
   expect(lines).toContain("The host ended this game");
   expect(lines.some((l) => l.startsWith("Winner:"))).toBe(false);
   expect(lineOf(lines, "Final round:")).toBe('Final round: Round 1: Name1 judged "the green card"; you won with "a single wet sock" (pitch: it squelches)');
+  // endGame can leave a winnerId set: the host-ended note stays, and the winner is named after it.
+  const v = live("ended__player");
+  const withWinner = brief({ ...v, winnerId: "p_aaaaaaac" } as GameViewLoose, [], { finalRound: null });
+  const at = withWinner.indexOf("The host ended this game");
+  expect(at).toBeGreaterThan(-1);
+  expect(withWinner[at + 1]).toBe("Winner: Name2");
 });
 
 test("B9c a tie at the top follows joinOrder; no final round prints nothing; a redacted one says so; a spectator still gets Winner", () => {
