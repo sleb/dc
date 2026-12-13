@@ -339,6 +339,7 @@ An unknown outcome is **never** rendered as success (WC4): the UI reads "Couldn'
 | Host email for link completion | `localStorage` | `dc.hostEmail` (LLD 4) | Removed after completion |
 | Sign-in link sends | `localStorage` | `dc.hostSends` = send times of the last hour (the 60 s and 5 per hour courtesy limits of 3.3) | Cosmetic; the server has its own limit |
 | Theme | `localStorage` | `dc.theme` | Falls back to system |
+| Reduce motion | `localStorage` | `dc.motion` = `on`/`off` | Per device; default off. Effective reduction is `prefers-reduced-motion` OR this setting; the OS request cannot be turned off, and the stored value is not rewritten when the OS asks (§7.1a, §7.2) |
 
 All access goes through `lib/storage.ts`, which wraps every read and write in `try/catch` (storage can throw in private windows or be cleared) and makes every screen render correctly with empty storage. After a successful join the client calls `navigator.storage.persist()` and shows a one-time **"Save your personal link"** sheet (Copy, Share, Continue) because non-installed Safari can evict script-writable storage after 7 days of non-use (LLD 4 section 4.5).
 
@@ -432,7 +433,7 @@ The **round result** is not a turn: when `view.resolved > registry.lastSeenResol
 
 ### 7.1a The table scene (M6)
 
-The animated table is the only game view in M6: there is no list fallback. It is DOM-first, and this section (LLD 7) wins over the #53 screenshot and the #154 proposal on any disagreement. §7.2's screens keep their copy and controls; this section says which public fields the table scene reads and how it moves between them.
+The animated table is the only game view in M6: there is no list fallback. It is DOM-first, and this section (LLD 7) wins over the #53 screenshot and the #154 proposal on any disagreement. §7.2's screens keep their copy, controls and documented reads; this section's whitelist governs only the table scene and its `planMotion` plan, and says how they move between scenes.
 
 #### Scenes
 
@@ -440,15 +441,17 @@ The animated table is the only game view in M6: there is no list fallback. It is
 |---|---|---|---|
 | Lobby | `you.turn = lobby`; a host in LOBBY keeps the controls | chairs, names, badges, target preview, "need N more" | `players[]`, `target`, `you.turn`; the shell maps a host in LOBBY to the lobby, and no `you` after the lobby means spectator or unseated host |
 | Writing | `you.turn = write`, including a late joiner in PLAYING | chairs with writing meters; the editor itself is §7.2 | `players[].progress`, `players[].cardsLeft`, `players[].status`, `you.turn` |
+| Ready | `you.turn = ready`; a writer waiting after finishing, or a late joiner in PLAYING | chairs with writing meters and "Still to write"; the screen is §7.2's Ready | `players[].progress`, `players[].cardsLeft`, `players[].status`, `phase`, `pause`, `you.turn` |
 | Submitting | `you.turn = submit`, and the waiting states | green card, own hand, face-down plays in the central pool, seat bubbles | `round.green`, `you.hand`, `round.submittedBy`, `round.judgeId`, `you.turn` |
 | Judging | `you.turn = judge` or `judge_wait`; `round.reveal` non-null | the reveal cards in the pool in `reveal` order; no owners; "Yours" from own knowledge | `round.reveal`, `round.green`, `round.submittedBy`, `round.judgeId`, `you.yourSubmission` |
 | Result | `resolved` rises; an overlay over the next scene | winner line and score tick; the panel is §7.1's | `resolved`, `players[].score`; data: `rounds/{resolved}` |
+| Sit out | `you.turn = sit_out`; the player is sitting this round out | the table with the Sit out copy; no hand; the table stays on the current scene | `round.green`, `round.number`, `round.judgeId`, `round.submittedBy`, `players[].status`, `you.turn` |
 | Pause | `paused` true, or `you.turn = paused` | a banner with the reason and names; the table stays behind | `paused`, `pause`, `players[]`, `waitingOn` |
 | Departure | a `players[].departure` for the open round, or a status change | a faded chair and the existing leave notice | `players[].departure`, `players[].status`; existing `round.departed.*` copy |
 | Over | `phase` is FINISHED or ENDED | final scores, winner, last resolved round | `phase`, `players[].score`, `resolved`; data: the last round doc |
-| Spectator | no `you` in the view (spectator or unseated host) | the same table read-only, "Spectating" banner, no hand | the same public fields without `you.*`; `phase`, `players[]`, `round`, `resolved`, `target`, `pause`, `paused`, `waitingOn` |
+| Spectator | no `you` in the view (spectator or unseated host) | the same table read-only, "Spectating" banner, no hand | the same whitelisted fields without `you.*`: `phase`, `players[]`, `round.number`, `round.green`, `round.judgeId`, `round.submittedBy`, `round.reveal`, `resolved`, `target`, `pause`, `paused`, `waitingOn`; `round.expected` is not read |
 
-The result and departure scenes are overlays; pause is a banner; the table remains behind them. The writing editor, Hand and host console stay §7.2; §7.1a only says which fields the scene reads.
+The result and departure scenes are overlays; pause is a banner; the table remains behind them. The writing editor, Ready, Sit out, Hand and host console stay §7.2; §7.1a only says which fields the scene reads.
 
 #### Seat model and avatars
 
@@ -460,10 +463,14 @@ The result and departure scenes are overlays; pause is a banner; the table remai
 
 #### Slots and rotation
 
-A slot is a fixed index 0–9, assigned in `joinOrder` and kept for the session. It is a scene-side assignment, not a view field.
+A slot is a fixed index 0–9, a scene-side assignment, not a view field. Derive it in this order:
 
-- Derive by scanning `players[]` in `joinOrder`. A seated player (`status` writing/ready/active) takes the lowest slot not held by another seated player. A departed player takes the lowest slot with no chair and is drawn faded. A later joiner's lowest free slot is a faded chair when one exists, so the leaver's chair is reused and the faded chair disappears; otherwise it is the next never-used slot. At 10 seated players no join is accepted (`ROOM_FULL`; the engine's `seated` count), and there is never an 11th chair.
-- Slot identity is fixed: existing seated players keep their index when someone else leaves or joins. The coordinates are a function of the chair count, so existing seats glide once when N changes; reduced motion jumps. A cold load derives the same assignment from the same view; the assignment is local to the scene, not stored on the server.
+1. Seated players (`status` writing/ready/active), walked in `joinOrder`, take the lowest slots first, 0..n−1, with no gap left for a departed record.
+2. Departed records then fill only slots that no seated player holds, in ascending slot order, and are drawn faded. A departed record that finds no free slot gets no chair.
+3. A later joiner takes the lowest faded slot before any never-used slot, and that faded chair disappears.
+4. There are at most 10 chairs. Ten seated players mean the next join is refused (`ROOM_FULL`; the engine's `seated` count); 10 seated plus a departed record still listed does not make an 11th chair.
+5. A cold load runs this canonical derivation from the view alone. In a live session a local map keeps each seated player's index when someone else leaves or joins; the coordinates are a function of the chair count, so existing seats glide once when N changes, and reduced motion jumps. The assignment is local to the scene, not stored on the server.
+
 - The viewer's seat is bottom-centre. For a seated viewer, `displayIndex = (slot - viewerSlot + anchor) mod n`; `anchor` is 0 for 3–6 (the cycle's first point is bottom-centre) and 2 for 7–10 (the long table's bottom-centre is the third bottom position). The rotation preserves relative order. A spectator or unseated host is unrotated: `displayIndex = slot`.
 - Coordinates are percentages of the table frame, x right and y down. The cycle for 3 is bottom-centre, upper-left, upper-right; for 4 it is bottom-centre, left, top, right; for 10 it is the bottom row left to right, then the top row right to left, so the ring closes.
   - 3: `(50,86)`, `(14,26)`, `(86,26)`.
@@ -474,7 +481,7 @@ A slot is a fixed index 0–9, assigned in `joinOrder` and kept for the session.
 
 #### Whitelist
 
-The scene and its motion plan read only this subset of LLD 2 §4.2:
+The table scene and its motion plan read only this subset of LLD 2 §4.2; the kept §7.2 screens are not narrowed by it:
 
 ```
 version, phase, paused, pause, target, resolved, waitingOn
@@ -485,30 +492,34 @@ round.number, round.green, round.judgeId, round.submittedBy, round.reveal
 you.turn, you.isJudge, you.playerId, you.hand, you.yourSubmission
 ```
 
-`version` is `LiveViewBase.version` and is the queue key. Not in the whitelist: `settings`, `round.expected`, `winnerId`, `awards`, `writeCounts`, `audience`, `gameId`, `kind`, `targetFrozen`, `host`, `draft`, `myVotes`, `powerUsage`, `writeTarget`, `roomCode`, `players[].talk` (until 6.11) and every other `you.*`. The shell may read the view's `audience` and `you.turn` to choose a scene; the scene and its plan then receive only this subset. The result and over scenes read `rounds/{resolved}` (public, immutable) for the winner card and name; that is a round doc, not a view field, and it is the only non-view read.
+`version` is `LiveViewBase.version` and is the queue key. Not in the whitelist: `settings`, `round.expected`, `winnerId`, `awards`, `writeCounts`, `audience`, `gameId`, `kind`, `targetFrozen`, `host`, `draft`, `myVotes`, `powerUsage`, `writeTarget`, `roomCode`, `players[].talk` (until 6.11) and every other `you.*`. The shell may read the view's `audience` and `you.turn` to choose a scene; the table scene and its `planMotion` plan then receive only this subset. This boundary does not narrow the kept §7.2 screens: Hand, Lobby and Over keep their documented reads, such as `settings` / `settings.variants`, `round.expected`, `winnerId`, `awards`, `you.powerUsage`, `you.writeTarget`, `targetFrozen` and `you.roomCode`. The result and over scenes read `rounds/{resolved}` (public, immutable) for the winner card and name; that is a round doc, not a view field, and it is the only non-view read.
 
 #### Transitions
 
-One row per motion. The Reads column is whitelist-only; the Data column names the round doc where one is needed.
+One row per motion, and each row names exactly one timing row below. The Reads column is whitelist-only; the Data column names the round doc where one is needed.
 
-| Motion | Scene | Trigger (view diff) | Reads | Reduced-motion end state |
-|---|---|---|---|---|
-| Seat joins or leaves the lobby | lobby | `players[].joinOrder` set changes | `players[].id`, `.name`, `.joinOrder`, `.isHost`, `.status`, `.departure` | The new or faded chair at its slot; the seat count and target |
-| Green-card flip | writing → submitting, or a new round | `round.number` rises, or `round.green` changes | `round.number`, `round.green` | The green card face up |
-| Deal | submitting | `you.hand` gains cards | `you.hand` | The hand shows the cards |
-| Play arrives | submitting | `round.submittedBy` gains ids | `round.submittedBy`, `players[].joinOrder` | A face-down card in the central pool; the seat bubble "played" |
-| Reveal | judging | `round.reveal` becomes non-null or changes | `round.reveal`, `round.submittedBy` | The reveal cards face up in `reveal` order |
-| Result and winner | result | `resolved` rises | `resolved`, `players[].score`; Data: `rounds/{resolved}` | The winner line, the score rows, the toast |
-| Writing meter | writing | `players[].progress` or `.cardsLeft` rises | `players[].progress`, `players[].cardsLeft`, `players[].status` | The meter at its value |
-| Phase or scene change | all | `phase` changes, or `you.turn` changes | `phase`, `you.turn` | The new scene |
-| Pause | all | `paused` or `pause` changes | `paused`, `pause` | The banner and the reason |
-| Departure | all | `players[].departure` or `.status` changes | `players[].departure`, `players[].status`, `players[]` | The faded chair and the notice |
-| Over | over | `phase` becomes FINISHED or ENDED | `phase`, `players[].score`, `resolved`; Data: the last round doc | The final table |
-| Spectator | spectator | the shell selects the spectator scene (no `you`) | The same rows without `you.*` | The unrotated table and banner |
+| Motion | Timing | Scene | Trigger (view diff) | Reads | Reduced-motion end state |
+|---|---|---|---|---|---|
+| Seat joins the lobby | Lobby seat join | lobby | a seated id joins `players[].joinOrder` | `players[].id`, `.name`, `.joinOrder`, `.isHost`, `.status`, `.departure` | The new chair at its slot; the seat count and target |
+| Seat leaves the lobby | Lobby seat leave | lobby | a seated id leaves `players[].joinOrder`, or its `status` becomes departed | `players[].id`, `.name`, `.joinOrder`, `.isHost`, `.status`, `.departure` | The faded chair at its slot; the seat count and target |
+| Green-card flip | Green-card flip | writing → submitting, or a new round | `round.number` rises, or `round.green` changes | `round.number`, `round.green` | The green card face up |
+| Deal | Deal | submitting | `you.hand` gains cards | `you.hand` | The hand shows the cards |
+| Play arrives | Play fly | submitting | `round.submittedBy` gains ids | `round.submittedBy`, `players[].joinOrder` | A face-down card in the central pool; the seat bubble "played" |
+| Reveal | Reveal flip | judging | `round.reveal` becomes non-null or changes | `round.reveal`, `round.submittedBy` | The reveal cards face up in `reveal` order |
+| Winner lift | Winner lift | result | `resolved` rises | `resolved`; Data: `rounds/{resolved}` | The winner line and the toast |
+| Score tick | Score tick | result | `resolved` rises | `resolved`, `players[].score`; Data: `rounds/{resolved}` | The score rows at their values |
+| Writing meter | Writing meter | writing | `players[].progress` or `.cardsLeft` rises | `players[].progress`, `players[].cardsLeft`, `players[].status` | The meter at its value |
+| Phase or scene change | Scene crossfade | all | `phase` changes, or `you.turn` changes | `phase`, `you.turn` | The new scene |
+| Pause | Pause banner | all | `paused` or `pause` changes | `paused`, `pause` | The banner and the reason |
+| Departure | Departure fade | all | `players[].departure` or `.status` changes | `players[].departure`, `players[].status`, `players[]` | The faded chair and the notice |
+| Over | Over | over | `phase` becomes FINISHED or ENDED | `phase`, `players[].score`, `resolved`; Data: the last round doc | The final table |
+| Spectator scene selection | Spectator scene | spectator | the shell selects the spectator scene (no `you`) | the same whitelisted fields without `you.*` | The unrotated table and banner |
 
 The play row records the correction: `round.submittedBy` is sorted by `joinOrder` (PJ6) and carries no arrival time. Plays animate when their id appears, in `submittedBy` order; seats whose ids arrive in one view animate together. "Real submission order" is only observable across successive views, not in one view, and is not used; no submission sequence is added. The reveal flips in `reveal` order and has no seat link; 6.7 proves the play order and reveal order do not correlate.
 
 #### Timing and the motion queue
+
+One timing row per transition row above.
 
 | Motion | Duration | Stagger | Easing |
 |---|---|---|---|
@@ -522,7 +533,9 @@ The play row records the correction: `round.submittedBy` is sorted by `joinOrder
 | Scene crossfade | 200 ms | — | ease-in-out |
 | Pause banner | 150 ms | — | ease-out |
 | Departure fade | 200 ms | — | ease-out |
-| Lobby seat | 150 ms | 30 ms | ease-out |
+| Lobby seat join | 150 ms | 30 ms | ease-out |
+| Lobby seat leave | 150 ms | 30 ms | ease-out |
+| Spectator scene | 200 ms | — | ease-in-out |
 | Over | 200 ms | — | ease-in-out |
 
 - Every duration is within §9.1's 120–200 ms; every transition is `motion-safe:`; under `prefers-reduced-motion` every transition and stagger is removed (§9.1). Arrivals use `cubic-bezier(.2,.7,.2,1)`; flips and lifts use ease-in-out.
@@ -533,7 +546,7 @@ The play row records the correction: `round.submittedBy` is sorted by `joinOrder
 
 #### Skip and reduced motion
 
-- Reduced motion when `prefers-reduced-motion: reduce` or the per-device "Reduce motion" setting (`dc.motion`, default off) is on. The setting can add reduction but cannot turn motion on when the OS asks for reduction; when the OS asks, the Me control reads on and is disabled with the reason.
+- Reduced motion is the effective value `prefers-reduced-motion: reduce` OR the per-device "Reduce motion" setting (`dc.motion`, `on`/`off`, default off, §6.1). The stored value is the user's choice and is not rewritten when the OS asks; the OS request cannot be turned off, so when it asks the effective value is on, and the Me control reads on, disabled, with the reason (§7.2).
 - Any tap or key press on the scene root finishes the current plan immediately, showing every end state; the listener is capture-phase `pointerdown`/`keydown`, never calls `preventDefault` or `stopPropagation`, and never swallows a card tap or the key's own action. The DOM element is stable (only transforms move), so a tap on a mid-flight card selects that card at its end position. The skip is one-shot; a new `version` starts a new plan.
 - No state is conveyed by motion alone: the end state is always in the DOM before and after. Reduced motion shows the end state and one live-region line; the line is the plan's one announcement.
 
@@ -541,7 +554,7 @@ The play row records the correction: `round.submittedBy` is sorted by `joinOrder
 
 - **DOM-first.** Seats, names, scores, the hand, the reveal, the result and every control are semantic HTML. The felt, pixel sprites, shadows and canvas/SVG are decorative and `aria-hidden`; no content exists only in a drawing.
 - **Keyboard order.** The scene's first tab stop for a viewer with a hand is a visually-hidden-until-focused "Skip to the cards" link targeting the hand or reveal region. Then the hand/reveal `radiogroup` (roving tabindex, arrow keys, Space/Enter), the confirm bar and the result's native `<details>`. Seats are a list, not tab stops. The host console link is §7.2. Dialogs keep their native trap and return focus.
-- **Reading order.** DOM order is the visual order: heading, green card (when present), the seat list in the rotated visual order, the hand/reveal, then the confirm bar and the status/scores disclosure. A spectator gets the same order without the hand or confirm bar. The rotation changes the DOM order with the visual order for a seated viewer; keys are `playerId`, so a rerender preserves focus. A spectator or unseated host sees `joinOrder`.
+- **Reading order.** DOM order is the visual order: heading, the standings strip with its closed `Scores` disclosure (the #142 block under the header), the green card (when present), the seat list in the rotated visual order, the hand/reveal, the confirm bar, then the status line. A spectator gets the same order without the hand or confirm bar. The rotation changes the DOM order with the visual order for a seated viewer; keys are `playerId`, so a rerender preserves focus. A spectator or unseated host sees `joinOrder`.
 - **Live-region copy.** The scene adds no second region; it uses the route's existing `LiveRegion` (§9.2) and announces at most one line per plan, with this precedence: new result ("Round {n} is in.", the existing line) > own turn (the existing line) > reveal ("The plays are in.") > play ("{name} played.") > deal ("You have {n} new cards."). Score changes, writing meters and seat bubbles never announce; the standings block stays silent (#142). The result panel stays `role="region"`, not `aria-live`; the leave notice keeps its existing line. No card text or id appears in a live line.
 - **Focus.** An own action that changes the scene moves focus to the new scene's `<h1 tabindex="-1">`; a play that does not change the scene leaves focus on the confirm bar. A remote update never moves focus; it uses the one live-region line. The result toast and the pause banner appearing never move focus.
 - **Reduced motion.** End state plus one line, as above. The contract is structural; the axe/contrast walk, real screen-reader order and the 44 px targets are 6.9.
@@ -551,7 +564,7 @@ The play row records the correction: `round.submittedBy` is sorted by `joinOrder
 - The visual reference is the #53 playtest screenshot: `https://github.com/user-attachments/assets/5b373869-163d-4202-9618-7e6dc4932812` (pixel-art table at game over). It is an attachment, not a repo file; no binary is committed. It is the reference for the felt, seats, nameplates and game-over composition, not for the seat count, rules or copy.
 - #53's comment promised `.playtest/table.html` as the M6 design reference and `docs/mockups/table-ui.html` in step 6.1. That promise is superseded: the scratch folder was deleted, only the screenshot survives, and no `docs/mockups/table-ui.html` exists. Do not create it.
 - `docs/mockups/m6-table-ui.html` (#154) is a static proposal; its pixel style is not taken from the screenshot; it is not the reference and binds nothing. LLD 7 wins on any disagreement.
-- Not designed here: the Writing primer (#150, 6.4) and the Hand/pitch row (#151), which edit §7.2; the host pitch switch (6.5a); table talk (#147, 6.10/6.11); the exact 5–9 coordinates and empty-position placement (6.2); the motion implementation and `planMotion` tests (6.6, 6.7); the axe/contrast and screen-reader proof (6.9); the 10-seat fit at 390x844 and 1280x720 (6.2, 6.12).
+- Not designed here: the Writing primer (#150, 6.4) and the Hand/pitch row (#151), which edit §7.2; the host pitch switch (6.5a); table talk (#147, 6.10/6.11); the exact 5–9 coordinates and empty-position placement (6.2); the slot derivation against real joins, departures and `ROOM_FULL`, including the 10-seated-plus-departed cold load (6.2 fixtures); the motion implementation and `planMotion` tests (6.6, 6.7); the axe/contrast and screen-reader proof (6.9); the 10-seat fit at 390x844 and 1280x720 (6.2, 6.12).
 
 ### 7.2 Screen and flow inventory
 
@@ -579,7 +592,7 @@ Field names are LLD 2 section 4.2. "Cmds" are client command types (LLD 5 sectio
 | Host console | `/g/:id/host` | `host` (`roomCode`, `playability`, `writeCountsOverride`), `players[]`, `round`, `settings`, `phase` | `updateSettings`, `removePlayer`, `removeCard`, `closeSubmissions`, `passJudging`, `endGame`; `reissueRejoinLink`, `deleteGame` | See 7.5; a "Back to the game" link to `/g/:id` under the heading is the first tab stop (#122) |
 | Departed | `DepartedView` | `reason` | none (Watch is unowned) | "You left" / "The host removed you" / "This game has ended for you"; Home only. Watch and Join remain unowned |
 | Gone | own view doc missing from server | none | none | "This game was deleted"; registry entry removed; `clearGameLocal` and the cache clear run (WC15); no share or Me link |
-| Me | `/g/:id/me` | own `players[]` name, own link from IDB | `leave`; `registerPush`, `unregisterPush` (M7) | A seat: copy personal link (or "ask the host to reissue" when none is stored), Leave (confirm). The copy uses the shared control (#121): "Copied" then back, or "Couldn't copy" until the next attempt, with the link itself never shown. A host: **no personal link** (a host has none), a note to sign in to get back, and Leave with a confirm saying they cannot sit down again (conflict 9). A host with no seat has no Leave. Notification status and diagnostics are later. Leave sends the command only; the local cleanup of WC15 is 5.7. A seated player also sees the standings strip ("You {score} of {target}") from `players[]` and `target`, with no list (#142) |
+| Me | `/g/:id/me` | own `players[]` name, own link from IDB | `leave`; `registerPush`, `unregisterPush` (M7) | A seat: copy personal link (or "ask the host to reissue" when none is stored), Leave (confirm). The copy uses the shared control (#121): "Copied" then back, or "Couldn't copy" until the next attempt, with the link itself never shown. A host: **no personal link** (a host has none), a note to sign in to get back, and Leave with a confirm saying they cannot sit down again (conflict 9). A host with no seat has no Leave. Notification status and diagnostics are later. Leave sends the command only; the local cleanup of WC15 is 5.7. A seated player also sees the standings strip ("You {score} of {target}") from `players[]` and `target`, with no list (#142). A per-device "Reduce motion" control (`dc.motion`, `on`/`off`, default off) adds reduction; the effective value is `prefers-reduced-motion` OR the stored setting, so when the OS asks the control reads on, disabled, with the reason (§6.1, §7.1a) |
 | Blocked / Update | `CLIENT_OUTDATED`, unknown schema, App Check probe | none | none | Full-screen with Reload / Retry |
 
 **As built in 5.4** (#48): Home, Host, Join, Lobby, Me, NeedsLink, the switch question, the share and save-your-link sheets, and `screenFor`. A host who leaves the seat while the game is still in LOBBY keeps the lobby and its host controls, with no seat, "You" marker or Me link. At that point every later `screenFor` key was a placeholder ("The game has started"); Departed and Gone remain placeholders until 5.7. **No step owns yet:** "Watch" (on Join and Departed) and host sign-out (`signOutEverywhere` is parsed, nothing calls it). The Board was built in 5.6. A device that left or was removed shows the departed placeholder; reopened cold it can land on `NeedsLink` (conflict 24), and it can still join again from Home by room code, which asks before replacing the held seat (section 2.4).
@@ -737,7 +750,7 @@ Opening the disclosure shows "Also played" and "Sat out" in a capped, scrolling 
 
 - **Pick-then-confirm (C1).** Select = local. Confirm = one command with a frozen `expectedVersion`. After `ok:true` the new view is applied and focus moves to its heading: `turn = submitted` for an earlier submitter, or `judge_wait` (the judging-wait heading) for the last player, who closes the round in the same command (LLD 1 8.2 slot 4), so only earlier submitters see `turn = submitted`. Between tap and response the confirm bar shows "Sending" and the slot is locked; there is no fake "submitted".
 - **Judge reveal and E10.** The list is rendered by mapping `round.reveal` in array order, keyed by `submissionId`. A refresh, reconnect or a command by another player cannot reorder it because the order comes from the view (PJ6). The client has no sort, shuffle or random call anywhere on this path; a lint rule bans `sort`/`Math.random` in `screens/Game/Reveal*.tsx` and `ui/RevealList.tsx`. Entrance animation staggers in array order and is disabled under reduced motion; the table scene's motion contract is §7.1a.
-- **Anonymity-preserving UI (WC5).** No owner is shown for a pending card to anyone, including the judge and the host. A non-judge's own card is tagged "Yours" using `you.yourSubmission.cardId` (their own knowledge, PJ4). The "who has played" list is a separate panel in `joinOrder` as delivered, never adjacent to or aligned with cards. Owners appear only from `rounds/{n}` after resolution. Card text and ids never appear in the document title, `aria-label`s on shared surfaces, URLs, logs or notification copy. If `reveal` shrinks or `submittedBy` loses a name mid-judging (a withdrawn card, LLD 2 oq 8) the client shows the neutral toast "A card was withdrawn". The table scene reads only §7.1a's public-field whitelist, so no private field enters the motion plan. **As built (#126):** when the shrink comes from a leave or removal, the leave notice (§7.1) names the leaver and says their card was withdrawn; it restates `submittedBy` and `status`, which were already public, and never names a card.
+- **Anonymity-preserving UI (WC5).** No owner is shown for a pending card to anyone, including the judge and the host. A non-judge's own card is tagged "Yours" using `you.yourSubmission.cardId` (their own knowledge, PJ4). The "who has played" list is a separate panel in `joinOrder` as delivered, never adjacent to or aligned with cards. Owners appear only from `rounds/{n}` after resolution. Card text and ids never appear in the document title, `aria-label`s on shared surfaces, URLs, logs or notification copy. If `reveal` shrinks or `submittedBy` loses a name mid-judging (a withdrawn card, LLD 2 oq 8) the client shows the neutral toast "A card was withdrawn". The table scene reads only §7.1a's whitelist, so no field private to another viewer enters the motion plan; the viewer's own `you.hand` and `you.yourSubmission` are own-only (LLD 2 §5.2, PJ5) and are read only by their own scene. **As built (#126):** when the shrink comes from a leave or removal, the leave notice (§7.1) names the leaver and says their card was withdrawn; it restates `submittedBy` and `status`, which were already public, and never names a card.
 - **What the host sees.** The same board as a seated player plus the console; the console lists `players[]` and the live round's `waitingOn`, never owners or hands. `removeCard` is offered only for cards shown to the table (the current green card, cards in `reveal`, and plays or the green card in resolved round docs; LLD 2 oq 4, gameplay.md); never for hands, pools or drafts, which the host cannot see. A `NOT_PLAYABLE/below_minimum` refusal explains that removing it would leave too few cards to keep playing and points the host to "End game" as the way out. **As built in 5.7** (#51): the console's lobby settings are the existing score target and profanity controls only; after the lobby the target is shown frozen and no settings remain. History offers the same confirmed remove-card control on a live resolved play while the game is in LOBBY, WRITING or PLAYING, and no control on a redacted play.
 - **Host controls.** `Reveal what's in` (host console only; the judge has no early reveal, #114), `Pass judging` (confirm: "The next player judges using the same cards. If they played a card, it returns to their hand."), `Remove player` (confirm), `Reissue link` (confirm: "The old link stops working. You'll get the new link to send. You'll be able to see it, so only do this for someone who asked." per LLD 4 oq 4), `End game` (confirm), `Delete game` (typed confirmation of the room code; copy: "Permanently removes the game and its history for everyone. Backups may keep it for up to 14 days." LLD 3 oq 11). **As built (#123):** `Pass judging` is shown to the host whenever a round is open, including when the host is also the judge, which is the documented way out of an idle judge (gameplay.md "Stalled judge"); the component test proves the control is shown and sends one stale-checked `passJudging`. A nudge and "show how long the round has waited" are deferred to #139. **As built in 5.7** (#51): the reissue dialog closes onto a sheet with the new link and Copy, and a failed reissue says "Couldn't confirm. Reissue again." without replaying it; Delete sends one `deleteGame` under one key, treats `NOT_FOUND` as success and shows "Deleting the game..." until the view doc disappears. **As built in #121**: the new-link Copy is the shared control; it flips to "Copied" or "Couldn't copy" and announces once through the console's region, and the new link stays visible and selectable on failure.
 - **Spectators-off copy.** The host settings toggle reads "Spectators: off. People can't watch live, but finished rounds stay readable to anyone who has the game link." Resolved rounds are readable by anyone holding the game id (gameplay.md); the UI never promises privacy it cannot give.
@@ -1114,7 +1127,7 @@ Multiple browser contexts play one game against the Node bundle with `PUSH_SENDE
 |---|---|---|
 | 0 Platform | `apps/web` layout, Vite modes and env consumption, `vite-plugin-pwa` config, `scripts/check-web-size.ts`, Playwright specs in `e2e/`, `test:web` invocation, preview-channel behavior (staging debug App Check token) | Hosting headers per conflict 12 (`Referrer-Policy`, no-cache for `/sw.js`; built in #14), the `**` SPA rewrite (`/__/` is reserved and wins, conflict 12); CI step for web tests and optional WebKit/Firefox nightly; App Check debug token plumbing; `web` imports only `@dc/contracts` (P5) |
 | 1 Engine | Nothing (never imported). Renders `Rejection` codes and `detail` strings as copy; sends the 15 client commands unchanged | `ErrorCode`/`detail` stay inside `DETAIL_BY_CODE`; `TEXT_LIMITS` exported via contracts (conflict 5, resolved); `saveDraft` rejection semantics (conflict 8) |
-| 2 Projector | Consumption rules: own `views/{uid}` or `views/spectator`, `rounds` by `round`, `(version, viewsRev)` and `draftSeq` ordering, `resolved` handshake, `DepartedView` and spectator fallback, default branches for enums, cache and anonymity handling | `GameView` fields exactly as LLD 2 section 4.2; `viewsRev` in the `ViewDoc` envelope (K-F); `you.turn` and `cardsLeft` as the only derived UI inputs; golden fixtures exported (conflict 11); `reveal` order stable (PJ6). For the M6 table scene (§7.1a), §4.2's public fields are read only through §7.1a's whitelist, a strict subset; `round.submittedBy` is ordered by `joinOrder` (PJ6), not arrival time; the scene adds no view field, fixture or command |
+| 2 Projector | Consumption rules: own `views/{uid}` or `views/spectator`, `rounds` by `round`, `(version, viewsRev)` and `draftSeq` ordering, `resolved` handshake, `DepartedView` and spectator fallback, default branches for enums, cache and anonymity handling | `GameView` fields exactly as LLD 2 section 4.2; `viewsRev` in the `ViewDoc` envelope (K-F); `you.turn` and `cardsLeft` as the only derived UI inputs; golden fixtures exported (conflict 11); `reveal` order stable (PJ6). For the M6 table scene (§7.1a), the table scene and its `planMotion` plan read only §7.1a's whitelist, a strict subset of §4.2 that excludes every field private to another viewer (the viewer's own `you.hand` and `you.yourSubmission` are own-only, LLD 2 §5.2/PJ5); the kept §7.2 screens keep their documented reads; `round.submittedBy` is ordered by `joinOrder` (PJ6), not arrival time; the scene adds no view field, fixture or command |
 | 3 Store | Single-document listeners only, no `list` on views; treats a missing own view doc as deleted; `permission-denied` on the spectator doc as unavailable; serialized `saveDraft`; `deleteGame` `NOT_FOUND` as success | Rules as in LLD 3 section 3; round-doc `redacted` rewrites visible to a collection listener; draft region and `draftSeq` as in LLD 2 section 8.4 |
 | 4 Identity | Named-app-per-game session handling, host in the default app, fragment capture and strip, stored secret and "Copy my link", silent `rejoin`, sign-out and cache clearing, paste-link recovery, App Check on every app | `rejoin`, `joinGame`, `spectate`, `reissueRejoinLink`, `hostProfile` as in LLD 4/5; `Referrer-Policy`; `NOT_AUTHORIZED` detail `seat_revoked` (conflict 6, resolved) |
 | 5 Command API | Typed `call()` from `CALLABLES`, `v` on every request, `sv`/`VIEW_SCHEMA`/`CLIENT_OUTDATED` handling, key generation and retry table, `expectedVersion = view.version`, serialized and debounced `saveDraft`, loose view schemas, error copy per code | Contracts exports (`ERROR_CODES`, `DETAIL_BY_CODE`, `TEXT_LIMITS`, enum tuples, loose schemas that accept unknown enum strings (conflict 21), fixtures); `joinGame` replay by idempotency key independent of the room code (K-C); behavior of `internal` for network failures (conflict 7) |
