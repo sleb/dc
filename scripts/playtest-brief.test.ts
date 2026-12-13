@@ -5,7 +5,7 @@ import { RoundDocLooseSchema, ViewDocLooseSchema } from "../packages/contracts/s
 import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
 import { formatBrief } from "./playtest-brief";
 
-// B1 to B8 (issue #131): the pure formatter behind `view --brief`. Every view here is a projector fixture, parsed with the
+// B1 to B9 (issue #131): the pure formatter behind `view --brief`. Every view here is a projector fixture, parsed with the
 // loose schema exactly as the CLI parses what it reads, and edited only where a case needs a field the fixtures lack.
 
 type Live = Extract<GameViewLoose, { kind: "live" }>;
@@ -62,7 +62,7 @@ test("B2 a judge with the cards revealed gets the pickWinner command and every p
 
 test("B2 the other turns: lobby, write, ready, submit, submitted, judge_wait, wait, sit_out, paused, over and an unknown one", () => {
   expect(turnOf(fixture("lobby__player"))).toBe("Your turn: nothing yet; waiting for the host to start the game");
-  expect(turnOf(fixture("writing__player-writer"))).toBe("Your turn: write: 0 of 10 red saved (saveDraft, then finishWriting)");
+  expect(turnOf(fixture("writing__player-writer"))).toBe(`Your turn: write: 0 of 10 red saved (command saveDraft --payload '{"red":["<noun>",…],"green":[]}', then command finishWriting)`);
   expect(turnOf(fixture("writing__player-finished"))).toBe("Your turn: nothing; you finished writing, waiting for the others");
   expect(turnOf(fixture("submitting__player-unsubmitted"))).toMatch(/^Your turn: play a card from your hand: command confirmSubmission --payload '\{"cardId":"<id>"/);
   expect(turnOf(fixture("submitting__player-submitted"))).toMatch(/^Your turn: nothing; you played ".+"; waiting for plays \(\d+ of \d+ in; waiting on .+\)$/);
@@ -89,7 +89,7 @@ test("B2 ready in WRITING waits for the others; ready in PLAYING (a late joiner 
 test("B2 a write turn on a doc without progress falls back to the cards left", () => {
   const v = live("writing__player-writer");
   const old = { ...v, players: v.players.map((p) => ({ ...p, progress: null })) } as GameViewLoose;
-  expect(turnOf(old)).toBe("Your turn: write: 10 red to go (saveDraft, then finishWriting)");
+  expect(turnOf(old)).toBe(`Your turn: write: 10 red to go (command saveDraft --payload '{"red":["<noun>",…],"green":[]}', then command finishWriting)`);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -100,10 +100,42 @@ test("B3 green card, judge by name (you marked), scores by name in players[] ord
   const lines = brief(fixture("submitting__judge"));
   expect(lineOf(lines, "Green:")).toBe('Green: c_00000000p0: "the green card"');
   expect(lineOf(lines, "Judge:")).toBe("Judge: Name1 (you)");
-  expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 1 · Name3 0 · Name4 0");
+  expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 1 · Name3 0 · Name4 0 · first to 8");
   const at = lines.indexOf("Hand:");
   expect(lines[at + 1]).toBe("  c_000000002s: card c_000000002s");
   expect(lineOf(brief(fixture("submitting__player-unsubmitted")), "Judge:")).toMatch(/^Judge: Name\d$/);
+});
+
+// B3a (#148): the live scores always end with the target; players[] order is kept while the game is live.
+test("B3a every live phase names the target and keeps players[] order", () => {
+  expect(lineOf(brief(fixture("submitting__judge")), "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 1 · Name3 0 · Name4 0 · first to 8");
+  expect(lineOf(brief(fixture("writing__player-writer")), "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 · Name3 0 · first to 3");
+  expect(lineOf(brief(fixture("paused__judge")), "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 (left) · first to 8");
+});
+
+// B3b (#148): a seat not left or removed that is one short of the target is named; two read as the web's nameList; a finished game is silent.
+test("B3b a seat one win from the target is named; left seats and a finished game are not", () => {
+  const v = live("submitting__judge");
+  const at = (players: unknown[], extra: Record<string, unknown> = {}): string | undefined =>
+    lineOf(brief({ ...v, players, ...extra } as GameViewLoose), "Scores:");
+  const scored = (scores: Record<string, number>, status: Record<string, string> = {}): unknown[] =>
+    v.players.map((p) => ({ ...p, score: scores[p.name] ?? p.score, status: status[p.name] ?? p.status }));
+  expect(at(scored({ Name2: 7 }))).toBe("Scores: Name0 0 · Name1 0 · Name2 7 · Name3 0 · Name4 0 · first to 8 · Name2 one to win");
+  expect(at(scored({ Name0: 7, Name2: 7 }))).toBe("Scores: Name0 7 · Name1 0 · Name2 7 · Name3 0 · Name4 0 · first to 8 · Name0 and Name2 one to win");
+  // A left or removed seat never qualifies.
+  expect(at(scored({ Name0: 7 }, { Name0: "left" }))).toBe("Scores: Name0 7 (left) · Name1 0 · Name2 1 · Name3 0 · Name4 0 · first to 8");
+  expect(at(scored({ Name0: 7 }, { Name0: "removed" }))).toBe("Scores: Name0 7 (removed) · Name1 0 · Name2 1 · Name3 0 · Name4 0 · first to 8");
+  // A WRITING table still names its ready and writing seats one win short.
+  const w = live("writing__player-writer");
+  const writing = { ...w, players: w.players.map((p) => (p.name === "Name1" || p.name === "Name2" ? { ...p, score: 2 } : p)) } as GameViewLoose;
+  expect(lineOf(brief(writing), "Scores:")).toBe("Scores: Name0 0 · Name1 2 · Name2 2 · Name3 0 · first to 3 · Name1 and Name2 one to win");
+  // Suppressed at FINISHED/ENDED, even with a seat at target - 1 and the target moved.
+  const finished = live("finished__winner");
+  const over = { ...finished, target: 4 } as GameViewLoose;
+  expect(lineOf(brief(over), "Scores:")).toBe("Scores: Name2 3 · Name3 1 · Name0 0 · Name1 0 · first to 4");
+  const e = live("ended__player");
+  const ended = { ...e, players: e.players.map((p) => (p.name === "Name2" ? { ...p, score: 7 } : p)) } as GameViewLoose;
+  expect(lineOf(brief(ended), "Scores:")).toBe("Scores: Name2 7 · Name0 0 · Name1 0 · Name3 0 · first to 8");
 });
 
 test("B3 card text is collapsed to one line, never truncated; a left or removed player is marked in the scores", () => {
@@ -112,7 +144,7 @@ test("B3 card text is collapsed to one line, never truncated; a left or removed 
   const edited = { ...v, you: { ...v.you, hand: [{ id: "c_0000000010", text: `a lukewarm\n\n   apology\t${long}` }] } } as GameViewLoose;
   const lines = brief(edited);
   expect(lines).toContain(`  c_0000000010: a lukewarm apology ${long}`);
-  expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 (left)");
+  expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 (left) · first to 8");
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -217,6 +249,51 @@ test("B3 resolved rounds: who judged, who won with what, the pitch, a redacted r
   expect(brief(v, [roundDoc({ round: 1 })], { older: { from: 4, to: 4 } })).toContain("  Round 4 also resolved; run round --n 4");
   expect(brief(v, [roundDoc({ round: 1 })], { first: true })).toContain("Last round:");
   expect(brief(v).some((l) => l.startsWith("Since") || l.startsWith("Last round"))).toBe(false);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B9 (#148): the game-over block
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B9a at FINISHED the brief sorts the standings, keeps the target, names the winner and prints the final round", () => {
+  const lines = brief(fixture("finished__winner"), [], { finalRound: roundDoc({ round: 3 }) });
+  const scores = "Scores: Name2 3 · Name3 1 · Name0 0 · Name1 0 · first to 3";
+  const final = 'Final round: Round 3: Name1 judged "the green card"; you won with "a single wet sock" (pitch: it squelches)';
+  expect(lines).toContain(scores);
+  const at = lines.indexOf(scores);
+  expect(lines.slice(at, at + 3)).toEqual([scores, "Winner: Name2", final]);
+});
+
+test("B9b at ENDED the brief sorts the standings, says the host ended it, and adds the winner when there is one", () => {
+  const lines = brief(fixture("ended__player"), [], { finalRound: roundDoc({ round: 1 }) });
+  expect(lineOf(lines, "Scores:")).toBe("Scores: Name0 0 · Name1 0 · Name2 0 · Name3 0 · first to 8");
+  expect(lines).toContain("The host ended this game");
+  expect(lines.some((l) => l.startsWith("Winner:"))).toBe(false);
+  expect(lineOf(lines, "Final round:")).toBe('Final round: Round 1: Name1 judged "the green card"; you won with "a single wet sock" (pitch: it squelches)');
+  // endGame can leave a winnerId set: the host-ended note stays, and the winner is named after it.
+  const v = live("ended__player");
+  const withWinner = brief({ ...v, winnerId: "p_aaaaaaac" } as GameViewLoose, [], { finalRound: null });
+  const at = withWinner.indexOf("The host ended this game");
+  expect(at).toBeGreaterThan(-1);
+  expect(withWinner[at + 1]).toBe("Winner: Name2");
+});
+
+test("B9c a tie at the top follows joinOrder; no final round prints nothing; a redacted one says so; a spectator still gets Winner", () => {
+  const v = live("finished__winner");
+  // players[] order is Name0, Name2, Name1, Name3 while joinOrder still says Name1 before Name2: a score-only stable sort
+  // would put Name2 first among the tied leaders, so only the joinOrder tie-break passes.
+  const order = ["Name0", "Name2", "Name1", "Name3"];
+  const players = order.flatMap((name) => v.players.filter((p) => p.name === name));
+  const tie = { ...v, players: players.map((p) => (p.name === "Name1" ? { ...p, score: 3 } : p)) } as GameViewLoose;
+  expect(lineOf(brief(tie), "Scores:")).toBe("Scores: Name1 3 · Name2 3 · Name3 1 · Name0 0 · first to 3");
+  expect(brief(fixture("finished__winner"), [], { finalRound: null }).some((l) => l.startsWith("Final round:"))).toBe(false);
+  expect(lineOf(brief(fixture("finished__winner"), [], { finalRound: null }), "Winner:")).toBe("Winner: Name2");
+  const redacted = roundDoc({ round: 3, redacted: true, plays: [{ playerId: "p_aaaaaaac", cardId: "c_0000000001", text: null, pitch: null }] });
+  expect(lineOf(brief(fixture("finished__winner"), [], { finalRound: redacted }), "Final round:")).toBe('Final round: Round 3: Name1 judged "the green card"; you won (text withdrawn)');
+  const spectator = brief(fixture("finished__spectator"), [], { finalRound: roundDoc({ round: 3 }) });
+  expect(spectator.some((l) => l.startsWith("Your turn:"))).toBe(false);
+  expect(lineOf(spectator, "Winner:")).toBe("Winner: Name2");
+  expect(lineOf(spectator, "Final round:")).toBe('Final round: Round 3: Name1 judged "the green card"; Name2 won with "a single wet sock" (pitch: it squelches)');
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

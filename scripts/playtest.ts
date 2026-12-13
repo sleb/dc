@@ -12,8 +12,9 @@
 //
 // Every subcommand takes `--project <id>` (default deepcuts-staging; a `demo-*` project means the local emulators),
 // `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout, except `view --brief` (#131), which
-// prints a few plain text lines (phase, turn, green card, judge, scores, hand, departures, pause, progress and the rounds
-// resolved since the seat's last brief look); a typed server rejection is JSON on stdout with exit 1; anything else is one
+// prints a few plain text lines (phase, turn, green card, judge, scores with the target, hand, departures, pause, progress
+// and the rounds resolved since the seat's last brief look; at FINISHED/ENDED also the sorted standings, the winner or the
+// host-ended note, and the final round); a typed server rejection is JSON on stdout with exit 1; anything else is one
 // `playtest:` line on stderr. Exit codes: 0 ok, 1 failed or rejected, 2 usage or
 // a refused project. No token, debug token or rejoin secret is ever printed: every value the run obtains is registered
 // and redacted from everything it prints. The session (player id, refresh token, rejoin secret) lives in a gitignored
@@ -33,7 +34,7 @@ import { GameIdSchema } from "../packages/contracts/src/ids";
 import { RoundDocLooseSchema, RoundDocSchema, ViewDocLooseSchema, ViewDocSchema } from "../packages/contracts/src/view";
 import type { RoundDocLoose } from "../packages/contracts/src/view";
 import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
-import { formatBrief } from "./playtest-brief";
+import { formatBrief, isGameOver } from "./playtest-brief";
 import type { FlagSpec } from "./cli";
 import { APPCHECK_API, IDENTITY_API, adminHeaders, callCallable, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId } from "./staging-client";
 import type { CallResult } from "./staging-client";
@@ -382,7 +383,8 @@ async function cmdView(ctx: Ctx): Promise<number> {
 /**
  * `view --brief`: reads the rounds resolved since the seat's cursor (the newest BRIEF_ROUNDS of them; with no cursor, only
  * the last one), prints the brief, then saves the cursor. A round that cannot be read is a warning: the cursor stops
- * before it, so the next look tries it again, and the exit is still 0.
+ * before it, so the next look tries it again, and the exit is still 0. At FINISHED/ENDED the last resolved round is also
+ * printed as `Final round:` (#148): the loop above covers it when the cursor is behind, so it is read only when absent.
  */
 async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string }, view: NonNullable<Awaited<ReturnType<typeof readView>>["view"]>, appCheck: string, idToken: string): Promise<number> {
   if (view.kind === "departed") {
@@ -402,7 +404,14 @@ async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string
     }
     rounds.push(r);
   }
-  sayText(ctx, formatBrief(view, { rounds, older: { from: after + 1, to: from - 1 }, first }));
+  // The cursor never moves for this read: a failed final read only warns, and the next look tries it again. When the loop
+  // above already read the last round it is taken from there (one read, one printed line, not a second copy in both blocks).
+  let finalRound: RoundDocLoose | null = null;
+  if (isGameOver(view.phase) && view.resolved >= 1) {
+    const at = rounds.findIndex((r) => r.round === view.resolved);
+    finalRound = at >= 0 ? (rounds.splice(at, 1)[0] ?? null) : await readBriefRound(ctx, state.gameId, view.resolved, appCheck, idToken);
+  }
+  sayText(ctx, formatBrief(view, { rounds, older: { from: after + 1, to: from - 1 }, first, finalRound }));
   if (state.seenResolved !== seen) await save(ctx, seat, { ...state, seenResolved: seen });
   return 0;
 }
@@ -584,7 +593,7 @@ async function seatsToHandle(ctx: Ctx): Promise<string[]> {
 const isGone = (r: Rejected): boolean => r.reason === "NOT_FOUND" || (r.reason === "NOT_AUTHORIZED" && r.detail === "seat_revoked");
 
 /** `leave` after the game finished: the engine's `leave` is allowed in LOBBY, WRITING and PLAYING only, so WRONG_PHASE means over. */
-const isGameOver = (r: Rejected): boolean => r.reason === "WRONG_PHASE";
+const isOverRejection = (r: Rejected): boolean => r.reason === "WRONG_PHASE";
 
 async function cmdLeave(ctx: Ctx): Promise<number> {
   const seats = await seatsToHandle(ctx);
@@ -616,7 +625,7 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
         const { idToken } = await idTokenFor(ctx, seat, state, appCheck);
         const envelope = { v: CONTRACT_V, gameId: state.gameId, idempotencyKey: ctx.d.uuid(), type: "leave", payload: {} };
         const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken);
-        if (!res.ok && isGameOver(res.rejection)) {
+        if (!res.ok && isOverRejection(res.rejection)) {
           await ctx.d.state.remove(pathFor(ctx, seat));
           say(ctx, { ok: true, seat, left: false, note: "game over" });
         } else if (res.ok || isGone(res.rejection)) {

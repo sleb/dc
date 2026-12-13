@@ -203,6 +203,8 @@ interface HostPanel {
 }
 ```
 
+Written cards are pooled with no author link, so an author may see their own card played or picked by someone else, and a judge may pick a card they wrote; no provenance cue exists (#149).
+
 There is deliberately no `result` field (the HLD's representative view had one). Resolved rounds, with owners, texts and pitches, are the `RoundDoc`s of section 7; the view carries only `resolved` so the client knows how many to expect. Rationale: texts of old cards are not derivable from `Game` once a card is removed or a pitch is dropped, a record is already world-readable, and omitting them keeps every view small and uniform.
 
 ### 4.3 Departed viewers
