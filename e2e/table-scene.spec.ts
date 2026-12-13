@@ -106,6 +106,24 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   expect(box.y).toBeGreaterThanOrEqual(563);
   expect(box.y + box.height).toBeLessThanOrEqual(844);
 
+  // Seat A plays first, while the round is still open, so the Submitted screen is stable to assert on (the second play moves everyone to judging).
+  await keyboard.keyboard.press("Enter");
+  await expect(keyboard.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  await expect(keyboard.getByRole("radio")).toHaveCount(0);
+  await expect(keyboard.getByText(/^You played:/)).toHaveCount(1);
+  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-facedown]")).toHaveCount(1);
+  await expect(keyboard.locator("[data-facedown]")).toHaveCount(1);
+  expect(await keyboard.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // The marker sits in the badge row: it never overlaps the seat's name line.
+  for (const mark of await keyboard.locator("[data-facedown]").all()) {
+    const seat = mark.locator("xpath=ancestor::li[1]");
+    const m = (await mark.boundingBox())!;
+    const n = (await seat.locator("[data-seat-name]").boundingBox())!;
+    const s = (await seat.boundingBox())!;
+    expect(m.y + m.height).toBeLessThanOrEqual(n.y + 0.5);
+    expect(m.y).toBeGreaterThanOrEqual(s.y);
+  }
+
   // Seat B: pointer, no pitch. A pointerdown on a card is not prevented and moves nothing.
   const card = pointer.getByRole("radio").nth(2);
   await card.hover(); // scrolls the card into view first: the box is viewport-relative, so measure after the scroll
@@ -118,23 +136,6 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   await expect(card).toHaveAttribute("aria-checked", "true");
   await scan(pointer, "the hand on the table");
   await pointer.getByRole("button", { name: /^Play "/ }).click();
-
-  await keyboard.keyboard.press("Enter");
-  for (const p of players) {
-    await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
-    await expect(p.getByRole("radio")).toHaveCount(0);
-    await expect(p.getByText(/^You played:/)).toHaveCount(1);
-    await expect(p.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-facedown]")).toHaveCount(1);
-    expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  }
-  await expect(keyboard.locator("[data-facedown]")).toHaveCount(2);
-  // The marker sits in the badge row: it never overlaps the seat's name line.
-  for (const mark of await keyboard.locator("[data-facedown]").all()) {
-    const seat = mark.locator("xpath=ancestor::li[1]");
-    const m = (await mark.boundingBox())!;
-    const n = (await seat.locator("[data-seat-name]").boundingBox())!;
-    const s = (await seat.boundingBox())!;
-    expect(m.y + m.height).toBeLessThanOrEqual(n.y + 0.5);
-    expect(m.y).toBeGreaterThanOrEqual(s.y);
-  }
+  // The second play completes the round, so the pointer seat moves on to judging: only its hand going away is stable here.
+  await expect(pointer.locator('[data-screen="hand"]')).toHaveCount(0, { timeout: 30_000 });
 });
