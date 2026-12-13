@@ -9,7 +9,6 @@ import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
-import { Standings } from "./standings";
 import { useSelection } from "./selection";
 
 export function Hand() {
@@ -49,7 +48,6 @@ export function Hand() {
         <Title>{t("round.heading", { n: round.number })}</Title>
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
-      <Standings view={player} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <Progress view={player} />

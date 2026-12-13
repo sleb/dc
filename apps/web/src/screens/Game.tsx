@@ -7,6 +7,7 @@ import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
+import { TableScene } from "../table/TableScene";
 import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/announce";
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
@@ -32,6 +33,7 @@ import { SitOut } from "./SitOut";
 import { Submitted } from "./Submitted";
 import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
+import { Standings } from "./standings";
 import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
@@ -50,6 +52,8 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   );
 }
 
+/** The screens drawn inside the table scene (LLD 7 section 7.1a); the others have no table to show. */
+const TABLE_KEYS = new Set(["lobby", "write", "ready", "hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board", "over"]);
 const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
 
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
@@ -143,13 +147,17 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       {view?.audience === "player" && <Link href={`/g/${gameId}/me`} className="underline">{t("screen.me")}</Link>}
     </Screen>
   );
+  // The standings are the table's header (#159): one mount for every live scene, the open list on the Board and Over. The
+  // "Scores" title is a label, not a heading, because the header precedes the screen's `<h1>`. A view with no live
+  // record (loading, departed, unknown) gets none.
+  const header = view?.kind === "live" ? <Standings view={view} list={key === "board" || key === "over" ? "open" : "closed"} title="label" /> : undefined;
   return (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
-      {body}
+      <TableScene header={header} table={key !== null && TABLE_KEYS.has(key)}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
     </>
   );

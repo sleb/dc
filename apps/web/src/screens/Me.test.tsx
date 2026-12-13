@@ -122,4 +122,24 @@ describe("Me", () => {
     expect(v.fake.local.get("dc.theme")).toBe("system");
     expect(document.documentElement.dataset["theme"]).toBeUndefined();
   });
+  // #158 (LLD 7 sections 6.1 and 7.2): the Reduce motion setting, stored in dc.reduceMotion and read by useReducedMotion.
+  test("the Reduce motion setting is off by default and stores dc.reduceMotion", async () => {
+    localStorage.clear();
+    const v = await seat();
+    const toggle = v.getByRole("button", { name: "Reduce motion" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await press(v, "Reduce motion");
+    expect(localStorage.getItem("dc.reduceMotion")).toBe("on");
+    expect(v.getByRole("button", { name: "Reduce motion" }).getAttribute("aria-pressed")).toBe("true");
+    await press(v, "Reduce motion");
+    expect(localStorage.getItem("dc.reduceMotion")).toBe("off");
+    expect(v.getByRole("button", { name: "Reduce motion" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("a stored on value shows the setting pressed", async () => {
+    localStorage.setItem("dc.reduceMotion", "on");
+    const v = await seat();
+    expect(v.getByRole("button", { name: "Reduce motion" }).getAttribute("aria-pressed")).toBe("true");
+    localStorage.clear();
+  });
 });

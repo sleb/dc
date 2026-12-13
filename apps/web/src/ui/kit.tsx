@@ -1,15 +1,19 @@
 // The few primitives every screen shares (LLD 7 section 9): 44 px targets, token colours, one column.
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { t } from "../i18n/t";
 import { AnnounceContext, useAnnouncer, useClear } from "./announce";
 import { LiveRegion } from "./LiveRegion";
+import { TableContext } from "./TableContext";
 
 /** `round` is the round number only (never card text or ids), for the E3 round-advance assertion. */
-export const Screen = ({ id, round, children }: { id: string; round?: number; children: ReactNode }) => (
-  <main {...(round === undefined ? {} : { "data-round": round })} data-screen={id} className="mx-auto flex min-h-dvh max-w-xl flex-col gap-4 p-4">
-    {children}
-  </main>
-);
+export function Screen({ id, round, children }: { id: string; round?: number; children: ReactNode }) {
+  const inTable = useContext(TableContext);
+  return (
+    <main {...(round === undefined ? {} : { "data-round": round })} data-screen={id} className={`mx-auto flex ${inTable ? "w-full" : "min-h-dvh"} max-w-xl flex-col gap-4 p-4`}>
+      {children}
+    </main>
+  );
+}
 export const Title = ({ children }: { children: ReactNode }) => <h1 tabIndex={-1} className="text-2xl font-semibold">{children}</h1>;
 
 const BUTTON = {
