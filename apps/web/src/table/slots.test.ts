@@ -127,7 +127,7 @@ describe("seatPositions (V2)", () => {
   test("7 to 9 seats take entry floor(10k/N) of the 10-seat list of the same orientation", () => {
     for (const n of [7, 8, 9]) for (const o of ORIENTATIONS) {
       const ten = seatPositions(10, o);
-      expect(seatPositions(n, o)).toEqual(Array.from({ length: n }, (_, k) => ten[Math.floor((10 * k) / n)]));
+      expect(seatPositions(n, o)).toEqual(Array.from({ length: n }, (_, k) => ten[Math.floor((10 * k) / n)]!));
     }
   });
 
