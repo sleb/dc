@@ -80,6 +80,14 @@ describe("one standings mount in the header (H1)", () => {
     expect(v.container.querySelector("[data-scores]")).toBeNull();
   });
 
+  test("a spectator Board with spectatorUnavailable and no view renders no standings", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeServices() });
+    await v.push({ ...parsed("lobby__spectator"), view: null } as ViewDocLoose);
+    expect(v.game.store.get().spectatorUnavailable).toBe(true);
+    expect(v.container.querySelector('[data-screen="board"]')).not.toBeNull();
+    expect(blocks(v.container)).toHaveLength(0);
+  });
+
   test("no live view means no standings: loading and a departed viewer", async () => {
     const loading = await renderGame(<GameBody gameId={G} />, null, { fake: fakeServices() });
     expect(blocks(loading.container)).toHaveLength(0);
@@ -166,16 +174,29 @@ describe("the leader on the seat plates (H3)", () => {
 
 // H4: nothing private in the header or on the plates (the source guard in guard.test.ts is the other half).
 describe("nothing private in the header or the plates (H4)", () => {
-  test("hand, draft and pending-owner markers are absent from the header and every plate", async () => {
-    for (const o of [{ n: 5, phase: "PLAYING" }, { n: 5, phase: "PLAYING", roundPhase: "JUDGING" }, { n: 4, phase: "WRITING" }] as TableViewOptions[]) {
+  const leaks = (html: string, secrets: string[]) => secrets.filter((x) => html.includes(x));
+
+  test("the fixture's real private strings reach the screen but never the header or a plate", async () => {
+    // Submitting: the viewer's hand and the green card are on the screen. Judging: the green card is on the judge's screen (the fixture turn never reveals played cards).
+    const cases: Array<[TableViewOptions, string[]]> = [
+      [{ n: 5, phase: "PLAYING" }, [`${HAND_MARKER}-0`, `${HAND_MARKER}-6`, "the green card"]],
+      [{ n: 5, phase: "PLAYING", roundPhase: "JUDGING", viewerIndex: 1 }, ["the green card"]],
+    ];
+    for (const [o, secrets] of cases) {
       const v = await renderTable(o);
       const header = blocks(v.container)[0]!.outerHTML;
       const plates = v.container.querySelector("ol[aria-label='Players']")!.outerHTML;
-      for (const text of [HAND_MARKER, "the green card", "a played card", "draft"]) {
-        expect([text, header.includes(text), plates.includes(text)]).toEqual([text, false, false]);
-      }
+      // Positive control: each string really is rendered somewhere, so its absence below means something.
+      const screenHtml = v.container.querySelector("main")!.outerHTML;
+      for (const text of secrets) expect([text, screenHtml.includes(text)]).toEqual([text, true]);
+      expect(leaks(header, secrets)).toEqual([]);
+      expect(leaks(plates, secrets)).toEqual([]);
       v.unmount();
     }
+  });
+
+  test("negative control: a planted private string in the header is caught", () => {
+    expect(leaks(`<section data-standings>${HAND_MARKER}-0</section>`, [`${HAND_MARKER}-0`])).toEqual([`${HAND_MARKER}-0`]);
   });
 });
 
