@@ -1,6 +1,7 @@
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
+import type { Page } from "@playwright/test";
+import { createGame, expectPlayers, joinByCode, signInAsHost, writeCards } from "./support/game";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -60,4 +61,71 @@ test("the writing scene's seat counts and meters fit and pass axe in both scheme
     expect(await slot.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), "caption slot is clipped").toBe(true);
   }
   await scan(page, "writing on the table");
+});
+
+// E1 (#161; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab stop, arrows move
+// focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits in the bottom
+// third, a pointerdown on a card is not prevented and moves nothing, and a played seat shows a face-down card and no hand.
+test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows a face-down card", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const [ana, sam] = [await device(), await device()];
+  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
+  const pages = [page, ana, sam];
+  for (const p of pages) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+
+  const players: Page[] = [];
+  for (const p of pages) if (await p.locator('[data-screen="hand"]').isVisible()) players.push(p);
+  expect(players).toHaveLength(2);
+  const [keyboard, pointer] = players as [Page, Page];
+
+  // Seat A: keyboard.
+  const radios = keyboard.getByRole("radio");
+  await expect(radios).toHaveCount(7);
+  expect(await radios.evaluateAll((els) => els.filter((el) => (el as HTMLElement).tabIndex === 0).length)).toBe(1);
+  await radios.first().focus();
+  await keyboard.keyboard.press("ArrowDown");
+  await expect(radios.nth(1)).toBeFocused();
+  await expect(keyboard.getByRole("radio", { checked: true })).toHaveCount(0);
+  await keyboard.keyboard.press("Space");
+  await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
+  await keyboard.keyboard.press("Tab"); // the hand is one tab stop: the next stop is the pitch field in the confirm bar
+  const pitch = keyboard.getByLabel(/^pitch/i);
+  await expect(pitch).toBeFocused();
+  await keyboard.keyboard.type("so smooth");
+  await keyboard.keyboard.press("Tab");
+  const play = keyboard.getByRole("button", { name: /^Play "/ });
+  await expect(play).toBeFocused();
+  const bar = keyboard.locator("[data-confirm-bar]");
+  await expect(bar.getByLabel(/^pitch/i)).toBeVisible();
+  const box = (await bar.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(563);
+  expect(box.y + box.height).toBeLessThanOrEqual(844);
+
+  // Seat B: pointer, no pitch. A pointerdown on a card is not prevented and moves nothing.
+  const card = pointer.getByRole("radio").nth(2);
+  const before = await card.boundingBox();
+  const outcome = pointer.evaluate(() => new Promise<boolean>((resolve) => document.addEventListener("pointerdown", (e) => queueMicrotask(() => resolve(e.defaultPrevented)), { once: true })));
+  await card.hover();
+  await pointer.mouse.down();
+  expect(await outcome).toBe(false);
+  expect(await card.boundingBox()).toEqual(before);
+  await pointer.mouse.up();
+  await expect(card).toHaveAttribute("aria-checked", "true");
+  await scan(pointer, "the hand on the table");
+  await pointer.getByRole("button", { name: /^Play "/ }).click();
+
+  await keyboard.keyboard.press("Enter");
+  for (const p of players) {
+    await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+    await expect(p.getByRole("radio")).toHaveCount(0);
+    await expect(p.getByText(/^You played:/)).toHaveCount(1);
+    await expect(p.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-facedown]")).toHaveCount(1);
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await expect(keyboard.locator("[data-facedown]")).toHaveCount(2);
 });

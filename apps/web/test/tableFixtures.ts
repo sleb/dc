@@ -4,6 +4,7 @@
 import { ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
 
 export const HAND_MARKER = "SECRET-HAND";
+export const SUBMISSION_MARKER = "MY-PLAYED-CARD";
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 /** Player ids are `p_` and eight base-32 characters: the index picks the last one, so ids sort in join order. */
 export const pid = (i: number) => `p_aaaaaaa${ALPHABET[i]}`;
@@ -26,6 +27,8 @@ export type TableViewOptions = {
   readyKeepsProgress?: boolean;
   /** Replaces a writing seat's saved red count (#160); its target stays 10. */
   saved?: Record<number, number>;
+  /** The viewer has played (#161): in `submittedBy`, turn `submitted`, an empty hand and a `yourSubmission` carrying `SUBMISSION_MARKER`. */
+  viewerSubmitted?: boolean;
   /** Replaces the generated `players[]` entries' names (index to name). */
   names?: Record<number, string>;
 };
@@ -51,7 +54,7 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
     progress: progressSeat(i) ? { saved: { red: o.saved?.[i] ?? 3, green: 0 }, target: { red: 10, green: 0 } } : null,
   }));
   const submitter = Math.min(2, n - 1) === judge ? 0 : Math.min(2, n - 1);
-  const submitted = playing ? [pid(submitter)] : [];
+  const submitted = playing ? [...new Set([pid(submitter), ...(o.viewerSubmitted === true && viewer !== judge ? [pid(viewer)] : [])])] : [];
   const round = playing
     ? {
         number: 2, judgeId: pid(judge), phase: o.roundPhase ?? "SUBMITTING", green: { id: card("g1"), text: "the green card" },
@@ -59,7 +62,7 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
         reveal: o.roundPhase === "JUDGING" ? submitted.map((id) => ({ submissionId: card(`s${id.slice(-1)}`), text: "a played card", pitch: null })) : null,
       }
     : null;
-  const turn = phase === "LOBBY" ? "lobby" : phase === "WRITING" ? "write" : playing ? (viewer === judge ? "wait" : "submit") : "over";
+  const turn = phase === "LOBBY" ? "lobby" : phase === "WRITING" ? "write" : playing ? (viewer === judge ? "wait" : o.viewerSubmitted === true ? "submitted" : "submit") : "over";
   const live = {
     kind: "live", gameId: "gameaaaaaaaaaaaaaaaa", version: 9, phase, paused: o.paused === true,
     pause: o.paused === true ? { cause: "too_few_active", needed: 1 } : null,
@@ -71,8 +74,8 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
   const you = {
     playerId: pid(viewer), status: players[viewer]!.status, isHost: viewer === 0, isJudge: playing && viewer === judge, turn,
     score: players[viewer]!.score, roomCode: "BCDF",
-    hand: playing && viewer !== judge ? Array.from({ length: 7 }, (_, i) => ({ id: card(`h${i}`), text: `${HAND_MARKER}-${i}` })) : [],
-    writeTarget: null, cardsLeft: null, powerUsage: { writeIn: false, redraw: false }, yourSubmission: null, myVotes: {},
+    hand: playing && viewer !== judge && o.viewerSubmitted !== true ? Array.from({ length: 7 }, (_, i) => ({ id: card(`h${i}`), text: `${HAND_MARKER}-${i}` })) : [],
+    writeTarget: null, cardsLeft: null, powerUsage: { writeIn: false, redraw: false }, yourSubmission: playing && o.viewerSubmitted === true && viewer !== judge ? { cardId: card("h0"), text: SUBMISSION_MARKER, pitch: null } : null, myVotes: {},
   };
   const view =
     audience === "player" ? { ...live, audience, you, ...(viewer === 0 ? { host: hostPanel } : {}) }

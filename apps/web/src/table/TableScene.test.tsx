@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
-import { HAND_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
+import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
 import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
@@ -302,5 +302,61 @@ describe("writing scene seats (#160)", () => {
     expect(mine.querySelector("[data-caption]")!.textContent).toContain("Finished writing");
     expect(mine.querySelector("[role='meter']")).toBeNull();
     expect(v.getByRole("heading", { name: "You're ready" })).toBeDefined();
+  });
+});
+
+// HT6 and HT7 (#161; LLD 7 section 7.1a): a face-down card on each seat that has played, only while submitting.
+describe("face-down card on a seat that has played (HT6, HT7)", () => {
+  async function game(o: TableViewOptions) {
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push(tableView(o));
+    return v;
+  }
+  const marks = (c: HTMLElement) => [...c.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map((li) => li.querySelector("[data-facedown]"));
+  const SUBMITTING = { phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+
+  test("HT7 one aria-hidden marker per seat in submittedBy, equal to the count, caption still Played", async () => {
+    for (const n of [3, 5, 10]) {
+      const v = await game({ n, ...SUBMITTING, viewerSubmitted: true });
+      const found = marks(v.container);
+      const by = tableViewOf({ n, ...SUBMITTING, viewerSubmitted: true });
+      const submittedBy = by.kind === "live" ? by.round!.submittedBy : [];
+      expect(submittedBy.length).toBeGreaterThan(0);
+      expect(found.filter(Boolean)).toHaveLength(submittedBy.length);
+      found.forEach((m, i) => {
+        expect(m !== null).toBe(submittedBy.includes(pid(i)));
+        if (m) {
+          expect(m.getAttribute("aria-hidden")).toBe("true");
+          expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] > li")[i]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+        }
+      });
+      v.unmount();
+    }
+  });
+
+  test("HT7 absent in the lobby, writing, judging, and for a departed or late-joining seat", async () => {
+    const cases: TableViewOptions[] = [
+      { n: 5, phase: "LOBBY" }, { n: 5, phase: "WRITING" }, { n: 5, phase: "PLAYING", roundPhase: "JUDGING" }, { n: 5, phase: "FINISHED" },
+      { n: 5, ...SUBMITTING, departed: [2], viewerIndex: 3 }, { n: 5, ...SUBMITTING, lateJoiner: true, viewerIndex: 3, departed: [2] },
+    ];
+    for (const o of cases) {
+      const v = await game(o);
+      expect(marks(v.container).filter(Boolean)).toHaveLength(0);
+      v.unmount();
+    }
+    const late = await game({ n: 5, ...SUBMITTING, lateJoiner: true, viewerIndex: 3 });
+    expect(marks(late.container)[4]).toBeNull();
+    expect(marks(late.container).filter(Boolean)).toHaveLength(1);
+  });
+
+  test("HT6 a submitted viewer sees Submitted: no radios, no hand text, their play once, one main", async () => {
+    const v = await game({ n: 5, ...SUBMITTING, viewerSubmitted: true });
+    expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen")).toBe("submitted");
+    expect(v.queryAllByRole("radio")).toHaveLength(0);
+    expect(v.container.textContent).not.toContain(HAND_MARKER);
+    expect(v.container.textContent!.split(`You played: ${SUBMISSION_MARKER}`)).toHaveLength(2);
+    expect(v.container.querySelectorAll("main")).toHaveLength(1);
+    expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(2);
+    expect(v.container.querySelector("[data-viewer] [data-facedown]")).not.toBeNull();
   });
 });
