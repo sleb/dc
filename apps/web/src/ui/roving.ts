@@ -21,6 +21,7 @@ export function useRovingRadios(count: number, selectedIndex: number) {
     onKeyDown: (e: KeyboardEvent) => {
       const to = nextIndex(e.key, i, count);
       if (to === null) return;
+      e.preventDefault(); // a radio button's arrows would otherwise scroll the page; no other key is touched
       nodes.current[to]?.focus();
     },
   });
