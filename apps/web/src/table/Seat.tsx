@@ -32,8 +32,11 @@ export function Seat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col gap-px overflow-hidden rounded-lg border bg-seat p-0.5 text-xs text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : "border-muted"}`}
     >
       <div className="flex items-start gap-0.5" style={{ height: SEAT_LINES_PX.badges }}>
-        <span className={gone ? "opacity-60 grayscale" : ""}><Avatar id={seat.id} size={24} /></span>
-        {facedown && <span data-facedown aria-hidden="true" className="absolute left-1 top-[30px] h-3 w-2 rounded-[2px] border border-card-red-text bg-card-red" />}
+        <span className="flex shrink-0 flex-col items-center gap-px">
+          <span className={gone ? "opacity-60 grayscale" : ""}><Avatar id={seat.id} size={24} /></span>
+          {/* In the badge row's flow under the 24 px avatar: 24 + 1 + 12 = 37 px of the 38 px row, so it cannot reach the name line. */}
+          {facedown && <span data-facedown aria-hidden="true" className="h-3 w-2 shrink-0 rounded-[2px] border border-card-red-text bg-card-red" />}
+        </span>
         <span data-badges className="flex flex-col items-start gap-px">
           {seat.isJudge && <span data-badge="judge" className={BADGE}>{t("table.judge")}</span>}
           {seat.leader && <span data-badge="leader" className={BADGE}>{t("standings.leader")}</span>}

@@ -128,4 +128,13 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   await expect(keyboard.locator("[data-facedown]")).toHaveCount(2);
+  // The marker sits in the badge row: it never overlaps the seat's name line.
+  for (const mark of await keyboard.locator("[data-facedown]").all()) {
+    const seat = mark.locator("xpath=ancestor::li[1]");
+    const m = (await mark.boundingBox())!;
+    const n = (await seat.locator("[data-seat-name]").boundingBox())!;
+    const s = (await seat.boundingBox())!;
+    expect(m.y + m.height).toBeLessThanOrEqual(n.y + 0.5);
+    expect(m.y).toBeGreaterThanOrEqual(s.y);
+  }
 });
