@@ -5,6 +5,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
+import { useRovingRadios } from "../ui/roving";
 import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -22,6 +23,8 @@ export function Hand() {
   const locked = useLocked("submit");
   const [pitch, setPitch] = useState("");
   const pitchId = useId();
+  const hand = player?.you.hand ?? [];
+  const roving = useRovingRadios(hand.length, hand.findIndex((c) => c.id === selection.selected));
   const roundNumber = round?.number ?? null;
   // The pitch draft belongs to one round (#151): a new round starts blank, and it is never persisted.
   useEffect(() => setPitch(""), [roundNumber]);
@@ -53,8 +56,8 @@ export function Hand() {
       <Progress view={player} />
       <h2 className="text-lg font-medium">{t("round.hand", { n: player.you.hand.length })}</h2>
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex flex-col gap-3">
-        {player.you.hand.map((card) => (
-          <Card key={card.id} kind="red" text={card.text} interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} />
+        {player.you.hand.map((card, i) => (
+          <Card key={card.id} kind="red" text={card.text} interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
