@@ -121,7 +121,8 @@ describe("the open list on the Board and Over (S2)", () => {
     expect(strip(v)).toBe(`First to ${view.target} points · Round ${view.round!.number}`);
     expect(block(v)!.querySelector("summary")).toBeNull();
     expect(block(v)!.querySelector("[data-scores]")!.closest("details")).toBeNull();
-    expect(v.getByRole("heading", { name: "Scores" })).toBeDefined();
+    expect(v.queryByRole("heading", { name: "Scores" })).toBeNull(); // #159: a label in the header, no heading before the h1
+    expect(block(v)!.querySelector("[data-scores-title]")!.textContent).toBe("Scores");
     expect(rows(v)).toEqual([...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder).map((p) => p.name));
     expect(block(v)!.textContent).toContain("1 round played");
   });
@@ -133,7 +134,7 @@ describe("the open list on the Board and Over (S2)", () => {
     expect(v.container.querySelectorAll("[data-standings]")).toHaveLength(1);
     expect(strip(v)).toBe(`You ${own(view)!.score} of ${view.target}`);
     expect(block(v)!.querySelector("summary")).toBeNull();
-    expect(v.getByRole("heading", { name: "Scores" })).toBeDefined();
+    expect(v.queryByRole("heading", { name: "Scores" })).toBeNull();
     expect(v.getByRole("list", { name: "Scores" })).toBeDefined();
     expect(block(v)!.textContent).toContain("3 rounds played");
   });

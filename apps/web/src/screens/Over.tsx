@@ -8,7 +8,6 @@ import { Card } from "../ui/Card";
 import { Screen, Title } from "../ui/kit";
 import { ResultPanel } from "./ResultPanel";
 import { playerName, useLiveView } from "./roundUi";
-import { Standings } from "./standings";
 
 export function Over() {
   const game = useGameSession();
@@ -45,7 +44,6 @@ export function Over() {
           </ul>
         </>
       )}
-      <Standings view={view} list="open" />
       {view.awards && view.awards.podium.length > 0 && (
         <section aria-label={t("over.podium")} className="flex flex-col gap-2">
           <h3 className="font-medium">{t("over.podium")}</h3>

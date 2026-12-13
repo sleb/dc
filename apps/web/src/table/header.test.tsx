@@ -60,7 +60,9 @@ describe("one standings mount in the header (H1)", () => {
 
   test("the strip and the played line come from the view", async () => {
     const v = await render("submitting__player-unsubmitted");
-    expect(strip(v.container)).toBe("You 2 of 8 · Round 2");
+    const view = parsed("submitting__player-unsubmitted").view as Extract<Live, { audience: "player" }>;
+    const mine = view.players.find((p) => p.id === view.you.playerId)!;
+    expect(strip(v.container)).toBe(`You ${mine.score} of 8 · Round 2`);
     expect(blocks(v.container)[0]!.querySelector("[data-standings-played]")!.textContent).toBe("1 round played");
   });
 
@@ -147,8 +149,9 @@ describe("the leader on the seat plates (H3)", () => {
   });
 
   test("no plate is marked at 0, in the lobby", async () => {
-    const v = await renderTable({ n: 4, phase: "LOBBY" });
+    const v = await render("lobby__player");
     expect(marked(v.container)).toEqual([]);
+    expect(v.container.querySelectorAll("ol[aria-label='Players'] > li").length).toBeGreaterThan(0);
   });
 
   test("N=10 with a long name keeps the badge in the plate's badge row, inside the clipped plate", async () => {

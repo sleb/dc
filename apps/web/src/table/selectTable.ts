@@ -3,6 +3,7 @@
 // name, score, status, joinOrder, isHost, departure, progress, plus the viewer's own id. Nothing private is read, so
 // nothing private can reach a seat (the source guard in guard.test.ts enforces it).
 import type { GameViewLoose } from "@dc/contracts";
+import { isLeader, topScore } from "../game/leaders";
 import { assignSlots, viewerSlotOf } from "./slots";
 
 export type Base = "lobby" | "writing" | "submitting" | "judging" | "over";
@@ -23,6 +24,8 @@ export type SeatModel = {
   /** Carried, not rendered until 6.4. */
   progress: Progress | null;
   slot: number;
+  /** Holds the top score (never at 0), from `players[].score` alone (#159). */
+  leader: boolean;
   /** In `round.submittedBy`: a face-down card is in the pool. */
   played: boolean;
 };
@@ -52,12 +55,13 @@ export function selectTable(view: GameViewLoose): TableModel | null {
   const viewerId = view.audience === "player" ? view.you.playerId : null;
   const judgeId = view.round?.judgeId ?? null;
   const played = new Set(view.round?.submittedBy ?? []);
+  const top = topScore(view.players);
   const seats = view.players
     .filter((p) => !displaced.has(p.id) && slotOf.has(p.id))
     .map((p): SeatModel => ({
       id: p.id, name: p.name, score: p.score, status: p.status, joinOrder: p.joinOrder, isHost: p.isHost,
       isJudge: p.id === judgeId, isViewer: p.id === viewerId, departure: p.departure, progress: p.progress,
-      slot: slotOf.get(p.id)!, played: played.has(p.id),
+      slot: slotOf.get(p.id)!, leader: isLeader(p, top), played: played.has(p.id),
     }))
     .sort((a, b) => a.slot - b.slot);
   const spectating = view.audience === "spectator" || (view.audience === "host" && view.phase !== "LOBBY");

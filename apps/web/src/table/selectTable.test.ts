@@ -71,7 +71,8 @@ describe("selectTable", () => {
     const model = selectTable(tableViewOf({ n: 7, phase: "PLAYING" }))!;
     // Fixture scores are index % 4, so only index 3 reaches the top score of 3.
     expect(model.seats.filter((s) => s.leader).map((s) => s.id)).toEqual([pid(3)]);
-    const lobby = selectTable(tableViewOf({ n: 3, phase: "LOBBY" }))!;
-    expect(lobby.seats.some((s) => s.leader)).toBe(false);
+    const view = tableViewOf({ n: 3, phase: "LOBBY" });
+    const zeroed = view.kind === "live" ? { ...view, players: view.players.map((p) => ({ ...p, score: 0 })) } : view;
+    expect(selectTable(zeroed)!.seats.some((s) => s.leader)).toBe(false);
   });
 });

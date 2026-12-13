@@ -9,7 +9,7 @@ const rem = (px: number) => `${px / 16}rem`;
 const BADGE = "rounded border border-muted px-1 text-[10px] leading-3";
 
 /**
- * One seat: avatar, name, score, public status and the judge and host markers, all as text so colour and motion are never the
+ * One seat: avatar, name, score, public status and the judge, leader and host markers, all as text so colour and motion are never the
  * only signal. A departed seat fades its avatar only, so its text keeps full contrast. It is placed by the four custom properties that `index.css` picks
  * between by orientation.
  */
@@ -33,6 +33,7 @@ export function Seat({ seat, base, landscape, portrait }: { seat: SeatModel; bas
         <span className={gone ? "opacity-60 grayscale" : ""}><Avatar id={seat.id} /></span>
         <span className="flex flex-wrap gap-0.5">
           {seat.isJudge && <span data-badge="judge" className={BADGE}>{t("table.judge")}</span>}
+          {seat.leader && <span data-badge="leader" className={BADGE}>{t("standings.leader")}</span>}
           {seat.isHost && <span data-badge="host" className={BADGE}>{t("table.host")}</span>}
         </span>
       </div>

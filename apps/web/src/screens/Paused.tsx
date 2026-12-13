@@ -7,7 +7,6 @@ import { t } from "../i18n/t";
 import { Button, Screen, Title } from "../ui/kit";
 import { ShareSheet } from "../ui/Sheets";
 import { GreenCard, JudgeLine, PauseReason, Progress, useLiveView } from "./roundUi";
-import { Standings } from "./standings";
 
 export function Paused() {
   const game = useGameSession();
@@ -26,7 +25,6 @@ export function Paused() {
           <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
         </div>
       </header>
-      <Standings view={player} />
       <p>{t("round.paused")}</p>
       <PauseReason view={player} writer={false} />
       {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="underline">{t("pause.hostConsole")}</Link>}

@@ -33,6 +33,7 @@ import { SitOut } from "./SitOut";
 import { Submitted } from "./Submitted";
 import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
+import { Standings } from "./standings";
 import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
@@ -146,13 +147,17 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       {view?.audience === "player" && <Link href={`/g/${gameId}/me`} className="underline">{t("screen.me")}</Link>}
     </Screen>
   );
+  // The standings are the table's header (#159): one mount for every live scene, the open list on the Board and Over. The
+  // "Scores" title is a label, not a heading, because the header precedes the screen's `<h1>`. A view with no live
+  // record (loading, departed, unknown) gets none.
+  const header = view?.kind === "live" ? <Standings view={view} list={key === "board" || key === "over" ? "open" : "closed"} title="label" /> : undefined;
   return (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
-      {key !== null && TABLE_KEYS.has(key) ? <TableScene>{body}</TableScene> : body}
+      {key !== null && TABLE_KEYS.has(key) ? <TableScene header={header}>{body}</TableScene> : body}
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
     </>
   );
