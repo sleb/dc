@@ -56,10 +56,12 @@ describe("ResultPanel", () => {
     expect(panel.getAttribute("aria-label")).toBe("Round result");
     expect(panel.getAttribute("aria-label")).not.toContain("Green 1");
     expect(panel.getAttribute("aria-label")).not.toContain("Winning 1");
-    expect(layer.parentElement).toBe(mainOf(v).parentElement); // a sibling of the screen, never inside it
+    // A sibling of the screen, never inside it; the screen sits inside the table scene (#158), so the sibling is the scene's root.
+    const screenRoot = mainOf(v).closest("[data-table-scene]") ?? mainOf(v);
+    expect(layer.parentElement).toBe(screenRoot.parentElement);
     expect(mainOf(v).contains(panel)).toBe(false);
     // The screen comes first in the DOM: the result never precedes the content it covers.
-    expect(mainOf(v).compareDocumentPosition(layer) & 4).toBe(4); // Node.DOCUMENT_POSITION_FOLLOWING
+    expect(screenRoot.compareDocumentPosition(layer) & 4).toBe(4); // Node.DOCUMENT_POSITION_FOLLOWING
   });
 
   test("V4 no timer dismisses the toast: ten fake minutes later it is still there", async () => {

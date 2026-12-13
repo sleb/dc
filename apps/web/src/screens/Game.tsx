@@ -7,6 +7,7 @@ import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
+import { TableScene } from "../table/TableScene";
 import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/announce";
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
@@ -50,6 +51,8 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   );
 }
 
+/** The screens drawn inside the table scene (LLD 7 section 7.1a); the others have no table to show. */
+const TABLE_KEYS = new Set(["lobby", "write", "ready", "hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board", "over"]);
 const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
 
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
@@ -149,7 +152,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
-      {body}
+      {key !== null && TABLE_KEYS.has(key) ? <TableScene>{body}</TableScene> : body}
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
     </>
   );
