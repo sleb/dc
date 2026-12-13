@@ -389,7 +389,7 @@ Events are named in section 11. "Settle" is the post-step in 8.2, run after ever
 
 | Command | State effects | Events (in order) |
 |---|---|---|
-| `createGame` | Game in LOBBY, `version = 1`, host seated as `joinOrder 0`, status `writing`, `writeTarget: null`; defaults for `settings` (profanity `on`, pack `family`, all variants off, spectators off) | `GameCreated` |
+| `createGame` | Game in LOBBY, `version = 1`, host seated as `joinOrder 0`, status `writing`, `writeTarget: null`; defaults for `settings` (profanity `on`, pack `family`, `variants.pitch` on and the other variants off since #151, spectators off) | `GameCreated` |
 | `updateSettings` | Shallow merge of the patch: top-level keys replace, so nested `variants` and `spectators` objects are replaced, not merged (a `null` target override clears it) | `SettingsUpdated{keys}` |
 | `join` | `totalJoins += 1`. Append player, `joinOrder = max(totalJoins, every joinOrder so far) + 1` (so an order is never reused after a LOBBY leaver's record is deleted), status `writing`. In LOBBY `writeTarget: null`. In WRITING or PLAYING `writeTarget = lateJoinerRequirement` (9.4) | `PlayerJoined{playerId}` |
 | `leave`, `removePlayer` | `evictPlayer` (8.5); in LOBBY the player record is deleted instead. `draftChanges` holds a null draft only for an evicted `writing` seat (Q7: a ready or active seat has no draft document) | `PlayerLeft{playerId}` or `PlayerRemoved{playerId}`, then the evict side-effect events (`JudgeChanged`; `RoundVoided`/`RoundOpened`, `PausedChanged`, `PlayStarted` and the rest come from settle) |
@@ -566,6 +566,8 @@ function writeCounts(n: number, t: number, existing: Existing, override: {red:nu
 - Imported cards with override: accepted if `0 <= red <= 10`, `0 <= green <= t` and `existing.red + n*red >= rMin(n)` (and, without a pack, `existing.green + n*green >= gMin(n,t)`); else `"unmet"` (`NOT_PLAYABLE`, detail `minimums`; an override out of range is unmet too). The result is `{red: override.red, green: greenFromPack ? 0 : override.green}`.
 - The 150-card red reserve is never `existing`: it is materialised at `startGame` after the plan is computed and never reduces the 10 red each player writes. `existing` therefore stays the reused/imported deck's pool sizes only.
 - The check runs at `startGame` (when `n` is known), not in `updateSettings`. Every built call path passes `greenFromPack: true`; the `false` branch is the pre-5.11 rule, pinned by the unit tests for the saved-deck work (M10).
+
+**As built (#151):** `defaultSettings().variants.pitch` is `true` (owner decision 2026-12-12); `writeIn`, `redraw` and `peoplesChoice` stay off. `updateSettings` still accepts `variants.pitch: false` in the LOBBY (WRONG_PHASE after). The test-support `DEFAULT_SETTINGS` keeps every variant off as a fixture base, so round and view fixtures and the privacy goldens do not move; tests comparing with a real `createGame` use the on-by-default shape. No `PROJECTOR_REV` bump. Proven by `test/lobby.test.ts` (D1, D2) and `test/round-commands.test.ts` (D3). A game created before this change keeps its stored `pitch: false`.
 
 **As built (5.12, #136):** the chosen pack is `settings.pack`, read by `startGame` (family when a pre-5.12 aggregate has none); `createGame` defaults it to `family` and `updateSettings` may change it only in LOBBY.
 
