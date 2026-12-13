@@ -468,7 +468,7 @@ describe("motion in the scene (MO14 to MO16)", () => {
     const gl = (el: Element, k: Keyframe[], options: KeyframeAnimationOptions) => {
       const a = animate(el, k, options);
       const rec = recs.at(-1)!;
-      if (el.hasAttribute("data-seat-id")) calls.push({ el, transform: k[0]!["transform"], rec });
+      if (el.hasAttribute("data-seat-id") && k[0]!["transform"] !== undefined) calls.push({ el, transform: k[0]!["transform"], rec });
       return a;
     };
     // A running (not cancelled) glide shows the seat at its first keyframe, as `fill: "backwards"` does; otherwise at its final box.

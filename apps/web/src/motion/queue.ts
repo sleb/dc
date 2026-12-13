@@ -29,7 +29,12 @@ export function createMotionQueue(play: (plan: Plan) => Handle) {
       if (view === null) return [];
       if (last?.view != null) {
         const [v, r, lv, lr] = [view.version, offer.viewsRev, last.view.version, last.viewsRev];
-        if (v < lv || (v === lv && r <= lr)) return [];
+        if (v < lv || (v === lv && r < lr)) return [];
+        // An equal pair is the same content: it plays nothing, but a confirm or a connection change is remembered, so the next change is not a baseline.
+        if (v === lv && r === lr) {
+          last = { ...last, confirmed: offer.confirmed, conn: offer.conn };
+          return [];
+        }
       }
       finish();
       const plan = last === null || last.view === null || isBaseline(last, offer) ? [] : capPlan(planMotion(last.view, view, offer.roundDoc));

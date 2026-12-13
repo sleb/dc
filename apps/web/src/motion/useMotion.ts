@@ -45,11 +45,18 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
     return playPlan(plan, { root: r, layer: l, animate, rect: latest.current.injected?.rect ?? browserRect, reduced: latest.current.reduced, before: before.current });
   });
 
-  // After the commit (so the DOM is in its end state), before paint: offer the view, then remember where the seats are.
+  // After the commit (so the DOM is in its end state), before paint: offer the view, then remember where the seats are. A running glide
+  // is finished first and the seats measured before the next plan starts, so `before` holds final boxes, never a glide's first keyframe.
+  const offered = useRef<unknown>(null);
   useLayoutEffect(() => {
+    const rect = latest.current.injected?.rect ?? browserRect;
+    const changed = offered.current !== view;
+    offered.current = view;
+    if (changed) queue.current!.finish();
+    const boxes = root.current !== null && changed ? seatBoxes(root.current, rect) : null;
     queue.current!.offer({ view, viewsRev, confirmed, conn });
-    if (root.current !== null) before.current = seatBoxes(root.current, latest.current.injected?.rect ?? browserRect);
-  }, [view, viewsRev]);
+    if (boxes !== null) before.current = boxes;
+  }, [view, viewsRev, confirmed, conn]);
   useEffect(() => {
     if (reduced) queue.current!.finish();
   }, [reduced]);
