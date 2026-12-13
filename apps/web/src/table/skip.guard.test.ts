@@ -9,6 +9,8 @@ const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\
 export const swallows = (text: string): boolean => /\b(preventDefault|stopPropagation|stopImmediatePropagation)\b/.test(strip(text));
 const files = () => [
   ...readdirSync(join(WEB, "table")).filter((f) => /\.tsx$/.test(f) && !/\.test\.tsx$/.test(f)).map((f) => join("table", f)),
+  // 6.6 (#163): the skip handler and the stage never swallow an event either.
+  ...readdirSync(join(WEB, "motion")).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f)).map((f) => join("motion", f)),
   "screens/Hand.tsx", "screens/Submitted.tsx", "ui/Card.tsx",
 ];
 
@@ -20,7 +22,7 @@ describe("skip invariants (HT8a)", () => {
   });
 
   test("the guard has sources to read", () => {
-    expect(files()).toEqual(expect.arrayContaining([join("table", "Seat.tsx"), join("table", "TableScene.tsx"), "screens/Hand.tsx", "ui/Card.tsx"]));
+    expect(files()).toEqual(expect.arrayContaining([join("motion", "useMotion.ts"), join("table", "Seat.tsx"), join("table", "TableScene.tsx"), "screens/Hand.tsx", "ui/Card.tsx"]));
   });
 
   test("none of them calls preventDefault or stopPropagation", () => {
