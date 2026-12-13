@@ -12,6 +12,8 @@ export const HOST_UID = "host-uid";
 /** Independent of the engine's seatUid on purpose: the format is the spec (LLD 1 section 6). */
 export const seatUidOf = (gameId: GameId, playerId: PlayerId): string => `seat:${gameId}:${playerId}`;
 
+/** The fixture base, deliberately NOT the `createGame` default: it keeps pitch off so the committed view fixtures and
+ * privacy goldens do not move when the real default changes (#151). Only tests that compare against `createGame` add pitch. */
 export const DEFAULT_SETTINGS: Settings = {
   pack: "family",
   targetOverride: null,
