@@ -1,0 +1,76 @@
+// A generated table view of any size (LLD 7 section 7.1a, #158): N seats, a phase, and the layers a test needs, validated
+// through the loose schema so drift in the contract fails here rather than in a component. The viewer's own hand carries a
+// recognisable marker so a test can prove it never reaches the table.
+import { ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
+
+export const HAND_MARKER = "SECRET-HAND";
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
+/** Player ids are `p_` and eight base-32 characters: the index picks the last one, so ids sort in join order. */
+export const pid = (i: number) => `p_aaaaaaa${ALPHABET[i]}`;
+
+export type TableViewOptions = {
+  n: number;
+  phase: "LOBBY" | "WRITING" | "PLAYING" | "FINISHED" | "ENDED";
+  roundPhase?: "SUBMITTING" | "JUDGING";
+  paused?: boolean;
+  /** Indices of seats that left after the lobby (status `left`, departure in round 2). */
+  departed?: number[];
+  audience?: "player" | "spectator" | "host";
+  /** The viewer's seat (default 2, which is never the host or the judge). */
+  viewerIndex?: number;
+  /** The last seat joined late: status `writing` during PLAYING. */
+  lateJoiner?: boolean;
+  /** Replaces the generated `players[]` entries' names (index to name). */
+  names?: Record<number, string>;
+};
+
+const card = (id: string) => `c_${id.padEnd(10, "0")}`.slice(0, 12);
+
+export function tableView(o: TableViewOptions): ViewDocLoose {
+  const { n, phase } = o;
+  const audience = o.audience ?? "player";
+  const viewer = Math.min(o.viewerIndex ?? 2, n - 1);
+  const judge = 1;
+  const departed = new Set(o.departed ?? []);
+  const playing = phase === "PLAYING";
+  const writingNow = (i: number) => phase === "WRITING" || (playing && o.lateJoiner === true && i === n - 1);
+  const players = Array.from({ length: n }, (_, i) => ({
+    id: pid(i), name: o.names?.[i] ?? `Name${i}`, joinOrder: i,
+    status: departed.has(i) ? "left" : writingNow(i) ? "writing" : "active",
+    isHost: i === 0, score: departed.has(i) ? 0 : i % 4,
+    cardsLeft: writingNow(i) && !departed.has(i) ? { red: 7, green: 0 } : null,
+    departure: departed.has(i) ? { round: 2, withdrawn: i === 3 } : null,
+    progress: writingNow(i) && !departed.has(i) ? { saved: { red: 3, green: 0 }, target: { red: 10, green: 0 } } : null,
+  }));
+  const submitter = Math.min(2, n - 1) === judge ? 0 : Math.min(2, n - 1);
+  const submitted = playing ? [pid(submitter)] : [];
+  const round = playing
+    ? {
+        number: 2, judgeId: pid(judge), phase: o.roundPhase ?? "SUBMITTING", green: { id: card("g1"), text: "the green card" },
+        expected: [], submittedBy: submitted,
+        reveal: o.roundPhase === "JUDGING" ? submitted.map((id) => ({ submissionId: card(`s${id.slice(-1)}`), text: "a played card", pitch: null })) : null,
+      }
+    : null;
+  const turn = phase === "LOBBY" ? "lobby" : phase === "WRITING" ? "write" : playing ? (viewer === judge ? "wait" : "submit") : "over";
+  const live = {
+    kind: "live", gameId: "gameaaaaaaaaaaaaaaaa", version: 9, phase, paused: o.paused === true,
+    pause: o.paused === true ? { cause: "too_few_active", needed: 1 } : null,
+    settings: { targetOverride: null, profanity: "on", pack: "family", variants: { pitch: true, writeIn: false, redraw: false, peoplesChoice: false }, spectators: { enabled: true, vote: false } },
+    target: 8, targetFrozen: phase !== "LOBBY", writeCounts: null, players, waitingOn: [], round,
+    resolved: playing ? 1 : 0, winnerId: phase === "FINISHED" ? pid(0) : null, awards: null,
+  };
+  const hostPanel = { roomCode: "BCDF", playability: { n, target: 8, totals: { red: 0, green: 0 }, rMin: 28, gMin: 24, meets: false }, writeCountsOverride: null };
+  const you = {
+    playerId: pid(viewer), status: players[viewer]!.status, isHost: viewer === 0, isJudge: playing && viewer === judge, turn,
+    score: players[viewer]!.score, roomCode: "BCDF",
+    hand: playing && viewer !== judge ? Array.from({ length: 7 }, (_, i) => ({ id: card(`h${i}`), text: `${HAND_MARKER}-${i}` })) : [],
+    writeTarget: null, cardsLeft: null, powerUsage: { writeIn: false, redraw: false }, yourSubmission: null, myVotes: {},
+  };
+  const view =
+    audience === "player" ? { ...live, audience, you, ...(viewer === 0 ? { host: hostPanel } : {}) }
+    : audience === "host" ? { ...live, audience, host: hostPanel }
+    : { ...live, audience };
+  return ViewDocLooseSchema.parse({ schema: 1, viewsRev: 6, gameId: live.gameId, enabled: true, version: 9, generatedAt: 1700000000000, view });
+}
+
+export const tableViewOf = (o: TableViewOptions): GameViewLoose => tableView(o).view!;

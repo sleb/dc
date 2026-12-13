@@ -15,6 +15,21 @@ beforeEach(() => (resetSessions(), resetUi(), resetCommandNotice()));
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
 
 describe("GameBody", () => {
+  // #158 (LLD 7 section 7.1a): the live screens sit inside the table scene; the others do not.
+  test("the live screens mount inside the table scene, and the skeleton, departed and unknown keys do not", async () => {
+    const scene = (v: { container: HTMLElement }) => v.container.querySelector("[data-table-scene]") !== null;
+    const loading = await renderGame(<GameBody gameId="g" />, null);
+    expect(scene(loading)).toBe(false);
+    loading.unmount();
+    for (const fixture of ["lobby__player", "writing__player-writer", "writing__player-finished", "submitting__player-unsubmitted", "submitting__player-submitted", "submitting__judge", "judging__judge", "judging__player-submitter", "submitting__player-sitting-out", "paused__judge", "judging__spectator", "finished__player"]) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      expect({ fixture, scene: scene(v), mains: v.container.querySelectorAll("main").length }).toEqual({ fixture, scene: true, mains: 1 });
+      v.unmount();
+    }
+    const departed = await renderGame(<GameBody gameId="g" />, "departed__left");
+    expect(scene(departed)).toBe(false);
+  });
+
   test("a skeleton until the first view, with a retry card after 10 s", async () => {
     const v = await renderGame(<GameBody gameId="g" slowAfterMs={20} />, null);
     expect(screen(v)).toBe("game");
