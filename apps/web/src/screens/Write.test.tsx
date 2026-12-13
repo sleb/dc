@@ -218,6 +218,10 @@ describe("Write", () => {
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.queryByText(/^Red cards are nouns you write/)).toBeNull();
     expect(v.queryByText(/^Green cards are adjectives or adjective phrases from the pack/)).toBeNull();
+    // #150: the static primer is for the editor only; the pre-5.11 unsupported screen never shows it.
+    expect(v.container.querySelector("[data-writing-primer]")).toBeNull();
+    expect(v.queryByText("How a round works")).toBeNull();
+    expect(v.queryByText("Sticky: A melted popsicle")).toBeNull();
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
   });
 
@@ -355,5 +359,111 @@ describe("Write for a late joiner in a PLAYING pause (#129)", () => {
     await w.push(pausedLate(1, true));
     expect(w.getByText("Waiting for Name4 to finish writing")).toBeDefined();
     expect(w.container.textContent).not.toMatch(/Waiting for [^.]*Name5/);
+  });
+});
+
+// #150: the static green-card primer above the red list. It is its own section, props-free and static, adds no control or tab
+// stop, and a PLAYING late joiner's live green, hand, submission, reveal and draft never reach it.
+describe("Writing primer (#150)", () => {
+  const primer = (v: { container: HTMLElement }) => v.container.querySelector<HTMLElement>("[data-writing-primer]");
+  const pairs = (v: { container: HTMLElement }) =>
+    [...(primer(v)?.querySelectorAll("li") ?? [])].map((li) => li.textContent);
+  const PAIRS = ["Sticky: A melted popsicle", "Overrated: The Mona Lisa", "Dangerous: A slip 'n slide"];
+
+  test("P1 the Write screen renders the primer heading, three round lines and the exact three pairs", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    expect(v.getByRole("heading", { name: "How a round works" })).toBeDefined();
+    for (const line of [
+      "The judge flips a green adjective.",
+      "Everyone else plays the red noun that fits best.",
+      "The judge picks a winner.",
+    ]) {
+      expect(v.getByText(line)).toBeDefined();
+    }
+    expect(v.getByRole("list", { name: "Green adjective: Red noun" })).toBeDefined();
+    expect(pairs(v)).toEqual(PAIRS);
+    v.unmount();
+  });
+
+  test("P2 the primer is its own section before the red-list section, neither nested in the other", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const block = primer(v)!;
+    const redHeading = within(v.container).getByRole("heading", { name: "Red cards (0 of 10 written)" });
+    const redSection = redHeading.closest("section")!;
+    expect(block.tagName).toBe("SECTION");
+    expect(block.contains(redSection)).toBe(false);
+    expect(redSection.contains(block)).toBe(false);
+    expect(block.parentElement).toBe(redSection.parentElement);
+    const position = block.compareDocumentPosition(redSection);
+    expect([position & Node.DOCUMENT_POSITION_FOLLOWING, position & Node.DOCUMENT_POSITION_PRECEDING]).toEqual([Node.DOCUMENT_POSITION_FOLLOWING, 0]);
+    // Two sibling section headings: one h2 in each, not the same heading and not a nested one.
+    expect(within(block).getByRole("heading", { name: "How a round works" }).tagName).toBe("H2");
+    expect(redHeading.tagName).toBe("H2");
+    expect(within(block).queryByText(/^Red cards \(/)).toBeNull();
+    v.unmount();
+  });
+
+  test("P3 the primer adds no control or tab stop", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    expect(primer(v)!.querySelectorAll("button, a, input, textarea, select, [tabindex]")).toHaveLength(0);
+    v.unmount();
+  });
+
+  // P5: the tokens are distinct and only exist in the composed view, so a primer that read any live data would show one.
+  const LEAK = {
+    green: "LEAK-GREEN-7f3a",
+    hand: "LEAK-HAND-9c1d",
+    submission: "LEAK-SUBMISSION-2b8e",
+    pitch: "LEAK-PITCH-5d40",
+    reveal: "LEAK-REVEAL-6a72",
+    draft: "LEAK-DRAFT-1b9c",
+  } as const;
+
+  function leakingLateJoiner(): ViewDocLoose {
+    const doc = packGame("submitting__player-late-joiner-writing");
+    const view = doc.view as LivePlayer;
+    return {
+      ...doc,
+      version: doc.version + 1,
+      draftSeq: 1,
+      draft: { red: [], green: [LEAK.draft] },
+      view: {
+        ...view,
+        version: view.version + 1,
+        round: view.round === null ? null : {
+          ...view.round,
+          number: 7,
+          green: { ...view.round.green, text: LEAK.green },
+          reveal: [{ submissionId: "c_cccccccccc", text: LEAK.reveal, pitch: LEAK.pitch }],
+        },
+        you: {
+          ...view.you,
+          hand: [{ id: "c_aaaaaaaaaa", text: LEAK.hand }],
+          yourSubmission: { cardId: "c_bbbbbbbbbb", text: LEAK.submission, pitch: null },
+        },
+      },
+    } as ViewDocLoose;
+  }
+
+  test("P5 no live green, hand, submission, reveal or draft reaches the primer, and its markup is identical across views", async () => {
+    const clock = manualDraft();
+    const writing = await write(clock.runtime);
+    const writingHtml = primer(writing)!.innerHTML;
+    writing.unmount();
+
+    const late = await write(clock.runtime, "submitting__player-late-joiner-writing");
+    await late.push(leakingLateJoiner());
+    // The view applied: the late-joiner banner shows and the strip names the composed round, not just the first fixture.
+    expect(late.getByText(/You joined a game in progress/)).toBeDefined();
+    expect(late.container.textContent).toContain("· Round 7");
+    expect(primer(late)!.innerHTML).toBe(writingHtml);
+    for (const token of Object.values(LEAK)) {
+      expect([token, late.container.textContent?.includes(token)]).toEqual([token, false]);
+      expect([token, primer(late)!.innerHTML.includes(token)]).toEqual([token, false]);
+    }
+    late.unmount();
   });
 });
