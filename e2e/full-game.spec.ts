@@ -60,7 +60,6 @@ async function waitForRoundScreen(page: Page): Promise<string> {
 
 /** S9 (#142, #159): the "Scores" disclosure sits in the table header, before the screen, and is keyboard-operable with focus staying on the summary. */
 async function standingsKeyboard(page: Page): Promise<void> {
-  const hand = screen(page, "hand");
   const summary = page.locator("[data-standings] summary");
   const rows = page.locator("[data-standings] [data-scores]");
   await expect(summary).toHaveText("Scores");
@@ -68,9 +67,12 @@ async function standingsKeyboard(page: Page): Promise<void> {
   if (box === null) throw new Error("the Scores summary has no layout box");
   expect(box.height, "the Scores summary is at least 44 px tall").toBeGreaterThanOrEqual(44);
   await expect(rows).toBeHidden();
-  // The header precedes the screen: shift-Tab from the "My seat" link walks back to the summary within the header.
-  await hand.getByRole("link", { name: "My seat" }).focus();
-  for (let i = 0; i < 12 && !(await summary.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Shift+Tab");
+  // The header precedes the screen: from the first control inside `main`, Shift+Tab lands on the summary (header first), and
+  // no control inside `main` comes before it in the page's tab order.
+  const firstInMain = page.locator("main a[href], main button, main input, main summary, main [tabindex='0']").first();
+  expect(await firstInMain.evaluate((el, s) => Boolean(s!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), await summary.elementHandle()), "the summary precedes every control in main").toBe(true);
+  await firstInMain.focus();
+  await page.keyboard.press("Shift+Tab");
   await expect(summary).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(rows).toBeVisible();
