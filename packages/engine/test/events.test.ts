@@ -31,11 +31,11 @@ const tags = (events: readonly DomainEvent[]): string[] => events.map((e) => e.t
 const env = (): Record<string, string | undefined> => ({ ...process.env, FC_NUM_RUNS: process.env.FC_NUM_RUNS ?? "8" });
 const placeholders: Picks = Array.from({ length: 900 }, () => ({ kind: "legal" as const, pick: 0 }));
 
-/** A new LOBBY game, optionally with the pitch variant on (so confirmSubmission enumerates pitched plays too). */
+/** A new LOBBY game: `true` takes the pitch-on default; `false` turns pitch off at create time, so no scenario runs pitch on by accident. */
 function lobby(pitch: boolean): Game {
-  const created = ok(null, { type: "createGame", gameId: GAME_ID, roomCode: "BCDF", hostId: HOST_UID, hostPlayerId: pid(0), hostName: "Host" });
-  if (!pitch) return created.state;
-  return ok(created.state, { type: "updateSettings", patch: { variants: { pitch: true, writeIn: false, redraw: false, peoplesChoice: false } } }).state;
+  const create = { type: "createGame", gameId: GAME_ID, roomCode: "BCDF", hostId: HOST_UID, hostPlayerId: pid(0), hostName: "Host" };
+  if (pitch) return ok(null, create).state;
+  return ok(null, { ...create, settings: { variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false } } }).state;
 }
 const play = (n: number, seed: number, churn: boolean, pitch = true): Trace => runScenario(decide, lobby(pitch), placeholders, {
   seed, table: enumerators, drive: churn ? membershipDriver(`${seed}`, n, enumerators) : progressDriver(`${seed}`, n, enumerators, true),

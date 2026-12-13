@@ -164,6 +164,13 @@ describe("L3 createGame (7.2)", () => {
     expect(accepted(created, patch({ variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false } })).state.settings.variants).toEqual({ pitch: false, writeIn: false, redraw: false, peoplesChoice: false });
   });
 
+  test("D1 an explicit settings.variants patch wins over the new pitch-on default; the object is whole, so a partial patch is INVALID_ARGUMENT", () => {
+    // LLD 1 replaces nested objects wholesale and SettingsPatchSchema requires all four flags, so the patch is the full object.
+    const variants = { pitch: false, writeIn: true, redraw: false, peoplesChoice: true };
+    expect(accepted(null, { ...CREATE, settings: { variants } }).state.settings.variants).toEqual(variants);
+    expect(rejected(null, { ...CREATE, settings: { variants: { pitch: false } } })).toStrictEqual({ code: "INVALID_ARGUMENT" });
+  });
+
   test("two created games do not share nested settings objects", () => {
     const a = accepted(null, CREATE).state.settings;
     const b = accepted(null, CREATE).state.settings;

@@ -119,7 +119,11 @@ describe("PR2 every view parses strictly, has no undefined and survives JSON (PJ
 
   const placeholders: Picks = Array.from({ length: 500 }, () => ({ kind: "legal" as const, pick: 0 }));
   const created = (pitch: boolean): Game => {
-    const c = decide(null, { type: "createGame", gameId: "gameaaaaaaaaaaaaaaaa", roomCode: "BCDF", hostId: HOST_UID, hostPlayerId: pid(0), hostName: "Host" }, {
+    const c = decide(null, {
+      type: "createGame", gameId: "gameaaaaaaaaaaaaaaaa", roomCode: "BCDF", hostId: HOST_UID, hostPlayerId: pid(0), hostName: "Host",
+      // `false` means pitch off explicitly: the create default is pitch on, so omitting settings would silently run pitch on.
+      ...(pitch ? {} : { settings: { variants: { pitch: false, writeIn: false, redraw: false, peoplesChoice: false } } }),
+    }, {
       now: 1, rng: { seed: "s", int: () => 0, shuffle: (x) => [...x] }, mintId: () => "c_0000000000", actor: { kind: "user", uid: HOST_UID }, drafts: {},
     });
     if (!c.ok) throw new Error("createGame");

@@ -115,7 +115,7 @@ The host can override the target in setup. If a round could somehow produce a ti
 
 Pitch it is on by default. The other variants are off by default; the host can enable them in setup. The host's switch to turn pitch off ships in 6.5a.
 
-- **Pitch it:** On by default. A player can add a short written justification of up to 140 characters when playing a card, entered on the play screen before confirming. It stays anonymous: the screen says "Don't say whose card it is", and the judge sees the pitch with the card only at the reveal.
+- **Pitch it:** On by default. A player can add a short written justification of up to 140 code points when playing a card, entered on the play screen before confirming. It stays anonymous: the screen says "Don't say whose card it is", and the judge sees the pitch with the card only at the reveal.
 - **Write-in:** Once per game, a player can write a new red card on the spot instead of playing one from their hand. Write-in cards are red nouns, like every other red card in the deck, and they join the deck afterwards; nothing marks them as write-ins.
 - **Redraw:** Once per game, a player can discard their hand and draw 7 new cards.
 - **People's choice:** Players (and spectators, if enabled) can vote on the best card each round, independent of the judge's pick; players can't vote for the card they played, and votes never count toward winning. At game end, a People's Choice award goes to the player with the most votes across all rounds, and the three most-voted plays of the game are shown as gold, silver and bronze.

@@ -644,9 +644,10 @@ The standings block (as built in #142) is the same shape on every live screen: a
 |  ... 3 more (scroll)                  |
 +--------------------------------------+
 | Pitch it (optional)                   |
+| [________________________]            |
 | Don't say whose card it is            |
-| 0 of 140 characters    [__________]  |
-| [ Play "Pizza"              ]         |   confirm bar, base 68 px, safe-area padded
+| 0 of 140 characters                   |
+| [ Play "Pizza"              ]         |   confirm bar, 68 px base + pitch block when on, safe-area padded
 | Redraw hand (once)                    |
 +--------------------------------------+
 ```
