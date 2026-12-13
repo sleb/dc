@@ -158,10 +158,15 @@ describe("Hand invariants for the skip handler and flights (HT8b, HT9)", () => {
     for (const type of ["pointerdown", "keydown"]) scene.addEventListener(type, (e) => seen.push(e.defaultPrevented));
     const card = radios(v)[2]!;
     expect(fireEvent.pointerDown(card)).toBe(true);
-    expect(fireEvent.keyDown(card, { key: "ArrowDown" })).toBe(true);
-    expect(fireEvent.keyDown(card, { key: " " })).toBe(true);
-    expect(seen).toEqual([false, false, false]);
+    for (const k of [" ", "Enter", "Tab", "Escape"]) expect(fireEvent.keyDown(card, { key: k })).toBe(true);
+    expect(seen).toEqual([false, false, false, false, false]);
     expect(snapshot()).toEqual(before);
+  });
+
+  test("HT8c arrow keys on a card are handled by the hand (prevented, so the page does not scroll); Space and Enter are not", async () => {
+    const v = await open();
+    for (const k of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) expect(fireEvent.keyDown(radios(v)[2]!, { key: k })).toBe(false);
+    for (const k of [" ", "Enter"]) expect(fireEvent.keyDown(radios(v)[2]!, { key: k })).toBe(true);
   });
 
   test("HT9 the hand and its cards take part in layout: no absolute, fixed, transform or animate classes", async () => {
