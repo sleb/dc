@@ -144,8 +144,8 @@ describe("the header per scene (H2)", () => {
 
 // H3: the leader marker on the seat plates, by the same rule as the block.
 describe("the leader on the seat plates (H3)", () => {
-  const plates = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("ol[aria-label='Players'] > li")];
-  const marked = (c: HTMLElement) => plates(c).filter((li) => li.querySelector("[data-badge='leader']")).map((li) => li.querySelector("[data-name]")!.textContent);
+  const plates = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li")];
+  const marked = (c: HTMLElement) => plates(c).filter((li) => li.querySelector("[data-badge='leader']")).map((li) => li.querySelector("[data-seat-name]")!.textContent);
 
   test("the plate shows the text Leader for the top score, and the block marks the same names", async () => {
     const v = await renderTable({ n: 7, phase: "PLAYING" });
@@ -159,7 +159,7 @@ describe("the leader on the seat plates (H3)", () => {
   test("no plate is marked at 0, in the lobby", async () => {
     const v = await render("lobby__player");
     expect(marked(v.container)).toEqual([]);
-    expect(v.container.querySelectorAll("ol[aria-label='Players'] > li").length).toBeGreaterThan(0);
+    expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] > li").length).toBeGreaterThan(0);
   });
 
   test("N=10 with a long name keeps the badge in the plate's badge row, inside the clipped plate", async () => {
@@ -168,7 +168,7 @@ describe("the leader on the seat plates (H3)", () => {
     expect(li).toBeDefined();
     expect(li.className).toContain("overflow-hidden");
     expect(li.querySelector("[data-badge='leader']")!.parentElement!.className).toContain("flex-col");
-    expect(li.querySelector("[data-name]")!.className).toContain("truncate");
+    expect(li.querySelector("[data-seat-name]")!.className).toContain("truncate");
   });
 });
 
@@ -185,7 +185,7 @@ describe("nothing private in the header or the plates (H4)", () => {
     for (const [o, secrets] of cases) {
       const v = await renderTable(o);
       const header = blocks(v.container)[0]!.outerHTML;
-      const plates = v.container.querySelector("ol[aria-label='Players']")!.outerHTML;
+      const plates = v.container.querySelector("ol[aria-label='Seats at the table']")!.outerHTML;
       // Positive control: each string really is rendered somewhere, so its absence below means something.
       const screenHtml = v.container.querySelector("main")!.outerHTML;
       for (const text of secrets) expect([text, screenHtml.includes(text)]).toEqual([text, true]);
@@ -205,7 +205,7 @@ describe("order and the non-live block (H5)", () => {
   test("DOM order is header, felt, main, banner, seats", async () => {
     const v = await renderTable({ n: 5, phase: "PLAYING", audience: "spectator" });
     const c = v.container;
-    const seq = [blocks(c)[0]!, c.querySelector("[data-felt]")!, c.querySelector("main")!, c.querySelector("[data-banner='spectating']")!, c.querySelector("ol[aria-label='Players']")!];
+    const seq = [blocks(c)[0]!, c.querySelector("[data-felt]")!, c.querySelector("main")!, c.querySelector("[data-banner='spectating']")!, c.querySelector("ol[aria-label='Seats at the table']")!];
     for (let i = 0; i + 1 < seq.length; i++) expect([i, before(seq[i]!, seq[i + 1]!)]).toEqual([i, true]);
   });
 

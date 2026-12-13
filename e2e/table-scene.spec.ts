@@ -13,12 +13,12 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
   for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
 
   await expect(page.locator("[data-table-scene]")).toBeVisible();
-  const seats = page.locator("ol[aria-label='Players'] > li");
+  const seats = page.locator("ol[aria-label='Seats at the table'] > li");
   await expect(seats).toHaveCount(4);
   // The project's own viewport, then a 360 px phone: the side seats of four must stay inside the box and the page.
   const fits = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const box = (await page.locator("ol[aria-label='Players']").boundingBox())!;
+    const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
     for (const seat of await seats.all()) {
       // Nothing inside a seat may be clipped: badges, name, score and caption all fit (the three-badge worst case is the
       // same box, since the badge column reserves three rows).

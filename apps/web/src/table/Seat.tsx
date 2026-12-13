@@ -36,7 +36,7 @@ export function Seat({ seat, base, landscape, portrait }: { seat: SeatModel; bas
           {seat.isHost && <span data-badge="host" className={BADGE}>{t("table.host")}</span>}
         </span>
       </div>
-      <span data-name className="truncate font-medium">
+      <span data-seat-name className="truncate font-medium">
         {seat.name}
         {seat.isViewer && <span className="sr-only"> {t("table.you")}</span>}
       </span>

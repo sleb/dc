@@ -196,7 +196,7 @@ export const en = {
   "theme.dark": "Dark",
   "motion.label": "Reduce motion",
   "motion.hint": "Turns off animations on the table. Your device's own setting always applies too.",
-  "table.players": "Players",
+  "table.players": "Seats at the table",
   "table.spectating": "Spectating",
   "table.points": "Score {n}",
   "table.you": "(you)",

@@ -29,7 +29,7 @@ test("reload and a second tab restore the lobby, and a personal link moves the s
   await second.goto(link);
   await expect(second.locator(LOBBY)).toBeVisible();
   expect(second.url()).toBe(game.invite);
-  await expect(second.getByRole("listitem").filter({ hasText: "You" })).toContainText("Ana");
+  await expect(second.getByRole("list", { name: "Players" }).getByRole("listitem").filter({ hasText: "You" })).toContainText("Ana");
 
   // Pasted on Home instead of opened: the same seat, and the secret never reaches the address bar's history.
   const third = await device();
@@ -41,7 +41,7 @@ test("reload and a second tab restore the lobby, and a personal link moves the s
   expect(third.url()).toBe(game.invite);
 
   // Sam's device opens Ana's link: refused, it stays Sam; accepted, it becomes Ana.
-  const you = sam.getByRole("listitem").filter({ hasText: "You" });
+  const you = sam.getByRole("list", { name: "Players" }).getByRole("listitem").filter({ hasText: "You" });
   const question = sam.getByRole("heading", { name: "Switch to this link?" });
   await sam.goto("/");
   await sam.goto(link);

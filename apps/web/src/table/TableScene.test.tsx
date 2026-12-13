@@ -5,6 +5,8 @@ import { renderGame } from "../../test/game";
 import { HAND_MARKER, pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
+import { parsed } from "../../test/fixtures";
+import { GameBody } from "../screens/Game";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
 
@@ -27,7 +29,7 @@ async function scene(o: TableViewOptions) {
   await v.push(tableView(o));
   return v;
 }
-const seats = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("ol[aria-label='Players'] > li")];
+const seats = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li")];
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe("TableScene (V4)", () => {
@@ -37,7 +39,7 @@ describe("TableScene (V4)", () => {
       const list = seats(v.container);
       expect(list.length).toBe(n);
       list.forEach((li, i) => {
-        expect(li.querySelector("[data-name]")!.textContent).toContain(`Name${i}`);
+        expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`);
         expect(li.querySelector("[data-score]")!.textContent).toMatch(/\d/);
         expect(li.querySelector("[data-caption]")).not.toBeNull();
         expect(li.dataset["slot"]).toBe(String(i));
@@ -58,7 +60,7 @@ describe("TableScene (V4)", () => {
     const felt = v.container.querySelector("[data-felt]")!;
     const main = v.container.querySelector("main")!;
     const banner = v.container.querySelector("[data-banner='spectating']")!;
-    const list = v.container.querySelector("ol[aria-label='Players']")!;
+    const list = v.container.querySelector("ol[aria-label='Seats at the table']")!;
     expect(banner.textContent).toBe("Spectating");
     expect(before(header, felt) && before(felt, main) && before(main, banner) && before(banner, list)).toBe(true);
   });
@@ -73,7 +75,7 @@ describe("TableScene (V4)", () => {
       expect(el.children.length).toBe(0);
       expect(el.textContent).toBe("");
     }
-    const sprites = [...v.container.querySelectorAll("ol[aria-label='Players'] svg")];
+    const sprites = [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] svg")];
     expect(sprites.length).toBe(7);
     for (const svg of sprites) expect(svg.closest("[aria-hidden='true']")).not.toBeNull();
   });
@@ -115,7 +117,7 @@ describe("TableScene (V4)", () => {
     const v = await scene({ n: 5, phase: "PLAYING", departed: [3, 4] });
     const [, , , gone, left] = seats(v.container);
     expect(gone!.hasAttribute("data-departed")).toBe(true);
-    expect(gone!.querySelector("[data-name]")!.textContent).toContain("Name3");
+    expect(gone!.querySelector("[data-seat-name]")!.textContent).toContain("Name3");
     expect(gone!.querySelector("[data-caption]")!.textContent).toBe("Left, card withdrawn");
     expect(left!.querySelector("[data-caption]")!.textContent).toBe("Left");
     expect(v.container.querySelector("[data-layer='departure']")!.getAttribute("data-active")).toBe("true");
@@ -136,7 +138,7 @@ describe("TableScene (V4)", () => {
 
   test("a seat names more than 10 never draws the displaced holder", async () => {
     const v = await scene({ n: 11, phase: "PLAYING", departed: [4] });
-    const names = seats(v.container).map((li) => li.querySelector("[data-name]")!.textContent);
+    const names = seats(v.container).map((li) => li.querySelector("[data-seat-name]")!.textContent);
     expect(names.length).toBe(10);
     expect(names.join()).not.toContain("Name4,");
     expect(names).toContain("Name10");
@@ -189,6 +191,20 @@ describe("TableScene (V4)", () => {
     expect(caption.textContent).toBe("Removed, card withdrawn");
     expect(caption.className).toContain("line-clamp-3");
     expect(caption.className).not.toContain("truncate");
+  });
+
+  // The e2e `expectPlayers` reads `getByRole("list", { name: "Players" })` then `[data-name]`: a table-mounted lobby must keep
+  // exactly one list of that name (the roster), and no two named lists may share a name (CI found it, unit tests did not).
+  test("a table-mounted lobby has one list named Players, and no two lists named alike", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    const named = [...v.container.querySelectorAll("ul[aria-label], ol[aria-label], [role='list'][aria-label]")].map((l) => l.getAttribute("aria-label"));
+    expect(new Set(named).size).toBe(named.length);
+    const roster = v.getAllByRole("list", { name: "Players" });
+    expect(roster.length).toBe(1);
+    expect(roster[0]!.closest("ol[aria-label='Seats at the table']")).toBeNull();
+    const people = parsed("lobby__player").view!;
+    expect(roster[0]!.querySelectorAll("[data-name]").length).toBe((people as { players: unknown[] }).players.length);
+    expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] [data-name]").length).toBe(0);
   });
 
   test("no view yet or a departed view draws the children alone", async () => {
