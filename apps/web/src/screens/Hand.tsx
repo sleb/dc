@@ -62,24 +62,24 @@ export function Hand() {
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
-      {pitchOn && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={pitchId} className="text-sm font-medium">{t("round.pitchLabel")}</label>
-          <input
-            id={pitchId}
-            value={pitch}
-            disabled={locked}
-            autoComplete="off"
-            aria-invalid={pitchOver ? true : undefined}
-            aria-describedby={`${pitchId}-hint ${pitchId}-count`}
-            onChange={(e) => setPitch(e.target.value)}
-            className="min-h-11 rounded-lg border border-muted bg-bg px-3"
-          />
-          <span id={`${pitchId}-hint`} className="text-sm text-muted">{t("round.pitchHint")}</span>
-          <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
-        </div>
-      )}
       <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+        {pitchOn && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor={pitchId} className="text-sm font-medium">{t("round.pitchLabel")}</label>
+            <input
+              id={pitchId}
+              value={pitch}
+              disabled={locked}
+              autoComplete="off"
+              aria-invalid={pitchOver ? true : undefined}
+              aria-describedby={`${pitchId}-hint ${pitchId}-count`}
+              onChange={(e) => setPitch(e.target.value)}
+              className="min-h-11 rounded-lg border border-muted bg-bg px-3"
+            />
+            <span id={`${pitchId}-hint`} className="text-sm text-muted">{t("round.pitchHint")}</span>
+            <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
+          </div>
+        )}
         <Button disabled={selected === null || locked || pitchOver} onClick={() => void play()}>
           {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
         </Button>
