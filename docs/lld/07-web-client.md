@@ -43,7 +43,8 @@ apps/web/
     screens/                 # Home, HostHome, HostFinish (both lazy chunks), Join, JoinForm, PasteLink, NeedsLink, SwitchSeat, Game, Lobby, Me, commandUi (built in 5.4); Write and Ready in 5.5; Hand, Submitted, JudgeWait, JudgeReveal, JudgingWait, SitOut, Paused, Board, Over, ResultPanel, roundUi and selection in 5.6; Departed, Gone, History and HostConsole (both lazy chunks) in 5.7
     ui/                      # ConnectionChip (5.2); kit (Button, Field, Dialog, Confirm, Loading) and Sheets (share, save-your-link) in 5.4; Card and Toast in 5.6, plus LiveRegion (built in 5.6 and mounted once in `GameBody` in 5.8, #52)
     i18n/                    # en.ts, t.ts built in 5.1; prompts.ts (writing examples, a lazy chunk) in 5.5
-    lib/                     # store.ts (createStore, useStore), kv.ts (KeyValueStore, idbKv), storage.ts (guarded storage, key builders) built in 5.1; uiStore.ts (the open sheet) in 5.4; theme.ts (`dc.theme`, `data-theme`, the two metas) in 5.8; uuid.ts, platform.ts later
+    lib/                     # store.ts (createStore, useStore), kv.ts (KeyValueStore, idbKv), storage.ts (guarded storage, key builders) built in 5.1; uiStore.ts (the open sheet) in 5.4; theme.ts (`dc.theme`, `data-theme`, the two metas) in 5.8; reduceMotion.ts (`dc.reduceMotion`) in 6.2; uuid.ts, platform.ts later
+    table/                   # the table scene shell (6.2, #158): slots.ts, selectTable.ts (the one view reader), sprite.ts, Avatar, Seat, seatCaption, TableScene, useReducedMotion
     styles/index.css         # Tailwind @theme tokens (section 9.1); System / Light / Dark overrides and color-scheme in 5.8
 ```
 
@@ -339,6 +340,7 @@ An unknown outcome is **never** rendered as success (WC4): the UI reads "Couldn'
 | Host email for link completion | `localStorage` | `dc.hostEmail` (LLD 4) | Removed after completion |
 | Sign-in link sends | `localStorage` | `dc.hostSends` = send times of the last hour (the 60 s and 5 per hour courtesy limits of 3.3) | Cosmetic; the server has its own limit |
 | Theme | `localStorage` | `dc.theme` | Falls back to system |
+| Reduce motion | `localStorage` | `dc.reduceMotion` = `on` or `off` (6.2, #158) | Absent or malformed reads as off; `useReducedMotion` ORs it with the system `prefers-reduced-motion` query |
 
 All access goes through `lib/storage.ts`, which wraps every read and write in `try/catch` (storage can throw in private windows or be cleared) and makes every screen render correctly with empty storage. After a successful join the client calls `navigator.storage.persist()` and shows a one-time **"Save your personal link"** sheet (Copy, Share, Continue) because non-installed Safari can evict script-writable storage after 7 days of non-use (LLD 4 section 4.5).
 
@@ -474,7 +476,7 @@ A layer, `audience` spectator, or host outside LOBBY. The same table with a "Spe
 
 #### Seat model
 
-- **Avatar.** A deterministic sprite chosen from `players[].id` (never from the name or any private value), drawn from a curated palette where every foreground/background pair is contrast-checked at 4.5:1 for text and 3:1 for graphics (verified in 6.2 and 6.9, not here).
+- **Avatar.** A deterministic sprite chosen from `players[].id` (never from the name or any private value), drawn from a curated palette where every foreground/background pair is contrast-checked at 4.5:1 for text and 3:1 for graphics (contrast verified in 6.2 by unit tests against the stylesheet, and by axe in 6.9; see As built, 6.2).
 - **Seat contents.** Avatar, `players[].name`, `players[].score` and status text from `players[].status`. Colour and motion are never the only signal.
 - **The #145 mask.** While writing a seat shows "writing N of 10" from `players[].progress`, never counts of other kinds; once it has played, a face-down card; the judge shows "thinking"; a departed seat is faded. There is no idle animation anywhere on the table: a seat moves only in a plan.
 - **The #147 bubble.** A seat's bubble shows its public status text. Table talk (`players[].talk`) replaces it when 6.10 and 6.11 land, and it clears when the next round opens.
@@ -500,6 +502,17 @@ Slot identity is a pure function of the current view's `players[]`, so a live cl
 - **10 seats, portrait (390x844):** (14,88) (14,69) (14,50) (14,31) (14,12) (86,12) (86,31) (86,50) (86,69) (86,88)
 - **5 and 6 seats** (both orientations) sit on an ellipse: position k of N is x = round(50 - 38 sin(2 pi k / N)), y = round(50 + 36 cos(2 pi k / N)).
 - **7 to 9 seats** take entries of the 10-seat list of the same orientation: position k of N is entry floor(10 k / N), so the viewer stays at entry 0.
+
+#### As built in 6.2 (#158)
+
+- **Where.** `apps/web/src/table/`. `slots.ts` is pure (`assignSlots`, `seatPositions`, `layoutFor`, `viewerSlotOf`, the seat and table box sizes). `selectTable.ts` is the only reader of the view under `table/` and returns a `TableModel` (base scene, active layers, seats in slot order with `played`, `viewerSlot`, `n`, judge, target, resolved, round number and phase); `guard.test.ts` fails if any other file there names a private field or imports the view contract, with a planted-read negative control. `sprite.ts` (`PALETTE`, `spriteFor(id)`), `Avatar.tsx` (inline `aria-hidden` SVG), `Seat.tsx`, `seatCaption.ts` (all copy through `t()`; 6.4 extends the writing case, 6.10 and 6.11 replace the line with table talk) and `TableScene.tsx`.
+- **Mount.** `GameBody` wraps the live screens (lobby, write, ready, hand, submitted, judgeWait, judgeReveal, judgingWait, sitOut, paused, board, over) in `<TableScene>`; the loading skeleton, `departed`, `unknown` and a disabled spectator doc do not get a table. The scene root is a `div` grid, not a landmark, so each screen keeps its one `<main>`; `TableContext` (in `ui/`) makes `Screen` drop `min-h-dvh` inside it. DOM order is the reading order (header slot, felt, screen, "Spectating" banner, then the seats `<ol aria-label="Players">`); the grid rows place them visually. The felt is `aria-hidden` with empty `data-area="green"` and `data-area="pool"` (6.5, 6.7). `data-layer="pause|departure|result"` are inert hidden elements with `data-active`; `result` is never active until 6.7.
+- **Orientation rule.** Each seat carries both layouts as custom properties and `index.css` picks by `@media (orientation: portrait)`, so no script reads the viewport. The box sizes the geometry test assumes are 390 by 480 px (portrait) and 896 by 480 px (landscape, the `max-w-4xl` column of a 1280 px viewport); the seat is 92 by 84 px (the 4-seat portrait entry at 12% leaves 93 px, which fixes the width).
+- **Seat.** Name, score ("{n} pts"), the status caption, "Judge" and "Host" badges as text, a ring and a hidden "(you)" for the viewer; a departed seat fades its avatar only, so its text keeps full contrast. There is no animation, idle or otherwise.
+- **Slots.** Accepted limits unchanged: the pure function of current data is kept and no server `slot` field is added. The lowest-round tie-break is realised by a stable sort over holders in `joinOrder`. A lobby of 1 or 2 seats uses (50,86), or (50,86) then (50,14): an extension of the lists above, which start at 3.
+- **Reduced motion.** `table/useReducedMotion.ts` is the only code that queries `(prefers-reduced-motion: reduce)` and, through `lib/reduceMotion.ts`, the only reader of `dc.reduceMotion`; it returns the OR. 6.6 and 6.7 call it. The Me control writes the key; it drives scripted motion only, since CSS motion already follows the media query through `motion-safe:`.
+- **Contrast.** `table/sprite.test.ts` reads the stylesheet: seat text (`fg`, `muted`) is at least 4.5:1 on `--color-seat` in light and dark, every palette foreground is at least 4.5:1 on its background, and every palette background is at least 3:1 on the seat surface in both schemes. The system-dark block must equal the explicit dark block for the table tokens. Axe on computed colours runs once in `e2e/table-scene.spec.ts` (four seats, both viewports, both schemes); the walk across every phase and N is 6.9.
+- **Not proven in 6.2.** Motion (6.6, 6.7); lobby, pause, departure and over scene detail and layer visuals (6.8); the full accessibility walk and axe at every N (6.9); the progress meter and "writing N of 10" (6.4); the standings HUD (6.3); the real-phone 10-seat fit and feel (6.12); table talk (6.10, 6.11). The geometry test is arithmetic on the constants, not a browser layout.
 
 #### Transitions
 
@@ -556,7 +569,7 @@ No-fallback: the table needs no canvas to be usable.
 
 ### 7.2 Screen and flow inventory
 
-Field names are LLD 2 section 4.2. The table scenes and their motions for these screens are section 7.1a. "Cmds" are client command types (LLD 5 section 2.4) or callables. Empty/loading/error states common to all game screens: loading = skeleton shaped like the screen until the first applied view; connection chip states `Saved copy`, `Offline`, `Reconnecting` (hidden when live); errors per section 9.5 appear as a toast, or inline for form fields.
+Field names are LLD 2 section 4.2. The table scenes and their motions for these screens are section 7.1a; as built in 6.2 (#158) every live screen below except the loading skeleton, Departed, unknown and a disabled spectator doc renders inside `TableScene`, and Me gains a "Reduce motion" toggle beside the theme control (`dc.reduceMotion`, section 6.1). "Cmds" are client command types (LLD 5 section 2.4) or callables. Empty/loading/error states common to all game screens: loading = skeleton shaped like the screen until the first applied view; connection chip states `Saved copy`, `Offline`, `Reconnecting` (hidden when live); errors per section 9.5 appear as a toast, or inline for form fields.
 
 | Screen | Shown when | View fields rendered | Cmds | Empty / loading / error specifics |
 |---|---|---|---|---|
@@ -851,6 +864,8 @@ self.addEventListener("message", (e) => { if (e.data?.type === "SKIP_WAITING") s
 | Green card | fill `#1B6B3A`, text `#FFFFFF`, contrast about 6.5:1 | Adjective card; arch top (26px top corners, 12px bottom), "GREEN" label chip |
 | Surface/text (light) | bg `#FAFAF7`, text `#1A1A1A` (about 16:1), muted `#5C5C57` (about 6:1) | |
 | Surface/text (dark) | bg `#121212`, text `#F2F2EE` (about 16:1), muted `#B4B4AE` | Cards keep the same fills in dark mode |
+| Seat surface | `--color-seat` `#FFFFFF` light / `#1E1E1E` dark | 6.2 (#158); text on it is at least 4.5:1, avatar backgrounds at least 3:1 |
+| Felt | `--color-felt` `#2F6B4A` / `#235238`, edge `--color-felt-edge` `#143626` / `#0B2016` | decorative, `aria-hidden`; carries no text in 6.2 |
 | Focus ring | 3 px, `#2457D6` light / `#8AB4FF` dark, offset 2 px | at least 3:1 against adjacent colors |
 
 - **Color is never the only signal.** Red and green cards also differ by shape, the "RED"/"GREEN" chip text and an icon, so red-green color blindness cannot swap them. A unit test computes WCAG contrast for every text/background pair of the token table and fails below 4.5:1 (text) or 3:1 (UI); Playwright axe covers the rest.
@@ -928,6 +943,8 @@ Gates and failures: `CLIENT_OUTDATED` "Update required" (reload); `unauthenticat
 | Any lazy chunk | 60 KB | same |
 | Service worker | 40 KB | same |
 | CSS | 20 KB | same |
+
+**As built in 6.2** (#158): the table scene added about 2.6 KB gzip to the entry script and 0.1 KB to the stylesheet (index script 244.2 to 246.9 KB, CSS 4.7 to 4.8 KB), well inside the 300 KB and 20 KB budgets; the sprites are procedural SVG, so no image assets.
 
 `check-web-size.ts` (built in #14) takes a KB as 1000 bytes and measures level-9 gzip. Entry is `index.html` plus every script, modulepreload and stylesheet it references; a lazy chunk is any other `.js` file; the service worker is `sw.js` (skipped while none exists); CSS is checked per file; a missing `dist/index.html` or a referenced file that is absent is a failure. Until the `/g/:id` route exists the entry is the placeholder shell, so the 300 KB budget is re-proven in 5.1 and 5.8. With the data layer (5.2, #46) the entry measures 256.4 KB. Two web-only changes keep it there; without them it was 306.0 KB:
 
