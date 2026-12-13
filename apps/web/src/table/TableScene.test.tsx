@@ -95,13 +95,13 @@ describe("TableScene (V4)", () => {
     }
   });
 
-  test("the viewer sits at the bottom of the layout in both orientations", async () => {
+  test("the viewer sits at the bottom of the layout", async () => {
     for (const viewerIndex of [0, 2, 3]) {
       const v = await scene({ n: 4, phase: "PLAYING", viewerIndex });
       const list = seats(v.container);
-      const get = (li: HTMLElement, prop: string) => parseFloat(li.style.getPropertyValue(prop));
+      const top = (li: HTMLElement) => parseFloat(li.style.top);
       const mine = list.find((li) => li.hasAttribute("data-viewer"))!;
-      for (const prop of ["--ly", "--py"]) for (const li of list) expect(get(mine, prop)).toBeGreaterThanOrEqual(get(li, prop));
+      for (const li of list) expect(top(mine)).toBeGreaterThanOrEqual(top(li));
       expect(mine.dataset["slot"]).toBe(String(viewerIndex));
       v.unmount();
     }
@@ -109,8 +109,7 @@ describe("TableScene (V4)", () => {
 
   test("a spectator's layout puts slot 0 at the bottom", async () => {
     const v = await scene({ n: 5, phase: "PLAYING", audience: "spectator" });
-    const list = seats(v.container);
-    expect(list[0]!.style.getPropertyValue("--ly")).toBe("86%");
+    expect(seats(v.container)[0]!.style.top).toBe("86%");
   });
 
   test("a departed seat is faded but its text still renders; a withdrawn card is said", async () => {
@@ -183,7 +182,7 @@ describe("TableScene (V4)", () => {
 
   test("a seat with judge, leader and host shows all three badges stacked, and a long caption is clamped, not truncated", () => {
     const model = { id: pid(1), name: "Quinn", score: 3, status: "removed", joinOrder: 1, isHost: true, isJudge: true, isViewer: false, leader: true, departure: { round: 2, withdrawn: true }, progress: null, slot: 1, played: false };
-    const { container } = render(<ol><Seat seat={model} base="judging" landscape={{ x: 50, y: 84 }} portrait={{ x: 14, y: 88 }} /></ol>);
+    const { container } = render(<ol><Seat seat={model} base="judging" at={{ x: 14, y: 88 }} /></ol>);
     const column = container.querySelector("[data-badges]")!;
     expect(column.className).toContain("flex-col");
     expect([...column.children].map((b) => b.textContent)).toEqual(["Judge", "Leader", "Host"]);

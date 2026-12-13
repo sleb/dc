@@ -77,33 +77,31 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
 }
 
 /**
- * Seat box in CSS px at the default root size, per orientation. Portrait is a tall narrow seat: the height is the sum of
- * `SEAT_LINES_PX.portrait` (border and padding, the badge column with room for judge, leader and host stacked because at 79 px
- * they cannot sit side by side, name, score, and a caption of up to three 13 px lines). Landscape is a wide short seat with the
- * avatar on the left and the badges in one row, so the table box can be short and the screen stays on the first viewport.
+ * Seat box in CSS px at the default root size. The height is the sum of `SEAT_LINES_PX`: the border and padding, the badge
+ * column (room for the judge, leader and host badges stacked, as at 79 px they cannot sit side by side), the name, the score
+ * and a caption of up to three 13 px lines ("Removed, card withdrawn" wraps to three at the narrowest seat).
  */
-export const SEAT_LINES_PX = {
-  portrait: { chrome: 6, badges: 38, name: 16, score: 16, caption: 39, gaps: 4 },
-  landscape: { chrome: 6, badges: 12, name: 16, score: 16, caption: 26, gaps: 3 },
-} as const;
-export const SEAT_PX = { portrait: { w: 92, h: 120 }, landscape: { w: 168, h: 80 } } as const;
-/** The seat is at most this share of the box width, so the 12% and 88% side seats fit a 360 px phone and a narrow landscape. */
-export const SEAT_FRACTION = { portrait: 0.22, landscape: 0.195 } as const;
+export const SEAT_LINES_PX = { chrome: 6, badges: 38, name: 16, score: 16, caption: 39, gaps: 4 } as const;
+export const SEAT_PX = { w: 92, h: 120 } as const;
+/** The seat is `min(SEAT_PX.w, SEAT_FRACTION of the table box)` wide, so the 12% and 88% side seats fit a 360 px phone. */
+export const SEAT_FRACTION = 0.22;
 const rem = (px: number) => `${px / 16}rem`;
-/** The one place a seat's CSS size is written; `Seat` sets both as custom properties and the geometry test parses these. */
-export const seatWidthCss = (o: Orientation): string => `min(${rem(SEAT_PX[o].w)}, ${SEAT_FRACTION[o] * 100}%)`;
-export const seatHeightCss = (o: Orientation): string => rem(SEAT_PX[o].h);
+/** The one place the seat's CSS size is written; `Seat` uses these and the geometry test parses `seatWidthCss`. */
+export const seatWidthCss = (): string => `min(${rem(SEAT_PX.w)}, ${SEAT_FRACTION * 100}%)`;
+export const seatHeightCss = (): string => rem(SEAT_PX.h);
 /**
- * The table box: 390 px is the phone viewport, 360 px a narrow phone (both portrait, 40 rem tall); 896 px is the `max-w-4xl`
- * column of a 1280 px viewport (landscape, 18 rem tall). `TableScene` writes the heights as `h-[40rem] landscape:h-[18rem]`
- * and a test reads them back from the source.
+ * The table box, 40 rem tall. `phone` and `narrow` are portrait phones (390 and 360 px wide), `tablet` a 768 px portrait
+ * viewport, and `column` the 22.5 rem (360 px) table column beside the screen in landscape (`TableScene`). Seats always use
+ * the portrait lists: the wide landscape lists need a 290 px tall box that cannot sit above the screen at 1280x720 (see
+ * `MEASURED_1280x720`), and a column of this width reuses the proven 360 px geometry.
  */
-export const TABLE_BOX_PX = { portrait: { w: 390, h: 640 }, narrow: { w: 360, h: 640 }, landscape: { w: 896, h: 288 } } as const;
+export const TABLE_BOX_PX = { phone: { w: 390, h: 640 }, narrow: { w: 360, h: 640 }, tablet: { w: 768, h: 640 }, column: { w: 360, h: 640 } } as const;
 /**
- * What sits above the screen's first block at 1280x720: the connection row, the standings header and the banner
- * (`HEADER_BUDGET_PX`), then the screen's padding, title, round and judge lines and the green card (`SCREEN_FIRST_BLOCK_PX`).
- * A test keeps the landscape table plus these inside the viewport, so the green card cannot be pushed off the first screen.
+ * Measured, not estimated: Chromium 1280x720 and the real `GameBody` and `TableScene` with `tableView({ n: 4 })` fixtures
+ * (a throwaway Vite harness over the fake game deps, not committed), reading `getBoundingClientRect` of the standings header,
+ * the screen's green card and the #115 result toast. Header 68 px; the green card sits 104 px below the screen's top and is
+ * 88 px tall; the result toast (with a round doc) is 214 px tall, its top 422 px from the viewport top. Before this layout the
+ * table sat above the screen (screen top 372, green card 476 to 564, overlapping the toast); with the table beside the screen
+ * the screen starts under the header (green card 172 to 260).
  */
-export const HEADER_BUDGET_PX = 160;
-export const SCREEN_FIRST_BLOCK_PX = 220;
-export const LANDSCAPE_VIEWPORT_H = 720;
+export const MEASURED_1280x720 = { header: 68, greenOffset: 104, greenH: 88, toastTop: 422, viewportH: 720 } as const;
