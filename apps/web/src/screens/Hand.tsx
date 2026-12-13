@@ -43,6 +43,8 @@ export function Hand() {
     if (!selected || pitchOver) return;
     const outcome = await send("confirmSubmission", pitchOn && pitchText !== "" ? { cardId: selected.id, pitch: pitchText } : { cardId: selected.id });
     if (outcome.kind === "rejected" && outcome.reason === "STALE") selection.stale();
+    // The card is not in the server's hand (LLD 7 section 9.4): drop the pick, show the copy, never resend.
+    if (outcome.kind === "rejected" && outcome.reason === "NOT_IN_HAND") selection.clear();
   };
 
   return (
