@@ -397,7 +397,7 @@ describe("C11 tags and prod stub (P17)", () => {
     expect(job("deploy-prod").permissions?.["id-token"]).toBeUndefined();
     expect(text("deploy-prod")).not.toMatch(/production|firebase|google-github-actions|secrets\./);
   });
-  test("no job names the production environment before M8", () => {
+  test("no job names the production environment before M9", () => {
     for (const n of jobNames) expect([n, envName(n) === "production"]).toEqual([n, false]);
     expect(raw).not.toMatch(/environment:\s*["']?production/);
   });

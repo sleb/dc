@@ -1,5 +1,5 @@
 // The checked-in word list (LLD 1 section 12). PLACEHOLDER CONTENT: obviously fake tokens only, so the mechanism can be tested without real offensive words in the repository.
-// The real list, whether any "hard" list applies with the filter off, and the language scope are a content decision for M7 (open question 11).
+// The real list, whether any "hard" list applies with the filter off, and the language scope are a content decision for M8 (open question 11).
 // Entries are folded form: lowercase Latin letters, no diacritics, no digits. A `word` entry matches a whole token; a `substring` entry (5 or more letters, unambiguous) matches inside a token and through a squash.
 
 export interface Term { readonly term: string; readonly match: "word" | "substring" }

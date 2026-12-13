@@ -1,7 +1,7 @@
 // Built emulator fixtures (LLD 3 sections 10.1 and 10.3, #37). Every fixture is a scripted scenario driven through the real
 // createGame and runCommand on the Node bundle (the emulator-only storeHarness), so every stored document is one the production
 // path would have written, views included. Fixed game ids and per-command idempotency keys make a second build a replay: no write,
-// no `updateTime` change. The real `castVote` is M7, so votes are Admin-patched with the real `Game.votes` shape and the views are
+// no `updateTime` change. The real `castVote` is M8, so votes are Admin-patched with the real `Game.votes` shape and the views are
 // rebuilt from the patched aggregate; the patch is marked fixture-only here and in LLD 3 section 2.5.
 import type { Command, GameId, PlayerId, Settings, Uid } from "@dc/contracts";
 import { PROJECTOR_REV } from "@dc/engine";
@@ -174,7 +174,7 @@ function voteList(g: Game, count: number): Vote[] {
 }
 
 /**
- * Fixture-only until #37's successor (LLD 3 section 2.5): `castVote` is M7. The votes are written with the real shape and the
+ * Fixture-only until #37's successor (LLD 3 section 2.5): `castVote` is M8. The votes are written with the real shape and the
  * views are rebuilt from the patched aggregate, so a projection test still reads what the production rebuild would write.
  */
 async function patchVotes(b: Build, count: number): Promise<boolean> {

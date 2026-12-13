@@ -1,5 +1,5 @@
 // #25 (1.8): guard 8 wired into the four M1 entry points (createGame, join, saveDraft, confirmSubmission) through the real REGISTRY: V4 (M1), V5 (pitch), V6 (saveDraft), V7 (NAME_TAKEN), V8 (M2).
-// `writeIn` and `importDeck` have no M1 owner (M7, M9); `finishWriting` does not re-moderate by design.
+// `writeIn` and `importDeck` have no M1 owner (M8, M10); `finishWriting` does not re-moderate by design.
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { TEXT_LIMITS } from "@dc/contracts";

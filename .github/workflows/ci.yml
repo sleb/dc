@@ -219,7 +219,7 @@ jobs:
       - name: The tag commit is an ancestor of main (P17)
         run: git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main
 
-  # A guarded stub until M8 (P17). It names no environment, takes no cloud credentials and never runs. M8 removes the
+  # A guarded stub until M9 (P17). It names no environment, takes no cloud credentials and never runs. M9 removes the
   # guard and adds the approval gate, the prod credentials and the deploy steps (same as deploy-staging).
   deploy-prod:
     if: false
@@ -227,5 +227,5 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - run: |
-          echo "deploy-prod is a stub until M8"
+          echo "deploy-prod is a stub until M9"
           exit 1

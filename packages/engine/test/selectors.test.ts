@@ -1,6 +1,6 @@
-// #26 (1.9): the selectors of LLD 1 section 14 (all but `exportPools`, which is M9): total, pure, non-mutating, and the two that touch hidden state (`revealList`, `ownSubmission`) leak nothing they should not.
+// #26 (1.9): the selectors of LLD 1 section 14 (all but `exportPools`, which is M10): total, pure, non-mutating, and the two that touch hidden state (`revealList`, `ownSubmission`) leak nothing they should not.
 // SEL1 each selector is total and does not mutate over random games, SEL2 revealList (JUDGING only, revealOrder, no owner, V3/E9), SEL3 ownSubmission (the viewer's own play only),
-// SEL4 awards and votesFor on fabricated votes (no vote exists before M7, so these are fixture-proven only; open question 8), SEL5 the public export list.
+// SEL4 awards and votesFor on fabricated votes (no vote exists before M8, so these are fixture-proven only; open question 8), SEL5 the public export list.
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as engine from "../src/index";
@@ -165,7 +165,7 @@ describe("SEL3 ownSubmission: the viewer's own play, nothing of anyone else's", 
   });
 });
 
-describe("SEL4 awards and votesFor on fabricated votes (fixture-proven only: castVote is M7, OQ 8 tie-breaks)", () => {
+describe("SEL4 awards and votesFor on fabricated votes (fixture-proven only: castVote is M8, OQ 8 tie-breaks)", () => {
   const summary = (round: number, plays: [number, number][], winner: number) => ({ round, judgeId: pid(0), greenCardId: cid(900 + round), plays: plays.map(([p, c]) => ({ playerId: pid(p), cardId: cid(c) })), winnerCardId: cid(plays[winner]?.[1] ?? 0), winnerId: pid(plays[winner]?.[0] ?? 0) });
   const history = [summary(1, [[1, 11], [2, 12], [3, 13]], 0), summary(2, [[1, 21], [2, 22], [3, 23]], 1), summary(3, [[1, 31], [2, 32], [3, 33]], 2)];
   const vote = (round: number, voter: string, c: number): Vote => ({ round, voter, cardId: cid(c) });
@@ -235,7 +235,7 @@ describe("SEL6 the seated and departed status predicates", () => {
 });
 
 describe("SEL5 the public export list is pinned; two selectors are server-only", () => {
-  test("index exports every selector but exportPools (M9), and the server-only ones are named so in their doc comment", async () => {
+  test("index exports every selector but exportPools (M10), and the server-only ones are named so in their doc comment", async () => {
     const names = Object.keys(engine);
     for (const n of ["seated", "activePlayers", "isPaused", "effectiveTarget", "expectedSubmitters", "waitingOn", "submittedBy", "cardText", "handOf", "revealList", "ownSubmission", "submissionOwner", "shownToTable", "cardsStillToWrite", "playabilityReport", "awards", "votesFor", "pauseReason"]) expect(names).toContain(n);
     expect(names).not.toContain("exportPools");

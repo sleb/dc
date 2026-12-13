@@ -3,7 +3,7 @@
 // It answers `{deleting:true}`; a repeat, an absent game or a replay is the Store's `NOT_FOUND` body (never
 // `replay:true`), which the client treats as success. A host session older than `tokensValidAfterTime` is refused before
 // the command runs (ID12). The runner then does the cascade with the real `purgeSeats`; the hourly redrive of a stuck
-// job is M6.
+// job is M7.
 import { DeleteGameRequestSchema, DeleteGameResponseSchema } from "@dc/contracts";
 import type { DeleteGameResponse, Uid } from "@dc/contracts";
 import { getAuth } from "firebase-admin/auth";
@@ -95,7 +95,7 @@ export const deleteGame = defineCallable({
 
 /**
  * The runner (LLD 3 section 6.4): `onDocumentCreated("deletions/{gameId}")`, `retry: true`, the 540 s cascade budget, the
- * real Auth port. A stuck running job is resumed by the M6 hourly redrive; nothing here polls.
+ * real Auth port. A stuck running job is resumed by the M7 hourly redrive; nothing here polls.
  */
 export const deletionRunner = onDocumentCreated(
   {

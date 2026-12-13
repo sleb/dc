@@ -33,7 +33,7 @@ describe("web build", () => {
     expect(html).toContain('id="root"');
   }, SLOW);
 
-  test("V2 a build whose mode has no env file (production, until M8) fails instead of shipping a bundle that throws at boot", async () => {
+  test("V2 a build whose mode has no env file (production, until M9) fails instead of shipping a bundle that throws at boot", async () => {
     const b = await build("production");
     expect(b.code).not.toBe(0);
     expect(b.log).toContain("VITE_APP_ENV");
@@ -79,7 +79,7 @@ describe("web build", () => {
   }, SLOW);
 
   // A6 (5.8, #52; LLD 7 sections 8.3-8.4): the worker precaches the built shell, denies Hosting's /__/ from the navigation
-  // fallback, answers SKIP_WAITING, and carries no push code (M6 owns push).
+  // fallback, answers SKIP_WAITING, and carries no push code (M7 owns push).
   test("A6 the build emits a precaching service worker with no push code", async () => {
     const b = await build("staging");
     expect({ code: b.code, log: b.code === 0 ? "" : b.log }).toEqual({ code: 0, log: "" });
