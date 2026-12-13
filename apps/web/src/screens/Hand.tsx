@@ -32,9 +32,9 @@ export function Hand() {
   const selected = player.you.hand.find((c) => c.id === selection.selected) ?? null;
 
   const pitchOn = player.settings.variants.pitch;
-  // Code points, as the server counts them (LLD 7 OQ5): the trimmed text, never UTF-16 units and never maxLength.
+  // Code points of the cleaned text, as the server counts them (LLD 7 OQ5; engine `clean`: NFC, trim, collapsed whitespace), never UTF-16 units and never maxLength. The trimmed text is what is sent.
   const pitchText = pitch.trim();
-  const pitchLength = [...pitchText].length;
+  const pitchLength = [...pitch.normalize("NFC").trim().replace(/\s+/gu, " ")].length;
   const pitchOver = pitchOn && pitchLength > TEXT_LIMITS.pitch;
 
   const play = async () => {

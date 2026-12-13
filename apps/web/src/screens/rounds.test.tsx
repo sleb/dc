@@ -255,6 +255,27 @@ describe("Hand pitch field (#151 H1 to H7, LLD 7 sections 7.2, 7.3)", () => {
     expect(field(v).getAttribute("aria-invalid")).toBe("true");
   });
 
+  test("H8 the length is counted as the server cleans it (NFC, collapsed whitespace); astral 141 stays blocked", async () => {
+    const spaced = "x  ".repeat(70).trim(); // 208 raw code points, 139 cleaned
+    const decomposed = "e\u0301".repeat(100); // 200 raw code points, 100 cleaned
+    for (const text of [spaced, decomposed]) {
+      expect([...text].length).toBeGreaterThan(TEXT_LIMITS.pitch);
+      const v = await open();
+      await pick(v);
+      await type(v, text);
+      expect(field(v).getAttribute("aria-invalid")).not.toBe("true");
+      await play(v);
+      expect(v.sent()).toEqual([["confirmSubmission", { cardId: "c_00000000b6", pitch: text }]]);
+      v.unmount();
+    }
+    const v = await open();
+    await pick(v);
+    await type(v, "\u{1F600}".repeat(TEXT_LIMITS.pitch + 1));
+    expect(field(v).getAttribute("aria-invalid")).toBe("true");
+    await play(v);
+    expect(v.sent()).toEqual([]);
+  });
+
   test("H5 labelled, reachable by keyboard, a 44 px target, not a live region, disabled while a send is in flight", async () => {
     const v = await open();
     const input = field(v);
