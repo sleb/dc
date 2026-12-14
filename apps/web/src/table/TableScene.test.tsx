@@ -643,11 +643,19 @@ describe("lobby scene (V1)", () => {
     expect(screen.contains(v.getByLabelText("Score target"))).toBe(true);
   });
 
-  test("seats render in joinOrder, at slots 0 to N-1", async () => {
+  test("seats render in joinOrder, at slots 0 to N-1, even when players[] arrives shuffled", async () => {
     const v = await scene({ n: 5, phase: "LOBBY" });
-    expect(seats(v.container).map((li) => li.dataset["seatId"])).toEqual([0, 1, 2, 3, 4].map(pid));
+    const ids = [0, 1, 2, 3, 4].map(pid);
+    const ordered = () => ({ ids: seats(v.container).map((li) => li.dataset["seatId"]), slots: seats(v.container).map((li) => li.dataset["slot"]) });
+    expect(ordered()).toEqual({ ids, slots: ["0", "1", "2", "3", "4"] });
     seats(v.container).forEach((li, i) => expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`));
-    expect(seats(v.container).map((li) => li.dataset["slot"])).toEqual(["0", "1", "2", "3", "4"]);
+    // joinOrder, not array position: a shuffled players[] must not move a seat in the DOM (review 4909325417).
+    const doc = tableView({ n: 5, phase: "LOBBY" }) as ViewDocLoose;
+    const view = doc.view as Live;
+    const shuffled = [view.players[4]!, view.players[0]!, view.players[3]!, view.players[1]!, view.players[2]!] as Live["players"];
+    await v.push(bumpDoc({ ...doc, view: { ...view, players: shuffled } } as ViewDocLoose, 10));
+    expect(ordered()).toEqual({ ids, slots: ["0", "1", "2", "3", "4"] });
+    seats(v.container).forEach((li, i) => expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`));
   });
 });
 

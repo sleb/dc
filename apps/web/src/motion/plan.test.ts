@@ -371,26 +371,37 @@ describe("the over fold (V6)", () => {
     expect(plan.map((s) => s.step)).toEqual(["fold"]);
     expect(all(plan)).toEqual([fold]);
   });
-  test("fold is the last step; a later view of the same over phase plans nothing", () => {
+  test("fold is the last step; a distinct later view of the same over phase plans nothing", () => {
     expect(STEP_ORDER.at(-1)).toBe("fold");
     const finished = winning("FINISHED", 3);
-    expect(planMotion(finished, finished)).toEqual([]);
-    const ended = winning("ENDED", 2);
-    expect(planMotion(ended, ended)).toEqual([]);
+    // A distinct view (a new version, same content), not the same object twice: the one-shot check has to survive a re-render.
+    const again = { ...(finished as Live), version: 10 } as Live;
+    expect(planMotion(finished, again)).toEqual([]);
+    expect(planMotion(winning("ENDED", 2), { ...(winning("ENDED", 2) as Live), version: 11 } as Live)).toEqual([]);
     expect(planMotion(view({ ...SUBMITTING }), winning("FINISHED", 1)).map((s) => s.step)).toEqual(["fold"]);
   });
-  test("no pool, reveal or winner-lift motion plays on the over base, whatever round the view still carries", () => {
-    const before = view({ ...JUDGING, played: [0, 2, 3] }, { resolved: 3 });
-    const base = before as Live;
+  // Review 4909325222: FINISHED -> ENDED (the host ends a finished game) is not "entering" the over base. A second fold would
+  // tween the already-hidden felt from opacity 1 and pop it back for 400 ms, so the fold is keyed on the entry only.
+  test("FINISHED to ENDED plans nothing: no second fold, no fade, no pop of the hidden felt", () => {
+    const finished = { ...(winning("FINISHED", 3) as Live), players: (winning("FINISHED", 3) as Live).players.map((p) => (p.id === pid(0) ? { ...p, score: 2 } : p)) };
+    const ended = { ...(finished as Live), phase: "ENDED", resolved: 4, version: 10, winnerId: null } as Live;
+    expect(planMotion(finished, ended, roundDoc(4, { winnerCardId: revealIds(finished)[0] ?? "c_zzzzzzzzzz" }))).toEqual([]);
+    expect(kinds(planMotion(finished, ended))).not.toContain("fold");
+  });
+  test("a later over view plays no lift and no card motion, even when resolved rises", () => {
+    const base = view({ ...JUDGING, played: [0, 2, 3] }, { resolved: 3 }) as Live;
+    const before = { ...base, phase: "FINISHED" } as Live;
     const after = {
-      ...base, phase: "FINISHED",
+      ...base, phase: "FINISHED", resolved: 4,
+      players: base.players.map((p) => (p.id === pid(0) ? { ...p, score: p.score + 1 } : p)),
       round: { ...base.round!, submittedBy: [pid(0), pid(1), pid(2), pid(3)], reveal: [...base.round!.reveal!, { submissionId: "c_0000000new", text: "a new card", pitch: null }] },
     } as Live;
-    const plan = planMotion(before, after);
-    expect(kinds(plan)).toEqual(["fold"]);
+    const plan = planMotion(before, after, roundDoc(4, { winnerCardId: revealIds(before)[0]! }));
+    expect(kinds(plan)).toEqual([]);
     expect(kinds(plan)).not.toContain("poolArrive");
     expect(kinds(plan)).not.toContain("revealFlip");
     expect(kinds(plan)).not.toContain("winnerLift");
+    expect(kinds(plan)).not.toContain("fold");
   });
 });
 

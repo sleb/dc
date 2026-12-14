@@ -5,6 +5,7 @@ import type { GameViewLoose } from "@dc/contracts";
 import { useContext, useEffect, useState } from "react";
 import { Link, Redirect } from "wouter";
 import { GameContext, useGame, useGameSession } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -60,8 +61,8 @@ function HistoryLive({ gameId }: { gameId: string }) {
                   <li key={play.cardId} className="flex min-h-11 items-center justify-between gap-2">
                     <span>{t("history.play", { name: playerName(live, play.playerId) ?? "", text: play.text ?? t("result.cardRemoved") })}</span>
                     {removable && play.text !== null && (
-                      <Button look="danger" disabled={locked} aria-label={t("host.removeCard", { text: play.text })} onClick={() => setRemoving({ cardId: play.cardId, text: play.text! })}>
-                        {t("host.removeCardAction")}
+                      <Button look="danger" disabled={locked} aria-label={h("host.removeCard", { text: play.text })} onClick={() => setRemoving({ cardId: play.cardId, text: play.text! })}>
+                        {h("host.removeCardAction")}
                       </Button>
                     )}
                   </li>
@@ -78,9 +79,9 @@ function HistoryLive({ gameId }: { gameId: string }) {
       {error}
       {removing && (
         <Confirm
-          title={t("host.removeCardTitle", { text: removing.text })}
-          body={t("host.removeCardBody")}
-          action={t("host.removeCardAction")}
+          title={h("host.removeCardTitle", { text: removing.text })}
+          body={h("host.removeCardBody")}
+          action={h("host.removeCardAction")}
           onConfirm={() => (setRemoving(null), void send("removeCard", { cardId: removing.cardId }))}
           onClose={() => setRemoving(null)}
         />

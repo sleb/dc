@@ -9,7 +9,7 @@ import type { Message } from "../commands/client";
 import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
 import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
-import { h } from "../i18n/hostConsole";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
@@ -210,8 +210,8 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
               card === null ? [] : [
                 <li key={card.id} className="flex min-h-11 items-center justify-between gap-2">
                   <span>{card.text}</span>
-                  <Button look="danger" disabled={hostLocked} aria-label={t("host.removeCard", { text: card.text })} onClick={() => setConfirm({ kind: "card", card })}>
-                    {t("host.removeCardAction")}
+                  <Button look="danger" disabled={hostLocked} aria-label={h("host.removeCard", { text: card.text })} onClick={() => setConfirm({ kind: "card", card })}>
+                    {h("host.removeCardAction")}
                   </Button>
                 </li>,
               ],
@@ -257,7 +257,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
           onConfirm={() => (close(), void send("endGame", {}))} onClose={close} />
       )}
       {confirm?.kind === "card" && (
-        <Confirm title={t("host.removeCardTitle", { text: confirm.card.text })} body={t("host.removeCardBody")} action={t("host.removeCardAction")}
+        <Confirm title={h("host.removeCardTitle", { text: confirm.card.text })} body={h("host.removeCardBody")} action={h("host.removeCardAction")}
           onConfirm={() => (close(), void send("removeCard", { cardId: confirm.card.id }))} onClose={close} />
       )}
       {confirm?.kind === "newLink" && (

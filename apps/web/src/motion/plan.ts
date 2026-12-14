@@ -80,9 +80,11 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   const scene: Motion[] = [];
   const depart: Motion[] = [];
   const sameLobby = prev.phase === "LOBBY" && next.phase === "LOBBY";
-  // The over base (6.8): the fold is the scene transition, and no card motion plays on it.
+  // The over base (6.8): the fold is the transition on *entering* it, and no card motion plays once it is the previous base.
+  // FINISHED to ENDED (the host ends a finished game) re-renders the same hidden felt, so it folds nothing (review 4909325222).
   const over = next.phase === "FINISHED" || next.phase === "ENDED";
-  const folding = over && prev.phase !== next.phase;
+  const overPrev = prev.phase === "FINISHED" || prev.phase === "ENDED";
+  const folding = over && !overPrev;
 
   // A seat that left fades in place before anything else plays. `withdrawn` means the seat had played this round, not that its
   // card is still in the pool (a host removeCard may already have taken it), so the dissolve also needs the pool to shrink; the
@@ -99,7 +101,7 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   if (withdrew && poolShrank) depart.push({ kind: "dissolve", ...out(0, FADE_MS) });
 
   // One fade of the new screen when the round phase or the scene changed, whichever or both; the over fold is its own transition.
-  if (!folding && (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null))) scene.push({ kind: "fade", ...out(0, FADE_MS) });
+  if (!over && (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null))) scene.push({ kind: "fade", ...out(0, FADE_MS) });
 
   // Pause dims the felt and the seat list by opacity only (LLD 7 section 7.1a, Scene pause), in the scene step.
   if (prev.paused !== next.paused) scene.push({ kind: "dim", on: next.paused, ...out(0, FADE_MS) });
@@ -120,8 +122,9 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     }
   }
 
-  // ENDED folds directly: the host can end a game mid-round and the last result may never have played, so the fold invents none.
-  const result = next.phase === "ENDED" ? [] : resultMotions(prev, next, roundDoc ?? null);
+  // ENDED folds directly: the host can end a game mid-round and the last result may never have played. A later over view (a
+  // re-delivered or mixed-cache FINISHED) has already folded, so it plays no lift either.
+  const result = overPrev || next.phase === "ENDED" ? [] : resultMotions(prev, next, roundDoc ?? null);
 
   const green: Motion[] = [];
   const [numberBefore, numberNow] = [prev.round?.number ?? 0, next.round?.number ?? 0];

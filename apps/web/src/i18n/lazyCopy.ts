@@ -1,5 +1,6 @@
-// The host console's copy (LLD 7 sections 7.5 and 10.1, #165): it lives with the lazy `HostConsole` chunk, not in `en.ts`, so the
-// words of a route no first paint needs stay out of the entry budget. Same keys and same words as `en.ts` would carry.
+// Copy read only by lazy routes (LLD 7 sections 7.5, 7.2 and 10.1, #165): the host console and History own these strings, so they
+// live in this module (shared by both lazy chunks) rather than in `en.ts`, and a route no first paint needs does not spend the
+// entry budget. Same keys and same words as `en.ts` otherwise carries.
 import { format } from "./t";
 
 const COPY = {
@@ -26,7 +27,11 @@ const COPY = {
   "host.reissueAction": "Reissue link",
   "host.reissueNew": "New link for {name}",
   "host.copyLink": "Copy link",
+  "host.removeCard": "Remove card \"{text}\"",
+  "host.removeCardTitle": "Remove \"{text}\"?",
+  "host.removeCardBody": "The card leaves the game for everyone.",
+  "host.removeCardAction": "Remove card",
 } as const;
 
-/** The host console's `t()`: same shape, its own catalogue. */
+/** Lazy routes' `t()`: same shape and format, their own catalogue. */
 export const h = (key: keyof typeof COPY, params?: Record<string, string | number>): string => format(COPY[key], params);
