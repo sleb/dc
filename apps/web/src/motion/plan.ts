@@ -82,7 +82,7 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   // A seat that left fades in place before anything else plays. `withdrawn` means the seat had played this round, not that its
   // card is still in the pool (a host removeCard may already have taken it), so the dissolve also needs the pool to shrink; the
   // diff cannot single out the card without pairing it to a seat, so one in-place dissolve plays per view, never toward a seat.
-  const shrank = (a: number[] | null | undefined, b: number[] | null | undefined) => (a?.length ?? 0) > (b?.length ?? 0);
+  const shrank = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined) => (a?.length ?? 0) > (b?.length ?? 0);
   const poolShrank = shrank(prev.round?.submittedBy, next.round?.submittedBy) || shrank(prev.round?.reveal, next.round?.reveal);
   let withdrew = false;
   for (const p of next.players) {
