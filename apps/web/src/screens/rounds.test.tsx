@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { GameViewLoose, ViewDocLoose } from "@dc/contracts";
 import { TEXT_LIMITS } from "@dc/contracts";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, render as renderUi } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { FIXTURE_NAMES, parsed, roundDoc } from "../../test/fixtures";
+import { tableViewOf } from "../../test/tableFixtures";
 import { screenFor } from "../game/screenFor";
 import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "./Game";
+import { PauseReason } from "./roundUi";
 
 beforeEach(resetSessions);
 
@@ -681,5 +683,54 @@ describe("why the game is paused (#129)", () => {
     expect(en["reject.paused"]).toBe("The game is paused until more players join.");
     const v = await render("paused__host");
     for (const p of live("paused__host").players) expect(v.container.querySelector("main")!.textContent).not.toContain(p.id);
+  });
+});
+
+// V2 (#165; LLD 7 section 7.2, #129): every pause reason variant, from `pause` and players' public status alone.
+describe("the pause reason line at every variant (V2)", () => {
+  const paused = (o: Parameters<typeof tableViewOf>[0], writer = false) => {
+    const { container } = renderUi(<PauseReason view={tableViewOf({ ...o, paused: true }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>} writer={writer} />);
+    return container.textContent!;
+  };
+  const ACTIVE = "The game picks up again once enough players have joined and finished writing. The host can also end it.";
+  const SEATED = "You can keep writing. Play starts once enough players have joined and everyone has finished. The host can also end it.";
+  const WATCH = "Play starts once enough players have joined and everyone has finished writing. The host can also end it.";
+
+  test("too_few_active: one and n more players, each with the active resume line", () => {
+    const one = paused({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" });
+    expect(one).toContain("Waiting for 1 more player");
+    expect(one).toContain(ACTIVE);
+    const many = paused({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", pause: { cause: "too_few_active", needed: 3 } });
+    expect(many).toContain("Waiting for 3 more players");
+    expect(many).toContain(ACTIVE);
+  });
+
+  test("too_few_seated: the writer keeps writing, the watcher gets the seat-neutral line", () => {
+    const o = { n: 4, phase: "WRITING", pause: { cause: "too_few_seated", needed: 1 } } as const;
+    expect(paused(o, true)).toContain(SEATED);
+    expect(paused(o, false)).toContain(WATCH);
+    expect(paused(o, false)).not.toContain("keep writing");
+  });
+
+  test("only you writing is named as you; covered writers are named; otherwise each is listed after the count", () => {
+    const onlyYou = paused({ n: 3, phase: "PLAYING", lateJoiner: true, viewerIndex: 2, pause: { cause: "too_few_active", needed: 1 } });
+    expect(onlyYou).toContain("Waiting for you to finish writing");
+    const covered = paused({ n: 5, phase: "PLAYING", writers: [1, 3], viewerIndex: 2, pause: { cause: "too_few_active", needed: 2 } });
+    expect(covered).toContain("Waiting for Name1 and Name3 to finish writing");
+    expect(covered).not.toContain("more player");
+    const listed = paused({ n: 5, phase: "PLAYING", writers: [1], viewerIndex: 2, pause: { cause: "too_few_active", needed: 3 } });
+    expect(listed).toContain("Waiting for 3 more players");
+    expect(listed).toContain("Name1 is still writing");
+  });
+});
+
+describe("Over without awards (V7)", () => {
+  test("awards null renders the final results with no People's Choice and no podium", async () => {
+    const v = await render("finished__player");
+    const doc = parsed("finished__player");
+    await v.push({ ...doc, version: 60, view: { ...live("finished__player"), awards: null } } as ViewDocLoose);
+    expect(v.container.textContent).toContain("Finished");
+    expect(v.container.textContent).not.toContain("People's Choice");
+    expect(v.container.querySelector("[data-podium]")).toBeNull();
   });
 });

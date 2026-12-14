@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
+import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
@@ -617,5 +618,156 @@ describe("motion in the scene (MO14 to MO16)", () => {
     expect(calls.map((c) => c.transform)).toEqual(Array(3).fill("translate(-1px, 0px)"));
     await v.push(bump(tableView({ n: 5, phase: "LOBBY" }), 11));
     expect(calls.slice(first).map((c) => c.transform)).toEqual(Array(4).fill("translate(-1px, 0px)"));
+  });
+});
+
+// Lobby, pause, departure, displacement, sit out and over scenes (#165; LLD 7 section 7.1a, Scenes). Each is drawn from public
+// fields only, and the pause and over layers are the collapsed/dimmed end state React draws while the stage decorates it.
+type Live = Extract<GameViewLoose, { kind: "live" }>;
+const bumpDoc = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+const tableScene = (c: HTMLElement) => c.querySelector("[data-table-scene]");
+const seatList = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-seat-list]")!;
+const seatOf = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`ol[aria-label='Seats at the table'] > li[data-seat-id='${id}']`);
+const fakeSeen = (resolved = 99) => {
+  const fake = fakeServices();
+  fake.remembered.push({ gameId: G, role: "seat", name: "Me", lastOpenedAt: 1, lastSeenResolved: resolved, lastWaitingOnMe: false, lastSeenAt: 1 });
+  return fake;
+};
+
+describe("lobby scene (V1)", () => {
+  test("the host's settings and Start stay in the lobby screen inside the scene", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "lobby__host");
+    const scene = tableScene(v.container)!;
+    const screen = scene.querySelector("[data-screen='lobby']")!;
+    expect(scene.contains(v.getByRole("button", { name: "Start game" }))).toBe(true);
+    expect(screen.contains(v.getByLabelText("Score target"))).toBe(true);
+  });
+
+  test("seats render in joinOrder, at slots 0 to N-1", async () => {
+    const v = await scene({ n: 5, phase: "LOBBY" });
+    expect(seats(v.container).map((li) => li.dataset["seatId"])).toEqual([0, 1, 2, 3, 4].map(pid));
+    seats(v.container).forEach((li, i) => expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`));
+    expect(seats(v.container).map((li) => li.dataset["slot"])).toEqual(["0", "1", "2", "3", "4"]);
+  });
+});
+
+describe("pause scene (V2)", () => {
+  const playing = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+  test("a pause dims the felt and the seat list by opacity only, keeping every slot and position", async () => {
+    const v = await scene(playing);
+    const before = seats(v.container).map((li) => [li.dataset["seatId"], li.dataset["slot"], li.style.left, li.style.top]);
+    await v.push(bumpDoc(tableView({ ...playing, paused: true }), 10));
+    expect(v.container.querySelector("[data-felt]")!.className).toContain("opacity-50");
+    expect(seatList(v.container).className).toContain("opacity-50");
+    expect(v.container.querySelector("[data-screen-wrap]")!.className).not.toContain("opacity-50");
+    expect(v.container.querySelector("[data-layer='pause']")!.getAttribute("data-active")).toBe("true");
+    expect(seats(v.container).map((li) => [li.dataset["seatId"], li.dataset["slot"], li.style.left, li.style.top])).toEqual(before);
+  });
+
+  test("a resume undims the table and plays the new view's plan", async () => {
+    const v = await scene(playing);
+    await v.push(bumpDoc(tableView({ ...playing, paused: true }), 10));
+    await v.push(bumpDoc(tableView({ ...playing, played: [0] }), 11));
+    expect(v.container.querySelector("[data-felt]")!.className).not.toContain("opacity-50");
+    expect(seatList(v.container).className).not.toContain("opacity-50");
+    expect(v.container.querySelector("[data-layer='pause']")!.getAttribute("data-active")).toBe("false");
+    expect(v.container.querySelectorAll("[data-area='pool'] [data-pool-card]")).toHaveLength(1);
+  });
+});
+
+describe("departure scene (V3)", () => {
+  const judging = { n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3] } as const;
+  test("a leaver greys in place at the slot it held and says why", async () => {
+    const v = await scene(judging);
+    const slot = seatOf(v.container, pid(3))!.dataset["slot"];
+    const [left, top] = [seatOf(v.container, pid(3))!.style.left, seatOf(v.container, pid(3))!.style.top];
+    await v.push(bumpDoc(tableView({ ...judging, departed: [3], revealOrder: [0, 1] }), 10));
+    const seat = seatOf(v.container, pid(3))!;
+    expect(seat.dataset["slot"]).toBe(slot);
+    expect([seat.style.left, seat.style.top]).toEqual([left, top]);
+    expect(seat.hasAttribute("data-departed")).toBe(true);
+    expect(seat.querySelector("[data-caption]")!.textContent).toBe("Left, card withdrawn");
+    expect(seat.querySelector("[data-avatar-fade]")!.className).toContain("grayscale");
+    expect(v.container.querySelector("[data-layer='departure']")!.getAttribute("data-active")).toBe("true");
+  });
+
+  test("removed and a withdrawn card each say so, from status and departure alone", async () => {
+    const doc = tableView(judging);
+    const view = doc.view as Live;
+    const withSeat = (status: "left" | "removed", withdrawn: boolean) =>
+      ({ ...view, players: view.players.map((p) => (p.id === pid(3) ? { ...p, status, departure: { round: 2, withdrawn } } : p)) });
+    const removed = await scene({ ...judging, departed: [3], withdrawn: [] });
+    await removed.push(bumpDoc({ ...doc, view: withSeat("removed", false) } as ViewDocLoose, 10));
+    expect(seatOf(removed.container, pid(3))!.querySelector("[data-caption]")!.textContent).toBe("Removed");
+    const left = await scene({ ...judging, departed: [3], withdrawn: [] });
+    await left.push(bumpDoc({ ...doc, view: withSeat("left", false) } as ViewDocLoose, 10));
+    expect(seatOf(left.container, pid(3))!.querySelector("[data-caption]")!.textContent).toBe("Left");
+  });
+
+  test("the #126 notice still names the leaver in the same view", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
+    await v.push(tableView({ ...judging, departed: [3], revealOrder: [0, 1] }));
+    expect(v.container.textContent).toContain("Name3 left; their card was withdrawn");
+  });
+});
+
+describe("displacement at ten seats (V4)", () => {
+  test("a joiner takes the displaced holder's slot, and the holder is not drawn", async () => {
+    const v = await scene({ n: 10, phase: "PLAYING", departed: [4] });
+    expect(seats(v.container)).toHaveLength(10);
+    await v.push(bumpDoc(tableView({ n: 11, phase: "PLAYING", departed: [4] }), 10));
+    expect(seats(v.container)).toHaveLength(10);
+    expect(seats(v.container).map((li) => li.querySelector("[data-seat-name]")!.textContent)).not.toContain("Name4");
+    expect(seatOf(v.container, pid(4))).toBeNull();
+    const joiner = seatOf(v.container, pid(10))!;
+    expect(joiner.dataset["slot"]).toBe("4");
+    expect(joiner.querySelector("[data-seat-name]")!.textContent).toContain("Name10");
+  });
+});
+
+describe("sit out and spectator scenes (V5)", () => {
+  test("the viewer sitting out reads the existing dealt-in-next-round copy on their own seat", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-sitting-out");
+    expect(v.container.querySelector("[data-screen='sitOut']")).not.toBeNull();
+    expect(v.container.querySelector("[data-viewer] [data-caption]")!.textContent).toBe("Dealt in next round");
+    expect(v.container.textContent).toContain("You're sitting this round out");
+  });
+
+  test("a spectator's table carries the banner, and a disabled spectator doc shows the copy with no table", async () => {
+    const spectator = await renderGame(<GameBody gameId={G} />, "submitting__spectator");
+    expect(spectator.container.querySelector("[data-banner='spectating']")).not.toBeNull();
+    expect(tableScene(spectator.container)).not.toBeNull();
+    const disabled = await renderGame(<GameBody gameId={G} />, null, { fake: fakeServices() });
+    await disabled.push({ ...parsed("lobby__spectator"), view: null } as ViewDocLoose);
+    expect(disabled.container.textContent).toContain("Spectating isn't available");
+    expect(tableScene(disabled.container)).toBeNull();
+  });
+});
+
+describe("over scene (V7)", () => {
+  test("the felt is the collapse, not a second podium, and the screen keeps the open list", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
+    const felt = v.container.querySelector("[data-felt]")!;
+    expect(felt.className).toContain("opacity-0");
+    expect(felt.querySelector("[data-podium]")).toBeNull();
+    expect(v.container.querySelector("main [data-podium]")).not.toBeNull();
+    expect(v.container.querySelector("main")!.textContent).toContain("3 rounds played");
+  });
+
+  test("no result card is drawn on the over base, even with the round doc loaded", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
+    await act(async () => {
+      v.f.listener("rounds").next(snap(roundDoc(3)));
+      await flush();
+    });
+    expect(v.container.querySelector("[data-result-card]")).toBeNull();
+    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+  });
+
+  test("ENDED folds without a winner", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "ended__player", { fake: fakeSeen() });
+    expect(v.container.textContent).toContain("The host ended this game");
+    expect(v.container.textContent).not.toContain("Winner:");
+    expect(v.container.querySelector("[data-felt]")!.className).toContain("opacity-0");
   });
 });

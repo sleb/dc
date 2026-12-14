@@ -14,6 +14,8 @@ export type TableViewOptions = {
   phase: "LOBBY" | "WRITING" | "PLAYING" | "FINISHED" | "ENDED";
   roundPhase?: "SUBMITTING" | "JUDGING";
   paused?: boolean;
+  /** The pause reason (#129); read only when `paused` is true (default: `too_few_active`, needed 1). */
+  pause?: { cause: "too_few_active" | "too_few_seated"; needed: number };
   /** Indices of seats that left after the lobby (status `left`, departure in round 2). */
   departed?: number[];
   audience?: "player" | "spectator" | "host";
@@ -21,6 +23,8 @@ export type TableViewOptions = {
   viewerIndex?: number;
   /** The last seat joined late: status `writing` during PLAYING. */
   lateJoiner?: boolean;
+  /** Indices with status `writing` during PLAYING (late joiners, for the pause reason lines). */
+  writers?: number[];
   /** Seats (WRITING only) that finished writing: status `ready`, no progress unless `readyKeepsProgress` (#160). */
   ready?: number[];
   /** Ready seats keep a non-null `progress` (as a stale or partial doc might), so only the status keeps the meter off (#160). */
@@ -50,7 +54,7 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
   const judge = 1;
   const departed = new Set(o.departed ?? []);
   const playing = phase === "PLAYING";
-  const writingNow = (i: number) => phase === "WRITING" || (playing && o.lateJoiner === true && i === n - 1);
+  const writingNow = (i: number) => phase === "WRITING" || (playing && (o.lateJoiner === true && i === n - 1 || o.writers?.includes(i) === true));
   const writingSeat = (i: number) => writingNow(i) && !departed.has(i) && !(o.ready?.includes(i) === true);
   const progressSeat = (i: number) => writingSeat(i) || (o.readyKeepsProgress === true && o.ready?.includes(i) === true && phase === "WRITING");
   const players = Array.from({ length: n }, (_, i) => ({
@@ -74,10 +78,10 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
         reveal: o.roundPhase === "JUDGING" ? revealed : null,
       }
     : null;
-  const turn = phase === "LOBBY" ? "lobby" : phase === "WRITING" ? "write" : playing ? (viewer === judge ? "wait" : o.viewerSubmitted === true ? "submitted" : "submit") : "over";
+  const turn = phase === "LOBBY" ? "lobby" : phase === "WRITING" ? "write" : playing ? (o.paused === true ? "paused" : viewer === judge ? "wait" : o.viewerSubmitted === true ? "submitted" : "submit") : "over";
   const live = {
     kind: "live", gameId: "gameaaaaaaaaaaaaaaaa", version: 9, phase, paused: o.paused === true,
-    pause: o.paused === true ? { cause: "too_few_active", needed: 1 } : null,
+    pause: o.paused === true ? { cause: o.pause?.cause ?? "too_few_active", needed: o.pause?.needed ?? 1 } : null,
     settings: { targetOverride: null, profanity: "on", pack: "family", variants: { pitch: true, writeIn: false, redraw: false, peoplesChoice: false }, spectators: { enabled: true, vote: false } },
     target: 8, targetFrozen: phase !== "LOBBY", writeCounts: null, players, waitingOn: [], round,
     resolved: playing ? 1 : 0, winnerId: phase === "FINISHED" ? pid(0) : null, awards: null,

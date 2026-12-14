@@ -11,7 +11,7 @@ type Live = Extract<GameViewLoose, { kind: "live" }>;
 type Patch = { phase?: string; round?: Partial<NonNullable<Live["round"]>> | null; hand?: number; players?: Live["players"]; paused?: boolean; resolved?: number };
 const view = (o: TableViewOptions, patch: Patch = {}): GameViewLoose => {
   const base = tableViewOf(o) as Live;
-  const next = { ...base, ...(patch.phase !== undefined && { phase: patch.phase }), ...(patch.players !== undefined && { players: patch.players }), ...(patch.resolved !== undefined && { resolved: patch.resolved }) } as Live;
+  const next = { ...base, ...(patch.phase !== undefined && { phase: patch.phase }), ...(patch.players !== undefined && { players: patch.players }), ...(patch.resolved !== undefined && { resolved: patch.resolved }), ...(patch.paused !== undefined && { paused: patch.paused }) } as Live;
   if (patch.round === null) (next as { round: unknown }).round = null;
   else if (patch.round !== undefined) (next as { round: unknown }).round = { ...base.round!, ...patch.round };
   if (patch.hand !== undefined && next.audience === "player") {
@@ -293,13 +293,106 @@ describe("departure and dissolve (V6)", () => {
     expect(kindsNow.filter((k) => k === "departFade")).toHaveLength(2);
     expect(kindsNow.filter((k) => k === "dissolve")).toHaveLength(1);
   });
-  test("the step order is departure, scene, result, green, deal, pool, reveal", () => {
-    expect(STEP_ORDER).toEqual(["departure", "scene", "result", "green", "deal", "pool", "reveal"]);
+  test("the step order is departure, scene, result, green, deal, pool, reveal, fold", () => {
+    expect(STEP_ORDER).toEqual(["departure", "scene", "result", "green", "deal", "pool", "reveal", "fold"]);
     const before = view({ ...JUDGING, played: [0] });
     const after = view({ ...SUBMITTING, played: [0, 1, 3], departed: [4] });
     expect(planMotion(before, after).map((s) => s.step)).toEqual(["departure", "scene", "pool"]);
   });
 });
+
+// V2 (#165; LLD 7 section 7.1a, Scenes pause): the table dims by opacity only, in the scene step, with no layout motion.
+describe("pause dim (V2)", () => {
+  const paused = (on: boolean) => view({ ...SUBMITTING, paused: on });
+  test("pausing and resuming each play one 250 ms dim in the scene step, and nothing else", () => {
+    const dim: Motion = { kind: "dim", on: true, delay: 0, duration: 250, easing: "ease-out" };
+    const onPlan = planMotion(view({ ...SUBMITTING }), paused(true));
+    expect(onPlan.map((s) => s.step)).toEqual(["scene"]);
+    expect(all(onPlan)).toEqual([dim]);
+    expect(all(planMotion(paused(true), view({ ...SUBMITTING })))).toEqual([{ ...dim, on: false }]);
+    // No fade, glide, seat or card motion plays with the dim.
+    expect(kinds(onPlan)).toEqual(["dim"]);
+    expect(all(planMotion(paused(true), paused(true)))).toEqual([]);
+  });
+  test("a pause that accompanies a departure plays the departure step first, then the dim", () => {
+    const plan = planMotion(view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0], departed: [3], paused: true }));
+    expect(plan.map((s) => s.step)).toEqual(["departure", "scene"]);
+    expect(kinds(plan)).toEqual(["departFade", "dim"]);
+  });
+});
+
+// V4 (#165; LLD 7 section 7.1a, Slots): a joiner at the 10-seat limit takes the displaced holder's slot and fades in; no glide.
+describe("displacement at ten seats (V4)", () => {
+  const ten = (n: number, departed: number[] = []) => view({ ...PLAYING, n, departed });
+  const joined = (before: GameViewLoose, id: string, joinOrder: number): GameViewLoose => {
+    const live = before as Live;
+    return { ...live, players: [...live.players, { ...live.players[0]!, id, joinOrder, isHost: false, status: "active", departure: null }] };
+  };
+  test("the eleventh entry keeps N and fades in once, with no glide", () => {
+    const before = ten(10, [4]);
+    const after = joined(before, pid(10), 10);
+    expect(assignSlots((before as Live).players).n).toBe(10);
+    expect(assignSlots((after as Live).players).n).toBe(10);
+    const plan = planMotion(before, after);
+    expect(plan.map((s) => s.step)).toEqual(["scene"]);
+    expect(all(plan)).toEqual([{ kind: "seatFade", id: pid(10), delay: 0, duration: 250, easing: "ease-out" }]);
+    expect(kinds(plan)).not.toContain("glide");
+  });
+  test("a join that raises N still glides its existing seats and fades no one (ruling 9)", () => {
+    const plan = planMotion(view({ ...PLAYING, n: 5 }), view({ ...PLAYING, n: 6 }));
+    expect(kinds(plan)).toEqual(Array(5).fill("glide"));
+  });
+});
+
+// V6 (#165; LLD 7 section 7.1a, Scenes over): FINISHED plays the last result, then exactly one fold; ENDED folds directly.
+describe("the over fold (V6)", () => {
+  const fold = { kind: "fold", delay: 0, duration: 400, easing: "ease-out" } as const;
+  const winning = (phase: string, resolved: number) => view({ n: 5, phase }, { resolved });
+  test("FINISHED from PLAYING with a resolving round plays the result step, then one fold, and no scene fade", () => {
+    const before = view({ ...JUDGING, played: [0, 2, 3], scores: { 0: 0, 3: 3 } }, { resolved: 1 });
+    const after = winning("FINISHED", 2);
+    const won = revealIds(before)[0]!;
+    const plan = planMotion(before, after, roundDoc(2, { winnerCardId: won, winnerId: pid(0) }));
+    expect(plan.map((s) => s.step)).toEqual(["result", "fold"]);
+    expect(kinds(plan).filter((k) => k === "fold")).toHaveLength(1);
+    expect(all(plan).at(-1)).toEqual(fold);
+    expect(kinds(plan)).not.toContain("fade");
+    expect(planMs(plan)).toBe(750 + 400);
+    expect(planMs(capPlan(plan))).toBeLessThanOrEqual(CAP_MS);
+  });
+  test("a FINISHED view whose resolved did not rise folds alone", () => {
+    expect(all(planMotion(view({ ...SUBMITTING }), winning("FINISHED", 1)))).toEqual([fold]);
+  });
+  test("ENDED folds directly with no result, even when resolved rose", () => {
+    const before = view({ ...JUDGING, played: [0, 2, 3], scores: { 3: 3 } }, { resolved: 1 });
+    const after = winning("ENDED", 2);
+    const plan = planMotion(before, after, roundDoc(2, { winnerCardId: revealIds(before)[0]! }));
+    expect(plan.map((s) => s.step)).toEqual(["fold"]);
+    expect(all(plan)).toEqual([fold]);
+  });
+  test("fold is the last step; a later view of the same over phase plans nothing", () => {
+    expect(STEP_ORDER.at(-1)).toBe("fold");
+    const finished = winning("FINISHED", 3);
+    expect(planMotion(finished, finished)).toEqual([]);
+    const ended = winning("ENDED", 2);
+    expect(planMotion(ended, ended)).toEqual([]);
+    expect(planMotion(view({ ...SUBMITTING }), winning("FINISHED", 1)).map((s) => s.step)).toEqual(["fold"]);
+  });
+  test("no pool, reveal or winner-lift motion plays on the over base, whatever round the view still carries", () => {
+    const before = view({ ...JUDGING, played: [0, 2, 3] }, { resolved: 3 });
+    const base = before as Live;
+    const after = {
+      ...base, phase: "FINISHED",
+      round: { ...base.round!, submittedBy: [pid(0), pid(1), pid(2), pid(3)], reveal: [...base.round!.reveal!, { submissionId: "c_0000000new", text: "a new card", pitch: null }] },
+    } as Live;
+    const plan = planMotion(before, after);
+    expect(kinds(plan)).toEqual(["fold"]);
+    expect(kinds(plan)).not.toContain("poolArrive");
+    expect(kinds(plan)).not.toContain("revealFlip");
+    expect(kinds(plan)).not.toContain("winnerLift");
+  });
+});
+
 
 describe("pool anonymity in the plan (V7)", () => {
   // Review 4908998781: the check is derived from the plan (pool slots) and the views (reveal order), not from the fixture's

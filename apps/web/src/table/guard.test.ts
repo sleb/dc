@@ -9,8 +9,9 @@ const DIR = new URL(".", import.meta.url).pathname;
 const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
-/** Names of private or non-whitelisted view fields. `round.reveal` is public at judging (6.7) and read by `selectTable.ts` alone. */
-const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.talk\b/, /\.you\.(?!playerId\b)\w+/];
+/** Names of private or non-whitelisted view fields. `round.reveal` is public at judging (6.7) and read by `selectTable.ts` alone.
+ *  `you.turn` is the one own field the table reads (6.8, the sit-out seat); `awards` and `winnerId` are the Over screen's, never the felt's. */
+const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.talk\b/, /\.awards\b/, /\.winnerId\b/, /\.you\.(?!playerId\b|turn\b)\w+/];
 export const violations = (text: string): string[] => FORBIDDEN.filter((re) => re.test(strip(text))).map(String);
 export const readsReveal = (text: string): boolean => /\.reveal\b/.test(strip(text));
 
@@ -21,6 +22,11 @@ describe("table privacy guard (V5)", () => {
     expect(violations("view.you.yourSubmission.text")).not.toEqual([]);
     expect(violations("// view.you.hand in a comment only")).toEqual([]);
     expect(violations("round.reveal.map((c) => c.text)")).toEqual([]);
+    expect(violations("view.you.turn")).toEqual([]);
+    expect(violations("view.you.playerId")).toEqual([]);
+    // The felt never reads the Over screen's fields (V10, 6.8).
+    expect(violations("view.awards.podium")).not.toEqual([]);
+    expect(violations("view.winnerId")).not.toEqual([]);
     expect(readsReveal("round.reveal.map((c) => c.submissionId)")).toBe(true);
     expect(readsReveal("[data-pool-card]")).toBe(false);
   });

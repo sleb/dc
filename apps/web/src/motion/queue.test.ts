@@ -104,3 +104,19 @@ describe("baseline rule (MO12)", () => {
     expect(queue.offer(live(written(4, 6), 1)).length).toBe(1);
   });
 });
+
+// V2 (#165; LLD 7 section 7.1a, Scene pause): a pause finishes the running plan at once and plays only the dim; a resume plays
+// the new view's plan.
+describe("the pause through the queue (V2)", () => {
+  test("a pause finishes the running plan, plays the dim, and a resumed view plays its own plan", () => {
+    const { queue, log } = harness();
+    const playing = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+    queue.offer(live(at(tableViewOf({ ...playing, played: [0] }), 5)));
+    queue.offer(live(at(tableViewOf({ ...playing, played: [0, 1] }), 6)));
+    const pause = queue.offer(live(at(tableViewOf({ ...playing, played: [0, 1], paused: true }), 7)));
+    expect(log[0]!.finished).toBe(true);
+    expect(pause.flatMap((s) => s.motions).map((m) => m.kind)).toEqual(["dim"]);
+    const resumed = queue.offer(live(at(tableViewOf({ ...playing, played: [0, 1, 3] }), 8)));
+    expect(resumed.flatMap((s) => s.motions).map((m) => m.kind)).toEqual(["dim", "poolArrive"]);
+  });
+});
