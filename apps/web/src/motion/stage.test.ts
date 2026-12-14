@@ -239,6 +239,49 @@ describe("stage motion properties and read/write order (A5)", () => {
   });
 });
 
+// Follow-up 7691659215 (6.9): the FINISHED view keeps React's folded end state, but the last lift and tick must be visible.
+// The stage holds the felt at opacity 1 from the plan's start until the fold begins, then the fold fades 1 to 0; without a
+// result step (ENDED) or off the over base the hold is not added. Happy-dom has no CSS, so visibility here is the felt's
+// animation interval covering the result step and starting at 0.
+describe("the final lift is visible on the over base (follow-up 7691659215)", () => {
+  const result = (duration: number): Motion => ({ kind: "winnerLift", submissionId: "c_w", delay: 0, duration, easing: "ease-out" });
+  const fold = (): Motion => ({ kind: "fold", delay: 0, duration: 400, easing: "ease-out" });
+  const feltCalls = () => calls.filter((call) => call.el === root.querySelector("[data-felt]"));
+  beforeEach(() => {
+    root.setAttribute("data-base", "over");
+    const felt = el(`<div data-felt></div>`);
+    el(`<div data-result-card="c_w"></div>`);
+    boxes.set(felt, { left: 0, top: 0, width: 300, height: 300 });
+    boxes.set(root.querySelector("[data-result-card='c_w']")!, { left: 0, top: 0, width: 300, height: 90 });
+  });
+
+  test("a result step on the over base holds the felt at opacity 1 until the fold, which fades 1 to 0", () => {
+    playPlan([{ step: "result", motions: [result(500)] }, { step: "fold", motions: [fold()] }], deps());
+    const [hold, collapse] = feltCalls();
+    expect(hold!.keyframes).toEqual([{ opacity: 1 }, { opacity: 1 }]);
+    expect(hold!.options.delay).toBe(0);
+    expect(hold!.options.duration).toBe(500);
+    expect(collapse!.keyframes.map((k) => k["opacity"])).toEqual([1, 0]);
+    expect(collapse!.options.delay).toBe(500);
+  });
+
+  test("the hold covers every step before the fold, so the lift and tick play over a visible table", () => {
+    playPlan([{ step: "result", motions: [result(500)] }, { step: "green", motions: [{ kind: "greenFlip", delay: 0, duration: 400, easing: "ease-in-out" }] }, { step: "fold", motions: [fold()] }], deps());
+    const [hold, collapse] = feltCalls();
+    expect(hold!.options.duration).toBe(900);
+    expect(collapse!.options.delay).toBe(900);
+  });
+
+  test("no hold without a result step (ENDED), and none off the over base", () => {
+    playPlan([{ step: "fold", motions: [fold()] }], deps());
+    expect(feltCalls()).toHaveLength(1);
+    root.setAttribute("data-base", "judging");
+    calls.length = 0;
+    playPlan([{ step: "result", motions: [result(500)] }, { step: "fold", motions: [fold()] }], deps());
+    expect(feltCalls()).toHaveLength(1);
+  });
+});
+
 describe("stage plays, reveal and result", () => {
   const seat = (id: string, box: Box) => {
     const node = el(`<li data-seat data-seat-id="${id}"><div data-avatar-fade></div><div><span data-score>Score 3</span></div></li>`);

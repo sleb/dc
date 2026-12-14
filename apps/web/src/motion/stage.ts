@@ -74,6 +74,17 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
   }
 
   const boxAt = (m: Motion, i = 0): Box | null => measured.get(m)?.[i] ?? null;
+
+  // Follow-up 7691659215: React draws the over base's felt folded (`opacity-0`), but the last winner lift and tick must be
+  // visible. Hold the felt at opacity 1 from the plan's start until the fold begins; the fold then fades 1 to 0, and when the
+  // hold ends (or is cancelled) React's folded end state applies again.
+  const feltEl = d.root.querySelector("[data-felt]");
+  const resultStep = plan.some((s) => s.step === "result" && s.motions.length > 0);
+  const beforeFold = plan.filter((s) => s.step !== "fold").reduce((ms, s) => ms + stepMs(s), 0);
+  if (d.root.getAttribute("data-base") === "over" && resultStep && feltEl !== null && beforeFold > 0) {
+    anims.push(d.animate(feltEl, [{ opacity: 1 }, { opacity: 1 }], { duration: beforeFold, delay: 0, easing: CURVE["ease-out"], fill: "backwards" }));
+  }
+
   let offset = 0;
   for (const step of plan) {
     for (const m of step.motions) {
