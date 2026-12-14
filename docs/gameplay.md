@@ -67,6 +67,7 @@ The judge decides purely on taste: funniest, most fitting, most surprising. Ther
 - The winner of a round gets 1 point (the green card).
 - The judge never scores in a round they judge and never submits a card.
 - Submissions stay anonymous until the judge picks, so the judge can't favor friends.
+- Anonymity is the promise, not concealment: once judging starts every played card is face-up and readable by everyone at the table and by spectators. What the game protects is that nobody knows who wrote which card before the reveal (#149, decision #175(a)).
 - A judge can't pick a card they didn't see: all submitted cards must be shown before choosing.
 
 ## Winning the game
