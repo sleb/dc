@@ -61,6 +61,19 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
   // a pool slot, never a seat.
   const poolCards = [...d.root.querySelectorAll<HTMLElement>("[data-pool-card]")];
 
+  // Every layout read happens before the first animation is scheduled (A5), so one plan cannot interleave reads and writes and
+  // force a synchronous layout per motion. The DOM is already React's end state, so the boxes are final here.
+  const boxOf = (el: Element | null): Box | null => (el === null ? null : d.rect(el));
+  const measured = new Map<Motion, Array<Box | null>>();
+  for (const step of plan) for (const m of step.motions) {
+    if (m.kind === "fold") measured.set(m, [boxOf(d.root.querySelector("[data-felt]"))]);
+    else if (m.kind === "glide") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id)))]);
+    else if (m.kind === "deal") measured.set(m, [boxOf(d.root.querySelector(q("data-card-id", m.cardId)))]);
+    else if (m.kind === "poolArrive") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id))), boxOf(poolCards[m.index] ?? null)]);
+    else if (m.kind === "revealFlip") measured.set(m, [boxOf(d.root.querySelector(q("data-pool-card", m.submissionId)))]);
+  }
+
+  const boxAt = (m: Motion, i = 0): Box | null => measured.get(m)?.[i] ?? null;
   let offset = 0;
   for (const step of plan) {
     for (const m of step.motions) {
@@ -72,36 +85,38 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         for (const el of d.root.querySelectorAll("[data-felt], [data-avatar-fade], [data-outline]")) tween(el, [{ opacity: a }, { opacity: b }], offset, m);
       } else if (m.kind === "fold") {
         // The felt collapses (Scene over): React draws it hidden on the over base, so the fold is the last thing the table does.
-        const felt = d.root.querySelector("[data-felt]");
-        const box = felt === null ? null : d.rect(felt);
-        if (felt === null || box === null || !SHOWN(box)) continue;
-        tween(felt, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.9)" }], offset, m);
+        const box = boxAt(m);
+        if (box === null || !SHOWN(box)) continue;
+        tween(d.root.querySelector("[data-felt]")!, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.9)" }], offset, m);
       } else if (m.kind === "seatFade") fadeIn(d.root.querySelector(q("data-seat-id", m.id)), offset, m);
       else if (m.kind === "departFade") {
-        // Into the committed grey of a departed seat (the avatar keeps `opacity-60 grayscale`): the end state is React's.
+        // Into the committed grey of a departed seat (React already draws `opacity-60 grayscale`): only the fade to that state
+        // is animated, so the transform is the end state and no filter tween runs.
         const avatar = d.root.querySelector(`${q("data-seat-id", m.id)} [data-avatar-fade]`);
-        if (avatar !== null) tween(avatar, [{ opacity: 1, filter: "grayscale(0)" }, { opacity: 0.6, filter: "grayscale(1)" }], offset, m);
+        if (avatar !== null) tween(avatar, [{ opacity: 1 }, { opacity: 0.6 }], offset, m);
       } else if (m.kind === "dissolve") {
         // In place over the pool, never toward a seat: a withdrawn card leaving the pool takes no author with it.
         if (poolBox === null || !SHOWN(poolBox)) continue;
         const node = flight("motion", "dissolve", poolBox, "rounded-lg border border-card-red-text bg-card-red");
         tween(node, [{ opacity: 1 }, { opacity: 0 }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "meter") {
+        // `scaleX` on the fill (transform only): the fill's width is React's, set from the same ratio, so the end state is drawn
+        // before the tween and `origin-left` makes the scale grow from the start.
         const fill = d.root.querySelector(`${q("data-seat-id", m.id)} [data-meter-fill]`);
-        if (fill !== null) tween(fill, [{ width: `${m.from * 100}%` }, { width: `${m.to * 100}%` }], offset, m);
+        if (fill !== null) tween(fill, [{ transform: `scaleX(${m.from})` }, { transform: `scaleX(${m.to})` }], offset, m);
       } else if (m.kind === "glide") {
         const seat = d.root.querySelector(q("data-seat-id", m.id));
+        const now = boxAt(m);
         const was = d.before?.get(m.id);
-        if (seat === null || was === undefined) continue;
-        const [dx, dy] = [was.left - d.rect(seat).left, was.top - d.rect(seat).top];
+        if (seat === null || now === null || was === undefined) continue;
+        const [dx, dy] = [was.left - now.left, was.top - now.top];
         if (dx !== 0 || dy !== 0) tween(seat, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0px, 0px)" }], offset, m);
       } else if (m.kind === "greenFlip") {
         if (greenBox === null || !SHOWN(greenBox)) continue;
         const node = flight("motion", "green-flip", greenBox, "rounded-t-[26px] rounded-b-lg bg-card-green");
         tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "deal") {
-        const card = d.root.querySelector(q("data-card-id", m.cardId));
-        const box = card === null ? null : d.rect(card);
+        const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
         // From the felt's green area when it has a box, else from just above the card.
         const [from, to] = [greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 }, centre(box)];
@@ -111,16 +126,15 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         // Face down from the seat to its pool slot: the drawn node is over the slot and carries no seat attribute, and the seat is
         // only the flight's origin, read here and never written anywhere.
         const [seat, card] = [d.root.querySelector(q("data-seat-id", m.id)), poolCards[m.index] ?? null];
-        const box = card === null ? null : d.rect(card);
+        const [seatBox, box] = [boxAt(m, 0), boxAt(m, 1)];
         // Only an empty face-down slot may receive a flight: a face-up reveal card at that index would pair a seat with a card.
-        if (seat === null || card === null || box === null || !SHOWN(box) || !card.hasAttribute("data-pool-facedown")) continue;
-        const [from, to] = [centre(d.rect(seat)), centre(box)];
+        if (seat === null || card === null || seatBox === null || box === null || !SHOWN(box) || !card.hasAttribute("data-pool-facedown")) continue;
+        const [from, to] = [centre(seatBox), centre(box)];
         const node = flight("flight", "pool", box, "rounded-lg border border-card-red-text bg-card-red");
         tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "revealFlip") {
         // Keyed by submissionId only, over the pool card the pool rebuild put there in reveal order.
-        const card = d.root.querySelector(q("data-pool-card", m.submissionId));
-        const box = card === null ? null : d.rect(card);
+        const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
         const node = flight("motion", "reveal-flip", box, "rounded-lg border border-card-red-text bg-card-red");
         tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();

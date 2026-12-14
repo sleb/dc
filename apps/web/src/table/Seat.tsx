@@ -10,7 +10,7 @@ function Meter({ name, meter, h }: { name: string; meter: NonNullable<SeatModel[
   const { saved, target } = meter;
   return (
     <div role="meter" aria-label={t("table.meterName", { name })} aria-valuemin={0} aria-valuemax={target.red} aria-valuenow={Math.min(saved.red, target.red)} style={{ height: h }} className="w-full shrink-0 overflow-hidden rounded-full border border-muted">
-      <div data-meter-fill className="h-full bg-muted" style={{ width: `${target.red === 0 ? 0 : Math.min(100, (100 * saved.red) / target.red)}%` }} />
+      <div data-meter-fill className="h-full origin-left bg-muted" style={{ width: `${target.red === 0 ? 0 : Math.min(100, (100 * saved.red) / target.red)}%` }} />
     </div>
   );
 }
