@@ -1,4 +1,4 @@
-// Judge waiting (LLD 7 section 7.2): the judge sees the green card and who has played; closing early is the host's alone (#114).
+// Judge waiting (LLD 7 section 7.2): the judge line and the green card; who has played is on the seats; closing early is the host's alone (#114).
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";

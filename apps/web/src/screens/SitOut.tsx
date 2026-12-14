@@ -1,4 +1,4 @@
-// Sitting out (LLD 7 section 7.2): the green card, progress and the next-round promise.
+// Sitting out (LLD 7 section 7.2): the green card, the judge line and the next-round promise.
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
