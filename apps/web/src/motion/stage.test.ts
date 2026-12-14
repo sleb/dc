@@ -149,7 +149,7 @@ describe("stage plays, reveal and result", () => {
     return node;
   };
   const pool = (id: string, box: Box) => {
-    const node = el(`<div data-pool-card="${id}"></div>`, root.querySelector("[data-area='pool']") ?? el(`<div data-area="pool"></div>`));
+    const node = el(`<div data-pool-card="${id}"${id === "" ? " data-pool-facedown" : ""}></div>`, root.querySelector("[data-area='pool']") ?? el(`<div data-area="pool"></div>`));
     boxes.set(node, box);
     return node;
   };
@@ -181,7 +181,17 @@ describe("stage plays, reveal and result", () => {
     expect(layer.children).toHaveLength(0);
   });
 
-  test("a reveal flip is drawn over the pool card keyed by its submission id, 300 ms ease-in-out", () => {
+  // Review 4908998307: a face-up reveal card at the arrival slot must never receive a seat flight (WC5); the pool rebuild
+  // replaces the face-down cards, so a flight over one would pair a seat with a card before pickWinner.
+  test("a pool arrival ignores a face-up card at that slot, so a race cannot pair a seat with a revealed card", () => {
+    seat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    pool("c_s0", { left: 160, top: 320, width: 24, height: 34 });
+    playPlan([{ step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, delay: 0, duration: 300, easing: "ease-out" }] }], deps());
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("a reveal flip is drawn over the pool card keyed by its submission id, never by its index, 300 ms ease-in-out", () => {
+    pool("c_s9", { left: 40, top: 330, width: 24, height: 34 });
     pool("c_s0", { left: 120, top: 330, width: 24, height: 34 });
     playPlan([{ step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, delay: 120, duration: 300, easing: "ease-in-out" }] }], deps());
     const node = layer.querySelector<HTMLElement>("[data-motion='reveal-flip']")!;

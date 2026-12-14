@@ -37,6 +37,8 @@ export type TableViewOptions = {
   revealOrder?: number[];
   /** Replaces the generated scores (index to score); a leaver's score can fall this way. */
   scores?: Record<number, number>;
+  /** Indices whose departure withdrew a card (default: the leaver at index 3, as the 6.7 fixtures first had it). */
+  withdrawn?: number[];
 };
 
 const card = (id: string) => `c_${id.padEnd(10, "0")}`.slice(0, 12);
@@ -56,7 +58,7 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
     status: departed.has(i) ? "left" : o.ready?.includes(i) === true && phase === "WRITING" ? "ready" : writingNow(i) ? "writing" : "active",
     isHost: i === 0, score: o.scores?.[i] ?? (departed.has(i) ? 0 : i % 4),
     cardsLeft: writingSeat(i) ? { red: 41 + i, green: 0 } : null,
-    departure: departed.has(i) ? { round: 2, withdrawn: i === 3 } : null,
+    departure: departed.has(i) ? { round: 2, withdrawn: o.withdrawn?.includes(i) ?? i === 3 } : null,
     progress: progressSeat(i) ? { saved: { red: o.saved?.[i] ?? 3, green: 0 }, target: { red: 10, green: 0 } } : null,
   }));
   const submitter = Math.min(2, n - 1) === judge ? 0 : Math.min(2, n - 1);

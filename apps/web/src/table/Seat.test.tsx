@@ -29,6 +29,12 @@ describe("judge spotlight (V9)", () => {
       expect(container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
       const plain = render(<ol><Seat seat={model()} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
       expect(plain.container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
+      // A judge who left keeps no spotlight (review 4908998656) and falls back to the muted border.
+      const gone = render(<ol><Seat seat={model({ isJudge: true, status: "left", departure: { round: 2, withdrawn: false } })} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
+      const left = gone.container.querySelector("li[data-seat]")!;
+      expect([density, left.getAttribute("data-spotlight")]).toEqual([density, null]);
+      expect(left.className).toContain("border-muted");
+      expect(left.className).not.toContain("ring-fg");
     }
   });
 });

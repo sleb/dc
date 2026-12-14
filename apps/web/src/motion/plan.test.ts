@@ -188,6 +188,17 @@ describe("seat to pool (MO17, V1)", () => {
     expect(JSON.stringify(plan)).not.toContain("c_");
     expect(JSON.stringify(plan)).not.toContain(HAND_MARKER);
   });
+  // Review 4908998307: two views can reach one render (an own-action response and the round-close snapshot), so the pair
+  // goes straight from SUBMITTING to JUDGING. Arrivals are only observable in SUBMITTING; the JUDGING pool is the reveal,
+  // and a flight onto it would pair a seat with a face-up card (WC5 anonymity).
+  test("a coalesced SUBMITTING to JUDGING pair plays no arrival, even with ids the previous view did not have", () => {
+    const prev = view({ ...SUBMITTING, played: [] });
+    const next = view({ ...JUDGING, played: [0, 1, 3] });
+    const plan = planMotion(prev, next);
+    expect(plan.map((s) => s.step)).toEqual(["scene", "reveal"]);
+    expect(kinds(plan)).not.toContain("poolArrive");
+    expect(kinds(plan)).toEqual(["fade", "revealFlip", "revealFlip", "revealFlip"]);
+  });
 });
 
 describe("pool rebuild and reveal flip (MO18, V2, V3)", () => {
@@ -210,23 +221,35 @@ describe("pool rebuild and reveal flip (MO18, V2, V3)", () => {
 });
 
 describe("winner lift and score tick (MO21, V4, V5)", () => {
-  const prev = view({ ...JUDGING, played: [0, 1, 3] });
-  const won = revealIds(prev)[1]!;
-  const next = view({ ...JUDGING, played: [0, 1, 3], scores: { 1: 2, 3: 0 } }, { resolved: 2 });
-  const doc = (winnerCardId: string) => roundDoc(2, { winnerCardId, winnerId: pid(1) });
+  // A real leaver in the same view as another seat's win (review 4908998551): the leaver (seat 3) played and now departs, its
+  // card leaves the reveal and its 3 points leave with it, while seat 0 rises to 1. The judge (seat 1) neither plays nor wins.
+  const played = [0, 2, 3];
+  const prev = view({ ...JUDGING, played, scores: { 0: 0, 3: 3 } }, { resolved: 1 });
+  const next = view({ ...JUDGING, played, departed: [3], revealOrder: [0, 1], scores: { 0: 1 } }, { resolved: 2 });
+  const won = revealIds(prev)[0]!;
+  const judge = (next as Live).round!.judgeId;
+  const doc = (winnerCardId: string) => roundDoc(2, { winnerCardId, winnerId: pid(0) });
 
-  test("resolved rises: the winning card lifts for 500 ms, then the one seat whose score rose ticks for 250 ms; a fall never ticks", () => {
+  test("resolved rises with a leaver in the same view: departure, then the lift and the one rising seat's tick; the fall never ticks", () => {
+    expect(judge).toBe(pid(1));
+    expect(played).not.toContain(1);
+    // The leaver's card is the one that leaves the reveal; the winner is seat 0's card.
+    expect(revealIds(prev)).toHaveLength(3);
+    expect(revealIds(next)).toEqual([revealIds(prev)[0]!, revealIds(prev)[1]!]);
     const plan = planMotion(prev, next, doc(won));
-    expect(plan.map((s) => s.step)).toEqual(["result"]);
+    expect(plan.map((s) => s.step)).toEqual(["departure", "result"]);
     expect(all(plan)).toEqual([
+      { kind: "departFade", id: pid(3), delay: 0, duration: 250, easing: "ease-out" },
+      { kind: "dissolve", delay: 0, duration: 250, easing: "ease-out" },
       { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
-      { kind: "scoreTick", id: pid(1), delay: 500, duration: 250, easing: "ease-out" },
+      { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
     ]);
-    // Seat 3 fell from 3 to 0 (a leaver's points leave with them): its fall is not a win.
+    // Seat 3 fell from 3 to 0 (its points left with it): a fall is never a win and never ticks.
     expect(all(plan).some((m) => m.kind === "scoreTick" && (m as { id: string }).id === pid(3))).toBe(false);
+    expect(all(plan).some((m) => m.kind === "scoreTick" && (m as { id: string }).id === judge)).toBe(false);
   });
   test("no round doc yet: the lift is skipped and the tick still plays", () => {
-    expect(all(planMotion(prev, next))).toEqual([{ kind: "scoreTick", id: pid(1), delay: 500, duration: 250, easing: "ease-out" }]);
+    expect(all(planMotion(prev, next)).filter((m) => m.kind === "scoreTick")).toEqual([{ kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" }]);
   });
   test("a winner card that was not in the previous view's reveal is no lift, and no previous view is no plan", () => {
     expect(kinds(planMotion(prev, next, doc("c_zzzzzzzzzz")))).not.toContain("winnerLift");
@@ -246,16 +269,29 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
 });
 
 describe("departure and dissolve (V6)", () => {
-  test("a newly departed seat fades and, when its card is withdrawn, one dissolve plays in place; both in the departure step", () => {
-    const plan = planMotion(view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0], departed: [3] }));
+  // Review 4908998437: a withdrawal means the seat played this round, not that its card is still in the pool, so the dissolve
+  // needs the pool to shrink; the diff cannot single out the card without a pairing, so one in-place dissolve plays per view.
+  test("a departed seat always fades; the dissolve needs its withdrawal and a pool that shrank in the same view", () => {
+    const before = view({ ...JUDGING, played: [0, 2, 3] });
+    const shrunk = view({ ...JUDGING, played: [0, 2, 3], departed: [3], revealOrder: [0, 1] });
+    const plan = planMotion(before, shrunk);
     expect(plan.map((s) => s.step)).toEqual(["departure"]);
     expect(all(plan)).toEqual([
       { kind: "departFade", id: pid(3), delay: 0, duration: 250, easing: "ease-out" },
       { kind: "dissolve", delay: 0, duration: 250, easing: "ease-out" },
     ]);
-    // Without the withdrawal there is no dissolve, and a seat already gone does not fade again.
-    expect(all(planMotion(view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0], departed: [4] }))).map((m) => m.kind)).toEqual(["departFade"]);
-    expect(planMotion(view({ ...SUBMITTING, played: [0], departed: [3] }), view({ ...SUBMITTING, played: [0], departed: [3] }))).toEqual([]);
+    // The phantom (the card went out through removeCard earlier): withdrawn, but neither list shrank.
+    expect(all(planMotion(view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0], departed: [3] }))).map((m) => m.kind)).toEqual(["departFade"]);
+    // No withdrawal, no dissolve; a seat already gone does not fade again.
+    expect(all(planMotion(before, view({ ...JUDGING, played: [0, 2, 3], departed: [4], revealOrder: [0, 1] }))).map((m) => m.kind)).toEqual(["departFade"]);
+    expect(planMotion(shrunk, shrunk)).toEqual([]);
+  });
+  test("two leavers in one view get two fades and exactly one dissolve", () => {
+    const before = view({ ...JUDGING, played: [0, 2, 3] });
+    const after = view({ ...JUDGING, played: [0, 2, 3], departed: [3, 4], withdrawn: [3, 4], revealOrder: [0, 1] });
+    const kindsNow = kinds(planMotion(before, after));
+    expect(kindsNow.filter((k) => k === "departFade")).toHaveLength(2);
+    expect(kindsNow.filter((k) => k === "dissolve")).toHaveLength(1);
   });
   test("the step order is departure, scene, result, green, deal, pool, reveal", () => {
     expect(STEP_ORDER).toEqual(["departure", "scene", "result", "green", "deal", "pool", "reveal"]);
@@ -266,28 +302,31 @@ describe("departure and dissolve (V6)", () => {
 });
 
 describe("pool anonymity in the plan (V7)", () => {
-  test("arrival order is joinOrder and reveal order is independent: no seat's pool slot is its reveal slot", () => {
-    const played = [0, 1, 3];
-    const submitted = view({ ...SUBMITTING, played });
-    const arrival = all(planMotion(view({ ...SUBMITTING, played: [] }), submitted)).filter((m) => m.kind === "poolArrive");
-    expect(arrival.map((m) => [(m as { id: string }).id, (m as { index: number }).index])).toEqual([[pid(0), 0], [pid(1), 1], [pid(3), 2]]);
-    const order = [2, 0, 1];
-    const judged = view({ ...JUDGING, played, revealOrder: order });
-    const reveal = revealIds(judged);
-    const flips = all(planMotion(submitted, judged)).filter((m) => m.kind === "revealFlip");
-    expect(flips.map((m) => (m as { submissionId: string }).submissionId)).toEqual(reveal);
-    // A card's arrival slot is its submitted index; its reveal slot is order.indexOf(k). The permutation is a derangement,
-    // so no seat's card is revealed in the slot it flew into, and the reveal slots are all distinct.
-    const revealSlot = new Map(reveal.map((id, i) => [id, i]));
-    for (const k of [0, 1, 2]) {
-      const cardThere = reveal[order.indexOf(k)]!;
-      expect(revealSlot.get(cardThere)).toBe(order.indexOf(k));
-      expect(revealSlot.get(cardThere)).not.toBe(k);
-    }
-    expect(new Set(reveal.map((id) => revealSlot.get(id))).size).toBe(3);
-    // A reveal token names its card and its reveal position only: no seat, name or slot.
+  // Review 4908998781: the check is derived from the plan (pool slots) and the views (reveal order), not from the fixture's
+  // permutation, and a planted reveal order equal to the arrival order must fail it.
+  test("no seat's pool slot is its card's reveal slot, derived from the plans; a planted arrival-equals-reveal order fails", () => {
+    const played = [0, 2, 3];
+    const plan = planMotion(view({ ...SUBMITTING, played: [] }), view({ ...SUBMITTING, played }));
+    const arrival = all(plan).filter((m) => m.kind === "poolArrive");
+    const slots = new Map(arrival.map((m) => [(m as { id: string }).id, (m as { index: number }).index]));
+    expect([...slots]).toEqual([[pid(0), 0], [pid(2), 1], [pid(3), 2]]);
+    // The card that arrives in pool slot k is reveal[k] of an identity-order view; its place in any reveal is indexOf.
+    const identity = revealIds(view({ ...JUDGING, played, revealOrder: [0, 1, 2] }));
+    const permuted = revealIds(view({ ...JUDGING, played, revealOrder: [2, 0, 1] }));
+    const correlated = (reveal: string[]) => played.filter((seat, k) => reveal.indexOf(identity[k]!) === slots.get(pid(seat)));
+    expect(correlated(permuted)).toEqual([]);
+    expect(correlated(identity)).toEqual(played); // the planted control: the same order must fail
+    // The flips the plan makes are keyed by submissionId in reveal order, never by an arrival slot.
+    const judged = view({ ...JUDGING, played, revealOrder: [2, 0, 1] });
+    const flips = all(planMotion(view({ ...SUBMITTING, played }), judged)).filter((m) => m.kind === "revealFlip");
+    expect(flips.map((m) => (m as { submissionId: string }).submissionId)).toEqual(permuted);
+    expect(flips.map((m) => (m as { index: number }).index)).toEqual([0, 1, 2]);
     expect([...new Set(flips.flatMap((m) => Object.keys(m)))].sort()).toEqual(["delay", "duration", "easing", "index", "kind", "submissionId"]);
     expect([...new Set(arrival.flatMap((m) => Object.keys(m)))].sort()).toEqual(["delay", "duration", "easing", "id", "index", "kind"]);
+    // A token never carries both a seat and a card, and the check itself has a planted control.
+    const pairs = (motions: Array<Record<string, unknown>>) => motions.filter((m) => "id" in m && "submissionId" in m);
+    expect(pairs(all(planMotion(view({ ...SUBMITTING, played: [] }), judged)) as never)).toEqual([]);
+    expect(pairs([{ id: pid(0), submissionId: "c_s0" }])).toHaveLength(1);
     expect(JSON.stringify([...arrival, ...flips])).not.toContain("Name");
   });
 });

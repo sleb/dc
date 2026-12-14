@@ -115,12 +115,15 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   const cards = reveal.locator("[data-submission-id]");
   const count = await cards.count();
   expect(count).toBeGreaterThan(0);
-  // Anonymity (AC2, AC3): no card carries a name, a seat id or an owner, for the judge or for anyone else.
+  // Anonymity (AC2, AC3): no card carries a name or a player id, for the judge or for anyone else. The ids come from the
+  // seat list, so this matches whatever the emulator minted rather than a fixture prefix.
+  const people = await judge.locator("ol[aria-label='Seats at the table'] [data-seat-id]").evaluateAll((els) => els.map((el) => el.getAttribute("data-seat-id")!));
+  expect(people.length).toBe(3);
   for (let i = 0; i < count; i++) {
     const html = await cards.nth(i).evaluate((el) => el.outerHTML);
     for (const name of NAMES) expect(html, "a judging card names its author").not.toContain(name);
+    for (const id of people) expect(html, "a judging card carries a player id").not.toContain(id);
     expect(html).not.toContain("data-seat-id");
-    expect(html).not.toContain("p_aaaa");
   }
   // The felt's pool is the same reveal, face up, in reveal order and without an owner: the same submission ids, in order.
   const felt = judge.locator("[data-area='pool'] [data-pool-card]");
@@ -128,10 +131,15 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   const feltIds = await felt.evaluateAll((els) => els.map((el) => el.getAttribute("data-pool-card")));
   const screenIds = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-submission-id")));
   expect(feltIds).toEqual(screenIds);
+  const feltHtml = (await felt.evaluateAll((els) => els.map((el) => el.outerHTML))).join("");
+  for (const id of people) expect(feltHtml, "a felt pool card carries a player id").not.toContain(id);
   for (const p of pages) {
     const seen = await counts(p);
     if (reduced) expect([seen.pool, seen.reveal], "no flight or flip under reduced motion").toEqual([0, 0]);
-    else expect(seen.reveal, "the reveal flips at least once per page").toBeGreaterThanOrEqual(1);
+    else {
+      expect(seen.pool, "a play flies to the pool at least once per page").toBeGreaterThanOrEqual(1);
+      expect(seen.reveal, "the reveal flips at least once per page").toBeGreaterThanOrEqual(1);
+    }
   }
   await reveal.locator('[role="radio"]').first().click();
   await judge.getByRole("button", { name: /^Pick "/ }).click();
