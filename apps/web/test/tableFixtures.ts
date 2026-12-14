@@ -31,6 +31,12 @@ export type TableViewOptions = {
   viewerSubmitted?: boolean;
   /** Replaces the generated `players[]` entries' names (index to name). */
   names?: Record<number, string>;
+  /** Seat indices in `submittedBy` (default: the fixture's one submitter, plus the viewer when `viewerSubmitted`); sorted by `joinOrder`. */
+  played?: number[];
+  /** The reveal order, as indices into `submittedBy` (default identity): V7 pins that arrival order and reveal order are independent. */
+  revealOrder?: number[];
+  /** Replaces the generated scores (index to score); a leaver's score can fall this way. */
+  scores?: Record<number, number>;
 };
 
 const card = (id: string) => `c_${id.padEnd(10, "0")}`.slice(0, 12);
@@ -48,18 +54,22 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
   const players = Array.from({ length: n }, (_, i) => ({
     id: pid(i), name: o.names?.[i] ?? `Name${i}`, joinOrder: i,
     status: departed.has(i) ? "left" : o.ready?.includes(i) === true && phase === "WRITING" ? "ready" : writingNow(i) ? "writing" : "active",
-    isHost: i === 0, score: departed.has(i) ? 0 : i % 4,
+    isHost: i === 0, score: o.scores?.[i] ?? (departed.has(i) ? 0 : i % 4),
     cardsLeft: writingSeat(i) ? { red: 41 + i, green: 0 } : null,
     departure: departed.has(i) ? { round: 2, withdrawn: i === 3 } : null,
     progress: progressSeat(i) ? { saved: { red: o.saved?.[i] ?? 3, green: 0 }, target: { red: 10, green: 0 } } : null,
   }));
   const submitter = Math.min(2, n - 1) === judge ? 0 : Math.min(2, n - 1);
-  const submitted = playing ? [...new Set([pid(submitter), ...(o.viewerSubmitted === true && viewer !== judge ? [pid(viewer)] : [])])] : [];
+  const playedIdx = o.played ?? [submitter, ...(o.viewerSubmitted === true && viewer !== judge ? [viewer] : [])];
+  // `submittedBy` is sorted by joinOrder (LLD 1, PJ6), so seat index order is join order here.
+  const submitted = playing ? [...new Set(playedIdx.map((i) => Math.min(i, n - 1)))].sort((a, b) => a - b).map(pid) : [];
+  const reveal = submitted.map((_, i) => ({ submissionId: card(`s${i}`), text: `a played card ${i}`, pitch: null }));
+  const revealed = (o.revealOrder ?? reveal.map((_, i) => i)).flatMap((i) => (reveal[i] === undefined ? [] : [reveal[i]!]));
   const round = playing
     ? {
         number: 2, judgeId: pid(judge), phase: o.roundPhase ?? "SUBMITTING", green: { id: card("g1"), text: "the green card" },
         expected: [], submittedBy: submitted,
-        reveal: o.roundPhase === "JUDGING" ? submitted.map((id) => ({ submissionId: card(`s${id.slice(-1)}`), text: "a played card", pitch: null })) : null,
+        reveal: o.roundPhase === "JUDGING" ? revealed : null,
       }
     : null;
   const turn = phase === "LOBBY" ? "lobby" : phase === "WRITING" ? "write" : playing ? (viewer === judge ? "wait" : o.viewerSubmitted === true ? "submitted" : "submit") : "over";

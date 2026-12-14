@@ -16,6 +16,23 @@ const compact = (seat: SeatModel, base: Base) => {
   return container.querySelector<HTMLElement>("li[data-seat]")!;
 };
 
+describe("judge spotlight (V9)", () => {
+  test("the judge is spotlit while submitting and judging, at both densities, and never elsewhere", () => {
+    for (const density of ["full", "compact"] as const) {
+      for (const base of ["submitting", "judging"] as const) {
+        const { container } = render(<ol><Seat seat={model({ isJudge: true })} base={base} at={{ x: 14, y: 88 }} density={density} /></ol>);
+        const li = container.querySelector<HTMLElement>("li[data-seat]")!;
+        expect([density, base, li.getAttribute("data-spotlight")]).toEqual([density, base, "judge"]);
+        expect(li.className).toContain("ring-fg");
+      }
+      const { container } = render(<ol><Seat seat={model({ isJudge: true })} base="writing" at={{ x: 14, y: 88 }} density={density} /></ol>);
+      expect(container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
+      const plain = render(<ol><Seat seat={model()} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
+      expect(plain.container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
+    }
+  });
+});
+
 describe("compact seat (C1)", () => {
   test("a plate with a glyph tile, name, score, caption text, sized by the one compact size", () => {
     const li = compact(model(), "writing");

@@ -359,6 +359,42 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
   });
 
+  test("V9 the reveal is a roving radio group: one tab stop; an arrow moves focus only; the pick survives a remote view", async () => {
+    const v = await render("judging__judge");
+    const radios = () => v.getAllByRole("radio") as HTMLButtonElement[];
+    const stops = () => radios().filter((r) => r.tabIndex === 0);
+    expect(stops()).toHaveLength(1);
+    expect(radios()[0]!.tabIndex).toBe(0);
+    radios()[0]!.focus();
+    await act(async () => void fireEvent.keyDown(radios()[0]!, { key: "ArrowDown" }));
+    expect(document.activeElement).toBe(radios()[1]);
+    // Focus moved; the tab stop and the selection did not, and no command was sent.
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toBe(radios()[0]);
+    expect(v.sent()).toEqual([]);
+    await act(async () => radios()[1]!.click());
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toBe(radios()[1]);
+    // A remote view (seats reordered) keeps the selection, one tab stop and reveal order.
+    const view = live("judging__judge");
+    await v.push({ ...parsed("judging__judge"), version: 10, view: { ...view, version: 10, players: [...view.players].reverse() } } as ViewDocLoose);
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0]).toBe(radios()[1]);
+    expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
+  });
+
+  test("V8 no judging fixture puts an author on a card: judge, non-judge, host and spectator", async () => {
+    for (const name of ["judging__judge", "judging__player-submitter", "judging__host", "judging__spectator"]) {
+      const v = await render(name);
+      const view = live(name);
+      const people = view.players.flatMap((p) => [p.name, p.id]);
+      const shown = [...v.container.querySelectorAll<HTMLElement>("[data-card], [data-pool-card]")];
+      expect([name, shown.length > 0]).toEqual([name, true]);
+      for (const card of shown) for (const who of people) expect([name, who, card.outerHTML.includes(who)]).toEqual([name, who, false]);
+      v.unmount();
+    }
+  });
+
   test("the judge confirms one pick; the bar prompts and then names the selected card", async () => {
     const v = await render("judging__judge");
     const prompt = v.getByRole("button", { name: "Pick a winner" });

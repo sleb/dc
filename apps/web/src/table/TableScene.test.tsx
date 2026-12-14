@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
 import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
@@ -369,6 +369,92 @@ describe("face-down card on a seat that has played (HT6, HT7)", () => {
   });
 });
 
+// V2, V7, V8, V9 (#164; LLD 7 section 7.1a, Scenes submitting and judging, Anonymity): the felt's seat-less pool and the
+// judge spotlight, from public fields only. No pool card names a seat; the reveal flips face-up in reveal order.
+describe("the felt pool (V2, V7, V8)", () => {
+  const poolCards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+  /** Attribute names that could pair a pool card with a seat (position is allowed: the pool has its own order). */
+  const leaks = (el: Element): string[] => el.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a));
+  const bumped = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+  const submitting = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+  async function game(o: TableViewOptions) {
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push(tableView(o));
+    return v;
+  }
+
+  test("one empty, seat-free face-down card per submittedBy id while submitting", async () => {
+    const v = await game({ ...submitting, played: [0, 1, 3] });
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(3));
+    for (const c of poolCards(v.container)) {
+      expect(c.textContent).toBe("");
+      expect(leaks(c)).toEqual([]);
+      expect(c.getAttribute("data-pool-card")).toBe("");
+    }
+    expect(v.container.querySelectorAll("[data-pool-card][data-seat-id], [data-pool-card][data-player-id]")).toHaveLength(0);
+    // The planted control: the same check catches a seat attribute on a pool card.
+    const planted = document.createElement("div");
+    planted.setAttribute("data-pool-card", "");
+    planted.setAttribute("data-seat-id", pid(0));
+    expect(leaks(planted)).toEqual(["data-seat-id"]);
+  });
+
+  test("SUBMITTING to JUDGING rebuilds the pool: no arrival node or slot survives, the cards are in reveal order with their text", async () => {
+    const v = await game({ ...submitting, played: [0, 1, 3] });
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(3));
+    const arrived = poolCards(v.container);
+    expect(arrived.map((c) => c.getAttribute("data-pool-card"))).toEqual(["", "", ""]);
+    const judging = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1, 3], revealOrder: [2, 0, 1] });
+    const reveal = (judging.view as Extract<GameViewLoose, { kind: "live" }>).round!.reveal!;
+    await v.push(bumped(judging, 10));
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(reveal.length));
+    const rebuilt = poolCards(v.container);
+    // Rebuilt, not reused: every node is new, so nothing of the arrival order or position carries over.
+    expect(rebuilt.some((c) => arrived.includes(c))).toBe(false);
+    expect(rebuilt.map((c) => c.getAttribute("data-pool-card"))).toEqual(reveal.map((c) => c.submissionId));
+    expect(rebuilt.map((c) => c.textContent)).toEqual(reveal.map((c) => c.text));
+    for (const c of rebuilt) expect(leaks(c)).toEqual([]);
+    // The arrival slots and the reveal slots are different orders: the reveal permutation is a derangement here.
+    expect(rebuilt.map((c) => c.getAttribute("data-pool-card"))).not.toEqual(["", "", ""]);
+  });
+
+  test("no pool card names a player on the judge, non-judge, host and spectator judging views (V8)", async () => {
+    for (const name of ["judging__judge", "judging__player-submitter", "judging__host", "judging__spectator"]) {
+      const v = await renderGame(<GameBody gameId="g" />, name);
+      await v.settle();
+      const view = parsed(name).view as Extract<GameViewLoose, { kind: "live" }>;
+      const names = view.players.map((p) => p.name);
+      const ids = view.players.map((p) => p.id);
+      const cards = [...v.container.querySelectorAll<HTMLElement>("[data-card], [data-pool-card]")];
+      expect([name, cards.length > 0]).toEqual([name, true]);
+      for (const card of cards) {
+        for (const n of names) expect([name, card.textContent?.includes(n)]).toEqual([name, false]);
+        for (const id of ids) expect([name, card.outerHTML.includes(id)]).toEqual([name, false]);
+        expect([name, leaks(card)]).toEqual([name, []]);
+      }
+      v.unmount();
+    }
+  });
+
+  test("the judge is spotlit by judgeId alone: one seat, and it moves with the id (V9)", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
+    await v.settle();
+    const spots = [...v.container.querySelectorAll<HTMLElement>("[data-spotlight='judge']")];
+    expect(spots).toHaveLength(1);
+    expect(spots[0]!.getAttribute("data-seat-id")).toBe((parsed("judging__judge").view as Extract<GameViewLoose, { kind: "live" }>).round!.judgeId);
+    const moved = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1, 3] });
+    const view = { ...(moved.view as Extract<GameViewLoose, { kind: "live" }>), version: 10, round: { ...(moved.view as Extract<GameViewLoose, { kind: "live" }>).round!, judgeId: pid(3) } };
+    await v.push({ ...moved, version: 10, view } as ViewDocLoose);
+    const after = [...v.container.querySelectorAll<HTMLElement>("[data-spotlight='judge']")];
+    expect(after.map((el) => el.getAttribute("data-seat-id"))).toEqual([pid(3)]);
+    for (const phase of ["LOBBY", "WRITING", "FINISHED"] as const) {
+      const w = await scene({ n: 5, phase });
+      expect(w.container.querySelector("[data-spotlight='judge']")).toBeNull();
+      w.unmount();
+    }
+  });
+});
+
 // MO14, MO15, MO16 (#163; LLD 7 section 7.1a): the skip handler, reduced motion and the felt's green card, on an injected `animate`.
 describe("motion in the scene (MO14 to MO16)", () => {
   type Rec = { el: Element; options: KeyframeAnimationOptions; cancelled: boolean };
@@ -451,6 +537,18 @@ describe("motion in the scene (MO14 to MO16)", () => {
     expect(recs).toHaveLength(0);
     expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
     expect(v.queryAllByRole("radio")).toHaveLength(7);
+    setReduceMotion(false);
+  });
+
+  test("V11 reduced motion shows the judging pool face up at once, with no flip node and no animate call", async () => {
+    setReduceMotion(true);
+    const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId="g" /></MotionDepsContext>, null);
+    await v.push(tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 1] }));
+    await v.push(bump(tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1] }), 10));
+    await waitFor(() => expect(v.container.querySelectorAll("[data-pool-card]").length).toBe(2));
+    expect(recs).toHaveLength(0);
+    expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
+    for (const card of v.container.querySelectorAll("[data-pool-card]")) expect(card.textContent).not.toBe("");
     setReduceMotion(false);
   });
 

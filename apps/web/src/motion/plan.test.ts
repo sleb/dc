@@ -1,16 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import type { GameViewLoose } from "@dc/contracts";
+import { roundDoc } from "../../test/fixtures";
 import { HAND_MARKER, pid, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { assignSlots } from "../table/slots";
-import { capPlan, CAP_MS, planMotion, planMs, stepMs, type Motion, type Plan } from "./plan";
+import { capPlan, CAP_MS, planMotion, planMs, stepMs, STEP_ORDER, type Motion, type Plan } from "./plan";
 
-// MO1 to MO8, MO10 (LLD 7 section 7.1a, Transitions and Timing; #163): the plan is a pure function of two views.
+// MO1 to MO8, MO10, MO17 to MO22 (LLD 7 section 7.1a, Transitions and Timing; #163, #164): the plan is a pure function of two views.
 type Live = Extract<GameViewLoose, { kind: "live" }>;
-type Patch = { phase?: string; round?: Partial<NonNullable<Live["round"]>> | null; hand?: number; players?: Live["players"]; paused?: boolean };
+type Patch = { phase?: string; round?: Partial<NonNullable<Live["round"]>> | null; hand?: number; players?: Live["players"]; paused?: boolean; resolved?: number };
 const view = (o: TableViewOptions, patch: Patch = {}): GameViewLoose => {
   const base = tableViewOf(o) as Live;
-  const next = { ...base, ...(patch.phase !== undefined && { phase: patch.phase }), ...(patch.players !== undefined && { players: patch.players }) } as Live;
+  const next = { ...base, ...(patch.phase !== undefined && { phase: patch.phase }), ...(patch.players !== undefined && { players: patch.players }), ...(patch.resolved !== undefined && { resolved: patch.resolved }) } as Live;
   if (patch.round === null) (next as { round: unknown }).round = null;
   else if (patch.round !== undefined) (next as { round: unknown }).round = { ...base.round!, ...patch.round };
   if (patch.hand !== undefined && next.audience === "player") {
@@ -165,6 +166,131 @@ describe("steps and the cap (MO6, MO7)", () => {
   });
 });
 
+// MO17 to MO22 (#164; LLD 7 section 7.1a, Transitions): plays, the reveal, the winner and departures.
+const SUBMITTING = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+const JUDGING = { n: 5, phase: "PLAYING", roundPhase: "JUDGING" } as const;
+const revealIds = (v: GameViewLoose) => (v as Live).round?.reveal?.map((c) => c.submissionId) ?? [];
+
+describe("seat to pool (MO17, V1)", () => {
+  test("each id new to round.submittedBy gets a 60 ms stagger flight of 300 ms; the delay follows joinOrder and the index is its pool slot", () => {
+    const plan = planMotion(view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [3, 1, 0] }));
+    expect(plan.map((s) => s.step)).toEqual(["pool"]);
+    expect(all(plan)).toEqual([
+      { kind: "poolArrive", id: pid(1), index: 1, delay: 0, duration: 300, easing: "ease-out" },
+      { kind: "poolArrive", id: pid(3), index: 2, delay: 60, duration: 300, easing: "ease-out" },
+    ]);
+  });
+  test("no token is added when submittedBy did not grow, and no arrival carries a card id or a text", () => {
+    expect(planMotion(view({ ...SUBMITTING, played: [0, 1] }), view({ ...SUBMITTING, played: [1, 0] }))).toEqual([]);
+    const plan = planMotion(view({ ...SUBMITTING, played: [] }), view({ ...SUBMITTING, played: [0, 1, 3] }));
+    expect(JSON.stringify(plan)).not.toContain("c_");
+    expect(JSON.stringify(plan)).not.toContain(HAND_MARKER);
+  });
+});
+
+describe("pool rebuild and reveal flip (MO18, V2, V3)", () => {
+  test("SUBMITTING to JUDGING plays no pool motion: the pool is replaced, then the reveal flips in reveal order, 120 ms stagger and 300 ms each", () => {
+    const prev = view({ ...SUBMITTING, played: [0, 1, 3] });
+    const next = view({ ...JUDGING, played: [0, 1, 3], revealOrder: [2, 0, 1] });
+    const plan = planMotion(prev, next);
+    expect(plan.map((s) => s.step)).toEqual(["scene", "reveal"]);
+    expect(kinds(plan)).not.toContain("poolArrive");
+    const ids = revealIds(next);
+    expect(all(plan).filter((m) => m.kind === "revealFlip")).toEqual(ids.map((submissionId, i) => ({ kind: "revealFlip", submissionId, index: i, delay: i * 120, duration: 300, easing: "ease-in-out" })));
+  });
+  test("a reveal that did not change replays nothing; only cards new to the reveal flip", () => {
+    const judging = view({ ...JUDGING, played: [0, 1, 3] });
+    expect(planMotion(judging, judging)).toEqual([]);
+    const withMore = view({ ...JUDGING, played: [0, 1, 2, 3] });
+    const flips = all(planMotion(judging, withMore)).filter((m) => m.kind === "revealFlip");
+    expect(flips.map((m) => m.submissionId)).toEqual(revealIds(withMore).slice(3));
+  });
+});
+
+describe("winner lift and score tick (MO21, V4, V5)", () => {
+  const prev = view({ ...JUDGING, played: [0, 1, 3] });
+  const won = revealIds(prev)[1]!;
+  const next = view({ ...JUDGING, played: [0, 1, 3], scores: { 1: 2, 3: 0 } }, { resolved: 2 });
+  const doc = (winnerCardId: string) => roundDoc(2, { winnerCardId, winnerId: pid(1) });
+
+  test("resolved rises: the winning card lifts for 500 ms, then the one seat whose score rose ticks for 250 ms; a fall never ticks", () => {
+    const plan = planMotion(prev, next, doc(won));
+    expect(plan.map((s) => s.step)).toEqual(["result"]);
+    expect(all(plan)).toEqual([
+      { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "scoreTick", id: pid(1), delay: 500, duration: 250, easing: "ease-out" },
+    ]);
+    // Seat 3 fell from 3 to 0 (a leaver's points leave with them): its fall is not a win.
+    expect(all(plan).some((m) => m.kind === "scoreTick" && (m as { id: string }).id === pid(3))).toBe(false);
+  });
+  test("no round doc yet: the lift is skipped and the tick still plays", () => {
+    expect(all(planMotion(prev, next))).toEqual([{ kind: "scoreTick", id: pid(1), delay: 500, duration: 250, easing: "ease-out" }]);
+  });
+  test("a winner card that was not in the previous view's reveal is no lift, and no previous view is no plan", () => {
+    expect(kinds(planMotion(prev, next, doc("c_zzzzzzzzzz")))).not.toContain("winnerLift");
+    expect(planMotion(null, next, doc(won))).toEqual([]);
+    expect(planMotion(prev, prev, doc(won))).toEqual([]);
+  });
+  test("the 1800 ms cap through planMotion: result plus green flip plus seven deals is 1870 ms and compresses to exactly 1800", () => {
+    const before = view({ ...SUBMITTING, played: [0], hand: 0 }, { resolved: 1, round: green("c_green00001", 1) });
+    const after = view({ ...SUBMITTING, played: [0], hand: 7, scores: { 1: 2 } }, { resolved: 2, round: green("c_green00002", 2) });
+    const plan = planMotion(before, after);
+    expect(plan.map((s) => s.step)).toEqual(["result", "green", "deal"]);
+    expect(planMs(plan)).toBe(750 + 400 + 720);
+    const capped = capPlan(plan);
+    expect(planMs(capped)).toBeCloseTo(CAP_MS, 9);
+    expect(capped.map((s) => s.step)).toEqual(plan.map((s) => s.step));
+  });
+});
+
+describe("departure and dissolve (V6)", () => {
+  test("a newly departed seat fades and, when its card is withdrawn, one dissolve plays in place; both in the departure step", () => {
+    const plan = planMotion(view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0], departed: [3] }));
+    expect(plan.map((s) => s.step)).toEqual(["departure"]);
+    expect(all(plan)).toEqual([
+      { kind: "departFade", id: pid(3), delay: 0, duration: 250, easing: "ease-out" },
+      { kind: "dissolve", delay: 0, duration: 250, easing: "ease-out" },
+    ]);
+    // Without the withdrawal there is no dissolve, and a seat already gone does not fade again.
+    expect(all(planMotion(view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0], departed: [4] }))).map((m) => m.kind)).toEqual(["departFade"]);
+    expect(planMotion(view({ ...SUBMITTING, played: [0], departed: [3] }), view({ ...SUBMITTING, played: [0], departed: [3] }))).toEqual([]);
+  });
+  test("the step order is departure, scene, result, green, deal, pool, reveal", () => {
+    expect(STEP_ORDER).toEqual(["departure", "scene", "result", "green", "deal", "pool", "reveal"]);
+    const before = view({ ...JUDGING, played: [0] });
+    const after = view({ ...SUBMITTING, played: [0, 1, 3], departed: [4] });
+    expect(planMotion(before, after).map((s) => s.step)).toEqual(["departure", "scene", "pool"]);
+  });
+});
+
+describe("pool anonymity in the plan (V7)", () => {
+  test("arrival order is joinOrder and reveal order is independent: no seat's pool slot is its reveal slot", () => {
+    const played = [0, 1, 3];
+    const submitted = view({ ...SUBMITTING, played });
+    const arrival = all(planMotion(view({ ...SUBMITTING, played: [] }), submitted)).filter((m) => m.kind === "poolArrive");
+    expect(arrival.map((m) => [(m as { id: string }).id, (m as { index: number }).index])).toEqual([[pid(0), 0], [pid(1), 1], [pid(3), 2]]);
+    const order = [2, 0, 1];
+    const judged = view({ ...JUDGING, played, revealOrder: order });
+    const reveal = revealIds(judged);
+    const flips = all(planMotion(submitted, judged)).filter((m) => m.kind === "revealFlip");
+    expect(flips.map((m) => (m as { submissionId: string }).submissionId)).toEqual(reveal);
+    // A card's arrival slot is its submitted index; its reveal slot is order.indexOf(k). The permutation is a derangement,
+    // so no seat's card is revealed in the slot it flew into, and the reveal slots are all distinct.
+    const revealSlot = new Map(reveal.map((id, i) => [id, i]));
+    for (const k of played) {
+      const arrivalSlot = played.indexOf(k);
+      const cardThere = reveal[order.indexOf(k)]!;
+      expect(revealSlot.get(cardThere)).toBe(order.indexOf(k));
+      expect(revealSlot.get(cardThere)).not.toBe(arrivalSlot);
+    }
+    expect(new Set(reveal.map((id) => revealSlot.get(id))).size).toBe(3);
+    // A reveal token names its card and its reveal position only: no seat, name or slot.
+    expect([...new Set(flips.flatMap((m) => Object.keys(m)))].sort()).toEqual(["delay", "duration", "easing", "index", "kind", "submissionId"]);
+    expect([...new Set(arrival.flatMap((m) => Object.keys(m)))].sort()).toEqual(["delay", "duration", "easing", "id", "index", "kind"]);
+    expect(JSON.stringify([...arrival, ...flips])).not.toContain("Name");
+  });
+});
+
 // MO8: a recording Proxy over both views; the plan may read only the whitelist (plus you.hand ids and you.playerId).
 type Reads = Set<string>;
 function recorded<T extends object>(value: T, reads: Reads, path = ""): T {
@@ -180,8 +306,10 @@ function recorded<T extends object>(value: T, reads: Reads, path = ""): T {
 }
 const WHITELIST = new Set([
   ".kind", ".audience", ".phase", ".round", ".round.number", ".round.phase", ".round.green", ".round.green.id",
+  ".round.submittedBy", ".round.submittedBy[]", ".round.reveal", ".round.reveal[]", ".round.reveal[].submissionId",
   ".players", ".players[]", ".players[].id", ".players[].joinOrder", ".players[].status", ".players[].departure", ".players[].departure.round",
-  ".players[].progress", ".players[].progress.saved", ".players[].progress.saved.red", ".players[].progress.target", ".players[].progress.target.red",
+  ".players[].departure.withdrawn", ".players[].progress", ".players[].progress.saved", ".players[].progress.saved.red", ".players[].progress.target", ".players[].progress.target.red",
+  ".players[].score", ".resolved",
   ".you", ".you.hand", ".you.hand[]", ".you.hand[].id", ".you.playerId",
 ]);
 describe("reads only the whitelist (MO8)", () => {
@@ -192,16 +320,23 @@ describe("reads only the whitelist (MO8)", () => {
       [view({ n: 4, phase: "WRITING", saved: { 1: 1 } }), view({ n: 5, phase: "WRITING", saved: { 1: 4 } })],
       [view({ n: 3, phase: "LOBBY" }), view({ n: 4, phase: "LOBBY" })],
       [view(PLAYING), view({ ...PLAYING, roundPhase: "JUDGING" })],
+      [view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0, 1, 3], departed: [4] })],
+      [view({ ...JUDGING, played: [0, 1, 3] }), view({ ...JUDGING, played: [0, 1, 3], scores: { 1: 2 } }, { resolved: 2 })],
     ];
-    for (const [a, b] of pairs) planMotion(recorded(a, reads), recorded(b, reads));
+    for (const [a, b] of pairs) planMotion(recorded(a, reads), recorded(b, reads), roundDoc(2, { winnerCardId: revealIds(pairs[5]![0]!)[0]! }));
     expect([...reads].filter((p) => !WHITELIST.has(p))).toEqual([]);
     expect(reads.has(".you.hand[].id")).toBe(true);
     expect(reads.has(".round.green.id")).toBe(true);
+    expect(reads.has(".round.reveal[].submissionId")).toBe(true);
   });
-  test("negative control: a planted read of round.green.text is recorded as not whitelisted", () => {
+  test("negative control: a planted read of round.green.text is recorded as not whitelisted, and a reveal card's text never reads", () => {
     const reads: Reads = new Set();
     const v = recorded(view(PLAYING) as Live, reads);
     void v.round!.green!.text;
     expect([...reads].filter((p) => !WHITELIST.has(p))).toEqual([".round.green.text"]);
+    const revealReads: Reads = new Set();
+    const j = recorded(view({ ...JUDGING, played: [0, 1] }) as Live, revealReads);
+    void j.round!.reveal!.map((c) => c.text);
+    expect([...revealReads].filter((p) => !WHITELIST.has(p))).toEqual([".round.reveal[].text"]);
   });
 });

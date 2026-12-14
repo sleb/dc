@@ -9,16 +9,20 @@ const DIR = new URL(".", import.meta.url).pathname;
 const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
-/** Names of private or non-whitelisted view fields. */
-const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /\.reveal\b/, /cardsLeft/, /writeTarget/, /\.talk\b/, /\.you\.(?!playerId\b)\w+/];
+/** Names of private or non-whitelisted view fields. `round.reveal` is public at judging (6.7) and read by `selectTable.ts` alone. */
+const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.talk\b/, /\.you\.(?!playerId\b)\w+/];
 export const violations = (text: string): string[] => FORBIDDEN.filter((re) => re.test(strip(text))).map(String);
+export const readsReveal = (text: string): boolean => /\.reveal\b/.test(strip(text));
 
 describe("table privacy guard (V5)", () => {
-  test("negative control: a planted private read is caught", () => {
+  test("negative control: a planted private read is caught; the public reveal is not a private field", () => {
     expect(violations("const hand = view.you.hand;")).not.toEqual([]);
     expect(violations("const d = state.draft;")).not.toEqual([]);
-    expect(violations("round.reveal.map((c) => c.owner)")).not.toEqual([]);
+    expect(violations("view.you.yourSubmission.text")).not.toEqual([]);
     expect(violations("// view.you.hand in a comment only")).toEqual([]);
+    expect(violations("round.reveal.map((c) => c.text)")).toEqual([]);
+    expect(readsReveal("round.reveal.map((c) => c.submissionId)")).toBe(true);
+    expect(readsReveal("[data-pool-card]")).toBe(false);
   });
 
   test("the guard has sources to read", () => {
@@ -36,6 +40,10 @@ describe("table privacy guard (V5)", () => {
       const reads = /@dc\/contracts|game\/GameSession/.test(text);
       expect({ file, reads }).toEqual({ file, reads: file === "selectTable.ts" || file === "TableScene.tsx" });
     }
+  });
+
+  test("only selectTable.ts reads the public reveal, and it reaches the pool as text only", () => {
+    for (const file of sources()) expect({ file, reveal: readsReveal(readFileSync(join(DIR, file), "utf8")) }).toEqual({ file, reveal: file === "selectTable.ts" });
   });
 
   test("no scene module may name the matchMedia query or the setting key other than useReducedMotion", () => {
