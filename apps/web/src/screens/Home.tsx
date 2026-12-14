@@ -6,7 +6,7 @@ import type { GameRecord } from "../session/registry";
 import { isOutdated } from "../session/redeem";
 import { blockApp } from "../session/sessionStore";
 import { Button, ErrorText, Loading, Screen, Title } from "../ui/kit";
-import { hostGameLabel } from "./gameLabels";
+import { hostGameLabel, isFinalPhase, rememberedLabel } from "./gameLabels";
 import { JoinForm } from "./JoinForm";
 import { PasteLink } from "./PasteLink";
 import { useJoinSwitch } from "./SwitchSeat";
@@ -30,7 +30,6 @@ export function Home() {
 }
 
 type HostRow = Parameters<typeof hostGameLabel>[0] & { gameId: string };
-const rememberedLabel = (g: GameRecord): string => (g.role === "host" ? t("home.hostGame") : g.name ? t("home.playingAs", { name: g.name }) : t("home.seatGame"));
 
 /** The games this device remembers, then any others the signed-in host owns; each once. */
 function YourGames() {
@@ -67,23 +66,28 @@ function YourGames() {
   }, [services, user]);
 
   const rows = new Map<string, string>((remembered ?? []).map((g) => [g.gameId, rememberedLabel(g)]));
+  // Finished games live on /games (#178): this device saw Over (finalPhase) or the host list says so.
+  const done = new Set((remembered ?? []).filter((g) => g.finalPhase).map((g) => g.gameId));
   for (const g of hosted) {
     // The host list knows more about a hosted game than the registry does; a seat entry keeps the player's name.
     if (remembered?.find((r) => r.gameId === g.gameId)?.role !== "seat") rows.set(g.gameId, hostGameLabel(g));
+    if (isFinalPhase(g.phase)) done.add(g.gameId);
   }
   if (remembered === null) return <Loading rows={1} />;
+  const open = [...rows].filter(([gameId]) => !done.has(gameId));
   if (rows.size === 0 && !failed) return null;
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-xl font-semibold">{t("home.games")}</h2>
+      {(open.length > 0 || failed) && <h2 className="text-xl font-semibold">{t("home.games")}</h2>}
       {failed && <ErrorText>{t("host.listError")}</ErrorText>}
       <ul className="flex flex-col gap-2">
-        {[...rows].map(([gameId, label]) => (
+        {open.map(([gameId, label]) => (
           <li key={gameId}>
             <Link href={`/g/${gameId}`} className="block min-h-11 rounded-lg border border-muted p-3">{label}</Link>
           </li>
         ))}
       </ul>
+      {done.size > 0 && <Link href="/games" className="underline">{t("past.title")}</Link>}
     </section>
   );
 }

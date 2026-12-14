@@ -6,7 +6,7 @@ import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button, Screen, Title } from "../ui/kit";
 import { ShareSheet } from "../ui/Sheets";
-import { GreenCard, JudgeLine, PauseReason, Progress, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, PauseReason, useLiveView } from "./roundUi";
 
 export function Paused() {
   const game = useGameSession();
@@ -30,7 +30,6 @@ export function Paused() {
       {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="underline">{t("pause.hostConsole")}</Link>}
       <JudgeLine view={player} />
       <GreenCard view={player} />
-      <Progress view={player} />
       {sharing && <ShareSheet gameId={game.gameId} roomCode={player.you.roomCode} onClose={() => setSharing(false)} />}
     </Screen>
   );

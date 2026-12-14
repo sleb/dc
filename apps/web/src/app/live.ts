@@ -44,6 +44,7 @@ export const realServices = (): Services => {
     getGame: (gameId) => getRegistry().getGame(gameId),
     markSeenResolved: (gameId, resolved) => getRegistry().markSeenResolved(gameId, resolved),
     markSeenDeparture: (gameId, playerId) => getRegistry().markSeenDeparture(gameId, playerId),
+    markFinished: (gameId, phase) => getRegistry().markFinished(gameId, phase),
   },
   rememberHost: (gameId, name) => remember(gameId, "host", name),
   copy: (text) => navigator.clipboard.writeText(text),

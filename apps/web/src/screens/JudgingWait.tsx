@@ -5,7 +5,7 @@ import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { Loading, Screen, Title } from "../ui/kit";
-import { GreenCard, Progress, playerName, useLiveView } from "./roundUi";
+import { GreenCard, useLiveView } from "./roundUi";
 
 export function JudgingWait() {
   const game = useGameSession();
@@ -16,7 +16,6 @@ export function JudgingWait() {
   if (!round) return <Screen id="judgingWait"><Loading rows={3} /></Screen>;
   const reveal = round.reveal ?? [];
   const own = player.you.yourSubmission?.cardId;
-  const judgeName = playerName(player, round.judgeId);
   return (
     <Screen id="judgingWait" round={round.number}>
       <header className="flex items-start justify-between gap-2">
@@ -24,7 +23,6 @@ export function JudgingWait() {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       <GreenCard view={player} />
-      <p>{judgeName === null ? t("round.waitingJudgeUnknown") : t("round.waitingJudge", { name: judgeName })}</p>
       <div role="group" className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>
         {reveal.map((card) => (
           <div key={card.submissionId} className="flex flex-col gap-1">
@@ -33,7 +31,6 @@ export function JudgingWait() {
           </div>
         ))}
       </div>
-      <Progress view={player} />
     </Screen>
   );
 }

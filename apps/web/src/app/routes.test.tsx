@@ -28,6 +28,7 @@ describe("app/routes (LLD 7 section 2.2)", () => {
       [ROUTES.home, "home"],
       [ROUTES.host, "host-home"],
       [ROUTES.hostFinish, "host-finish"],
+      [ROUTES.games, "past-games"],
       [ROUTES.game(G), "invite"],
     ];
     for (const [path, screen] of expected) {
@@ -36,6 +37,12 @@ describe("app/routes (LLD 7 section 2.2)", () => {
       await waitFor(() => expect(v.screen()).toBe(screen));
       v.unmount();
     }
+  });
+
+  test("#178 /games is its own route and an unknown sibling path is still not found", async () => {
+    expect(ROUTES.games).toBe("/games");
+    const v = at("/gamez");
+    await waitFor(() => expect(v.screen()).toBe("not-found"));
   });
 
   test("T16/T18 History and the host console are real lazy routes, held open like the game", async () => {

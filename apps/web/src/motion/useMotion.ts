@@ -5,7 +5,16 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Key
 import { useGame } from "../game/GameSession";
 import { useReducedMotion } from "../table/useReducedMotion";
 import { createMotionQueue } from "./queue";
-import { playPlan, type Anim, type Animate, type Box } from "./stage";
+import type * as Stage from "./stage";
+import type { Anim, Animate, Box } from "./stage";
+
+// The stage (WAAPI tweens and flights) is decoration, so it loads on first use as its own chunk (LLD 7 section 10.1) and keeps the entry
+// under budget. A plan offered before it has loaded plays nothing: React has already rendered the end state, which is all a skipped plan leaves.
+let stage: typeof Stage | null = null;
+// A failed chunk import is swallowed here (every call site would otherwise leave an unhandled rejection) and retried by the next plan.
+// `stageSeam` is the test seam: the import and the loaded state.
+export const stageSeam = { import: (): Promise<typeof Stage> => import("./stage"), reset: () => void (stage = null), loaded: () => stage !== null };
+const loadStage = () => stageSeam.import().then((m) => void (stage = m), () => {});
 
 export type MotionDeps = { animate: Animate; rect: (el: Element) => Box };
 /** Tests inject `animate` and `rect` (happy-dom has neither WAAPI nor layout); in the app this is absent and the browser's own are used. */
@@ -42,7 +51,8 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
     const [r, l] = [root.current, layer.current];
     const animate = latest.current.injected?.animate ?? browserAnimate;
     if (r === null || l === null || animate === null) return { finish() {} };
-    return playPlan(plan, { root: r, layer: l, animate, rect: latest.current.injected?.rect ?? browserRect, reduced: latest.current.reduced, before: before.current });
+    if (stage === null) return void loadStage(), { finish() {} };
+    return stage.playPlan(plan, { root: r, layer: l, animate, rect: latest.current.injected?.rect ?? browserRect, reduced: latest.current.reduced, before: before.current });
   });
 
   // After the commit (so the DOM is in its end state), before paint: offer the view, then remember where the seats are. A running glide
@@ -60,7 +70,10 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
   useEffect(() => {
     if (reduced) queue.current!.finish();
   }, [reduced]);
-  useEffect(() => () => queue.current!.finish(), []);
+  useEffect(() => {
+    void loadStage();
+    return () => queue.current!.finish();
+  }, []);
 
   // Skip (LLD 7 Skip): a tap or key finishes the plan and is never prevented or stopped, so the click still lands where the finger was.
   // The header slot (standings) does not skip, and a keydown a hand card's roving already prevented is the hand's own.

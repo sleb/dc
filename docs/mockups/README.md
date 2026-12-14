@@ -91,3 +91,10 @@ seat layouts (#145) and the view-diff motion map (#144). Same tokens, mock data 
 `judging`, `judge-pick`, `result`, `pause`, `over`, `spectator-10`, `talk`, `host-pitch`, `landscape`,
 `layouts`, `motion`. Previews: `preview/m6-table-ui-{light,dark}.png`. These are proposals; the pixel
 style is not taken from the #53 playtest screenshot, and LLD 7 wins on any disagreement.
+
+**Table shape and seats (#179, #182).** LLD 7 wins on the seat, the markers and the felt shape: a round felt in a
+square box (at most 480 px); a full seat (92 by 120 px, badges and a caption as text) for 1 to 5 seats, a compact
+plate (56 by 64 px) from 6 to 10; the judge's crown and the played or finished check are glyphs backed by
+screen-reader text and a `title`. Only the `lobby`, `spectator-10`, `landscape` and `layouts` frames are redrawn to
+that; the other frames still show the earlier ellipse and seats and stay proposals, and the
+`preview/m6-table-ui-*.png` renders predate this change.

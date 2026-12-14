@@ -107,9 +107,18 @@ describe("TableScene (V4)", () => {
     }
   });
 
+  test("#179 the cutover: N 3 to 5 draw full seats, N 6 to 10 draw compact plates", async () => {
+    for (const n of [3, 5, 6, 10]) {
+      const v = await scene({ n, phase: "PLAYING", roundPhase: "SUBMITTING" });
+      const density = n <= 5 ? "full" : "compact";
+      for (const li of seats(v.container)) expect(li.dataset["density"], `N=${n}`).toBe(density);
+      v.unmount();
+    }
+  });
+
   test("a spectator's layout puts slot 0 at the bottom", async () => {
     const v = await scene({ n: 5, phase: "PLAYING", audience: "spectator" });
-    expect(seats(v.container)[0]!.style.top).toBe("86%");
+    expect(seats(v.container)[0]!.style.top).toBe("83%");
   });
 
   test("a departed seat is faded but its text still renders; a withdrawn card is said", async () => {

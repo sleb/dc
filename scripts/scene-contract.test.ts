@@ -86,14 +86,12 @@ export function inView(token: string, members: Map<string, Set<string>>, types: 
 type Pt = [number, number];
 const coords = (line: string): Pt[] => [...line.matchAll(/\((\d+),(\d+)\)/g)].map((m) => [Number(m[1]), Number(m[2])]);
 
-/** The reference position of list index k of N seats, as section 7.1a states it. */
-export function listFor(n: number, lists: { 3: Pt[]; 4: Pt[]; land: Pt[]; port: Pt[] }, orientation: "land" | "port"): Pt[] {
+/** The reference position of list index k of N seats, as section 7.1a states it (#179: one set of lists, square box). */
+export function listFor(n: number, lists: { 3: Pt[]; 4: Pt[]; 5: Pt[] }): Pt[] {
   if (n === 3) return lists[3];
   if (n === 4) return lists[4];
-  if (n === 10) return lists[orientation];
-  if (n <= 6)
-    return Array.from({ length: n }, (_, k) => [Math.round(50 - 38 * Math.sin((2 * Math.PI * k) / n)), Math.round(50 + 36 * Math.cos((2 * Math.PI * k) / n))] as Pt);
-  return Array.from({ length: n }, (_, k) => lists[orientation][Math.floor((10 * k) / n)] as Pt);
+  if (n === 5) return lists[5];
+  return Array.from({ length: n }, (_, k) => [Math.round(50 - 40 * Math.sin((2 * Math.PI * k) / n)), Math.round(50 + 40 * Math.cos((2 * Math.PI * k) / n))] as Pt);
 }
 
 /** Plan length by the Timing rule: the sum of the steps, compressed to the cap. */
@@ -186,27 +184,26 @@ describe("LLD 7 section 7.1a table scene contract (#155)", () => {
 
   const lines = body("Slots").split("\n");
   const pick = (label: string): Pt[] => coords(lines.find((l) => l.includes(`**${label}`)) ?? "");
-  const lists = { 3: pick("3 seats"), 4: pick("4 seats"), land: pick("10 seats, landscape"), port: pick("10 seats, portrait") };
+  const lists = { 3: pick("3 seats"), 4: pick("4 seats"), 5: pick("5 seats") };
 
   test("S5 the documented lists have the right lengths", () => {
-    expect([lists[3].length, lists[4].length, lists.land.length, lists.port.length]).toEqual([3, 4, 10, 10]);
+    expect([lists[3].length, lists[4].length, lists[5].length]).toEqual([3, 4, 5]);
   });
 
-  test("S5 for every (N, orientation, viewerSlot) the viewer has the maximum y and positions are distinct and in bounds", () => {
-    for (const o of ["land", "port"] as const)
-      for (let n = 3; n <= 10; n++) {
-        const list = listFor(n, lists, o);
-        expect(list.length).toBe(n);
-        expect(new Set(list.map((p) => p.join(","))).size, `N=${n} ${o} distinct`).toBe(n);
-        for (const [x, y] of list) {
-          expect(x >= 0 && x <= 100 && y >= 0 && y <= 100).toBe(true);
-        }
-        const maxY = Math.max(...list.map((p) => p[1]));
-        for (let viewer = 0; viewer < n; viewer++) {
-          const at = (slot: number) => list[(((slot - viewer) % n) + n) % n] as Pt;
-          expect(at(viewer)[1], `N=${n} ${o} viewer ${viewer}`).toBe(maxY);
-        }
+  test("S5 for every (N, viewerSlot) the viewer has the maximum y and positions are distinct and in bounds", () => {
+    for (let n = 3; n <= 10; n++) {
+      const list = listFor(n, lists);
+      expect(list.length).toBe(n);
+      expect(new Set(list.map((p) => p.join(","))).size, `N=${n} distinct`).toBe(n);
+      for (const [x, y] of list) {
+        expect(x >= 0 && x <= 100 && y >= 0 && y <= 100).toBe(true);
       }
+      const maxY = Math.max(...list.map((p) => p[1]));
+      for (let viewer = 0; viewer < n; viewer++) {
+        const at = (slot: number) => list[(((slot - viewer) % n) + n) % n] as Pt;
+        expect(at(viewer)[1], `N=${n} viewer ${viewer}`).toBe(maxY);
+      }
+    }
   });
 
   test("S6 the cap arithmetic: the worst plan compresses to exactly 1.8 s, a short one is untouched", () => {

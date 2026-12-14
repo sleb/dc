@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Loading, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
 
 export function Submitted() {
   const game = useGameSession();
@@ -12,8 +12,6 @@ export function Submitted() {
   const round = player?.round ?? null;
   if (!player) return <Screen id="submitted"><Loading /></Screen>;
   if (!round) return <Screen id="submitted"><Loading rows={3} /></Screen>;
-  const submitted = new Set(round.submittedBy);
-  const waiting = round.expected.filter((id) => !submitted.has(id)).length;
   const own = player.you.yourSubmission;
 
   return (
@@ -25,8 +23,6 @@ export function Submitted() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       {own && <p>{t("round.submitted", { text: own.text })}</p>}
-      <p>{t("round.waitingMore", { n: waiting })}</p>
-      <Progress view={player} />
     </Screen>
   );
 }

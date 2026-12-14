@@ -1,11 +1,11 @@
-// The live standings (#142, LLD 7 sections 7.2, 7.3 and 9.2): one compact strip and one native disclosure, from the
-// live view alone. It reads only what LLD 2 section 4.2 already publishes (players[] name/score/joinOrder, target,
+// The live standings (#142, #171, LLD 7 sections 7.2, 7.3 and 9.2): one compact strip, and the open list on Over only (the
+// seat plates are the live score display), from the live view alone. It reads only what LLD 2 section 4.2 already publishes (players[] name/score/joinOrder, target,
 // resolved, round.number and the viewer's own id), so it is never a compute and never a second live region.
 import { isLeader, topScore } from "../game/leaders";
 import { t } from "../i18n/t";
 import type { LiveView } from "./roundUi";
 
-type List = "closed" | "open" | "none";
+type List = "open" | "none";
 
 const sorted = (view: LiveView) => [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
 
@@ -37,11 +37,11 @@ function ScoreRows({ view, top }: { view: LiveView; top: number }) {
 }
 
 /**
- * The shared block, mounted once in the table header (#159) and once on Me. `closed` puts the rows behind a native
- * `<summary>`; `open` (the Board and Over) shows them in flow with no summary; `none` (Me) shows the strip alone. The open
+ * The shared block, mounted once in the table header (#159) and once on Me. `none` (the default: every live scene, the Board
+ * and Me) shows the strip alone, since the plates carry each score; `open` (Over) shows the final rows in flow. The open
  * list's "Scores" title is a heading by default; the header passes `title="label"` because it precedes the screen `<h1>`.
  */
-export function Standings({ view, list = "closed", title = "heading" }: { view: LiveView; list?: List; title?: "heading" | "label" }) {
+export function Standings({ view, list = "none", title = "heading" }: { view: LiveView; list?: List; title?: "heading" | "label" }) {
   const top = topScore(view.players);
   const played = view.resolved === 1 ? t("standings.roundsOne") : t("standings.roundsMany", { n: view.resolved });
   return (
@@ -53,12 +53,6 @@ export function Standings({ view, list = "closed", title = "heading" }: { view: 
           <ScoreRows view={view} top={top} />
           <p data-standings-played className="text-sm text-muted">{played}</p>
         </>
-      ) : list === "closed" ? (
-        <details>
-          <summary className="min-h-11 cursor-pointer py-2 font-medium">{t("round.scores")}</summary>
-          <ScoreRows view={view} top={top} />
-          <p data-standings-played className="text-sm text-muted">{played}</p>
-        </details>
       ) : null}
     </section>
   );

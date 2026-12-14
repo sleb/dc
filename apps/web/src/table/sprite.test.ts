@@ -73,3 +73,24 @@ describe("sprite (V3)", () => {
     });
   }
 });
+
+// #179 C6: the compact seat (LLD 7 section 7.1a) draws 10 px text, a crown and check glyph and a played outline on the seat
+// surface. Text is held to 4.5:1 (graphic and outline to 3:1) in both schemes, and the plate may use only tokens checked here.
+describe("compact seat contrast (C6)", () => {
+  const source = readFileSync(new URL("./Seat.tsx", import.meta.url), "utf8");
+  const compactSource = source.slice(source.indexOf("function CompactSeat"));
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${scheme}: compact text (fg, muted) is 4.5:1 and glyph, outline and viewer ring (fg, muted, focus) are 3:1 on the seat`, () => {
+      const seat = tokens["seat"]!;
+      for (const token of ["fg", "muted"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(4.5);
+      for (const token of ["fg", "muted", "focus"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(3);
+    });
+  }
+  test("the compact plate colours text, glyphs and outlines from fg, muted and focus only", () => {
+    expect(compactSource.length).toBeGreaterThan(0);
+    const used = new Set([...compactSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge)\b/g)].map((m) => m[0]));
+    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "border-focus", "border-muted", "bg-seat", "bg-muted", "border-card-red-text", "bg-card-red"]);
+    for (const c of used) expect(allowed.has(c), c).toBe(true);
+    expect(used.has("text-fg")).toBe(true);
+  });
+});

@@ -1,5 +1,5 @@
 // The `/g/:id*` routes' screens by session status, then by view (LLD 7 sections 3.2 and 7.1).
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Redirect } from "wouter";
 import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
@@ -12,7 +12,6 @@ import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
-import { GameSheets } from "../ui/Sheets";
 import { Board } from "./Board";
 import { Departed } from "./Departed";
 import { DepartureNotice } from "./DepartureNotice";
@@ -23,7 +22,6 @@ import { JudgeReveal } from "./JudgeReveal";
 import { JudgeWait } from "./JudgeWait";
 import { JudgingWait } from "./JudgingWait";
 import { Lobby } from "./Lobby";
-import { MeLive } from "./Me";
 import { NeedsLink } from "./NeedsLink";
 import { Over } from "./Over";
 import { Paused } from "./Paused";
@@ -150,7 +148,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // The standings are the table's header (#159): one mount for every live scene, the open list on the Board and Over. The
   // "Scores" title is a label, not a heading, because the header precedes the screen's `<h1>`. A view with no live
   // record (loading, departed, unknown) gets none.
-  const header = view?.kind === "live" ? <Standings view={view} list={key === "board" || key === "over" ? "open" : "closed"} title="label" /> : undefined;
+  const header = view?.kind === "live" ? <Standings view={view} list={key === "over" ? "open" : "none"} title="label" /> : undefined;
   return (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
@@ -192,12 +190,16 @@ export function Game({ gameId }: { gameId: string }) {
     <ClearContext value={clear}>
       <AnnounceContext value={announce}>
         {body()}
-        {!terminal && <GameSheets gameId={gameId} />}
+        {!terminal && <Suspense fallback={null}><GameSheets gameId={gameId} /></Suspense>}
         <LiveRegion>{message}</LiveRegion>
       </AnnounceContext>
     </ClearContext>
   );
 }
+
+// The Me screen is its own chunk, like History and the host screens: no first paint needs it (LLD 7 section 10.1).
+const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
+const MeLive = lazy(() => import("./Me").then((m) => ({ default: m.MeLive })));
 
 export function Me({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
@@ -208,5 +210,5 @@ export function Me({ gameId }: { gameId: string }) {
         <Loading />
       </Screen>
     );
-  return s.status === "live" ? <MeLive gameId={gameId} /> : <Redirect to={`/g/${gameId}`} replace />;
+  return s.status === "live" ? <Suspense fallback={<Loading />}><MeLive gameId={gameId} /></Suspense> : <Redirect to={`/g/${gameId}`} replace />;
 }

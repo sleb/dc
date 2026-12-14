@@ -139,3 +139,60 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   // The second play completes the round, so the pointer seat moves on to judging: only its hand going away is stable here.
   await expect(pointer.locator('[data-screen="hand"]')).toHaveCount(0, { timeout: 30_000 });
 });
+
+// E1 (#179; LLD 7 section 7.1a): the felt is a circle at 390x844 and 1280x720, a lobby with one seat (a screenshot of each is attached for review).
+test("the felt is a circle at 390x844 and 1280x720", async ({ page }, testInfo) => {
+  await signInAsHost(page);
+  await createGame(page, "Maya", { target: 2 });
+  await expect(page.locator("[data-table-scene]")).toBeVisible();
+  for (const [width, height] of [[390, 844], [1280, 720]] as const) {
+    await page.setViewportSize({ width, height });
+    const felt = (await page.locator("[data-felt]").boundingBox())!;
+    expect(Math.abs(felt.width - felt.height), `${width}x${height} felt ${felt.width}x${felt.height}`).toBeLessThanOrEqual(1);
+    expect(felt.width).toBeLessThanOrEqual(480 + 1);
+    expect(await page.locator("[data-felt]").evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).not.toBe("0px");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`table-${width}x${height}.png`) });
+    await testInfo.attach(`table-${width}x${height}`, { path: testInfo.outputPath(`table-${width}x${height}.png`), contentType: "image/png" });
+  }
+});
+
+// E2 (#179): six and ten players draw compact plates at 360x800: no clipped plate, no overlap, nothing wider than the viewport, axe in both schemes.
+test("six and ten compact seats fit a 360 px phone and pass axe in both schemes", async ({ page, device }) => {
+  test.setTimeout(240_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+  const joined: string[] = ["Maya"];
+  await page.setViewportSize({ width: 360, height: 800 });
+  const check = async (count: number) => {
+    await expectPlayers(page, joined);
+    const seats = page.locator("ol[aria-label='Seats at the table'] > li");
+    await expect(seats).toHaveCount(count);
+    await expect(page.locator("ol[aria-label='Seats at the table'] > li[data-density='compact']")).toHaveCount(count);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
+    const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (const seat of await seats.all()) {
+      expect(await seat.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), "plate content is clipped").toBe(true);
+      const b = (await seat.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(box.x - 1);
+      expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
+      expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
+      expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
+      for (const q of rects) expect(b.x < q.x + q.width - 0.5 && q.x < b.x + b.width - 0.5 && b.y < q.y + q.height - 0.5 && q.y < b.y + b.height - 0.5, "plates overlap").toBe(false);
+      rects.push(b);
+    }
+    await scan(page, `${count} compact seats on the table`);
+  };
+  for (const name of names.slice(0, 5)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(6);
+  for (const name of names.slice(5)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(10);
+});

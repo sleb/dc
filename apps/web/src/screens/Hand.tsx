@@ -9,7 +9,7 @@ import { useRovingRadios } from "../ui/roving";
 import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
 import { useSelection } from "./selection";
 
 export function Hand() {
@@ -55,7 +55,6 @@ export function Hand() {
       </header>
       <JudgeLine view={player} />
       <GreenCard view={player} />
-      <Progress view={player} />
       <h2 className="text-lg font-medium">{t("round.hand", { n: player.you.hand.length })}</h2>
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex flex-col gap-3">
         {player.you.hand.map((card, i) => (

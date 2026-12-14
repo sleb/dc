@@ -1,5 +1,5 @@
-// The live standings block (#142, LLD 7 sections 7.2, 7.3 and 9.2): the compact strip, the closed "Scores"
-// disclosure and the open list on the Board and Over. Fixture-driven through `GameBody`, so it renders the
+// The live standings block (#142, #171, LLD 7 sections 7.2, 7.3 and 9.2): the compact strip alone on every live scene and
+// the Board (the seat plates carry each score), and the open list on Over only. Fixture-driven through `GameBody`, so it renders the
 // screens as a player sees them; the source-read guard pins the field list the block may use.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -24,6 +24,14 @@ const screen = (v: { container: HTMLElement }) => v.container.querySelector("[da
 const block = (v: { container: HTMLElement }) => v.container.querySelector<HTMLElement>("[data-standings]");
 const strip = (v: { container: HTMLElement }) => block(v)?.querySelector("[data-standings-strip]")?.textContent ?? "";
 const rows = (v: { container: HTMLElement }) => [...(block(v)?.querySelectorAll<HTMLElement>("[data-scores] [data-name]") ?? [])].map((e) => e.textContent);
+const noList = (v: { container: HTMLElement }) => {
+  const b = block(v)!;
+  expect(b.querySelector("details, summary, [data-scores], [data-scores-title], [data-standings-played], [data-leader], [data-points]")).toBeNull();
+  expect(b.textContent).not.toContain("Scores");
+  expect(b.textContent).not.toContain("rounds played");
+  expect(b.textContent).not.toContain("round played");
+  expect(b.querySelectorAll("a[href], button, input, summary, [tabindex]")).toHaveLength(0);
+};
 const leaders = (v: { container: HTMLElement }) => [...(block(v)?.querySelectorAll<HTMLElement>("[data-leader]") ?? [])].map((e) => e.textContent);
 
 /** The property names the block reads off a view or player record, with comments ignored and method calls skipped. */
@@ -75,7 +83,7 @@ const nine = [
 // segment exactly when `round !== null` (ruling 3: always "· Round {n}" whenever there is a round).
 describe("the strip on the nine player live screens (S1, S4, N4)", () => {
   for (const [key, name] of nine) {
-    test(`${key} shows one strip and one closed Scores disclosure`, async () => {
+    test(`${key} shows the strip alone: no disclosure, list, rounds line or tab stop`, async () => {
       const v = await render(name);
       const view = live(name);
       expect(screen(v)).toBe(key);
@@ -84,7 +92,7 @@ describe("the strip on the nine player live screens (S1, S4, N4)", () => {
       expect(mine).not.toBeNull();
       const round = view.round === null ? "" : ` · Round ${view.round.number}`;
       expect(strip(v)).toBe(`You ${mine!.score} of ${view.target}${round}`);
-      expect(block(v)!.querySelector("details")).not.toBeNull();
+      noList(v);
     });
   }
 
@@ -93,8 +101,7 @@ describe("the strip on the nine player live screens (S1, S4, N4)", () => {
       const v = await render(name);
       expect([name, strip(v)]).toEqual([name, "You 0 of 3"]);
       expect([name, strip(v).includes("Round")]).toEqual([name, false]);
-      const view = live(name);
-      expect([...block(v)!.querySelectorAll("[data-points]")].map((e) => e.textContent)).toEqual(view.players.map(() => "0"));
+      noList(v);
       expect(leaders(v)).toEqual([]);
       v.unmount();
     }
@@ -111,20 +118,17 @@ describe("the strip on the nine player live screens (S1, S4, N4)", () => {
   });
 });
 
-// S2: the Board and Over keep the one list open, with no summary and the resolved count.
-describe("the open list on the Board and Over (S2)", () => {
-  test("a spectator Board shows the strip, the list open, no summary and the rounds played", async () => {
+// S2: the Board shows the strip alone; Over keeps the one open list with the resolved count.
+describe("the Board is strip-only and Over keeps the open list (S2)", () => {
+  test("a spectator Board shows the strip alone, and the plates still show every score", async () => {
     const v = await render("submitting__spectator");
     const view = live("submitting__spectator");
     expect(screen(v)).toBe("board");
     expect(v.container.querySelectorAll("[data-standings]")).toHaveLength(1);
     expect(strip(v)).toBe(`First to ${view.target} points · Round ${view.round!.number}`);
-    expect(block(v)!.querySelector("summary")).toBeNull();
-    expect(block(v)!.querySelector("[data-scores]")!.closest("details")).toBeNull();
-    expect(v.queryByRole("heading", { name: "Scores" })).toBeNull(); // #159: a label in the header, no heading before the h1
-    expect(block(v)!.querySelector("[data-scores-title]")!.textContent).toBe("Scores");
-    expect(rows(v)).toEqual([...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder).map((p) => p.name));
-    expect(block(v)!.textContent).toContain("1 round played");
+    noList(v);
+    const seats = v.container.querySelector("ol[aria-label='Seats at the table']")!.textContent!;
+    for (const p of view.players) expect(seats).toContain(`Score ${p.score}`);
   });
 
   test("Over shows the list open and the rounds played, and the existing scores assertions still hold", async () => {
@@ -137,39 +141,44 @@ describe("the open list on the Board and Over (S2)", () => {
     expect(v.queryByRole("heading", { name: "Scores" })).toBeNull();
     expect(v.getByRole("list", { name: "Scores" })).toBeDefined();
     expect(block(v)!.textContent).toContain("3 rounds played");
+    expect(block(v)!.querySelector("[data-scores-title]")!.textContent).toBe("Scores"); // a label: the header precedes the h1
+    expect(rows(v)).toEqual(["Name2", "Name3", "Name0", "Name1"]);
+    expect(leaders(v)).toEqual(["Leader"]);
   });
 
   test("a Board with no round omits the round segment; an unseated host reads the same strip", async () => {
     const lobby = await render("lobby__spectator");
     expect(strip(lobby)).toBe("First to 8 points");
+    noList(lobby);
     lobby.unmount();
     const host = await render("submitting__unseatedHost");
     expect(strip(host)).toBe("First to 8 points · Round 2");
+    noList(host);
   });
 });
 
-// S3: rows sorted by score then joinOrder, every top score marked "Leader" with text as well as style.
-describe("the sorted rows and the leaders (S3, N2)", () => {
+// S3: on Over, rows sorted by score then joinOrder, every top score marked "Leader" with text as well as style.
+describe("the sorted rows and the leaders on Over (S3, N2)", () => {
+  const FINAL = "finished__player";
+
   test("a constructed tie at the top keeps joinOrder and marks both leaders", async () => {
-    const v = await render("submitting__player-unsubmitted");
-    const view = live("submitting__player-unsubmitted");
-    // Score 2 for the last two seats, but in reverse array order; joinOrder 1 must still come first.
-    const tied = view.players.map((p) => (p.id === "p_aaaaaaac" ? { ...p, score: 2, joinOrder: 5 } : p.id === "p_aaaaaaad" ? { ...p, score: 2, joinOrder: 1 } : { ...p, score: 0 }));
-    const shuffled = [...tied].reverse();
+    const v = await render(FINAL);
+    const view = live(FINAL);
+    // Score 3 for two seats, in reverse array order; joinOrder 1 must still come first.
+    const tied = view.players.map((p) => (p.id === "p_aaaaaaac" ? { ...p, score: 3, joinOrder: 5 } : p.id === "p_aaaaaaab" ? { ...p, score: 3, joinOrder: 1 } : { ...p, score: 0 }));
     await act(async () => {
-      v.f.listener().next(snap(bump("submitting__player-unsubmitted", (s) => ({ ...s, players: shuffled }))));
+      v.f.listener().next(snap(bump(FINAL, (s) => ({ ...s, players: [...tied].reverse() }))));
       await flush();
     });
-    expect(rows(v)).toEqual(["Name3", "Name2", "Name0", "Name1", "Name4"]);
+    expect(rows(v)).toEqual(["Name1", "Name2", "Name0", "Name3"]);
     expect(leaders(v)).toEqual(["Leader", "Leader"]);
-    expect([...block(v)!.querySelectorAll("[data-leader]")].map((badge) => badge.closest("li")?.querySelector("[data-name]")?.textContent)).toEqual(["Name3", "Name2"]);
+    expect([...block(v)!.querySelectorAll("[data-leader]")].map((badge) => badge.closest("li")?.querySelector("[data-name]")?.textContent)).toEqual(["Name1", "Name2"]);
   });
 
-  test("every row at the top score is marked by attribute and by the word Leader", async () => {
-    const v = await render("submitting__player-unsubmitted");
-    const view = live("submitting__player-unsubmitted");
+  test("the top score is marked by attribute and by the word Leader", async () => {
+    const v = await render(FINAL);
+    const view = live(FINAL);
     expect(rows(v)).toEqual([...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder).map((p) => p.name));
-    expect(rows(v)).toEqual(["Name2", "Name0", "Name1", "Name3", "Name4"]);
     expect(block(v)!.querySelectorAll("[data-leader]")).toHaveLength(1);
     expect(leaders(v)).toEqual(["Leader"]);
   });
@@ -248,29 +257,14 @@ describe("the block is not a live region (S6, N5)", () => {
   });
 });
 
-// S7: a native disclosure, closed by default, its content only inside it, and focus stays on the summary.
-describe("the closed Scores disclosure (S7)", () => {
-  test("closed by default, a native (non-flex) summary, opens and closes with focus staying", async () => {
+// S7 (#171): the disclosure is gone, so a live scene's header holds no focusable control and a score push adds none.
+describe("no disclosure, no tab stop in the live header (S7)", () => {
+  test("a live header has no focusable control, before and after a score push", async () => {
     const v = await render("submitting__player-unsubmitted");
-    const details = block(v)!.querySelector("details")!;
-    const summary = details.querySelector("summary")!;
-    expect(details.open).toBe(false);
-    expect(summary.tagName).toBe("SUMMARY");
-    expect(summary.className).toContain("min-h-11"); // the class half; the real 44 px measurement is in e2e
-    expect(summary.className).not.toContain("flex"); // display:flex suppresses the native marker (ruling 1)
-    const scores = block(v)!.querySelector("[data-scores]")!;
-    expect(scores.closest("details")).toBe(details);
-    expect(v.container.querySelectorAll("[data-scores]")).toHaveLength(1);
-
-    summary.focus();
-    await act(async () => summary.click());
-    expect(details.open).toBe(true);
-    expect(document.activeElement).toBe(summary);
-    expect(scores.closest("details")).toBe(details);
-
-    await act(async () => summary.click());
-    expect(details.open).toBe(false);
-    expect(document.activeElement).toBe(summary);
+    noList(v);
+    await v.push(bump("submitting__player-unsubmitted", (s) => ({ ...s, players: s.players.map((p) => ({ ...p, score: 2 })) })));
+    noList(v);
+    expect(v.container.querySelectorAll("[data-standings] details")).toHaveLength(0);
   });
 });
 

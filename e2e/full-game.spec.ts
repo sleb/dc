@@ -58,28 +58,15 @@ async function waitForRoundScreen(page: Page): Promise<string> {
   return found!;
 }
 
-/** S9 (#142, #159): the "Scores" disclosure sits in the table header, before the screen, and is keyboard-operable with focus staying on the summary. */
-async function standingsKeyboard(page: Page): Promise<void> {
-  const summary = page.locator("[data-standings] summary");
-  const rows = page.locator("[data-standings] [data-scores]");
-  await expect(summary).toHaveText("Scores");
-  const box = await summary.boundingBox();
-  if (box === null) throw new Error("the Scores summary has no layout box");
-  expect(box.height, "the Scores summary is at least 44 px tall").toBeGreaterThanOrEqual(44);
-  await expect(rows).toBeHidden();
-  // The header precedes the screen: from the first control inside `main`, Shift+Tab lands on the summary (header first), and
-  // no control inside `main` comes before it in the page's tab order.
-  const firstInMain = page.locator("main a[href], main button, main input, main summary, main [tabindex='0']").first();
-  expect(await firstInMain.evaluate((el, s) => Boolean(s!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), await summary.elementHandle()), "the summary precedes every control in main").toBe(true);
-  await firstInMain.focus();
-  await page.keyboard.press("Shift+Tab");
-  await expect(summary).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(rows).toBeVisible();
-  await expect(summary).toBeFocused();
-  await page.keyboard.press("Space");
-  await expect(rows).toBeHidden();
-  await expect(summary).toBeFocused();
+/** S9 (#142, #159, #171): the live header is the strip alone, before `main`: no Scores disclosure, no list, no tab stop. */
+async function standingsStrip(page: Page): Promise<void> {
+  const block = page.locator("[data-standings]");
+  await expect(block).toHaveCount(1);
+  await expect(block.locator("[data-standings-strip]")).toBeVisible();
+  await expect(block.locator("summary, details, [data-scores], [data-standings-played]")).toHaveCount(0);
+  const main = page.locator("main").first();
+  expect(await main.evaluate((el, s) => Boolean(s!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), await block.elementHandle()), "the strip precedes main").toBe(true);
+  expect(await block.locator("a[href], button, input, [tabindex]").count(), "no tab stop in the strip").toBe(0);
 }
 
 async function playRound(pages: Page[], round: number): Promise<string> {
@@ -88,7 +75,7 @@ async function playRound(pages: Page[], round: number): Promise<string> {
     const state = await waitForRoundScreen(p);
     const shown = await screen(p, state).getAttribute("data-round");
     if (shown !== String(round)) throw new Error(`round ${round}: ${state} shows data-round=${shown ?? "missing"}`);
-    if (state === "hand" && round === 1) await standingsKeyboard(p);
+    if (state === "hand" && round === 1) await standingsStrip(p);
     if (state !== "hand") continue;
     await screen(p, "hand").locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
@@ -140,6 +127,8 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
     for (const p of pages) {
       await expect(screen(p, "over")).toBeVisible();
       await expect(p.getByRole("heading", { name: /Finished/ })).toBeVisible();
+      await expect(p.locator("[data-standings] [data-scores]")).toBeVisible(); // Over keeps the open final list (#171)
+      await expect(p.locator("[data-standings] summary")).toHaveCount(0);
     }
     expect(judges.length).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < judges.length; i++) expect(judges[i]).not.toBe(judges[i - 1]); // the judge rotates every round
