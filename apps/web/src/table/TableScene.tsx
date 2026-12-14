@@ -5,12 +5,13 @@ import { useMotion } from "../motion/useMotion";
 import { TableContext } from "../ui/TableContext";
 import { Seat } from "./Seat";
 import { selectTable } from "./selectTable";
-import { GREEN_AREA_PX, layoutFor, TABLE_BOX_PX } from "./slots";
+import { densityFor, GREEN_AREA_PX, layoutFor } from "./slots";
 
-const HEIGHT = `${TABLE_BOX_PX.phone.h / 16}rem`;
+/** The square table box (#179): as wide as its container, capped at 480 px (`TABLE_BOX_PX.tablet`); the felt and the seat list share it. */
+const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem] justify-self-center landscape:col-start-2";
 
 /**
- * The table scene shell (LLD 7 section 7.1a, #158). Seats around a felt table, with the existing screen below it. DOM order
+ * The table scene shell (LLD 7 section 7.1a, #158). Seats around a round felt table in a square box, with the existing screen below it. DOM order
  * is the reading order: the header slot (6.3 mounts the standings), the decorative felt, the screen, the Spectating banner,
  * then the seats. The grid places them: the header and banner on top, the felt and seats sharing the table row, the screen
  * under it, or, in landscape, beside it (a 22.5 rem table column on the right), so a short wide viewport keeps the screen's
@@ -19,7 +20,8 @@ const HEIGHT = `${TABLE_BOX_PX.phone.h / 16}rem`;
 export function TableScene({ header, table = true, children }: { header?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
   const model = view === null || !table ? null : selectTable(view);
-  const layout = model === null ? [] : layoutFor(model.n, "portrait", model.viewerSlot);
+  const density = densityFor(model?.n ?? 0);
+  const layout = model === null ? [] : layoutFor(model.n, model.viewerSlot);
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
@@ -34,8 +36,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <div
             data-felt
             aria-hidden="true"
-            style={{ height: HEIGHT }}
-            className="relative col-start-1 row-start-3 mx-4 grid landscape:col-start-2 place-items-center rounded-[50%] border-4 border-felt-edge bg-felt"
+            className={`${BOX} grid place-items-center rounded-full border-4 border-felt-edge bg-felt`}
           >
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
             <div data-area="green" style={{ width: GREEN_AREA_PX.w, height: GREEN_AREA_PX.h }} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
@@ -53,9 +54,9 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center landscape:col-span-2 text-sm font-medium">{t("table.spectating")}</p>
         )}
         {model !== null && (
-          <ol aria-label={t("table.players")} style={{ height: HEIGHT }} className="relative col-start-1 row-start-3 landscape:col-start-2">
+          <ol aria-label={t("table.players")} className={BOX}>
             {model.seats.map((seat) => (
-              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} />
+              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} />
             ))}
           </ol>
         )}
