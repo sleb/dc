@@ -102,3 +102,6 @@ export function Confirm({ title, body, action, onConfirm, onClose }: { title: st
     </Dialog>
   );
 }
+
+/** Lazy screens take `Link` from here: importing wouter directly in one more lazy chunk makes the bundler split a 100 KB shared chunk off the entry (#178, WC16). */
+export { Link } from "wouter";

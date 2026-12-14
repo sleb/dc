@@ -20,7 +20,7 @@ export function hostGameLabel(g: { roomCode: string | null; phase: string; playe
 }
 
 /** A finished game is one whose phase is FINISHED or ENDED (#178). */
-export const isFinalPhase = (phase: string | undefined): boolean => phase === "FINISHED" || phase === "ENDED";
+export const isFinalPhase = (phase: string): boolean => phase === "FINISHED" || phase === "ENDED";
 
 /** What this device remembers of a game, without the phase. */
 export const rememberedLabel = (g: GameRecord): string => (g.role === "host" ? t("home.hostGame") : g.name ? t("home.playingAs", { name: g.name }) : t("home.seatGame"));

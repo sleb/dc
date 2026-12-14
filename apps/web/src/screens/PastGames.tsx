@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "wouter";
 import { useHostUser, useServices } from "../app/services";
 import type { CallResponse } from "../firebase/callable";
 import { t } from "../i18n/t";
 import { isOutdated } from "../session/redeem";
 import type { GameRecord } from "../session/registry";
 import { blockApp } from "../session/sessionStore";
-import { Button, ErrorText, Loading, Note, Screen, Title } from "../ui/kit";
+import { Button, ErrorText, Link, Loading, Note, Screen, Title } from "../ui/kit";
 import { hostGameLabel, isFinalPhase, rememberedLabel } from "./gameLabels";
 
 type Page = Extract<CallResponse<"listGamesByHost">, { ok: true }>;

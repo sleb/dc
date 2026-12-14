@@ -81,7 +81,7 @@ describe("PastGames (#178)", () => {
 
   test("the empty state says so and goes back home", async () => {
     const v = await open();
-    expect(v.container.textContent).toContain("No finished games yet");
+    expect(v.container.textContent).toContain("No finished games");
     expect(v.getByRole("link", { name: "Back to home" }).getAttribute("href")).toBe("/");
     expect(rows(v)).toEqual([]);
   });
@@ -121,7 +121,7 @@ describe("PastGames (#178)", () => {
   test("a failed list shows the error with Retry, not an empty list, and Retry recovers", async () => {
     const v = await open((f) => ((f.user = { uid: "h", email: null }), (f.games = new CallError("functions/unavailable"))));
     expect(v.getByRole("alert").textContent).toContain("Couldn't load your games");
-    expect(v.container.textContent).not.toContain("No finished games yet");
+    expect(v.container.textContent).not.toContain("No finished games");
     v.fake.games = gamesPage([{ gameId: B, roomCode: null, phase: "FINISHED" }]);
     await press(v, "Retry");
     expect(rows(v)).toHaveLength(1);

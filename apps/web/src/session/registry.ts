@@ -48,8 +48,7 @@ export function createRegistry(seats: KeyValueStore, games: KeyValueStore): Regi
     },
     markFinished: async (id, phase) => {
       const game = await games.get<GameRecord>(id);
-      if (!game || game.finalPhase) return;
-      await games.set(id, { ...game, finalPhase: phase });
+      if (game && !game.finalPhase) await games.set(id, { ...game, finalPhase: phase });
     },
     listGames: async () => (await games.entries<GameRecord>()).map(([gameId, g]) => ({ ...g, gameId })).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt),
   };

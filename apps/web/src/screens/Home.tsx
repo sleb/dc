@@ -65,30 +65,29 @@ function YourGames() {
     return () => void (stale = true);
   }, [services, user]);
 
-  const rows = new Map<string, { label: string; done: boolean }>((remembered ?? []).map((g) => [g.gameId, { label: rememberedLabel(g), done: !!g.finalPhase }]));
+  const rows = new Map<string, string>((remembered ?? []).map((g) => [g.gameId, rememberedLabel(g)]));
+  // Finished games live on /games (#178): this device saw Over (finalPhase) or the host list says so.
+  const done = new Set((remembered ?? []).filter((g) => g.finalPhase).map((g) => g.gameId));
   for (const g of hosted) {
     // The host list knows more about a hosted game than the registry does; a seat entry keeps the player's name.
-    const row = rows.get(g.gameId);
-    const done = isFinalPhase(g.phase) || !!row?.done;
-    rows.set(g.gameId, row && remembered?.find((r) => r.gameId === g.gameId)?.role === "seat" ? { ...row, done } : { label: hostGameLabel(g), done });
+    if (remembered?.find((r) => r.gameId === g.gameId)?.role !== "seat") rows.set(g.gameId, hostGameLabel(g));
+    if (isFinalPhase(g.phase)) done.add(g.gameId);
   }
   if (remembered === null) return <Loading rows={1} />;
-  // Finished games live on /games (#178); the link shows once one is known.
-  const open = [...rows].filter(([, row]) => !row.done);
-  const past = open.length < rows.size;
+  const open = [...rows].filter(([gameId]) => !done.has(gameId));
   if (rows.size === 0 && !failed) return null;
   return (
     <section className="flex flex-col gap-2">
-      {open.length > 0 || failed ? <h2 className="text-xl font-semibold">{t("home.games")}</h2> : null}
+      {(open.length > 0 || failed) && <h2 className="text-xl font-semibold">{t("home.games")}</h2>}
       {failed && <ErrorText>{t("host.listError")}</ErrorText>}
       <ul className="flex flex-col gap-2">
-        {open.map(([gameId, { label }]) => (
+        {open.map(([gameId, label]) => (
           <li key={gameId}>
             <Link href={`/g/${gameId}`} className="block min-h-11 rounded-lg border border-muted p-3">{label}</Link>
           </li>
         ))}
       </ul>
-      {past && <Link href="/games" className="underline">{t("home.past")}</Link>}
+      {done.size > 0 && <Link href="/games" className="underline">{t("past.title")}</Link>}
     </section>
   );
 }

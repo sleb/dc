@@ -17,9 +17,9 @@ export function Over() {
   useEffect(() => game.followAllRounds(), [game]);
   // This device remembers the game as finished, so Home can leave it out (#178); cosmetic, so a failed write is dropped.
   const services = useServices();
-  const phase = view?.phase === "FINISHED" || view?.phase === "ENDED" ? view.phase : null;
+  const phase = view?.phase;
   useEffect(() => {
-    if (phase) void services.registry.markFinished(game.gameId, phase).catch(() => {});
+    if (phase === "FINISHED" || phase === "ENDED") void services.registry.markFinished(game.gameId, phase).catch(() => {});
   }, [services, game, phase]);
   const player = view?.audience === "player" ? view : null;
   if (!view || !player) return null;
