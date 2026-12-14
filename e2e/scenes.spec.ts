@@ -91,7 +91,7 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await leaveGame(sam);
   await expect(page.locator('[data-screen="paused"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true");
-  await expect.poll(() => opacity(page, "[data-felt]")).toBe("0.5");
+  await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe("0.5");
   await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe("0.5");
   // Text is never dimmed: the list and the caption keep full opacity.
   await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("1");
@@ -108,7 +108,7 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await joinByCode(noa, code, "Noa");
   await writeCards(noa);
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "false", { timeout: 30_000 });
-  await expect.poll(() => opacity(page, "[data-felt]")).toBe("1");
+  await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe("1");
   await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe("1");
   await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("1");
   await expect(page.getByText(/more players?$/)).toHaveCount(0);
@@ -161,7 +161,7 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
     await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0);
   }
 
-  // ENDED: the host ends the finished game; the same players' Over screen says so, folds again, and names no winner.
+  // ENDED: the host ends the finished game; the same players' Over screen says so, the felt stays hidden (no second fold), and names no winner.
   await openHostConsole(page);
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();

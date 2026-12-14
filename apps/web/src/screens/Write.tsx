@@ -211,7 +211,7 @@ export function Write({ draft }: WriteProps = {}) {
       {state.error !== null && !(state.error.key === "reject.profanity" && flaggedActive) && (
         <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>
       )}
-      <p role="status">{t(STATUS[draftStatus(state)])}</p>
+      <p role="status" data-save>{t(STATUS[draftStatus(state)])}</p>
       {/* A full draft does not finish writing (LLD 7 section 6.3): say so plainly and name the next step. Shown only when
           Finish is actually available, so a dirty local edit cannot be told the draft is done. A plain paragraph, not a live
           region, so the save state's `role="status"` is not disturbed (a late joiner banner has one too). */}

@@ -50,6 +50,8 @@ export type TableModel = {
   green: { id: string; text: string } | null;
   /** The felt's central pool (#164): face-down cards or the public reveal, never a seat. */
   pool: Pool;
+  /** ENDED, not FINISHED: the finished game keeps its result card for the final lift until the fold ends (#166). */
+  ended: boolean;
 };
 
 const baseOf = (phase: string, roundPhase: string | undefined): Base =>
@@ -95,6 +97,6 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     base, layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
-    green: view.round?.green ?? null, pool,
+    green: view.round?.green ?? null, pool, ended: view.phase === "ENDED",
   };
 }

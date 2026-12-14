@@ -31,8 +31,11 @@ const targets = (page: Page): Promise<Target[]> =>
   );
 
 async function checkScene(page: Page, label: string): Promise<void> {
-  // X2: no live region inside the scene. The route owns the one region (A2), and `ConnectionChip`/`Toast` are outside it.
-  await expect(scene(page).locator("[aria-live], [role='status'], [role='alert'], [role='log']"), `${label}: a live region inside the scene`).toHaveCount(0);
+  // X2: the table layer adds no live region. The one region the scene may hold is the writing screen's 5.4 save chip
+  // (`[data-save]`); `ConnectionChip` is only rendered when not live, so no other status belongs here.
+  const regions = await scene(page).locator("[aria-live], [role='status'], [role='alert'], [role='log']").evaluateAll((els) => els.map((el) => el.hasAttribute("data-save")));
+  expect(regions.every(Boolean), `${label}: a live region inside the scene that is not the writing save chip`).toBe(true);
+  expect(regions.length, `${label}: more than the writing save chip`).toBeLessThanOrEqual(1);
   const found = await targets(page);
   expect(found.length, `${label}: the scene has targets to measure`).toBeGreaterThan(0);
   const short = found.filter((t) => !t.inline && (t.width < 44 || t.height < 44));
@@ -147,7 +150,11 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   const [leaverA, leaverB] = players.filter((p) => p !== page);
   await leaveGame(leaverA!);
   await expect(leaverA!.locator('[data-screen="departed"]')).toBeVisible({ timeout: 30_000 });
-  await scan(leaverA!, "table departed");
+  await scan(leaverA!, "departed page (no table)");
+  // The departure layer on a table (a greyed seat), not the leaver's Departed page: one survivor still has the table.
+  const departureTable = [page, judge, ...players].find((p) => p !== leaverA && p !== leaverB)!;
+  await scan(departureTable, "table departure (greyed seat)");
+  await checkScene(departureTable, "table departure");
   await leaveGame(leaverB!);
   const paused = await pollScreen([page, judge], "paused");
   await expect(paused.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true", { timeout: 30_000 });

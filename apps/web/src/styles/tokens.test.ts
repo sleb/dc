@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 // A4 (#166; WC12, LLD 7 section 9.1 and 7.1a): every pair the table draws meets WCAG 2.1 contrast, in both schemes: the
-// seat, its badges, the compact plate's text, glyphs, outline and ring, the green and pool cards, and the pause composite.
+// seat, its badges, the compact plate's text, glyphs, outline and ring, the green and pool cards, and the paused outline.
 // The values come from the real stylesheet, so a token changed without rechecking its pairs fails here. The felt and its
-// edge are decorative (`aria-hidden`, pinned by TableScene tests) so 1.4.11 does not apply to them (recorded deviation).
+// edge are decorative (`aria-hidden`, pinned by TableScene tests) so 1.4.11 does not apply to them (recorded deviation);
+// `sprite.test.ts` keeps the system-dark-equals-explicit-dark equality.
 const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
 
 const declarations = (block: string): Map<string, string> => {
@@ -25,8 +26,8 @@ function blockAfter(source: string, marker: string): string {
 }
 
 const light = declarations(blockAfter(css, "@theme"));
+// The explicit dark block only: `sprite.test.ts` owns the system-dark-equals-explicit-dark equality (one parser, not two).
 const explicitDark = declarations(blockAfter(css, ':root[data-theme="dark"]'));
-const mediaDark = declarations(blockAfter(css, "@media (prefers-color-scheme: dark)"));
 const dark = new Map([...light, ...explicitDark]);
 
 const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -78,9 +79,4 @@ describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
       expect(contrast(over(token(tokens, "fg"), seat, 0.5), seat)).toBeGreaterThanOrEqual(3);
     });
   }
-
-  test("system dark equals the explicit dark block for every table token", () => {
-    expect([...mediaDark.keys()].sort()).toEqual([...explicitDark.keys()].sort());
-    for (const [name, value] of explicitDark) expect([name, mediaDark.get(name)]).toEqual([name, value]);
-  });
 });

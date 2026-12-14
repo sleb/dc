@@ -104,10 +104,19 @@ export const seatHeightCss = (density: Density = "full"): string => rem(density 
  */
 export const TABLE_BOX_PX = { phone: { w: 390, h: 390 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
 /**
- * The green card on the felt (#163): a mini card centred in the table box. No seat of any N from 3 to 10 and any viewer slot touches
- * it at box widths 360 to 480 (`slots.test.ts`, MO16).
+ * The green card on the felt (#163): a mini card centred in the table box. At compact density (N 6 to 10) no seat of any viewer
+ * slot touches it at box widths 360 to 480 (`slots.test.ts`, MO16). At full density (N 3 to 5) 6.9 shrank it to 56 by 68 px and
+ * raised it to 44% so the pool below it clears the viewer seat (G6).
  */
 export const GREEN_AREA_PX = { w: 80, h: 112 } as const;
+export const GREEN_AREA_FULL_PX = { w: 56, h: 68 } as const;
+/** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
+export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
+export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;
+/** The pool's width as a fraction of the box; full density stays between the side seats (G6). */
+export const POOL_WIDTH = { full: 0.46, compact: 0.72 } as const;
+/** A pool card's height (`h-9`), used by G6's arithmetic. */
+export const POOL_CARD_PX = 36;
 /**
  * Measured, not estimated (#179, re-measured on the final M6 branch after #171 cut the header to the standings strip alone): Chromium
  * through `e2e/a11y.spec.ts` on the real app at the result screen, reading `getBoundingClientRect` of the header, the table, the screen's

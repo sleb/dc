@@ -109,7 +109,7 @@ describe("lobby fade and N glide (MO5)", () => {
     const plan = planMotion(view({ ...PLAYING }), view({ ...PLAYING, n: 6 }));
     expect(kinds(plan)).toEqual(Array(5).fill("glide"));
   });
-  test("a departure and a displacement never glide, a mid-game leaver does not fade", () => {
+  test("a departure and a displacement never glide; a mid-game leaver fades but does not glide", () => {
     expect(kinds(planMotion(view(PLAYING), view({ ...PLAYING, departed: [3] }))).filter((k) => k !== "departFade" && k !== "dissolve")).toEqual([]);
     const before = view({ ...PLAYING, n: 10, departed: [4] });
     const after = view({ ...PLAYING, n: 10, departed: [4] }, { players: [...(before as Live).players, { ...(before as Live).players[0]!, id: pid(10), joinOrder: 10, isHost: false, status: "writing", departure: null }] });
@@ -255,6 +255,22 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
     expect(kinds(planMotion(prev, next, doc("c_zzzzzzzzzz")))).not.toContain("winnerLift");
     expect(planMotion(null, next, doc(won))).toEqual([]);
     expect(planMotion(prev, prev, doc(won))).toEqual([]);
+  });
+  // Cross-step review 7691460151: a coalesced view can carry result + green + deal + pool, the composition 6.7/6.8 added.
+  test("the 2650 ms composition through planMotion: result, green, seven deals and eight arrivals compress to exactly 1800", () => {
+    const before0 = view({ ...SUBMITTING, n: 10, played: [0] }, { hand: 0, resolved: 1, round: green("c_green00001", 1) });
+    // A mixed cache can carry a judged round's reveal with an empty submittedBy; the pool diff then sees all eight ids as new.
+    const before = { ...before0, round: { ...(before0 as Live).round!, submittedBy: [], reveal: [{ submissionId: "c_won0000001", text: "won", pitch: null }] } } as GameViewLoose;
+    const after = view({ ...SUBMITTING, n: 10, played: [0, 2, 3, 4, 5, 6, 7, 8, 9], scores: { 0: 3 } }, { hand: 7, resolved: 2, round: green("c_green00002", 2) });
+    const doc = roundDoc(2, { winnerCardId: "c_won0000001", plays: [{ playerId: pid(0), cardId: "c_won0000001", text: "won", pitch: null }] });
+    const plan = planMotion(before, after, doc);
+    expect(plan.map((s) => s.step)).toEqual(["result", "green", "deal", "pool"]);
+    expect(planMs(plan)).toBe(750 + 400 + 720 + 780);
+    const capped = capPlan(plan);
+    expect(planMs(capped)).toBeCloseTo(CAP_MS, 9);
+    const k = CAP_MS / 2650;
+    expect(capped[0]!.motions.find((m) => m.kind === "winnerLift")!.duration).toBeCloseTo(500 * k, 9);
+    expect(capped[3]!.motions.at(-1)!.delay).toBeCloseTo(480 * k, 9);
   });
   test("the 1800 ms cap through planMotion: result plus green flip plus seven deals is 1870 ms and compresses to exactly 1800", () => {
     const before = view({ ...SUBMITTING, played: [0] }, { resolved: 1, round: green("c_green00001", 1), hand: 0 });

@@ -3,13 +3,15 @@ import { createElement, Fragment } from "react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderGame } from "../../test/game";
+import { tableView } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { LiveRegion } from "../ui/LiveRegion";
 import { GameBody } from "../screens/Game";
 
-// A2 (#166; LLD 7 sections 7.1a and 9.2): the game route owns the one polite live region. The table scene adds no copy, so a
-// scene change is announced by the route's line alone. The source guard has a planted-region control; the DOM test is
-// scene-scoped, because `ConnectionChip` (and a local `Toast`) carry their own `role="status"` outside the scene by design.
+// A2 (#166; LLD 7 sections 7.1a and 9.2): the game route owns the one polite live region; the table layer adds no copy. The
+// screens inside the scene keep their own status lines, though: `ConnectionChip` in the header and the writing screen's 5.4
+// save chip (`[data-save]`, `role="status"`). The source guard has a planted-region control; the DOM test is scene-scoped and
+// permits exactly the save chip.
 const DIR = new URL(".", import.meta.url).pathname;
 const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -56,5 +58,13 @@ describe("table live-copy guard (A2)", () => {
       expect([fixture, scene!.contains(regions[0]!)]).toEqual([fixture, false]);
       v.unmount();
     }
+    // The writing screen's save chip is the one status region inside the scene, and it is that node (not the table's).
+    const write = await renderGame(createElement(Fragment, null, createElement(LiveRegion, null, "It's your turn."), createElement(GameBody, { gameId: "g" })), null);
+    await write.push(tableView({ n: 4, phase: "WRITING" }));
+    const statuses = [...write.container.querySelectorAll<HTMLElement>("[data-table-scene] [aria-live], [data-table-scene] [role='status'], [data-table-scene] [role='alert'], [data-table-scene] [role='log']")];
+    expect(statuses.length).toBe(1);
+    expect(statuses[0]!.hasAttribute("data-save")).toBe(true);
+    expect(statuses[0]!.closest("[data-screen='write']")).not.toBeNull();
+    write.unmount();
   });
 });

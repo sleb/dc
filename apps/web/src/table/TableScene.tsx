@@ -6,7 +6,7 @@ import { TableContext } from "../ui/TableContext";
 import { Pool } from "./Pool";
 import { Seat } from "./Seat";
 import { selectTable } from "./selectTable";
-import { densityFor, GREEN_AREA_PX, layoutFor } from "./slots";
+import { densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
 
 /** The square table box (#179): as wide as its container, capped at 480 px (`TABLE_BOX_PX.tablet`); the felt and the seat list share it. */
 const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem] justify-self-center landscape:col-start-2";
@@ -23,6 +23,8 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const model = view === null || !table ? null : selectTable(view);
   const density = densityFor(model?.n ?? 0);
   const layout = model === null ? [] : layoutFor(model.n, model.viewerSlot);
+  // 6.9's G6: at full density the green card is smaller and higher so the pool below it clears the viewer seat; compact keeps 6.6's.
+  const greenArea = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
@@ -43,15 +45,15 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
                 the whole wrapper. */}
             <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt${paused ? " opacity-50" : ""}`} />
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
-            <div data-area="green" style={{ width: GREEN_AREA_PX.w, height: GREEN_AREA_PX.h }} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+            <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
               {model.green !== null && (
                 <div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center text-[11px] leading-tight text-card-green-text">
                   <span className="line-clamp-6">{model.green.text}</span>
                 </div>
               )}
             </div>
-            <div data-area="pool" className="absolute top-[68%] left-1/2 w-[72%] -translate-x-1/2 -translate-y-1/2">
-              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={over ? 0 : model.resolved} />
+            <div data-area="pool" style={{ top: `${POOL_TOP[density] * 100}%`, width: `${POOL_WIDTH[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
+              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={model.ended ? 0 : model.resolved} />
             </div>
           </div>
         )}

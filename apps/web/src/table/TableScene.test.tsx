@@ -102,7 +102,7 @@ describe("TableScene (V4)", () => {
         const live = doc.view as Extract<GameViewLoose, { kind: "live" }>;
         const swapped = [live.players[1]!, live.players[0]!, ...live.players.slice(2)] as typeof live.players;
         await v.push({ ...doc, version: doc.version + 1, view: { ...live, version: live.version + 1, players: swapped } });
-        expect(seats(v.container).map((li) => li.dataset["seatId"])).toEqual(Array.from({ length: o.n }, (_, i) => pid(i)));
+        expect(seats(v.container).map((li) => [li.dataset["seatId"], li.dataset["slot"]])).toEqual(Array.from({ length: o.n }, (_, i) => [pid(i), String(i)]));
         for (const [i, li] of seats(v.container).entries()) expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`);
       }
       // The reveal is drawn in `reveal` order, keyed by submissionId, and no pool card names a seat (WC5).
@@ -697,20 +697,6 @@ describe("lobby scene (V1)", () => {
     expect(screen.contains(v.getByLabelText("Score target"))).toBe(true);
   });
 
-  test("seats render in joinOrder, at slots 0 to N-1, even when players[] arrives shuffled", async () => {
-    const v = await scene({ n: 5, phase: "LOBBY" });
-    const ids = [0, 1, 2, 3, 4].map(pid);
-    const ordered = () => ({ ids: seats(v.container).map((li) => li.dataset["seatId"]), slots: seats(v.container).map((li) => li.dataset["slot"]) });
-    expect(ordered()).toEqual({ ids, slots: ["0", "1", "2", "3", "4"] });
-    seats(v.container).forEach((li, i) => expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`));
-    // joinOrder, not array position: a shuffled players[] must not move a seat in the DOM (review 4909325417).
-    const doc = tableView({ n: 5, phase: "LOBBY" }) as ViewDocLoose;
-    const view = doc.view as Live;
-    const shuffled = [view.players[4]!, view.players[0]!, view.players[3]!, view.players[1]!, view.players[2]!] as Live["players"];
-    await v.push(bumpDoc({ ...doc, view: { ...view, players: shuffled } } as ViewDocLoose, 10));
-    expect(ordered()).toEqual({ ids, slots: ["0", "1", "2", "3", "4"] });
-    seats(v.container).forEach((li, i) => expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`));
-  });
 });
 
 describe("pause scene (V2)", () => {
@@ -890,14 +876,45 @@ describe("over scene (V7)", () => {
     expect(v.container.textContent).toContain("3 rounds played");
   });
 
-  test("no result card is drawn on the over base, even with the round doc loaded", async () => {
+  // 6.9 (cross-step 4909719501): FINISHED keeps `model.resolved`, so the result card exists while the fold plays and the
+  // documented final lift has a target. ENDED passes 0 and draws none. The stage lift is asserted below with a real plan.
+  test("the entering FINISHED view keeps the result card for the final lift; ENDED draws none", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
     await act(async () => {
       v.f.listener("rounds").next(snap(roundDoc(3)));
       await flush();
     });
-    expect(v.container.querySelector("[data-result-card]")).toBeNull();
-    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+    expect(v.container.querySelector("[data-result-card]")).not.toBeNull();
+    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("true");
+    const ended = await renderGame(<GameBody gameId={G} />, "ended__player", { fake: fakeSeen() });
+    await act(async () => {
+      ended.f.listener("rounds").next(snap(roundDoc(3)));
+      await flush();
+    });
+    expect(ended.container.querySelector("[data-result-card]")).toBeNull();
+    expect(ended.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+  });
+
+  test("the final winner lift animates the retained result card on the FINISHED view", async () => {
+    const animated: Element[] = [];
+    const animate = (el: Element): { cancel(): void; onfinish: (() => void) | null } => {
+      animated.push(el);
+      return { cancel() {}, onfinish: null };
+    };
+    const rect = () => ({ left: 0, top: 0, width: 100, height: 60 });
+    const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
+    const judging = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1, 3], viewerIndex: 2 });
+    await v.push(judging);
+    const won = (judging.view as Live).round!.reveal![0]!;
+    await act(async () => {
+      v.f.listener("rounds").next(snap(roundDoc(2, { winnerCardId: won.submissionId, plays: [{ playerId: "p_aaaaaaac", cardId: won.submissionId, text: "Winning 2", pitch: null }] })));
+      await flush();
+    });
+    const finished = tableView({ n: 5, phase: "FINISHED" });
+    const live = finished.view as Live;
+    await v.push({ ...finished, version: 10, view: { ...live, version: 10, resolved: 2 } } as ViewDocLoose);
+    await waitFor(() => expect(animated.some((el) => el.hasAttribute("data-result-card"))).toBe(true));
+    expect(v.container.querySelector("[data-result-card]")!.textContent).toBe("Winning 2");
   });
 
   test("ENDED folds without a winner", async () => {
