@@ -5,7 +5,7 @@ import type { SeatModel } from "./selectTable";
 // The seat's public status text (LLD 7 section 7.1a, the #145 mask and the #147 fallback): status, never a count or a card.
 const seat = (over: Partial<SeatModel> = {}): SeatModel => ({
   id: "p_aaaaaaaa", name: "Ana", score: 0, status: "active", joinOrder: 0, isHost: false, isJudge: false, isViewer: false, leader: false,
-  departure: null, progress: null, slot: 0, played: false, ...over,
+  departure: null, progress: null, slot: 0, played: false, sittingOut: false, ...over,
 });
 
 describe("seatCaption", () => {

@@ -1,6 +1,6 @@
 // The only place under table/ that reads the view (LLD 7 section 7.1a). It names exactly the #144 whitelist and the named
 // additions: phase, paused, audience, target, resolved, round.number / phase / judgeId / submittedBy / reveal, and per player id,
-// name, score, status, joinOrder, isHost, departure, progress, plus the viewer's own id. Nothing private is read, so
+// name, score, status, joinOrder, isHost, departure, progress, plus the viewer's own id and turn (6.8's sit-out seat). Nothing private is read, so
 // nothing private can reach a seat (the source guard in guard.test.ts enforces it).
 import type { GameViewLoose } from "@dc/contracts";
 import { isLeader, topScore } from "../game/leaders";
@@ -32,6 +32,8 @@ export type SeatModel = {
   leader: boolean;
   /** In `round.submittedBy`: a face-down card is in the pool. */
   played: boolean;
+  /** The viewer's own seat while `you.turn` is `sit_out` (#165): dealt in next round, with no card this round. */
+  sittingOut: boolean;
 };
 
 export type TableModel = {
@@ -61,6 +63,8 @@ export function selectTable(view: GameViewLoose): TableModel | null {
   if (view.kind !== "live") return null;
   const { slotOf, displaced, n } = assignSlots(view.players);
   const viewerId = view.audience === "player" ? view.you.playerId : null;
+  // The sit-out state is the viewer's own turn only (the #144 list already carries it); no other seat knows who sits out beyond `status`.
+  const sittingOut = view.audience === "player" && view.you.turn === "sit_out";
   const judgeId = view.round?.judgeId ?? null;
   const played = new Set(view.round?.submittedBy ?? []);
   const top = topScore(view.players);
@@ -69,7 +73,7 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     .map((p): SeatModel => ({
       id: p.id, name: p.name, score: p.score, status: p.status, joinOrder: p.joinOrder, isHost: p.isHost,
       isJudge: p.id === judgeId, isViewer: p.id === viewerId, departure: p.departure, progress: p.progress,
-      slot: slotOf.get(p.id)!, leader: isLeader(p, top), played: played.has(p.id),
+      slot: slotOf.get(p.id)!, leader: isLeader(p, top), played: played.has(p.id), sittingOut: sittingOut && p.id === viewerId,
     }))
     .sort((a, b) => a.slot - b.slot);
   const spectating = view.audience === "spectator" || (view.audience === "host" && view.phase !== "LOBBY");

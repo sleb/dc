@@ -9,7 +9,7 @@ import type { Base, SeatModel } from "./selectTable";
 // colour nor motion: a visible glyph (crown, check) where there is one, always screen-reader text and a `title`.
 const model = (o: Partial<SeatModel> = {}): SeatModel => ({
   id: pid(1), name: "Quinn", score: 3, status: "active", joinOrder: 1, isHost: false, isJudge: false, isViewer: false, leader: false,
-  departure: null, progress: null, slot: 1, played: false, ...o,
+  departure: null, progress: null, slot: 1, played: false, sittingOut: false, ...o,
 });
 const compact = (seat: SeatModel, base: Base) => {
   const { container } = render(<ol><Seat seat={seat} base={base} at={{ x: 14, y: 88 }} density="compact" /></ol>);

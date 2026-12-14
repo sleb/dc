@@ -578,7 +578,10 @@ describe("no aggregate progress, seats carry the status (#172)", () => {
       for (const p of view.players.filter((q) => q.status === "active")) {
         const seat = list.querySelector(`[data-seat-id='${p.id}']`)!.textContent!;
         if (p.id === view.round!.judgeId) expect([name, p.id, seat]).toEqual([name, p.id, expect.stringContaining("Judge")]);
-        const status = p.id === view.round!.judgeId ? "Thinking" : judging ? "Waiting" : view.round!.submittedBy.includes(p.id) ? "Played" : "Choosing";
+        // A sitting-out viewer's own seat reads "Dealt in next round" (#165); every other seat keeps the #172 status.
+        const you = view.audience === "player" ? view.you : null;
+        const sittingOut = you?.turn === "sit_out" && p.id === you.playerId;
+        const status = sittingOut ? "Dealt in next round" : p.id === view.round!.judgeId ? "Thinking" : judging ? "Waiting" : view.round!.submittedBy.includes(p.id) ? "Played" : "Choosing";
         expect([name, p.id, seat]).toEqual([name, p.id, expect.stringContaining(status)]);
       }
     });

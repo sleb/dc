@@ -6,8 +6,9 @@ import type { Base, SeatModel } from "./selectTable";
  * hand. While writing it is the saved red count against the target, from `progress` alone (never `cardsLeft`, never the local
  * draft; #160). 6.10 and 6.11 let table talk replace this line.
  */
-export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure" | "progress">, base: Base): string {
+export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure" | "progress" | "sittingOut">, base: Base): string {
   const gone = seat.status === "left" || seat.status === "removed" || seat.departure !== null;
+  if (seat.sittingOut && !gone) return t("table.dealtNext");
   if (gone) {
     const removed = seat.status === "removed";
     return seat.departure?.withdrawn === true ? t(removed ? "table.removedWithdrawn" : "table.leftWithdrawn") : t(removed ? "table.removed" : "table.left");
