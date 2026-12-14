@@ -245,7 +245,7 @@ describe("geometry (V7, #179)", () => {
     expect(source).toContain("max-w-[30rem]");
     expect(source).not.toContain("rounded-[50%]");
     expect(source).not.toMatch(/TABLE_BOX_PX\.phone\.h|HEIGHT/);
-    expect(TABLE_BOX_PX.tablet.w).toBe(30 * 16);
+    expect(Number(TABLE_BOX_PX.tablet.w)).toBe(30 * 16);
     expect(Number(TABLE_BOX_PX.column.w)).toBe(22.5 * 16);
   });
   // G5 (MO16, #163): the felt's green card box (centred, `GREEN_AREA_PX`) touches no seat for N 3 to 10, every viewer slot, at every box width.

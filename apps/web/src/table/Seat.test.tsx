@@ -78,10 +78,10 @@ describe("compact seat markers (C2, C3, C4)", () => {
     expect(done.querySelector("[data-glyph='check']")).not.toBeNull();
     expect(done.querySelector("[data-caption]")!.textContent).toBe("Finished writing");
     const progress = { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } as unknown as SeatModel["progress"];
-    const writing = compact(model({ progress }), "writing");
+    const writing = compact(model({ status: "writing", progress }), "writing");
     expect(writing.querySelector("[data-caption]")!.textContent).toBe("Writing 4 of 10");
     expect(writing.querySelector("[role='meter']")!.getAttribute("aria-valuenow")).toBe("4");
-    expect(compact(model({ progress }), "judging").querySelector("[role='meter']")).toBeNull();
+    expect(compact(model({ status: "writing", progress }), "judging").querySelector("[role='meter']")).toBeNull();
   });
   test("C4 leader, host and a late joiner are said in text and in the title", () => {
     const li = compact(model({ leader: true, isHost: true }), "judging");
