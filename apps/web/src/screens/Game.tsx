@@ -5,7 +5,7 @@ import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
 import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame, useOwnPending } from "../game/GameSession";
-import { screenFor } from "../game/screenFor";
+import { SCREEN_MAP, screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
 import { TableScene } from "../table/TableScene";
 import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/announce";
@@ -50,8 +50,7 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   );
 }
 
-/** The screens drawn inside the table scene (LLD 7 section 7.1a); the others have no table to show. */
-const TABLE_KEYS = new Set(["lobby", "write", "ready", "hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board", "over"]);
+/** The screens that also mount the result panel (LLD 7 section 7.1); the table is `SCREEN_MAP`'s decision (6.8). */
 const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
 
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
@@ -61,6 +60,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const ownPending = useOwnPending();
   const unavailable = useGame((s) => s.spectatorUnavailable);
   const key = view ? screenFor(view) : null;
+  const mode = key === null ? null : SCREEN_MAP[key];
   const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
   const announce = useAnnounce();
   // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
@@ -155,7 +155,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
-      <TableScene header={header} table={key !== null && TABLE_KEYS.has(key)}>{body}</TableScene>
+      <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
     </>
   );
