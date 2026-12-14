@@ -109,11 +109,12 @@ export const TABLE_BOX_PX = { phone: { w: 390, h: 390 }, narrow: { w: 360, h: 36
  */
 export const GREEN_AREA_PX = { w: 80, h: 112 } as const;
 /**
- * Measured, not estimated: Chromium 1280x720 and the real `GameBody` and `TableScene` with `tableView({ n: 4 })` fixtures
+ * Measured, not estimated (#179): Chromium 1280x720 and the real `GameBody` and `TableScene` with `tableView({ n: 4 })` fixtures
  * (a throwaway Vite harness over the fake game deps, not committed), reading `getBoundingClientRect` of the standings header,
  * the screen's green card and the #115 result toast. Header 68 px; the green card sits 104 px below the screen's top and is
- * 88 px tall; the result toast (with a round doc) is 214 px tall, its top 422 px from the viewport top. Before this layout the
- * table sat above the screen (screen top 372, green card 476 to 564, overlapping the toast); with the table beside the screen
- * the screen starts under the header (green card 172 to 260).
+ * 88 px tall (172 to 260); the 360 px square table column ends at 428 px. The result toast (with a round doc) is 214 px tall and
+ * rides above the 192 px confirm bar (inset 208 px), so its top is 298 px from the viewport top: the green card ends 38 px above it.
+ * At 390x844 the table is 390 px square (68 to 458), the green card is 562 to 650 and the toast 422 to 636, so the toast covers the
+ * green card's top 74 px until it is dismissed (the toast is out of scope here).
  */
-export const MEASURED_1280x720 = { header: 68, greenOffset: 104, greenH: 88, toastTop: 422, viewportH: 720 } as const;
+export const MEASURED_1280x720 = { header: 68, greenOffset: 104, greenH: 88, toastTop: 298, viewportH: 720 } as const;
