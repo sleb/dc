@@ -175,9 +175,10 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
   for (const p of pages) {
     await expect(p.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
     await expect(p.getByRole("heading", { name: /Final results/ })).toBeVisible();
-    // The last round's inline result also carries a "Winner:" line; dismiss it so the screen's own line is the one left.
+    // The fixed round-result toast is dismissed; Over additionally renders the last result inline (a "Winner: ... with card"
+    // line), so the screen's own "Winner: name" line is asserted inside main, where the Over screen draws it.
     await dismissResult(p);
-    await expect(p.getByText(/^Winner: /)).toHaveCount(1);
+    await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(1);
     // The fold is the felt's collapse and not a second podium. With the People's Choice variant off (the create form's default)
     // `awards` is null, so this game has no podium at all: the open standings are the end state.
     await settled(p);
@@ -196,7 +197,7 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
   for (const p of [ana, sam]) {
     await expect(p.getByText("The host ended this game")).toBeVisible({ timeout: 30_000 });
     await dismissResult(p);
-    await expect(p.getByText(/^Winner: /)).toHaveCount(0);
+    await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(0);
     // No second fold: the felt was already hidden and stays hidden.
     await expect.poll(() => opacity(p, "[data-felt]"), { timeout: 10_000 }).toBe("0");
   }
