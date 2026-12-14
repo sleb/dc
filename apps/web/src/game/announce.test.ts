@@ -21,6 +21,13 @@ describe("announcement (A4, LLD 7 section 9.2)", () => {
     expect(announcement(next, { ...next, version: next.version + 1 }, "remote")).toBeNull();
   });
 
+  // #172: the aggregate progress text is gone; another seat playing stays silent (guard, green from the start).
+  test("another seat playing changes no announcement", () => {
+    const prev = live("submitting__player-unsubmitted");
+    const next = { ...prev, version: prev.version + 1, round: { ...prev.round!, submittedBy: [...prev.round!.submittedBy, "p_aaaaaaae"] } };
+    expect(announcement(prev, next, "remote")).toBeNull();
+  });
+
   test("the viewer's own action never announces", () => {
     expect(announcement(live("submitting__player-unsubmitted"), live("submitting__player-submitted"), "own")).toBeNull();
   });

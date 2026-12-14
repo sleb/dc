@@ -113,7 +113,6 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     expect(v.getByRole("heading", { name: /Round 2/ })).toBeDefined();
     expect(v.container.textContent).toContain("Name1"); // the judge
     expect(v.container.textContent).toContain("the green card");
-    expect(v.container.textContent).toContain("2 of 4 have played");
     expect(v.getByRole("radiogroup", { name: "Your hand (7)" })).toBeDefined();
     expect(v.getAllByRole("radio")).toHaveLength(7);
     for (const c of cards(v)) for (const p of live("submitting__player-unsubmitted").players) expect(c.textContent).not.toContain(p.name);
@@ -308,28 +307,24 @@ describe("waiting screens (R3, R4, R7)", () => {
     const v = await render("submitting__player-submitted");
     expect(screen(v)).toBe("submitted");
     expect(v.container.textContent).toContain("You played: card c_000000005q");
-    expect(v.container.textContent).toContain("Waiting for 2 more");
     expect(v.queryAllByRole("radio")).toHaveLength(0);
     expect(cards(v).filter((c) => c.getAttribute("data-kind") === "red")).toHaveLength(0);
     expect(v.queryByText(/notifications/i)).toBeNull();
     expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
   });
 
-  test("Judge waiting names the judge, the green card and the played count, and no early reveal (#114)", async () => {
+  test("Judge waiting shows the green card and no early reveal (#114)", async () => {
     const v = await render("submitting__judge");
     expect(screen(v)).toBe("judgeWait");
-    expect(v.container.textContent).toContain("You're judging");
     expect(v.container.textContent).toContain("the green card");
-    expect(v.container.textContent).toContain("2 of 4 have played");
     expect(v.queryByRole("button", { name: "Reveal what's in" })).toBeNull();
   });
 
-  test("Sit out names the judge and progress; Paused offers share and Me, never End game, and omits a null judge", async () => {
+  test("Sit out names the judge; Paused offers share and Me, never End game, and omits a null judge", async () => {
     const sit = await render("submitting__player-sitting-out");
     expect(screen(sit)).toBe("sitOut");
     expect(sit.container.textContent).toContain("You're sitting this round out and will be dealt in next round");
     expect(sit.container.textContent).toContain("Judge: Name1");
-    expect(sit.container.textContent).toContain("1 of 3 have played");
     sit.unmount();
 
     const paused = await render("paused__judge");
@@ -341,7 +336,7 @@ describe("waiting screens (R3, R4, R7)", () => {
     paused.unmount();
 
     const noJudge = await render("paused__no-judge-player");
-    expect(noJudge.container.textContent).toContain("Waiting for 1 more player");
+    expect(noJudge.container.textContent).toContain("Waiting for 1 more player"); // the pause reason (#129), not a progress hint
     expect(noJudge.container.textContent).not.toContain("Judge:");
   });
 });
@@ -393,7 +388,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(v.sent()).toEqual([]);
   });
 
-  test("a non-judge sees the same order read-only; Yours is only their own card and only when they played; the wait names the judge", async () => {
+  test("a non-judge sees the same order read-only; Yours is only their own card and only when they played", async () => {
     const submitter = await render("judging__player-submitter");
     expect(screen(submitter)).toBe("judgingWait");
     expect(revealIds(submitter)).toEqual(live("judging__player-submitter").round!.reveal!.map((c) => c.submissionId));
@@ -401,22 +396,21 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(submitter.getByRole("group", { name: "3 cards in. Pick your favorite." })).toBeDefined();
     const own = cards(submitter).filter((c) => c.textContent?.includes("Yours"));
     expect(own.map((c) => c.getAttribute("data-submission-id"))).toEqual(["c_000000008i"]);
-    expect(submitter.container.textContent).toContain("Waiting on Name1 to pick a winner");
-    expect(submitter.container.textContent).not.toContain("Judge:"); // the named wait line is the only judge mention
+    expect(submitter.container.textContent).not.toContain("Judge:");
     submitter.unmount();
 
     const spectator = await render("judging__player-non-submitter");
     expect(cards(spectator).filter((c) => c.textContent?.includes("Yours"))).toHaveLength(0);
-    expect(spectator.container.textContent).toContain("Waiting on Name1 to pick a winner");
     expect(spectator.container.textContent).not.toContain("Judge:");
     spectator.unmount();
 
-    // A judge id missing from `players[]` must not render "Waiting on (blank) to pick".
+    // A judge id missing from `players[]` still renders the screen, with no "Waiting on (blank)" line.
     const missing = await render("judging__player-submitter");
     const view = live("judging__player-submitter") as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     const orphan = { ...view, version: 10, round: { ...view.round!, judgeId: "p_aaaaaaaz" } };
     await missing.push({ ...parsed("judging__player-submitter"), version: 10, view: orphan } as ViewDocLoose);
-    expect(missing.container.textContent).toContain("Waiting on the judge to pick a winner");
+    expect(screen(missing)).toBe("judgingWait");
+    expect(missing.container.textContent).not.toContain("Waiting on");
   });
 });
 
@@ -517,6 +511,51 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
 });
 
 // #129 W1, W2, W4, W5 (LLD 7 section 7.2): the paused screens say why, what happens next and, for the host, where to end it.
+// #172: the aggregate "N of M have played" block and the three wait hints are gone; the seats carry who has played, who is
+// waiting and who is judging (LLD 7 sections 7.1a and 9.2). The pause reasons (#129) are not progress and stay.
+describe("no aggregate progress, seats carry the status (#172)", () => {
+  const FIXTURES: [string, string][] = [
+    ["submitting__player-unsubmitted", "hand"], ["submitting__player-submitted", "submitted"], ["submitting__judge", "judgeWait"],
+    ["judging__judge", "judgeReveal"], ["judging__player-submitter", "judgingWait"], ["submitting__player-sitting-out", "sitOut"],
+    ["paused__judge", "paused"], ["submitting__spectator", "board"],
+  ];
+  const GONE = [/\d+ of \d+ have played/, /Played:/, /Waiting:/, /Waiting for \d+ more\b(?! players?\b)/, /Waiting on .* to pick a winner/, /Waiting on the judge/, /You're judging/];
+
+  for (const [name, expected] of FIXTURES) {
+    test(`${name} renders no progress block or wait hint, no empty region, one h1`, async () => {
+      const v = await render(name);
+      expect([name, screen(v)]).toEqual([name, expected]);
+      const text = v.container.textContent!;
+      for (const gone of GONE) expect([name, String(gone), gone.test(text)]).toEqual([name, String(gone), false]);
+      for (const el of v.container.querySelectorAll("section, [role]:not([role='radio'])")) expect([name, el.tagName, (el.textContent ?? "").trim() !== "" || el.querySelector("[data-card],svg,img") !== null]).toEqual([name, el.tagName, true]);
+      for (const h of v.container.querySelectorAll("h1, h2, h3")) expect((h.textContent ?? "").trim()).not.toBe("");
+      expect(v.container.querySelectorAll("h1")).toHaveLength(1);
+    });
+
+    test(`${name}: the seat list still says who played, who is waiting and who judges`, async () => {
+      const v = await render(name);
+      const view = live(name);
+      const list = v.container.querySelector("ol[aria-label='Seats at the table']")!;
+      const judging = view.round!.phase === "JUDGING";
+      for (const p of view.players.filter((q) => q.status === "active")) {
+        const seat = list.querySelector(`[data-seat-id='${p.id}']`)!.textContent!;
+        if (p.id === view.round!.judgeId) expect([name, p.id, seat]).toEqual([name, p.id, expect.stringContaining("Judge")]);
+        const status = p.id === view.round!.judgeId ? "Thinking" : judging ? "Waiting" : view.round!.submittedBy.includes(p.id) ? "Played" : "Choosing";
+        expect([name, p.id, seat]).toEqual([name, p.id, expect.stringContaining(status)]);
+      }
+    });
+  }
+
+  test("both densities are covered: five seats full, six compact", async () => {
+    for (const [name, density] of [["submitting__player-unsubmitted", "full"], ["judging__judge", "compact"]] as const) {
+      const v = await render(name);
+      const seats = [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] [data-seat]")];
+      expect([name, seats.length > 0, seats.every((s) => (s.getAttribute("data-density") ?? "full") === density)]).toEqual([name, true, true]);
+      v.unmount();
+    }
+  });
+});
+
 describe("why the game is paused (#129)", () => {
   type LivePlayerView = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
   const bump = (name: string, edit: (v: LivePlayerView) => LivePlayerView): ViewDocLoose => {
