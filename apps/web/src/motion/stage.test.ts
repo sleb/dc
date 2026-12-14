@@ -130,7 +130,8 @@ describe("stage in place motions", () => {
     const seat = el(`<li data-seat-id="p_a"><div data-meter-fill></div></li>`);
     playPlan([{ step: "scene", motions: [{ kind: "meter", id: "p_a", from: 0.2, to: 0.5, delay: 0, duration: 200, easing: "ease-out" }] }], deps());
     expect(calls[0]!.el).toBe(seat.querySelector("[data-meter-fill]")!);
-    expect(calls[0]!.keyframes.map((k) => k["transform"])).toEqual(["scaleX(0.2)", "scaleX(0.5)"]);
+    // React's inline width is already `to`, so the scale is relative to it: from/to -> 1, never from -> to (a double scale).
+    expect(calls[0]!.keyframes.map((k) => k["transform"])).toEqual(["scaleX(0.4)", "scaleX(1)"]);
     expect(calls[0]!.keyframes.some((k) => "width" in k)).toBe(false);
   });
 
@@ -147,22 +148,27 @@ describe("stage in place motions", () => {
 // writes (layout thrash). Reduced motion draws nothing (above).
 describe("stage motion properties and read/write order (A5)", () => {
   function fullScene() {
-    const felt = el(`<div data-felt></div>`);
+    const felt = el(`<div data-felt><div data-felt-surface></div></div>`);
+    const surface = felt.querySelector("[data-felt-surface]")!;
     const green = el(`<div data-area="green"></div>`);
     const pool = el(`<div data-area="pool"></div>`);
     const card = el(`<button data-card-id="c0"></button>`);
-    const poolCard = el(`<div data-pool-card="c_s0"></div>`, pool);
+    const poolCard = el(`<div data-pool-card="" data-pool-facedown></div>`, pool);
+    const revealCard = el(`<div data-pool-card="c_s0"></div>`, pool);
     const result = el(`<div data-result-card="c_w"></div>`);
     const list = el(`<ol data-seat-list></ol>`);
     const a = el(`<li data-seat data-seat-id="p_a"><span data-avatar-fade></span><span data-outline></span><span data-score></span></li>`);
     const b = el(`<li data-seat data-seat-id="p_b"><span data-avatar-fade></span><div data-meter-fill></div></li>`);
     const c = el(`<li data-seat data-seat-id="p_c"><span data-avatar-fade></span></li>`);
+    const gone = el(`<li data-seat data-seat-id="p_d" data-departed><span data-avatar-fade></span></li>`);
     const boxesIn: Array<[Element, Box]> = [
       [felt, { left: 10, top: 10, width: 300, height: 300 }],
+      [surface, { left: 10, top: 10, width: 300, height: 300 }],
       [green, { left: 150, top: 100, width: 80, height: 112 }],
       [pool, { left: 140, top: 300, width: 120, height: 60 }],
       [card, { left: 20, top: 600, width: 300, height: 90 }],
       [poolCard, { left: 160, top: 320, width: 24, height: 34 }],
+      [revealCard, { left: 200, top: 320, width: 24, height: 34 }],
       [result, { left: 0, top: 0, width: 300, height: 90 }],
       [list, { left: 0, top: 0, width: 390, height: 390 }],
       [a, { left: 20, top: 500, width: 90, height: 120 }],
@@ -170,15 +176,16 @@ describe("stage motion properties and read/write order (A5)", () => {
       [c, { left: 300, top: 500, width: 90, height: 120 }],
     ];
     for (const [node, box] of boxesIn) boxes.set(node, box);
-    return { a, b, c, felt };
+    return { a, b, c, felt, surface, gone };
   }
   const t = { delay: 0, duration: 200, easing: "ease-out" } as const;
   const fullPlan = (): Plan => [
     { step: "departure", motions: [{ kind: "departFade", id: "p_c", ...t }, { kind: "dissolve", ...t }] },
-    { step: "scene", motions: [{ kind: "fade", ...t }, { kind: "dim", on: true, ...t }, { kind: "glide", id: "p_a", ...t }, { kind: "meter", id: "p_b", from: 0.2, to: 0.5, ...t }] },
+    { step: "scene", motions: [{ kind: "fade", ...t }, { kind: "seatFade", id: "p_b", ...t }, { kind: "dim", on: true, ...t }, { kind: "glide", id: "p_a", ...t }, { kind: "meter", id: "p_b", from: 0.2, to: 0.5, ...t }] },
     { step: "result", motions: [{ kind: "winnerLift", submissionId: "c_w", ...t }, { kind: "scoreTick", id: "p_a", ...t }] },
     { step: "green", motions: [{ kind: "greenFlip", ...t }] },
     { step: "deal", motions: [deal(0)] },
+    { step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, ...t }] },
     { step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, ...t }] },
     { step: "fold", motions: [{ kind: "fold", ...t }] },
   ];
@@ -207,6 +214,8 @@ describe("stage motion properties and read/write order (A5)", () => {
       { step: "scene", motions: [{ kind: "glide", id: "p_a", ...t }, { kind: "fade", ...t }] },
       { step: "green", motions: [{ kind: "greenFlip", ...t }] },
       { step: "deal", motions: [deal(0)] },
+      { step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, ...t }] },
+      { step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, ...t }] },
       { step: "result", motions: [{ kind: "scoreTick", id: "p_a", ...t }] },
       { step: "fold", motions: [{ kind: "fold", ...t }] },
     ];
@@ -216,11 +225,15 @@ describe("stage motion properties and read/write order (A5)", () => {
     expect(log.indexOf("animate")).toBeGreaterThan(log.lastIndexOf("rect"));
   });
 
-  test("a pause dims the felt, every avatar and every played outline, and never the seat list", () => {
-    const { a, b, c, felt } = fullScene();
+  test("a pause dims the felt surface, every present avatar and every played outline, and never the seat list or a departure", () => {
+    const { a, b, c, felt, surface, gone } = fullScene();
     playPlan([{ step: "scene", motions: [{ kind: "dim", on: true, ...t }] }], deps());
     const targets = calls.map((call) => call.el);
-    expect([felt, a.querySelector("[data-avatar-fade]"), b.querySelector("[data-avatar-fade]"), c.querySelector("[data-avatar-fade]"), a.querySelector("[data-outline]")].every((el2) => targets.includes(el2!))).toBe(true);
+    for (const el2 of [surface, a.querySelector("[data-avatar-fade]"), b.querySelector("[data-avatar-fade]"), c.querySelector("[data-avatar-fade]"), a.querySelector("[data-outline]")]) expect(targets).toContain(el2!);
+    // The felt wrapper holds the green card and the pool's text: it is not a dim target. A departing avatar owns its own
+    // committed fade, so the dim skips it rather than suppressing the departure tween.
+    expect(targets).not.toContain(felt);
+    expect(targets).not.toContain(gone.querySelector("[data-avatar-fade]"));
     expect(targets).not.toContain(root.querySelector("[data-seat-list]"));
     expect(calls.every((call) => call.keyframes.every((frame) => Object.keys(frame).every((k) => k === "opacity")))).toBe(true);
   });

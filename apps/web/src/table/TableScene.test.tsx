@@ -83,9 +83,28 @@ describe("TableScene (V4)", () => {
       expect([label, before(header, felt) && before(felt, main)]).toEqual([label, true]);
       if (banner !== null) expect([label, banner.textContent, before(main, banner) && before(banner, list)]).toEqual([label, "Spectating", true]);
       else expect([label, before(main, list)]).toEqual([label, true]);
+      if (label === "result") {
+        // A real result layer: an empty pool plus the resolved round doc draws the winning card (a second empty submitting
+        // scene would assert nothing about the result).
+        await act(async () => {
+          v.f.listener("rounds").next(snap(roundDoc(1, { winnerCardId: "c_0000000w01" })));
+          await flush();
+        });
+        await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+        expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("true");
+      }
       const items = seats(v.container);
       expect([label, items.length]).toEqual([label, o.n]);
       expect([label, items.map((li) => li.dataset["seatId"])]).toEqual([label, Array.from({ length: o.n }, (_, i) => pid(i))]);
+      // joinOrder, not array position: a shuffled players[] must not move a seat in the DOM.
+      if (label === "lobby") {
+        const doc = tableView(o);
+        const live = doc.view as Extract<GameViewLoose, { kind: "live" }>;
+        const swapped = [live.players[1]!, live.players[0]!, ...live.players.slice(2)] as typeof live.players;
+        await v.push({ ...doc, version: doc.version + 1, view: { ...live, version: live.version + 1, players: swapped } });
+        expect(seats(v.container).map((li) => li.dataset["seatId"])).toEqual(Array.from({ length: o.n }, (_, i) => pid(i)));
+        for (const [i, li] of seats(v.container).entries()) expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`);
+      }
       // The reveal is drawn in `reveal` order, keyed by submissionId, and no pool card names a seat (WC5).
       if (label === "judging") {
         const reveal = (tableView(o).view as Extract<GameViewLoose, { kind: "live" }>).round!.reveal!;
@@ -698,7 +717,8 @@ describe("pause scene (V2)", () => {
   const playing = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
   const PAUSED = /(^|\s)(opacity-\d+)(\s|$)/;
   const dimmed = (el: Element): string | null => PAUSED.exec((el as HTMLElement).className)?.[2] ?? null;
-  /** The first dim class between an element and its seat (the list is not a dim point): text must find none. */
+  /** The first dim class between an element and the scene root: an ancestor above the list is seen too, and text must
+   *  find none (the felt wrapper, the green card and the pool are all inside the scene). */
   const dimIn = (el: Element, stop: Element): string | null => {
     for (let node: Element | null = el; node !== null && node !== stop; node = node.parentElement) {
       const found = dimmed(node);
@@ -706,29 +726,61 @@ describe("pause scene (V2)", () => {
     }
     return null;
   };
-  const textNodes = (root: ParentNode) => [...root.querySelectorAll("[data-seat-name], [data-score], [data-caption], [data-badge], [data-glyph], [role='meter']")];
+  const textNodes = (root: ParentNode) => [...root.querySelectorAll("[data-seat-name], [data-score], [data-caption], [data-badge], [data-glyph], [role='meter'], [data-felt-green], [data-felt-green] span, [data-area='pool'] span")];
 
-  // A7, ruling 1 (#166; LLD 7 section 7.1a, Scene pause and WCAG 1.4.3): the pause dims the felt, each avatar and the
-  // played outline. Text keeps full opacity, so a paused caption is still 4.5:1; the list itself is never dimmed.
-  test("a pause dims the felt, the avatars and the played outlines, and no text node or the seat list", async () => {
+  // A7, ruling 1 (#166; LLD 7 section 7.1a, Scene pause and WCAG 1.4.3): the pause dims the decorative felt surface, each
+  // avatar and the played outline. No text dims anywhere in the scene — the seat list, the felt's green card and the pool's
+  // reveal text included — so a paused caption stays 4.5:1 and the felt's text does not composite at 3.3:1.
+  test("a pause dims the felt surface, the avatars and the played outlines, and no text anywhere in the scene", async () => {
     const v = await scene(playing);
+    const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
     const before = seats(v.container).map((li) => [li.dataset["seatId"], li.dataset["slot"], li.style.left, li.style.top]);
     await v.push(bumpDoc(tableView({ ...playing, paused: true }), 10));
-    expect(v.container.querySelector("[data-felt]")!.className).toContain("opacity-50");
+    expect(v.container.querySelector("[data-felt-surface]")!.className).toContain("opacity-50");
+    expect(v.container.querySelector("[data-felt]")!.className).not.toContain("opacity-50");
     expect(seatList(v.container).className).not.toContain("opacity-50");
     expect(v.container.querySelector("[data-screen-wrap]")!.className).not.toContain("opacity-50");
+    expect(dimIn(sceneRoot, sceneRoot)).toBeNull();
     const avatars = [...seatList(v.container).querySelectorAll("[data-avatar-fade]")];
     expect(avatars.length).toBe(5);
-    for (const avatar of avatars) expect([avatar.className, dimmed(avatar)]).toEqual([avatar.className, "opacity-50"]);
-    for (const el of textNodes(seatList(v.container))) expect([el.tagName, dimIn(el, seatList(v.container))]).toEqual([el.tagName, null]);
+    for (const avatar of avatars) expect(dimmed(avatar)).toBe("opacity-50");
+    const text = textNodes(v.container);
+    expect(text.length).toBeGreaterThan(10);
+    for (const el of text) expect([el.tagName, dimIn(el, sceneRoot)]).toEqual([el.tagName, null]);
     expect(v.container.querySelector("[data-layer='pause']")!.getAttribute("data-active")).toBe("true");
     expect(seats(v.container).map((li) => [li.dataset["seatId"], li.dataset["slot"], li.style.left, li.style.top])).toEqual(before);
-    // The pinned control: a dim or opacity class on a name is caught by the same reader the text check uses.
-    const name = seatList(v.container).querySelector("[data-seat-name]") as HTMLElement;
-    name.className += " opacity-50";
-    expect(dimIn(name, seatList(v.container))).toBe("opacity-50");
-    name.className = name.className.replace(" opacity-50", "");
-    expect(dimIn(name, seatList(v.container))).toBeNull();
+    // The pinned control: a dim class on the felt's green text is caught by the same reader the text check uses.
+    const greenText = v.container.querySelector("[data-felt-green] span") as HTMLElement;
+    greenText.className += " opacity-50";
+    expect(dimIn(greenText, sceneRoot)).toBe("opacity-50");
+    greenText.className = greenText.className.replace(" opacity-50", "");
+    expect(dimIn(greenText, sceneRoot)).toBeNull();
+  });
+
+  test("a paused judging table leaves the felt's green card and the pool's reveal text at full opacity", async () => {
+    const judging: TableViewOptions = { n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3] };
+    const v = await scene({ ...judging, paused: true });
+    const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
+    const cards = [...v.container.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+    expect(cards.length).toBe(3);
+    for (const card of cards) {
+      expect(card.textContent).not.toBe("");
+      expect(dimmed(card)).toBeNull();
+      expect(dimIn(card, sceneRoot)).toBeNull();
+    }
+    const green = v.container.querySelector<HTMLElement>("[data-felt-green]")!;
+    expect(green.textContent).not.toBe("");
+    expect(dimmed(green)).toBeNull();
+    expect(dimIn(green, sceneRoot)).toBeNull();
+  });
+
+  test("a paused departed avatar keeps its committed grey and takes no pause dim class", async () => {
+    const o: TableViewOptions = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", departed: [3] };
+    const v = await scene(o);
+    await v.push(bumpDoc(tableView({ ...o, paused: true }), 10));
+    const avatar = seatOf(v.container, pid(3))!.querySelector<HTMLElement>("[data-avatar-fade]")!;
+    expect(avatar.className).toContain("grayscale");
+    expect(dimmed(avatar)).toBe("opacity-60");
   });
 
   test("a paused compact plate dims its avatar and its played outline, and the outline is its own element", async () => {
@@ -736,19 +788,22 @@ describe("pause scene (V2)", () => {
     await v.push(bumpDoc(tableView({ n: 6, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 3, 4], paused: true }), 10));
     const played = seats(v.container).filter((li) => li.querySelector("[data-outline]"));
     expect(played.length).toBe(3);
+    const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
+    expect(textNodes(v.container).length).toBeGreaterThan(10);
     for (const li of played) {
       expect(dimmed(li.querySelector("[data-outline]")!)).toBe("opacity-50");
       expect(dimmed(li.querySelector("[data-avatar-fade]")!)).toBe("opacity-50");
-      expect(dimIn(li.querySelector("[data-caption]")!, li)).toBeNull();
+      expect(dimIn(li.querySelector("[data-caption]")!, sceneRoot)).toBeNull();
     }
-    expect(seats(v.container).filter((li) => !li.querySelector("[data-outline]")).every((li) => li.querySelector("[data-outline]") === null)).toBe(true);
+    // A plate that has not played has no outline element at all (the selection is not vacuous: three plates do).
+    expect(seats(v.container).filter((li) => li.querySelector("[data-outline]"))).toHaveLength(3);
   });
 
   test("a resume undims the table and plays the new view's plan", async () => {
     const v = await scene(playing);
     await v.push(bumpDoc(tableView({ ...playing, paused: true }), 10));
     await v.push(bumpDoc(tableView({ ...playing, played: [0] }), 11));
-    expect(v.container.querySelector("[data-felt]")!.className).not.toContain("opacity-50");
+    expect(v.container.querySelector("[data-felt-surface]")!.className).not.toContain("opacity-50");
     expect(seatList(v.container).className).not.toContain("opacity-50");
     for (const avatar of seatList(v.container).querySelectorAll("[data-avatar-fade]")) expect(dimmed(avatar)).toBeNull();
     expect(v.container.querySelector("[data-layer='pause']")!.getAttribute("data-active")).toBe("false");

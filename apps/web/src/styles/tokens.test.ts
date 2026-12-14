@@ -70,12 +70,12 @@ describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
         expect(contrast(token(tokens, a), token(tokens, b))).toBeGreaterThanOrEqual(3);
       });
     }
-    // The pause dims the avatar and the played outline to 50%; the outline is a state signal, so it must still read at 3:1,
-    // while text keeps full opacity (ruling 1), so its composite is its undimmed pair.
-    test(`${scheme}: the paused outline still meets 3:1, and the pause leaves text at 4.5:1`, () => {
+    // The pause dims only the decorative felt surface, the avatars and the played outline. The outline is the one dimmed
+    // state signal, so its 50% composite must still read at 3:1. Text never dims (A7 walks the scene, the felt's green card
+    // and the pool included), so there is no text composite to compute here: the undimmed pairs above are the proof.
+    test(`${scheme}: the paused played outline still meets 3:1`, () => {
       const seat = token(tokens, "seat");
       expect(contrast(over(token(tokens, "fg"), seat, 0.5), seat)).toBeGreaterThanOrEqual(3);
-      expect(contrast(over(token(tokens, "muted"), seat, 1), seat)).toBeGreaterThanOrEqual(4.5);
     });
   }
 

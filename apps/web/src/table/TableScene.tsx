@@ -37,11 +37,11 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
       <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid w-full max-w-4xl grid-cols-1 landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem]"}>
         {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 landscape:col-span-2">{header}</div>}
         {model !== null && (
-          <div
-            data-felt
-            aria-hidden="true"
-            className={`${BOX} grid place-items-center rounded-full border-4 border-felt-edge bg-felt ${over ? "opacity-0" : paused ? "opacity-50" : ""}`}
-          >
+          <div data-felt aria-hidden="true" className={`${BOX} ${over ? "opacity-0" : ""}`}>
+            {/* The felt's surface and edge are the decorative part, so the pause dims only this layer (6.9 ruling 1); the green
+                card and the pool below keep full opacity, because their text must not composite below 4.5:1. The over fold hides
+                the whole wrapper. */}
+            <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt${paused ? " opacity-50" : ""}`} />
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
             <div data-area="green" style={{ width: GREEN_AREA_PX.w, height: GREEN_AREA_PX.h }} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
               {model.green !== null && (

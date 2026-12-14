@@ -54,6 +54,8 @@ function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: B
   } as CSSProperties;
   const caption = seatCaption(seat, base);
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
+  // A departed seat owns its committed grey (`opacity-60 grayscale`); a pause never stacks a second opacity on it.
+  const dim = dimmed && !gone;
   // A face-down card in the pool (#161): only while submitting, from the public `submittedBy` alone; judging shows none, so a card never says whose it is.
   const facedown = !gone && base === "submitting" && seat.played;
   const finished = !gone && base === "writing" && seat.status === "ready";
@@ -73,7 +75,7 @@ function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: B
     >
       <div className="flex items-start gap-0.5" style={{ height: SEAT_LINES_PX.badges }}>
         <span className="flex shrink-0 flex-col items-center gap-px">
-          <span data-avatar-fade className={`${gone ? FADE : ""}${dimmed ? " opacity-50" : ""}`}><Avatar id={seat.id} size={24} /></span>
+          <span data-avatar-fade className={`${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={24} /></span>
           {/* In the badge row's flow under the 24 px avatar: 24 + 1 + 12 = 37 px of the 38 px row, so it cannot reach the name line. */}
           {facedown && <span data-facedown aria-hidden="true" className={FACEDOWN} />}
         </span>
@@ -101,6 +103,8 @@ function CompactSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base
   const caption = seatCaption(seat, base);
   const marks = compactMarks(seat, base);
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
+  // A departed plate keeps its committed grey; the pause dims only its avatar and played outline (never its text).
+  const dim = dimmed && !gone;
   const title = [seat.name + (seat.isViewer ? ` ${t("table.you")}` : ""), ...badgesOf(seat).map((b) => b[1]), caption].filter((part) => part !== "").join(", ");
   const style = { width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` } as CSSProperties;
   const glyph = "absolute -right-2 top-0 flex h-3 w-3 items-center justify-center rounded-full border border-muted bg-seat text-[10px] leading-none text-fg";
@@ -119,8 +123,8 @@ function CompactSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base
       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center overflow-hidden rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
-        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dimmed ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} /></span>
-        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg${dimmed ? " opacity-50" : ""}`} />}
+        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} /></span>
+        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg${dim ? " opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char]) => marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
         {marks.facedown && <span data-facedown aria-hidden="true" className={`absolute -left-2 bottom-0 ${FACEDOWN}`} />}
       </span>

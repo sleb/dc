@@ -79,10 +79,13 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     for (const m of step.motions) {
       if (m.kind === "fade") fadeIn(d.root.querySelector("[data-screen-wrap]"), offset, m);
       else if (m.kind === "dim") {
-        // Opacity on the felt, each avatar and each played outline (Scene pause, ruling 1): no layout, no glide, and no text
-        // node dims, so a paused seat's name, score and caption keep their contrast.
+        // Opacity on the decorative felt surface, each present avatar and each played outline (Scene pause, ruling 1). The felt
+        // wrapper is skipped because it holds the green card and the pool's text; a departing avatar is skipped because the
+        // departure step already owns its opacity, and a dim with `fill: "backwards"` would hold it at 1 and suppress the fade.
         const [a, b] = m.on ? [1, 0.5] : [0.5, 1];
-        for (const el of d.root.querySelectorAll("[data-felt], [data-avatar-fade], [data-outline]")) tween(el, [{ opacity: a }, { opacity: b }], offset, m);
+        const targets = [...d.root.querySelectorAll("[data-felt-surface], [data-avatar-fade], [data-outline]")]
+          .filter((el) => el.hasAttribute("data-felt-surface") || el.hasAttribute("data-outline") || el.closest("[data-departed]") === null);
+        for (const el of targets) tween(el, [{ opacity: a }, { opacity: b }], offset, m);
       } else if (m.kind === "fold") {
         // The felt collapses (Scene over): React draws it hidden on the over base, so the fold is the last thing the table does.
         const box = boxAt(m);
@@ -100,10 +103,11 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         const node = flight("motion", "dissolve", poolBox, "rounded-lg border border-card-red-text bg-card-red");
         tween(node, [{ opacity: 1 }, { opacity: 0 }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "meter") {
-        // `scaleX` on the fill (transform only): the fill's width is React's, set from the same ratio, so the end state is drawn
-        // before the tween and `origin-left` makes the scale grow from the start.
+        // `scaleX` on the fill (transform only). React's inline width is already `to`, so the start frame is the old ratio
+        // relative to that width (from / to) and the end is 1; `scaleX(from) -> scaleX(to)` would render from×to -> to².
         const fill = d.root.querySelector(`${q("data-seat-id", m.id)} [data-meter-fill]`);
-        if (fill !== null) tween(fill, [{ transform: `scaleX(${m.from})` }, { transform: `scaleX(${m.to})` }], offset, m);
+        const start = m.to === 0 ? 1 : m.from / m.to;
+        if (fill !== null) tween(fill, [{ transform: `scaleX(${start})` }, { transform: "scaleX(1)" }], offset, m);
       } else if (m.kind === "glide") {
         const seat = d.root.querySelector(q("data-seat-id", m.id));
         const now = boxAt(m);
