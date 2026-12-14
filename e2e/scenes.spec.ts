@@ -30,6 +30,15 @@ async function leaveGame(page: Page): Promise<void> {
   await expect(page.locator('[data-screen="me"]')).toBeHidden({ timeout: 30_000 });
 }
 
+/** Dismiss the result (the fixed toast, or Over's inline panel) when it is showing, so it cannot cover the next round's cards. */
+async function dismissResult(page: Page): Promise<void> {
+  const panel = page.locator("[data-result]");
+  if (!(await panel.isVisible().catch(() => false))) return;
+  const button = panel.getByRole("button", { name: "Dismiss" });
+  if (await button.isVisible().catch(() => false)) await button.click();
+  await expect(panel).toHaveCount(0);
+}
+
 /** Three players started and writing, at 390x844, all on a round screen. */
 async function playingRound(pages: Page[]): Promise<{ gameId: string; code: string }> {
   for (const p of pages) await p.setViewportSize(PHONE);
@@ -66,7 +75,8 @@ test("MO23 a leaver's seat greys in place and the notice names them at 390x844",
   expect(after).toHaveLength(3);
   expect(rounded(after)).toEqual(rounded(before));
   // The #126 notice, unchanged: one toast names the leaver; nothing on the motion layer names a seat.
-  await expect(page.getByText(/Ana (left|was removed)/)).toHaveCount(1);
+  // The #126 sentence is carried twice by design: the toast and the route's one LiveRegion. Scope to the toast.
+  await expect(page.locator("[data-departure-notice]").getByText(/Ana (left|was removed)/)).toHaveCount(1);
   await expect(page.locator("[data-flight] [data-seat-id], [data-motion] [data-seat-id]")).toHaveCount(0);
 });
 
@@ -109,6 +119,7 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
 
   for (let round = 1; round <= 6; round++) {
     if (await over(page)) break;
+    for (const p of pages) await dismissResult(p);
     for (const p of pages) {
       await expect
         .poll(async () => (await isVisible(p, '[data-screen="hand"]')) || (await isVisible(p, '[data-screen="judgeReveal"]')) || (await over(p)), { timeout: 30_000 })
@@ -132,12 +143,15 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
   for (const p of pages) {
     await expect(p.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
     await expect(p.getByRole("heading", { name: /Final results/ })).toBeVisible();
+    // The last round's inline result also carries a "Winner:" line; dismiss it so the screen's own line is the one left.
+    await dismissResult(p);
     await expect(p.getByText(/^Winner: /)).toHaveCount(1);
-    // The fold is the felt's collapse, not a second podium: the felt is invisible and carries no podium; the screen does.
+    // The fold is the felt's collapse and not a second podium. With the People's Choice variant off (the create form's default)
+    // `awards` is null, so this game has no podium at all: the open standings are the end state.
     await settled(p);
     await expect.poll(() => opacity(p, "[data-felt]"), { timeout: 10_000 }).toBe("0");
-    await expect(p.locator("[data-felt] [data-podium]")).toHaveCount(0);
-    await expect(p.locator("main [data-podium]")).toHaveCount(1);
+    await expect(p.locator("[data-podium]")).toHaveCount(0);
+    await expect(p.locator("[data-standings] [data-scores]")).toBeVisible();
     await expect(p.locator("main")).toContainText(/\d+ rounds? played/);
     await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0);
   }
@@ -146,9 +160,12 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
   await openHostConsole(page);
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
-  for (const p of pages) {
+  // The console route renders no game screen (no Over, no felt): the seated players' pages carry the change.
+  for (const p of [ana, sam]) {
     await expect(p.getByText("The host ended this game")).toBeVisible({ timeout: 30_000 });
+    await dismissResult(p);
     await expect(p.getByText(/^Winner: /)).toHaveCount(0);
+    // No second fold: the felt was already hidden and stays hidden.
     await expect.poll(() => opacity(p, "[data-felt]"), { timeout: 10_000 }).toBe("0");
   }
 });
