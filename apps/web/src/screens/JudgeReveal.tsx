@@ -6,7 +6,7 @@ import { Card } from "../ui/Card";
 import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
 import { useSelection } from "./selection";
 
 export function JudgeReveal() {
@@ -56,7 +56,6 @@ export function JudgeReveal() {
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
-      <Progress view={player} />
       {error}
       <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         <Button disabled={selected === null || locked} onClick={() => void pick()}>

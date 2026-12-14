@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Loading, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
 
 export function JudgeWait() {
   const game = useGameSession();
@@ -19,9 +19,7 @@ export function JudgeWait() {
         <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
       </header>
       <JudgeLine view={player} />
-      <p>{t("round.judgeWait", { text: round.green.text })}</p>
       <GreenCard view={player} />
-      <Progress view={player} />
     </Screen>
   );
 }

@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Loading, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, Progress, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
 
 export function SitOut() {
   const game = useGameSession();
@@ -21,7 +21,6 @@ export function SitOut() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.sitOut")}</p>
-      <Progress view={player} />
     </Screen>
   );
 }

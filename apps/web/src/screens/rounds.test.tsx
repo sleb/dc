@@ -519,7 +519,7 @@ describe("no aggregate progress, seats carry the status (#172)", () => {
     ["judging__judge", "judgeReveal"], ["judging__player-submitter", "judgingWait"], ["submitting__player-sitting-out", "sitOut"],
     ["paused__judge", "paused"], ["submitting__spectator", "board"],
   ];
-  const GONE = [/\d+ of \d+ have played/, /Played:/, /Waiting:/, /Waiting for \d+ more\b(?! players?\b)/, /Waiting on .* to pick a winner/, /Waiting on the judge/, /You're judging/];
+  const GONE = [/\d+ of \d+ have played/, /Played:/, /Waiting:/, /Waiting for \d+ more(?! players?)/, /Waiting on .* to pick a winner/, /Waiting on the judge/, /You're judging/];
 
   for (const [name, expected] of FIXTURES) {
     test(`${name} renders no progress block or wait hint, no empty region, one h1`, async () => {

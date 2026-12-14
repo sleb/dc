@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, PauseReason, Progress, useLiveView, playerName } from "./roundUi";
+import { GreenCard, JudgeLine, PauseReason, useLiveView, playerName } from "./roundUi";
 import { packLine } from "./gameLabels";
 
 export function Board() {
@@ -25,7 +25,6 @@ export function Board() {
             <>
               <JudgeLine view={view} />
               <GreenCard view={view} />
-              <Progress view={view} />
             </>
           )}
           {winner !== null && <p>{t("over.winner", { name: winner })}</p>}
