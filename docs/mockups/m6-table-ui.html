@@ -715,6 +715,59 @@
     </figure>
   </div>
 
+  <div class="group" id="home-group"><h2>Home and past games</h2><span>live list · finished list</span></div>
+  <div class="grid">
+
+    <figure class="mock" id="home">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><span class="brand">Deep Cuts</span><button class="iconbtn" aria-label="Notifications"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></button></div>
+        <div class="body">
+          <h1 style="margin:0; font-size:22px">Join a game</h1>
+          <label class="field code"><span>Room code</span><input value="" placeholder="ABCD" readonly></label>
+          <label class="field"><span>Your name</span><input value="Ana" readonly></label>
+          <button class="btn primary">Join game</button>
+          <button class="btn ghost">Paste a personal link</button>
+          <h2 style="margin:8px 0 0; font-size:17px">Your games</h2>
+          <div class="panel flat" style="padding:0">
+            <div class="row" style="padding:9px 0;"><span class="avatar a5">KQ</span><div class="grow"><div class="name">Room KQBD</div><div class="sub">Round 4 · Maya is judging</div></div><span class="chip live"><span class="dot"></span>Your turn</span></div>
+            <div class="row" style="padding:9px 0; border-top:1px solid var(--line)"><span class="avatar a2">XB</span><div class="grow"><div class="name">Room XBFS</div><div class="sub">Lobby · 3 players · you host</div></div><span class="muted small" aria-hidden="true">›</span></div>
+          </div>
+          <a class="panel soft" href="#past-games" style="flex-direction:row; align-items:center; justify-content:space-between; text-decoration:none; color:inherit"><span class="name">Past games</span><span class="sub">3 ›</span></a>
+          <div class="spacer"></div>
+          <button class="btn ghost">Host a game</button>
+        </div>
+      </div>
+      <figcaption><strong>Home · live games only</strong><span><code>/</code> · #178 · “Your games” lists only unfinished games (lobby, writing, playing, judging), so the join form, host and paste-a-link stay near the top however many tables have been played. The “Past games” link shows only when at least one finished game exists, and its count is the number of finished games; with none, the link is absent and Home reads as in M5.</span></figcaption>
+    </figure>
+
+    <figure class="mock" id="past-games">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar"><button class="iconbtn" aria-label="Back"><svg viewBox="0 0 24 24" class="ico"><path d="M15 18l-6-6 6-6"/></svg></button><span class="title">Past games<small>3 finished</small></span></div>
+        <div class="body">
+          <div class="panel flat" style="padding:0">
+            <div class="row" style="padding:9px 0;"><span class="avatar a4">MZ</span><div class="grow"><div class="name">Room MZTH</div><div class="sub">Finished · 6 players · hosted</div></div><span class="sub" style="text-align:right">Dec 13</span><span class="muted small" aria-hidden="true">›</span></div>
+            <div class="row" style="padding:9px 0; border-top:1px solid var(--line)"><span class="avatar a1">Ana</span><div class="grow"><div class="name">Played as Ana</div><div class="sub">Finished · 4 players</div></div><span class="sub" style="text-align:right">Dec 11</span><span class="muted small" aria-hidden="true">›</span></div>
+            <div class="row" style="padding:9px 0; border-top:1px solid var(--line)"><span class="avatar a6">RW</span><div class="grow"><div class="name">Room RWQP</div><div class="sub">Finished · 8 players · hosted</div></div><span class="sub" style="text-align:right">Dec 6</span><span class="muted small" aria-hidden="true">›</span></div>
+          </div>
+          <p class="small muted" style="margin:6px 0 0">Tap a game to see its final table; the round history is one tap further.</p>
+          <div class="spacer"></div>
+          <button class="btn ghost">Load more</button>
+        </div>
+      </div>
+      <figcaption><strong>Past games</strong><span><code>/games</code> · #178 · finished games, newest first, lazy-loaded like History. A row carries only what the list already holds: the date (a hosted game’s <code>createdAt</code>, or a remembered seat’s last-opened time), the player count where the host list knows it, and hosted or played-as. <b>No winner is drawn:</b> no list row records one today, and this page adds no new fetch. Each row opens <code>/g/:gameId</code> as it does today. Whether the host’s paged list on <code>/host</code> shares this page is the open point in #178.</span></figcaption>
+    </figure>
+  </div>
+
   <div class="group" id="ref"><h2>Layout and motion reference</h2><span>wide frame · seat layouts · motion map</span></div>
   <div class="grid">
 

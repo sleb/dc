@@ -89,5 +89,5 @@ a ten-seat spectator, table talk (#147), the host pitch switch (6.5a), a landsca
 seat layouts (#145) and the view-diff motion map (#144). Same tokens, mock data and `?theme=dark` /
 `?screen=<id>` parameters as `game-ui.html`; ids: `lobby`, `writing`, `deal`, `hand`, `submitted`,
 `judging`, `judge-pick`, `result`, `pause`, `over`, `spectator-10`, `talk`, `host-pitch`, `landscape`,
-`layouts`, `motion`. Previews: `preview/m6-table-ui-{light,dark}.png`. These are proposals; the pixel
+`layouts`, `motion`, plus `home` and `past-games` (#178: Home with live games only and a Past games link, and the finished list; group id `home-group`). Previews: `preview/m6-table-ui-{light,dark}.png`. These are proposals; the pixel
 style is not taken from the #53 playtest screenshot, and LLD 7 wins on any disagreement.
