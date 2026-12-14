@@ -2,6 +2,7 @@
 // texts come from Over's all-rounds query; a missing round doc omits only that row's text. History is 5.7's.
 import { useEffect } from "react";
 import { Link } from "wouter";
+import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
@@ -14,6 +15,12 @@ export function Over() {
   const view = useLiveView();
   const allRounds = useGame((s) => s.allRounds);
   useEffect(() => game.followAllRounds(), [game]);
+  // This device remembers the game as finished, so Home can leave it out (#178); cosmetic, so a failed write is dropped.
+  const services = useServices();
+  const phase = view?.phase === "FINISHED" || view?.phase === "ENDED" ? view.phase : null;
+  useEffect(() => {
+    if (phase) void services.registry.markFinished(game.gameId, phase).catch(() => {});
+  }, [services, game, phase]);
   const player = view?.audience === "player" ? view : null;
   if (!view || !player) return null;
   const ended = view.phase === "ENDED";
