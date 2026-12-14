@@ -1184,7 +1184,7 @@ Eight passes: iOS VoiceOver (Safari tab) and a desktop screen reader (macOS Voic
 | Result | Let a round resolve while focus is on your card | Exactly one line, "Round N is in."; the toast adds nothing; focus stays on your card | Whether the toast's own region competes in the rotor; whether the line is interrupted |
 | Pause | Wait for the pause; read the seat list and the reason line | The reason line, then every seat's name and status in full | Pause contrast by eye — A4 owns the numbers; whether the dim reads as "paused" rather than "disabled" |
 | Departure | Have a seat leave mid-round, then open the next round | "`<name>` left" once; that seat reads Left; the line is gone next round, and a reload does not replay it | Reload and late-join repeats, which are unit-proven but not spoken |
-| Over | Finish the game; swipe from the header down | The fold is silent; the podium, the winner and the standings with "N rounds played" | Whether the collapse distracts from the result line |
+| Over | Finish the game; swipe from the header down | The fold is silent; the winner and the open standings with "N rounds played", plus the podium only if the People's Choice variant is on | Whether the collapse distracts from the result line |
 | Spectator | Open the table as the spectator; also as the unseated host | "Spectating" once; seats read public status only; no hand, no pending card owner | Nothing specific; it is the privacy mask spoken |
 | 10 seats, 200% zoom | Repeat Lobby and Pause at ten plates; touch-explore three plates | Each plate's name, score and status through its sr-only text and title; the ring on your own | Touch hit areas, outline visibility at zoom, and Bluetooth-keyboard tab order |
 
