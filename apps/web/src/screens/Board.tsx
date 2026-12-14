@@ -30,7 +30,7 @@ export function Board() {
           {winner !== null && <p>{t("over.winner", { name: winner })}</p>}
         </>
       )}
-      <Note><Link href="/" className="underline">{t("home.back")}</Link></Note>
+      <Note><Link href="/" className="inline-flex min-h-11 items-center underline">{t("home.back")}</Link></Note>
     </Screen>
   );
 }

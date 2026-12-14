@@ -12,11 +12,15 @@ const SEATS = "ol[aria-label='Seats at the table'] > li";
 
 const isVisible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
 const opacity = (page: Page, selector: string): Promise<string> => page.locator(selector).first().evaluate((el) => getComputedStyle(el).opacity);
+/** Seat boxes relative to the felt, so a notice or reason line above the table cannot move them: what "keeps its slot" means. */
 const seatBoxes = (page: Page): Promise<Array<{ slot: string | null; x: number; y: number; width: number; height: number }>> =>
-  page.locator(SEATS).evaluateAll((els) => els.map((el) => {
-    const box = el.getBoundingClientRect();
-    return { slot: el.getAttribute("data-slot"), x: box.x, y: box.y, width: box.width, height: box.height };
-  }));
+  page.evaluate((selector) => {
+    const origin = document.querySelector("[data-felt]")!.getBoundingClientRect();
+    return [...document.querySelectorAll(selector)].map((el) => {
+      const box = el.getBoundingClientRect();
+      return { slot: el.getAttribute("data-slot"), x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height };
+    });
+  }, SEATS);
 /** Sub-pixel boxes rounded: a box only has to stay where it was, not byte-identical across two screens. */
 const rounded = (boxes: Awaited<ReturnType<typeof seatBoxes>>) => boxes.map((b) => ({ slot: b.slot, x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }));
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
@@ -102,10 +106,18 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await settled(page);
   expect(rounded(await seatBoxes(page))).toEqual(rounded(before));
 
-  // A fourth player joins and writes: the game picks up and the table undims.
+  // A fourth player joins and writes: the game picks up and the table undims. A mid-game joiner lands on the write screen
+  // (sit-out/writing for the next round), never the lobby, so `joinByCode`'s lobby wait does not apply here.
   const noa = await device();
   await noa.setViewportSize(PHONE);
-  await joinByCode(noa, code, "Noa");
+  await noa.goto("/");
+  await noa.getByLabel("Room code").fill(code);
+  await noa.getByLabel("Your name").fill("Noa");
+  await noa.getByRole("button", { name: "Join game" }).click();
+  // The one-time save sheet opens after the join; wait for Continue rather than reading isVisible straight away, or the open
+  // dialog blocks the write screen's own buttons.
+  await noa.getByRole("dialog", { name: "Save your personal link" }).getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
+  await expect(noa.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
   await writeCards(noa);
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "false", { timeout: 30_000 });
   await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe("1");
@@ -125,9 +137,15 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
   for (let round = 1; round <= 6; round++) {
     if (await over(page)) break;
     for (const p of pages) await dismissResult(p);
+    // Every seat is on some live round screen: a player who has played is on `submitted`, the judge waits on `judgeWait` or
+    // has `judgeReveal`, and a judge-wait non-judge may be `judgingWait`. Only the hand acts.
+    const liveScreens = ["hand", "judgeReveal", "judgeWait", "judgingWait", "submitted", "over"];
     for (const p of pages) {
       await expect
-        .poll(async () => (await isVisible(p, '[data-screen="hand"]')) || (await isVisible(p, '[data-screen="judgeReveal"]')) || (await over(p)), { timeout: 30_000 })
+        .poll(async () => {
+          for (const name of liveScreens) if (await isVisible(p, `[data-screen="${name}"]`)) return true;
+          return false;
+        }, { timeout: 30_000 })
         .toBe(true);
       if (!(await isVisible(p, '[data-screen="hand"]'))) continue;
       await p.locator('[data-screen="hand"] [role="radio"]').first().click();
@@ -141,8 +159,17 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
         return false;
       }, { timeout: 30_000 })
       .toBe(true);
-    await judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
-    await judge!.getByRole("button", { name: /^Pick "/ }).click();
+    // A result toast that arrived after the round's dismissal can cover the reveal; clear it before acting. The judge's
+    // reveal can also re-render as the round closes, so wait for an enabled card and an enabled Pick before clicking.
+    await dismissResult(judge!);
+    const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+    await expect(card).toBeEnabled({ timeout: 30_000 });
+    await card.click();
+    const pick = judge!.getByRole("button", { name: /^Pick "/ });
+    await expect(pick).toBeEnabled({ timeout: 30_000 });
+    await pick.click();
+    // Let the judge's page leave the reveal before the next round's screens are polled, so a stale card is never clicked.
+    await expect(judge!.locator('[data-screen="judgeReveal"]')).toHaveCount(0, { timeout: 30_000 });
   }
 
   for (const p of pages) {
@@ -157,7 +184,7 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
     await expect.poll(() => opacity(p, "[data-felt]"), { timeout: 10_000 }).toBe("0");
     await expect(p.locator("[data-podium]")).toHaveCount(0);
     await expect(p.locator("[data-standings] [data-scores]")).toBeVisible();
-    await expect(p.locator("main")).toContainText(/\d+ rounds? played/);
+    await expect(p.locator("[data-standings-played]")).toContainText(/\d+ rounds? played/);
     await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0);
   }
 

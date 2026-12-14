@@ -18,7 +18,7 @@ export function Ready() {
     <Screen id="ready">
       <header className="flex items-start justify-between gap-2">
         <Title>{t("ready.title")}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+        <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
       </header>
       <p>{t(live.phase === "WRITING" ? "ready.waiting" : "ready.playing")}</p>
       <PauseReason view={live} writer={false} />

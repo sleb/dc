@@ -81,8 +81,8 @@ export function Lobby() {
       ) : (
         <Note>{t("lobby.waiting")}</Note>
       )}
-      {isHost && <Link href={`/g/${game.gameId}/host`} className="underline">{t("screen.hostConsole")}</Link>}
-      {player && <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>}
+      {isHost && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
+      {player && <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>}
       {sharing && <ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} />}
       {removing && (
         <Confirm

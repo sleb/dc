@@ -115,7 +115,7 @@ export function Write({ draft }: WriteProps = {}) {
       <Screen id="write">
         <header className="flex items-start justify-between gap-2">
           <Title>{t("write.title")}</Title>
-          <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+          <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
         </header>
         <p role="status">{t("write.legacy")}</p>
       </Screen>
@@ -149,7 +149,7 @@ export function Write({ draft }: WriteProps = {}) {
     <Screen id="write">
       <header className="flex items-start justify-between gap-2">
         <Title>{t("write.title")}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+        <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
       </header>
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
       <PauseReason view={live} writer />

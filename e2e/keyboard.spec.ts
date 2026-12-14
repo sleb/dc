@@ -44,7 +44,10 @@ async function writeFromKeyboard(page: Page): Promise<void> {
   }
   await tabTo(page, page.getByRole("button", { name: "Finish writing" }));
   await page.keyboard.press("Enter");
-  await expect(page.locator('[data-screen="ready"]')).toBeVisible({ timeout: 30_000 });
+  // Ready, or the round start: the judge waits (`judgeWait`) and the last finisher may land on their hand.
+  await expect
+    .poll(async () => (await screenVisible(page, "ready")) || (await screenVisible(page, "hand")) || (await screenVisible(page, "judgeWait")), { timeout: 30_000 })
+    .toBe(true);
 }
 
 /** Pick a card, type a pitch and play, all from the keyboard; returns the focused element before the remote round close. */
@@ -66,8 +69,13 @@ async function playFromKeyboard(page: Page): Promise<string> {
   await page.keyboard.type("Keyboard pitch");
   await tabTo(page, page.getByRole("button", { name: /^Play "/ }));
   await page.keyboard.press("Enter");
-  await expect(page.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
-  return page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? "");
+  // Submitted, unless this play was the round's last: then the screen is the judge reveal or the judging wait.
+  await expect
+    .poll(async () => (await screenVisible(page, "submitted")) || (await screenVisible(page, "judgeReveal")) || (await screenVisible(page, "judgingWait")), { timeout: 30_000 })
+    .toBe(true);
+  // The own action moves focus to this screen's heading (LLD 7 section 9.2); the caller checks the remote change does not.
+  await expect(page.locator("h1")).toBeFocused();
+  return page.evaluate(() => document.activeElement?.tagName ?? "");
 }
 
 /** The judge: roving through the reveal, Space to select, Enter to pick. */
@@ -103,12 +111,15 @@ async function runRound(page: Page, device: () => Promise<Page>, viewport: { wid
   await playFromKeyboard(other);
   const reveal = await pollScreen(pages, "judgeReveal");
   await pollScreen(pages, "judgingWait");
-  expect(await writer.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""), "a remote round close moved focus").toBe(focusBefore);
+  // The remote round close replaces the writer's screen, so the submitted heading is removed; the app must not move focus to
+  // the new screen's heading. The browser drops focus to body, which is "no focus move", not a programmatic move.
+  expect(focusBefore).toBe("H1");
+  await expect.poll(() => writer.evaluate(() => document.activeElement?.tagName ?? "")).toBe("BODY");
   await pickFromKeyboard(reveal);
 
-  // The result toast: Dismiss is a real button, reached and pressed from the keyboard; still no focus move before that.
+  // The result toast: Dismiss is a real button, reached and pressed from the keyboard; still no programmatic focus move.
   await expect(writer.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
-  expect(await writer.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""), "a remote result moved focus").toBe(focusBefore);
+  expect(await writer.evaluate(() => document.activeElement?.tagName ?? ""), "a remote result moved focus").toBe("BODY");
   await tabTo(writer, writer.locator("[data-result]").getByRole("button", { name: "Dismiss" }));
   await writer.keyboard.press("Enter");
   await expect(writer.locator("[data-result]")).toHaveCount(0);

@@ -44,7 +44,7 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   return (
     <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
-      {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="underline">{t("screen.hostConsole")}</Link>}
+      {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
     </div>
   );

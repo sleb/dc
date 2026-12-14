@@ -109,27 +109,37 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await checkScene(page, "table lobby");
   await checkFocusRing(page, "lobby start", page.getByRole("button", { name: "Start game" }));
 
-  // Writing.
+  // The host leaves its seat before the start: an unseated host is the spectator scene of section 7.1a (a public spectator
+  // needs `settings.spectators`, which defaults off). Three seats still start the game.
+  await leaveGame(page);
   await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  const seats = [ana, sam, lee];
+  for (const p of seats) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+
+  // Spectator: the unseated host's Board, masked with the banner.
+  await expect(page.locator('[data-screen="board"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("[data-banner='spectating']")).toBeVisible({ timeout: 30_000 });
+  await scan(page, "table spectator");
+  await checkScene(page, "table spectator");
+
+  // Writing.
   await scan(ana, "table writing");
   await checkScene(ana, "table writing");
-  for (const p of pages) await writeAll(p);
+  for (const p of seats) await writeAll(p);
 
   // Submitting: one non-judge plays and sits on Submitted while the round is open.
-  const judge = await pollScreen(pages, "judgeWait");
-  const players = pages.filter((p) => p !== judge); // every non-judge: all three must play for allIn to close the round
-  const [first, second, third] = players;
+  const judge = await pollScreen(seats, "judgeWait");
+  const players = seats.filter((p) => p !== judge); // both non-judges must play for allIn to close the round
+  const [first, second] = players;
   await playOne(first!);
   await expect(first!.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   await scan(first!, "table submitting");
   await checkScene(first!, "table submitting");
 
-  // Judging: the third play closes the round; the judge reveals and the other two wait on judgingWait.
+  // Judging: the second play closes the round; the judge reveals and the other waits on judgingWait.
   await playOne(second!);
-  await playOne(third!);
-  const revealPage = await pollScreen(pages, "judgeReveal");
-  const nonJudge = await pollScreen(pages, "judgingWait");
+  const revealPage = await pollScreen(seats, "judgeReveal");
+  const nonJudge = await pollScreen(seats, "judgingWait");
   await scan(revealPage, "table judging (judge)");
   await scan(nonJudge, "table judging (non-judge)");
   await checkScene(revealPage, "table judging");
@@ -139,40 +149,32 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
 
   // Result.
   await revealPage.getByRole("button", { name: /^Pick "/ }).click();
-  const resultPage = await pollScreen(pages, "hand");
+  const resultPage = await pollScreen(seats, "hand");
   await expect(resultPage.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
   await scan(resultPage, "table result");
   await checkScene(resultPage, "table result");
   await checkFocusRing(resultPage, "result dismiss", resultPage.locator("[data-result]").getByRole("button", { name: "Dismiss" }));
 
-  // Pause and departure: two seats leave, which drops the active count below three. The host must keep its seat (or be the
-  // judge) so the Host console link is still on `page` for the End game step.
-  const [leaverA, leaverB] = players.filter((p) => p !== page);
+  // Pause and departure: the two non-judges leave, which drops the active count below three. The unseated host keeps the
+  // Host console link on `page` for the End game step.
+  const [leaverA, leaverB] = players;
   await leaveGame(leaverA!);
   await expect(leaverA!.locator('[data-screen="departed"]')).toBeVisible({ timeout: 30_000 });
   await scan(leaverA!, "departed page (no table)");
-  // The departure layer on a table (a greyed seat), not the leaver's Departed page: one survivor still has the table.
-  const departureTable = [page, judge, ...players].find((p) => p !== leaverA && p !== leaverB)!;
-  await scan(departureTable, "table departure (greyed seat)");
-  await checkScene(departureTable, "table departure");
+  // The departure layer on a table (a greyed seat), not the leaver's Departed page: the judge still has the table.
+  await scan(judge, "table departure (greyed seat)");
+  await checkScene(judge, "table departure");
   await leaveGame(leaverB!);
-  const paused = await pollScreen([page, judge], "paused");
+  const paused = await pollScreen(seats, "paused");
   await expect(paused.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true", { timeout: 30_000 });
   await scan(paused, "table pause");
   await checkScene(paused, "table pause");
-
-  // Spectator: an unjoined device sees the table masked and the banner.
-  const spec = await device();
-  await spec.goto(`/g/${game.gameId}`);
-  await expect(spec.locator("[data-banner='spectating']")).toBeVisible({ timeout: 30_000 });
-  await scan(spec, "table spectator");
-  await checkScene(spec, "table spectator");
 
   // Over.
   await page.getByRole("link", { name: "Host console" }).first().click();
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
-  const over = await pollScreen([paused, judge], "over");
+  const over = await pollScreen(seats, "over");
   await scan(over, "table over");
   await checkScene(over, "table over");
 });
