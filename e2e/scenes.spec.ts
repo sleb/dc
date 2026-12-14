@@ -176,9 +176,9 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
     await expect(p.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
     await expect(p.getByRole("heading", { name: /Final results/ })).toBeVisible();
     // The fixed round-result toast is dismissed; Over additionally renders the last result inline (a "Winner: ... with card"
-    // line), so the screen's own "Winner: name" line is asserted inside main, where the Over screen draws it.
+    // line), so the screen's own "Winner: name" line is the one without the card phrase.
     await dismissResult(p);
-    await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(1);
+    await expect(p.locator("main").getByText(/^Winner: /).filter({ hasNotText: " with " })).toHaveCount(1);
     // The fold is the felt's collapse and not a second podium. With the People's Choice variant off (the create form's default)
     // `awards` is null, so this game has no podium at all: the open standings are the end state.
     await settled(p);
