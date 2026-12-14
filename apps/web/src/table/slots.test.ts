@@ -237,13 +237,13 @@ describe("geometry (V7, #179)", () => {
     expect(m.header + m.greenOffset + m.greenH).toBeLessThan(m.toastTop);
     expect(m.header + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
   });
-  // #179 (owner's decision): at 390x844 the toast covers the green card's top at scroll 0, so the invariant is that the card can be
+  // #179 (owner's decision): at 390x844 the toast covers the whole green card at scroll 0, so the invariant is that the card can be
   // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the card outgrew the room.
-  test("at 390x844 the green card covers 74 px under the toast at scroll 0, but scrolled to the top it ends above the toast", () => {
+  test("at 390x844 the green card is wholly under the toast at scroll 0, but scrolled to the top it ends above the toast", () => {
     const m = MEASURED_390x844;
     const cardH = m.greenBottom - m.greenTop;
     expect(cardH).toBe(MEASURED_1280x720.greenH);
-    expect(m.toastBottom - m.greenTop).toBe(74); // the overlap at scroll 0 (the toast is not above the card)
+    expect(Math.min(m.toastBottom, m.greenBottom) - Math.max(m.toastTop, m.greenTop)).toBe(cardH); // at scroll 0 the toast covers the whole card
     expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
     expect(cardH).toBeLessThan(m.toastTop); // scrolled to the top (0 to cardH) the card ends above the toast
     expect(cardH).toBeLessThan(m.viewportH - m.toastInset); // and so within the space above the bar

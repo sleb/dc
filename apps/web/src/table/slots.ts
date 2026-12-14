@@ -109,15 +109,15 @@ export const TABLE_BOX_PX = { phone: { w: 390, h: 390 }, narrow: { w: 360, h: 36
  */
 export const GREEN_AREA_PX = { w: 80, h: 112 } as const;
 /**
- * Measured, not estimated (#179): Chromium 1280x720 and the real `GameBody` and `TableScene` with `tableView({ n: 4 })` fixtures
- * (a throwaway Vite harness over the fake game deps, not committed), reading `getBoundingClientRect` of the standings header,
- * the screen's green card and the #115 result toast. Header 68 px; the green card sits 104 px below the screen's top and is
- * 88 px tall (172 to 260); the 360 px square table column ends at 428 px. The result toast (with a round doc) is 214 px tall and
- * rides above the 192 px confirm bar (inset 208 px), so its top is 298 px from the viewport top: the green card ends 38 px above it.
- * At 390x844 the table is 390 px square (68 to 458), the green card is 562 to 650 and the toast 422 to 636, so the toast covers the
- * green card's top 74 px at scroll 0 (the toast is fixed and must stay above the sticky bar, so no position avoids this). The
- * invariant is instead that the card can be scrolled clear: at the top of the viewport it is 0 to 88 px, above the toast (#179).
+ * Measured, not estimated (#179, re-measured on the final M6 branch after #171 cut the header to the standings strip alone): Chromium
+ * through `e2e/a11y.spec.ts` on the real app at the result screen, reading `getBoundingClientRect` of the header, the table, the screen's
+ * green card and the #115 result toast. Header 20 px; the green card sits 104 px below the screen's top and is 88 px tall (124 to
+ * 212); the 360 px square table column ends at 380 px. The result toast (with a round doc) is 214 px tall and rides above the 192 px
+ * confirm bar (inset 208 px), so its top is 298 px from the viewport top: the green card ends 86 px above it.
+ * At 390x844 the table is 390 px square (20 to 410), the green card is 514 to 602 and the toast 422 to 636, so at scroll 0 the toast
+ * covers the whole green card (the toast is fixed and must stay above the sticky bar, so no position avoids this). The invariant is
+ * instead that the card can be scrolled clear: scrolled to the top of the viewport it is 0 to 88 px, above the toast (#179).
  */
-export const MEASURED_1280x720 = { header: 68, greenOffset: 104, greenH: 88, toastTop: 298, viewportH: 720 } as const;
+export const MEASURED_1280x720 = { header: 20, greenOffset: 104, greenH: 88, toastTop: 298, viewportH: 720 } as const;
 /** The same 390x844 measurement (#179): the screen's green card in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
-export const MEASURED_390x844 = { header: 68, greenTop: 562, greenBottom: 650, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;
+export const MEASURED_390x844 = { header: 20, greenTop: 514, greenBottom: 602, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;
