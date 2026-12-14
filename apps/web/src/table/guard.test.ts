@@ -34,12 +34,16 @@ describe("table privacy guard (V5)", () => {
     for (const file of sources()) expect({ file, found: violations(readFileSync(join(DIR, file), "utf8")) }).toEqual({ file, found: [] });
   });
 
-  test("only selectTable.ts and TableScene.tsx import the view contract or the game store", () => {
+  test("only selectTable.ts and TableScene.tsx import the view, and only Pool.tsx also reads the round-doc store", () => {
     for (const file of sources()) {
       const text = strip(readFileSync(join(DIR, file), "utf8"));
       const reads = /@dc\/contracts|game\/GameSession/.test(text);
-      expect({ file, reads }).toEqual({ file, reads: file === "selectTable.ts" || file === "TableScene.tsx" });
+      expect({ file, reads }).toEqual({ file, reads: file === "selectTable.ts" || file === "TableScene.tsx" || file === "Pool.tsx" });
     }
+    // The pool's own file never imports the view contract: its card list arrives as props, and it reads only `rounds/{resolved}`.
+    const pool = strip(readFileSync(join(DIR, "Pool.tsx"), "utf8"));
+    expect(pool).toMatch(/useGame/);
+    expect(pool).not.toMatch(/@dc\/contracts/);
   });
 
   test("only selectTable.ts reads the public reveal, and it reaches the pool as text only", () => {

@@ -55,13 +55,27 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
   };
   const green = d.root.querySelector("[data-area='green']");
   const greenBox = green === null ? null : d.rect(green);
+  const poolArea = d.root.querySelector("[data-area='pool']");
+  const poolBox = poolArea === null ? null : d.rect(poolArea);
+  // The pool in DOM order: face-down cards while submitting, then the reveal cards in reveal order. The arrival index below is
+  // a pool slot, never a seat.
+  const poolCards = [...d.root.querySelectorAll<HTMLElement>("[data-pool-card]")];
 
   let offset = 0;
   for (const step of plan) {
     for (const m of step.motions) {
       if (m.kind === "fade") fadeIn(d.root.querySelector("[data-screen-wrap]"), offset, m);
       else if (m.kind === "seatFade") fadeIn(d.root.querySelector(q("data-seat-id", m.id)), offset, m);
-      else if (m.kind === "meter") {
+      else if (m.kind === "departFade") {
+        // Into the committed grey of a departed seat (the avatar keeps `opacity-60 grayscale`): the end state is React's.
+        const avatar = d.root.querySelector(`${q("data-seat-id", m.id)} [data-avatar-fade]`);
+        if (avatar !== null) tween(avatar, [{ opacity: 1, filter: "grayscale(0)" }, { opacity: 0.6, filter: "grayscale(1)" }], offset, m);
+      } else if (m.kind === "dissolve") {
+        // In place over the pool, never toward a seat: a withdrawn card leaving the pool takes no author with it.
+        if (poolBox === null || !SHOWN(poolBox)) continue;
+        const node = flight("motion", "dissolve", poolBox, "rounded-lg border border-card-red-text bg-card-red");
+        tween(node, [{ opacity: 1 }, { opacity: 0 }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "meter") {
         const fill = d.root.querySelector(`${q("data-seat-id", m.id)} [data-meter-fill]`);
         if (fill !== null) tween(fill, [{ width: `${m.from * 100}%` }, { width: `${m.to * 100}%` }], offset, m);
       } else if (m.kind === "glide") {
@@ -82,6 +96,28 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         const [from, to] = [greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 }, centre(box)];
         const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red");
         tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "poolArrive") {
+        // Face down from the seat to its pool slot: the drawn node is over the slot and carries no seat attribute, and the seat is
+        // only the flight's origin, read here and never written anywhere.
+        const [seat, card] = [d.root.querySelector(q("data-seat-id", m.id)), poolCards[m.index] ?? null];
+        const box = card === null ? null : d.rect(card);
+        if (seat === null || card === null || box === null || !SHOWN(box)) continue;
+        const [from, to] = [centre(d.rect(seat)), centre(box)];
+        const node = flight("flight", "pool", box, "rounded-lg border border-card-red-text bg-card-red");
+        tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "revealFlip") {
+        // Keyed by submissionId only, over the pool card the pool rebuild put there in reveal order.
+        const card = d.root.querySelector(q("data-pool-card", m.submissionId));
+        const box = card === null ? null : d.rect(card);
+        if (box === null || !SHOWN(box)) continue;
+        const node = flight("motion", "reveal-flip", box, "rounded-lg border border-card-red-text bg-card-red");
+        tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "winnerLift") {
+        const card = d.root.querySelector(q("data-result-card", m.submissionId));
+        if (card !== null) tween(card, [{ transform: "translateY(28px) scale(0.92)" }, { transform: "translateY(0) scale(1)" }], offset, m);
+      } else if (m.kind === "scoreTick") {
+        const score = d.root.querySelector(`${q("data-seat-id", m.id)} [data-score]`);
+        if (score !== null) tween(score, [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], offset, m);
       }
     }
     offset += stepMs(step);

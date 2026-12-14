@@ -84,10 +84,11 @@ describe("writing meter (MO3)", () => {
 describe("crossfades (MO4)", () => {
   test("a round-phase change or a scene change fades the new screen in over 250 ms; both in one view is one fade", () => {
     const fade: Motion = { kind: "fade", delay: 0, duration: 250, easing: "ease-out" };
-    expect(all(planMotion(view(PLAYING), view({ ...PLAYING, roundPhase: "JUDGING" })))).toEqual([fade]);
-    expect(all(planMotion(view({ n: 5, phase: "LOBBY" }), view({ n: 5, phase: "WRITING" })))).toEqual([fade]);
+    const fades = (a: GameViewLoose, b: GameViewLoose) => all(planMotion(a, b)).filter((m) => m.kind === "fade");
+    expect(fades(view(PLAYING), view({ ...PLAYING, roundPhase: "JUDGING" }))).toEqual([fade]);
+    expect(fades(view({ n: 5, phase: "LOBBY" }), view({ n: 5, phase: "WRITING" }))).toEqual([fade]);
     // both the scene and the round phase change here (and the round starts), still one fade
-    expect(all(planMotion(view({ n: 5, phase: "WRITING" }), view(PLAYING))).filter((m) => m.kind === "fade")).toEqual([fade]);
+    expect(fades(view({ n: 5, phase: "WRITING" }), view(PLAYING))).toEqual([fade]);
     expect(planMotion(view(PLAYING), view(PLAYING))).toEqual([]);
   });
 });
@@ -109,7 +110,7 @@ describe("lobby fade and N glide (MO5)", () => {
     expect(kinds(plan)).toEqual(Array(5).fill("glide"));
   });
   test("a departure and a displacement never glide, a mid-game leaver does not fade", () => {
-    expect(planMotion(view(PLAYING), view({ ...PLAYING, departed: [3] }))).toEqual([]);
+    expect(kinds(planMotion(view(PLAYING), view({ ...PLAYING, departed: [3] }))).filter((k) => k !== "departFade" && k !== "dissolve")).toEqual([]);
     const before = view({ ...PLAYING, n: 10, departed: [4] });
     const after = view({ ...PLAYING, n: 10, departed: [4] }, { players: [...(before as Live).players, { ...(before as Live).players[0]!, id: pid(10), joinOrder: 10, isHost: false, status: "writing", departure: null }] });
     expect(assignSlots((after as Live).players).n).toBe(assignSlots((before as Live).players).n);
@@ -119,7 +120,8 @@ describe("lobby fade and N glide (MO5)", () => {
 
 describe("steps and the cap (MO6, MO7)", () => {
   const m = (delay: number, duration: number): Motion => ({ kind: "deal", cardId: "c", index: 0, delay, duration, easing: "ease-out" });
-  const result: Motion = { kind: "result", delay: 0, duration: 750, easing: "ease-out" };
+  // The 750 ms result step of LLD 7 Timing, as the lift plus tick it now is.
+  const result: Motion = { kind: "winnerLift", submissionId: "c", delay: 0, duration: 750, easing: "ease-out" };
   test("a step is its longest delay plus duration; a plan is the sum", () => {
     expect(stepMs({ step: "deal", motions: [m(0, 100), m(80, 240), m(160, 100)] })).toBe(320);
     expect(planMs([{ step: "result", motions: [result] }, { step: "deal", motions: [m(0, 100), m(480, 240)] }])).toBe(750 + 720);
@@ -232,8 +234,8 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
     expect(planMotion(prev, prev, doc(won))).toEqual([]);
   });
   test("the 1800 ms cap through planMotion: result plus green flip plus seven deals is 1870 ms and compresses to exactly 1800", () => {
-    const before = view({ ...SUBMITTING, played: [0], hand: 0 }, { resolved: 1, round: green("c_green00001", 1) });
-    const after = view({ ...SUBMITTING, played: [0], hand: 7, scores: { 1: 2 } }, { resolved: 2, round: green("c_green00002", 2) });
+    const before = view({ ...SUBMITTING, played: [0] }, { resolved: 1, round: green("c_green00001", 1), hand: 0 });
+    const after = view({ ...SUBMITTING, played: [0], scores: { 1: 2 } }, { resolved: 2, round: green("c_green00002", 2), hand: 7 });
     const plan = planMotion(before, after);
     expect(plan.map((s) => s.step)).toEqual(["result", "green", "deal"]);
     expect(planMs(plan)).toBe(750 + 400 + 720);
@@ -277,11 +279,10 @@ describe("pool anonymity in the plan (V7)", () => {
     // A card's arrival slot is its submitted index; its reveal slot is order.indexOf(k). The permutation is a derangement,
     // so no seat's card is revealed in the slot it flew into, and the reveal slots are all distinct.
     const revealSlot = new Map(reveal.map((id, i) => [id, i]));
-    for (const k of played) {
-      const arrivalSlot = played.indexOf(k);
+    for (const k of [0, 1, 2]) {
       const cardThere = reveal[order.indexOf(k)]!;
       expect(revealSlot.get(cardThere)).toBe(order.indexOf(k));
-      expect(revealSlot.get(cardThere)).not.toBe(arrivalSlot);
+      expect(revealSlot.get(cardThere)).not.toBe(k);
     }
     expect(new Set(reveal.map((id) => revealSlot.get(id))).size).toBe(3);
     // A reveal token names its card and its reveal position only: no seat, name or slot.

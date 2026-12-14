@@ -1,8 +1,8 @@
-// The motion plan (LLD 7 section 7.1a, Transitions and Timing; #163): a pure function of the previous and the new view. It reads
-// only the #144 whitelist paths it names below, plus the viewer's hand card ids and own player id (never a card's text), and
-// emits tokens: ids, indices, ratios and timing, nothing a seat or a card could be paired with. 6.7 adds the result, reveal and
-// winner motions to this union; `result` is here only so the cap can be tested on the literal 750 ms step of LLD 7.
-import type { GameViewLoose } from "@dc/contracts";
+// The motion plan (LLD 7 section 7.1a, Transitions and Timing; #163, #164): a pure function of the previous and the new view. It
+// reads only the #144 whitelist paths it names below, the viewer's hand card ids and own player id (never a card's text) and, for
+// the winner lift, `winnerCardId` of the resolved round doc; it emits tokens: ids, indices, ratios and timing, nothing a seat or a
+// card could be paired with.
+import type { GameViewLoose, RoundDocLoose } from "@dc/contracts";
 import { assignSlots } from "../table/slots";
 
 export type Easing = "ease-out" | "ease-in-out";
@@ -10,14 +10,19 @@ type Timing = { delay: number; duration: number; easing: Easing };
 export type Motion = Timing & (
   | { kind: "fade" }
   | { kind: "seatFade"; id: string }
+  | { kind: "departFade"; id: string }
+  | { kind: "dissolve" }
   | { kind: "glide"; id: string }
   | { kind: "meter"; id: string; from: number; to: number }
   | { kind: "greenFlip" }
   | { kind: "deal"; cardId: string; index: number }
-  | { kind: "result" }
+  | { kind: "winnerLift"; submissionId: string }
+  | { kind: "scoreTick"; id: string }
+  | { kind: "poolArrive"; id: string; index: number }
+  | { kind: "revealFlip"; submissionId: string; index: number }
 );
-/** Departure, scene, result, green flip, deal, ... (LLD 7 Timing). 6.6 produces `scene`, `green` and `deal`; `result` is for 6.7. */
-export const STEP_ORDER = ["scene", "result", "green", "deal"] as const;
+/** The fixed order of LLD 7 Timing: departure, scene, result, green, deal, pool, reveal (the over fold is 6.8). */
+export const STEP_ORDER = ["departure", "scene", "result", "green", "deal", "pool", "reveal"] as const;
 export type StepName = (typeof STEP_ORDER)[number];
 export type Step = { step: StepName; motions: Motion[] };
 export type Plan = Step[];
@@ -28,6 +33,9 @@ const FADE_MS = 250;
 const METER_MS = 200;
 const FLIP_MS = 400;
 const DEAL = { stagger: 80, flight: 240 } as const;
+const RESULT = { lift: 500, tick: 250 } as const;
+const POOL = { stagger: 60, flight: 300 } as const;
+const REVEAL = { stagger: 120, flip: 300 } as const;
 
 const out = (delay: number, duration: number): Timing => ({ delay, duration, easing: "ease-out" });
 
@@ -46,13 +54,38 @@ type Live = Extract<GameViewLoose, { kind: "live" }>;
 const liveOf = (v: GameViewLoose | null): Live | null => (v !== null && v.kind === "live" ? v : null);
 const handIds = (v: Live): string[] => (v.audience === "player" ? v.you.hand.map((c) => c.id) : []);
 
-/** `roundDoc` is the round doc of LLD 2 section 7, for 6.7's winner lift; nothing here reads it. */
-export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoose | null, _roundDoc?: unknown): Plan {
+/** The result step (LLD 7 Timing, Scenes result): the lift needs the round doc, the tick needs only the scores. */
+function resultMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): Motion[] {
+  if (next.resolved <= prev.resolved) return [];
+  const motions: Motion[] = [];
+  // The winning card is the one whose submissionId is the round doc's winnerCardId, taken from the previous view's reveal; before
+  // the doc loads (or after a reconnect with no previous reveal) the lift is skipped and the tick still plays.
+  const won = roundDoc === null ? null : (prev.round?.reveal ?? []).find((c) => c.submissionId === roundDoc.winnerCardId) ?? null;
+  if (won !== null) motions.push({ kind: "winnerLift", submissionId: won.submissionId, ...out(0, RESULT.lift) });
+  // The winner is the seat whose score rose (scores can fall when a leaver's points leave with them: a fall is never a win).
+  for (const p of next.players) {
+    const was = prev.players.find((q) => q.id === p.id)?.score;
+    if (was !== undefined && p.score > was) motions.push({ kind: "scoreTick", id: p.id, delay: RESULT.lift, duration: RESULT.tick, easing: "ease-out" });
+  }
+  return motions;
+}
+
+/** `roundDoc` is `rounds/{resolved}` (LLD 2 section 7), read for `winnerCardId` only; absent until the doc arrives. */
+export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoose | null, roundDoc?: RoundDocLoose | null): Plan {
   const prev = liveOf(prevView);
   const next = liveOf(nextView);
   if (prev === null || next === null) return [];
   const scene: Motion[] = [];
+  const depart: Motion[] = [];
   const sameLobby = prev.phase === "LOBBY" && next.phase === "LOBBY";
+
+  // A seat that left fades in place (and its card, if withdrawn, dissolves there) before anything else plays.
+  for (const p of next.players) {
+    const was = prev.players.find((q) => q.id === p.id)?.departure ?? null;
+    if (was !== null || p.departure === null) continue;
+    depart.push({ kind: "departFade", id: p.id, ...out(0, FADE_MS) });
+    if (p.departure.withdrawn) depart.push({ kind: "dissolve", ...out(0, FADE_MS) });
+  }
 
   // One fade of the new screen when the round phase or the scene changed, whichever or both.
   if (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null)) scene.push({ kind: "fade", ...out(0, FADE_MS) });
@@ -72,6 +105,8 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     }
   }
 
+  const result = resultMotions(prev, next, roundDoc ?? null);
+
   const green: Motion[] = [];
   const [numberBefore, numberNow] = [prev.round?.number ?? 0, next.round?.number ?? 0];
   const idNow = next.round?.green?.id ?? null;
@@ -81,6 +116,28 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   const gained = handIds(next).flatMap((id, index) => (had.has(id) ? [] : [{ id, index }])).slice(0, DEAL_MAX);
   const deal: Motion[] = gained.map(({ id, index }, i) => ({ kind: "deal", cardId: id, index, ...out(i * DEAL.stagger, DEAL.flight) }));
 
-  const steps: Plan = [{ step: "scene", motions: scene }, { step: "green", motions: green }, { step: "deal", motions: deal }];
+  // Each new play flies face down from its seat to a pool slot, in joinOrder (submittedBy is sorted by joinOrder too, so the pool
+  // slot is just its index; the reveal below is a different order). Arrival order never reaches the reveal: no node or slot carries over.
+  const submittedBefore = new Set(prev.round?.submittedBy ?? []);
+  const submitted = next.round?.submittedBy ?? [];
+  const joinOrder = new Map(next.players.map((p) => [p.id, p.joinOrder]));
+  const arrivals = submitted.filter((id) => !submittedBefore.has(id)).sort((a, b) => (joinOrder.get(a) ?? 0) - (joinOrder.get(b) ?? 0));
+  const pool: Motion[] = arrivals.map((id, i) => ({ kind: "poolArrive", id, index: submitted.indexOf(id), ...out(i * POOL.stagger, POOL.flight) }));
+
+  // The reveal flips in `reveal` order, keyed by submissionId only: the pool was rebuilt, so no seat is ever paired with a card.
+  const revealBefore = new Set((prev.round?.reveal ?? []).map((c) => c.submissionId));
+  const reveal: Motion[] = (next.round?.reveal ?? []).flatMap((c, i) =>
+    revealBefore.has(c.submissionId) ? [] : [{ kind: "revealFlip", submissionId: c.submissionId, index: i, delay: i * REVEAL.stagger, duration: REVEAL.flip, easing: "ease-in-out" }],
+  );
+
+  const steps: Plan = [
+    { step: "departure", motions: depart },
+    { step: "scene", motions: scene },
+    { step: "result", motions: result },
+    { step: "green", motions: green },
+    { step: "deal", motions: deal },
+    { step: "pool", motions: pool },
+    { step: "reveal", motions: reveal },
+  ];
   return steps.filter((s) => s.motions.length > 0);
 }

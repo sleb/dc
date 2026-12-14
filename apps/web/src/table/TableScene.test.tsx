@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
+import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
-import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
-import { parsed } from "../../test/fixtures";
+import { ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
+import { parsed, roundDoc } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
 import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
@@ -68,11 +69,11 @@ describe("TableScene (V4)", () => {
     expect(before(header, felt) && before(felt, main) && before(main, banner) && before(banner, list)).toBe(true);
   });
 
-  test("the felt and every sprite are aria-hidden, with empty green and pool areas", async () => {
-    const v = await scene({ n: 7, phase: "PLAYING" });
+  test("the felt and every sprite are aria-hidden; the lobby's green and pool areas are empty", async () => {
+    const v = await scene({ n: 7, phase: "LOBBY" });
     const felt = v.container.querySelector("[data-felt]")!;
     expect(felt.getAttribute("aria-hidden")).toBe("true");
-    expect(felt.querySelector("[data-area='pool']")!.children.length).toBe(0);
+    expect(felt.querySelector("[data-area='pool']")!.querySelectorAll("[data-pool-card]").length).toBe(0);
     expect(felt.querySelector("[data-area='pool']")!.textContent).toBe("");
     expect(felt.querySelector("[data-area='green']")).not.toBeNull();
     const sprites = [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] svg")];
@@ -436,6 +437,28 @@ describe("the felt pool (V2, V7, V8)", () => {
     }
   });
 
+  test("the result layer draws the winning card between rounds from rounds/{resolved}, and hides once a play arrives (V4)", async () => {
+    const doc = roundDoc(1, { winnerCardId: "c_0000000w01" });
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push(tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] }));
+    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+    await act(async () => {
+      v.f.listener("rounds").next(snap(doc));
+      await flush();
+    });
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+    const card = v.container.querySelector<HTMLElement>("[data-result-card]")!;
+    expect(card.getAttribute("data-result-card")).toBe(doc.winnerCardId);
+    expect(card.textContent).toBe("Winning 1");
+    expect(leaks(card)).toEqual([]);
+    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("true");
+    // The first play of the next round replaces it with the face-down pool.
+    await v.push(bumped(tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0] }), 10));
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(1));
+    expect(v.container.querySelector("[data-result-card]")).toBeNull();
+    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+  });
+
   test("the judge is spotlit by judgeId alone: one seat, and it moves with the id (V9)", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
     await v.settle();
@@ -549,6 +572,7 @@ describe("motion in the scene (MO14 to MO16)", () => {
     expect(recs).toHaveLength(0);
     expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
     for (const card of v.container.querySelectorAll("[data-pool-card]")) expect(card.textContent).not.toBe("");
+    v.unmount();
     setReduceMotion(false);
   });
 

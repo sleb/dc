@@ -57,6 +57,8 @@ function FullSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Point }
   // A face-down card in the pool (#161): only while submitting, from the public `submittedBy` alone; judging shows none, so a card never says whose it is.
   const facedown = !gone && base === "submitting" && seat.played;
   const finished = !gone && base === "writing" && seat.status === "ready";
+  // The judge spotlight (#164): the seat named by `round.judgeId` while a round is open; the ring is the fg token (the viewer keeps the focus ring).
+  const spotlight = seat.isJudge && (base === "submitting" || base === "judging");
   return (
     <li
       data-seat
@@ -65,12 +67,13 @@ function FullSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Point }
       data-slot={seat.slot}
       {...(seat.isViewer && { "data-viewer": "" })}
       {...(gone && { "data-departed": "" })}
+      {...(spotlight && { "data-spotlight": "judge" })}
       style={style}
-      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col gap-px overflow-hidden rounded-lg border bg-seat p-0.5 text-xs text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : "border-muted"}`}
+      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col gap-px overflow-hidden rounded-lg border bg-seat p-0.5 text-xs text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
     >
       <div className="flex items-start gap-0.5" style={{ height: SEAT_LINES_PX.badges }}>
         <span className="flex shrink-0 flex-col items-center gap-px">
-          <span className={gone ? FADE : ""}><Avatar id={seat.id} size={24} /></span>
+          <span data-avatar-fade className={gone ? FADE : ""}><Avatar id={seat.id} size={24} /></span>
           {/* In the badge row's flow under the 24 px avatar: 24 + 1 + 12 = 37 px of the 38 px row, so it cannot reach the name line. */}
           {facedown && <span data-facedown aria-hidden="true" className={FACEDOWN} />}
         </span>
@@ -101,6 +104,7 @@ function CompactSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
   const title = [seat.name + (seat.isViewer ? ` ${t("table.you")}` : ""), ...badgesOf(seat).map((b) => b[1]), caption].filter((part) => part !== "").join(", ");
   const style = { width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` } as CSSProperties;
   const glyph = "absolute -right-2 top-0 flex h-3 w-3 items-center justify-center rounded-full border border-muted bg-seat text-[10px] leading-none text-fg";
+  const spotlight = seat.isJudge && (base === "submitting" || base === "judging");
   return (
     <li
       data-seat
@@ -109,9 +113,10 @@ function CompactSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
       data-slot={seat.slot}
       {...(seat.isViewer && { "data-viewer": "" })}
       {...(gone && { "data-departed": "" })}
+      {...(spotlight && { "data-spotlight": "judge" })}
       title={title}
       style={style}
-      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center overflow-hidden rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : "border-muted"}`}
+      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center overflow-hidden rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
     >
       <span data-seat-tile className={`relative shrink-0 rounded-md ${marks.check ? "ring-2 ring-fg" : ""}`}>
         <span data-avatar-fade className={`block ${gone ? FADE : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} /></span>

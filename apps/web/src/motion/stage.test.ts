@@ -153,7 +153,7 @@ describe("stage plays, reveal and result", () => {
     boxes.set(node, box);
     return node;
   };
-  const poolArea = () => boxes.set(root.querySelector("[data-area='pool']")!, { left: 150, top: 320, width: 100, height: 60 });
+  const poolArea = () => boxes.set(root.querySelector("[data-area='pool']") ?? el(`<div data-area="pool"></div>`), { left: 150, top: 320, width: 100, height: 60 });
 
   test("a seat-to-pool flight is drawn over the pool card, from the seat's centre, with no seat attribute and no text", () => {
     const s = seat("p_a", { left: 20, top: 600, width: 90, height: 120 });
@@ -206,7 +206,7 @@ describe("stage plays, reveal and result", () => {
     expect(lift.options.duration).toBe(500);
     expect(String(lift.keyframes[0]!["transform"])).toContain("translateY(28px)");
     const tick = calls.filter((c) => c.el === rising.querySelector("[data-score]") || c.el === falling.querySelector("[data-score]"));
-    expect(tick.map((c) => c.el)).toEqual([rising.querySelector("[data-score]")]);
+    expect(tick.map((c) => c.el)).toEqual([rising.querySelector("[data-score]")!]);
     expect(tick[0]!.keyframes.map((k) => k["transform"])).toEqual(["scale(1)", "scale(1.2)", "scale(1)"]);
     expect(tick[0]!.options.delay).toBe(500);
     expect(tick[0]!.options.duration).toBe(250);

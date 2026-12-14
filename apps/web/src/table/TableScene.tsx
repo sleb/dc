@@ -3,6 +3,7 @@ import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useMotion } from "../motion/useMotion";
 import { TableContext } from "../ui/TableContext";
+import { Pool } from "./Pool";
 import { Seat } from "./Seat";
 import { selectTable } from "./selectTable";
 import { densityFor, GREEN_AREA_PX, layoutFor } from "./slots";
@@ -15,7 +16,7 @@ const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem]
  * is the reading order: the header slot (6.3 mounts the standings), the decorative felt, the screen, the Spectating banner,
  * then the seats. The grid places them: the header and banner on top, the felt and seats sharing the table row, the screen
  * under it, or, in landscape, beside it (a 22.5 rem table column on the right), so a short wide viewport keeps the screen's
- * first block above the result toast (measured in `slots.ts`). With no table (no live view, or `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. The green and pool areas and the pause, departure and result layers are inert here (6.5, 6.7, 6.8). 
+ * first block above the result toast (measured in `slots.ts`). With no table (no live view, or `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. The felt's green area and the pool (6.7) are decorative; the pause and departure layers are inert here (6.8).
  */
 export function TableScene({ header, table = true, children }: { header?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
@@ -46,7 +47,9 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
                 </div>
               )}
             </div>
-            <div data-area="pool" />
+            <div data-area="pool" className="absolute top-[68%] left-1/2 w-[72%] -translate-x-1/2 -translate-y-1/2">
+              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={model.resolved} />
+            </div>
           </div>
         )}
         <div data-screen-wrap className={model === null ? "contents" : "col-start-1 row-start-4 landscape:row-start-3"}>{children}</div>
@@ -61,8 +64,8 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           </ol>
         )}
         {model !== null && <div ref={layer} data-motion-layer aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />}
-        {model !== null && (["pause", "departure", "result"] as const).map((layer) => (
-          <div key={layer} data-layer={layer} data-active={active(layer)} hidden />
+        {model !== null && (["pause", "departure"] as const).map((name) => (
+          <div key={name} data-layer={name} data-active={active(name)} hidden />
         ))}
       </div>
     </TableContext>

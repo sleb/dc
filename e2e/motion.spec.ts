@@ -77,7 +77,9 @@ test("MO20 reduced motion shows the same end state with no flight and no flip", 
 const PHONE = { width: 390, height: 844 };
 const NAMES = ["Maya", "Ana", "Sam"];
 
-const reset = (page: Page): Promise<void> => page.evaluate(() => ((window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 }));
+const reset = (page: Page): Promise<void> => page.evaluate(() => {
+  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 };
+});
 
 async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   for (const p of pages) {

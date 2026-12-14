@@ -367,7 +367,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(radios()[0]!.tabIndex).toBe(0);
     radios()[0]!.focus();
     await act(async () => void fireEvent.keyDown(radios()[0]!, { key: "ArrowDown" }));
-    expect(document.activeElement).toBe(radios()[1]);
+    expect(document.activeElement).toBe(radios()[1]!);
     // Focus moved; the tab stop and the selection did not, and no command was sent.
     expect(stops()).toHaveLength(1);
     expect(stops()[0]).toBe(radios()[0]);

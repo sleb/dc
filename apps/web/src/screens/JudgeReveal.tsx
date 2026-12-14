@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
+import { useRovingRadios } from "../ui/roving";
 import { Button, Loading, Screen, Title } from "../ui/kit";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -17,6 +18,8 @@ export function JudgeReveal() {
   const reveal = round?.reveal ?? [];
   const ids = reveal.map((c) => c.submissionId);
   const selection = useSelection(round?.number ?? 0, round?.phase ?? "", ids);
+  // Roving tabindex (`ui/roving.ts`): one tab stop, arrows move focus only, Space and Enter select (LLD 7 sections 7.1a and 9.2).
+  const roving = useRovingRadios(ids.length, ids.indexOf(selection.selected ?? ""));
   const { send, error } = useSend();
   const locked = useLocked("pick");
 
@@ -40,7 +43,7 @@ export function JudgeReveal() {
       <GreenCard view={player} />
       <p>{t("round.cardsIn", { n: reveal.length })}</p>
       <div role="radiogroup" aria-label={t("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
-        {reveal.map((card) => (
+        {reveal.map((card, i) => (
           <div key={card.submissionId} className="flex flex-col gap-1">
             <Card
               kind="red"
@@ -50,6 +53,7 @@ export function JudgeReveal() {
               selected={selection.selected === card.submissionId}
               disabled={locked}
               onSelect={() => selection.select(card.submissionId)}
+              {...roving.item(i)}
             />
             {player.settings.variants.pitch && card.pitch !== null && <p className="text-sm text-muted">{card.pitch}</p>}
           </div>

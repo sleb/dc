@@ -1,5 +1,5 @@
 // The only place under table/ that reads the view (LLD 7 section 7.1a). It names exactly the #144 whitelist and the named
-// additions: phase, paused, audience, target, resolved, round.number / phase / judgeId / submittedBy, and per player id,
+// additions: phase, paused, audience, target, resolved, round.number / phase / judgeId / submittedBy / reveal, and per player id,
 // name, score, status, joinOrder, isHost, departure, progress, plus the viewer's own id. Nothing private is read, so
 // nothing private can reach a seat (the source guard in guard.test.ts enforces it).
 import type { GameViewLoose } from "@dc/contracts";
@@ -10,6 +10,10 @@ export type Base = "lobby" | "writing" | "submitting" | "judging" | "over";
 export type Layer = "pause" | "departure" | "spectator";
 export type Departure = { round: number | null; withdrawn: boolean };
 export type Progress = { saved: { red: number; green: number }; target: { red: number; green: number } };
+/** A face-up card in the felt's pool: its submission id (the flip key) and its public text. No seat, ever. */
+export type PoolCard = { submissionId: string; text: string };
+/** The seat-less central pool (LLD 7 section 7.1a): face-down cards while submitting, the reveal in reveal order while judging. */
+export type Pool = { faceDown: number; faceUp: PoolCard[] };
 
 export type SeatModel = {
   id: string;
@@ -42,6 +46,8 @@ export type TableModel = {
   round: { number: number; phase: string } | null;
   /** The round's green card, public to everyone: drawn small on the felt (#163). */
   green: { id: string; text: string } | null;
+  /** The felt's central pool (#164): face-down cards or the public reveal, never a seat. */
+  pool: Pool;
 };
 
 const baseOf = (phase: string, roundPhase: string | undefined): Base =>
@@ -72,10 +78,19 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     ...(seats.some((s) => s.departure !== null) ? (["departure"] as const) : []),
     ...(spectating ? (["spectator"] as const) : []),
   ];
+  // The pool reads `submittedBy` (a count) and `reveal` (ids and public text) only; a pool card never carries a seat. The
+  // reveal is public when judging starts (decision #175(a), KEEP).
+  const base = baseOf(view.phase, view.round?.phase);
+  const pool: Pool = {
+    faceDown: base === "submitting" ? view.round?.submittedBy.length ?? 0 : 0,
+    faceUp: base === "judging"
+      ? (view.round?.reveal ?? []).map((c) => ({ submissionId: c.submissionId, text: c.text }))
+      : [],
+  };
   return {
-    base: baseOf(view.phase, view.round?.phase), layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
+    base, layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
-    green: view.round?.green ?? null,
+    green: view.round?.green ?? null, pool,
   };
 }
