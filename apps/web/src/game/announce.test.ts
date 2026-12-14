@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { GameViewLoose } from "@dc/contracts";
 import type { ViewDocLoose } from "@dc/contracts";
 import { parsed } from "../../test/fixtures";
+import { tableViewOf } from "../../test/tableFixtures";
 import { announcement } from "./announce";
 
 // A4 (WC12, LLD 7 section 9.2): the one polite live region announces a remote transition into a waited-on state once,
@@ -26,6 +27,22 @@ describe("announcement (A4, LLD 7 section 9.2)", () => {
     const prev = live("submitting__player-unsubmitted");
     const next = { ...prev, version: prev.version + 1, round: { ...prev.round!, submittedBy: [...prev.round!.submittedBy, "p_aaaaaaae"] } };
     expect(announcement(prev, next, "remote")).toBeNull();
+  });
+
+  // A1 (#166; LLD 7 section 9.2): three remote changes in one view are one line, in the order a person needs them:
+  // who left, that it is now their turn (with the screen's line), then that the round is in.
+  test("a leave, a new turn and a new result in one remote view are one line in that order", () => {
+    const before = tableViewOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0] }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const you = before.you.playerId;
+    const gone = before.players.find((p) => p.id !== you)!;
+    const after: Extract<GameViewLoose, { kind: "live"; audience: "player" }> = {
+      ...before,
+      version: before.version + 1,
+      resolved: before.resolved + 1,
+      waitingOn: [you],
+      players: before.players.map((p) => (p.id === gone.id ? { ...p, status: "left" as const, departure: { round: 2, withdrawn: false } } : p)),
+    };
+    expect(announcement(before, after, "remote")).toBe(`${gone.name} left It's your turn. Pick a red card. Round 2 is in.`);
   });
 
   test("the viewer's own action never announces", () => {

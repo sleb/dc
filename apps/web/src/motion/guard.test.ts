@@ -16,6 +16,8 @@ export const readsHand = (text: string): boolean => /\.hand\b/.test(strip(text))
 export const readsReveal = (text: string): boolean => /\.reveal\b|\.submittedBy\b/.test(strip(text));
 export const importsSession = (text: string): boolean => /game\/GameSession/.test(strip(text));
 export const namesMedia = (text: string): boolean => /prefers-reduced-motion|reduceMotion|matchMedia/.test(text);
+/** A6 (#166): motion never moves focus: no `.focus(`, no `activeElement` and no focus helper (WC12). */
+export const namesFocus = (text: string): boolean => /\.focus\s*\(|\bactiveElement\b|game\/focus|focusScreen|focus\.ts/.test(strip(text));
 
 describe("motion source guard (MO9)", () => {
   test("negative control: planted private reads, a session import and a media query are caught; comments are not", () => {
@@ -34,6 +36,11 @@ describe("motion source guard (MO9)", () => {
     expect(readsReveal('"[data-pool-card]"')).toBe(false);
     expect(importsSession('import { useGame } from "../game/GameSession";')).toBe(true);
     expect(namesMedia('matchMedia("(prefers-reduced-motion: reduce)")')).toBe(true);
+    // A6: a planted focus move, an active-element read and a focus-helper import are each caught; a comment is not.
+    expect(namesFocus("el.focus({ preventScroll: true })")).toBe(true);
+    expect(namesFocus("document.activeElement")).toBe(true);
+    expect(namesFocus('import { focusScreenHeading } from "../game/focus";')).toBe(true);
+    expect(namesFocus("// never call focus here")).toBe(false);
   });
 
   test("the guard has sources to read", () => {
@@ -51,6 +58,7 @@ describe("motion source guard (MO9)", () => {
       expect({ file, reveal: readsReveal(text) }).toEqual({ file, reveal: file === "plan.ts" });
       expect({ file, session: importsSession(text) }).toEqual({ file, session: file === "useMotion.ts" });
       expect({ file, media: namesMedia(text) }).toEqual({ file, media: false });
+      expect({ file, focus: namesFocus(text) }).toEqual({ file, focus: false });
     }
   });
 });
