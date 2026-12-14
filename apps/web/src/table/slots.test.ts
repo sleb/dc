@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, COMPACT_FROM, densityFor, GREEN_AREA_PX, layoutFor, MEASURED_1280x720, METER_PX, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, GREEN_AREA_PX, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -236,6 +236,17 @@ describe("geometry (V7, #179)", () => {
     const m = MEASURED_1280x720;
     expect(m.header + m.greenOffset + m.greenH).toBeLessThan(m.toastTop);
     expect(m.header + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
+  });
+  // #179 (owner's decision): at 390x844 the toast covers the green card's top at scroll 0, so the invariant is that the card can be
+  // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the card outgrew the room.
+  test("at 390x844 the green card covers 74 px under the toast at scroll 0, but scrolled to the top it ends above the toast", () => {
+    const m = MEASURED_390x844;
+    const cardH = m.greenBottom - m.greenTop;
+    expect(cardH).toBe(MEASURED_1280x720.greenH);
+    expect(m.toastBottom - m.greenTop).toBe(74); // the overlap at scroll 0 (the toast is not above the card)
+    expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
+    expect(cardH).toBeLessThan(m.toastTop); // scrolled to the top (0 to cardH) the card ends above the toast
+    expect(cardH).toBeLessThan(m.viewportH - m.toastInset); // and so within the space above the bar
   });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");

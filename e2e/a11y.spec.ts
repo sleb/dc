@@ -140,18 +140,24 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       await resultPage!.evaluate((theme) => {
         document.documentElement.dataset["theme"] = theme;
       }, scheme);
-      // The green card is at the top: scroll there so the overlap check cannot pass because it is off-screen.
+      // The screen box is read at scroll 0: the dismiss check below compares it with the box after the toast is gone.
       await resultPage!.evaluate(() => window.scrollTo(0, 0));
       const green = resultPage!.locator('[data-screen] [aria-label="Green card"]').first();
-      await expect(green, `the result screen shows its green card (${scheme})`).toBeInViewport();
       const before = await screenBox.boundingBox();
       expect(before, `screen box (${scheme})`).not.toBeNull();
+      // Owner's decision (#179), replacing the stricter "the toast never covers the green card at scroll 0": the round, shorter
+      // table puts the green card at 562 to 650 on a 390x844 phone, and the toast (fixed, 422 to 636) must sit above the sticky
+      // confirm bar, so at scroll 0 it covers the card's top 74 px and no position above the bar can avoid that. The invariant
+      // is now that the card can always be scrolled clear of the toast: with the card at the top of the viewport (0 to 88) it
+      // ends well above the toast's top. `MEASURED_390x844` in `slots.ts` pins that arithmetic.
+      await green.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await expect(green, `the result screen shows its green card (${scheme})`).toBeInViewport();
       const toastBox = await result.boundingBox();
       expect(toastBox, `toast (${scheme})`).not.toBeNull();
       expect((await dismiss.boundingBox())!.height, `Dismiss (${scheme})`).toBeGreaterThanOrEqual(44);
       const greenBox = await green.boundingBox();
       expect(greenBox, `the green card box (${scheme})`).not.toBeNull();
-      expect(intersects(toastBox!, greenBox!), `the toast covers the green card (${scheme})`).toBe(false);
+      expect(intersects(toastBox!, greenBox!), `the toast covers the green card scrolled to the top (${scheme})`).toBe(false);
       // The bar is sticky: scroll to the bottom so it sits on the viewport edge. That is where an assumed rather than a
       // measured inset let the toast cover the action (the defect this check caught).
       await resultPage!.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
