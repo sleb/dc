@@ -19,13 +19,19 @@ const run = (args: string[], env: Record<string, string | undefined>) =>
     stderr: "pipe",
   });
 
+/**
+ * True while `pid` is a running process. A zombie (signalled and dead, but not yet reaped by its parent) still
+ * answers `kill(pid, 0)`; where nothing reaps orphans (a container whose pid 1 is not an init) it would read as
+ * alive forever, so a defunct process counts as gone.
+ */
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
   }
+  const ps = Bun.spawnSync(["ps", "-p", String(pid), "-o", "stat="], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  return !ps.stdout.toString().trim().startsWith("Z");
 };
 
 async function fakeEmulator(script: string): Promise<{ dir: string; command: string; pidFile: string; env: Record<string, string> }> {
