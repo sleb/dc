@@ -90,9 +90,9 @@ test("the precached shell paints the cached view offline, and reconnect enables 
   await expect(screen(hand, "submitted")).toBeVisible({ timeout: 30_000 });
   await expect(hand.getByText(/You played:/)).toBeVisible();
 
-  // The view holds exactly one submission: the other non-judge still sees exactly one seat plate that says Played.
+  // The view holds exactly one submission: the other non-judge still sees exactly one seat caption that says Played (match the caption element: a plate's text runs name, score and caption together, so `\bPlayed` never matches "Score 0Played").
   const other = [ana, sam].find((p) => p !== hand)!;
-  await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat]").filter({ hasText: /\bPlayed\b/ })).toHaveCount(1, { timeout: 30_000 });
+  await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^Played$/ })).toHaveCount(1, { timeout: 30_000 });
 });
 
 test("two tabs on one seat submit exactly one card", async ({ page, device }) => {
@@ -144,5 +144,5 @@ test("two tabs on one seat submit exactly one card", async ({ page, device }) =>
   await expect(notice).toContainText("You've already played a card this round.");
   await expect(notice.getByRole("button", { name: "Dismiss" })).toBeVisible();
   // The other non-judge's view still has one submission in the open round.
-  await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat]").filter({ hasText: /\bPlayed\b/ })).toHaveCount(1, { timeout: 30_000 });
+  await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^Played$/ })).toHaveCount(1, { timeout: 30_000 });
 });
