@@ -33,19 +33,19 @@ const blocks = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-st
 const strip = (c: HTMLElement) => c.querySelector("[data-standings-strip]")?.textContent ?? "";
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-const SCENES: Array<[string, string, "closed" | "open"]> = [
-  ["lobby", "lobby__player", "closed"],
-  ["writing", "writing__player-writer", "closed"],
-  ["submitting", "submitting__player-unsubmitted", "closed"],
-  ["judging", "judging__judge", "closed"],
-  ["pause", "paused__judge", "closed"],
-  ["spectator", "submitting__spectator", "open"],
-  ["over", "finished__player", "open"],
+const SCENES: Array<[string, string, boolean]> = [
+  ["lobby", "lobby__player", false],
+  ["writing", "writing__player-writer", false],
+  ["submitting", "submitting__player-unsubmitted", false],
+  ["judging", "judging__judge", false],
+  ["pause", "paused__judge", false],
+  ["spectator", "submitting__spectator", false],
+  ["over", "finished__player", true],
 ];
 
 // H1: one mount, in the header, on every live scene.
 describe("one standings mount in the header (H1)", () => {
-  for (const [label, name, list] of SCENES) {
+  for (const [label, name, finalList] of SCENES) {
     test(`${label}: exactly one block, in the header, before the felt and outside the screen`, async () => {
       const v = await render(name);
       const found = blocks(v.container);
@@ -53,17 +53,19 @@ describe("one standings mount in the header (H1)", () => {
       expect(found[0]!.closest("[data-screen]")).toBeNull();
       expect(found[0]!.closest("[data-table-scene]")).not.toBeNull();
       expect(before(found[0]!, v.container.querySelector("[data-felt]")!)).toBe(true);
-      expect(found[0]!.querySelector("details") !== null).toBe(list === "closed");
-      expect(found[0]!.querySelector("[data-scores]") !== null).toBe(true);
+      expect(found[0]!.querySelector("details, summary")).toBeNull();
+      expect(found[0]!.querySelector("[data-scores]") !== null).toBe(finalList);
+      expect(found[0]!.querySelector("[data-standings-strip]")).not.toBeNull();
+      expect(found[0]!.querySelectorAll("a[href], button, input, [tabindex]")).toHaveLength(0);
     });
   }
 
-  test("the strip and the played line come from the view", async () => {
+  test("the strip comes from the view and a live scene has no played line", async () => {
     const v = await render("submitting__player-unsubmitted");
     const view = parsed("submitting__player-unsubmitted").view as Extract<Live, { audience: "player" }>;
     const mine = view.players.find((p) => p.id === view.you.playerId)!;
     expect(strip(v.container)).toBe(`You ${mine.score} of 8 · Round 2`);
-    expect(blocks(v.container)[0]!.querySelector("[data-standings-played]")!.textContent).toBe("1 round played");
+    expect(blocks(v.container)[0]!.querySelector("[data-standings-played]")).toBeNull();
   });
 
   test("Standings is mounted only in Game.tsx and Me.tsx", () => {
@@ -71,6 +73,11 @@ describe("one standings mount in the header (H1)", () => {
     const files = readdirSync(dir).filter((f) => /\.tsx$/.test(f) && !/\.test\.tsx$/.test(f) && f !== "standings.tsx");
     const mounts = files.filter((f) => /<Standings\b/.test(readFileSync(join(dir, f), "utf8")));
     expect(mounts.sort()).toEqual(["Game.tsx", "Me.tsx"]);
+  });
+
+  test("Over keeps the played line", async () => {
+    const v = await render("finished__player");
+    expect(blocks(v.container)[0]!.querySelector("[data-standings-played]")!.textContent).toBe("3 rounds played");
   });
 
   test("Me keeps its strip and no list", async () => {
@@ -99,10 +106,10 @@ describe("one standings mount in the header (H1)", () => {
 
 // H2: what the header shows per scene.
 describe("the header per scene (H2)", () => {
-  test("the lobby shows the strip with no round segment, and the list closed", async () => {
+  test("the lobby shows the strip with no round segment and no list", async () => {
     const v = await render("lobby__player");
     expect(strip(v.container)).toBe("You 0 of 8");
-    expect(v.container.querySelector("details")!.open).toBe(false);
+    expect(v.container.querySelector("details, [data-scores]")).toBeNull();
   });
 
   test("the round segment appears exactly when round is not null", async () => {
@@ -114,8 +121,8 @@ describe("the header per scene (H2)", () => {
     }
   });
 
-  test("the open list on the spectator and over scenes is a non-heading label, so no heading precedes the screen h1", async () => {
-    for (const name of ["submitting__spectator", "finished__player"]) {
+  test("the open list on the over scene is a non-heading label, so no heading precedes the screen h1", async () => {
+    for (const name of ["finished__player"]) {
       const v = await render(name);
       const block = blocks(v.container)[0]!;
       expect(block.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
@@ -127,17 +134,17 @@ describe("the header per scene (H2)", () => {
     }
   });
 
-  test("rows sort by score then joinOrder, and a constructed tie keeps joinOrder", async () => {
-    const v = await render("submitting__player-unsubmitted");
-    const doc = parsed("submitting__player-unsubmitted");
+  test("on Over, rows sort by score then joinOrder, and a constructed tie keeps joinOrder", async () => {
+    const v = await render("finished__player");
+    const doc = parsed("finished__player");
     const view = doc.view as Live;
-    const tied = view.players.map((p) => (p.id === "p_aaaaaaac" ? { ...p, score: 2, joinOrder: 5 } : p.id === "p_aaaaaaad" ? { ...p, score: 2, joinOrder: 1 } : { ...p, score: 0 }));
+    const tied = view.players.map((p) => (p.id === "p_aaaaaaac" ? { ...p, score: 3, joinOrder: 5 } : p.id === "p_aaaaaaab" ? { ...p, score: 3, joinOrder: 1 } : { ...p, score: 0 }));
     await act(async () => {
       v.f.listener().next(snap({ ...doc, version: doc.version + 1, view: { ...view, version: doc.version + 1, players: [...tied].reverse() } } as ViewDocLoose));
       await flush();
     });
     const names = [...v.container.querySelectorAll("[data-standings] [data-scores] [data-name]")].map((e) => e.textContent);
-    expect(names).toEqual(["Name3", "Name2", "Name0", "Name1", "Name4"]);
+    expect(names).toEqual(["Name1", "Name2", "Name0", "Name3"]);
     expect([...v.container.querySelectorAll("[data-standings] [data-leader]")]).toHaveLength(2);
   });
 });
@@ -147,13 +154,12 @@ describe("the leader on the seat plates (H3)", () => {
   const plates = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li")];
   const marked = (c: HTMLElement) => plates(c).filter((li) => li.querySelector("[data-badge='leader']")).map((li) => li.querySelector("[data-seat-name]")!.textContent);
 
-  test("the plate shows the text Leader for the top score, and the block marks the same names", async () => {
+  test("the plate shows the text Leader for the top score, and the header repeats none of it", async () => {
     const v = await renderTable({ n: 7, phase: "PLAYING" });
     expect(marked(v.container)).toEqual(["Name3"]);
     const li = plates(v.container).find((p) => p.querySelector("[data-badge='leader']"))!;
     expect(li.querySelector("[data-badge='leader']")!.textContent).toBe("Leader");
-    const inBlock = [...v.container.querySelectorAll("[data-standings] [data-leader]")].map((e) => e.closest("li")!.querySelector("[data-name]")!.textContent);
-    expect(inBlock).toEqual(marked(v.container));
+    expect(v.container.querySelectorAll("[data-standings] [data-leader]")).toHaveLength(0); // the plates are the live score display (#171)
   });
 
   test("no plate is marked at 0, in the lobby", async () => {
@@ -210,17 +216,9 @@ describe("order and the non-live block (H5)", () => {
     for (let i = 0; i + 1 < seq.length; i++) expect([i, before(seq[i]!, seq[i + 1]!)]).toEqual([i, true]);
   });
 
-  test("the summary toggles by keyboard activation and keeps focus", async () => {
+  test("the header holds no focusable control on a live scene", async () => {
     const v = await render("submitting__player-unsubmitted");
-    const details = v.container.querySelector<HTMLDetailsElement>("[data-standings] details")!;
-    const summary = details.querySelector("summary")!;
-    summary.focus();
-    await act(async () => summary.click()); // Enter and Space on a native summary dispatch click
-    expect(details.open).toBe(true);
-    expect(document.activeElement).toBe(summary);
-    await act(async () => summary.click());
-    expect(details.open).toBe(false);
-    expect(document.activeElement).toBe(summary);
+    expect(blocks(v.container)[0]!.querySelectorAll("a[href], button, input, summary, details, [tabindex]")).toHaveLength(0);
   });
 
   test("no live-region roles in the header, and a score push leaves the route's region text alone", async () => {
