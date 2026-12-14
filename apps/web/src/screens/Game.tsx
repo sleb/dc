@@ -148,7 +148,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // The standings are the table's header (#159): one mount for every live scene, the open list on the Board and Over. The
   // "Scores" title is a label, not a heading, because the header precedes the screen's `<h1>`. A view with no live
   // record (loading, departed, unknown) gets none.
-  const header = view?.kind === "live" ? <Standings view={view} list={key === "board" || key === "over" ? "open" : "closed"} title="label" /> : undefined;
+  const header = view?.kind === "live" ? <Standings view={view} list={key === "over" ? "open" : "none"} title="label" /> : undefined;
   return (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
