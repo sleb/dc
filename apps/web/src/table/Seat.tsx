@@ -58,7 +58,7 @@ function FullSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Point }
   const facedown = !gone && base === "submitting" && seat.played;
   const finished = !gone && base === "writing" && seat.status === "ready";
   // The judge spotlight (#164): the seat named by `round.judgeId` while a round is open; the ring is the fg token (the viewer keeps the focus ring).
-  const spotlight = seat.isJudge && (base === "submitting" || base === "judging");
+  const spotlight = !gone && seat.isJudge && (base === "submitting" || base === "judging");
   return (
     <li
       data-seat
@@ -104,7 +104,7 @@ function CompactSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
   const title = [seat.name + (seat.isViewer ? ` ${t("table.you")}` : ""), ...badgesOf(seat).map((b) => b[1]), caption].filter((part) => part !== "").join(", ");
   const style = { width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` } as CSSProperties;
   const glyph = "absolute -right-2 top-0 flex h-3 w-3 items-center justify-center rounded-full border border-muted bg-seat text-[10px] leading-none text-fg";
-  const spotlight = seat.isJudge && (base === "submitting" || base === "judging");
+  const spotlight = !gone && seat.isJudge && (base === "submitting" || base === "judging");
   return (
     <li
       data-seat
