@@ -900,13 +900,6 @@
             <div class="green-meta"><span>Green card</span><span>First to 6</span></div>
             <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           </div>
-          <div class="progress" aria-label="Who has played">
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
-            <span class="pchip waiting"><span class="dot"></span>Lee</span>
-            <span class="pchip waiting"><span class="dot"></span>Kit</span>
-            <span class="pchip waiting"><span class="dot"></span>Jo</span>
-          </div>
           <div class="hand-head"><span>Your hand</span><span>7 cards</span></div>
           <div class="hand">
             <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">The DMV</span></button>
@@ -926,7 +919,7 @@
           <div class="row between"><button class="textlink" style="color:var(--muted)">Redraw hand (once)</button><span class="sub">One tap plays it</span></div>
         </div>
       </div>
-      <figcaption><strong>Hand (play a card)</strong><span><code>you.turn = submit</code> · select is local, Confirm is the only command. Green card always on top; progress is a separate panel, never aligned to cards. the strip alone sits above the green card; the seat plates carry each score; the hand and the confirm bar stay above the fold.</span></figcaption>
+      <figcaption><strong>Hand (play a card)</strong><span><code>you.turn = submit</code> · select is local, Confirm is the only command. Green card always on top; who has played is on the seats, not a separate panel (#172). the strip alone sits above the green card; the seat plates carry each score; the hand and the confirm bar stay above the fold.</span></figcaption>
     </figure>
 
     <!-- ============ SUBMITTED ============ -->
@@ -948,14 +941,7 @@
           <div class="row" style="align-items:stretch">
             <div class="card red" style="flex:1"><span class="kind"><span class="glyph"></span>You played</span><span class="cardtext">Pizza</span></div>
           </div>
-          <p class="copy">Waiting for 3 more players. You can close the app — we'll ping you when it's your turn to look.</p>
-          <div class="progress">
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
-            <span class="pchip waiting"><span class="dot"></span>Lee</span>
-            <span class="pchip waiting"><span class="dot"></span>Kit</span>
-            <span class="pchip waiting"><span class="dot"></span>Jo</span>
-          </div>
+          <p class="copy">You can close the app — we'll ping you when it's your turn to look.</p>
           <div class="hand-head" style="margin-top:4px"><span>Still in your hand</span><span>6 cards</span></div>
           <div class="row" style="gap:6px; flex-wrap:wrap">
             <span class="mini-red">The DMV</span><span class="mini-red">Tax Day</span><span class="mini-red">My first car</span>
@@ -988,18 +974,8 @@
         <div class="body">
           <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
-          <h1 class="screen-title" style="font-size:22px">3 of 5 have played</h1>
-          <p class="copy">Waiting for the table. The round has no timer; the host can reveal early.</p>
-          <div class="progress">
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Lee</span>
-            <span class="pchip waiting"><span class="dot"></span>Kit</span>
-            <span class="pchip waiting"><span class="dot"></span>Jo</span>
-          </div>
-          <div class="panel soft">
-            <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><div class="name">You're judging “Sticky”</div><div class="sub">Pick the card that fits best — funniest counts.</div></div></div>
-          </div>
+          <h1 class="screen-title" style="font-size:22px">Waiting for the table</h1>
+          <p class="copy">The round has no timer; the host can reveal early.</p>
           <div class="panel">
             <div class="row"><span class="step-num">1</span><div class="grow"><span class="name" style="font-size:13px">Cards appear together</span><div class="sub">Every card at once, in random order, no owners.</div></div></div>
             <div class="row"><span class="step-num">2</span><div class="grow"><span class="name" style="font-size:13px">Pick a favorite</span><div class="sub">The winner's name is revealed with the result.</div></div></div>
@@ -1038,7 +1014,6 @@
             <button class="reveal-item" role="radio" aria-checked="false"><span class="radio"><i></i></span><span class="body-text">My first car</span></button>
             <button class="reveal-item" role="radio" aria-checked="false"><span class="radio"><i></i></span><span class="body-text">The Moon</span></button>
           </div>
-          <div class="row" style="gap:6px; flex-wrap:wrap"><span class="small muted">Played:</span><span class="chip">Sam</span><span class="chip">Ana</span><span class="chip">Lee</span><span class="chip">Kit</span><span class="chip">Jo</span></div>
           <div class="spacer"></div>
         </div>
         <div class="bottombar">
@@ -1077,7 +1052,7 @@
           <p class="small muted">The owner of the winning card is revealed with the result.</p>
         </div>
       </div>
-      <figcaption><strong>Judging (non-judge)</strong><span><code>you.turn = judge_wait</code>, not judge · same reveal read-only; the wait names the judge ("Waiting on Maya to pick a winner"); your own card is tagged only from your own submission. the strip alone sit above the cards.</span></figcaption>
+      <figcaption><strong>Judging (non-judge)</strong><span><code>you.turn = judge_wait</code>, not judge · same reveal read-only; no "Waiting on …" line: the Judge badge on the seat names the judge; your own card is tagged only from your own submission. the strip alone sit above the cards.</span></figcaption>
     </figure>
 
     <!-- ============ RESULT ============ -->
@@ -1139,12 +1114,6 @@
           <p class="copy">The round went on without you. Your hand is safe — you'll be dealt back in at the next round.</p>
           <div class="panel soft">
             <div class="row"><span class="avatar a3 sm">K</span><div class="grow"><div class="name">Kit is judging</div><div class="sub">All 4 cards are in</div></div></div>
-          </div>
-          <div class="progress">
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Maya</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Lee</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Jo</span>
           </div>
           <div class="hand-head" style="margin-top:4px"><span>Safe in your hand</span><span>7 cards</span></div>
           <div class="row" style="gap:6px; flex-wrap:wrap">
@@ -1292,14 +1261,7 @@
           <div class="standings-line"><span>First to 6 points · Round 4</span></div>
           <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
           <div class="panel soft">
-            <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><div class="name">Maya is judging</div><div class="sub">4 of 5 have played</div></div></div>
-          </div>
-          <div class="progress">
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Sam</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Ana</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Lee</span>
-            <span class="pchip done"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>Kit</span>
-            <span class="pchip waiting"><span class="dot"></span>Jo</span>
+            <div class="row"><span class="avatar a1 sm">M</span><div class="grow"><div class="name">Maya is judging</div><div class="sub">Cards stay secret until the judge picks</div></div></div>
           </div>
           <div class="spacer"></div>
           <div class="panel">
