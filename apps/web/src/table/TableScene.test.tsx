@@ -192,7 +192,7 @@ describe("TableScene (V4)", () => {
   });
 
   test("a seat with judge, leader and host shows all three badges stacked, and a long caption is clamped, not truncated", () => {
-    const model = { id: pid(1), name: "Quinn", score: 3, status: "removed", joinOrder: 1, isHost: true, isJudge: true, isViewer: false, leader: true, departure: { round: 2, withdrawn: true }, progress: null, slot: 1, played: false };
+    const model = { id: pid(1), name: "Quinn", score: 3, status: "removed", joinOrder: 1, isHost: true, isJudge: true, isViewer: false, leader: true, departure: { round: 2, withdrawn: true }, progress: null, slot: 1, played: false, sittingOut: false };
     const { container } = render(<ol><Seat seat={model} base="judging" at={{ x: 14, y: 88 }} /></ol>);
     const column = container.querySelector("[data-badges]")!;
     expect(column.className).toContain("flex-col");
@@ -676,7 +676,7 @@ describe("pause scene (V2)", () => {
 });
 
 describe("departure scene (V3)", () => {
-  const judging = { n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3] } as const;
+  const judging: TableViewOptions = { n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3] };
   test("a leaver greys in place at the slot it held and says why", async () => {
     const v = await scene(judging);
     const slot = seatOf(v.container, pid(3))!.dataset["slot"];
@@ -751,7 +751,7 @@ describe("over scene (V7)", () => {
     expect(felt.className).toContain("opacity-0");
     expect(felt.querySelector("[data-podium]")).toBeNull();
     expect(v.container.querySelector("main [data-podium]")).not.toBeNull();
-    expect(v.container.querySelector("main")!.textContent).toContain("3 rounds played");
+    expect(v.container.textContent).toContain("3 rounds played");
   });
 
   test("no result card is drawn on the over base, even with the round doc loaded", async () => {

@@ -9,6 +9,7 @@ export type Easing = "ease-out" | "ease-in-out";
 type Timing = { delay: number; duration: number; easing: Easing };
 export type Motion = Timing & (
   | { kind: "fade" }
+  | { kind: "dim"; on: boolean }
   | { kind: "seatFade"; id: string }
   | { kind: "departFade"; id: string }
   | { kind: "dissolve" }
@@ -20,9 +21,10 @@ export type Motion = Timing & (
   | { kind: "scoreTick"; id: string }
   | { kind: "poolArrive"; id: string; index: number }
   | { kind: "revealFlip"; submissionId: string; index: number }
+  | { kind: "fold" }
 );
-/** The fixed order of LLD 7 Timing: departure, scene, result, green, deal, pool, reveal (the over fold is 6.8). */
-export const STEP_ORDER = ["departure", "scene", "result", "green", "deal", "pool", "reveal"] as const;
+/** The fixed order of LLD 7 Timing: departure, scene, result, green, deal, pool, reveal, then the over fold (6.8). */
+export const STEP_ORDER = ["departure", "scene", "result", "green", "deal", "pool", "reveal", "fold"] as const;
 export type StepName = (typeof STEP_ORDER)[number];
 export type Step = { step: StepName; motions: Motion[] };
 export type Plan = Step[];
@@ -78,6 +80,9 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   const scene: Motion[] = [];
   const depart: Motion[] = [];
   const sameLobby = prev.phase === "LOBBY" && next.phase === "LOBBY";
+  // The over base (6.8): the fold is the scene transition, and no card motion plays on it.
+  const over = next.phase === "FINISHED" || next.phase === "ENDED";
+  const folding = over && prev.phase !== next.phase;
 
   // A seat that left fades in place before anything else plays. `withdrawn` means the seat had played this round, not that its
   // card is still in the pool (a host removeCard may already have taken it), so the dissolve also needs the pool to shrink; the
@@ -93,14 +98,18 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   }
   if (withdrew && poolShrank) depart.push({ kind: "dissolve", ...out(0, FADE_MS) });
 
-  // One fade of the new screen when the round phase or the scene changed, whichever or both.
-  if (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null)) scene.push({ kind: "fade", ...out(0, FADE_MS) });
+  // One fade of the new screen when the round phase or the scene changed, whichever or both; the over fold is its own transition.
+  if (!folding && (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null))) scene.push({ kind: "fade", ...out(0, FADE_MS) });
+
+  // Pause dims the felt and the seat list by opacity only (LLD 7 section 7.1a, Scene pause), in the scene step.
+  if (prev.paused !== next.paused) scene.push({ kind: "dim", on: next.paused, ...out(0, FADE_MS) });
 
   const before = new Set(prev.players.map((p) => p.id));
-  if (sameLobby) for (const p of next.players) if (!before.has(p.id)) scene.push({ kind: "seatFade", id: p.id, ...out(0, FADE_MS) });
+  // A new seat that does not raise N (a displacement at ten, or any lobby join) fades in at its slot; a join that raises N glides.
+  const [nPrev, nNext] = [assignSlots(prev.players).n, assignSlots(next.players).n];
+  for (const p of next.players) if (!before.has(p.id) && (sameLobby || nNext <= nPrev)) scene.push({ kind: "seatFade", id: p.id, ...out(0, FADE_MS) });
 
   // N rose (a join), or fell in the lobby (a leaver): the seats present in both views glide once. A departure or a displacement keeps N.
-  const [nPrev, nNext] = [assignSlots(prev.players).n, assignSlots(next.players).n];
   if (nNext > nPrev || (sameLobby && nNext < nPrev)) for (const p of next.players) if (before.has(p.id)) scene.push({ kind: "glide", id: p.id, ...out(0, FADE_MS) });
 
   for (const p of next.players) {
@@ -111,7 +120,8 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     }
   }
 
-  const result = resultMotions(prev, next, roundDoc ?? null);
+  // ENDED folds directly: the host can end a game mid-round and the last result may never have played, so the fold invents none.
+  const result = next.phase === "ENDED" ? [] : resultMotions(prev, next, roundDoc ?? null);
 
   const green: Motion[] = [];
   const [numberBefore, numberNow] = [prev.round?.number ?? 0, next.round?.number ?? 0];
@@ -129,12 +139,12 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   const submittedBefore = new Set(prev.round?.submittedBy ?? []);
   const submitted = next.round?.submittedBy ?? [];
   const joinOrder = new Map(next.players.map((p) => [p.id, p.joinOrder]));
-  const arrivals = next.round?.phase !== "SUBMITTING" ? [] : submitted.filter((id) => !submittedBefore.has(id)).sort((a, b) => (joinOrder.get(a) ?? 0) - (joinOrder.get(b) ?? 0));
+  const arrivals = over || next.round?.phase !== "SUBMITTING" ? [] : submitted.filter((id) => !submittedBefore.has(id)).sort((a, b) => (joinOrder.get(a) ?? 0) - (joinOrder.get(b) ?? 0));
   const pool: Motion[] = arrivals.map((id, i) => ({ kind: "poolArrive", id, index: submitted.indexOf(id), ...out(i * POOL.stagger, POOL.flight) }));
 
   // The reveal flips in `reveal` order, keyed by submissionId only: the pool was rebuilt, so no seat is ever paired with a card.
   const revealBefore = new Set((prev.round?.reveal ?? []).map((c) => c.submissionId));
-  const reveal: Motion[] = (next.round?.reveal ?? []).flatMap((c, i) =>
+  const reveal: Motion[] = over ? [] : (next.round?.reveal ?? []).flatMap((c, i) =>
     revealBefore.has(c.submissionId) ? [] : [{ kind: "revealFlip", submissionId: c.submissionId, index: i, delay: i * REVEAL.stagger, duration: REVEAL.flip, easing: "ease-in-out" }],
   );
 
@@ -146,6 +156,7 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     { step: "deal", motions: deal },
     { step: "pool", motions: pool },
     { step: "reveal", motions: reveal },
+    { step: "fold", motions: folding ? [{ kind: "fold", ...out(0, 400) }] : [] },
   ];
   return steps.filter((s) => s.motions.length > 0);
 }

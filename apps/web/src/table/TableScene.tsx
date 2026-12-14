@@ -27,6 +27,9 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
   const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
+  // The pause dims the felt and the seat list by opacity only (Scene pause); on the over base the felt is the collapse (Scene over).
+  const paused = active("pause");
+  const over = model?.base === "over";
   // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;
   // only the siblings around the screen come and go.
   return (
@@ -37,7 +40,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <div
             data-felt
             aria-hidden="true"
-            className={`${BOX} grid place-items-center rounded-full border-4 border-felt-edge bg-felt`}
+            className={`${BOX} grid place-items-center rounded-full border-4 border-felt-edge bg-felt ${over ? "opacity-0" : paused ? "opacity-50" : ""}`}
           >
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
             <div data-area="green" style={{ width: GREEN_AREA_PX.w, height: GREEN_AREA_PX.h }} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
@@ -48,7 +51,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
               )}
             </div>
             <div data-area="pool" className="absolute top-[68%] left-1/2 w-[72%] -translate-x-1/2 -translate-y-1/2">
-              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={model.resolved} />
+              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={over ? 0 : model.resolved} />
             </div>
           </div>
         )}
@@ -57,7 +60,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center landscape:col-span-2 text-sm font-medium">{t("table.spectating")}</p>
         )}
         {model !== null && (
-          <ol aria-label={t("table.players")} className={BOX}>
+          <ol aria-label={t("table.players")} data-seat-list className={`${BOX} ${paused ? "opacity-50" : ""}`}>
             {model.seats.map((seat) => (
               <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} />
             ))}

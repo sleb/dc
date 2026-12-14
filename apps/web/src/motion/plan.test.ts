@@ -347,10 +347,11 @@ describe("displacement at ten seats (V4)", () => {
 // V6 (#165; LLD 7 section 7.1a, Scenes over): FINISHED plays the last result, then exactly one fold; ENDED folds directly.
 describe("the over fold (V6)", () => {
   const fold = { kind: "fold", delay: 0, duration: 400, easing: "ease-out" } as const;
-  const winning = (phase: string, resolved: number) => view({ n: 5, phase }, { resolved });
+  const winning = (phase: "FINISHED" | "ENDED", resolved: number) => view({ n: 5, phase }, { resolved });
   test("FINISHED from PLAYING with a resolving round plays the result step, then one fold, and no scene fade", () => {
     const before = view({ ...JUDGING, played: [0, 2, 3], scores: { 0: 0, 3: 3 } }, { resolved: 1 });
-    const after = winning("FINISHED", 2);
+    // The winner's score rises with the pick, so the result step is the lift plus the tick, as on a real finish.
+    const after = { ...(winning("FINISHED", 2) as Live), players: (before as Live).players.map((p) => (p.id === pid(0) ? { ...p, score: 1 } : p)) };
     const won = revealIds(before)[0]!;
     const plan = planMotion(before, after, roundDoc(2, { winnerCardId: won, winnerId: pid(0) }));
     expect(plan.map((s) => s.step)).toEqual(["result", "fold"]);
@@ -442,7 +443,7 @@ const WHITELIST = new Set([
   ".round.submittedBy", ".round.submittedBy[]", ".round.reveal", ".round.reveal[]", ".round.reveal[].submissionId",
   ".players", ".players[]", ".players[].id", ".players[].joinOrder", ".players[].status", ".players[].departure", ".players[].departure.round",
   ".players[].departure.withdrawn", ".players[].progress", ".players[].progress.saved", ".players[].progress.saved.red", ".players[].progress.target", ".players[].progress.target.red",
-  ".players[].score", ".resolved",
+  ".players[].score", ".resolved", ".paused",
   ".you", ".you.hand", ".you.hand[]", ".you.hand[].id", ".you.playerId",
 ]);
 describe("reads only the whitelist (MO8)", () => {
