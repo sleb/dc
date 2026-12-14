@@ -3,7 +3,9 @@ export type Role = "host" | "seat" | "spectator";
 export type SeatRecord = { secret: string; playerId: string };
 /** LLD 7 section 6.1: cosmetic; the host list is rebuilt by `listGamesByHost`. */
 /** `seenDepartures` (#126): departed player ids whose leave notice was dismissed; it goes with the record (WC15). */
-export type GameRecord = { role: Role; name?: string; lastOpenedAt: number; lastSeenResolved: number; lastWaitingOnMe: boolean; lastSeenAt: number; seenDepartures?: string[] };
+/** `finalPhase` (#178): set when this device saw the game's Over screen; a record stored before it existed simply lacks it. */
+export type FinalPhase = "FINISHED" | "ENDED";
+export type GameRecord = { role: Role; name?: string; lastOpenedAt: number; lastSeenResolved: number; lastWaitingOnMe: boolean; lastSeenAt: number; seenDepartures?: string[]; finalPhase?: FinalPhase };
 export type Registry = {
   getSeat(gameId: string): Promise<SeatRecord | undefined>;
   putSeat(gameId: string, seat: SeatRecord): Promise<void>;
@@ -17,6 +19,8 @@ export type Registry = {
   markSeenResolved(gameId: string, resolved: number): Promise<void>;
   /** Adds a dismissed leave notice's player id to an existing record, once; never creates a record (#126). */
   markSeenDeparture(gameId: string, playerId: string): Promise<void>;
+  /** Records the game's final phase on an existing record, once (the first write stands); never creates a record (#178). */
+  markFinished(gameId: string, phase: FinalPhase): Promise<void>;
   /** Every remembered game, most recently opened first. */
   listGames(): Promise<(GameRecord & { gameId: string })[]>;
 };
@@ -41,6 +45,11 @@ export function createRegistry(seats: KeyValueStore, games: KeyValueStore): Regi
       const seen = game?.seenDepartures ?? [];
       if (!game || seen.includes(playerId)) return;
       await games.set(id, { ...game, seenDepartures: [...seen, playerId] });
+    },
+    markFinished: async (id, phase) => {
+      const game = await games.get<GameRecord>(id);
+      if (!game || game.finalPhase) return;
+      await games.set(id, { ...game, finalPhase: phase });
     },
     listGames: async () => (await games.entries<GameRecord>()).map(([gameId, g]) => ({ ...g, gameId })).sort((a, b) => b.lastOpenedAt - a.lastOpenedAt),
   };
