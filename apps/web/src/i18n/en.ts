@@ -1,4 +1,5 @@
-// The only place UI strings live (LLD 7 section 1, i18n). `as const` so `t()` is typed on the key.
+// The UI strings (LLD 7 sections 9.3 and 10.1). `as const` so `t()` is typed on the key. Since 6.8 the host console's copy
+// lives in `i18n/hostConsole.ts`, inside its lazy chunk, so a route no first paint needs does not spend the entry budget.
 export const en = {
   "app.name": "Deep Cuts",
   loading: "Loading...",
