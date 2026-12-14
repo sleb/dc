@@ -11,7 +11,10 @@ import type { Anim, Animate, Box } from "./stage";
 // The stage (WAAPI tweens and flights) is decoration, so it loads on first use as its own chunk (LLD 7 section 10.1) and keeps the entry
 // under budget. A plan offered before it has loaded plays nothing: React has already rendered the end state, which is all a skipped plan leaves.
 let stage: typeof Stage | null = null;
-const loadStage = () => import("./stage").then((m) => (stage = m));
+// A failed chunk import is swallowed here (every call site would otherwise leave an unhandled rejection) and retried by the next plan.
+// `stageSeam` is the test seam: the import and the loaded state.
+export const stageSeam = { import: (): Promise<typeof Stage> => import("./stage"), reset: () => void (stage = null), loaded: () => stage !== null };
+const loadStage = () => stageSeam.import().then((m) => void (stage = m), () => {});
 
 export type MotionDeps = { animate: Animate; rect: (el: Element) => Box };
 /** Tests inject `animate` and `rect` (happy-dom has neither WAAPI nor layout); in the app this is absent and the browser's own are used. */
