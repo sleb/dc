@@ -91,7 +91,7 @@ describe("compact seat markers (C2, C3, C4)", () => {
   test("C3 a seat that has played shows a check, an outline, sr-only Played, a title and a face-down card while submitting", () => {
     const li = compact(model({ played: true }), "submitting");
     expect(li.querySelector("[data-glyph='check']")!.getAttribute("aria-hidden")).toBe("true");
-    expect(li.querySelector("[data-seat-tile]")!.className).toContain("ring-2");
+    expect(li.querySelector("[data-outline]")!.className).toContain("ring-2");
     expect(li.querySelector("[data-caption]")!.textContent).toBe("Played");
     expect(li.getAttribute("title")).toContain("Played");
     expect(li.querySelector("[data-facedown]")!.getAttribute("aria-hidden")).toBe("true");

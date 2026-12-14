@@ -11,7 +11,7 @@ const PHONE = { width: 390, height: 844 };
 const SEATS = "ol[aria-label='Seats at the table'] > li";
 
 const isVisible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
-const opacity = (page: Page, selector: string): Promise<string> => page.locator(selector).evaluate((el) => getComputedStyle(el).opacity);
+const opacity = (page: Page, selector: string): Promise<string> => page.locator(selector).first().evaluate((el) => getComputedStyle(el).opacity);
 const seatBoxes = (page: Page): Promise<Array<{ slot: string | null; x: number; y: number; width: number; height: number }>> =>
   page.locator(SEATS).evaluateAll((els) => els.map((el) => {
     const box = el.getBoundingClientRect();
@@ -80,9 +80,10 @@ test("MO23 a leaver's seat greys in place and the notice names them at 390x844",
   await expect(page.locator("[data-flight] [data-seat-id], [data-motion] [data-seat-id]")).toHaveCount(0);
 });
 
-// MO24: pause and resume. The felt and the seat list dim to half opacity, the seats keep their slots and boxes, the reason line says
-// what the table waits for, the queue is finished, and a resume clears the dim and plays the new view's plan.
-test("MO24 a pause dims the table and a resume clears it at 390x844", async ({ page, device }) => {
+// MO24: pause and resume. The felt, each avatar and each played outline dim to half opacity, the seats keep their slots and
+// boxes, every text node keeps full opacity (ruling 1, 6.9), the reason line says what the table waits for, the queue is
+// finished, and a resume clears the dim and plays the new view's plan.
+test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844", async ({ page, device }) => {
   const [ana, sam] = [await device(), await device()];
   const { code } = await playingRound([page, ana, sam]);
   const before = await seatBoxes(page);
@@ -91,7 +92,10 @@ test("MO24 a pause dims the table and a resume clears it at 390x844", async ({ p
   await expect(page.locator('[data-screen="paused"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true");
   await expect.poll(() => opacity(page, "[data-felt]")).toBe("0.5");
-  await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("0.5");
+  await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe("0.5");
+  // Text is never dimmed: the list and the caption keep full opacity.
+  await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("1");
+  await expect.poll(() => opacity(page, `${SEATS} [data-caption]`)).toBe("1");
   await expect(page.getByText("Waiting for 1 more player")).toBeVisible();
   await expect(page.getByText(/picks up again once enough players/)).toBeVisible();
   // Opacity only: every slot and box is where it was, and the queue is finished (nothing animating).
@@ -105,6 +109,7 @@ test("MO24 a pause dims the table and a resume clears it at 390x844", async ({ p
   await writeCards(noa);
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "false", { timeout: 30_000 });
   await expect.poll(() => opacity(page, "[data-felt]")).toBe("1");
+  await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe("1");
   await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("1");
   await expect(page.getByText(/more players?$/)).toHaveCount(0);
 });

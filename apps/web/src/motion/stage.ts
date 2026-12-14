@@ -66,9 +66,10 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     for (const m of step.motions) {
       if (m.kind === "fade") fadeIn(d.root.querySelector("[data-screen-wrap]"), offset, m);
       else if (m.kind === "dim") {
-        // Opacity on the felt and the seat list only (Scene pause): no layout, no glide, and the screen keeps its contrast.
+        // Opacity on the felt, each avatar and each played outline (Scene pause, ruling 1): no layout, no glide, and no text
+        // node dims, so a paused seat's name, score and caption keep their contrast.
         const [a, b] = m.on ? [1, 0.5] : [0.5, 1];
-        for (const el of [d.root.querySelector("[data-felt]"), d.root.querySelector("[data-seat-list]")]) if (el !== null) tween(el, [{ opacity: a }, { opacity: b }], offset, m);
+        for (const el of d.root.querySelectorAll("[data-felt], [data-avatar-fade], [data-outline]")) tween(el, [{ opacity: a }, { opacity: b }], offset, m);
       } else if (m.kind === "fold") {
         // The felt collapses (Scene over): React draws it hidden on the over base, so the fold is the last thing the table does.
         const felt = d.root.querySelector("[data-felt]");

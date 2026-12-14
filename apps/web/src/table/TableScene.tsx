@@ -27,7 +27,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
   const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
-  // The pause dims the felt and the seat list by opacity only (Scene pause); on the over base the felt is the collapse (Scene over).
+  // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause); on the over base the felt is the collapse (Scene over).
   const paused = active("pause");
   const over = model?.base === "over";
   // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;
@@ -60,9 +60,9 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center landscape:col-span-2 text-sm font-medium">{t("table.spectating")}</p>
         )}
         {model !== null && (
-          <ol aria-label={t("table.players")} data-seat-list className={`${BOX} ${paused ? "opacity-50" : ""}`}>
+          <ol aria-label={t("table.players")} data-seat-list className={BOX}>
             {model.seats.map((seat) => (
-              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} />
+              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} dimmed={paused} />
             ))}
           </ol>
         )}

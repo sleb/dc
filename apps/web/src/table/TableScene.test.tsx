@@ -732,8 +732,8 @@ describe("pause scene (V2)", () => {
   });
 
   test("a paused compact plate dims its avatar and its played outline, and the outline is its own element", async () => {
-    const v = await scene({ n: 6, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 1, 3] });
-    await v.push(bumpDoc(tableView({ n: 6, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 1, 3], paused: true }), 10));
+    const v = await scene({ n: 6, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 3, 4] });
+    await v.push(bumpDoc(tableView({ n: 6, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 3, 4], paused: true }), 10));
     const played = seats(v.container).filter((li) => li.querySelector("[data-outline]"));
     expect(played.length).toBe(3);
     for (const li of played) {
