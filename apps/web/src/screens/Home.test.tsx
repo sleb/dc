@@ -90,6 +90,40 @@ describe("Home", () => {
     expect(gameLinks(v)[2]!.textContent).toContain("LMNP");
   });
 
+  test("#178 finished games leave Your games: hosted FINISHED/ENDED rows and remembered finalPhase records; the unfinished stay", async () => {
+    const [done, ended, live, mine] = ["BbCdEfGhIjKlMnOpQrSt", "CcCdEfGhIjKlMnOpQrSt", "DdCdEfGhIjKlMnOpQrSt", "EeCdEfGhIjKlMnOpQrSt"];
+    const v = await open((f) => {
+      f.user = { uid: "h", email: null };
+      f.remembered = [{ ...record(G, "seat", "Ann"), finalPhase: "FINISHED" as const }, record(mine, "seat", "Bo")];
+      f.games = gamesPage([{ gameId: done, roomCode: null, phase: "FINISHED" }, { gameId: ended, roomCode: null, phase: "ENDED" }, { gameId: live, roomCode: "LMNP", phase: "PLAYING" }]);
+    });
+    expect(gameLinks(v).map((l) => l.getAttribute("href"))).toEqual([`/g/${mine}`, `/g/${live}`]);
+  });
+
+  test("#178 a finished hosted row leaves Home even when the registry record has no final phase", async () => {
+    const v = await open((f) => {
+      f.user = { uid: "h", email: null };
+      f.remembered = [record(G, "host")];
+      f.games = gamesPage([{ gameId: G, roomCode: null, phase: "FINISHED" }]);
+    });
+    expect(gameLinks(v)).toEqual([]);
+    expect(v.getByRole("link", { name: "Past games" }).getAttribute("href")).toBe("/games");
+  });
+
+  test("#178 the Past games link shows only when a finished game is known, points to /games and carries no count", async () => {
+    const none = await open((f) => void (f.remembered = [record(G, "seat", "Ann")]));
+    expect(none.queryByRole("link", { name: /Past games/ })).toBeNull();
+    none.unmount();
+    const remembered = await open((f) => void (f.remembered = [{ ...record(G, "seat", "Ann"), finalPhase: "ENDED" as const }]));
+    const link = remembered.getByRole("link", { name: /Past games/ });
+    expect(link.getAttribute("href")).toBe("/games");
+    expect(link.textContent).toBe("Past games");
+    expect(remembered.container.textContent).not.toContain("Your games");
+    remembered.unmount();
+    const hosted = await open((f) => ((f.user = { uid: "h", email: null }), (f.games = gamesPage([{ roomCode: null, phase: "FINISHED" }]))));
+    expect(hosted.getByRole("link", { name: "Past games" }).getAttribute("href")).toBe("/games");
+  });
+
   test("T10 loading and error states of the list; unreadable storage reads as empty", async () => {
     const loading = await open((f) => (f.services.registry.listGames = () => new Promise<never>(() => {})));
     expect(loading.container.querySelector("[aria-busy]")).not.toBeNull();

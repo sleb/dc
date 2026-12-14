@@ -121,6 +121,11 @@ export function fakeServices() {
         const game = fake.remembered.find((g) => g.gameId === gameId);
         if (game && !(game.seenDepartures ?? []).includes(playerId)) game.seenDepartures = [...(game.seenDepartures ?? []), playerId];
       },
+      markFinished: async (gameId, phase) => {
+        log("markFinished", gameId, phase);
+        const game = fake.remembered.find((g) => g.gameId === gameId);
+        if (game && !game.finalPhase) game.finalPhase = phase;
+      },
     },
     rememberHost: async (gameId, name) => log("rememberHost", gameId, name),
     copy: async (text) => log("copy", text),

@@ -52,6 +52,21 @@ test("#126 markSeenDeparture adds a departed id to an existing record once, and 
   expect(await r.getGame("g")).toBeUndefined();
 });
 
+test("#178 markFinished records the final phase on an existing record only, once, and a stored record without it still lists", async () => {
+  const r = createRegistry(memoryKv(), memoryKv());
+  await r.markFinished("missing", "FINISHED");
+  expect(await r.getGame("missing")).toBeUndefined();
+  const old: GameRecord = { role: "seat", lastOpenedAt: 1, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 2 };
+  await r.putGame("g", old);
+  expect((await r.listGames())[0]!.finalPhase).toBeUndefined(); // a record stored before this field existed
+  await r.markFinished("g", "FINISHED");
+  await r.markFinished("g", "FINISHED");
+  expect((await r.getGame("g"))?.finalPhase).toBe("FINISHED");
+  await r.markFinished("g", "ENDED"); // a game's final phase never changes; the first write stands
+  expect((await r.getGame("g"))?.finalPhase).toBe("FINISHED");
+  expect((await r.listGames())[0]).toEqual({ ...old, finalPhase: "FINISHED", gameId: "g" });
+});
+
 test("listGames returns every remembered game, most recently opened first", async () => {
   const r = createRegistry(memoryKv(), memoryKv());
   const record = (lastOpenedAt: number): GameRecord => ({ role: "seat", lastOpenedAt, lastSeenResolved: 0, lastWaitingOnMe: false, lastSeenAt: 0 });

@@ -70,6 +70,14 @@ describe("History", () => {
     expect(player.queryByRole("button", { name: /Remove card/ })).toBeNull();
   });
 
+  test("#178 Over records the final phase on this device, once per phase", async () => {
+    const fin = await renderGame(<Over />, "finished__player");
+    expect(fin.fake.calls("markFinished")).toEqual([["markFinished", G, "FINISHED"]]);
+    fin.unmount();
+    const ended = await renderGame(<Over />, "ended__player");
+    expect(ended.fake.calls("markFinished")).toEqual([["markFinished", G, "ENDED"]]);
+  });
+
   test("H9 Over links to History", async () => {
     const v = await renderGame(<Over />, "finished__player");
     expect(v.getByRole("link", { name: "History" }).getAttribute("href")).toBe(`/g/${G}/history`);
