@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, GREEN_AREA_PX, layoutFor, MEASURED_1280x720, METER_PX, SEAT_LINES_PX, SEAT_PX, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Orientation, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, GREEN_AREA_PX, layoutFor, MEASURED_1280x720, METER_PX, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -11,7 +11,6 @@ const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): Slo
 const roster = (count: number, departures: Record<number, SlotPlayer["departure"]> = {}) =>
   Array.from({ length: count }, (_, i) => seat(i, departures[i] ?? null));
 const slotsOf = (players: SlotPlayer[]) => Object.fromEntries(players.map((p, i) => [i, assignSlots(players).slotOf.get(p.id)]));
-const ORIENTATIONS: Orientation[] = ["portrait", "landscape"];
 
 describe("assignSlots (V1)", () => {
   test("up to 10 seats take slots 0 to N-1 in joinOrder, whatever the array order", () => {
@@ -108,105 +107,128 @@ describe("viewerSlotOf", () => {
   });
 });
 
-describe("seatPositions (V2)", () => {
-  test("the LLD coordinates for 3, 4 and 10 seats", () => {
-    const pts = (n: number, o: Orientation) => seatPositions(n, o).map((p) => [p.x, p.y]);
-    expect(pts(3, "portrait")).toEqual([[50, 86], [14, 30], [86, 30]]);
-    expect(pts(3, "landscape")).toEqual(pts(3, "portrait"));
-    expect(pts(4, "landscape")).toEqual([[50, 86], [12, 50], [50, 14], [88, 50]]);
-    expect(pts(10, "landscape")).toEqual([[50, 84], [30, 84], [10, 84], [10, 16], [30, 16], [50, 16], [70, 16], [90, 16], [90, 84], [70, 84]]);
-    expect(pts(10, "portrait")).toEqual([[14, 88], [14, 69], [14, 50], [14, 31], [14, 12], [86, 12], [86, 31], [86, 50], [86, 69], [86, 88]]);
+describe("densityFor (G4, #179 cutover)", () => {
+  test("full seats for N 1 to 5, compact plates for N 6 to 10, from one named constant", () => {
+    expect(COMPACT_FROM).toBe(6);
+    for (let n = 1; n <= 5; n++) expect(densityFor(n), `N=${n}`).toBe("full");
+    for (let n = 6; n <= 10; n++) expect(densityFor(n), `N=${n}`).toBe("compact");
+  });
+  test("the compact plate is 56 by 64 and its stacked lines fit its height (G6)", () => {
+    expect(SEAT_COMPACT_PX).toEqual({ w: 56, h: 64 });
+    expect(Object.values(SEAT_COMPACT_LINES_PX).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(SEAT_COMPACT_PX.h);
+    expect(seatWidthCss("compact")).toBe("3.5rem");
+    expect(seatHeightCss("compact")).toBe("4rem");
+    expect(seatHeightCss("full")).toBe("7.5rem");
+  });
+});
+
+describe("seatPositions (V2, #179)", () => {
+  const pts = (n: number) => seatPositions(n).map((p) => [p.x, p.y]);
+  test("G3 the amended coordinates for 3, 4 and 5 seats on the square box", () => {
+    expect(pts(3)).toEqual([[50, 83], [15, 30], [85, 30]]);
+    expect(pts(4)).toEqual([[50, 83], [13, 50], [50, 17], [87, 50]]);
+    expect(pts(5)).toEqual([[50, 83], [12, 60], [26, 23], [74, 23], [88, 60]]);
   });
 
-  test("5 and 6 seats sit on the ellipse, in both orientations", () => {
-    for (const n of [5, 6]) for (const o of ORIENTATIONS) {
-      const expected = Array.from({ length: n }, (_, k) => ({ x: Math.round(50 - 38 * Math.sin((2 * Math.PI * k) / n)), y: Math.round(50 + 36 * Math.cos((2 * Math.PI * k) / n)) }));
-      expect(seatPositions(n, o)).toEqual(expected);
-    }
-  });
-
-  test("7 to 9 seats take entry floor(10k/N) of the 10-seat list of the same orientation", () => {
-    for (const n of [7, 8, 9]) for (const o of ORIENTATIONS) {
-      const ten = seatPositions(10, o);
-      expect(seatPositions(n, o)).toEqual(Array.from({ length: n }, (_, k) => ten[Math.floor((10 * k) / n)]!));
+  test("G3 6 to 10 seats sit on a circle of radius 40 about the centre, viewer at the bottom", () => {
+    for (let n = 6; n <= 10; n++) {
+      const expected = Array.from({ length: n }, (_, k) => ({ x: Math.round(50 - 40 * Math.sin((2 * Math.PI * k) / n)), y: Math.round(50 + 40 * Math.cos((2 * Math.PI * k) / n)) }));
+      expect(seatPositions(n), `N=${n}`).toEqual(expected);
+      expect(expected[0]).toEqual({ x: 50, y: 90 });
     }
   });
 
   test("one or two seats (a lobby) put the viewer at the bottom", () => {
-    expect(seatPositions(1, "portrait")).toEqual([{ x: 50, y: 86 }]);
-    expect(seatPositions(2, "landscape")).toEqual([{ x: 50, y: 86 }, { x: 50, y: 14 }]);
+    expect(seatPositions(1)).toEqual([{ x: 50, y: 83 }]);
+    expect(seatPositions(2)).toEqual([{ x: 50, y: 83 }, { x: 50, y: 17 }]);
   });
 
   test("N is clamped to 1..10", () => {
-    expect(seatPositions(14, "landscape")).toEqual(seatPositions(10, "landscape"));
+    expect(seatPositions(14)).toEqual(seatPositions(10));
+  });
+
+  test("no landscape coordinate list or orientation parameter is left", () => {
+    expect(seatPositions.length).toBe(1);
+    expect(layoutFor.length).toBe(2);
+    const source = readFileSync(new URL("./slots.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/Orientation|orientation|\bTEN\b/);
   });
 });
 
 describe("layoutFor (V2)", () => {
-  test("property: for N 3 to 10, both orientations and every viewerSlot the viewer is at maximum y, positions are distinct and in bounds", () => {
-    for (let n = 3; n <= 10; n++) for (const o of ORIENTATIONS) for (let viewer = 0; viewer < n; viewer++) {
-      const layout = layoutFor(n, o, viewer);
+  test("for N 3 to 10 and every viewerSlot the viewer is at maximum y, positions are distinct and in bounds", () => {
+    for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const layout = layoutFor(n, viewer);
       expect(layout.length).toBe(n);
       expect(layout[viewer]!.y).toBe(Math.max(...layout.map((p) => p.y)));
       expect(new Set(layout.map((p) => `${p.x},${p.y}`)).size).toBe(n);
-      for (const p of layout) {
-        expect(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100).toBe(true);
-      }
+      for (const p of layout) expect(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100).toBe(true);
     }
   });
 
   test("slot s sits at list position (s - viewerSlot) mod N", () => {
-    fc.assert(fc.property(fc.integer({ min: 3, max: 10 }), fc.integer({ min: 0, max: 9 }), fc.constantFrom(...ORIENTATIONS), (n, v, o) => {
+    fc.assert(fc.property(fc.integer({ min: 3, max: 10 }), fc.integer({ min: 0, max: 9 }), (n, v) => {
       const viewer = v % n;
-      const base = seatPositions(n, o);
-      const layout = layoutFor(n, o, viewer);
+      const base = seatPositions(n);
+      const layout = layoutFor(n, viewer);
       for (let s = 0; s < n; s++) expect(layout[s]).toEqual(base[(((s - viewer) % n) + n) % n]!);
     }));
   });
 });
 
-// V7: the seat boxes of every N fit the table box at 360x800, 390x844, 768 wide and the 360 px landscape column: no overlap,
-// nothing out. Sizes are the CSS strings `Seat` really sets, parsed here; seats always use the portrait lists.
-describe("geometry (V7)", () => {
-  /** Evaluates `min(Xrem, Y%)` at a box width. */
-  const cssWidth = (boxWidth: number): number => {
-    const m = /^min\(([\d.]+)rem, ([\d.]+)%\)$/.exec(seatWidthCss());
-    if (m === null) throw new Error(`unexpected seat width ${seatWidthCss()}`);
-    return Math.min(Number(m[1]) * 16, (Number(m[2]) / 100) * boxWidth);
+// G1, G2, G5: the seat boxes of every N fit the square table box at 360x800, 390x844, 768 wide (capped at 480) and the 360 px
+// landscape column: no overlap, nothing out. Sizes are the CSS strings `Seat` really sets, parsed here.
+describe("geometry (V7, #179)", () => {
+  /** Evaluates the seat width CSS (`min(Xrem, Y%)` or `Xrem`) at a box width. */
+  const cssWidth = (density: Density, boxWidth: number): number => {
+    const css = seatWidthCss(density);
+    const m = /^min\(([\d.]+)rem, ([\d.]+)%\)$/.exec(css);
+    if (m !== null) return Math.min(Number(m[1]) * 16, (Number(m[2]) / 100) * boxWidth);
+    const fixed = /^([\d.]+)rem$/.exec(css);
+    if (fixed === null) throw new Error(`unexpected seat width ${css}`);
+    return Number(fixed[1]) * 16;
   };
+  const cssHeight = (density: Density): number => Number(/^([\d.]+)rem$/.exec(seatHeightCss(density))![1]) * 16;
   type Rect = { x0: number; y0: number; x1: number; y1: number };
   const rects = (n: number, viewer: number, key: keyof typeof TABLE_BOX_PX): Rect[] => {
     const box = TABLE_BOX_PX[key];
-    const w = cssWidth(box.w);
-    return layoutFor(n, "portrait", viewer).map((p) => {
+    const density = densityFor(n);
+    const [w, h] = [cssWidth(density, box.w), cssHeight(density)];
+    return layoutFor(n, viewer).map((p) => {
       const cx = (p.x / 100) * box.w;
       const cy = (p.y / 100) * box.h;
-      return { x0: cx - w / 2, y0: cy - SEAT_PX.h / 2, x1: cx + w / 2, y1: cy + SEAT_PX.h / 2 };
+      return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
     });
   };
-  for (const [key, label] of [["phone", "390x844"], ["narrow", "360x800"], ["tablet", "768x1024"], ["column", "1280x720 landscape column"]] as const) {
-    test(`${label}: every N from 3 to 10 and every viewer slot has no overlap and stays inside the box`, () => {
+  const KEYS = [["phone", "390x844"], ["narrow", "360x800"], ["tablet", "768x1024 (capped at 480)"], ["column", "1280x720 landscape column"]] as const;
+
+  test("G1 the boxes are square: phone 390, narrow 360, column 360, tablet capped at 480", () => {
+    expect(TABLE_BOX_PX).toEqual({ phone: { w: 390, h: 390 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } });
+  });
+  for (const [key, label] of KEYS) {
+    test(`G2 ${label}: every N from 3 to 10 and every viewer slot has no overlap and stays inside the box`, () => {
       const box = TABLE_BOX_PX[key];
       for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
         const all = rects(n, viewer, key);
         all.forEach((r, i) => {
-          expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= box.w + 0.01 && r.y1 <= box.h + 0.01, `${label} N=${n}`).toBe(true);
-          for (const q of all.slice(i + 1)) expect(r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1, `${label} N=${n} overlap`).toBe(false);
+          expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= box.w + 0.01 && r.y1 <= box.h + 0.01, `${label} N=${n} viewer ${viewer} inside`).toBe(true);
+          for (const q of all.slice(i + 1)) expect(r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1, `${label} N=${n} viewer ${viewer} overlap`).toBe(false);
         });
       }
     });
   }
-  test("the narrow seat is clamped by its share of the box", () => {
-    expect(cssWidth(360)).toBeLessThan(SEAT_PX.w);
-    expect(cssWidth(768)).toBe(SEAT_PX.w);
+  test("the full seat is clamped by its share of the box", () => {
+    expect(cssWidth("full", 360)).toBeLessThan(SEAT_PX.w);
+    expect(cssWidth("full", 480)).toBe(SEAT_PX.w);
+    expect(cssWidth("compact", 360)).toBe(SEAT_COMPACT_PX.w);
   });
-  test("the stacked lines (border and padding, three badges, name, score, three caption lines, gaps) fit the seat height", () => {
+  test("the full seat's stacked lines (border and padding, three badges, name, score, three caption lines, gaps) fit the seat height", () => {
     expect(Object.values(SEAT_LINES_PX).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(SEAT_PX.h);
     expect(SEAT_LINES_PX.badges).toBeGreaterThanOrEqual(3 * 12 + 2); // three 12 px badges and the gaps between them
     expect(Number(SEAT_LINES_PX.caption)).toBe(3 * 13);
   });
   // #160 W9: the writing caption (two 13 px lines) plus the meter and its gap fit the caption slot that exists already.
-  test("W9 two caption lines and the meter fit the 39 px caption slot, so the seat size is unchanged", () => {
+  test("W9 two caption lines and the meter fit the 39 px caption slot, so the full seat size is unchanged", () => {
     expect(2 * 13 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
     expect(SEAT_PX).toEqual({ w: 92, h: 120 });
   });
@@ -215,16 +237,20 @@ describe("geometry (V7)", () => {
     expect(m.header + m.greenOffset + m.greenH).toBeLessThan(m.toastTop);
     expect(m.header + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
   });
-  test("TableScene places the table in a column beside the screen in landscape, at the box height TABLE_BOX_PX names", () => {
+  test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     expect(source).toContain("landscape:grid-cols-[minmax(0,1fr)_22.5rem]");
-    expect(source).toContain("TABLE_BOX_PX.phone.h");
-    expect(TABLE_BOX_PX.phone.h).toBe(TABLE_BOX_PX.column.h);
+    expect(source).toContain("aspect-square");
+    expect(source).toContain("rounded-full");
+    expect(source).toContain("max-w-[30rem]");
+    expect(source).not.toContain("rounded-[50%]");
+    expect(source).not.toMatch(/TABLE_BOX_PX\.phone\.h|HEIGHT/);
+    expect(TABLE_BOX_PX.tablet.w).toBe(30 * 16);
     expect(Number(TABLE_BOX_PX.column.w)).toBe(22.5 * 16);
   });
-  // MO16 (#163): the felt's green card box (centred, `GREEN_AREA_PX`) touches no seat for N 3 to 10, every viewer slot, at every box width.
-  for (const [key, label] of [["phone", "390x844"], ["narrow", "360x800"], ["tablet", "768x1024"], ["column", "360 px column"]] as const) {
-    test(`MO16 ${label}: the green-area box intersects no seat for N 3 to 10 and every viewer slot`, () => {
+  // G5 (MO16, #163): the felt's green card box (centred, `GREEN_AREA_PX`) touches no seat for N 3 to 10, every viewer slot, at every box width.
+  for (const [key, label] of KEYS) {
+    test(`G5 MO16 ${label}: the green-area box intersects no seat for N 3 to 10 and every viewer slot`, () => {
       const box = TABLE_BOX_PX[key];
       const g = { x0: box.w / 2 - GREEN_AREA_PX.w / 2, x1: box.w / 2 + GREEN_AREA_PX.w / 2, y0: box.h / 2 - GREEN_AREA_PX.h / 2, y1: box.h / 2 + GREEN_AREA_PX.h / 2 };
       for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
