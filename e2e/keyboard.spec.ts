@@ -52,10 +52,14 @@ async function playFromKeyboard(page: Page): Promise<string> {
   await expect(page.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
   const first = page.locator('[data-screen="hand"] [role="radio"]').first();
   await tabTo(page, first);
-  const before = await page.evaluate(() => document.activeElement?.getAttribute("aria-checked"));
+  // Compare identity, not the checked state: the hand opens with nothing selected, so both radios read "false".
+  const focusedCard = (): Promise<string | null> => page.evaluate(() => (document.activeElement as HTMLElement | null)?.closest("[data-card-id]")?.getAttribute("data-card-id") ?? null);
+  const start = await focusedCard();
   await page.keyboard.press("ArrowDown"); // roving moves focus only
-  const moved = await page.evaluate(() => document.activeElement?.getAttribute("aria-checked"));
-  expect(moved, "an arrow moves focus to another radio").toBe(before === "true" ? "false" : "true");
+  const moved = await focusedCard();
+  expect(moved, "an arrow moves focus to another radio").not.toBe(start);
+  expect(moved, "the arrow landed on a radio").not.toBeNull();
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-checked")), "an arrow does not select").toBe("false");
   await page.keyboard.press("Space"); // select
   expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-checked")), "Space selects the focused card").toBe("true");
   await tabTo(page, page.getByLabel("Pitch it (optional)"));

@@ -39,15 +39,17 @@ async function checkScene(page: Page, label: string): Promise<void> {
   expect(short, `${label}: targets under 44x44`).toEqual([]);
 }
 
-/** The keyboard focus ring is the stylesheet's 3 px outline, not a colour-only signal. */
+/** The keyboard focus ring is the stylesheet's 3 px outline, not a colour-only signal. `:focus-visible` is asserted too:
+ *  a selected card already carries a 3 px outline, so the width alone would pass with no focus on it. The Tab-then-focus
+ *  step leans on Chromium's modality heuristic, which is what a keyboard user produces anyway. */
 async function checkFocusRing(page: Page, label: string, target: Locator): Promise<void> {
-  await page.keyboard.press("Tab"); // keyboard modality, so :focus-visible matches a programmatic focus
+  await page.keyboard.press("Tab");
   await target.focus();
   const ring = await target.evaluate((el) => {
     const style = getComputedStyle(el);
-    return { width: style.outlineWidth, style: style.outlineStyle };
+    return { width: style.outlineWidth, style: style.outlineStyle, focused: el.matches(":focus-visible") };
   });
-  expect([label, ring.width, ring.style]).toEqual([label, "3px", "solid"]);
+  expect([label, ring.focused, ring.width, ring.style]).toEqual([label, true, "3px", "solid"]);
 }
 
 /** One non-judge plays; the round screen keeps every control reachable. */
@@ -113,25 +115,26 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
 
   // Submitting: one non-judge plays and sits on Submitted while the round is open.
   const judge = await pollScreen(pages, "judgeWait");
-  const players = pages.filter((p) => p !== judge);
-  const [first, second] = players;
+  const players = pages.filter((p) => p !== judge); // every non-judge: all three must play for allIn to close the round
+  const [first, second, third] = players;
   await playOne(first!);
   await expect(first!.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   await scan(first!, "table submitting");
   await checkScene(first!, "table submitting");
 
-  // Judging: the last play closes the round; the judge reveals.
+  // Judging: the third play closes the round; the judge reveals and the other two wait on judgingWait.
   await playOne(second!);
+  await playOne(third!);
   const revealPage = await pollScreen(pages, "judgeReveal");
-  const judgeHand = await pollScreen(pages, "hand");
+  const nonJudge = await pollScreen(pages, "judgingWait");
   await scan(revealPage, "table judging (judge)");
-  await scan(judgeHand, "table judging (non-judge)");
+  await scan(nonJudge, "table judging (non-judge)");
   await checkScene(revealPage, "table judging");
   await checkFocusRing(revealPage, "reveal first card", revealPage.locator('[data-screen="judgeReveal"] [role="radio"]').first());
-  await checkFocusRing(revealPage, "reveal confirm", revealPage.getByRole("button", { name: /^Pick "/ }));
+  await revealPage.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
+  await checkFocusRing(revealPage, "reveal confirm", revealPage.getByRole("button", { name: /^Pick/ }));
 
   // Result.
-  await revealPage.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
   await revealPage.getByRole("button", { name: /^Pick "/ }).click();
   const resultPage = await pollScreen(pages, "hand");
   await expect(resultPage.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
@@ -139,8 +142,9 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await checkScene(resultPage, "table result");
   await checkFocusRing(resultPage, "result dismiss", resultPage.locator("[data-result]").getByRole("button", { name: "Dismiss" }));
 
-  // Pause and departure: two of the four leave, which drops the active count below three.
-  const [leaverA, leaverB] = players;
+  // Pause and departure: two seats leave, which drops the active count below three. The host must keep its seat (or be the
+  // judge) so the Host console link is still on `page` for the End game step.
+  const [leaverA, leaverB] = players.filter((p) => p !== page);
   await leaveGame(leaverA!);
   await expect(leaverA!.locator('[data-screen="departed"]')).toBeVisible({ timeout: 30_000 });
   await scan(leaverA!, "table departed");
@@ -166,9 +170,11 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await checkScene(over, "table over");
 });
 
-// X1 at N=10 (the matrix's ten-seat case): a ten-seat lobby, and the paused ten-seat table after eight seats leave. The lobby is
-// the scene every N=10 table has; pause keeps all ten seats drawn (departed holders keep their slots until displaced).
-test("X1/X2 the ten-seat lobby, pause and spectator pass axe and the target checks", async ({ page, device }) => {
+// X1 at N=10 is a sample, not the full walk: the ten-seat lobby and the paused ten-seat table after eight seats leave.
+// Writing, submitting, judging, result, departure and over at ten plates are not walked here (ten players writing is the cost
+// the plan's risk note names); the nine-scene walk above is N=4, and 6.12 judges the ten-plate feel by eye. The narrowing is
+// recorded in LLD 7 sections 7.1a and 11.3.
+test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks", async ({ page, device }) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const others: Page[] = [];
