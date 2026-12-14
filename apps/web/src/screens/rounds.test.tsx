@@ -424,7 +424,7 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
   const boardFixtures = ["lobby__spectator", "writing__spectator", "submitting__spectator", "submitting__unseatedHost", "judging__spectator", "judging__unseatedHost", "paused__spectator", "paused__unseatedHost", "finished__spectator"];
 
   for (const name of boardFixtures) {
-    test(`${name} is read-only with scores sorted by score then join order`, async () => {
+    test(`${name} is read-only, with the scores on the plates and no list`, async () => {
       const v = await render(name, name.startsWith("finished") ? 0 : 99);
       expect(screen(v)).toBe("board");
       expect(v.getByRole("heading", { name: "Spectating" })).toBeDefined();
@@ -437,9 +437,10 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
       expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
 
       const view = live(name);
-      const scores = [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder).map((p) => p.name);
-      expect(v.getByRole("list", { name: "Scores" }).querySelectorAll("[data-name]").length).toBe(scores.length);
-      expect([...v.getByRole("list", { name: "Scores" }).querySelectorAll("[data-name]")].map((e) => e.textContent)).toEqual(scores);
+      // #171: the Board header is the strip alone; the seat plates carry each score.
+      expect(v.queryByRole("list", { name: "Scores" })).toBeNull();
+      const seats = v.container.querySelector("ol[aria-label='Seats at the table']")!.textContent!;
+      for (const p of view.players) expect(seats).toContain(`Score ${p.score}`);
       if (view.round === null) expect(cards(v)).toHaveLength(0);
       else expect(v.container.textContent).toContain(view.round.green.text);
     });
