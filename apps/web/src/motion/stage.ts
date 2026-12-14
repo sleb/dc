@@ -101,7 +101,8 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         // only the flight's origin, read here and never written anywhere.
         const [seat, card] = [d.root.querySelector(q("data-seat-id", m.id)), poolCards[m.index] ?? null];
         const box = card === null ? null : d.rect(card);
-        if (seat === null || card === null || box === null || !SHOWN(box)) continue;
+        // Only an empty face-down slot may receive a flight: a face-up reveal card at that index would pair a seat with a card.
+        if (seat === null || card === null || box === null || !SHOWN(box) || !card.hasAttribute("data-pool-facedown")) continue;
         const [from, to] = [centre(d.rect(seat)), centre(box)];
         const node = flight("flight", "pool", box, "rounded-lg border border-card-red-text bg-card-red");
         tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();

@@ -33,7 +33,7 @@ export function Pool({ cards, faceDown, resolved }: { cards: PoolCard[]; faceDow
                   <span className="line-clamp-5">{card.text}</span>
                 </div>
               ))
-            : Array.from({ length: faceDown }, (_, i) => <div key={i} data-pool-card="" className={CARD} />)}
+            : Array.from({ length: faceDown }, (_, i) => <div key={i} data-pool-card="" data-pool-facedown className={CARD} />)}
         </div>
       )}
     </>

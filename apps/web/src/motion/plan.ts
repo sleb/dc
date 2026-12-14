@@ -79,13 +79,19 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   const depart: Motion[] = [];
   const sameLobby = prev.phase === "LOBBY" && next.phase === "LOBBY";
 
-  // A seat that left fades in place (and its card, if withdrawn, dissolves there) before anything else plays.
+  // A seat that left fades in place before anything else plays. `withdrawn` means the seat had played this round, not that its
+  // card is still in the pool (a host removeCard may already have taken it), so the dissolve also needs the pool to shrink; the
+  // diff cannot single out the card without pairing it to a seat, so one in-place dissolve plays per view, never toward a seat.
+  const shrank = (a: number[] | null | undefined, b: number[] | null | undefined) => (a?.length ?? 0) > (b?.length ?? 0);
+  const poolShrank = shrank(prev.round?.submittedBy, next.round?.submittedBy) || shrank(prev.round?.reveal, next.round?.reveal);
+  let withdrew = false;
   for (const p of next.players) {
     const was = prev.players.find((q) => q.id === p.id)?.departure ?? null;
     if (was !== null || p.departure === null) continue;
     depart.push({ kind: "departFade", id: p.id, ...out(0, FADE_MS) });
-    if (p.departure.withdrawn) depart.push({ kind: "dissolve", ...out(0, FADE_MS) });
+    if (p.departure.withdrawn) withdrew = true;
   }
+  if (withdrew && poolShrank) depart.push({ kind: "dissolve", ...out(0, FADE_MS) });
 
   // One fade of the new screen when the round phase or the scene changed, whichever or both.
   if (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null)) scene.push({ kind: "fade", ...out(0, FADE_MS) });
@@ -117,11 +123,13 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   const deal: Motion[] = gained.map(({ id, index }, i) => ({ kind: "deal", cardId: id, index, ...out(i * DEAL.stagger, DEAL.flight) }));
 
   // Each new play flies face down from its seat to a pool slot, in joinOrder (submittedBy is sorted by joinOrder too, so the pool
-  // slot is just its index; the reveal below is a different order). Arrival order never reaches the reveal: no node or slot carries over.
+  // slot is just its index; the reveal below is a different order). Only a SUBMITTING next view can observe an arrival: the
+  // JUDGING pool is the reveal, and a flight over it would pair a seat with a face-up card (WC5). Two views coalescing (an
+  // own-action response and the round-close snapshot) therefore play no arrival. Arrival order never reaches the reveal.
   const submittedBefore = new Set(prev.round?.submittedBy ?? []);
   const submitted = next.round?.submittedBy ?? [];
   const joinOrder = new Map(next.players.map((p) => [p.id, p.joinOrder]));
-  const arrivals = submitted.filter((id) => !submittedBefore.has(id)).sort((a, b) => (joinOrder.get(a) ?? 0) - (joinOrder.get(b) ?? 0));
+  const arrivals = next.round?.phase !== "SUBMITTING" ? [] : submitted.filter((id) => !submittedBefore.has(id)).sort((a, b) => (joinOrder.get(a) ?? 0) - (joinOrder.get(b) ?? 0));
   const pool: Motion[] = arrivals.map((id, i) => ({ kind: "poolArrive", id, index: submitted.indexOf(id), ...out(i * POOL.stagger, POOL.flight) }));
 
   // The reveal flips in `reveal` order, keyed by submissionId only: the pool was rebuilt, so no seat is ever paired with a card.
