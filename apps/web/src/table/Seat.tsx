@@ -81,7 +81,7 @@ function FullSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Point }
 /**
  * The compact plate (#179, 56 by 64 px): a glyph tile, the name and the score pill. The text signal for every state is neither colour
  * nor motion: a crown (judge) or check (played, finished) glyph where there is one, the badges and the caption as screen-reader text,
- * and a `title` that says it all. A played seat is also outlined, the viewer is ringed, a departed seat fades its tile only.
+ * and a `title` that says it all. A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
  */
 function CompactSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Point }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
@@ -108,9 +108,10 @@ function CompactSeat({ seat, base, at }: { seat: SeatModel; base: Base; at: Poin
       style={style}
       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center overflow-hidden rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : "border-muted"}`}
     >
-      <span data-seat-tile className={`relative shrink-0 rounded-md ${gone ? "opacity-60 grayscale" : ""} ${marks.check ? "ring-2 ring-fg" : ""}`}>
-        <Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} />
+      <span data-seat-tile className={`relative shrink-0 rounded-md ${marks.check ? "ring-2 ring-fg" : ""}`}>
+        <span data-avatar-fade className={`block ${gone ? "opacity-60 grayscale" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} /></span>
         {marks.crown && <span data-glyph="crown" aria-hidden="true" className={glyph}>{"\u265B"}</span>}
+        {marks.gone && <span data-glyph="gone" aria-hidden="true" className={glyph}>{"\u2715"}</span>}
         {marks.check && <span data-glyph="check" aria-hidden="true" className={glyph}>{"\u2713"}</span>}
         {marks.facedown && <span data-facedown aria-hidden="true" className="absolute -left-2 bottom-0 h-3 w-2 rounded-[2px] border border-card-red-text bg-card-red" />}
       </span>

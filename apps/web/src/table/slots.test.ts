@@ -212,7 +212,7 @@ describe("geometry (V7, #179)", () => {
         const all = rects(n, viewer, key);
         all.forEach((r, i) => {
           expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= box.w + 0.01 && r.y1 <= box.h + 0.01, `${label} N=${n} viewer ${viewer} inside`).toBe(true);
-          for (const q of all.slice(i + 1)) expect(r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1, `${label} N=${n} viewer ${viewer} overlap`).toBe(false);
+          for (const q of all.slice(i + 1)) expect(r.x0 <= q.x1 && q.x0 <= r.x1 && r.y0 <= q.y1 && q.y0 <= r.y1, `${label} N=${n} viewer ${viewer} overlap`).toBe(false);
         });
       }
     });
@@ -254,7 +254,7 @@ describe("geometry (V7, #179)", () => {
       const box = TABLE_BOX_PX[key];
       const g = { x0: box.w / 2 - GREEN_AREA_PX.w / 2, x1: box.w / 2 + GREEN_AREA_PX.w / 2, y0: box.h / 2 - GREEN_AREA_PX.h / 2, y1: box.h / 2 + GREEN_AREA_PX.h / 2 };
       for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
-        for (const r of rects(n, viewer, key)) expect(g.x0 < r.x1 && r.x0 < g.x1 && g.y0 < r.y1 && r.y0 < g.y1, `${label} N=${n} viewer ${viewer}`).toBe(false);
+        for (const r of rects(n, viewer, key)) expect(g.x0 <= r.x1 && r.x0 <= g.x1 && g.y0 <= r.y1 && r.y0 <= g.y1, `${label} N=${n} viewer ${viewer}`).toBe(false);
       }
     });
   }

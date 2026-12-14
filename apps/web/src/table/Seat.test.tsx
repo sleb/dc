@@ -36,14 +36,21 @@ describe("compact seat (C1)", () => {
     expect(li.querySelector("[data-seat-name]")!.textContent).toContain("(you)");
     expect(li.hasAttribute("data-viewer")).toBe(true);
   });
-  test("a departed seat fades the tile only and its text stays", () => {
+  test("a departed seat fades the avatar, shows a cross glyph and keeps its text", () => {
     const li = compact(model({ status: "left", departure: { round: 2, withdrawn: true } }), "judging");
     expect(li.hasAttribute("data-departed")).toBe(true);
-    expect(li.querySelector("[data-seat-tile]")!.className).toContain("opacity-60");
+    expect(li.querySelector("[data-avatar-fade]")!.className).toContain("opacity-60");
+    expect(li.querySelector("[data-seat-tile]")!.className).not.toContain("opacity");
     expect(li.querySelector("[data-caption]")!.textContent).toBe("Left, card withdrawn");
     expect(li.getAttribute("title")).toContain("Left, card withdrawn");
-    expect(li.querySelector("[data-glyph]")).toBeNull();
+    expect(li.querySelector("[data-glyph]")!.getAttribute("data-glyph")).toBe("gone");
+    expect(li.querySelector("[data-glyph]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(li.querySelector("[data-glyph]")!.textContent).toBe("\u2715");
     expect(li.querySelector("[data-facedown]")).toBeNull();
+    const removed = compact(model({ status: "removed", departure: { round: 2, withdrawn: false } }), "judging");
+    expect(removed.querySelector("[data-glyph='gone']")).not.toBeNull();
+    expect(removed.querySelector("[data-caption]")!.textContent).toBe("Removed");
+    expect(removed.getAttribute("title")).toContain("Removed");
   });
 });
 
@@ -93,10 +100,10 @@ describe("compact seat markers (C2, C3, C4)", () => {
     expect(late.getAttribute("title")).toContain("Dealt in next round");
   });
   test("compactMarks is the one mapping from public state to glyphs", () => {
-    expect(compactMarks(model({ isJudge: true }), "judging")).toEqual({ crown: true, check: false, facedown: false });
-    expect(compactMarks(model({ played: true }), "submitting")).toEqual({ crown: false, check: true, facedown: true });
-    expect(compactMarks(model({ played: true }), "judging")).toEqual({ crown: false, check: false, facedown: false });
-    expect(compactMarks(model({ status: "ready" }), "writing")).toEqual({ crown: false, check: true, facedown: false });
-    expect(compactMarks(model({ status: "left", played: true, isJudge: true }), "submitting")).toEqual({ crown: false, check: false, facedown: false });
+    expect(compactMarks(model({ isJudge: true }), "judging")).toEqual({ crown: true, check: false, facedown: false, gone: false });
+    expect(compactMarks(model({ played: true }), "submitting")).toEqual({ crown: false, check: true, facedown: true, gone: false });
+    expect(compactMarks(model({ played: true }), "judging")).toEqual({ crown: false, check: false, facedown: false, gone: false });
+    expect(compactMarks(model({ status: "ready" }), "writing")).toEqual({ crown: false, check: true, facedown: false, gone: false });
+    expect(compactMarks(model({ status: "left", played: true, isJudge: true }), "submitting")).toEqual({ crown: false, check: false, facedown: false, gone: true });
   });
 });
