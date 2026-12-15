@@ -239,11 +239,25 @@ describe("#167 clear boundaries and no history (8.3, 8.5)", () => {
     expect(talkOf(removed.state, 0)).toBe("Nice");
   });
 
-  test("EventDoc inputs: an accepted setTableTalk leaves events [] and leaks no hidden data (except settle's own events)", () => {
-    const g = accepted(submitting(), talk("Nice"), as(0));
-    expect(g.events).toEqual([]);
-    // evacuate p2 (the only submitter) to force a void via settle: the handler's event list is still empty before settle
-    expect(g.state.players[0]).toMatchObject({ talk: "Nice" });
+  test("EventDoc inputs: setTableTalk returns events [], keeps the seed and redactEnvelope false (the Store writes events: [] with the envelope), and changes only the actor's talk", () => {
+    const g = submitting();
+    const ctx = as(0, { rng: makeRng("talk-event-seed") });
+    const v = accepted(g, talk("Nice"), ctx);
+    expect(v.events).toEqual([]);
+    expect(v.aggregateChanged).toBe(true);
+    expect(v.redactEnvelope).toBe(false); // unlike finishWriting, the EventDoc keeps seed and actorPlayerId
+    expect(v.seed).toBe("talk-event-seed");
+    expect(v.draftChanges).toEqual([]);
+    expect(v.roundRecords).toEqual([]);
+    expect(v.state.version).toBe(g.version + 1);
+    expect(v.state.cards).toEqual(g.cards);
+    expect(v.state.pools).toEqual(g.pools);
+    expect(v.state.round).toEqual(g.round);
+    expect(v.state.history).toEqual(g.history);
+    expect(v.state.players.map((p) => p.id)).toEqual(g.players.map((p) => p.id));
+    expect(v.state.players.map((p) => p.talk)).toEqual(["Nice", undefined, undefined, undefined, undefined]);
+    // the EventDoc body cannot carry hidden card, pitch, hand or draft data because the handler emits no event
+    expect(JSON.stringify(v.events)).not.toMatch(/PITCH-P2|c_|DRAFT|hand|draft/);
   });
 });
 
