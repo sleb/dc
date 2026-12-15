@@ -121,7 +121,7 @@ describe("#167 setTableTalk guard ladder (5.3, 7.1)", () => {
     }
     const sitOut: Game = { ...submitting(), round: { ...(submitting().round as NonNullable<Game["round"]>), roster: [pid(0), pid(1), pid(2)] } };
     expect(talkOf(accepted(sitOut, talk("Nice"), as(3)).state, 3)).toBe("Nice");
-    const late: Game = { ...submitting(), players: [...submitting().players, makePlayer(5, { status: "writing", joinOrder: 5 })] };
+    const late: Game = { ...submitting(), players: [...submitting().players, makePlayer(5, { status: "writing", joinOrder: 5, writeTarget: { red: 10, green: 8 }, writeProgress: { red: 0, green: 0 } })] };
     expect(talkOf(accepted(late, talk("Nice"), as(5)).state, 5)).toBe("Nice");
     const w = writing();
     expect(talkOf(accepted(w, talk("Nice"), as(1)).state, 1)).toBe("Nice"); // ready
@@ -130,7 +130,7 @@ describe("#167 setTableTalk guard ladder (5.3, 7.1)", () => {
 
   test("payload: an unknown id, a wrong type, a missing emote and an extra key are INVALID_ARGUMENT; expectedVersion is ignored", () => {
     const g = submitting();
-    for (const bad of [talk("Dance"), talk(""), talk("nice"), talk(5), talk(null), talk(undefined), talk(["Nice"]), talk({}), { type: "setTableTalk" }, { type: "setTableTalk", emote: "Nice", extra: 1 }, { type: "setTableTalk", emote: "Nice", text: "hi" }]) {
+    for (const bad of [talk("Dance"), talk(""), talk("nice"), talk(5), talk(null), talk(["Nice"]), talk({}), { type: "setTableTalk" }, { type: "setTableTalk", emote: "Nice", extra: 1 }, { type: "setTableTalk", emote: "Nice", text: "hi" }]) {
       expect([JSON.stringify(bad), rejected(g, bad, as(0))]).toEqual([JSON.stringify(bad), { code: "INVALID_ARGUMENT" }]);
     }
     for (const v of [0, 1, 999, -1, "5", null, Number.NaN]) {

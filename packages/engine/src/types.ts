@@ -1,7 +1,7 @@
 // Domain model (LLD 1 section 3), ports (section 5) and the result types of `decide`. Type-only: no runtime code here.
-import type { CardId, ErrorCode, GameId, PlayerId, Settings, SubmissionId, Uid } from "@dc/contracts";
+import type { CardId, ErrorCode, GameId, PlayerId, Settings, SubmissionId, TalkEmoteId, Uid } from "@dc/contracts";
 
-export type { CardId, GameId, PlayerId, Settings, SubmissionId, Uid };
+export type { CardId, GameId, PlayerId, Settings, SubmissionId, TalkEmoteId, Uid };
 export type { ErrorCode };
 
 export type CardKind = "red" | "green";
@@ -34,6 +34,11 @@ export interface Player {
    * aggregates written before #126 (the projector reads absent as null). Public: it restates who left and `submittedBy`.
    */
   departure?: { round: number | null; withdrawn: boolean };
+  /**
+   * Table talk (#167): the emote the seat sent this round/epoch, absent when none (a pre-#167 aggregate has no key, and the
+   * projector reads absent as null). Cleared by `openRound`, FINISHED, `endGame` and eviction; never in history or a RoundRecord.
+   */
+  talk?: TalkEmoteId;
 }
 
 /** The red reserve is the tail of the pack supply: dealt only after `redDeck` is empty and before any discard reshuffle (8.4). */

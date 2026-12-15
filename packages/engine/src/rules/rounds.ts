@@ -4,6 +4,7 @@ import type { CardId, DomainEvent, Game, Player, PlayerId, Rng, Round, RoundReco
 import { topUp } from "./cards";
 import { MIN_PLAYERS } from "./playability";
 import { activateReady } from "./membership";
+import { clearTalk } from "./talk";
 
 /**
  * The judge after `cursor` (LLD 1 section 8.3): among the active players sorted by `joinOrder`, the smallest `joinOrder` above the cursor,
@@ -23,6 +24,7 @@ export function nextJudge(players: readonly Player[], cursor: number | null, rng
  * 1 activate ready players (dealing in `joinOrder`, E18); 2 the judge is `judge` when given (`voidRound` after a reassignment) else `nextJudge`, and the cursor follows;
  * 3 the top green card leaves the deck, the roster is the actives, `changedAtVersion = version + 1`; 4 `RoundOpened`.
  * Events: `PlayerActivated` per activated player, then `RoundOpened`. It sets `round` and `judgeCursor` only: `phase` is the caller's.
+ * #167: every player's `talk` is cleared at this boundary (one emote per round/epoch).
  */
 export function openRound(game: Game, rng: Rng, now: number, judge?: PlayerId): { state: Game; events: DomainEvent[] } {
   const activated = activateReady(game, rng);
@@ -49,7 +51,7 @@ export function openRound(game: Game, rng: Rng, now: number, judge?: PlayerId): 
   };
   const opened: DomainEvent = { t: "RoundOpened", round: round.number, judgeId: chosen.id, greenCardId, expected: ids.filter((id) => id !== chosen.id) };
   return {
-    state: { ...state, pools: { ...state.pools, greenDeck: state.pools.greenDeck.slice(1) }, round, judgeCursor: chosen.joinOrder },
+    state: { ...state, players: clearTalk(state.players), pools: { ...state.pools, greenDeck: state.pools.greenDeck.slice(1) }, round, judgeCursor: chosen.joinOrder },
     events: [...activated.events, opened],
   };
 }
@@ -141,7 +143,7 @@ export function resolveRound(game: Game, winnerCardId: CardId, rng: Rng, now: nu
   // 5: the target, else the next round.
   const winner = players.find((p) => p.id === winnerId);
   if ((winner?.scorePile.length ?? 0) >= game.target) {
-    return { state: { ...resolved, phase: "FINISHED", winnerId, paused: false }, events: [picked, { t: "GameFinished", winnerId }], roundRecords: [record] };
+    return { state: { ...resolved, players: clearTalk(resolved.players), phase: "FINISHED", winnerId, paused: false }, events: [picked, { t: "GameFinished", winnerId }], roundRecords: [record] };
   }
   const next = openRound(resolved, rng, now);
   return { state: next.state, events: [picked, ...next.events], roundRecords: [record] };
