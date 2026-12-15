@@ -18,10 +18,10 @@ export function History({ gameId }: { gameId: string }) {
   const session = useOpenSession(gameId);
   const game = useContext(GameContext);
   if (!session || session.status === "resolving" || session.status === "redeeming") {
-    return <Screen id="history"><Title>{t("history.title")}</Title><Loading /></Screen>;
+    return <Screen id="history"><Title>{h("history.title")}</Title><Loading /></Screen>;
   }
   if (session.status !== "live") return <Redirect to={`/g/${gameId}`} replace />;
-  if (!game) return <Screen id="history"><Title>{t("history.title")}</Title><Loading /></Screen>;
+  if (!game) return <Screen id="history"><Title>{h("history.title")}</Title><Loading /></Screen>;
   return <HistoryLive gameId={gameId} />;
 }
 
@@ -35,7 +35,7 @@ function HistoryLive({ gameId }: { gameId: string }) {
   useEffect(() => game?.followAllRounds(), [game]);
 
   const live = view?.kind === "live" ? view : null;
-  if (!live || !game) return <Screen id="history"><Title>{t("history.title")}</Title><Loading /></Screen>;
+  if (!live || !game) return <Screen id="history"><Title>{h("history.title")}</Title><Loading /></Screen>;
 
   const host = live.audience === "host" || (live.audience === "player" && live.you.isHost);
   const removable = host && live.phase !== "FINISHED" && live.phase !== "ENDED";
@@ -44,22 +44,22 @@ function HistoryLive({ gameId }: { gameId: string }) {
   return (
     <Screen id="history">
       <header className="flex items-start justify-between gap-2">
-        <Title>{t("history.title")}</Title>
-        <Link href={`/g/${gameId}`} className="underline">{t("me.back")}</Link>
+        <Title>{h("history.title")}</Title>
+        <Link href={`/g/${gameId}`} className="underline">{h("me.back")}</Link>
       </header>
       {docs.length === 0 ? (
-        <Note>{t("history.empty")}</Note>
+        <Note>{h("history.empty")}</Note>
       ) : (
-        <ol aria-label={t("history.title")} className="flex flex-col gap-6">
+        <ol aria-label={h("history.title")} className="flex flex-col gap-6">
           {docs.map((round) => (
             <li key={round.round} data-history-round={round.round} className="flex flex-col gap-2">
-              <h2 className="text-xl font-semibold">{t("history.round", { n: round.round })}</h2>
-              <p>{t("history.green", { text: round.green.text ?? t("result.cardRemoved") })}</p>
-              <p>{t("history.winner", { name: playerName(live, round.winnerId) ?? "" })}</p>
-              <ul aria-label={t("history.title")} className="flex flex-col gap-1">
+              <h2 className="text-xl font-semibold">{h("history.round", { n: round.round })}</h2>
+              <p>{h("history.green", { text: round.green.text ?? t("result.cardRemoved") })}</p>
+              <p>{h("history.winner", { name: playerName(live, round.winnerId) ?? "" })}</p>
+              <ul aria-label={h("history.title")} className="flex flex-col gap-1">
                 {round.plays.map((play) => (
                   <li key={play.cardId} className="flex min-h-11 items-center justify-between gap-2">
-                    <span>{t("history.play", { name: playerName(live, play.playerId) ?? "", text: play.text ?? t("result.cardRemoved") })}</span>
+                    <span>{h("history.play", { name: playerName(live, play.playerId) ?? "", text: play.text ?? t("result.cardRemoved") })}</span>
                     {removable && play.text !== null && (
                       <Button look="danger" disabled={locked} aria-label={h("host.removeCard", { text: play.text })} onClick={() => setRemoving({ cardId: play.cardId, text: play.text! })}>
                         {h("host.removeCardAction")}
@@ -69,7 +69,7 @@ function HistoryLive({ gameId }: { gameId: string }) {
                 ))}
               </ul>
               {round.absent.length > 0 && (
-                <p>{t("history.sitOut", { names: round.absent.flatMap((id) => playerName(live, id) ?? []).join(", ") })}</p>
+                <p>{h("history.sitOut", { names: round.absent.flatMap((id) => playerName(live, id) ?? []).join(", ") })}</p>
               )}
             </li>
           ))}

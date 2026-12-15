@@ -5,6 +5,7 @@ import { useHostUser, useServices, type HostUser } from "../app/services";
 import { errorCopy } from "../commands/errorCopy";
 import { CallError, type CallResponse } from "../firebase/callable";
 import type { MessageKey } from "../i18n/en";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { keys } from "../lib/storage";
 import { openSheet } from "../lib/uiStore";
@@ -74,40 +75,40 @@ function SignIn() {
   };
 
   const alert = error && <ErrorText>{t(error.key, { sec: error.sec ?? 0 })}</ErrorText>;
-  const emailField = <Field label={t("host.email")} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />;
+  const emailField = <Field label={h("host.email")} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />;
 
   if (mode === "sent") {
     return (
       <>
-        <Title>{t("host.sentTitle")}</Title>
-        <p>{t("host.sentBody", { email: email.trim() })}</p>
+        <Title>{h("host.sentTitle")}</Title>
+        <p>{h("host.sentBody", { email: email.trim() })}</p>
         {alert}
-        <Button look="ghost" disabled={busy || wait > 0} onClick={send}>{wait > 0 ? t("host.resendIn", { sec: wait }) : t("host.resend")}</Button>
-        <Button look="ghost" onClick={() => (setError(null), setMode("paste"))}>{t("host.paste")}</Button>
-        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{t("host.otherEmail")}</Button>
+        <Button look="ghost" disabled={busy || wait > 0} onClick={send}>{wait > 0 ? h("host.resendIn", { sec: wait }) : h("host.resend")}</Button>
+        <Button look="ghost" onClick={() => (setError(null), setMode("paste"))}>{h("host.paste")}</Button>
+        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{h("host.otherEmail")}</Button>
       </>
     );
   }
   if (mode === "paste") {
     return (
       <form className="flex flex-col gap-3" onSubmit={signInWithPasted}>
-        <Title>{t("host.paste")}</Title>
+        <Title>{h("host.paste")}</Title>
         {emailField}
-        <Field label={t("host.link")} value={link} onChange={(e) => setLink(e.target.value)} />
+        <Field label={h("host.link")} value={link} onChange={(e) => setLink(e.target.value)} />
         {alert}
-        <Button type="submit" disabled={busy || !email.trim() || !link.trim()}>{t("host.signIn")}</Button>
+        <Button type="submit" disabled={busy || !email.trim() || !link.trim()}>{h("host.signIn")}</Button>
         <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{t("cancel")}</Button>
       </form>
     );
   }
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), send())}>
-      <Title>{t("host.title")}</Title>
-      <p>{t("host.intro")}</p>
+      <Title>{h("host.title")}</Title>
+      <p>{h("host.intro")}</p>
       {emailField}
       {alert}
-      <Button type="submit" disabled={busy || !email.trim()}>{t("host.send")}</Button>
-      <Button look="ghost" onClick={() => (setError(null), setMode("paste"))}>{t("host.paste")}</Button>
+      <Button type="submit" disabled={busy || !email.trim()}>{h("host.send")}</Button>
+      <Button look="ghost" onClick={() => (setError(null), setMode("paste"))}>{h("host.paste")}</Button>
     </form>
   );
 }
@@ -162,7 +163,7 @@ function HostGames({ user }: { user: HostUser }) {
 
   return (
     <>
-      <Title>{t("host.games")}</Title>
+      <Title>{h("host.games")}</Title>
       {failed && (
         <>
           <ErrorText>{t("host.listError")}</ErrorText>
@@ -172,7 +173,7 @@ function HostGames({ user }: { user: HostUser }) {
       {games === null ? (
         !failed && <Loading />
       ) : games.length === 0 ? (
-        <Note>{t("host.noGames")}</Note>
+        <Note>{h("host.noGames")}</Note>
       ) : (
         <ul className="flex flex-col gap-2">
           {games.map((g) => (
@@ -182,7 +183,7 @@ function HostGames({ user }: { user: HostUser }) {
           ))}
         </ul>
       )}
-      {next && <Button look="ghost" onClick={() => void load(next)}>{t("host.more")}</Button>}
+      {next && <Button look="ghost" onClick={() => void load(next)}>{h("host.more")}</Button>}
       <CreateGame />
     </>
   );
@@ -232,7 +233,7 @@ function CreateGame() {
 
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => void create(e)}>
-      <h2 className="text-xl font-semibold">{t("create.title")}</h2>
+      <h2 className="text-xl font-semibold">{h("create.title")}</h2>
       <Field label={t("name.label")} value={name} onChange={(e) => setName(e.target.value)} hint={t("name.count", { n: length, max: TEXT_LIMITS.name })} />
       <label className="flex min-h-11 items-center justify-between gap-3">
         <span>{t("settings.target")}</span>
@@ -262,7 +263,7 @@ function CreateGame() {
         aria-describedby={filter ? "pack-reason pack-help" : "pack-help"}
         className="flex flex-col gap-2"
       >
-        <span id="pack-label" className="font-medium">{t("settings.pack")}</span>
+        <span id="pack-label" className="font-medium">{h("settings.pack")}</span>
         {(["family", "adult"] as const).map((value) => (
           <label key={value} className="flex min-h-11 items-center gap-3">
             <input
@@ -278,11 +279,11 @@ function CreateGame() {
             <span>{t(value === "family" ? "settings.packFamily" : "settings.packAdult")}</span>
           </label>
         ))}
-        {filter && <p id="pack-reason" className="text-sm text-muted">{t("settings.packAdultNeedsOff")}</p>}
-        <p id="pack-help" className="text-sm text-muted">{t("settings.packHelp")}</p>
+        {filter && <p id="pack-reason" className="text-sm text-muted">{h("settings.packAdultNeedsOff")}</p>}
+        <p id="pack-help" className="text-sm text-muted">{h("settings.packHelp")}</p>
       </div>
       {error && <ErrorText>{t(error.key, { seconds: error.seconds ?? 0 })}</ErrorText>}
-      <Button type="submit" disabled={busy || !name.trim() || length > TEXT_LIMITS.name}>{busy ? t("command.sending") : t("create.submit")}</Button>
+      <Button type="submit" disabled={busy || !name.trim() || length > TEXT_LIMITS.name}>{busy ? t("command.sending") : h("create.submit")}</Button>
     </form>
   );
 }

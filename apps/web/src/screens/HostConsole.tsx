@@ -145,7 +145,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       <header className="flex items-start justify-between gap-2">
         <div className="flex flex-col gap-1">
           <Title>{t("screen.hostConsole")}</Title>
-          <Link href={`/g/${gameId}`} className="underline">{t("me.back")}</Link>
+          <Link href={`/g/${gameId}`} className="underline">{h("me.back")}</Link>
         </div>
         <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       </header>
