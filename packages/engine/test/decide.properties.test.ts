@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { ERROR_CODES } from "@dc/contracts";
+import { ERROR_CODES, TALK_EMOTES } from "@dc/contracts";
 import type { Command } from "@dc/contracts";
 import { makeDecide } from "../src/decide";
 import { REGISTRY } from "../src/registry";
@@ -56,7 +56,7 @@ const arbRealTyped = fc.record({
   pitch: fc.oneof(fc.anything(), fc.string({ maxLength: 160 })),
   red: fc.oneof(fc.anything(), fc.array(fc.string(), { maxLength: 4 })),
   green: fc.oneof(fc.anything(), fc.array(fc.string(), { maxLength: 4 })),
-  emote: fc.oneof(fc.anything(), fc.constantFrom("Nice", "GG", "Ha!")),
+  emote: fc.oneof(fc.anything(), fc.constantFrom("Nice", "GG", "Ha!", "Dance")),
 }, { requiredKeys: ["type"] });
 const seatActor = (n: number): Actor => userActor(seatUidOf(GAME_ID, pid(n)));
 const arbActor = fc.constantFrom(userActor(HOST_UID), userActor(seatUidOf(GAME_ID, pid(1))), userActor("stranger"), { kind: "system" as const });
@@ -194,17 +194,42 @@ describe("X1 decide is total", () => {
       return g.paused ? { code: "PAUSED" } : { code: "INVALID_ARGUMENT" };
     }
     if (c.type === "setTableTalk") {
-      // #167: seated non-departed actor only, unpaused WRITING/PLAYING; the junk base has valid fields, the oversized entry adds cardId/text/red so guard 7 refuses it
+      // #167: seated non-departed actor only, unpaused WRITING/PLAYING; guard 7 checks TALK_EMOTES membership and rejects extra keys; guard 9 is ALREADY_TALKED from player.talk
       if (actor.kind !== "user" || !seated) return { code: "NOT_AUTHORIZED" };
       if (g.phase !== "WRITING" && g.phase !== "PLAYING") return { code: "WRONG_PHASE" };
       if (g.paused) return { code: "PAUSED" };
       const extra = Object.keys(c).filter((k) => k !== "type" && k !== "emote" && k !== "expectedVersion");
-      return extra.length === 0 && typeof (c as { emote?: unknown }).emote === "string" ? "accepted" : { code: "INVALID_ARGUMENT" };
+      const emote = (c as { emote?: unknown }).emote;
+      if (extra.length > 0 || typeof emote !== "string" || !(TALK_EMOTES as readonly string[]).includes(emote)) return { code: "INVALID_ARGUMENT" };
+      const me = g.players.find((p) => p.uid === user && p.status !== "left" && p.status !== "removed");
+      if (me?.talk !== undefined) return { code: "ALREADY_TALKED" };
+      return "accepted";
     }
     if (c.type === "removeCard") return !isHost ? { code: "NOT_AUTHORIZED" } : midGame ? { code: "NOT_FOUND" } : { code: "WRONG_PHASE" }; // cid(9999) and "nope" are in no junk game's history or round
     // removePlayer: the target pid(9) is not seated in these games
     return !isHost ? { code: "NOT_AUTHORIZED" } : midGame ? { code: "NOT_FOUND" } : { code: "WRONG_PHASE" };
   };
+
+  test("#167 the setTableTalk junk model covers a bad emote and ALREADY_TALKED for a seat that has talked", () => {
+    const g = buildGame({ n: 4, phase: "PLAYING", ready: [], handSize: 2, judge: 1, submitted: [false, false, true, false], paused: false });
+    const badEmote = { type: "setTableTalk", emote: "Dance" } as unknown as Command;
+    expect(expectedReal(g, seatActor(1), badEmote)).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    expect(realDecide(g, badEmote, ctxFor({ actor: seatActor(1) }))).toStrictEqual({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    const talked: Game = { ...g, players: g.players.map((p, i) => (i === 1 ? { ...p, talk: "Nice" as const } : p)) };
+    const second = { type: "setTableTalk", emote: TALK_EMOTES[0] } as unknown as Command;
+    expect(expectedReal(talked, seatActor(1), second)).toStrictEqual({ code: "ALREADY_TALKED" });
+    expect(realDecide(talked, second, ctxFor({ actor: seatActor(1) }))).toStrictEqual({ ok: false, error: { code: "ALREADY_TALKED" } });
+    const junkInputs = [
+      { actor: seatActor(1), cmd: badEmote },
+      { actor: seatActor(1), cmd: second },
+    ];
+    for (const { actor, cmd } of junkInputs) {
+      const r = realDecide(talked, cmd, ctxFor({ actor }));
+      const want = expectedReal(talked, actor, cmd);
+      if (want === "accepted") expect(r.ok).toBe(true);
+      else expect(r).toStrictEqual({ ok: false, error: want });
+    }
+  });
 
   test("the junkCommands list over the real registry: each entry gets its guard's code (or the lawful acceptance), the input is unchanged", () => {
     const shapes = [
