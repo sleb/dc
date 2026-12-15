@@ -15,7 +15,7 @@ import { SlotStatus, useLocked, useSend } from "./commandUi";
 export function TalkPicker() {
   const view = useGame((s) => s.view);
   const { send, error } = useSend();
-  const locked = useLocked("lifecycle");
+  const locked = useLocked("talk");
   const [open, setOpen] = useState(false);
   const live = view !== null && view.kind === "live" && view.audience === "player" && (view.phase === "WRITING" || view.phase === "PLAYING") ? view : null;
   const seat = live === null ? undefined : live.players.find((p) => p.id === live.you.playerId);
@@ -36,7 +36,7 @@ export function TalkPicker() {
       <Button data-talk-trigger disabled={!canOpen || locked} onClick={() => canOpen && setOpen(true)}>
         {own === null ? t("talk.trigger") : t("talk.said", { emote: own })}
       </Button>
-      <SlotStatus slot="lifecycle" />
+      <SlotStatus slot="talk" />
       {error}
       {open && canOpen && (
         <Dialog title={t("talk.trigger")} onClose={() => setOpen(false)}>

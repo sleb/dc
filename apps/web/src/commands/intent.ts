@@ -1,7 +1,7 @@
 // One user intent (LLD 7 section 5.1): which slot it takes, and what is frozen on it.
 import type { ClientCommandType, CommandEnvelope } from "@dc/contracts";
 
-export type Slot = "submit" | "pick" | "host" | "draft" | "lifecycle" | `vote:${number}`;
+export type Slot = "submit" | "pick" | "host" | "draft" | "lifecycle" | "talk" | `vote:${number}`;
 export type PayloadOf<T extends ClientCommandType> = Extract<CommandEnvelope, { type: T }>["payload"];
 /** What a screen shows for a held slot; `until` is set for `limited` only. */
 export type SlotState = { type: ClientCommandType; phase: "pending" | "backoff" | "still_trying" | "limited"; until?: number };
@@ -16,7 +16,7 @@ const SLOTS: Record<Exclude<ClientCommandType, "castVote">, Slot> = {
   saveDraft: "draft",
   startGame: "lifecycle", finishWriting: "lifecycle", leave: "lifecycle", endGame: "lifecycle",
   updateSettings: "host", removePlayer: "host", removeCard: "host", closeSubmissions: "host", passJudging: "host",
-  setTableTalk: "lifecycle",
+  setTableTalk: "talk",
 };
 
 export const slotFor = <T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Slot =>

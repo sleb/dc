@@ -8,7 +8,9 @@ import { parsed, raw } from "../../test/fixtures";
 import type { DraftRuntime } from "../drafts/draftStore";
 import { RED_PROMPTS } from "../i18n/prompts";
 import { keys } from "../lib/storage";
+import { CallError } from "../firebase/callable";
 import { resetSessions } from "../session/sessionStore";
+import { GameBody } from "./Game";
 import { Write } from "./Write";
 
 beforeEach(resetSessions);
@@ -244,6 +246,34 @@ describe("Write", () => {
     expect(finish().disabled).toBe(false);
     await click(v, "Finish writing");
     expect(v.sent()).toEqual([["finishWriting", {}]]);
+  });
+
+  test("cross-step review: talk uses its own slot and does not cancel or replace a held finishWriting", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null);
+    const doc = packGame("writing__player-writer");
+    const view = doc.view as LivePlayer;
+    const draft = { red: Array.from({ length: 10 }, (_, i) => `Red ${i + 1}`), green: [] };
+    await v.push({ ...doc, version: doc.version + 1, draftSeq: 1, draft, view: { ...view, version: view.version + 1, you: { ...view.you, cardsLeft: { red: 0, green: 0 } } } } as ViewDocLoose);
+    await click(v, "Finish writing");
+    expect(v.sent()).toEqual([["finishWriting", {}]]);
+    await act(async () => (v.f.calls.at(-1)!.fail(new CallError("functions/unavailable")), await v.f.advance(0)));
+    for (let i = 0; i < 5; i++) {
+      await act(() => v.f.advance(8_000));
+      await act(async () => (v.f.calls.at(-1)!.fail(new CallError("functions/unavailable")), await v.f.advance(0)));
+    }
+    expect(v.game.commands.get().slots.lifecycle).toEqual({ type: "finishWriting", phase: "still_trying" });
+    const picker = () => v.container.querySelector<HTMLElement>("[data-talk-picker]")!;
+    // finishWriting's still_trying state stays on its own slot, not at the talk trigger.
+    expect(picker().querySelector("[role='status']")).toBeNull();
+    expect(within(picker()).queryByRole("button", { name: "Couldn't confirm. Tap to retry." })).toBeNull();
+    const beforeTalk = v.f.calls.length;
+    await act(async () => void fireEvent.click(v.container.querySelector("[data-talk-trigger]")!));
+    await act(async () => void fireEvent.click(within(v.getByRole("dialog", { name: "Say something" })).getByRole("button", { name: "GG" })));
+    expect(v.f.calls.length).toBe(beforeTalk + 1);
+    expect(v.sent().at(-1)).toEqual(["setTableTalk", { emote: "GG" }]);
+    expect(v.game.commands.get().slots.lifecycle).toEqual({ type: "finishWriting", phase: "still_trying" });
+    expect(v.game.commands.get().slots.talk).toEqual({ type: "setTableTalk", phase: "pending" });
+    expect(picker().querySelector("[role='status']")?.textContent).toBe("Sending...");
   });
 
   test("W7 the full-draft prompt follows Finish: a dirty local edit hides it until the draft is clean again", async () => {

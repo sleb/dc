@@ -55,8 +55,8 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   await ana.keyboard.press("Enter");
   const dialog = ana.getByRole("dialog", { name: "Say something" });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
-  const buttons = dialog.getByRole("button");
-  await expect(buttons).toHaveCount(TALK_EMOTES.length);
+  await expect(dialog.locator("[data-talk-emote]")).toHaveCount(TALK_EMOTES.length);
+  await expect(dialog.getByRole("button")).toHaveCount(TALK_EMOTES.length + 1);
   for (const emote of TALK_EMOTES) {
     const button = dialog.getByRole("button", { name: emote, exact: true });
     await expect(button).toBeVisible();
