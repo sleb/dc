@@ -9,6 +9,7 @@ import type { Message } from "../commands/client";
 import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
 import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
@@ -160,7 +161,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
               {p.id !== me && (
                 <>
                   <Button look="ghost" disabled={hostLocked || reissuing !== null || reissueLimitedUntil > services.now()} onClick={() => (setReissueError(null), setConfirm({ kind: "reissue", player: p }))}>
-                    {t("host.reissueLink", { name: p.name })}
+                    {h("host.reissueLink", { name: p.name })}
                   </Button>
                   <Button look="danger" disabled={hostLocked} onClick={() => setConfirm({ kind: "remove", player: p })}>
                     {t("lobby.removeName", { name: p.name })}
@@ -173,7 +174,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       </section>
       {panel && (
         <p>
-          {t("host.playability", { n: panel.playability.n, red: panel.playability.totals.red, green: panel.playability.totals.green, target: panel.playability.target })}
+          {h("host.playability", { n: panel.playability.n, red: panel.playability.totals.red, green: panel.playability.totals.green, target: panel.playability.target })}
         </p>
       )}
       {live.phase === "LOBBY" ? (
@@ -198,19 +199,19 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
           <PitchSwitch variants={live.settings.variants} disabled={hostLocked} send={send} />
         </section>
       ) : (
-        live.targetFrozen && <p>{t("host.targetFixed", { n: live.target })}</p>
+        live.targetFrozen && <p>{h("host.targetFixed", { n: live.target })}</p>
       )}
       {round && (
         <section className="flex flex-col gap-2">
           <h2 className="font-medium">{t("round.heading", { n: round.number })}</h2>
-          <p>{t("host.waiting", { names: waitingNames.join(", ") || t("round.nobody") })}</p>
-          <ul aria-label={t("host.cardsOnTable")} className="flex flex-col gap-2">
+          <p>{h("host.waiting", { names: waitingNames.join(", ") || t("round.nobody") })}</p>
+          <ul aria-label={h("host.cardsOnTable")} className="flex flex-col gap-2">
             {[green, ...reveal].flatMap((card) =>
               card === null ? [] : [
                 <li key={card.id} className="flex min-h-11 items-center justify-between gap-2">
                   <span>{card.text}</span>
-                  <Button look="danger" disabled={hostLocked} aria-label={t("host.removeCard", { text: card.text })} onClick={() => setConfirm({ kind: "card", card })}>
-                    {t("host.removeCardAction")}
+                  <Button look="danger" disabled={hostLocked} aria-label={h("host.removeCard", { text: card.text })} onClick={() => setConfirm({ kind: "card", card })}>
+                    {h("host.removeCardAction")}
                   </Button>
                 </li>,
               ],
@@ -218,10 +219,10 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
           </ul>
           {round.reveal === null && (
             <Button look="ghost" disabled={hostLocked || round.submittedBy.length === 0} onClick={() => void send("closeSubmissions", {})}>
-              {t("host.reveal")}
+              {h("host.reveal")}
             </Button>
           )}
-          <Button look="ghost" disabled={hostLocked} onClick={() => setConfirm({ kind: "pass" })}>{t("host.passJudging")}</Button>
+          <Button look="ghost" disabled={hostLocked} onClick={() => setConfirm({ kind: "pass" })}>{h("host.passJudging")}</Button>
         </section>
       )}
       <SlotStatus slot="host" />
@@ -231,12 +232,12 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       {deleteError && <ErrorText>{t(deleteError.key, deleteError.params)}</ErrorText>}
       <div className="flex flex-col gap-2">
         {live.phase !== "ENDED" && (
-          <Button look="danger" disabled={lifecycleLocked} onClick={() => setConfirm({ kind: "end" })}>{t("host.endGame")}</Button>
+          <Button look="danger" disabled={lifecycleLocked} onClick={() => setConfirm({ kind: "end" })}>{h("host.endGame")}</Button>
         )}
-        <Button look="danger" disabled={deleting || deleteLimitedUntil > services.now()} onClick={() => setConfirm({ kind: "delete" })}>{t("host.deleteGame")}</Button>
+        <Button look="danger" disabled={deleting || deleteLimitedUntil > services.now()} onClick={() => setConfirm({ kind: "delete" })}>{h("host.deleteGame")}</Button>
         {deleting && (deletePhase === "still_trying"
           ? <Button look="ghost" onClick={() => deleteRef.current?.kick()}>{t("command.unconfirmed")}</Button>
-          : <p role="status">{t("host.deleting")}</p>)}
+          : <p role="status">{h("host.deleting")}</p>)}
       </div>
       {sharing && <ShareSheet gameId={gameId} roomCode={roomCode} onClose={() => setSharing(false)} />}
       {confirm?.kind === "remove" && (
@@ -244,33 +245,33 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
           onConfirm={() => (close(), void send("removePlayer", { playerId: confirm.player.id }))} onClose={close} />
       )}
       {confirm?.kind === "reissue" && (
-        <Confirm title={t("host.reissueTitle", { name: confirm.player.name })} body={t("host.reissueBody")} action={t("host.reissueAction")}
+        <Confirm title={h("host.reissueTitle", { name: confirm.player.name })} body={h("host.reissueBody")} action={h("host.reissueAction")}
           onConfirm={() => (close(), void reissue(confirm.player))} onClose={close} />
       )}
       {confirm?.kind === "pass" && (
-        <Confirm title={t("host.passTitle")} body={t("host.passBody")} action={t("host.passJudging")}
+        <Confirm title={h("host.passTitle")} body={h("host.passBody")} action={h("host.passJudging")}
           onConfirm={() => (close(), void send("passJudging", {}))} onClose={close} />
       )}
       {confirm?.kind === "end" && (
-        <Confirm title={t("host.endTitle")} body={t("host.endBody")} action={t("host.endGame")}
+        <Confirm title={h("host.endTitle")} body={h("host.endBody")} action={h("host.endGame")}
           onConfirm={() => (close(), void send("endGame", {}))} onClose={close} />
       )}
       {confirm?.kind === "card" && (
-        <Confirm title={t("host.removeCardTitle", { text: confirm.card.text })} body={t("host.removeCardBody")} action={t("host.removeCardAction")}
+        <Confirm title={h("host.removeCardTitle", { text: confirm.card.text })} body={h("host.removeCardBody")} action={h("host.removeCardAction")}
           onConfirm={() => (close(), void send("removeCard", { cardId: confirm.card.id }))} onClose={close} />
       )}
       {confirm?.kind === "newLink" && (
-        <Dialog title={t("host.reissueNew", { name: confirm.player.name })} onClose={close}>
+        <Dialog title={h("host.reissueNew", { name: confirm.player.name })} onClose={close}>
           <p data-new-link className="break-all">{confirm.url}</p>
-          <CopyButton text={confirm.url} label={t("host.copyLink")} />
+          <CopyButton text={confirm.url} label={h("host.copyLink")} />
           <Button look="ghost" onClick={close}>{t("share.close")}</Button>
         </Dialog>
       )}
       {confirm?.kind === "delete" && (
-        <Dialog title={t("host.deleteTitle")} onClose={close}>
-          <p>{t("host.deleteBody")}</p>
-          <Field label={t("home.code")} hint={t("host.deleteCode")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
-          <Button look="danger" disabled={code.trim().toUpperCase() !== roomCode || deleting} onClick={() => (close(), remove())}>{t("host.deleteAction")}</Button>
+        <Dialog title={h("host.deleteTitle")} onClose={close}>
+          <p>{h("host.deleteBody")}</p>
+          <Field label={t("home.code")} hint={h("host.deleteCode")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
+          <Button look="danger" disabled={code.trim().toUpperCase() !== roomCode || deleting} onClick={() => (close(), remove())}>{h("host.deleteAction")}</Button>
           <Button look="ghost" onClick={close}>{t("cancel")}</Button>
         </Dialog>
       )}

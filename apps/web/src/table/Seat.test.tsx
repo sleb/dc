@@ -9,12 +9,35 @@ import type { Base, SeatModel } from "./selectTable";
 // colour nor motion: a visible glyph (crown, check) where there is one, always screen-reader text and a `title`.
 const model = (o: Partial<SeatModel> = {}): SeatModel => ({
   id: pid(1), name: "Quinn", score: 3, status: "active", joinOrder: 1, isHost: false, isJudge: false, isViewer: false, leader: false,
-  departure: null, progress: null, slot: 1, played: false, ...o,
+  departure: null, progress: null, slot: 1, played: false, sittingOut: false, ...o,
 });
 const compact = (seat: SeatModel, base: Base) => {
   const { container } = render(<ol><Seat seat={seat} base={base} at={{ x: 14, y: 88 }} density="compact" /></ol>);
   return container.querySelector<HTMLElement>("li[data-seat]")!;
 };
+
+describe("judge spotlight (V9)", () => {
+  test("the judge is spotlit while submitting and judging, at both densities, and never elsewhere", () => {
+    for (const density of ["full", "compact"] as const) {
+      for (const base of ["submitting", "judging"] as const) {
+        const { container } = render(<ol><Seat seat={model({ isJudge: true })} base={base} at={{ x: 14, y: 88 }} density={density} /></ol>);
+        const li = container.querySelector<HTMLElement>("li[data-seat]")!;
+        expect([density, base, li.getAttribute("data-spotlight")]).toEqual([density, base, "judge"]);
+        expect(li.className).toContain("ring-fg");
+      }
+      const { container } = render(<ol><Seat seat={model({ isJudge: true })} base="writing" at={{ x: 14, y: 88 }} density={density} /></ol>);
+      expect(container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
+      const plain = render(<ol><Seat seat={model()} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
+      expect(plain.container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
+      // A judge who left keeps no spotlight (review 4908998656) and falls back to the muted border.
+      const gone = render(<ol><Seat seat={model({ isJudge: true, status: "left", departure: { round: 2, withdrawn: false } })} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
+      const left = gone.container.querySelector("li[data-seat]")!;
+      expect([density, left.getAttribute("data-spotlight")]).toEqual([density, null]);
+      expect(left.className).toContain("border-muted");
+      expect(left.className).not.toContain("ring-fg");
+    }
+  });
+});
 
 describe("compact seat (C1)", () => {
   test("a plate with a glyph tile, name, score, caption text, sized by the one compact size", () => {
@@ -68,7 +91,7 @@ describe("compact seat markers (C2, C3, C4)", () => {
   test("C3 a seat that has played shows a check, an outline, sr-only Played, a title and a face-down card while submitting", () => {
     const li = compact(model({ played: true }), "submitting");
     expect(li.querySelector("[data-glyph='check']")!.getAttribute("aria-hidden")).toBe("true");
-    expect(li.querySelector("[data-seat-tile]")!.className).toContain("ring-2");
+    expect(li.querySelector("[data-outline]")!.className).toContain("ring-2");
     expect(li.querySelector("[data-caption]")!.textContent).toBe("Played");
     expect(li.getAttribute("title")).toContain("Played");
     expect(li.querySelector("[data-facedown]")!.getAttribute("aria-hidden")).toBe("true");

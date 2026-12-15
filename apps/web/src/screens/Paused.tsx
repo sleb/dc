@@ -22,12 +22,12 @@ export function Paused() {
         <Title>{round ? t("round.heading", { n: round.number }) : t("round.paused")}</Title>
         <div className="flex items-center gap-2">
           <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
-          <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+          <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
         </div>
       </header>
       <p>{t("round.paused")}</p>
       <PauseReason view={player} writer={false} />
-      {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="underline">{t("pause.hostConsole")}</Link>}
+      {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("pause.hostConsole")}</Link>}
       <JudgeLine view={player} />
       <GreenCard view={player} />
       {sharing && <ShareSheet gameId={game.gameId} roomCode={player.you.roomCode} onClose={() => setSharing(false)} />}

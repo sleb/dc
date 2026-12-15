@@ -20,7 +20,7 @@ export function JudgingWait() {
     <Screen id="judgingWait" round={round.number}>
       <header className="flex items-start justify-between gap-2">
         <Title>{t("round.judging", { n: round.number })}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+        <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
       </header>
       <GreenCard view={player} />
       <div role="group" className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>

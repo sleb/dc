@@ -1,11 +1,11 @@
 // The motion queue (LLD 7 section 7.1a, Timing; #163). Pure: it orders views by (`version`, `viewsRev`) lexicographically, keeps the
 // previous view, and asks `play` to start the plan for a newer one. One plan at a time and no backlog: a newer view finishes the
 // running plan first, a lower pair is dropped and an equal one plays nothing.
-import type { GameViewLoose } from "@dc/contracts";
+import type { GameViewLoose, RoundDocLoose } from "@dc/contracts";
 import type { ConnState } from "../game/viewReducer";
 import { capPlan, planMotion, type Plan } from "./plan";
 
-export type Offer = { view: GameViewLoose | null; viewsRev: number; confirmed: boolean; conn: ConnState; roundDoc?: unknown };
+export type Offer = { view: GameViewLoose | null; viewsRev: number; confirmed: boolean; conn: ConnState; roundDoc?: RoundDocLoose | null };
 export type Handle = { finish(): void };
 
 /**

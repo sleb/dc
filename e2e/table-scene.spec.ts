@@ -150,7 +150,10 @@ test("the felt is a circle at 390x844 and 1280x720", async ({ page }, testInfo) 
     const felt = (await page.locator("[data-felt]").boundingBox())!;
     expect(Math.abs(felt.width - felt.height), `${width}x${height} felt ${felt.width}x${felt.height}`).toBeLessThanOrEqual(1);
     expect(felt.width).toBeLessThanOrEqual(480 + 1);
-    expect(await page.locator("[data-felt]").evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).not.toBe("0px");
+    // 6.9: the wrapper is a plain square box; the visible surface carries the circle and the felt fill.
+    const surface = (await page.locator("[data-felt-surface]").boundingBox())!;
+    expect(Math.abs(surface.width - felt.width), `${width}x${height} surface ${surface.width} wrapper ${felt.width}`).toBeLessThanOrEqual(1);
+    expect(await page.locator("[data-felt-surface]").evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).not.toBe("0px");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`table-${width}x${height}.png`) });
     await testInfo.attach(`table-${width}x${height}`, { path: testInfo.outputPath(`table-${width}x${height}.png`), contentType: "image/png" });

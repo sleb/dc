@@ -16,7 +16,7 @@ export function SitOut() {
     <Screen id="sitOut" round={round.number}>
       <header className="flex items-start justify-between gap-2">
         <Title>{t("round.heading", { n: round.number })}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="underline">{t("screen.me")}</Link>
+        <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
       </header>
       <JudgeLine view={player} />
       <GreenCard view={player} />

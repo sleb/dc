@@ -2,6 +2,7 @@
 // it offers it to the queue, which plays the plan on the stage, and it exposes the skip handlers for the scene root. Reduced motion
 // (the `useReducedMotion` hook, the only reader of the media query and the setting) finishes everything at once.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import type { RoundDocLoose } from "@dc/contracts";
 import { useGame } from "../game/GameSession";
 import { useReducedMotion } from "../table/useReducedMotion";
 import { createMotionQueue } from "./queue";
@@ -41,6 +42,10 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
   const viewsRev = useGame((s) => s.viewsRev);
   const confirmed = useGame((s) => s.confirmed);
   const conn = useGame((s) => s.conn);
+  // The resolved round doc, for the winner lift (LLD 7 section 7.1a, Scene result); it arrives after the view, so a faster view
+  // skips the lift and the next offer is the same pair, which plays nothing.
+  const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
+  const roundDoc = useGame((s): RoundDocLoose | null => (resolved === 0 ? null : s.rounds.get(resolved) ?? null));
   const reduced = useReducedMotion();
   const injected = useContext(MotionDepsContext);
   const latest = useRef({ reduced, injected });
@@ -64,9 +69,9 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
     offered.current = view;
     if (changed) queue.current!.finish();
     const boxes = root.current !== null && changed ? seatBoxes(root.current, rect) : null;
-    queue.current!.offer({ view, viewsRev, confirmed, conn });
+    queue.current!.offer({ view, viewsRev, confirmed, conn, roundDoc });
     if (boxes !== null) before.current = boxes;
-  }, [view, viewsRev, confirmed, conn]);
+  }, [view, viewsRev, confirmed, conn, roundDoc]);
   useEffect(() => {
     if (reduced) queue.current!.finish();
   }, [reduced]);

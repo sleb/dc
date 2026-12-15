@@ -1,6 +1,6 @@
 // The only place under table/ that reads the view (LLD 7 section 7.1a). It names exactly the #144 whitelist and the named
-// additions: phase, paused, audience, target, resolved, round.number / phase / judgeId / submittedBy, and per player id,
-// name, score, status, joinOrder, isHost, departure, progress, plus the viewer's own id. Nothing private is read, so
+// additions: phase, paused, audience, target, resolved, round.number / phase / judgeId / submittedBy / reveal, and per player id,
+// name, score, status, joinOrder, isHost, departure, progress, plus the viewer's own id and turn (6.8's sit-out seat). Nothing private is read, so
 // nothing private can reach a seat (the source guard in guard.test.ts enforces it).
 import type { GameViewLoose } from "@dc/contracts";
 import { isLeader, topScore } from "../game/leaders";
@@ -10,6 +10,10 @@ export type Base = "lobby" | "writing" | "submitting" | "judging" | "over";
 export type Layer = "pause" | "departure" | "spectator";
 export type Departure = { round: number | null; withdrawn: boolean };
 export type Progress = { saved: { red: number; green: number }; target: { red: number; green: number } };
+/** A face-up card in the felt's pool: its submission id (the flip key) and its public text. No seat, ever. */
+export type PoolCard = { submissionId: string; text: string };
+/** The seat-less central pool (LLD 7 section 7.1a): face-down cards while submitting, the reveal in reveal order while judging. */
+export type Pool = { faceDown: number; faceUp: PoolCard[] };
 
 export type SeatModel = {
   id: string;
@@ -28,6 +32,8 @@ export type SeatModel = {
   leader: boolean;
   /** In `round.submittedBy`: a face-down card is in the pool. */
   played: boolean;
+  /** The viewer's own seat while `you.turn` is `sit_out` (#165): dealt in next round, with no card this round. */
+  sittingOut: boolean;
 };
 
 export type TableModel = {
@@ -42,6 +48,10 @@ export type TableModel = {
   round: { number: number; phase: string } | null;
   /** The round's green card, public to everyone: drawn small on the felt (#163). */
   green: { id: string; text: string } | null;
+  /** The felt's central pool (#164): face-down cards or the public reveal, never a seat. */
+  pool: Pool;
+  /** ENDED, not FINISHED: the finished game keeps its result card for the final lift until the fold ends (#166). */
+  ended: boolean;
 };
 
 const baseOf = (phase: string, roundPhase: string | undefined): Base =>
@@ -55,6 +65,8 @@ export function selectTable(view: GameViewLoose): TableModel | null {
   if (view.kind !== "live") return null;
   const { slotOf, displaced, n } = assignSlots(view.players);
   const viewerId = view.audience === "player" ? view.you.playerId : null;
+  // The sit-out state is the viewer's own turn only (the #144 list already carries it); no other seat knows who sits out beyond `status`.
+  const sittingOut = view.audience === "player" && view.you.turn === "sit_out";
   const judgeId = view.round?.judgeId ?? null;
   const played = new Set(view.round?.submittedBy ?? []);
   const top = topScore(view.players);
@@ -63,7 +75,7 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     .map((p): SeatModel => ({
       id: p.id, name: p.name, score: p.score, status: p.status, joinOrder: p.joinOrder, isHost: p.isHost,
       isJudge: p.id === judgeId, isViewer: p.id === viewerId, departure: p.departure, progress: p.progress,
-      slot: slotOf.get(p.id)!, leader: isLeader(p, top), played: played.has(p.id),
+      slot: slotOf.get(p.id)!, leader: isLeader(p, top), played: played.has(p.id), sittingOut: sittingOut && p.id === viewerId,
     }))
     .sort((a, b) => a.slot - b.slot);
   const spectating = view.audience === "spectator" || (view.audience === "host" && view.phase !== "LOBBY");
@@ -72,10 +84,19 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     ...(seats.some((s) => s.departure !== null) ? (["departure"] as const) : []),
     ...(spectating ? (["spectator"] as const) : []),
   ];
+  // The pool reads `submittedBy` (a count) and `reveal` (ids and public text) only; a pool card never carries a seat. The
+  // reveal is public when judging starts (decision #175(a), KEEP).
+  const base = baseOf(view.phase, view.round?.phase);
+  const pool: Pool = {
+    faceDown: base === "submitting" ? view.round?.submittedBy.length ?? 0 : 0,
+    faceUp: base === "judging"
+      ? (view.round?.reveal ?? []).map((c) => ({ submissionId: c.submissionId, text: c.text }))
+      : [],
+  };
   return {
-    base: baseOf(view.phase, view.round?.phase), layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
+    base, layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
-    green: view.round?.green ?? null,
+    green: view.round?.green ?? null, pool, ended: view.phase === "ENDED",
   };
 }

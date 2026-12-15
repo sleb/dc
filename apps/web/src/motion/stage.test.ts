@@ -126,11 +126,13 @@ describe("stage in place motions", () => {
     expect(calls[0]!.keyframes.map((k) => k["transform"])).toEqual(["translate(60px, 30px)", "translate(0px, 0px)"]);
   });
 
-  test("a meter motion animates the fill's width between the two ratios", () => {
+  test("a meter motion animates the fill's scaleX between the two ratios", () => {
     const seat = el(`<li data-seat-id="p_a"><div data-meter-fill></div></li>`);
     playPlan([{ step: "scene", motions: [{ kind: "meter", id: "p_a", from: 0.2, to: 0.5, delay: 0, duration: 200, easing: "ease-out" }] }], deps());
     expect(calls[0]!.el).toBe(seat.querySelector("[data-meter-fill]")!);
-    expect(calls[0]!.keyframes.map((k) => k["width"])).toEqual(["20%", "50%"]);
+    // React's inline width is already `to`, so the scale is relative to it: from/to -> 1, never from -> to (a double scale).
+    expect(calls[0]!.keyframes.map((k) => k["transform"])).toEqual(["scaleX(0.4)", "scaleX(1)"]);
+    expect(calls[0]!.keyframes.some((k) => "width" in k)).toBe(false);
   });
 
   test("a green flip needs the felt's green box; with none it plays nothing", () => {
@@ -138,5 +140,241 @@ describe("stage in place motions", () => {
     playPlan([{ step: "green", motions: [{ kind: "greenFlip", delay: 0, duration: 400, easing: "ease-in-out" }] }], deps());
     expect(calls).toHaveLength(0);
     expect(layer.children).toHaveLength(0);
+  });
+});
+
+// A5 (#166; LLD 7 section 7.1a, Motion and Skip): every scripted tween animates only `transform` and `opacity`, never a
+// layout property, and every box is read before the first animation is scheduled, so one plan cannot interleave reads and
+// writes (layout thrash). Reduced motion draws nothing (above).
+describe("stage motion properties and read/write order (A5)", () => {
+  function fullScene() {
+    const felt = el(`<div data-felt><div data-felt-surface></div></div>`);
+    const surface = felt.querySelector("[data-felt-surface]")!;
+    const green = el(`<div data-area="green"></div>`);
+    const pool = el(`<div data-area="pool"></div>`);
+    const card = el(`<button data-card-id="c0"></button>`);
+    const poolCard = el(`<div data-pool-card="" data-pool-facedown></div>`, pool);
+    const revealCard = el(`<div data-pool-card="c_s0"></div>`, pool);
+    const result = el(`<div data-result-card="c_w"></div>`);
+    const list = el(`<ol data-seat-list></ol>`);
+    const a = el(`<li data-seat data-seat-id="p_a"><span data-avatar-fade></span><span data-outline></span><span data-score></span></li>`);
+    const b = el(`<li data-seat data-seat-id="p_b"><span data-avatar-fade></span><div data-meter-fill></div></li>`);
+    const c = el(`<li data-seat data-seat-id="p_c"><span data-avatar-fade></span></li>`);
+    const gone = el(`<li data-seat data-seat-id="p_d" data-departed><span data-avatar-fade></span></li>`);
+    const boxesIn: Array<[Element, Box]> = [
+      [felt, { left: 10, top: 10, width: 300, height: 300 }],
+      [surface, { left: 10, top: 10, width: 300, height: 300 }],
+      [green, { left: 150, top: 100, width: 80, height: 112 }],
+      [pool, { left: 140, top: 300, width: 120, height: 60 }],
+      [card, { left: 20, top: 600, width: 300, height: 90 }],
+      [poolCard, { left: 160, top: 320, width: 24, height: 34 }],
+      [revealCard, { left: 200, top: 320, width: 24, height: 34 }],
+      [result, { left: 0, top: 0, width: 300, height: 90 }],
+      [list, { left: 0, top: 0, width: 390, height: 390 }],
+      [a, { left: 20, top: 500, width: 90, height: 120 }],
+      [b, { left: 200, top: 500, width: 90, height: 120 }],
+      [c, { left: 300, top: 500, width: 90, height: 120 }],
+    ];
+    for (const [node, box] of boxesIn) boxes.set(node, box);
+    return { a, b, c, felt, surface, gone };
+  }
+  const t = { delay: 0, duration: 200, easing: "ease-out" } as const;
+  const fullPlan = (): Plan => [
+    { step: "departure", motions: [{ kind: "departFade", id: "p_c", ...t }, { kind: "dissolve", ...t }] },
+    { step: "scene", motions: [{ kind: "fade", ...t }, { kind: "seatFade", id: "p_b", ...t }, { kind: "dim", on: true, ...t }, { kind: "glide", id: "p_a", ...t }, { kind: "meter", id: "p_b", from: 0.2, to: 0.5, ...t }] },
+    { step: "result", motions: [{ kind: "winnerLift", submissionId: "c_w", ...t }, { kind: "scoreTick", id: "p_a", ...t }] },
+    { step: "green", motions: [{ kind: "greenFlip", ...t }] },
+    { step: "deal", motions: [deal(0)] },
+    { step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, ...t }] },
+    { step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, ...t }] },
+    { step: "fold", motions: [{ kind: "fold", ...t }] },
+  ];
+
+  test("every keyframe of a full plan names only transform and opacity", () => {
+    fullScene();
+    playPlan(fullPlan(), deps());
+    expect(calls.length).toBeGreaterThan(8);
+    for (const call of calls) {
+      for (const frame of call.keyframes) expect(Object.keys(frame).filter((k) => k !== "offset" && k !== "easing")).toEqual(Object.keys(frame).filter((k) => k === "transform" || k === "opacity"));
+    }
+  });
+
+  test("every box is read before the first animation is scheduled", () => {
+    const { a } = fullScene();
+    const log: string[] = [];
+    const reading = (el2: Element): Box => {
+      log.push("rect");
+      return boxes.get(el2) ?? { left: 0, top: 0, width: 0, height: 0 };
+    };
+    const writing = (el2: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions): Anim => {
+      log.push("animate");
+      return animate(el2, keyframes, options);
+    };
+    const plan: Plan = [
+      { step: "scene", motions: [{ kind: "glide", id: "p_a", ...t }, { kind: "fade", ...t }] },
+      { step: "green", motions: [{ kind: "greenFlip", ...t }] },
+      { step: "deal", motions: [deal(0)] },
+      { step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, ...t }] },
+      { step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, ...t }] },
+      { step: "result", motions: [{ kind: "scoreTick", id: "p_a", ...t }] },
+      { step: "fold", motions: [{ kind: "fold", ...t }] },
+    ];
+    boxes.set(a, { left: 20, top: 500, width: 90, height: 120 });
+    playPlan(plan, { ...deps(), rect: reading, animate: writing, before: new Map([["p_a", { left: 40, top: 500, width: 90, height: 120 }]]) });
+    expect(log.filter((x) => x === "rect").length).toBeGreaterThan(2);
+    expect(log.indexOf("animate")).toBeGreaterThan(log.lastIndexOf("rect"));
+  });
+
+  test("a pause dims the felt surface, every present avatar and every played outline, and never the seat list or a departure", () => {
+    const { a, b, c, felt, surface, gone } = fullScene();
+    playPlan([{ step: "scene", motions: [{ kind: "dim", on: true, ...t }] }], deps());
+    const targets = calls.map((call) => call.el);
+    for (const el2 of [surface, a.querySelector("[data-avatar-fade]"), b.querySelector("[data-avatar-fade]"), c.querySelector("[data-avatar-fade]"), a.querySelector("[data-outline]")]) expect(targets).toContain(el2!);
+    // The felt wrapper holds the green card and the pool's text: it is not a dim target. A departing avatar owns its own
+    // committed fade, so the dim skips it rather than suppressing the departure tween.
+    expect(targets).not.toContain(felt);
+    expect(targets).not.toContain(gone.querySelector("[data-avatar-fade]"));
+    expect(targets).not.toContain(root.querySelector("[data-seat-list]"));
+    expect(calls.every((call) => call.keyframes.every((frame) => Object.keys(frame).every((k) => k === "opacity")))).toBe(true);
+  });
+});
+
+// Follow-up 7691659215 (6.9): the FINISHED view keeps React's folded end state, but the last lift and tick must be visible.
+// The stage holds the felt at opacity 1 from the plan's start until the fold begins, then the fold fades 1 to 0; without a
+// result step (ENDED) or off the over base the hold is not added. Happy-dom has no CSS, so visibility here is the felt's
+// animation interval covering the result step and starting at 0.
+describe("the final lift is visible on the over base (follow-up 7691659215)", () => {
+  const result = (duration: number): Motion => ({ kind: "winnerLift", submissionId: "c_w", delay: 0, duration, easing: "ease-out" });
+  const fold = (): Motion => ({ kind: "fold", delay: 0, duration: 400, easing: "ease-out" });
+  const feltCalls = () => calls.filter((call) => call.el === root.querySelector("[data-felt]"));
+  beforeEach(() => {
+    root.setAttribute("data-base", "over");
+    const felt = el(`<div data-felt></div>`);
+    el(`<div data-result-card="c_w"></div>`);
+    boxes.set(felt, { left: 0, top: 0, width: 300, height: 300 });
+    boxes.set(root.querySelector("[data-result-card='c_w']")!, { left: 0, top: 0, width: 300, height: 90 });
+  });
+
+  test("a result step on the over base holds the felt at opacity 1 until the fold, which fades 1 to 0", () => {
+    playPlan([{ step: "result", motions: [result(500)] }, { step: "fold", motions: [fold()] }], deps());
+    const [hold, collapse] = feltCalls();
+    expect(hold!.keyframes).toEqual([{ opacity: 1 }, { opacity: 1 }]);
+    expect(hold!.options.delay).toBe(0);
+    expect(hold!.options.duration).toBe(500);
+    expect(collapse!.keyframes.map((k) => k["opacity"])).toEqual([1, 0]);
+    expect(collapse!.options.delay).toBe(500);
+  });
+
+  test("the hold covers every step before the fold, so the lift and tick play over a visible table", () => {
+    playPlan([{ step: "result", motions: [result(500)] }, { step: "green", motions: [{ kind: "greenFlip", delay: 0, duration: 400, easing: "ease-in-out" }] }, { step: "fold", motions: [fold()] }], deps());
+    const [hold, collapse] = feltCalls();
+    expect(hold!.options.duration).toBe(900);
+    expect(collapse!.options.delay).toBe(900);
+  });
+
+  test("no hold without a result step (ENDED), and none off the over base", () => {
+    playPlan([{ step: "fold", motions: [fold()] }], deps());
+    expect(feltCalls()).toHaveLength(1);
+    root.setAttribute("data-base", "judging");
+    calls.length = 0;
+    playPlan([{ step: "result", motions: [result(500)] }, { step: "fold", motions: [fold()] }], deps());
+    expect(feltCalls()).toHaveLength(1);
+  });
+});
+
+describe("stage plays, reveal and result", () => {
+  const seat = (id: string, box: Box) => {
+    const node = el(`<li data-seat data-seat-id="${id}"><div data-avatar-fade></div><div><span data-score>Score 3</span></div></li>`);
+    boxes.set(node, box);
+    return node;
+  };
+  const pool = (id: string, box: Box) => {
+    const node = el(`<div data-pool-card="${id}"${id === "" ? " data-pool-facedown" : ""}></div>`, root.querySelector("[data-area='pool']") ?? el(`<div data-area="pool"></div>`));
+    boxes.set(node, box);
+    return node;
+  };
+  const poolArea = () => boxes.set(root.querySelector("[data-area='pool']") ?? el(`<div data-area="pool"></div>`), { left: 150, top: 320, width: 100, height: 60 });
+
+  test("a seat-to-pool flight is drawn over the pool card, from the seat's centre, with no seat attribute and no text", () => {
+    const s = seat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    pool("", { left: 160, top: 320, width: 24, height: 34 });
+    const motion: Motion = { kind: "poolArrive", id: "p_a", index: 0, delay: 60, duration: 300, easing: "ease-out" };
+    playPlan([{ step: "pool", motions: [motion] }], deps());
+    const node = layer.querySelector<HTMLElement>("[data-flight='pool']")!;
+    expect(node).not.toBeNull();
+    expect([node.style.left, node.style.top, node.style.width, node.style.height]).toEqual(["160px", "320px", "24px", "34px"]);
+    expect(node.textContent).toBe("");
+    expect(node.getAttributeNames().filter((a) => /seat|player|owner/.test(a))).toEqual([]);
+    expect(node.closest("[data-seat]")).toBeNull();
+    expect(node).not.toBe(s);
+    const call = calls.find((c) => c.el === node)!;
+    expect(call.options.delay).toBe(60);
+    expect(call.options.duration).toBe(300);
+    // From the seat's centre (65, 660) to the card's centre (172, 337): the first keyframe is that offset.
+    expect(call.keyframes[0]!["transform"]).toContain("translate(-107px, 323px)");
+    call.anim.onfinish!();
+    expect(layer.querySelectorAll("[data-flight='pool']")).toHaveLength(0);
+  });
+
+  test("a card or seat with no box gets no flight", () => {
+    playPlan([{ step: "pool", motions: [{ kind: "poolArrive", id: "p_gone", index: 0, delay: 0, duration: 300, easing: "ease-out" }] }], deps());
+    expect(layer.children).toHaveLength(0);
+  });
+
+  // Review 4908998307: a face-up reveal card at the arrival slot must never receive a seat flight (WC5); the pool rebuild
+  // replaces the face-down cards, so a flight over one would pair a seat with a card before pickWinner.
+  test("a pool arrival ignores a face-up card at that slot, so a race cannot pair a seat with a revealed card", () => {
+    seat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    pool("c_s0", { left: 160, top: 320, width: 24, height: 34 });
+    playPlan([{ step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, delay: 0, duration: 300, easing: "ease-out" }] }], deps());
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("a reveal flip is drawn over the pool card keyed by its submission id, never by its index, 300 ms ease-in-out", () => {
+    pool("c_s9", { left: 40, top: 330, width: 24, height: 34 });
+    pool("c_s0", { left: 120, top: 330, width: 24, height: 34 });
+    playPlan([{ step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, delay: 120, duration: 300, easing: "ease-in-out" }] }], deps());
+    const node = layer.querySelector<HTMLElement>("[data-motion='reveal-flip']")!;
+    expect([node.style.left, node.style.top]).toEqual(["120px", "330px"]);
+    const call = calls.find((c) => c.el === node)!;
+    expect(call.options.easing).toBe("ease-in-out");
+    expect(call.options.delay).toBe(120);
+    expect(String(call.keyframes[0]!["transform"])).toContain("rotateY(90deg)");
+    call.anim.onfinish!();
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("a winner lift tweens the result card up into place; a score tick pops the rising seat's score only", () => {
+    const result = el(`<div data-result-card="c_w"></div>`, root);
+    const rising = seat("p_a", { left: 0, top: 0, width: 90, height: 120 });
+    const falling = seat("p_b", { left: 0, top: 0, width: 90, height: 120 });
+    playPlan([{ step: "result", motions: [
+      { kind: "winnerLift", submissionId: "c_w", delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "scoreTick", id: "p_a", delay: 500, duration: 250, easing: "ease-out" },
+    ] }], deps());
+    const lift = calls.find((c) => c.el === result)!;
+    expect(lift.options.duration).toBe(500);
+    expect(String(lift.keyframes[0]!["transform"])).toContain("translateY(28px)");
+    const tick = calls.filter((c) => c.el === rising.querySelector("[data-score]") || c.el === falling.querySelector("[data-score]"));
+    expect(tick.map((c) => c.el)).toEqual([rising.querySelector("[data-score]")!]);
+    expect(tick[0]!.keyframes.map((k) => k["transform"])).toEqual(["scale(1)", "scale(1.2)", "scale(1)"]);
+    expect(tick[0]!.options.delay).toBe(500);
+    expect(tick[0]!.options.duration).toBe(250);
+  });
+
+  test("a departure fades the avatar's opacity into the committed grey and a withdrawn card dissolves in the pool, never toward a seat", () => {
+    const gone = seat("p_c", { left: 0, top: 0, width: 90, height: 120 });
+    poolArea();
+    playPlan([{ step: "departure", motions: [
+      { kind: "departFade", id: "p_c", delay: 0, duration: 250, easing: "ease-out" },
+      { kind: "dissolve", delay: 0, duration: 250, easing: "ease-out" },
+    ] }], deps());
+    const fade = calls.find((c) => c.el === gone.querySelector("[data-avatar-fade]"))!;
+    expect(fade.keyframes).toEqual([{ opacity: 1 }, { opacity: 0.6 }]);
+    const node = layer.querySelector<HTMLElement>("[data-motion='dissolve']")!;
+    expect([node.style.left, node.style.top]).toEqual(["150px", "320px"]);
+    expect(node.getAttributeNames().filter((a) => /seat|player|owner/.test(a))).toEqual([]);
+    expect(String(calls.find((c) => c.el === node)!.keyframes[0]!["transform"] ?? "")).toBe("");
+    expect(layer.children).toHaveLength(1);
   });
 });

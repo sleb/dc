@@ -10,18 +10,20 @@ test.slow();
 
 const COUNTERS = `(() => {
   const w = window;
-  w.__motion = { deal: 0, flip: 0 };
+  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 };
   const count = (node) => {
     if (!(node instanceof Element)) return;
     const hit = (el, sel) => el.matches(sel) ? 1 : 0;
     w.__motion.deal += hit(node, '[data-flight="deal"]') + node.querySelectorAll('[data-flight="deal"]').length;
     w.__motion.flip += hit(node, '[data-motion="green-flip"]') + node.querySelectorAll('[data-motion="green-flip"]').length;
+    w.__motion.pool += hit(node, '[data-flight="pool"]') + node.querySelectorAll('[data-flight="pool"]').length;
+    w.__motion.reveal += hit(node, '[data-motion="reveal-flip"]') + node.querySelectorAll('[data-motion="reveal-flip"]').length;
   };
   const start = () => new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
   start();
 })();`;
 
-type Counts = { deal: number; flip: number };
+type Counts = { deal: number; flip: number; pool: number; reveal: number };
 const counts = (page: Page): Promise<Counts> => page.evaluate(() => (window as unknown as { __motion: Counts }).__motion);
 
 async function arm(page: Page, reduced: boolean): Promise<void> {
@@ -66,4 +68,104 @@ test("MO20 reduced motion shows the same end state with no flight and no flip", 
   const [ana, sam] = [await device(), await device()];
   for (const p of [page, ana, sam]) await arm(p, true);
   await roundStart(page, ana, sam, true);
+});
+
+// MO21 and MO22 (#164; LLD 7 section 7.1a, Scenes submitting, judging and result; Anonymity): one judged round at 390x844,
+// from the first play to the result. A play flies to the seat-less pool and the judge's reveal flips face-up in reveal order with
+// no author on any card. Reduced motion shows the same end state with no flight or flip. Three phones are needed: a judged
+// round takes MIN_PLAYERS=3 (gameplay.md), so the viewer and the judge are asserted and the third player makes the round legal.
+const PHONE = { width: 390, height: 844 };
+const NAMES = ["Maya", "Ana", "Sam"];
+
+const reset = (page: Page): Promise<void> => page.evaluate(() => {
+  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 };
+});
+
+async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
+  for (const p of pages) {
+    await p.setViewportSize(PHONE);
+    await arm(p, reduced);
+  }
+  const [host, ana, sam] = pages as [Page, Page, Page];
+  await signInAsHost(host);
+  const game = await createGame(host, NAMES[0]!, { target: 2 });
+  await joinByCode(ana, game.code, NAMES[1]!);
+  await joinByCode(sam, game.code, NAMES[2]!);
+  await host.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) {
+    await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+    await reset(p);
+  }
+  // Every non-judge plays one card; the judge does not.
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible())) continue;
+    await p.locator('[role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+  }
+  let judge!: Page;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const reveal = judge.locator('[data-screen="judgeReveal"]');
+  const cards = reveal.locator("[data-submission-id]");
+  const count = await cards.count();
+  expect(count).toBeGreaterThan(0);
+  // Anonymity (AC2, AC3): no card carries a name or a player id, for the judge or for anyone else. The ids come from the
+  // seat list, so this matches whatever the emulator minted rather than a fixture prefix.
+  const people = await judge.locator("ol[aria-label='Seats at the table'] [data-seat-id]").evaluateAll((els) => els.map((el) => el.getAttribute("data-seat-id")!));
+  expect(people.length).toBe(3);
+  for (let i = 0; i < count; i++) {
+    const html = await cards.nth(i).evaluate((el) => el.outerHTML);
+    for (const name of NAMES) expect(html, "a judging card names its author").not.toContain(name);
+    for (const id of people) expect(html, "a judging card carries a player id").not.toContain(id);
+    expect(html).not.toContain("data-seat-id");
+  }
+  // The felt's pool is the same reveal, face up, in reveal order and without an owner: the same submission ids, in order.
+  const felt = judge.locator("[data-area='pool'] [data-pool-card]");
+  await expect(felt).toHaveCount(count, { timeout: 30_000 });
+  const feltIds = await felt.evaluateAll((els) => els.map((el) => el.getAttribute("data-pool-card")));
+  const screenIds = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-submission-id")));
+  expect(feltIds).toEqual(screenIds);
+  const feltHtml = (await felt.evaluateAll((els) => els.map((el) => el.outerHTML))).join("");
+  for (const id of people) expect(feltHtml, "a felt pool card carries a player id").not.toContain(id);
+  for (const p of pages) {
+    const seen = await counts(p);
+    if (reduced) expect([seen.pool, seen.reveal], "no flight or flip under reduced motion").toEqual([0, 0]);
+    else {
+      expect(seen.pool, "a play flies to the pool at least once per page").toBeGreaterThanOrEqual(1);
+      expect(seen.reveal, "the reveal flips at least once per page").toBeGreaterThanOrEqual(1);
+    }
+  }
+  await reveal.locator('[role="radio"]').first().click();
+  await judge.getByRole("button", { name: /^Pick "/ }).click();
+  // The result: the round doc arrives, the toast names the round and no card names an author.
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator("[data-result]").isVisible().catch(() => false)) return true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  for (const p of pages) {
+    const panel = p.locator("[data-result]");
+    if (!(await panel.isVisible().catch(() => false))) continue;
+    await expect(panel).toContainText("Round 1");
+    await expect(panel.locator("[data-seat-id]")).toHaveCount(0);
+  }
+  for (const p of pages) {
+    await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0, { timeout: 10_000 });
+    await expect.poll(() => p.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
+  }
+}
+
+test("MO21 a play flies to the pool, the judge's reveal flips face up and the pick lands at 390x844", async ({ page, device }) => {
+  await judgedRound([page, await device(), await device()], false);
+});
+
+test("MO22 reduced motion: the same judging end state with no flight or flip at 390x844", async ({ page, device }) => {
+  await judgedRound([page, await device(), await device()], true);
 });

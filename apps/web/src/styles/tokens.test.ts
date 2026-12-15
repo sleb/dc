@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-// A1 (WC12, LLD 7 section 9.1): every token pair the screens use meets WCAG 2.1 contrast. The values come from the real
-// stylesheet, so a token changed without rechecking its pairs fails here.
+// A4 (#166; WC12, LLD 7 section 9.1 and 7.1a): every pair the table draws meets WCAG 2.1 contrast, in both schemes: the
+// seat, its badges, the compact plate's text, glyphs, outline and ring, the green and pool cards, and the paused outline.
+// The values come from the real stylesheet, so a token changed without rechecking its pairs fails here. The felt and its
+// edge are decorative (`aria-hidden`, pinned by TableScene tests) so 1.4.11 does not apply to them (recorded deviation);
+// `sprite.test.ts` keeps the system-dark-equals-explicit-dark equality.
 const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
 
 const declarations = (block: string): Map<string, string> => {
@@ -23,7 +26,9 @@ function blockAfter(source: string, marker: string): string {
 }
 
 const light = declarations(blockAfter(css, "@theme"));
-const dark = new Map([...light, ...declarations(blockAfter(css, "@media (prefers-color-scheme: dark)"))]);
+// The explicit dark block only: `sprite.test.ts` owns the system-dark-equals-explicit-dark equality (one parser, not two).
+const explicitDark = declarations(blockAfter(css, ':root[data-theme="dark"]'));
+const dark = new Map([...light, ...explicitDark]);
 
 const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const luminance = (hex: string): number => {
@@ -34,16 +39,27 @@ const contrast = (a: string, b: string): number => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 };
+/** `fg` painted at `alpha` over `bg` (the pause dim), as the browser composites it. */
+const over = (fg: string, bg: string, alpha: number): string =>
+  `#${[1, 3, 5].map((i) => Math.round(parseInt(fg.slice(i, i + 2), 16) * alpha + parseInt(bg.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, "0")).join("")}`;
 const token = (scheme: Map<string, string>, name: string): string => {
   const value = scheme.get(name);
   if (!value) throw new Error(`token ${name} is not in the stylesheet`);
   return value;
 };
 
-const TEXT_PAIRS = [["fg", "bg"], ["muted", "bg"], ["danger", "bg"], ["card-red-text", "card-red"], ["card-green-text", "card-green"]] as const;
-const UI_PAIRS = [["focus", "bg"]] as const;
+/** Text: 4.5:1. Seat text (`fg`, `muted`), badges and captions, the cards and the error line. */
+const TEXT_PAIRS = [
+  ["fg", "bg"], ["muted", "bg"], ["danger", "bg"],
+  ["fg", "seat"], ["muted", "seat"], ["card-red-text", "card-red"], ["card-green-text", "card-green"],
+] as const;
+/** Non-text: 3:1. Focus, the viewer ring, the judge ring, glyphs and the played outline (`fg`), badge borders (`muted`). */
+const UI_PAIRS = [
+  ["focus", "bg"], ["focus", "seat"], ["fg", "seat"], ["muted", "seat"],
+  ["card-red-text", "card-red"], ["card-green-text", "card-green"],
+] as const;
 
-describe("token contrast (A1, LLD 7 section 9.1)", () => {
+describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
     for (const [fg, bg] of TEXT_PAIRS) {
       test(`${scheme}: ${fg} on ${bg} meets 4.5:1`, () => {
@@ -55,5 +71,12 @@ describe("token contrast (A1, LLD 7 section 9.1)", () => {
         expect(contrast(token(tokens, a), token(tokens, b))).toBeGreaterThanOrEqual(3);
       });
     }
+    // The pause dims only the decorative felt surface, the avatars and the played outline. The outline is the one dimmed
+    // state signal, so its 50% composite must still read at 3:1. Text never dims (A7 walks the scene, the felt's green card
+    // and the pool included), so there is no text composite to compute here: the undimmed pairs above are the proof.
+    test(`${scheme}: the paused played outline still meets 3:1`, () => {
+      const seat = token(tokens, "seat");
+      expect(contrast(over(token(tokens, "fg"), seat, 0.5), seat)).toBeGreaterThanOrEqual(3);
+    });
   }
 });

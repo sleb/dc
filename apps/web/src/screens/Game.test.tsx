@@ -10,6 +10,7 @@ import { parsed, roundDoc } from "../../test/fixtures";
 import { openSheet, resetUi } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { setReduceMotion } from "../lib/reduceMotion";
+import { SCREEN_MAP, screenFor } from "../game/screenFor";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Game, GameBody } from "./Game";
 import { resetCommandNotice } from "./commandUi";
@@ -320,5 +321,33 @@ describe("Game router", () => {
     const v = await renderWith(<Game gameId={G} />, { path: `/g/${G}`, fake: fakeServices() });
     expect(screen(v)).toBe("needs-link");
     expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1);
+  });
+});
+
+// V8 (#165; LLD 7 sections 7.1 and 7.2): one map decides table, page or board-if-view for all 14 screen keys, and `GameBody`
+// reads it instead of a hand-kept set.
+describe("the scene map (V8)", () => {
+  test("SCREEN_MAP covers every key and its mode matches what GameBody draws", async () => {
+    expect(Object.keys(SCREEN_MAP).sort()).toEqual(["board", "departed", "hand", "judgeReveal", "judgeWait", "judgingWait", "lobby", "over", "paused", "ready", "sitOut", "submitted", "unknown", "write"]);
+    const table = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    expect(SCREEN_MAP[screenFor(parsed("lobby__player").view!)]).toBe("table");
+    expect(table.container.querySelector("[data-table-scene]")).not.toBeNull();
+    const departed = await renderGame(<GameBody gameId="g" />, "departed__left");
+    expect(SCREEN_MAP.departed).toBe("page");
+    expect(departed.container.querySelector("[data-table-scene]")).toBeNull();
+    const board = await renderGame(<GameBody gameId="g" />, "submitting__spectator");
+    expect(SCREEN_MAP.board).toBe("board-if-view");
+    expect(board.container.querySelector("[data-table-scene]")).not.toBeNull();
+    // board-if-view with no view (a disabled spectator doc) is the page form of the Board: no table.
+    const none = await renderGame(<GameBody gameId="g" />, null, { fake: fakeServices() });
+    await none.push({ ...parsed("lobby__spectator"), view: null } as ViewDocLoose);
+    expect(none.container.querySelector("[data-screen='board']")).not.toBeNull();
+    expect(none.container.querySelector("[data-table-scene]")).toBeNull();
+  });
+
+  test("GameBody reads the map, and the old TABLE_KEYS set is gone", () => {
+    const source = readFileSync(new URL("./Game.tsx", import.meta.url), "utf8");
+    expect(source).not.toMatch(/TABLE_KEYS/);
+    expect(source).toMatch(/SCREEN_MAP/);
   });
 });

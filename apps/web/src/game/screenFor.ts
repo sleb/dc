@@ -4,6 +4,15 @@ import type { GameViewLoose } from "@dc/contracts";
 export type ScreenKey =
   | "departed" | "board" | "lobby" | "write" | "ready" | "hand" | "submitted" | "judgeReveal" | "judgeWait" | "judgingWait" | "sitOut" | "paused" | "over" | "unknown";
 
+/** How a screen is drawn (LLD 7 section 7.2): inside the table scene, as a full-screen page, or beside the table only with a view. */
+export type ScreenMode = "table" | "page" | "board-if-view";
+/** One map for all 14 keys: `table` draws the scene, `page` has no table, and the Board draws one only when there is a live view. */
+export const SCREEN_MAP: Record<ScreenKey, ScreenMode> = {
+  departed: "page", unknown: "page", board: "board-if-view",
+  lobby: "table", write: "table", ready: "table", hand: "table", submitted: "table",
+  judgeReveal: "table", judgeWait: "table", judgingWait: "table", sitOut: "table", paused: "table", over: "table",
+};
+
 export function screenFor(v: GameViewLoose): ScreenKey {
   if (v.audience === "departed") return "departed";
   // A host who left the seat keeps the lobby and its controls while the game is still in LOBBY (LLD 7 section 7.1).

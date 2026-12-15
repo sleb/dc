@@ -26,7 +26,7 @@ function entryRefs(html: string): string[] {
  * Entry = index.html plus every script, modulepreload and stylesheet it references (what /g/:id needs for first
  * paint). A lazy chunk is any other .js file; the service worker is `sw.js`. CSS is checked per file.
  */
-export async function checkWebSize(dist: string): Promise<string[]> {
+export async function checkWebSize(dist: string, report?: (entry: number) => void): Promise<string[]> {
   const problems: string[] = [];
   let html: Buffer;
   try {
@@ -46,6 +46,7 @@ export async function checkWebSize(dist: string): Promise<string[]> {
       problems.push(`index.html references ${ref}, which is not in dist`);
     }
   }
+  report?.(entry);
   if (entry > BUDGETS.entry) problems.push(`entry is ${kb(entry)} gzip, over the ${kb(BUDGETS.entry)} budget`);
 
   const files = (await readdir(dist, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
@@ -68,7 +69,7 @@ export async function checkWebSize(dist: string): Promise<string[]> {
 
 if (import.meta.main) {
   const dist = process.argv[2] ?? join(import.meta.dir, "../apps/web/dist");
-  const problems = await checkWebSize(dist);
+  const problems = await checkWebSize(dist, (entry) => console.log(`entry ${entry} B`));
   if (problems.length > 0) {
     console.error(`check-web-size failed:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
     process.exit(1);

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, COMPACT_FROM, densityFor, GREEN_AREA_PX, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -259,17 +259,47 @@ describe("geometry (V7, #179)", () => {
     expect(Number(TABLE_BOX_PX.tablet.w)).toBe(30 * 16);
     expect(Number(TABLE_BOX_PX.column.w)).toBe(22.5 * 16);
   });
-  // G5 (MO16, #163): the felt's green card box (centred, `GREEN_AREA_PX`) touches no seat for N 3 to 10, every viewer slot, at every box width.
+  /** The green area and the pool, from the same constants `TableScene` styles with. */
+  const greenRect = (n: number, box: { w: number; h: number }): Rect => {
+    const d = densityFor(n);
+    const g = d === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+    const cy = GREEN_TOP[d] * box.h;
+    return { x0: box.w / 2 - g.w / 2, x1: box.w / 2 + g.w / 2, y0: cy - g.h / 2, y1: cy + g.h / 2 };
+  };
+  const poolRect = (n: number, box: { w: number; h: number }): Rect => {
+    const d = densityFor(n);
+    const cy = POOL_TOP[d] * box.h;
+    const w = POOL_WIDTH[d] * box.w;
+    return { x0: box.w / 2 - w / 2, x1: box.w / 2 + w / 2, y0: cy - POOL_CARD_PX / 2, y1: cy + POOL_CARD_PX / 2 };
+  };
+  const hits = (a: Rect, b: Rect): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  // G5 (MO16, #163; 6.9's density split): the felt's green card touches no seat for N 3 to 10, every viewer slot, every box width.
   for (const [key, label] of KEYS) {
     test(`G5 MO16 ${label}: the green-area box intersects no seat for N 3 to 10 and every viewer slot`, () => {
       const box = TABLE_BOX_PX[key];
-      const g = { x0: box.w / 2 - GREEN_AREA_PX.w / 2, x1: box.w / 2 + GREEN_AREA_PX.w / 2, y0: box.h / 2 - GREEN_AREA_PX.h / 2, y1: box.h / 2 + GREEN_AREA_PX.h / 2 };
       for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
-        for (const r of rects(n, viewer, key)) expect(g.x0 <= r.x1 && r.x0 <= g.x1 && g.y0 <= r.y1 && r.y0 <= g.y1, `${label} N=${n} viewer ${viewer}`).toBe(false);
+        const g = greenRect(n, box);
+        for (const r of rects(n, viewer, key)) expect(hits(g, r), `${label} N=${n} viewer ${viewer}`).toBe(false);
+      }
+    });
+    // G6 (#166 cross-step 4909719509): at full density (N 3 to 5) the pool sits between the green card and the viewer seat: it
+    // touches no seat, no green box, and nothing outside the table box. Compact density keeps 6.6's pool (its ten-plate feel is 6.12).
+    test(`G6 ${label}: the full-density pool box clears the green card and every seat for N 3 to 5`, () => {
+      const box = TABLE_BOX_PX[key];
+      for (let n = 3; n <= 5; n++) for (let viewer = 0; viewer < n; viewer++) {
+        const pool = poolRect(n, box);
+        expect(pool.x0 >= -0.01 && pool.y0 >= -0.01 && pool.x1 <= box.w + 0.01 && pool.y1 <= box.h + 0.01, `${label} N=${n} viewer ${viewer} inside`).toBe(true);
+        expect(hits(pool, greenRect(n, box)), `${label} N=${n} viewer ${viewer} green/pool`).toBe(false);
+        for (const r of rects(n, viewer, key)) expect(hits(pool, r), `${label} N=${n} viewer ${viewer} seat/pool`).toBe(false);
       }
     });
   }
-  test("MO16 the green area is a mini card: 80 by 112 px", () => {
+  test("MO16/G6 the green area is 80 by 112 px at compact density and 56 by 68 at full; the pool tops are 68% and 59%", () => {
     expect(GREEN_AREA_PX).toEqual({ w: 80, h: 112 });
+    expect(GREEN_AREA_FULL_PX).toEqual({ w: 56, h: 68 });
+    expect(GREEN_TOP).toEqual({ full: 0.44, compact: 0.5 });
+    expect(POOL_TOP).toEqual({ full: 0.59, compact: 0.68 });
+    expect(POOL_WIDTH).toEqual({ full: 0.46, compact: 0.72 });
+    expect(POOL_CARD_PX).toBe(36);
   });
 });

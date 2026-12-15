@@ -55,33 +55,110 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
   };
   const green = d.root.querySelector("[data-area='green']");
   const greenBox = green === null ? null : d.rect(green);
+  const poolArea = d.root.querySelector("[data-area='pool']");
+  const poolBox = poolArea === null ? null : d.rect(poolArea);
+  // The pool in DOM order: face-down cards while submitting, then the reveal cards in reveal order. The arrival index below is
+  // a pool slot, never a seat.
+  const poolCards = [...d.root.querySelectorAll<HTMLElement>("[data-pool-card]")];
+
+  // Every layout read happens before the first animation is scheduled (A5), so one plan cannot interleave reads and writes and
+  // force a synchronous layout per motion. The DOM is already React's end state, so the boxes are final here.
+  const boxOf = (el: Element | null): Box | null => (el === null ? null : d.rect(el));
+  const measured = new Map<Motion, Array<Box | null>>();
+  for (const step of plan) for (const m of step.motions) {
+    if (m.kind === "fold") measured.set(m, [boxOf(d.root.querySelector("[data-felt]"))]);
+    else if (m.kind === "glide") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id)))]);
+    else if (m.kind === "deal") measured.set(m, [boxOf(d.root.querySelector(q("data-card-id", m.cardId)))]);
+    else if (m.kind === "poolArrive") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id))), boxOf(poolCards[m.index] ?? null)]);
+    else if (m.kind === "revealFlip") measured.set(m, [boxOf(d.root.querySelector(q("data-pool-card", m.submissionId)))]);
+  }
+
+  const boxAt = (m: Motion, i = 0): Box | null => measured.get(m)?.[i] ?? null;
+
+  // Follow-up 7691659215: React draws the over base's felt folded (`opacity-0`), but the last winner lift and tick must be
+  // visible. Hold the felt at opacity 1 from the plan's start until the fold begins; the fold then fades 1 to 0, and when the
+  // hold ends (or is cancelled) React's folded end state applies again.
+  const feltEl = d.root.querySelector("[data-felt]");
+  const resultStep = plan.some((s) => s.step === "result" && s.motions.length > 0);
+  const beforeFold = plan.filter((s) => s.step !== "fold").reduce((ms, s) => ms + stepMs(s), 0);
+  if (d.root.getAttribute("data-base") === "over" && resultStep && feltEl !== null && beforeFold > 0) {
+    anims.push(d.animate(feltEl, [{ opacity: 1 }, { opacity: 1 }], { duration: beforeFold, delay: 0, easing: CURVE["ease-out"], fill: "backwards" }));
+  }
 
   let offset = 0;
   for (const step of plan) {
     for (const m of step.motions) {
       if (m.kind === "fade") fadeIn(d.root.querySelector("[data-screen-wrap]"), offset, m);
-      else if (m.kind === "seatFade") fadeIn(d.root.querySelector(q("data-seat-id", m.id)), offset, m);
-      else if (m.kind === "meter") {
+      else if (m.kind === "dim") {
+        // Opacity on the decorative felt surface, each present avatar and each played outline (Scene pause, ruling 1). The felt
+        // wrapper is skipped because it holds the green card and the pool's text; a departing avatar is skipped because the
+        // departure step already owns its opacity, and a dim with `fill: "backwards"` would hold it at 1 and suppress the fade.
+        const [a, b] = m.on ? [1, 0.5] : [0.5, 1];
+        const targets = [...d.root.querySelectorAll("[data-felt-surface], [data-avatar-fade], [data-outline]")]
+          .filter((el) => el.hasAttribute("data-felt-surface") || el.hasAttribute("data-outline") || el.closest("[data-departed]") === null);
+        for (const el of targets) tween(el, [{ opacity: a }, { opacity: b }], offset, m);
+      } else if (m.kind === "fold") {
+        // The felt collapses (Scene over): React draws it hidden on the over base, so the fold is the last thing the table does.
+        const box = boxAt(m);
+        if (box === null || !SHOWN(box)) continue;
+        tween(d.root.querySelector("[data-felt]")!, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.9)" }], offset, m);
+      } else if (m.kind === "seatFade") fadeIn(d.root.querySelector(q("data-seat-id", m.id)), offset, m);
+      else if (m.kind === "departFade") {
+        // Into the committed grey of a departed seat (React already draws `opacity-60 grayscale`): only the fade to that state
+        // is animated, so the transform is the end state and no filter tween runs.
+        const avatar = d.root.querySelector(`${q("data-seat-id", m.id)} [data-avatar-fade]`);
+        if (avatar !== null) tween(avatar, [{ opacity: 1 }, { opacity: 0.6 }], offset, m);
+      } else if (m.kind === "dissolve") {
+        // In place over the pool, never toward a seat: a withdrawn card leaving the pool takes no author with it.
+        if (poolBox === null || !SHOWN(poolBox)) continue;
+        const node = flight("motion", "dissolve", poolBox, "rounded-lg border border-card-red-text bg-card-red");
+        tween(node, [{ opacity: 1 }, { opacity: 0 }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "meter") {
+        // `scaleX` on the fill (transform only). React's inline width is already `to`, so the start frame is the old ratio
+        // relative to that width (from / to) and the end is 1; `scaleX(from) -> scaleX(to)` would render from×to -> to².
         const fill = d.root.querySelector(`${q("data-seat-id", m.id)} [data-meter-fill]`);
-        if (fill !== null) tween(fill, [{ width: `${m.from * 100}%` }, { width: `${m.to * 100}%` }], offset, m);
+        const start = m.to === 0 ? 1 : m.from / m.to;
+        if (fill !== null) tween(fill, [{ transform: `scaleX(${start})` }, { transform: "scaleX(1)" }], offset, m);
       } else if (m.kind === "glide") {
         const seat = d.root.querySelector(q("data-seat-id", m.id));
+        const now = boxAt(m);
         const was = d.before?.get(m.id);
-        if (seat === null || was === undefined) continue;
-        const [dx, dy] = [was.left - d.rect(seat).left, was.top - d.rect(seat).top];
+        if (seat === null || now === null || was === undefined) continue;
+        const [dx, dy] = [was.left - now.left, was.top - now.top];
         if (dx !== 0 || dy !== 0) tween(seat, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0px, 0px)" }], offset, m);
       } else if (m.kind === "greenFlip") {
         if (greenBox === null || !SHOWN(greenBox)) continue;
         const node = flight("motion", "green-flip", greenBox, "rounded-t-[26px] rounded-b-lg bg-card-green");
         tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "deal") {
-        const card = d.root.querySelector(q("data-card-id", m.cardId));
-        const box = card === null ? null : d.rect(card);
+        const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
         // From the felt's green area when it has a box, else from just above the card.
         const [from, to] = [greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 }, centre(box)];
         const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red");
         tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "poolArrive") {
+        // Face down from the seat to its pool slot: the drawn node is over the slot and carries no seat attribute, and the seat is
+        // only the flight's origin, read here and never written anywhere.
+        const [seat, card] = [d.root.querySelector(q("data-seat-id", m.id)), poolCards[m.index] ?? null];
+        const [seatBox, box] = [boxAt(m, 0), boxAt(m, 1)];
+        // Only an empty face-down slot may receive a flight: a face-up reveal card at that index would pair a seat with a card.
+        if (seat === null || card === null || seatBox === null || box === null || !SHOWN(box) || !card.hasAttribute("data-pool-facedown")) continue;
+        const [from, to] = [centre(seatBox), centre(box)];
+        const node = flight("flight", "pool", box, "rounded-lg border border-card-red-text bg-card-red");
+        tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "revealFlip") {
+        // Keyed by submissionId only, over the pool card the pool rebuild put there in reveal order.
+        const box = boxAt(m);
+        if (box === null || !SHOWN(box)) continue;
+        const node = flight("motion", "reveal-flip", box, "rounded-lg border border-card-red-text bg-card-red");
+        tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
+      } else if (m.kind === "winnerLift") {
+        const card = d.root.querySelector(q("data-result-card", m.submissionId));
+        if (card !== null) tween(card, [{ transform: "translateY(28px) scale(0.92)" }, { transform: "translateY(0) scale(1)" }], offset, m);
+      } else if (m.kind === "scoreTick") {
+        const score = d.root.querySelector(`${q("data-seat-id", m.id)} [data-score]`);
+        if (score !== null) tween(score, [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], offset, m);
       }
     }
     offset += stepMs(step);

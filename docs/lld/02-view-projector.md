@@ -253,7 +253,7 @@ Legend: **Y** visible; **own** the viewer's own value only; **-** absent (key om
 | `round` | Y | Y | Y | Y | Y | - | null outside PLAYING |
 | `round.green`, `number`, `judgeId`, `phase`, `expected` | Y | Y | Y | Y | Y | - | public by gameplay.md (the green card is revealed to all) |
 | `round.submittedBy` | Y | Y | Y | Y | Y | - | SUBMITTING and JUDGING; who, never what (V3). SUBMITTING: from the live submissions; JUDGING: from `Round.played` (as built in #28, LLD 1 OQ 20), so a host `removeCard` does not shrink it. A player who leaves or is removed, or who is passed the judging, drops out of the list (open question 8) |
-| `round.reveal` | Y | Y | Y | Y | Y | - | JUDGING only, same list in the same order for everyone (PJ6); includes `pitch` when the variant is on; no owner and no write-in marker (PJ5) |
+| `round.reveal` | Y | Y | Y | Y | Y | - | JUDGING only, same list in the same order for everyone (PJ6); includes `pitch` when the variant is on; no owner and no write-in marker (PJ5). Its text is public from judging start (decision #175(a), KEEP), so the web table's decorative felt may draw it (LLD 7 section 7.1a) |
 | `resolved`, `winnerId` | Y | Y | Y | Y | Y | - | `resolved` = number of immutable round docs; `winnerId` FINISHED only (gated by the phase, not by the field: null in ENDED even if the stored field were set, #28) |
 | `awards` | Y | Y | Y | Y | Y | - | FINISHED or ENDED with `peoplesChoice` on; null before. Votes are never tallied in any earlier view (PJ5) |
 
