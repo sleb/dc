@@ -103,8 +103,51 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   await activate(hostTrigger);
   const hostDialog = page.getByRole("dialog", { name: "Say something" });
   await expect(hostDialog).toBeVisible({ timeout: 10_000 });
+  // Touch users dismiss with the 44 px Cancel button rather than Escape.
+  const cancel = hostDialog.getByRole("button", { name: "Cancel", exact: true });
+  await targetBox(cancel, "talk cancel");
+  await activate(cancel);
+  await expect(hostDialog).toHaveCount(0);
+  await expect(hostTrigger).toBeEnabled();
+  await expect(hostTrigger).toHaveText("Say something");
+  await activate(hostTrigger);
+  await expect(hostDialog).toBeVisible({ timeout: 10_000 });
   await activate(hostDialog.getByRole("button", { name: "GG", exact: true }));
   await expect(hostDialog).toHaveCount(0);
   await expect(hostTrigger).toBeDisabled({ timeout: 15_000 });
   await expect(hostTrigger).toHaveText("You said: GG");
+});
+
+// V7/P4 (#168; LLD 7 sections 7.1a and 11.3): compact plates carry talk as sr-only caption text and in the title, with
+// axe clean in both themes at six seats.
+test("V7 compact plates carry talk text, title and pass axe in both themes", async ({ page, device }) => {
+  test.setTimeout(240_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa"];
+  const pages: Page[] = [page];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    pages.push(p);
+  }
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+
+  const ana = pages[1]!;
+  const trigger = ana.locator("[data-talk-trigger]");
+  await trigger.click();
+  const dialog = ana.getByRole("dialog", { name: "Say something" });
+  await dialog.getByRole("button", { name: "Nice", exact: true }).click();
+  await expect(trigger).toBeDisabled({ timeout: 15_000 });
+
+  const seat = page.locator(`${SEATS}[data-seat]`).filter({ hasText: "Ana" });
+  await expect(seat).toHaveAttribute("data-density", "compact");
+  await expect(seat).toHaveAttribute("title", /Nice/);
+  const caption = seat.locator("[data-caption]");
+  await expect(caption).toHaveText("Nice", { timeout: 30_000 });
+  expect(await caption.evaluate((el) => el.classList.contains("sr-only"))).toBe(true);
+  await expect(seat.locator("[data-talk]")).toHaveCount(1);
+  await scan(page, "compact table talk");
 });

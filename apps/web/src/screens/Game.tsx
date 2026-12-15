@@ -62,6 +62,8 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const unavailable = useGame((s) => s.spectatorUnavailable);
   const key = view ? screenFor(view) : null;
   const mode = key === null ? null : SCREEN_MAP[key];
+  // A new screen, round or pause state remounts the talk picker so its command error and open sheet cannot go stale.
+  const talkKey = view?.kind === "live" ? `${view.round?.number ?? 0}:${Number(view.paused)}` : "0";
   const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
   const announce = useAnnounce();
   // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
@@ -155,7 +157,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
-      <TalkPicker />
+      <TalkPicker key={`${key}:${talkKey}`} />
       <div hidden ref={barAnchor} />
       <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}

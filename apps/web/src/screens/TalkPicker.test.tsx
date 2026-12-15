@@ -5,6 +5,7 @@ import { rejection, renderGame } from "../../test/game";
 import { G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import { tableView } from "../../test/tableFixtures";
+import { CallError } from "../firebase/callable";
 import { resetUi } from "../lib/uiStore";
 import { resetSessions } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
@@ -40,10 +41,12 @@ describe("table talk picker (#168 V6)", () => {
       expect({ fixture, tag: trigger!.tagName, type: trigger!.getAttribute("type") }).toEqual({ fixture, tag: "BUTTON", type: "button" });
       expect(trigger!.className).toContain("min-h-11");
       // The committed submitting fixture has the viewer (pid(2)) already saying "Nice": reflected and disabled.
-      const viewerTalk = (parsed(fixture).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>).players.find((p) => p.id === (parsed(fixture).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>).you.playerId)?.talk ?? null;
+      // Paused screens keep the trigger visible but disabled: the engine rejects setTableTalk with PAUSED.
+      const view = parsed(fixture).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+      const viewerTalk = view.players.find((p) => p.id === view.you.playerId)?.talk ?? null;
       expect({ fixture, disabled: trigger!.disabled, name: trigger!.textContent }).toEqual({
         fixture,
-        disabled: viewerTalk !== null,
+        disabled: viewerTalk !== null || view.paused,
         name: viewerTalk !== null ? `You said: ${viewerTalk}` : "Say something",
       });
       v.unmount();
@@ -78,13 +81,14 @@ describe("table talk picker (#168 V6)", () => {
     await click(trigger);
     const dialog = v.getByRole("dialog", { name: "Say something" });
     const buttons = within(dialog).getAllByRole("button");
-    expect(buttons.map((b) => b.textContent)).toEqual([...TALK_EMOTES]);
-    expect(buttons.map((b) => b.getAttribute("data-talk-emote"))).toEqual([...TALK_EMOTES]);
+    expect(buttons.map((b) => b.textContent)).toEqual([...TALK_EMOTES, "Cancel"]);
+    expect(buttons.slice(0, -1).map((b) => b.getAttribute("data-talk-emote"))).toEqual([...TALK_EMOTES]);
     for (const b of buttons) {
       expect(b.tagName).toBe("BUTTON");
       expect(b.getAttribute("type")).toBe("button");
       expect(b.className).toContain("min-h-11");
     }
+    expect(buttons.at(-1)!.className).toContain("border");
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(dialog.querySelectorAll("input, textarea, select, [contenteditable]")).toHaveLength(0);
     // Dialog active-surface region rule: the open dialog owns one polite region and the route's region was cleared.
@@ -145,5 +149,106 @@ describe("table talk picker (#168 V6)", () => {
     expect(trigger.textContent).toBe("You said: Wow");
     await click(trigger);
     expect(v.queryByRole("dialog")).toBeNull();
+  });
+
+  test("Cancel is a ghost 44 px button that closes the sheet without sending", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "writing__player-writer");
+    await click(triggerOf(v.container)!);
+    const dialog = v.getByRole("dialog", { name: "Say something" });
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(cancel.className).toContain("min-h-11");
+    expect(cancel.className).toContain("border");
+    await click(cancel);
+    expect(v.queryByRole("dialog")).toBeNull();
+    expect(v.sent()).toEqual([]);
+    expect(triggerOf(v.container)!.disabled).toBe(false);
+    expect(triggerOf(v.container)!.textContent).toBe("Say something");
+  });
+
+  test("paused: the trigger disables and an open sheet closes; resuming re-enables it", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "paused__judge");
+    const trigger = triggerOf(v.container)!;
+    expect(trigger.disabled).toBe(true);
+    expect(trigger.textContent).toBe("Say something");
+    await click(trigger);
+    expect(v.queryByRole("dialog")).toBeNull();
+    v.unmount();
+
+    const live = await renderGame(<GameBody gameId={G} />, null);
+    const base = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" });
+    await live.push(base);
+    const started = triggerOf(live.container)!;
+    await click(started);
+    expect(live.getByRole("dialog")).toBeDefined();
+    const view = base.view as Extract<GameViewLoose, { kind: "live" }>;
+    await live.push({ ...base, version: 10, view: { ...view, version: 10, paused: true, pause: { cause: "too_few_active", needed: 1 } } } as ViewDocLoose);
+    expect(live.queryByRole("dialog")).toBeNull();
+    expect(triggerOf(live.container)!.disabled).toBe(true);
+    await click(triggerOf(live.container)!);
+    expect(live.queryByRole("dialog")).toBeNull();
+    await live.push({ ...base, version: 11, view: { ...view, version: 11 } } as ViewDocLoose);
+    expect(triggerOf(live.container)!.disabled).toBe(false);
+  });
+
+  test("a remote talk set closes the sheet and the next round's clear does not reopen it", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null);
+    const base = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" });
+    await v.push(base);
+    const trigger = triggerOf(v.container)!;
+    await click(trigger);
+    expect(v.getByRole("dialog")).toBeDefined();
+    const live = base.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const talked: typeof live = { ...live, version: 10, players: live.players.map((p) => (p.id === live.you.playerId ? { ...p, talk: "Nice" } : p)) };
+    await v.push({ ...base, version: 10, view: talked } as ViewDocLoose);
+    expect(v.queryByRole("dialog")).toBeNull();
+    expect(triggerOf(v.container)!.disabled).toBe(true);
+    expect(triggerOf(v.container)!.textContent).toBe("You said: Nice");
+    const cleared = { ...live, version: 11, round: { ...live.round!, number: 3 }, players: live.players };
+    await v.push({ ...base, version: 11, view: cleared } as ViewDocLoose);
+    const after = triggerOf(v.container)!;
+    expect(after.disabled).toBe(false);
+    expect(after.textContent).toBe("Say something");
+    expect(v.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a rejected talk error clears on the next round and on a screen change", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted");
+    await click(triggerOf(v.container)!);
+    await click(within(v.getByRole("dialog", { name: "Say something" })).getByRole("button", { name: "GG" }));
+    await v.reply(rejection("ALREADY_TALKED"));
+    expect(v.getByRole("alert").textContent).toBe("You've already used your table talk this round.");
+    const doc = parsed("submitting__player-unsubmitted");
+    const live = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const nextRound: typeof live = { ...live, version: live.version + 1, round: { ...live.round!, number: live.round!.number + 1 } };
+    await v.push({ ...doc, version: nextRound.version, view: nextRound } as ViewDocLoose);
+    expect(v.queryByRole("alert")).toBeNull();
+    expect(v.container.textContent).not.toContain("You've already used your table talk this round.");
+
+    await click(triggerOf(v.container)!);
+    await click(within(v.getByRole("dialog", { name: "Say something" })).getByRole("button", { name: "GG" }));
+    await v.reply(rejection("ALREADY_TALKED"));
+    expect(v.getByRole("alert").textContent).toBe("You've already used your table talk this round.");
+    const submitted = parsed("submitting__player-submitted");
+    await v.push({ ...submitted, version: submitted.version + 20, view: { ...submitted.view!, version: submitted.view!.version + 20 } } as ViewDocLoose);
+    expect(v.queryByRole("alert")).toBeNull();
+    expect(v.container.textContent).not.toContain("You've already used your table talk this round.");
+  });
+
+  test("the talk slot renders Sending..., backoff and the still-trying retry control", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "writing__player-writer");
+    await click(triggerOf(v.container)!);
+    await click(within(v.getByRole("dialog", { name: "Say something" })).getByRole("button", { name: "GG" }));
+    const picker = () => v.container.querySelector<HTMLElement>("[data-talk-picker]")!;
+    expect(picker().querySelector("[role='status']")?.textContent).toBe("Sending...");
+    await act(async () => (v.f.calls.at(-1)!.fail(new CallError("functions/unavailable")), await v.f.advance(0)));
+    expect(picker().querySelector("[role='status']")?.textContent).toBe("Still trying...");
+    for (let i = 0; i < 5; i++) {
+      await act(() => v.f.advance(8_000));
+      await act(async () => (v.f.calls.at(-1)!.fail(new CallError("functions/unavailable")), await v.f.advance(0)));
+    }
+    const calls = v.f.calls.length;
+    const retry = within(picker()).getByRole("button", { name: "Couldn't confirm. Tap to retry." });
+    await click(retry);
+    expect(v.f.calls.length).toBe(calls + 1);
   });
 });
