@@ -122,6 +122,30 @@ describe("GameBody", () => {
     expect(readFileSync(new URL("../game/announce.ts", import.meta.url), "utf8")).not.toMatch(/motion\//);
   });
 
+  // #168 V5: a remote talk change announces once through the one route LiveRegion, with no second region in the table layer.
+  test("a remote newly set talk announces once in the one LiveRegion, and a clear is silent", async () => {
+    const v = await renderGame(<Game gameId={G} />, "writing__player-writer");
+    const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only')!;
+    expect(region().textContent).toBe("");
+    const doc = parsed("writing__player-writer");
+    const live = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const talked: typeof live = { ...live, version: live.version + 1, players: live.players.map((p, i) => (i === 0 ? { ...p, talk: "Nice" } : p)) };
+    await v.push({ ...doc, version: talked.version, view: talked } as ViewDocLoose);
+    expect(region().textContent).toBe("Name0: Nice");
+    expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1);
+    const scene = v.container.querySelector("[data-table-scene]")!;
+    const inside = [...scene.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")];
+    expect(inside.every((el) => el.hasAttribute("data-save"))).toBe(true);
+    const cleared: typeof live = { ...talked, version: talked.version + 1, players: live.players };
+    await v.push({ ...doc, version: cleared.version, view: cleared } as ViewDocLoose);
+    expect(region().textContent).toBe("");
+    // Re-applying an equal view (a new version with the same talk already shown) does not announce it again.
+    await v.push({ ...doc, version: talked.version + 2, view: { ...talked, version: talked.version + 2 } } as ViewDocLoose);
+    expect(region().textContent).toBe("Name0: Nice");
+    await v.push({ ...doc, version: talked.version + 3, view: { ...talked, version: talked.version + 3 } } as ViewDocLoose);
+    expect(region().textContent).toBe("");
+  });
+
   // V3 (LLD 7 sections 9.2, 11.1): the one LiveRegion announces a remote `resolved`; the toast is not a second region.
   test("T7/V3 a remote result is announced exactly once and the toast is not a live region", async () => {
     const fake = fakeServices();

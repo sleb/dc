@@ -32,7 +32,7 @@ export const WHITELIST_144 = [
   "you.hand", "you.yourSubmission", "you.turn",
 ];
 /** The additions this step names (all in LLD 2 section 4.2), and the one named read outside the view. */
-export const ADDITIONS = ["audience", "round.phase", "winnerId", "version", "players[].isHost", "awards"];
+export const ADDITIONS = ["audience", "round.phase", "winnerId", "version", "players[].isHost", "awards", "players[].talk"];
 export const NON_VIEW_READS = ["rounds/{resolved}"];
 const ALLOWED = new Set([...WHITELIST_144, ...ADDITIONS, ...NON_VIEW_READS]);
 
@@ -162,6 +162,11 @@ describe("LLD 7 section 7.1a table scene contract (#155)", () => {
     expect(inView("round.author", members, types)).toBe(false);
     expect(inView("players[].hand", members, types)).toBe(false);
     expect(inView("round.green", members, types)).toBe(true);
+    // #168: players[].talk is a real PlayerPublic member and the whitelist admits it; a planted non-member beside it still fails.
+    expect(inView("players[].talk", members, types)).toBe(true);
+    expect(ADDITIONS).toContain("players[].talk");
+    expect(ALLOWED.has("players[].talk")).toBe(true);
+    expect(inView("players[].emote", members, types)).toBe(false);
   });
 
   test("S4 cites #53 and says the LLD wins", () => {
@@ -180,6 +185,10 @@ describe("LLD 7 section 7.1a table scene contract (#155)", () => {
       const seatLink = t.includes("round.submittedBy") || t.includes("players[].id");
       expect(t.includes("round.reveal") && seatLink, `${motion} pairs the reveal with a seat`).toBe(false);
     }
+    // #168: the talk bubble row reads talk and a seat id, never a card or the reveal.
+    const talkRow = rows.find((r) => r.motion === "Talk bubble");
+    expect(talkRow).toBeDefined();
+    expect(tokensOf(talkRow!.cell).sort()).toEqual(["players[].id", "players[].talk"]);
   });
 
   const lines = body("Slots").split("\n");

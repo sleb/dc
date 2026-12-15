@@ -10,10 +10,14 @@ const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.te
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
 /** Names of private or non-whitelisted view fields. `round.reveal` is public at judging (6.7) and read by `selectTable.ts` alone.
- *  `you.turn` is the one own field the table reads (6.8, the sit-out seat); `awards` and `winnerId` are the Over screen's, never the felt's. */
-const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.talk\b/, /\.awards\b/, /\.winnerId\b/, /\.you\.(?!playerId\b|turn\b)\w+/];
-export const violations = (text: string): string[] => FORBIDDEN.filter((re) => re.test(strip(text))).map(String);
+ *  `you.turn` is the one own field the table reads (6.8, the sit-out seat); `awards` and `winnerId` are the Over screen's, never the felt's.
+ *  #168: `players[].talk` is public live data (LLD 2 section 4.2) and only `selectTable.ts`, the approved seat reader, may name it. */
+const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.winnerId\b/, /\.you\.(?!playerId\b|turn\b)\w+/];
+const TALK = /\.talk\b/;
+export const violations = (text: string, file = "selectTable.ts"): string[] =>
+  [...FORBIDDEN, ...(file === "selectTable.ts" ? [] : [TALK])].filter((re) => re.test(strip(text))).map(String);
 export const readsReveal = (text: string): boolean => /\.reveal\b/.test(strip(text));
+export const readsTalk = (text: string): boolean => TALK.test(strip(text));
 
 describe("table privacy guard (V5)", () => {
   test("negative control: a planted private read is caught; the public reveal is not a private field", () => {
@@ -24,6 +28,14 @@ describe("table privacy guard (V5)", () => {
     expect(violations("round.reveal.map((c) => c.text)")).toEqual([]);
     expect(violations("view.you.turn")).toEqual([]);
     expect(violations("view.you.playerId")).toEqual([]);
+    // #168: talk is allowed only in the approved seat reader; a planted private read is still caught there and elsewhere.
+    expect(violations("view.players[0].talk")).toEqual([]);
+    expect(violations("view.players[0].talk", "Seat.tsx")).not.toEqual([]);
+    expect(violations("view.players[0].talk", "TableScene.tsx")).not.toEqual([]);
+    expect(readsTalk("p.talk")).toBe(true);
+    expect(readsTalk("// p.talk in a comment")).toBe(false);
+    expect(violations("const hand = view.you.hand;", "Seat.tsx")).not.toEqual([]);
+    expect(violations("const d = state.draft;", "selectTable.ts")).not.toEqual([]);
     // The felt never reads the Over screen's fields (V10, 6.8).
     expect(violations("view.awards.podium")).not.toEqual([]);
     expect(violations("view.winnerId")).not.toEqual([]);
@@ -37,7 +49,11 @@ describe("table privacy guard (V5)", () => {
   });
 
   test("no non-test file under table/ reads a private or non-whitelisted field", () => {
-    for (const file of sources()) expect({ file, found: violations(readFileSync(join(DIR, file), "utf8")) }).toEqual({ file, found: [] });
+    for (const file of sources()) expect({ file, found: violations(readFileSync(join(DIR, file), "utf8"), file) }).toEqual({ file, found: [] });
+  });
+
+  test("only selectTable.ts, the approved seat reader, names players[].talk", () => {
+    for (const file of sources()) expect({ file, talk: readsTalk(readFileSync(join(DIR, file), "utf8")) }).toEqual({ file, talk: file === "selectTable.ts" });
   });
 
   test("only selectTable.ts and TableScene.tsx import the view, and only Pool.tsx also reads the round-doc store", () => {

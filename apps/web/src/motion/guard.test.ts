@@ -10,10 +10,12 @@ const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\
 
 /** Private view fields, a card's text and owner-adjacent fields. `round.reveal` ids and `round.submittedBy` are public (6.7);
  * a reveal card's text is not read here. */
-const FORBIDDEN = [/\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.talk\b/, /\.text\b/, /\.pitch\b/, /\.you\.(?!hand\b|playerId\b)\w+/];
+const FORBIDDEN = [/\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.text\b/, /\.pitch\b/, /\.you\.(?!hand\b|playerId\b)\w+/];
 export const violations = (text: string): string[] => FORBIDDEN.filter((re) => re.test(strip(text))).map(String);
 export const readsHand = (text: string): boolean => /\.hand\b/.test(strip(text));
 export const readsReveal = (text: string): boolean => /\.reveal\b|\.submittedBy\b/.test(strip(text));
+/** #168: the talk bubble reads players[].talk, but only plan.ts may name it. */
+export const readsTalk = (text: string): boolean => /\.talk\b/.test(strip(text));
 export const importsSession = (text: string): boolean => /game\/GameSession/.test(strip(text));
 export const namesMedia = (text: string): boolean => /prefers-reduced-motion|reduceMotion|matchMedia/.test(text);
 /** A6 (#166): motion never moves focus: no `.focus(`, no `activeElement` and no focus helper (WC12). */
@@ -30,6 +32,10 @@ describe("motion source guard (MO9)", () => {
     // Public since 6.7: the reveal's ids and order, and who has played, are readable; its text still is not.
     expect(violations("view.round.reveal.map((c) => c.submissionId)")).toEqual([]);
     expect(violations("view.round.submittedBy")).toEqual([]);
+    // #168: talk is a public live field; only plan.ts may name it (pinned below).
+    expect(violations("p.talk")).toEqual([]);
+    expect(readsTalk("p.talk")).toBe(true);
+    expect(readsTalk("// p.talk in a comment")).toBe(false);
     expect(readsHand("view.you.hand")).toBe(true);
     expect(readsReveal("round.reveal.map((c) => c.submissionId)")).toBe(true);
     expect(readsReveal("round.submittedBy")).toBe(true);
@@ -51,11 +57,12 @@ describe("motion source guard (MO9)", () => {
     for (const file of sources()) expect({ file, found: violations(readFileSync(join(DIR, file), "utf8")) }).toEqual({ file, found: [] });
   });
 
-  test("only plan.ts reads the hand and the reveal, only the driver imports GameSession, only useReducedMotion names the media query", () => {
+  test("only plan.ts reads the hand, the reveal and talk; only the driver imports GameSession, only useReducedMotion names the media query", () => {
     for (const file of sources()) {
       const text = readFileSync(join(DIR, file), "utf8");
       expect({ file, hand: readsHand(text) }).toEqual({ file, hand: file === "plan.ts" });
       expect({ file, reveal: readsReveal(text) }).toEqual({ file, reveal: file === "plan.ts" });
+      expect({ file, talk: readsTalk(text) }).toEqual({ file, talk: file === "plan.ts" });
       expect({ file, session: importsSession(text) }).toEqual({ file, session: file === "useMotion.ts" });
       expect({ file, media: namesMedia(text) }).toEqual({ file, media: false });
       expect({ file, focus: namesFocus(text) }).toEqual({ file, focus: false });

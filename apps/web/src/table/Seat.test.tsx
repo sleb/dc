@@ -9,7 +9,7 @@ import type { Base, SeatModel } from "./selectTable";
 // colour nor motion: a visible glyph (crown, check) where there is one, always screen-reader text and a `title`.
 const model = (o: Partial<SeatModel> = {}): SeatModel => ({
   id: pid(1), name: "Quinn", score: 3, status: "active", joinOrder: 1, isHost: false, isJudge: false, isViewer: false, leader: false,
-  departure: null, progress: null, slot: 1, played: false, sittingOut: false, ...o,
+  departure: null, progress: null, slot: 1, played: false, sittingOut: false, talk: null, ...o,
 });
 const compact = (seat: SeatModel, base: Base) => {
   const { container } = render(<ol><Seat seat={seat} base={base} at={{ x: 14, y: 88 }} density="compact" /></ol>);
@@ -128,5 +128,38 @@ describe("compact seat markers (C2, C3, C4)", () => {
     expect(compactMarks(model({ played: true }), "judging")).toEqual({ crown: false, check: false, facedown: false, gone: false });
     expect(compactMarks(model({ status: "ready" }), "writing")).toEqual({ crown: false, check: true, facedown: false, gone: false });
     expect(compactMarks(model({ status: "left", played: true, isJudge: true }), "submitting")).toEqual({ crown: false, check: false, facedown: false, gone: true });
+  });
+});
+
+// #168 V2: the talk bubble on both densities, with text (never colour or motion) as the signal.
+describe("talk bubble on a seat (#168)", () => {
+  const full = (seat: SeatModel, base: Base) => {
+    const { container } = render(<ol><Seat seat={seat} base={base} at={{ x: 50, y: 83 }} density="full" /></ol>);
+    return container.querySelector<HTMLElement>("li[data-seat]")!;
+  };
+
+  test("a full seat shows talk in the caption slot and falls back to the public status when null or departed", () => {
+    const talking = full(model({ status: "writing", talk: "Nice" }), "writing");
+    expect(talking.querySelector("[data-caption]")!.textContent).toBe("Nice");
+    expect(talking.querySelector("[data-talk]")).not.toBeNull();
+    const fallback = full(model({ status: "writing", talk: null }), "writing");
+    expect(fallback.querySelector("[data-caption]")!.textContent).toBe("Writing");
+    expect(fallback.querySelector("[data-talk]")).toBeNull();
+    const gone = full(model({ status: "left", departure: { round: 2, withdrawn: false }, talk: "Nice" }), "judging");
+    expect(gone.querySelector("[data-caption]")!.textContent).toBe("Left");
+    expect(gone.querySelector("[data-talk]")).toBeNull();
+  });
+
+  test("a compact plate keeps talk in screen-reader text and the title, and falls back for a departed seat", () => {
+    const talking = compact(model({ status: "writing", talk: "Hurry up" }), "writing");
+    expect(talking.querySelector("[data-caption]")!.textContent).toBe("Hurry up");
+    expect(talking.querySelector("[data-caption]")!.className).toContain("sr-only");
+    expect(talking.getAttribute("title")).toContain("Hurry up");
+    expect(talking.querySelector("[data-talk]")).not.toBeNull();
+    const gone = compact(model({ status: "removed", departure: { round: 2, withdrawn: false }, talk: "Hurry up" }), "judging");
+    expect(gone.querySelector("[data-caption]")!.textContent).toBe("Removed");
+    expect(gone.getAttribute("title")).toContain("Removed");
+    expect(gone.getAttribute("title")).not.toContain("Hurry up");
+    expect(gone.querySelector("[data-talk]")).toBeNull();
   });
 });

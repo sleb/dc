@@ -80,4 +80,43 @@ describe("announcement (A4, LLD 7 section 9.2)", () => {
       expect([name, announcement(before, other, "remote")]).toEqual([name, null]);
     }
   });
+
+  // #168 V5: remote newly set non-null talk announces once in players[] order after leave/turn/result; clears, own, first and equal views are silent.
+  test("a remote newly set non-null talk is announced once in players[] order after leave, turn and result", () => {
+    const before = tableViewOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0] }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const you = before.you.playerId;
+    const gone = before.players.find((p) => p.id !== you && p.id !== before.players[0]!.id && p.id !== before.players[1]!.id) ?? before.players[3]!;
+    const after = {
+      ...before,
+      version: before.version + 1,
+      resolved: before.resolved + 1,
+      waitingOn: [you],
+      players: before.players.map((p) => {
+        const talk = p.id === before.players[1]!.id ? "Nice" : p.id === before.players[0]!.id ? "Ha!" : null;
+        return p.id === gone.id ? { ...p, status: "left" as const, departure: { round: 2, withdrawn: false }, talk } : { ...p, talk };
+      }),
+    };
+    expect(announcement(before, after, "remote")).toBe(`${gone.name} left It's your turn. Pick a red card. Round 2 is in. Name0: Ha! Name1: Nice`);
+  });
+
+  test("remote talk on two seats only (no other change) announces once in players[] order", () => {
+    const before = tableViewOf({ n: 4, phase: "WRITING" }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const after = { ...before, version: before.version + 1, players: before.players.map((p) => ({ ...p, talk: p.name === "Name2" ? "Nice" : p.name === "Name0" ? "GG" : null })) };
+    expect(announcement(before, after, "remote")).toBe("Name0: GG Name2: Nice");
+    expect(announcement(after, { ...after, version: after.version + 1 }, "remote")).toBeNull();
+  });
+
+  test("talk clears, own actions, the first view and an equal re-applied view are silent", () => {
+    const clean = tableViewOf({ n: 4, phase: "PLAYING" }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const talked = { ...clean, version: clean.version + 1, players: clean.players.map((p) => (p.id === clean.players[1]!.id ? { ...p, talk: "Nice" } : p)) };
+    const cleared = { ...talked, version: talked.version + 1, players: clean.players };
+    expect(announcement(clean, talked, "remote")).toBe("Name1: Nice");
+    expect(announcement(talked, cleared, "remote")).toBeNull();
+    expect(announcement(cleared, talked, "own")).toBeNull();
+    expect(announcement(null, talked, "remote")).toBeNull();
+    expect(announcement(talked, { ...talked, version: talked.version + 1 }, "remote")).toBeNull();
+    expect(announcement(talked, talked, "remote")).toBeNull();
+    // A later round starts silent and a newly set talk in the new epoch announces once again.
+    expect(announcement(cleared, { ...talked, version: talked.version + 2 }, "remote")).toBe("Name1: Nice");
+  });
 });
