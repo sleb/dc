@@ -66,12 +66,40 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   expect(await dialog.locator("input, textarea, select, [contenteditable]").count()).toBe(0);
   await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-  for (let i = 0; i < 10; i++) {
+  // Chromium's modal dialog can cycle focus through document.body for one Tab step; the trap invariant is that focus
+  // never reaches the trigger or a background field outside the dialog. Visit every control and allow body between cycles.
+  const focusInfo = () =>
+    ana.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      const openDialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      return {
+        tag: el?.tagName ?? "",
+        body: el === document.body,
+        inDialog: openDialog !== null && el !== null && openDialog.contains(el),
+        emote: el?.getAttribute("data-talk-emote") ?? null,
+        text: el?.textContent?.trim() ?? "",
+      };
+    });
+  const visited = new Set<string>();
+  const record = async (label: string): Promise<void> => {
+    const focused = await focusInfo();
+    expect(focused.body || focused.inDialog, `${label}: focus escaped the dialog to ${focused.tag} (${focused.text})`).toBe(true);
+    if (focused.inDialog) {
+      if (focused.emote !== null) visited.add(focused.emote);
+      else if (focused.text === "Cancel") visited.add("Cancel");
+    }
+    await expect(dialog).toBeVisible();
+  };
+  for (let i = 0; i < 14; i++) {
     await ana.keyboard.press("Tab");
-    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await record(`Tab ${i + 1}`);
   }
-  await ana.keyboard.press("Shift+Tab");
-  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  expect([...TALK_EMOTES, "Cancel"].filter((label) => !visited.has(label))).toEqual([]);
+  expect([...visited].sort()).toEqual([...TALK_EMOTES, "Cancel"].sort());
+  for (let i = 0; i < 11; i++) {
+    await ana.keyboard.press("Shift+Tab");
+    await record(`Shift+Tab ${i + 1}`);
+  }
   await scan(ana, "table talk picker");
   await ana.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
