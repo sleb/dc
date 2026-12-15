@@ -15,6 +15,7 @@ export type Motion = Timing & (
   | { kind: "dissolve" }
   | { kind: "glide"; id: string }
   | { kind: "meter"; id: string; from: number; to: number }
+  | { kind: "talkPop"; id: string }
   | { kind: "greenFlip" }
   | { kind: "deal"; cardId: string; index: number }
   | { kind: "winnerLift"; submissionId: string }
@@ -33,6 +34,7 @@ export const CAP_MS = 1800;
 export const DEAL_MAX = 7;
 const FADE_MS = 250;
 const METER_MS = 200;
+const TALK_MS = 200;
 const FLIP_MS = 400;
 const DEAL = { stagger: 80, flight: 240 } as const;
 const RESULT = { lift: 500, tick: 250 } as const;
@@ -121,6 +123,12 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     if (was !== null && now !== null && now.saved.red > was.saved.red && now.target.red > 0) {
       scene.push({ kind: "meter", id: p.id, from: was.saved.red / now.target.red, to: now.saved.red / now.target.red, ...out(0, METER_MS) });
     }
+  }
+
+  // #168: a seat's talk becoming non-null pops its bubble in the scene step (200 ms); a clear, an equal re-apply and a first view do not.
+  for (const p of next.players) {
+    const was = prev.players.find((q) => q.id === p.id)?.talk ?? null;
+    if (was === null && p.talk !== null) scene.push({ kind: "talkPop", id: p.id, ...out(0, TALK_MS) });
   }
 
   // ENDED folds directly: the host can end a game mid-round and the last result may never have played. A later over view (a

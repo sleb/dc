@@ -676,6 +676,7 @@ describe("motion in the scene (MO14 to MO16)", () => {
     expect(v.container.querySelector(`[data-seat-id='${pid(1)}'] [data-talk]`)).toBeNull();
     v.unmount();
 
+    const beforeReduced = recs.length;
     setReduceMotion(true);
     const reduced = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId="g" /></MotionDepsContext>, null);
     await reduced.push(tableView(play));
@@ -683,7 +684,7 @@ describe("motion in the scene (MO14 to MO16)", () => {
     const staticBubble = reduced.container.querySelector<HTMLElement>(`[data-seat-id='${pid(1)}'] [data-talk]`);
     expect(staticBubble).not.toBeNull();
     expect(staticBubble!.textContent).toBe("GG");
-    expect(recs).toHaveLength(0);
+    expect(recs).toHaveLength(beforeReduced);
     expect(reduced.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
     reduced.unmount();
     setReduceMotion(false);
