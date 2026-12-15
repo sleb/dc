@@ -51,6 +51,7 @@ export const en = {
   "reject.stale": "The round changed while you were choosing. Take another look.",
   "reject.notInHand": "That card isn't in your hand any more.",
   "reject.alreadySubmitted": "You've already played a card this round.",
+  "reject.alreadyTalked": "You've already used your table talk this round.",
   "reject.roomFull": "This game is full.",
   "reject.joinCap": "This game can't take any more joins.",
   "reject.nameTaken": "Someone here already has that name. Try another.",

@@ -9,6 +9,7 @@ export * from "./json-schema";
 export * from "./limits";
 export * from "./ping";
 export * from "./settings";
+export * from "./talk";
 export * from "./version";
 export * from "./view";
 export * from "./wire";

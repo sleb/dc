@@ -739,6 +739,62 @@
                 "type": "string"
               },
               "payload": {
+                "additionalProperties": false,
+                "properties": {
+                  "emote": {
+                    "enum": [
+                      "Ha!",
+                      "Nice",
+                      "Ouch",
+                      "Hmm…",
+                      "Hurry up",
+                      "Good luck",
+                      "Wow",
+                      "GG"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "emote"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "const": "setTableTalk",
+                "type": "string"
+              },
+              "v": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "gameId",
+              "idempotencyKey",
+              "type",
+              "payload"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "expectedVersion": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "gameId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "payload": {
                 "properties": {},
                 "type": "object"
               },
@@ -1073,6 +1129,26 @@
                                 "removed"
                               ],
                               "type": "string"
+                            },
+                            "talk": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "Ha!",
+                                    "Nice",
+                                    "Ouch",
+                                    "Hmm…",
+                                    "Hurry up",
+                                    "Good luck",
+                                    "Wow",
+                                    "GG"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -1084,7 +1160,8 @@
                             "score",
                             "cardsLeft",
                             "departure",
-                            "progress"
+                            "progress",
+                            "talk"
                           ],
                           "type": "object"
                         },
@@ -1743,6 +1820,26 @@
                                 "removed"
                               ],
                               "type": "string"
+                            },
+                            "talk": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "Ha!",
+                                    "Nice",
+                                    "Ouch",
+                                    "Hmm…",
+                                    "Hurry up",
+                                    "Good luck",
+                                    "Wow",
+                                    "GG"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -1754,7 +1851,8 @@
                             "score",
                             "cardsLeft",
                             "departure",
-                            "progress"
+                            "progress",
+                            "talk"
                           ],
                           "type": "object"
                         },
@@ -2414,6 +2512,26 @@
                                 "removed"
                               ],
                               "type": "string"
+                            },
+                            "talk": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "Ha!",
+                                    "Nice",
+                                    "Ouch",
+                                    "Hmm…",
+                                    "Hurry up",
+                                    "Good luck",
+                                    "Wow",
+                                    "GG"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -2425,7 +2543,8 @@
                             "score",
                             "cardsLeft",
                             "departure",
-                            "progress"
+                            "progress",
+                            "talk"
                           ],
                           "type": "object"
                         },
@@ -2990,6 +3109,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -3225,6 +3345,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -3352,6 +3473,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -3476,6 +3598,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -3659,6 +3782,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -3874,6 +3998,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -4052,6 +4177,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -4179,6 +4305,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -4313,6 +4440,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -4425,6 +4553,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",
@@ -4550,6 +4679,7 @@
                   "STALE",
                   "NOT_IN_HAND",
                   "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
                   "ROOM_FULL",
                   "NAME_TAKEN",
                   "CONTENT_REJECTED",

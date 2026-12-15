@@ -6,6 +6,7 @@ const EXPECTED: Record<ClientCommandType, Slot> = {
   confirmSubmission: "submit", writeIn: "submit", redraw: "submit", pickWinner: "pick", saveDraft: "draft",
   startGame: "lifecycle", finishWriting: "lifecycle", leave: "lifecycle", endGame: "lifecycle",
   updateSettings: "host", removePlayer: "host", removeCard: "host", closeSubmissions: "host", passJudging: "host",
+  setTableTalk: "lifecycle",
   castVote: "vote:3",
 };
 

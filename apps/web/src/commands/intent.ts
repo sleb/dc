@@ -16,6 +16,7 @@ const SLOTS: Record<Exclude<ClientCommandType, "castVote">, Slot> = {
   saveDraft: "draft",
   startGame: "lifecycle", finishWriting: "lifecycle", leave: "lifecycle", endGame: "lifecycle",
   updateSettings: "host", removePlayer: "host", removeCard: "host", closeSubmissions: "host", passJudging: "host",
+  setTableTalk: "lifecycle",
 };
 
 export const slotFor = <T extends ClientCommandType>(type: T, payload: PayloadOf<T>): Slot =>
