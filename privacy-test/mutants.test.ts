@@ -1,4 +1,4 @@
-// #30 K1 to K3 (LLD 2 11.4): the anonymity suite must be shown to fail on leaks. 16 hand-written mutants, fixed seeds. K1: each named detector fires alone (the others off, so a kill is never
+// #30 K1 to K3 (LLD 2 11.4): the anonymity suite must be shown to fail on leaks. 17 hand-written mutants, fixed seeds. K1: each named detector fires alone (the others off, so a kill is never
 // only "the strict parse caught the extra key"); K2: every mutant is killed by the default configuration; K3: the real projector survives it (anonymity.test.ts).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { DETECTORS, AnonymityViolation, runAnonymitySuite } from "./anonymity";
@@ -21,8 +21,8 @@ const killedBy = (impl: ProjectorUnderTest, o: { seed: number; numRuns: number }
   }
 };
 
-test("the eleven mutants of 11.4 plus M-pack, M-keyorder, M-shape, M-votes and M-draft-progress (#132)", () => {
-  expect(names).toEqual(["M-pack", "M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-draft-progress", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
+test("the eleven mutants of 11.4 plus M-pack, M-keyorder, M-shape, M-votes, M-draft-progress (#132) and M-talk (#167)", () => {
+  expect(names).toEqual(["M-pack", "M-hands", "M-owner", "M-order", "M-time", "M-power", "M-writein", "M-draft", "M-draft-progress", "M-talk", "M-uid", "M-spec", "M-deck", "M-resolve", "M-votes", "M-keyorder", "M-shape"]);
 });
 
 describe("K2 every mutant is killed by the default configuration (expect toThrow)", () => {
@@ -55,7 +55,7 @@ describe("the strict-parse-off rule: with the schema parse off the mutants that 
       expect(killedBy(m.impl, m, noStrict)).not.toBeNull();
     });
   }
-  for (const name of ["M-order", "M-time", "M-shape", "M-keyorder"]) {
+  for (const name of ["M-order", "M-time", "M-shape", "M-keyorder", "M-talk"]) {
     test(`${name} is shape-valid: strictParse alone does not kill it`, () => {
       const m = MUTANTS[name]!;
       expect(killedBy(m.impl, { seed: m.seed, numRuns: SHAPE_RUNS }, ["strictParse"])).toBeNull(); // a correct shape never fails the parse at any run count
@@ -84,6 +84,7 @@ describe("the mutants are what the table says", () => {
     expect(MUTANTS["M-owner"]!.killedBy).toEqual(["ownership"]);
     expect(MUTANTS["M-draft"]!.killedBy).toEqual(["drafts"]);
     expect(MUTANTS["M-draft-progress"]!.killedBy).toEqual(["drafts"]);
+    expect(MUTANTS["M-talk"]!.killedBy).toEqual(["othersData"]);
     expect(MUTANTS["M-uid"]!.killedBy).toEqual(["identity"]);
     expect(MUTANTS["M-spec"]!.killedBy).toEqual(["subset"]);
     expect(MUTANTS["M-deck"]!.killedBy).toEqual(["cards"]);

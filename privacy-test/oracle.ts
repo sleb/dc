@@ -261,6 +261,16 @@ export function checkDoc(g: Game, drafts: GameDrafts, viewer: OracleViewer, doc:
     });
     coOccurrence(doc, pending, new Set(g.players.map((p) => p.id)), out);
   }
+  if (on("othersData")) {
+    // #167: talk is live public data only; a departed seat's entry and a departed view must never carry it.
+    const view = d.view as { kind?: unknown; players?: unknown } | null | undefined;
+    if (view !== null && typeof view === "object" && view.kind === "live" && Array.isArray(view.players)) {
+      (view.players as { status?: unknown; talk?: unknown }[]).forEach((p, i) => {
+        if ((p.status === "left" || p.status === "removed") && p.talk !== null && p.talk !== undefined) out.push({ detector: "othersData", path: `view.players[${i}].talk`, detail: "talk on a departed seat" });
+      });
+    }
+    if (view !== null && typeof view === "object" && view.kind === "departed" && Object.hasOwn(view, "talk")) out.push({ detector: "othersData", path: "view.talk", detail: "talk in a departed view" });
+  }
   if (on("othersData", "ownership")) ownValues(g, drafts, viewer, d, out);
   return keep(out, o.detectors);
 }

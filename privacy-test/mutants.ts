@@ -80,6 +80,8 @@ export const MUTANTS: Record<string, Mutant> = {
       }) } as GameView;
     },
   }))() },
+  // #167: table talk leaked onto a departed seat in every live view (a departed seat's talk must be null)
+  "M-talk": { seed: SEED, numRuns: RUNS, killedBy: ["othersData"], impl: wrapView((view) => ({ ...view, players: view.players.map((p) => (p.status === "left" || p.status === "removed" ? { ...p, talk: "Nice" as const } : p)) }) as GameView) },
   // uid and hostId
   "M-uid": { seed: SEED, numRuns: RUNS, killedBy: ["identity"], impl: wrapView((view, g) => ({ ...view, hostId: g.hostId, players: view.players.map((p) => ({ ...p, uid: player(g, p.id)?.uid })) }) as unknown as GameView) },
   // a `you` block in the spectator view
