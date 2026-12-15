@@ -192,7 +192,7 @@ describe("#167 talk is public live data", () => {
   test("changing another player's talk moves every live audience's view and never a departed view; N1 to N6 leave talk untouched", () => {
     const base = submitting(); // pid(2) talks "Nice"
     const changed = { ...base, players: base.players.map((p) => (p.id === base.players[2]!.id ? { ...p, talk: "GG" as const } : p)) };
-    for (const v of [P(0), P(1), P(2), P(5), SPEC, HU]) {
+    for (const v of [P(0), P(1), P(2), P(3), P(4), SPEC, HU]) {
       const g = v === HU ? unseatHost(changed) : changed;
       const before = v === HU ? unseatHost(base) : base;
       expect(viewJson(REAL, g, NONE, v), JSON.stringify(v)).not.toBe(viewJson(REAL, before, NONE, v));

@@ -457,7 +457,7 @@ describe("RD9 table talk is public live data only (#167)", () => {
     const leaver = { ...g, players: g.players.map((p) => (p.id === pid(2) ? { ...p, status: "left" as const } : p)) };
     expect(live(project(leaver, SPEC)).players[2]?.talk).toBeNull();
     for (const phase of ["LOBBY", "FINISHED", "ENDED"] as const) {
-      const terminal = { ...g, phase, ...(phase === "PLAYING" ? {} : { round: phase === "FINISHED" || phase === "ENDED" ? null : g.round }) };
+      const terminal = { ...g, phase, round: phase === "LOBBY" ? g.round : null };
       expect(live(project(terminal, SPEC)).players[2]?.talk, phase).toBeNull();
     }
     const paused = { ...g, paused: true };

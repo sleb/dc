@@ -34,6 +34,8 @@ function playerPublic(game: Game, p: Player): PlayerPublic {
     progress: writing && p.writeTarget !== null
       ? { saved: { red: p.writeProgress.red, green: p.writeProgress.green }, target: { red: p.writeTarget.red, green: p.writeTarget.green } }
       : null,
+    // #167: public to every live audience while the game is WRITING/PLAYING; null when unset, for a departed seat and outside live.
+    talk: (game.phase === "WRITING" || game.phase === "PLAYING") && !isDepartedStatus(p.status) ? (p.talk ?? null) : null,
   };
 }
 
