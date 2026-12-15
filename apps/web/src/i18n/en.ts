@@ -32,6 +32,7 @@ export const en = {
   "announce.pick": "Pick a red card.",
   "announce.judge": "Time to judge.",
   "announce.result": "Round {round} is in.",
+  "announce.talk": "{name}: {emote}",
   "gone.title": "This game was deleted",
   "departed.left": "You left",
   "departed.removed": "The host removed you",

@@ -7,6 +7,7 @@ import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { renderWith } from "../../test/render";
 import { parsed, roundDoc } from "../../test/fixtures";
+import { tableView } from "../../test/tableFixtures";
 import { openSheet, resetUi } from "../lib/uiStore";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { setReduceMotion } from "../lib/reduceMotion";
@@ -124,25 +125,26 @@ describe("GameBody", () => {
 
   // #168 V5: a remote talk change announces once through the one route LiveRegion, with no second region in the table layer.
   test("a remote newly set talk announces once in the one LiveRegion, and a clear is silent", async () => {
-    const v = await renderGame(<Game gameId={G} />, "writing__player-writer");
+    const v = await renderGame(<Game gameId={G} />, null);
     const region = () => v.container.querySelector<HTMLElement>('div[aria-live="polite"].sr-only')!;
+    const base = tableView({ n: 4, phase: "WRITING" });
+    const live = base.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    await v.push(base);
     expect(region().textContent).toBe("");
-    const doc = parsed("writing__player-writer");
-    const live = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     const talked: typeof live = { ...live, version: live.version + 1, players: live.players.map((p, i) => (i === 0 ? { ...p, talk: "Nice" } : p)) };
-    await v.push({ ...doc, version: talked.version, view: talked } as ViewDocLoose);
+    await v.push({ ...base, version: talked.version, view: talked } as ViewDocLoose);
     expect(region().textContent).toBe("Name0: Nice");
     expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(1);
     const scene = v.container.querySelector("[data-table-scene]")!;
     const inside = [...scene.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")];
     expect(inside.every((el) => el.hasAttribute("data-save"))).toBe(true);
-    const cleared: typeof live = { ...talked, version: talked.version + 1, players: live.players };
-    await v.push({ ...doc, version: cleared.version, view: cleared } as ViewDocLoose);
+    const cleared: typeof live = { ...live, version: talked.version + 1 };
+    await v.push({ ...base, version: cleared.version, view: cleared } as ViewDocLoose);
     expect(region().textContent).toBe("");
     // Re-applying an equal view (a new version with the same talk already shown) does not announce it again.
-    await v.push({ ...doc, version: talked.version + 2, view: { ...talked, version: talked.version + 2 } } as ViewDocLoose);
+    await v.push({ ...base, version: talked.version + 2, view: { ...talked, version: talked.version + 2 } } as ViewDocLoose);
     expect(region().textContent).toBe("Name0: Nice");
-    await v.push({ ...doc, version: talked.version + 3, view: { ...talked, version: talked.version + 3 } } as ViewDocLoose);
+    await v.push({ ...base, version: talked.version + 3, view: { ...talked, version: talked.version + 3 } } as ViewDocLoose);
     expect(region().textContent).toBe("");
   });
 

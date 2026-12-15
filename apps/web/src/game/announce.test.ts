@@ -113,7 +113,9 @@ describe("announcement (A4, LLD 7 section 9.2)", () => {
     expect(announcement(clean, talked, "remote")).toBe("Name1: Nice");
     expect(announcement(talked, cleared, "remote")).toBeNull();
     expect(announcement(cleared, talked, "own")).toBeNull();
-    expect(announcement(null, talked, "remote")).toBeNull();
+    const writing = tableViewOf({ n: 4, phase: "WRITING" }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const writingTalked = { ...writing, version: writing.version + 1, players: writing.players.map((p) => (p.id === writing.players[1]!.id ? { ...p, talk: "Nice" } : p)) };
+    expect(announcement(null, writingTalked, "remote")).toBeNull();
     expect(announcement(talked, { ...talked, version: talked.version + 1 }, "remote")).toBeNull();
     expect(announcement(talked, talked, "remote")).toBeNull();
     // A later round starts silent and a newly set talk in the new epoch announces once again.
