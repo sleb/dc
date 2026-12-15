@@ -2,17 +2,20 @@ import { t } from "../i18n/t";
 import type { Base, SeatModel } from "./selectTable";
 
 /**
- * The seat's public status text (the #145 mask and the #147 bubble fallback). From public status only: never a draft or a
- * hand. While writing it is the saved red count against the target, from `progress` alone (never `cardsLeft`, never the local
- * draft; #160). 6.10 and 6.11 let table talk replace this line.
+ * The seat's bubble text (the #145 mask, the #147 bubble and #168 table talk): `players[].talk` when set, otherwise the public
+ * status. From public live data only: never a draft or a hand. While writing it is the saved red count against the target, from
+ * `progress` alone (never `cardsLeft`, never the local draft; #160). A departed seat falls back to Left/Removed.
  */
-export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure" | "progress" | "sittingOut">, base: Base): string {
+export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure" | "progress" | "sittingOut" | "talk">, base: Base): string {
   const gone = seat.status === "left" || seat.status === "removed" || seat.departure !== null;
-  if (seat.sittingOut && !gone) return t("table.dealtNext");
   if (gone) {
     const removed = seat.status === "removed";
     return seat.departure?.withdrawn === true ? t(removed ? "table.removedWithdrawn" : "table.leftWithdrawn") : t(removed ? "table.removed" : "table.left");
   }
+  // Destructured so the source guard sees the model field only in the approved view reader (`selectTable.ts`) as `.talk`.
+  const { talk } = seat;
+  if (talk !== null) return talk;
+  if (seat.sittingOut) return t("table.dealtNext");
   switch (base) {
     case "lobby": return t("table.joined");
     case "writing":

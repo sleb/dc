@@ -201,7 +201,7 @@ describe("TableScene (V4)", () => {
     expect(seats(v.container)[0]!.querySelector("[data-talk]")).toBeNull();
     const cleared = tableView({ ...playing, talk: { 1: null } });
     await v.push({ ...cleared, version: 10, view: { ...cleared.view!, version: 10 } } as ViewDocLoose);
-    expect(seats(v.container)[1]!.querySelector("[data-caption]")!.textContent).toBe("Choosing");
+    expect(seats(v.container)[1]!.querySelector("[data-caption]")!.textContent).toBe("Thinking");
     expect(seats(v.container)[1]!.querySelector("[data-talk]")).toBeNull();
     v.unmount();
 

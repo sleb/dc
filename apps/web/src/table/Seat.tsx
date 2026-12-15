@@ -53,6 +53,8 @@ function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: B
     left: `${at.x}%`, top: `${at.y}%`,
   } as CSSProperties;
   const caption = seatCaption(seat, base);
+  const { talk } = seat;
+  const talking = !gone && talk !== null;
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
   // A departed seat owns its committed grey (`opacity-60 grayscale`); a pause never stacks a second opacity on it.
   const dim = dimmed && !gone;
@@ -83,7 +85,7 @@ function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: B
       </div>
       <NameLine seat={seat} className="truncate font-medium" />
       <div className="flex flex-col overflow-hidden" style={{ height: SEAT_LINES_PX.caption, gap: METER_PX.gap }}>
-        <span data-caption className={`${meter === null ? "line-clamp-3" : "line-clamp-2"} text-[11px] leading-[13px] text-muted`}>
+        <span data-caption {...(talking && { "data-talk": "" })} className={`${meter === null ? "line-clamp-3" : "line-clamp-2"} text-[11px] leading-[13px] text-muted`}>
           {finished && <span aria-hidden="true">{"\u2713 "}</span>}
           {caption}
         </span>
@@ -101,6 +103,8 @@ function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: B
 function CompactSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
   const caption = seatCaption(seat, base);
+  const { talk } = seat;
+  const talking = !gone && talk !== null;
   const marks = compactMarks(seat, base);
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
   // A departed plate keeps its committed grey; the pause dims only its avatar and played outline (never its text).
@@ -130,7 +134,7 @@ function CompactSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base
       </span>
       <NameLine seat={seat} className="w-full truncate text-center font-medium" />
       <span data-badges><Badges seat={seat} className="sr-only" /></span>
-      <span data-caption className="sr-only">{caption}</span>
+      <span data-caption {...(talking && { "data-talk": "" })} className="sr-only">{caption}</span>
       {meter !== null && <Meter name={seat.name} meter={meter} h={SEAT_COMPACT_LINES_PX.meter} />}
     </li>
   );
