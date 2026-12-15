@@ -32,6 +32,7 @@ import { Submitted } from "./Submitted";
 import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
 import { Standings } from "./standings";
+import { TalkPicker } from "./TalkPicker";
 import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
@@ -154,6 +155,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
+      <TalkPicker />
       <div hidden ref={barAnchor} />
       <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}

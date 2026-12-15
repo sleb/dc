@@ -222,6 +222,8 @@ export const en = {
   "table.removed": "Removed",
   "table.leftWithdrawn": "Left, card withdrawn",
   "table.removedWithdrawn": "Removed, card withdrawn",
+  "talk.trigger": "Say something",
+  "talk.said": "You said: {emote}",
   "game.started": "The game has started",
   "game.notBuilt": "The next screens aren't built yet.",
   "card.red": "RED",

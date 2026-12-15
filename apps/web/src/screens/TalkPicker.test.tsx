@@ -4,6 +4,7 @@ import { act, fireEvent, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
+import { tableView } from "../../test/tableFixtures";
 import { resetUi } from "../lib/uiStore";
 import { resetSessions } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
@@ -69,7 +70,8 @@ describe("table talk picker (#168 V6)", () => {
   });
 
   test("the sheet is the existing Dialog with eight 44 px native emote buttons from TALK_EMOTES and no text field", async () => {
-    const v = await renderGame(<Game gameId={G} />, "writing__player-writer");
+    const v = await renderGame(<Game gameId={G} />, null);
+    await v.push(tableView({ n: 4, phase: "WRITING" }));
     const trigger = triggerOf(v.container)!;
     const routeRegion = () => [...v.container.querySelectorAll<HTMLElement>('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"));
     trigger.focus();
