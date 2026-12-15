@@ -61,7 +61,7 @@ interface StoreMeta {
 
 ```ts
 interface DraftDoc { red: string[]; green: string[]; seq: number; updatedAt: number }   // seq: the draftSeq source (LLD 2 8.4)
-interface EventDoc { version: number; at: number; commandType: Command["type"]; events: DomainEvent[];   // events may be [] (markReminded, count-only saveDraft)
+interface EventDoc { version: number; at: number; commandType: Command["type"]; events: DomainEvent[];   // events may be [] (markReminded, count-only saveDraft, setTableTalk #167)
                      seed?: string; actorPlayerId?: PlayerId }   // seed and actorPlayerId are OMITTED for finishWriting, importDeck and writeIn (C-EV, E8): LLD 1 section 11 envelope otherwise; a writeIn doc records commandType "confirmSubmission" (K-A)
 interface OutboxRow {
   id: string;                                            // the doc id, `v{version}_{i}`, also stored in the row
@@ -200,6 +200,7 @@ The only rules `get()` is the seat-epoch check on `views/{uid}` for seat uids (`
 - **World-readable rounds (resolves LLD 2 open question 2): accepted for v1.** Rationale: the game id is already in every invite link and late joins are open to anyone holding it (Q2), so gating history on spectators being enabled adds no real protection, and a `get()`-based gate would add a billed rules read to every listener. The rule is one line to tighten later (`exists(.../views/$(request.auth.uid)) || get(.../views/spectator).data.enabled == true`). HLD F4 ("valid principal for that game") is relaxed accordingly, as LLD 2 already notes.
 - **No list on views.** Clients use `getDoc`/`onSnapshot` on a single path, never a query over `views`.
 - **App Check** is enforced at the project level for Firestore (LLD 0), which rules tests cannot exercise; the post-deploy smoke covers it.
+- **Table talk (#167).** `Player.talk` is stored inside the existing `players[]` array of `games/{gameId}` (an optional field; a pre-#167 aggregate simply lacks it), and `setTableTalk` is an ordinary aggregate-change command: it bumps `version`, writes the aggregate, one `events/{version}` doc with `events: []` (no new event tag, no outbox row), the ledger and the view fan-out (LLD 2 4.2/5.1), and the Store's existing view rules carry `players[].talk` with them. There is no new collection, index, field exemption or `firestore.rules` change, and no `RoundDoc`, history summary or new subcollection field gains talk. `onRound`/terminal/eviction clearing is the Engine's (LLD 1 8.3/8.5), so views converge on the next command without Store logic.
 
 ### 3.3 Denial matrix (`rules-test/`, `@firebase/rules-unit-testing`)
 
@@ -727,6 +728,8 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 | **Aggregate-only load (S4)** | Delete every subcollection of a mid-game fixture, then `load` and run `decide` | The game continues from the aggregate alone | Proved (#33, `load.test.ts`) |
 
 In the rows above, a rebuilt view doc's `version` means the **unchanged aggregate version**, not the doc's previous value: a disabled spectator doc can legitimately sit at an older envelope version until a rebuild moves it (skip-unchanged).
+
+**Table talk (as built, #167).** `functions/test-integration/table-talk.test.ts` (over the Auth, Firestore and Functions emulators against the Node bundle) proves the existing `command` callable and Store write path carry `setTableTalk` with no new seam: strict payload refusals (unknown id, wrong type, extra payload key) are `invalid-argument` before any write; every one of the eight catalog ids is accepted (four in round 1 and the remaining four in round 2, proving the next-round clear); a second emote is `ALREADY_TALKED` with no detail and no version change; stored player views (and any enabled live view) carry `players[].talk`; the resolved `rounds/1` doc and aggregate `history` contain no talk; views after the next round open have `talk: null`; and the game's subcollections are still only the existing Store collections (no `talk` collection). No new Store integration file beyond this one is needed; the slice gate's full emulator sweep remains the broader Store proof.
 
 **Emulator-only seams (#43).** The Store suites reach the harness through `harnessGames/{gameId}`: the harness writes the marker when it creates a game (`functions/src/harness/store.ts`) and the crafted cascade fixture writes it directly, while the deployed `deletionRunner` and `identityOutbox` triggers return early only when `FUNCTIONS_EMULATOR === "true"` and the marker exists. That keeps the real cascade/outbox from racing the suite that drives them itself; a production game never has the marker, so the deployed path is unchanged. Separately, the integration emulator (`.env.demo-deepcuts`) raises `RATE_LIMIT_EMAIL_IP` to 1000 because the Auth emulator invokes `beforeEmailSent` for every host creation and the suite creates far more hosts than staging's hourly cap; the cap itself stays 20 on staging (H6's unit table pins the real value in `functions/src/api/limits.test.ts`).
 
