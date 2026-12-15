@@ -10,6 +10,7 @@ const pins = (): Record<string, string> => JSON.parse(readFileSync(new URL("./re
 
 describe("R1 the revision and its pin", () => {
   test("PROJECTOR_REV is a positive integer, and every revision up to it has exactly one pin, contiguous from 1", () => {
+    expect(PROJECTOR_REV).toBe(7);
     expect(Number.isInteger(PROJECTOR_REV) && PROJECTOR_REV >= 1).toBe(true);
     expect(Object.keys(pins()).sort((a, b) => Number(a) - Number(b))).toEqual(Array.from({ length: PROJECTOR_REV }, (_, i) => String(i + 1)));
   });

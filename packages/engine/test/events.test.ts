@@ -147,8 +147,14 @@ describe("EV1 exact ordered events per registered command (LLD 1 section 7.2), i
     expect([early.aggregateChanged, early.events]).toStrictEqual([false, []]);
   });
 
+  test("setTableTalk: no handler event; the EventDoc has events []", () => {
+    const a = ok(roundGame({ judge: 1, submitted: [2] }), { type: "setTableTalk", emote: "Nice" }, seat(2));
+    expect(a.events).toStrictEqual([]);
+    expect(a.aggregateChanged).toBe(true);
+  });
+
   test("every command in the real registry has an EV1 row here (a new command must add one)", () => {
-    expect(Object.keys(REGISTRY).sort()).toStrictEqual(["closeSubmissions", "confirmSubmission", "createGame", "deleteGame", "endGame", "finishWriting", "join", "leave", "markReminded", "passJudging", "pickWinner", "removeCard", "removePlayer", "saveDraft", "startGame", "updateSettings"]);
+    expect(Object.keys(REGISTRY).sort()).toStrictEqual(["closeSubmissions", "confirmSubmission", "createGame", "deleteGame", "endGame", "finishWriting", "join", "leave", "markReminded", "passJudging", "pickWinner", "removeCard", "removePlayer", "saveDraft", "setTableTalk", "startGame", "updateSettings"]);
   });
 
   test("settle's PausedChanged rides with the command that caused it, and cancels when there is no net change", () => {

@@ -90,14 +90,19 @@ describe("C7 limits and details", () => {
 });
 
 describe("C8 error closure", () => {
-  test("ERROR_CODES is the 14-code list", () => {
+  test("ERROR_CODES is the 15-code list", () => {
     expect([...ERROR_CODES]).toEqual([
-      "NOT_AUTHORIZED", "WRONG_PHASE", "STALE", "NOT_IN_HAND", "ALREADY_SUBMITTED", "ROOM_FULL", "NAME_TAKEN",
+      "NOT_AUTHORIZED", "WRONG_PHASE", "STALE", "NOT_IN_HAND", "ALREADY_SUBMITTED", "ALREADY_TALKED", "ROOM_FULL", "NAME_TAKEN",
       "CONTENT_REJECTED", "PAUSED", "RATE_LIMITED", "NOT_FOUND",
       "NOT_PLAYABLE", "INVALID_ARGUMENT", "VARIANT_UNAVAILABLE",
     ]);
-    expect(ERROR_CODES).toHaveLength(14);
+    expect(ERROR_CODES).toHaveLength(15);
     expect(ok(ErrorCodeSchema, "CLIENT_OUTDATED")).toBe(false);
+  });
+  test("ALREADY_TALKED is a closed code with no detail", () => {
+    expect(ok(RejectionSchema, { ok: false, reason: "ALREADY_TALKED", version: 1, sv: 1 })).toBe(true);
+    expect(ok(RejectionSchema, { ok: false, reason: "ALREADY_TALKED", version: 1, detail: "finished", sv: 1 })).toBe(false);
+    expect(Object.hasOwn(DETAIL_BY_CODE, "ALREADY_TALKED")).toBe(false);
   });
   test("every DETAIL_BY_CODE value is accepted as a rejection detail", () => {
     for (const [reason, details] of Object.entries(DETAIL_BY_CODE)) {

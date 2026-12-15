@@ -14,6 +14,18 @@ describe("GD1 goldens", () => {
   }
 });
 
+describe("#167 talk in goldens", () => {
+  test("at least one golden view carries a non-null talk, and the departed cells carry none", () => {
+    let talking = 0;
+    for (const c of CELLS) {
+      const view = goldenOf(c) as { kind?: string; players?: { talk?: string | null }[] };
+      if (view.kind !== "live") { expect(JSON.stringify(view)).not.toContain("talk"); continue; }
+      for (const p of view.players ?? []) if (p.talk !== null && p.talk !== undefined) talking++;
+    }
+    expect(talking).toBeGreaterThan(0);
+  });
+});
+
 describe("GD2 the coverage matrix", () => {
   test("every applicable (phase, audience) pair has at least one golden", () => {
     const covered = new Set(CELLS.map((c) => `${c.phase}/${c.audience}`));

@@ -1,7 +1,8 @@
 // #28: what each viewer sees, field by field, from the tables of LLD 2 sections 5.1 to 5.3 (RD1 to RD6). Written from the tables, not from the output.
 import { describe, expect, test } from "bun:test";
+import { GameViewSchema, RoundDocSchema } from "@dc/contracts";
 import type { GameView } from "@dc/contracts";
-import { decide, project, viewersOf } from "@dc/engine";
+import { decide, project, toRoundDoc as toRoundDocSafe, viewersOf } from "@dc/engine";
 import type { Game } from "@dc/engine";
 import { HOST_UID, cid, ctxFor, makeGame, makePlayer, pid } from "@dc/engine/test-support/factories";
 import { cmd, seat } from "@dc/engine/test-support/run";
@@ -46,7 +47,7 @@ describe("RD1 the shared part is the same for every viewer", () => {
 
 describe("RD2 players[]", () => {
   test("each entry carries exactly id, name, joinOrder, status, isHost, score, cardsLeft, departure, progress: no uid, no hand, no pile, no raw writeProgress", () => {
-    for (const g of [submitting(), writing(), lobby(), lateJoiner()]) for (const p of live(project(g, SPEC)).players) expect(Object.keys(p)).toEqual(["id", "name", "joinOrder", "status", "isHost", "score", "cardsLeft", "departure", "progress"]);
+    for (const g of [submitting(), writing(), lobby(), lateJoiner()]) for (const p of live(project(g, SPEC)).players) expect(Object.keys(p)).toEqual(["id", "name", "joinOrder", "status", "isHost", "score", "cardsLeft", "departure", "progress", "talk"]);
   });
   // #132 G1: progress is the writer's saved counts and own target, under the same condition as cardsLeft; null otherwise.
   test("progress: {saved, target} for a writer with a target, null for ready, active, LOBBY and departed players; a late joiner carries their own target", () => {
@@ -432,5 +433,50 @@ describe("RD8 writing progress carries counts, never draft text (#132)", () => {
     const json = JSON.stringify(project(g, DEP(1, "left")));
     expect(json).not.toContain("progress");
     expect(json).not.toContain("DRAFT");
+  });
+});
+
+// #167: players[].talk is public live data only: the same in every live audience, null when unset, and never in a
+// departed view, a departed seat's entry, a terminal view or a RoundDoc.
+describe("RD9 table talk is public live data only (#167)", () => {
+  const liveTalk = (g: Game, t: Parameters<typeof project>[1]) => { const v = project(g, t); if (v.kind !== "live") throw new Error("not live"); return v.players.map((p) => p.talk); };
+  test("the same players[].talk in every live audience (player, judge, host, unseated host, spectator); null when unset", () => {
+    const g = submitting();
+    const want = g.players.map((p) => p.talk ?? null);
+    expect(want[2]).toBe("Nice");
+    expect(want.filter((x) => x === null).length).toBeGreaterThan(0);
+    for (const v of [SPEC, HU, P(0), P(1), P(2), P(4)]) expect(liveTalk(v.kind === "spectator" && v.isHost ? unseatHost(g) : g, v), JSON.stringify(v)).toEqual(want);
+    const h = unseatHost(g);
+    expect(liveTalk(h, HU)).toEqual(liveTalk(h, SPEC));
+  });
+  test("no talk in a departed view, on a departed seat entry, or outside WRITING/PLAYING (even if the aggregate carries one)", () => {
+    const departed = project(submitting(), DEP(2, "left"));
+    expect(JSON.stringify(departed)).not.toContain('"talk"');
+    expect(JSON.stringify(project(writing(), DEP(1, "left")))).not.toContain("talk");
+    const g = submitting();
+    const leaver = { ...g, players: g.players.map((p) => (p.id === pid(2) ? { ...p, status: "left" as const } : p)) };
+    expect(live(project(leaver, SPEC)).players[2]?.talk).toBeNull();
+    for (const phase of ["LOBBY", "FINISHED", "ENDED"] as const) {
+      const terminal = { ...g, phase, ...(phase === "PLAYING" ? {} : { round: phase === "FINISHED" || phase === "ENDED" ? null : g.round }) };
+      expect(live(project(terminal, SPEC)).players[2]?.talk, phase).toBeNull();
+    }
+    const paused = { ...g, paused: true };
+    expect(live(project(paused, SPEC)).players[2]?.talk).toBe("Nice");
+  });
+  test("a RoundDoc never carries talk and the oracle accepts talk in every live audience", () => {
+    const rec = { round: 1, judgeId: pid(1), greenCardId: cid(900), plays: [], winnerCardId: cid(206), winnerId: pid(2), green: { id: cid(900), text: "the green card" }, playsDetail: [{ playerId: pid(2), cardId: cid(206), text: "card" }], absent: [], resolvedAt: 5 };
+    const doc = structuredClone(toRoundDocSafe(rec)) as unknown as Record<string, unknown>;
+    expect(Object.keys(doc)).not.toContain("talk");
+    expect(JSON.stringify(doc)).not.toContain("Nice");
+    const g = submitting();
+    for (const v of [SPEC, HU, P(0), P(1), P(2), P(4)]) {
+      const doc = storedDoc(v.kind === "spectator" && v.isHost ? unseatHost(g) : g, {}, v, project(v.kind === "spectator" && v.isHost ? unseatHost(g) : g, v));
+      expect(checkDoc(v.kind === "spectator" && v.isHost ? unseatHost(g) : g, {}, v, doc), JSON.stringify(v)).toEqual([]);
+    }
+  });
+  test("test of the test: strict schemas reject talk in a departed view or a RoundDoc", () => {
+    expect(GameViewSchema.safeParse({ ...project(submitting(), DEP(2, "left")), talk: "Nice" }).success).toBe(false);
+    const rec = { round: 1, judgeId: pid(1), greenCardId: cid(900), plays: [], winnerCardId: cid(206), winnerId: pid(2), green: { id: cid(900), text: "the green card" }, playsDetail: [], absent: [], resolvedAt: 5 };
+    expect(RoundDocSchema.safeParse({ ...toRoundDocSafe(rec), talk: "Nice" }).success).toBe(false);
   });
 });

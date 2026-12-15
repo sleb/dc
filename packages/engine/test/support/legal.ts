@@ -1,4 +1,4 @@
-import { MAX_SEATED, MAX_TOTAL_JOINS } from "@dc/contracts";
+import { MAX_SEATED, MAX_TOTAL_JOINS, TALK_EMOTES } from "@dc/contracts";
 import type { Command } from "@dc/contracts";
 import type { Registry } from "../../src/registry";
 import type { Actor, Game, GameDrafts } from "../../src/types";
@@ -105,6 +105,11 @@ export const enumerators: Record<string, Enumerator> = {
   removeCard: (g) => (!inPlay(g) ? [] : Object.keys(g.cards).filter((id) => modelShown(g, id) && modelBlock(g, id) === null).map((id) => ({ actor: { kind: "user", uid: g.hostId } as Actor, cmd: { type: "removeCard", cardId: id } as Command }))),
   // markReminded (7.4): the system actor, against the state's own episode and generation, in WRITING and PLAYING while an episode runs. Whether it advances depends on the clock (`now >= reminderDueAt`); a call that is not due is a lawful no-op.
   markReminded: (g) => (g.phase !== "WRITING" && g.phase !== "PLAYING") || g.episode === null ? [] : [{ actor: { kind: "system" }, cmd: { type: "markReminded", episode: g.episode, episodeGen: g.episodeGen } as Command }],
+  // setTableTalk (#167): any seated non-departed player in an unpaused WRITING or PLAYING game who has not talked this round/epoch.
+  setTableTalk: (g) => {
+    if ((g.phase !== "WRITING" && g.phase !== "PLAYING") || g.paused) return [];
+    return g.players.filter((p) => isSeated(p) && p.talk === undefined).map((p) => ({ actor: { kind: "user", uid: p.uid } as Actor, cmd: { type: "setTableTalk", emote: TALK_EMOTES[0] } as Command }));
+  },
 };
 
 /** A command type that has no enumerator on purpose, with the reason. */
@@ -144,6 +149,7 @@ const MINIMAL: Record<Command["type"], Record<string, unknown>> = {
   pickWinner: { submissionId: cid(9999) },
   passJudging: {},
   castVote: { round: 1, submissionId: cid(9999) },
+  setTableTalk: { emote: "Nice" },
   endGame: {},
   deleteGame: {},
   markReminded: { episode: "writing", episodeGen: 0 },

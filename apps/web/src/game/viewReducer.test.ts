@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { FIXTURE_NAMES, parsed, variant } from "../../test/fixtures";
+import { ViewDocLooseSchema } from "@dc/contracts";
+import { FIXTURE_NAMES, parsed, raw, variant } from "../../test/fixtures";
 import { applyCommandResult, applyViewDoc, connState, initialGameState, type GameState } from "./viewReducer";
 
 const NAME = "judging__player-submitter";
@@ -64,6 +65,25 @@ describe("game/viewReducer (LLD 7 section 4.2, WC1)", () => {
     expect(s.view).not.toBeNull();
     expect(applyViewDoc(s, parsed("lobby__spectator"), "cache").spectatorUnavailable).toBe(true);
     expect(applyViewDoc(s, parsed("lobby__spectator"), "server").spectatorUnavailable).toBe(false);
+  });
+
+  test("#167 a pre-rev-7 doc without players[].talk reads null, a higher viewsRev wins at the same version and an older one is discarded", () => {
+    const old = raw(NAME) as { view?: { players?: Record<string, unknown>[] } } & Record<string, unknown>;
+    if (old.view?.players === undefined) throw new Error("fixture has no players");
+    for (const p of old.view.players) delete p["talk"];
+    const parsedOld = ViewDocLooseSchema.parse(old);
+    if (parsedOld.view?.kind !== "live") throw new Error("not a live fixture");
+    expect(parsedOld.view.players[0]!.talk).toBeNull();
+    // schema 1 docs still parse: a rev-7 talk field is additive and no hard block happens
+    expect(ViewDocLooseSchema.safeParse(parsed(NAME)).success).toBe(true);
+    const atRev = (viewsRev: number) => variant(NAME, { version: 12, viewsRev });
+    const rebuilt = from(atRev(7), atRev(8));
+    expect(pair(rebuilt)).toEqual([12, 8]);
+    expect(applyViewDoc(rebuilt, atRev(7), "server")).toBe(rebuilt);
+    expect(applyViewDoc(rebuilt, atRev(6), "cache")).toBe(rebuilt);
+    expect(pair(from(atRev(9), atRev(7)))).toEqual([12, 9]);
+    expect(pair(applyViewDoc(from(atRev(8)), atRev(7), "server"))).toEqual([12, 8]);
+    expect(pair(applyViewDoc(from(atRev(7)), atRev(8), "server"))).toEqual([12, 8]);
   });
 
   test("T9/T11 connection: connecting until the first view, then offline, reconnecting, saved, live", () => {

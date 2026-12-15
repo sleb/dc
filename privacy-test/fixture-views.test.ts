@@ -64,6 +64,23 @@ describe("#31 the exported view fixture set", () => {
   });
 });
 
+describe("#167 players[].talk in the fixtures", () => {
+  test("every live fixture carries players[].talk; one has a non-null talk and the departed cells carry none", () => {
+    const fixtures = fixtureViews();
+    let talking = 0;
+    for (const f of fixtures) {
+      const view = f.doc.view;
+      if (view === null || view.kind !== "live") continue;
+      for (const p of view.players) {
+        expect([f.fileName, p.id, Object.hasOwn(p, "talk")]).toEqual([f.fileName, p.id, true]);
+        if (p.talk !== null) talking++;
+      }
+    }
+    expect(talking).toBeGreaterThan(0);
+    for (const f of fixtures) if (f.doc.view?.kind === "departed") expect(JSON.stringify(f.doc.view)).not.toContain("talk");
+  });
+});
+
 describe("#31 the envelope compared with what the Store writes", () => {
   test("42 cells deep-equal the matching fanOut(null, …) write, found by docIdOf", () => {
     for (const c of fanOutProven) {
