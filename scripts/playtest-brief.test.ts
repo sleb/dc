@@ -351,6 +351,9 @@ test("B13 the write turn at 0 saved prints the three primer pairings; absent onc
     players: v.players.map((p) => (p.id === "p_aaaaaaac" && p.progress !== null ? { ...p, progress: { ...p.progress, saved: { ...p.progress.saved, red: 1 } } } : p)),
   } as GameViewLoose;
   expect(lineOf(brief(edited), "Examples:")).toBeUndefined();
+  // A pre-#132 doc has progress null: 0 saved is cardsLeft.red === writeTarget.red.
+  const noProgress = { ...v, players: v.players.map((p) => ({ ...p, progress: null })) } as GameViewLoose;
+  expect(lineOf(brief(noProgress), "Examples:")).toBe("Examples: Sticky: A melted popsicle · Overrated: The Mona Lisa · Dangerous: A slip 'n slide");
   expect(brief(fixture("submitting__judge")).some((l) => l.startsWith("Examples:"))).toBe(false);
 });
 

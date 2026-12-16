@@ -755,6 +755,7 @@ test("P12b a failed round read warns, keeps the cursor before that round, prints
     const { code, h } = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(3) }), ...roundReader(reads, (n) => (n === 2 ? fail() : undefined)) }, {}, withCursor(0));
     expect(code).toBe(0);
     expect(h.err.join("\n")).toMatch(/^playtest: .*round 2/m);
+    expect(h.err.join("\n")).toContain("round --n 2 --seat s1");
     expect(h.out.join("\n")).toContain("  Round 1:");
     expect(h.out.join("\n")).not.toContain("  Round 3:");
     expect(stateOf(h)["seenResolved"]).toBe(1);
@@ -846,6 +847,7 @@ test("P12e a failed final read warns, still prints the standings and exits 0 wit
     expect(r.code).toBe(0);
     expect(reads).toEqual([2]);
     expect(r.h.err.join("\n")).toMatch(/^playtest: .*round 2/m);
+    expect(r.h.err.join("\n")).toContain("round --n 2 --seat s1");
     expect(r.h.out.join("\n")).toContain("Scores: Bo 2 · Cy 1 (left) · Ada 0 · first to 5");
     expect(r.h.out.join("\n")).not.toContain("Final round:");
     expect(stateOf(r.h)["seenResolved"]).toBe(2);
@@ -921,6 +923,13 @@ test("P14 view --brief saves the wait sighting in v1 state, shows floor minutes 
   expect(cleared.code).toBe(0);
   expect(stateOf(cleared.h)["waitSeen"]).toBeUndefined();
   expect(stateOf(cleared.h)["v"]).toBe(1);
+  // A departed look also clears a stored sighting (the early return must not leave stale waitSeen).
+  const departed = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewDocs["departed"] }) }, {}, afterBump);
+  expect(departed.code).toBe(0);
+  expect(departed.h.out.join("\n")).toBe("The host removed you");
+  expect(stateOf(departed.h)["waitSeen"]).toBeUndefined();
+  expect(stateOf(departed.h)["v"]).toBe(1);
+  expect(stateOf(departed.h)["refreshToken"]).toBe(SECRETS.refresh2);
   const plain = await run(["view", "--seat", "s1"], read, {}, withSession);
   expect(plain.code).toBe(0);
   expect(stateOf(plain.h)["waitSeen"]).toBeUndefined();

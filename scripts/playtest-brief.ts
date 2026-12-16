@@ -105,7 +105,12 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
     lines.push(line);
     if (you.turn === "write") {
       const own = view.players.find((p) => p.id === you.playerId);
-      if ((own?.progress ?? null)?.saved.red === 0) lines.push(EXAMPLES);
+      const progress = own?.progress ?? null;
+      const zeroSaved =
+        progress !== null
+          ? progress.saved.red === 0
+          : own?.cardsLeft != null && you.writeTarget !== null && own.cardsLeft.red === you.writeTarget.red;
+      if (zeroSaved) lines.push(EXAMPLES);
     }
   }
   if (view.paused) lines.push(pauseLine(view, youId));

@@ -393,6 +393,10 @@ async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string
   const now = ctx.d.now();
   if (view.kind === "departed") {
     sayText(ctx, formatBrief(view, { rounds: [], seat, now }));
+    if (state.waitSeen !== undefined) {
+      const { waitSeen: _old, ...next } = state;
+      await save(ctx, seat, next);
+    }
     return 0;
   }
   const first = state.seenResolved === undefined;
@@ -401,7 +405,7 @@ async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string
   const rounds: RoundDocLoose[] = [];
   let seen = view.resolved;
   for (let n = from; n <= view.resolved; n += 1) {
-    const r = await readBriefRound(ctx, state.gameId, n, appCheck, idToken);
+    const r = await readBriefRound(ctx, state.gameId, n, seat, appCheck, idToken);
     if (r === null) {
       seen = n - 1;
       break;
@@ -413,7 +417,7 @@ async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string
   let finalRound: RoundDocLoose | null = null;
   if (isGameOver(view.phase) && view.resolved >= 1) {
     const at = rounds.findIndex((r) => r.round === view.resolved);
-    finalRound = at >= 0 ? (rounds.splice(at, 1)[0] ?? null) : await readBriefRound(ctx, state.gameId, view.resolved, appCheck, idToken);
+    finalRound = at >= 0 ? (rounds.splice(at, 1)[0] ?? null) : await readBriefRound(ctx, state.gameId, view.resolved, seat, appCheck, idToken);
   }
   const wait = waitTurnOf(view);
   const stored = state.waitSeen;
@@ -434,17 +438,17 @@ async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string
 const sameSighting = (a: WaitSighting | undefined, b: WaitSighting | undefined): boolean =>
   a === undefined ? b === undefined : b !== undefined && a.version === b.version && a.turn === b.turn && a.at === b.at;
 
-async function readBriefRound(ctx: Ctx, gameId: string, n: number, appCheck: string, idToken: string): Promise<RoundDocLoose | null> {
+async function readBriefRound(ctx: Ctx, gameId: string, n: number, seat: string, appCheck: string, idToken: string): Promise<RoundDocLoose | null> {
   let res: { status: number; doc?: unknown };
   try {
     res = await ctx.d.readRoundDoc(gameId, n, idToken, appCheck);
   } catch (e) {
-    warn(ctx, `could not read round ${n} (${messageOf(e)}); the next brief look tries again, or run \`round --n ${n}\``);
+    warn(ctx, `could not read round ${n} (${messageOf(e)}); the next brief look tries again, or run \`round --n ${n} --seat ${seat}\``);
     return null;
   }
   const loose = res.status === 200 ? RoundDocLooseSchema.safeParse(res.doc) : null;
   if (loose === null || !loose.success) {
-    warn(ctx, `could not read round ${n} (${res.status === 200 ? "a shape this CLI does not know; update the repo (git pull)" : `HTTP ${res.status}`}); the next brief look tries again, or run \`round --n ${n}\``);
+    warn(ctx, `could not read round ${n} (${res.status === 200 ? "a shape this CLI does not know; update the repo (git pull)" : `HTTP ${res.status}`}); the next brief look tries again, or run \`round --n ${n} --seat ${seat}\``);
     return null;
   }
   return loose.data;
