@@ -198,7 +198,8 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
   // The console route renders no game screen (no Over, no result scene): the seated players' pages carry the change.
   for (const p of [ana, sam]) {
-    await expect(p.getByText("The host ended this game")).toBeVisible({ timeout: 30_000 });
+    // #192: the ended copy is intentionally duplicated in Over and ResultScene; scope this wait to Over's main.
+    await expect(p.locator("main").getByText("The host ended this game")).toBeVisible({ timeout: 30_000 });
     await dismissResult(p);
     const ended = p.locator('[data-result-scene][data-phase="ended"]');
     await expect(ended).toBeVisible();
