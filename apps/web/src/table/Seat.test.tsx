@@ -228,7 +228,10 @@ describe("compact seat markers (C2, C3, C4)", () => {
     const progress = { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } as unknown as SeatModel["progress"];
     const writing = compact(model({ status: "writing", progress }), "writing");
     expect(writing.querySelector("[data-caption]")!.textContent).toBe("Writing 4 of 10");
-    expect(writing.querySelector("[role='meter']")!.getAttribute("aria-valuenow")).toBe("4");
+    const meter = writing.querySelector<HTMLElement>("[role='meter']")!;
+    expect(meter.getAttribute("aria-valuenow")).toBe("4");
+    // #196 review: the compact plate keeps its 4 px meter even though Seat.tsx passes the height as a literal.
+    expect(meter.style.height).toBe("4px");
     expect(compact(model({ status: "writing", progress }), "judging").querySelector("[role='meter']")).toBeNull();
   });
   test("C4 leader, host and a late joiner are said in text and in the title", () => {

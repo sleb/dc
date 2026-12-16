@@ -122,6 +122,7 @@ describe("densityFor (G4, #179 cutover)", () => {
     expect(seatWidthCss("compact")).toBe("3.5rem");
     expect(seatHeightCss("compact")).toBe("4rem");
     expect(seatHeightCss("full")).toBe("7.5rem");
+    expect(SEAT_COMPACT_LINES_PX.meter).toBe(4);
   });
 });
 
