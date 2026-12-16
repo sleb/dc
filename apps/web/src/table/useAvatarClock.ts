@@ -16,13 +16,14 @@ export function useAvatarClock(table: AvatarTable | null, still: boolean, deps: 
   const sightings = useRef<Sightings>({});
   const result = useMemo(() => {
     if (table === null) return null;
-    const timing = avatarTiming(table, still, deps.now(), sightings.current);
+    const now = deps.now();
+    const timing = avatarTiming(table, still, now, sightings.current);
     sightings.current = timing.sightings;
-    return timing;
+    return { ...timing, delay: timing.nextAt === null ? null : Math.max(0, timing.nextAt - now) };
   }, [table, still, tick, deps]);
   useEffect(() => {
-    if (result === null || still || result.nextAt === null) return;
-    const id = deps.set(() => setTick((n) => n + 1), Math.max(0, result.nextAt - deps.now()));
+    if (result === null || still || result.delay === null) return;
+    const id = deps.set(() => setTick((n) => n + 1), result.delay);
     return () => deps.clear(id);
   }, [result, still, deps]);
   return result?.loops ?? null;

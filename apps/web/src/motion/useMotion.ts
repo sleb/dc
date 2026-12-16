@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Key
 import type { RoundDocLoose } from "@dc/contracts";
 import { useGame } from "../game/GameSession";
 import { useReducedMotion } from "../table/useReducedMotion";
-import type { Offer } from "./queue";
+import type { createMotionQueue, Offer } from "./queue";
 import type { Plan } from "./plan";
 import type * as Stage from "./stage";
 import type { Anim, Animate, Box } from "./stage";
@@ -62,7 +62,7 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
   const latest = useRef({ reduced, injected });
   latest.current = { reduced, injected };
   const before = useRef<ReadonlyMap<string, Box>>(new Map());
-  const queue = useRef<ReturnType<typeof import("./queue").createMotionQueue> | null>(null);
+  const queue = useRef<ReturnType<typeof createMotionQueue> | null>(null);
   const pending = useRef<Offer | null>(null);
   const play = (plan: Plan) => {
     const [r, l] = [root.current, layer.current];
