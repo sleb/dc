@@ -1,6 +1,6 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { createGame, holdResult, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { createGame, joinByCode, signInAsHost, writeCards } from "./support/game";
 
 // MO19 and MO20 (#163; LLD 7 section 7.1a, Transitions): the round start on three phones. Each page that lands on the hand sees
 // seven deal flights and one green flip; the judge's page sees the flip and no flights; afterwards nothing is left running. Under
@@ -190,18 +190,25 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   }
   await reveal.locator('[role="radio"]').first().click();
   await judge.getByRole("button", { name: /^Pick "/ }).click();
-  // The result: the round doc arrives, the toast names the round and no card names an author. Hold it with focus inside
-  // while the checks run so the 3 s auto-dismiss (#191) cannot race them.
-  let resultPage: Page | undefined;
+  // The result: the round doc arrives, every page's toast names the round and no card names an author. Hold each page's
+  // toast with focus inside as soon as it appears while the checks run so the 3 s auto-dismiss (#191) cannot race them.
+  const panels = new Map<Page, Locator>();
   await expect
     .poll(async () => {
-      for (const p of pages) if (await p.locator("[data-result]").isVisible().catch(() => false)) return (resultPage = p), true;
-      return false;
+      for (const p of pages) {
+        if (panels.has(p)) continue;
+        const panel = p.locator("[data-result]");
+        if (!(await panel.isVisible().catch(() => false))) continue;
+        await panel.getByRole("button", { name: "Dismiss" }).focus();
+        panels.set(p, panel);
+      }
+      return panels.size === pages.length;
     }, { timeout: 30_000 })
     .toBe(true);
-  const panel = await holdResult(resultPage!);
-  await expect(panel).toContainText("Round 1");
-  await expect(panel.locator("[data-seat-id]")).toHaveCount(0);
+  for (const panel of panels.values()) {
+    await expect(panel).toContainText("Round 1");
+    await expect(panel.locator("[data-seat-id]")).toHaveCount(0);
+  }
   for (const p of pages) {
     await expectQuiet(p, reduced);
     await expect(p.locator(".avatar-toss")).toHaveCount(0);
