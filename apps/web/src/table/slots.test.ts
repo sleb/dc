@@ -280,6 +280,9 @@ describe("geometry (V7, #179)", () => {
     expect(cssWidth("full", 480)).toBe(SEAT_PX.w);
     expect(cssWidth("compact", 360)).toBe(SEAT_COMPACT_PX.w);
     expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).toEqual({ full: 40, compact: 32 });
+    // Planted old-size controls: the superseded 92 px seat width and 24 px full tile are not the shipped values.
+    expect(SEAT_PX as unknown as { w: number; h: number }).not.toEqual({ w: 92, h: 120 });
+    expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).not.toEqual({ full: 24, compact: 32 });
     expect(SEAT_COMPACT_LINES_PX.tile).toBe(32);
   });
   test("V1 #196 the full-seat line model sums to 120 and the caption and badge arithmetic fits the 2-line 10/12 px model", () => {

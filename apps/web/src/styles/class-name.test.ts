@@ -310,6 +310,11 @@ describe("class-name join guard (#194, LLD 7 section 9.1)", () => {
     expect(violations('const x = <p>players\' seats</p>;\nconst y = <div className={`x ring-fg${dim ? " opacity-50" : ""}`} />;', "jsx-text.tsx")).toEqual(["jsx-text.tsx: ring-fg${"]);
   });
 
+  test("#196 planted full-seat joined classes fail naming table/Seat.tsx", () => {
+    expect(violations('<div className={`x bg-seat${p ? " opacity-50" : ""}`} />', "table/Seat.tsx")).toEqual(["table/Seat.tsx: bg-seat${"]);
+    expect(violations('const classes = `x ring-focus${v ? " ring-focus" : ""}`;\nconst el = <span className={classes} />;', "table/Seat.tsx")).toEqual(["table/Seat.tsx: ring-focus${"]);
+  });
+
   test("the guard has sources to read, including the three table files", () => {
     const files = sources(SRC);
     expect(files.length).toBeGreaterThan(0);
