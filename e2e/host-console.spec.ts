@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import {
-  createGame, gameKeys, hoverResult, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
+  createGame, gameKeys, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
 } from "./support/game";
 
 test.slow();
@@ -69,12 +69,11 @@ test("a stalled judge is passed by the host and the next judge picks", async ({ 
   expect(oneRemoved).toBe(true);
   await next!.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
   await next!.getByRole("button", { name: /^Pick "/ }).click();
-  let resultPage: Page | undefined;
+  // The result only has to appear: no assertions follow that would need it held open, so no trailing hold is added.
   await expect.poll(async () => {
-    for (const p of pages) if (await visible(p, "[data-result]")) return (resultPage = p), true;
+    for (const p of pages) if (await visible(p, "[data-result]")) return true;
     return false;
   }, { timeout: 30_000 }).toBe(true);
-  await hoverResult(resultPage!);
 });
 
 // E-2 (E5): the old device loses its seat and the console shows the new link. The Auth emulator grants a refresh even
