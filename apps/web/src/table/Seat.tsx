@@ -32,7 +32,6 @@ const NameLine = ({ seat, className }: { seat: SeatModel; className: string }) =
     <span data-score className={className.replace("font-medium", "")}>{t("table.points", { n: seat.score })}</span>
   </>
 );
-const FACEDOWN = "h-3 w-2 shrink-0 rounded-[2px] border border-card-red-text bg-card-red";
 const GLYPHS = [["crown", "\u265B"], ["gone", "\u2715"], ["check", "\u2713"]] as const;
 const FADE = "opacity-60 grayscale";
 
@@ -59,8 +58,6 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
   // A departed seat owns its committed grey (`opacity-60 grayscale`); a pause never stacks a second opacity on it.
   const dim = dimmed && !gone;
-  // A face-down card in the pool (#161): only while submitting, from the public `submittedBy` alone; judging shows none, so a card never says whose it is.
-  const facedown = !gone && base === "submitting" && seat.played;
   const finished = !gone && base === "writing" && seat.status === "ready";
   // The judge spotlight (#164): the seat named by `round.judgeId` while a round is open; the ring is the fg token (the viewer keeps the focus ring).
   const spotlight = !gone && seat.isJudge && (base === "submitting" || base === "judging");
@@ -79,8 +76,6 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
       <div className="flex items-start gap-0.5" style={{ height: SEAT_LINES_PX.badges }}>
         <span className="flex shrink-0 flex-col items-center gap-px">
           <span data-avatar-fade className={`${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={24} state={avatar} /></span>
-          {/* In the badge row's flow under the 24 px avatar: 24 + 1 + 12 = 37 px of the 38 px row, so it cannot reach the name line. */}
-          {facedown && <span data-facedown aria-hidden="true" className={FACEDOWN} />}
         </span>
         <span data-badges className="flex flex-col items-start gap-px"><Badges seat={seat} className={BADGE} /></span>
       </div>
@@ -131,7 +126,6 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} state={avatar} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg${dim ? " opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char]) => marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
-        {marks.facedown && <span data-facedown aria-hidden="true" className={`absolute -left-2 bottom-0 ${FACEDOWN}`} />}
       </span>
       <NameLine seat={seat} className="w-full truncate text-center font-medium" />
       <span data-badges><Badges seat={seat} className="sr-only" /></span>

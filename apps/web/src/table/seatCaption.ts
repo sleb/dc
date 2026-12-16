@@ -32,18 +32,17 @@ export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played
 }
 
 /**
- * Which glyphs the compact plate (#179) draws, from public state alone: a crown for the judge, a check for a seat that has played
- * (while submitting) or finished writing, and the face-down card of #161. The one mapping the compact seat and its tests share;
- * a departed seat has a cross only (its avatar fades and its caption says why). The text signal for every state is `seatCaption`.
+ * Which glyphs the compact plate (#179, #181) draws, from public state alone: a crown for the judge and a check for a seat that
+ * has played (while submitting) or finished writing. The one mapping the compact seat and its tests share; a departed seat has
+ * a cross only (its avatar fades and its caption says why). The text signal for every state is `seatCaption`.
  */
-export function compactMarks(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure">, base: Base): { crown: boolean; check: boolean; facedown: boolean; gone: boolean } {
+export function compactMarks(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure">, base: Base): { crown: boolean; check: boolean; gone: boolean } {
   const gone = seat.status === "left" || seat.status === "removed" || seat.departure !== null;
-  if (gone) return { crown: false, check: false, facedown: false, gone: true };
+  if (gone) return { crown: false, check: false, gone: true };
   const submitting = base === "submitting";
   return {
     crown: seat.isJudge,
     check: (base === "writing" && seat.status === "ready") || (submitting && seat.status !== "writing" && !seat.isJudge && seat.played),
-    facedown: submitting && seat.played,
     gone: false,
   };
 }

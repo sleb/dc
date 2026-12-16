@@ -614,7 +614,7 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
   test("talk overrides a played seat's waiting loop and clearing restores its prior timed pose; writing keeps its loop", async () => {
     const clock = fakeClock();
     try {
-      const playing = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2], talk: { 2: "Nice" } } as const;
+      const playing: TableViewOptions = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2], talk: { 2: "Nice" } };
       const v = await scene(playing);
       const tile = () => v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}'] [data-avatar]`)!;
       expect(tile().dataset["loop"]).toBe("idle");
@@ -656,7 +656,9 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
       expect(accentOf(tileOf(list2[2]!, pid(2)))).toBe("arms");
       expect(tileOf(list2[2]!, pid(2)).dataset["pose"]).toBe("waiting");
       await p.push(bumpDoc({ ...playing, version: 10, view: { ...playing.view!, version: 10, round: { ...(playing.view as Extract<GameViewLoose, { kind: "live" }>).round!, submittedBy: [pid(2), pid(3)] } } } as ViewDocLoose, 10));
-      expect(p.container.querySelectorAll("[data-area='pool'] [data-pool-facedown]")).toHaveLength(2);
+      const poolCards = p.container.querySelectorAll("[data-area='pool'] [data-pool-facedown]");
+      expect(poolCards).toHaveLength(2);
+      for (const card of poolCards) expect(card.getAttribute("data-pose")).toBe("card");
       expect(p.container.querySelectorAll(".avatar-toss")).toHaveLength(0);
       expect(p.container.querySelectorAll("[data-flight='pool']")).toHaveLength(0);
       expect(clock.timers.size).toBe(0);
