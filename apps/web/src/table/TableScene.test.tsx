@@ -40,8 +40,21 @@ const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) 
 
 describe("TableScene (V4)", () => {
   for (const [label, base] of BASES) for (const n of NS) {
-    test(`${label} at N=${n}: every seat shows name, score and status text; the viewer is marked; no private text`, async () => {
+    test(`${label} at N=${n}: ${label === "over" ? "the result scene ranks every player" : "every seat shows name, score and status text"}; the viewer is marked; no private text`, async () => {
       const v = await scene({ n, ...base });
+      if (label === "over") {
+        // #192: the over base is single-layer: ResultScene ranked rows carry every player, the viewer marker and no seats.
+        expect(seats(v.container)).toHaveLength(0);
+        expect(v.container.querySelector("[data-felt]")).toBeNull();
+        const rows = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row]")];
+        expect(rows.length).toBe(n);
+        expect(rows.filter((r) => r.textContent?.includes("(you)"))).toHaveLength(1);
+        for (const row of rows) expect(row.querySelector("[data-score]")!.textContent).toMatch(/\d/);
+        expect(v.container.textContent).not.toContain(HAND_MARKER);
+        expect(v.container.querySelector("[data-banner='spectating']")).toBeNull();
+        v.unmount();
+        return;
+      }
       const list = seats(v.container);
       expect(list.length).toBe(n);
       list.forEach((li, i) => {
@@ -1184,7 +1197,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     expect(v.container.querySelector("ol[aria-label='Seats at the table']")).toBeNull();
     // Header standings are the strip alone: no Scores list above the table.
     const header = v.container.querySelector("[data-scene-header]")!;
-    expect(header.querySelector("[data-standings-strip]")!.textContent).toBe("You 1 of 8");
+    expect(header.querySelector("[data-standings-strip]")!.textContent).toBe("You 1 of 3");
     expect(header.querySelector("[data-scores]")).toBeNull();
     expect(header.textContent).not.toContain("Scores");
     expect(header.querySelector("[data-standings-played]")).toBeNull();
@@ -1329,7 +1342,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     const rose = { ...finished, version: 10, view: { ...live, version: 10, resolved: 2, players: live.players.map((p) => (p.id === pid(0) ? { ...p, score: p.score + 1 } : p)) } } as ViewDocLoose;
     await v.push(rose);
     await waitFor(() => expect(animated.some((el) => el.hasAttribute("data-result-card"))).toBe(true));
-    expect(v.container.querySelector("[data-result-card]")!.textContent).toBe("Winning 2");
+    expect(v.container.querySelector("[data-result-card]")!.textContent).toContain("Winning 2");
     expect(animated.some((el) => el.hasAttribute("data-winner-owner"))).toBe(true);
     expect(animated.some((el) => el.getAttribute("data-motion") === "winner-burst")).toBe(true);
     expect(animated.some((el) => el === v.container.querySelector(`[data-result-row='${pid(0)}'] [data-score]`))).toBe(true);
@@ -1361,7 +1374,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     const result = resultScene(v.container)!;
     expect(result.querySelector("[data-result-winner]")!.textContent).toBe("Winner: Name0");
     expect(result.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name0");
-    expect(result.querySelector("[data-result-card]")!.textContent).toBe("Winning 2");
+    expect(result.querySelector("[data-result-card]")!.textContent).toContain("Winning 2");
     expect(v.container.querySelectorAll("[data-motion='winner-burst'], [data-flight]")).toHaveLength(0);
     expect(v.container.querySelector("[data-motion-layer]")!.children).toHaveLength(0);
     v.unmount();

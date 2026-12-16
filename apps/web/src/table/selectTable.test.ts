@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HAND_MARKER, pid, tableViewOf } from "../../test/tableFixtures";
+import { HAND_MARKER, pid, tableView, tableViewOf } from "../../test/tableFixtures";
 import { selectTable } from "./selectTable";
 
 // The one reader of the view for the table (LLD 7 section 7.1a, the #144 whitelist).

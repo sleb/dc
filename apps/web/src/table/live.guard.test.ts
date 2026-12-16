@@ -56,7 +56,7 @@ describe("table live-copy guard (A2)", () => {
       const inside = [...scene!.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")];
       expect([fixture, inside.map((el) => el.outerHTML.slice(0, 40))]).toEqual([fixture, []]);
       const resultScene = scene!.querySelector("[data-result-scene]");
-      if (resultScene !== null) expect([fixture, resultScene.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")]).toEqual([fixture, []]);
+      if (resultScene !== null) expect([fixture, [...resultScene.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")]]).toEqual([fixture, []]);
       const regions = [...v.container.querySelectorAll("[aria-live='polite'].sr-only")];
       expect([fixture, regions.length]).toEqual([fixture, 1]);
       expect([fixture, scene!.contains(regions[0]!)]).toEqual([fixture, false]);
