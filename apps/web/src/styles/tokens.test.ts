@@ -58,6 +58,9 @@ const UI_PAIRS = [
   ["focus", "bg"], ["focus", "seat"], ["fg", "seat"], ["muted", "seat"],
   ["card-red-text", "card-red"], ["card-green-text", "card-green"],
   ["tile-frame", "tile"], ["tile-frame", "seat"],
+  // #196 review: the full-seat viewer/judge ring sits over the green felt, so its scheme-aware tokens meet 3:1 against
+  // both the felt backdrop and the tile surface in light and dark.
+  ["ring-viewer", "felt"], ["ring-judge", "felt"], ["ring-viewer", "tile"], ["ring-judge", "tile"],
 ] as const;
 
 describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {

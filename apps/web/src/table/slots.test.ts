@@ -272,6 +272,21 @@ describe("geometry (V7, #179)", () => {
       }
     });
   }
+  test("#196 review: the full-seat ring is a 2 px inset pseudo-element inside the 40 px tile, adding no geometry outside the seat box", () => {
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    const shared = /\.seat-ring-viewer::after,\s*\.seat-ring-judge::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(shared).toContain("position: absolute");
+    expect(shared).toContain("inset: 0");
+    expect(shared).toContain("box-shadow: inset 0 0 0 2px var(--color-ring-viewer)");
+    expect(css).toMatch(/\.seat-ring-judge::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--color-ring-judge\)/);
+    // The inset ring's extent is the tile's own 40 px box, centred inside the full seat; the seat rects at N=5 on a 360 px box
+    // are already proven inside the box, so the ring cannot leave it either.
+    const tile = (slotsModule as unknown as { SEAT_TILE_PX?: { full: number } }).SEAT_TILE_PX?.full ?? 0;
+    expect(tile).toBe(40);
+    expect(tile).toBeLessThanOrEqual(SEAT_PX.w);
+    expect(tile).toBeLessThanOrEqual(SEAT_FRACTION * 360);
+    for (const r of rectsFor({ w: 360, h: 360 }, 5, 0)) expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= 360.01 && r.y1 <= 360.01).toBe(true);
+  });
   test("V1 #196 the full seat is 80 by 120, min(5rem, 22%), 7.5rem tall; the tile interface is 40 full and 32 compact", () => {
     expect(SEAT_PX as unknown as { w: number; h: number }).toEqual({ w: 80, h: 120 });
     expect(SEAT_FRACTION).toBe(0.22);
