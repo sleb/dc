@@ -63,7 +63,7 @@ Sections, in this order:
    - Phase 3 test the test / idempotence / secret hygiene
    - Phase 4 refactor and docs (reconcile LLD text with what was actually built)
    - Phase 5 PR and close-out (`Closes #N` in the PR; in batch mode the batch comment and the ledger row instead. Either way: comments on decision issues, unblock notes, tracking issue update)
-5. **Documentation updates**: a table of doc, change, why. Always consider: the LLD section(s) implemented, open questions that this step resolves, the LLD "Interfaces to other LLDs" tables, HLD and tech-stack if a deviation exists, new READMEs for new scripts or packages, the tracking issue. Add the rule: if reality differs from an LLD, stop, amend the LLD in the same PR, note the deviation in the PR body.
+5. **Documentation updates**: a table of doc, change, why. Always consider: the LLD section(s) implemented, open questions that this step resolves, the LLD "Interfaces to other LLDs" tables, HLD and tech-stack if a deviation exists, new READMEs for new scripts or packages, the tracking issue. Add the rule: if reality differs from an LLD, stop, amend the LLD in the same PR, note the deviation in the PR body. Plan doc edits as in-place rewrites of the affected text (AGENTS.md: no "As built" notes or per-step logs in an LLD).
 6. **Risks** with mitigations, including collisions with neighbouring issues.
 7. **Open questions for review**: numbered, each with a recommendation and a one-line reason. Ask only what the user must decide.
 
