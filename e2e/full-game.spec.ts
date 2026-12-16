@@ -22,6 +22,34 @@ async function isVisible(page: Page, selector: string): Promise<boolean> {
   return page.locator(selector).isVisible().catch(() => false);
 }
 
+/** True only when `selector` never appears in `page` for the whole duration, checked by an observer plus a 50 ms poll. */
+async function absentFor(page: Page, selector: string, durationMs: number): Promise<boolean> {
+  return page.evaluate(({ selector, durationMs }) => new Promise<boolean>((resolve) => {
+    const seen = () => document.querySelector(selector) !== null;
+    if (seen()) return resolve(false);
+    let stopped = false;
+    let observer: MutationObserver | undefined;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const stop = (result: boolean) => {
+      if (stopped) return;
+      stopped = true;
+      observer?.disconnect();
+      if (interval !== undefined) clearInterval(interval);
+      if (timeout !== undefined) clearTimeout(timeout);
+      resolve(result);
+    };
+    observer = new MutationObserver(() => {
+      if (seen()) stop(false);
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    interval = setInterval(() => {
+      if (seen()) stop(false);
+    }, 50);
+    timeout = setTimeout(() => stop(!seen()), durationMs);
+  }), { selector, durationMs });
+}
+
 /** The judge's reveal can follow the last submission by a moment; poll the three phones for it. */
 async function judgeReveal(pages: Page[]): Promise<Page> {
   let found: Page | undefined;
@@ -154,11 +182,44 @@ test("the result toast auto-dismisses after 3 s and does not replay after reload
   expect(plays).toBe(2);
   const judge = await judgeReveal(pages);
   await judge.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
-  await judge.getByRole("button", { name: /^Pick "/ }).click();
   const writer = pages.find((p) => p !== judge)!;
+  // Timestamp the toast's appearance in the page from an observer installed before the pick so the 3 s bound is pinned.
+  await writer.evaluate(() => {
+    const w = window as unknown as { __resultShownAt?: number | undefined };
+    w.__resultShownAt = undefined;
+    const observer = new MutationObserver(() => {
+      if (w.__resultShownAt !== undefined || document.querySelector("[data-result]") === null) return;
+      w.__resultShownAt = performance.now();
+      observer.disconnect();
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+  });
+  await judge.getByRole("button", { name: /^Pick "/ }).click();
   const panel = writer.locator("[data-result]");
   await expect(panel).toBeVisible({ timeout: 30_000 });
-  await expect(panel).toHaveCount(0, { timeout: 10_000 });
+  const shownAt = await writer.evaluate(() => {
+    const w = window as unknown as { __resultShownAt?: number };
+    if (w.__resultShownAt === undefined) w.__resultShownAt = performance.now();
+    return w.__resultShownAt;
+  });
+  const nearExpiry = await writer.evaluate(async (shownAt) => {
+    const delay = Math.max(0, 2500 - (performance.now() - shownAt));
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    return { elapsed: performance.now() - shownAt, visible: document.querySelector("[data-result]") !== null };
+  }, shownAt);
+  expect(nearExpiry.elapsed, "waited to near 2.5 s after the toast appeared").toBeGreaterThanOrEqual(2400);
+  expect(nearExpiry.visible, "the result toast is still visible near 2.5 s").toBe(true);
+  const goneAfter = await writer.evaluate(async (shownAt) => {
+    const deadline = shownAt + 4000;
+    while (performance.now() < deadline) {
+      if (document.querySelector("[data-result]") === null) return performance.now() - shownAt;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return null;
+  }, shownAt);
+  expect(goneAfter, "the result toast is gone within the bounded ~3 s window").not.toBeNull();
+  expect(goneAfter!).toBeGreaterThan(2500);
+  expect(goneAfter!).toBeLessThanOrEqual(4000);
   await expect
     .poll(async () => ((await registryEntry(writer, game.gameId)) as { lastSeenResolved?: number } | null)?.lastSeenResolved ?? 0, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
@@ -169,6 +230,5 @@ test("the result toast auto-dismisses after 3 s and does not replay after reload
       return false;
     }, { timeout: 30_000 })
     .toBe(true);
-  await writer.waitForTimeout(1000);
-  await expect(writer.locator("[data-result]")).toHaveCount(0);
+  expect(await absentFor(writer, "[data-result]", 4000), "the result toast never appears during 4 s after reload").toBe(true);
 });
