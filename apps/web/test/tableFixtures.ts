@@ -45,6 +45,8 @@ export type TableViewOptions = {
   withdrawn?: number[];
   /** Each seat's live table talk (#168): an emote id, or null to clear; unset seats are null. */
   talk?: Record<number, string | null>;
+  /** Replaces the generated green card text (#190), e.g. a shipped pack's longest phrase. */
+  green?: string;
 };
 
 const card = (id: string) => `c_${id.padEnd(10, "0")}`.slice(0, 12);
@@ -76,7 +78,7 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
   const revealed = (o.revealOrder ?? reveal.map((_, i) => i)).flatMap((i) => (reveal[i] === undefined ? [] : [reveal[i]!]));
   const round = playing
     ? {
-        number: 2, judgeId: pid(judge), phase: o.roundPhase ?? "SUBMITTING", green: { id: card("g1"), text: "the green card" },
+        number: 2, judgeId: pid(judge), phase: o.roundPhase ?? "SUBMITTING", green: { id: card("g1"), text: o.green ?? "the green card" },
         expected: [], submittedBy: submitted,
         reveal: o.roundPhase === "JUDGING" ? revealed : null,
       }

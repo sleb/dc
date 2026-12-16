@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import { createGame, expectPlayers, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { createGame, expectPlayers, holdResult, joinByCode, signInAsHost, writeCards } from "./support/game";
 
 // X1 and X2 (#166; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3, AC1 and AC5): axe on every table scene at N=4 in both schemes, and
 // the table's own target-size, focus-ring and live-region checks. Written, typechecked and linted here; the emulator harness
@@ -150,7 +150,8 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   // Result.
   await revealPage.getByRole("button", { name: /^Pick "/ }).click();
   const resultPage = await pollScreen(seats, "hand");
-  await expect(resultPage.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
+  // Hold the toast with focus inside while axe, target sizing and the focus ring checks run (#191).
+  await holdResult(resultPage);
   await scan(resultPage, "table result");
   await checkScene(resultPage, "table result");
   await checkFocusRing(resultPage, "result dismiss", resultPage.locator("[data-result]").getByRole("button", { name: "Dismiss" }));

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { createGame, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
+import { createGame, dismissResult, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 
 // MO23 to MO25 (#165; LLD 7 section 7.1a, Scenes lobby, pause, departure, spectator and over): the remaining table scenes in a
 // real browser at 390x844. Written, typechecked and linted here; they run at the batch PR's slice gate, because they need the
@@ -49,15 +49,6 @@ async function leaveGame(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Leave game" }).click();
   await page.getByRole("dialog", { name: "Leave this game?" }).getByRole("button", { name: "Leave", exact: true }).click();
   await expect(page.locator('[data-screen="me"]')).toBeHidden({ timeout: 30_000 });
-}
-
-/** Dismiss the result (the fixed toast, or Over's inline panel) when it is showing, so it cannot cover the next round's cards. */
-async function dismissResult(page: Page): Promise<void> {
-  const panel = page.locator("[data-result]");
-  if (!(await panel.isVisible().catch(() => false))) return;
-  const button = panel.getByRole("button", { name: "Dismiss" });
-  if (await button.isVisible().catch(() => false)) await button.click();
-  await expect(panel).toHaveCount(0);
 }
 
 /** Three players started and writing, at 390x844, all on a round screen. */

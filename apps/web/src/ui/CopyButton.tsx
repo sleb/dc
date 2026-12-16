@@ -3,7 +3,7 @@
 // The three labels share one grid cell, so the button's width does not change; inactive labels are invisible.
 import { useEffect, useRef, useState } from "react";
 import { useServices } from "../app/services";
-import { t } from "../i18n/t";
+import { h } from "../i18n/lazyCopy";
 import { useAnnounce } from "./announce";
 import { Button } from "./kit";
 
@@ -45,7 +45,7 @@ export function CopyButton({ text, label, look = "ghost", className = "", revert
       () => {
         if (!mounted.current || id !== request.current) return;
         setState("copied");
-        announce(t("copy.copied"));
+        announce(h("copy.copied"));
         timer.current = setTimeout(() => {
           if (!mounted.current) return;
           timer.current = null;
@@ -56,7 +56,7 @@ export function CopyButton({ text, label, look = "ghost", className = "", revert
         if (!mounted.current || id !== request.current) return;
         clear();
         setState("failed");
-        announce(t("copy.failedAnnounce"));
+        announce(h("copy.failedAnnounce"));
       },
     );
   };
@@ -64,8 +64,8 @@ export function CopyButton({ text, label, look = "ghost", className = "", revert
   return (
     <Button look={look} className={`grid ${className}`} aria-label={label} onClick={copy}>
       <span className={`col-start-1 row-start-1 ${state === "idle" ? "" : "invisible"}`}>{label}</span>
-      <span className={`col-start-1 row-start-1 ${state === "copied" ? "" : "invisible"}`}>{t("copy.copied")}</span>
-      <span className={`col-start-1 row-start-1 ${state === "failed" ? "" : "invisible"}`}>{t("copy.failed")}</span>
+      <span className={`col-start-1 row-start-1 ${state === "copied" ? "" : "invisible"}`}>{h("copy.copied")}</span>
+      <span className={`col-start-1 row-start-1 ${state === "failed" ? "" : "invisible"}`}>{h("copy.failed")}</span>
     </Button>
   );
 }

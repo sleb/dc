@@ -69,7 +69,11 @@ test("a stalled judge is passed by the host and the next judge picks", async ({ 
   expect(oneRemoved).toBe(true);
   await next!.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
   await next!.getByRole("button", { name: /^Pick "/ }).click();
-  await expect.poll(async () => (await Promise.all(pages.map((p) => visible(p, "[data-result]")))).some(Boolean), { timeout: 30_000 }).toBe(true);
+  // The result only has to appear: no assertions follow that would need it held open, so no trailing hold is added.
+  await expect.poll(async () => {
+    for (const p of pages) if (await visible(p, "[data-result]")) return true;
+    return false;
+  }, { timeout: 30_000 }).toBe(true);
 });
 
 // E-2 (E5): the old device loses its seat and the console shows the new link. The Auth emulator grants a refresh even
