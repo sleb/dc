@@ -29,6 +29,12 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
       expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
       expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
+      // #180: the framed avatar tile stays inside its seat box.
+      const tile = (await seat.locator("[data-avatar]").boundingBox())!;
+      expect(tile.x, "avatar tile outside seat").toBeGreaterThanOrEqual(b.x - 0.5);
+      expect(tile.y, "avatar tile outside seat").toBeGreaterThanOrEqual(b.y - 0.5);
+      expect(tile.x + tile.width, "avatar tile outside seat").toBeLessThanOrEqual(b.x + b.width + 0.5);
+      expect(tile.y + tile.height, "avatar tile outside seat").toBeLessThanOrEqual(b.y + b.height + 0.5);
     }
   };
   await fits();
@@ -53,6 +59,12 @@ test("the writing scene's seat counts and meters fit and pass axe in both scheme
   await expect(seats).toHaveCount(4);
   await expect(page.locator("ol[aria-label='Seats at the table'] [role='meter']")).toHaveCount(4);
   await expect(page.locator("ol[aria-label='Seats at the table'] [data-caption]").first()).toHaveText(/^Writing \d+ of 10$/);
+  for (const tile of await page.locator("[data-avatar]").all()) {
+    await expect(tile).toHaveAttribute("data-loop", "writing");
+    await expect(tile).toHaveAttribute("data-pose", "writing");
+    expect(await tile.getAttribute("class")).toContain("avatar-writing");
+  }
+  await expect(page.locator("[data-avatar] [data-pose-accent='pencil']")).toHaveCount(4);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   for (const seat of await seats.all()) {
     expect(await seat.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), "seat content is clipped").toBe(true);
@@ -63,10 +75,11 @@ test("the writing scene's seat counts and meters fit and pass axe in both scheme
   await scan(page, "writing on the table");
 });
 
-// E1 (#161; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab stop, arrows move
-// focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits in the bottom
-// third, a pointerdown on a card is not prevented and moves nothing, and a played seat shows a face-down card and no hand.
-test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows a face-down card", async ({ page, device }) => {
+// E1 (#161, amended #181; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab stop,
+// arrows move focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits
+// in the bottom third, a pointerdown on a card is not prevented and moves nothing, and a played seat says Played with its card in
+// the seat-less pool and no face-down marker on the seat.
+test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows Played with a pool card and no seat marker", async ({ page, device }) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const [ana, sam] = [await device(), await device()];
@@ -111,18 +124,13 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   await expect(keyboard.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   await expect(keyboard.getByRole("radio")).toHaveCount(0);
   await expect(keyboard.getByText(/^You played:/)).toHaveCount(1);
-  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-facedown]")).toHaveCount(1);
-  await expect(keyboard.locator("[data-facedown]")).toHaveCount(1);
+  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-caption]")).toHaveText("Played");
+  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-facedown]")).toHaveCount(0);
+  await expect(keyboard.locator("[data-facedown]")).toHaveCount(0);
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-card]")).toHaveCount(1);
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(1);
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-card]")).toHaveText("");
   expect(await keyboard.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  // The marker sits in the badge row: it never overlaps the seat's name line.
-  for (const mark of await keyboard.locator("[data-facedown]").all()) {
-    const seat = mark.locator("xpath=ancestor::li[1]");
-    const m = (await mark.boundingBox())!;
-    const n = (await seat.locator("[data-seat-name]").boundingBox())!;
-    const s = (await seat.boundingBox())!;
-    expect(m.y + m.height).toBeLessThanOrEqual(n.y + 0.5);
-    expect(m.y).toBeGreaterThanOrEqual(s.y);
-  }
 
   // Seat B: pointer, no pitch. A pointerdown on a card is not prevented and moves nothing.
   const card = pointer.getByRole("radio").nth(2);
@@ -160,6 +168,64 @@ test("the felt is a circle at 390x844 and 1280x720", async ({ page }, testInfo) 
   }
 });
 
+// A4 (#180): with reduced motion every avatar is one still frame: no animation class, no one-shot and no running animation.
+test("reduced motion draws every avatar as one still frame and runs no animation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signInAsHost(page);
+  await createGame(page, "Maya", { target: 2 });
+  const avatars = page.locator("[data-avatar]");
+  await expect(avatars).toHaveCount(1);
+  for (const tile of await avatars.all()) {
+    await expect(tile).toHaveAttribute("data-loop", "still");
+    await expect(tile).toHaveAttribute("aria-hidden", "true");
+    expect(await tile.getAttribute("class")).not.toContain("avatar-idle");
+    expect(await tile.getAttribute("class")).not.toContain("avatar-shot");
+    expect(await tile.getAttribute("data-one-shot")).toBeNull();
+  }
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+// S4 (#181): reduced motion draws writing, thinking and played-waiting poses as still frames with static accents, schedules
+// zero animations, puts the card in the pool and adds no flight or toss class.
+test("reduced motion keeps thinking and played-waiting poses as still frames with no animation, flight or toss", async ({ page, device }) => {
+  test.slow();
+  const [ana, sam] = [await device(), await device()];
+  const pages = [page, ana, sam];
+  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  for (const p of pages) {
+    for (const tile of await p.locator("[data-avatar]").all()) {
+      await expect(tile).toHaveAttribute("data-loop", "still");
+      await expect(tile).toHaveAttribute("data-pose", "thinking");
+      expect(await tile.getAttribute("class")).not.toMatch(/avatar-(idle|writing|think|bored|impatient|shot|toss)/);
+    }
+    await expect(p.locator("[data-avatar] [data-pose-accent='chin']")).toHaveCount(3);
+    await expect.poll(() => p.evaluate(() => document.getAnimations().length)).toBe(0);
+  }
+  let actor: Page | undefined;
+  for (const p of pages) if (await p.locator('[data-screen="hand"]').isVisible()) { actor = p; break; }
+  expect(actor).toBeDefined();
+  await actor!.locator('[role="radio"]').first().click();
+  await actor!.getByRole("button", { name: /^Play "/ }).click();
+  await expect(actor!.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  const me = actor!.locator("[data-viewer]");
+  await expect(me.locator("[data-caption]")).toHaveText("Played");
+  await expect(me.locator("[data-avatar]")).toHaveAttribute("data-loop", "still");
+  await expect(me.locator("[data-avatar]")).toHaveAttribute("data-pose", "waiting");
+  await expect(me.locator("[data-avatar] [data-pose-accent='arms']")).toHaveCount(1);
+  await expect(actor!.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(1);
+  await expect(actor!.locator(".avatar-toss")).toHaveCount(0);
+  await expect(actor!.locator("[data-flight='pool']")).toHaveCount(0);
+  await expect.poll(() => actor!.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
 // E2 (#179): six and ten players draw compact plates at 360x800: no clipped plate, no overlap, nothing wider than the viewport, axe in both schemes.
 test("six and ten compact seats fit a 360 px phone and pass axe in both schemes", async ({ page, device }) => {
   test.setTimeout(240_000);
@@ -183,6 +249,11 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
       expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
       expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
+      const tile = (await seat.locator("[data-avatar]").boundingBox())!;
+      expect(tile.x, "avatar tile outside plate").toBeGreaterThanOrEqual(b.x - 0.5);
+      expect(tile.y, "avatar tile outside plate").toBeGreaterThanOrEqual(b.y - 0.5);
+      expect(tile.x + tile.width, "avatar tile outside plate").toBeLessThanOrEqual(b.x + b.width + 0.5);
+      expect(tile.y + tile.height, "avatar tile outside plate").toBeLessThanOrEqual(b.y + b.height + 0.5);
       for (const q of rects) expect(b.x < q.x + q.width - 0.5 && q.x < b.x + b.width - 0.5 && b.y < q.y + q.height - 0.5 && q.y < b.y + b.height - 0.5, "plates overlap").toBe(false);
       rects.push(b);
     }

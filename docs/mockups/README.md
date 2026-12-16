@@ -98,3 +98,13 @@ plate (56 by 64 px) from 6 to 10; the judge's crown and the played or finished c
 screen-reader text and a `title`. Only the `lobby`, `spectator-10`, `landscape` and `layouts` frames are redrawn to
 that; the other frames still show the earlier ellipse and seats and stay proposals, and the
 `preview/m6-table-ui-*.png` renders predate this change.
+
+**Animated pixel avatars (#180).** The 8x8 multi-tone pixel sprites and framed cream/ink tile are now implemented:
+six hand-authored shapes in code x eight palettes x four hair/accessory variants (192 id-only combinations) in
+`table/sprite.ts`, rendered in `table/Avatar.tsx` at the unchanged 24 px (full) and 32 px (compact) tile sizes.
+Expressions, one-shots and the generic idle (blink + 1.6 s two-step bob, phase-offset by id, every present seat
+including the judge) are not drawn in the mockup; where the mockup's judge-only `bob` rule differs, LLD 7 wins. The
+`preview/m6-table-ui-*.png` renders predate #180.
+
+
+**Avatar pose loops, waiting timing and toss (#181).** The writing, thinking, bored (foot-tap / watch-check / yawn by id), impatient fidget and toss poses are implemented in LLD 7 section 7.1a: `avatar-writing`, `avatar-think`, `avatar-bored-*`, `avatar-impatient` and `avatar-toss` CSS loops with static pencil/chin/arms accents and a pool card-back `data-pose="card"`; local grace 3 s, impatient 20 s, still 60 s; talk replaces a waiting loop until cleared. The seat face-down chip is removed: the card-back now lives in the seat-less pool, and the avatar toss class rides the single `poolArrive` flight with the same delay and duration (no second flight; skipped when the flight is skipped, including reduced motion, where every pose is a still frame and the card simply appears in the pool). The mockup frames predate #181 and still show the earlier ellipse/seat proposals; LLD 7 wins on any disagreement.

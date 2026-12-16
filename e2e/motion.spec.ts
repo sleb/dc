@@ -10,7 +10,7 @@ test.slow();
 
 const COUNTERS = `(() => {
   const w = window;
-  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 };
+  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [] };
   const count = (node) => {
     if (!(node instanceof Element)) return;
     const hit = (el, sel) => el.matches(sel) ? 1 : 0;
@@ -18,17 +18,51 @@ const COUNTERS = `(() => {
     w.__motion.flip += hit(node, '[data-motion="green-flip"]') + node.querySelectorAll('[data-motion="green-flip"]').length;
     w.__motion.pool += hit(node, '[data-flight="pool"]') + node.querySelectorAll('[data-flight="pool"]').length;
     w.__motion.reveal += hit(node, '[data-motion="reveal-flip"]') + node.querySelectorAll('[data-motion="reveal-flip"]').length;
+    for (const flight of [hit(node, '[data-flight="pool"]') ? node : null, ...node.querySelectorAll('[data-flight="pool"]')]) {
+      if (!flight) continue;
+      if (flight.getAttributeNames().some((a) => /seat|player|owner|slot|name/i.test(a)) || flight.textContent !== "") w.__motion.bad += 1;
+    }
   };
-  const start = () => new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
+  const toss = (records) => records.forEach((r) => {
+    if (!(r.target instanceof Element) || !r.target.classList.contains("avatar-toss")) return;
+    if (/(^|\\s)avatar-toss(\\s|$)/.test(r.oldValue ?? "")) return;
+    w.__motion.toss += 1;
+    const seat = r.target.closest("[data-seat-id]");
+    w.__motion.tossSeats.push(seat?.getAttribute("data-seat-id") ?? null);
+  });
+  const start = () => {
+    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
+    new MutationObserver(toss).observe(document, { attributes: true, attributeFilter: ["class"], attributeOldValue: true, subtree: true });
+  };
   start();
 })();`;
 
-type Counts = { deal: number; flip: number; pool: number; reveal: number };
+type Counts = { deal: number; flip: number; pool: number; reveal: number; bad: number; toss: number; tossSeats: Array<string | null> };
 const counts = (page: Page): Promise<Counts> => page.evaluate(() => (window as unknown as { __motion: Counts }).__motion);
 
 async function arm(page: Page, reduced: boolean): Promise<void> {
   await page.addInitScript(COUNTERS);
   if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+}
+
+// A9 (#180; LLD 7 section 7.1a, Timing and Skip): after a scripted plan the plan's own animations and motion nodes are
+// gone; under normal motion the decorative avatar idle loops may keep running, while under reduced motion there are zero
+// animations anywhere (loops and one-shots included). Scripted animations target no `[data-avatar]` element.
+const animationCounts = (page: Page): Promise<{ avatar: number; scripted: number }> => page.evaluate(() => {
+  let avatar = 0;
+  let scripted = 0;
+  for (const animation of document.getAnimations()) {
+    const target = (animation as Animation & { effect?: KeyframeEffect | null }).effect?.target;
+    if (target instanceof Element && target.closest("[data-avatar]") !== null) avatar++;
+    else scripted++;
+  }
+  return { avatar, scripted };
+});
+async function expectQuiet(page: Page, reduced: boolean): Promise<void> {
+  await expect(page.locator("[data-flight], [data-motion]")).toHaveCount(0, { timeout: 10_000 });
+  await expect.poll(async () => (await animationCounts(page)).scripted, { timeout: 10_000 }).toBe(0);
+  if (reduced) await expect.poll(async () => (await animationCounts(page)).avatar, { timeout: 10_000 }).toBe(0);
+  else await expect.poll(async () => (await animationCounts(page)).avatar, { timeout: 10_000 }).toBeGreaterThan(0);
 }
 
 async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
@@ -46,9 +80,8 @@ async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
     const seen = await counts(p);
     expect(seen.flip, "one green flip per page").toBe(reduced ? 0 : 1);
     expect(seen.deal, onHand ? "seven deal flights" : "the judge is dealt nothing").toBe(reduced || !onHand ? 0 : 7);
-    // Nothing is left behind: no flight, no flip node, no running animation.
-    await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0, { timeout: 10_000 });
-    await expect.poll(() => p.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
+    // Nothing is left behind: no flight, no flip node, no running scripted animation (avatar loops allowed unless reduced).
+    await expectQuiet(p, reduced);
     if (onHand) await expect(p.locator('[data-screen="hand"] [role="radio"]')).toHaveCount(7);
     const felt = (await p.locator("[data-felt] [data-felt-green]").textContent())!.trim();
     expect(felt.length).toBeGreaterThan(0);
@@ -78,7 +111,7 @@ const PHONE = { width: 390, height: 844 };
 const NAMES = ["Maya", "Ana", "Sam"];
 
 const reset = (page: Page): Promise<void> => page.evaluate(() => {
-  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 };
+  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [] };
 });
 
 async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
@@ -97,13 +130,20 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
     await reset(p);
   }
-  // Every non-judge plays one card; the judge does not.
+  // Every non-judge plays one card; the judge does not. Remember the playing seats so the toss can be tied to an arriving play.
+  const playedSeats: string[] = [];
   for (const p of pages) {
     if (!(await p.locator('[data-screen="hand"]').isVisible())) continue;
+    const viewerSeat = p.locator("[data-viewer]").first();
+    await expect(viewerSeat).toHaveAttribute("data-seat-id");
+    const seatId = await viewerSeat.getAttribute("data-seat-id");
+    expect(seatId).toBeTruthy();
+    playedSeats.push(seatId!);
     await p.locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
     await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
   }
+  expect(playedSeats.length).toBeGreaterThan(0);
   let judge!: Page;
   await expect
     .poll(async () => {
@@ -135,10 +175,17 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   for (const id of people) expect(feltHtml, "a felt pool card carries a player id").not.toContain(id);
   for (const p of pages) {
     const seen = await counts(p);
-    if (reduced) expect([seen.pool, seen.reveal], "no flight or flip under reduced motion").toEqual([0, 0]);
-    else {
+    expect(seen.bad, "a pool flight carries no seat, player or owner attribute and no text").toBe(0);
+    if (reduced) {
+      expect([seen.pool, seen.reveal], "no flight or flip under reduced motion").toEqual([0, 0]);
+      expect(seen.toss, "no avatar toss under reduced motion").toBe(0);
+      expect(seen.tossSeats).toEqual([]);
+    } else {
       expect(seen.pool, "a play flies to the pool at least once per page").toBeGreaterThanOrEqual(1);
       expect(seen.reveal, "the reveal flips at least once per page").toBeGreaterThanOrEqual(1);
+      expect(seen.toss, "avatar-toss is added at least once per page").toBeGreaterThanOrEqual(1);
+      expect(seen.tossSeats.length, "one seat recorded per avatar-toss addition").toBe(seen.toss);
+      for (const seat of seen.tossSeats) expect(playedSeats, "the toss lands on a seat whose play arrived").toContain(seat);
     }
   }
   await reveal.locator('[role="radio"]').first().click();
@@ -157,8 +204,8 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await expect(panel.locator("[data-seat-id]")).toHaveCount(0);
   }
   for (const p of pages) {
-    await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0, { timeout: 10_000 });
-    await expect.poll(() => p.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
+    await expectQuiet(p, reduced);
+    await expect(p.locator(".avatar-toss")).toHaveCount(0);
   }
 }
 

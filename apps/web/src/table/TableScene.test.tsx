@@ -392,36 +392,52 @@ describe("writing scene seats (#160)", () => {
   });
 });
 
-// HT6 and HT7 (#161; LLD 7 section 7.1a): a face-down card on each seat that has played, only while submitting.
-describe("face-down card on a seat that has played (HT6, HT7)", () => {
+// HT6, HT7 amended by #181: no persistent seat face-down marker; the pool carries one seat-less card per submittedBy and
+// the played caption/check/outline/title remain.
+describe("played seats and the pool without a seat face-down marker (HT6, HT7, #181)", () => {
   async function game(o: TableViewOptions) {
     const v = await renderGame(<GameBody gameId="g" />, null);
     await v.push(tableView(o));
     return v;
   }
   const marks = (c: HTMLElement) => [...c.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map((li) => li.querySelector("[data-facedown]"));
+  const poolCards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
   const SUBMITTING = { phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
 
-  test("HT7 one aria-hidden marker per seat in submittedBy, equal to the count, caption still Played", async () => {
+  test("zero seat [data-facedown] at full and compact densities; pool count equals submittedBy; captions still say Played", async () => {
     for (const n of [3, 5, 10]) {
-      const v = await game({ n, ...SUBMITTING, viewerSubmitted: true });
-      const found = marks(v.container);
-      const by = tableViewOf({ n, ...SUBMITTING, viewerSubmitted: true });
+      const v = await game({ n, ...SUBMITTING, viewerSubmitted: true, played: [0, 2, 3] });
+      const by = tableViewOf({ n, ...SUBMITTING, viewerSubmitted: true, played: [0, 2, 3] });
       const submittedBy = by.kind === "live" ? by.round!.submittedBy : [];
       expect(submittedBy.length).toBeGreaterThan(0);
-      expect(found.filter(Boolean)).toHaveLength(submittedBy.length);
-      found.forEach((m, i) => {
-        expect(m !== null).toBe(submittedBy.includes(pid(i)));
-        if (m) {
-          expect(m.getAttribute("aria-hidden")).toBe("true");
-          expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] > li")[i]!.querySelector("[data-caption]")!.textContent).toBe("Played");
-        }
+      const found = marks(v.container);
+      expect(found.filter(Boolean)).toHaveLength(0);
+      const pool = poolCards(v.container);
+      await waitFor(() => expect(poolCards(v.container)).toHaveLength(submittedBy.length));
+      expect(poolCards(v.container)).toHaveLength(submittedBy.length);
+      for (const card of poolCards(v.container)) {
+        expect(card.textContent).toBe("");
+        expect(card.hasAttribute("data-pool-facedown")).toBe(true);
+        expect(card.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
+      }
+      const seatsNow = seats(v.container);
+      seatsNow.forEach((li, i) => {
+        if (submittedBy.includes(pid(i))) expect(li.querySelector("[data-caption]")!.textContent).toBe("Played");
+        const check = li.querySelector("[data-glyph='check'], [data-outline]");
+        if (n >= 6 && submittedBy.includes(pid(i))) expect(check).not.toBeNull();
       });
+      // Planted negative control: the same check catches a marker on a seat.
+      const planted = document.createElement("span");
+      planted.setAttribute("data-facedown", "");
+      seatsNow[0]!.append(planted);
+      expect(marks(v.container).filter(Boolean)).toHaveLength(1);
+      planted.remove();
+      expect(marks(v.container).filter(Boolean)).toHaveLength(0);
       v.unmount();
     }
   });
 
-  test("HT7 absent in the lobby, writing, judging, and for a departed or late-joining seat", async () => {
+  test("no seat face-down marker in the lobby, writing, judging, over, departed or late-join seats", async () => {
     const cases: TableViewOptions[] = [
       { n: 5, phase: "LOBBY" }, { n: 5, phase: "WRITING" }, { n: 5, phase: "PLAYING", roundPhase: "JUDGING" }, { n: 5, phase: "FINISHED" },
       { n: 5, ...SUBMITTING, departed: [2], viewerIndex: 3 }, { n: 5, ...SUBMITTING, lateJoiner: true, viewerIndex: 3, departed: [2] },
@@ -429,22 +445,225 @@ describe("face-down card on a seat that has played (HT6, HT7)", () => {
     for (const o of cases) {
       const v = await game(o);
       expect(marks(v.container).filter(Boolean)).toHaveLength(0);
+      expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(0);
       v.unmount();
     }
-    const late = await game({ n: 5, ...SUBMITTING, lateJoiner: true, viewerIndex: 3 });
-    expect(marks(late.container)[4]).toBeNull();
-    expect(marks(late.container).filter(Boolean)).toHaveLength(1);
   });
 
-  test("HT6 a submitted viewer sees Submitted: no radios, no hand text, their play once, one main", async () => {
+  test("HT6 a submitted viewer sees Submitted: no radios, no hand text, their play once, one main, Played and one pool card", async () => {
     const v = await game({ n: 5, ...SUBMITTING, viewerSubmitted: true });
     expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen")).toBe("submitted");
     expect(v.queryAllByRole("radio")).toHaveLength(0);
     expect(v.container.textContent).not.toContain(HAND_MARKER);
     expect(v.container.textContent!.split(`You played: ${SUBMISSION_MARKER}`)).toHaveLength(2);
     expect(v.container.querySelectorAll("main")).toHaveLength(1);
-    expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(1);
-    expect(v.container.querySelector("[data-viewer] [data-facedown]")).not.toBeNull();
+    expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(0);
+    expect(v.container.querySelector("[data-viewer] [data-caption]")!.textContent).toBe("Played");
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(1));
+    expect(poolCards(v.container)[0]!.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
+    v.unmount();
+  });
+});
+
+// V1–V4 (#181; LLD 7 section 7.1a): pose loops on fixture tables of 4 (full) and 10 (compact), driven by local timing.
+function fakeClock() {
+  const realNow = Date.now;
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  let now = 1_000_000;
+  let next = 0;
+  const timers = new Map<number, { fn: () => void; at: number; ms: number }>();
+  Date.now = () => now;
+  globalThis.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+    const wait = ms ?? 0;
+    if (wait < 1000) return realSet(fn as TimerHandler, wait, ...args);
+    const id = ++next;
+    if (typeof fn === "function") timers.set(id, { fn: () => fn(...args), at: now + wait, ms: wait });
+    return id as unknown as ReturnType<typeof setTimeout>;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id: unknown) => {
+    if (!timers.delete(id as number)) realClear(id as ReturnType<typeof setTimeout>);
+  }) as typeof clearTimeout;
+  const advance = (ms: number) => {
+    now += ms;
+    const due = [...timers.entries()].filter(([, t]) => t.at <= now);
+    for (const [id, t] of due) {
+      timers.delete(id);
+      t.fn();
+    }
+  };
+  return {
+    timers,
+    advance,
+    restore() {
+      Date.now = realNow;
+      globalThis.setTimeout = realSet;
+      globalThis.clearTimeout = realClear;
+    },
+  };
+}
+const tileOf = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-seat-id='${id}'] [data-avatar]`)!;
+const accentOf = (tile: HTMLElement) => tile.querySelector("[data-pose-accent]")?.getAttribute("data-pose-accent") ?? null;
+
+describe("avatar pose loops on the fixture tables (#181)", () => {
+  test("writing at N=4: writing seats play the writing loop with a pencil accent; a ready seat waits with arms; captions and meters stay", async () => {
+    const clock = fakeClock();
+    try {
+      const v = await scene({ n: 4, phase: "WRITING", ready: [3], saved: { 0: 4, 1: 0, 2: 10, 3: 6 } });
+      const list = seats(v.container);
+      for (const i of [0, 1, 2]) {
+        const tile = tileOf(list[i]!, pid(i));
+        expect(tile.dataset["loop"]).toBe("writing");
+        expect(tile.dataset["pose"]).toBe("writing");
+        expect(tile.className).toContain("avatar-writing");
+        expect(accentOf(tile)).toBe("pencil");
+        expect(tile.getAttribute("aria-hidden")).toBe("true");
+      }
+      const ready = tileOf(list[3]!, pid(3));
+      expect(ready.dataset["pose"]).toBe("idle");
+      expect(accentOf(ready)).toBe("arms");
+      expect(ready.dataset["loop"]).toBe("idle");
+      expect(list[0]!.querySelector("[data-caption]")!.textContent).toBe("Writing 4 of 10");
+      expect(list[3]!.querySelector("[data-caption]")!.textContent).toContain("Finished writing");
+      expect(v.container.querySelectorAll("[role='meter']").length).toBe(3);
+      expect(clock.timers.size).toBe(1);
+      act(() => clock.advance(3000));
+      expect(ready.dataset["loop"]).toBe("bored");
+      expect(ready.className).toMatch(/avatar-bored-(foot-tap|watch-check|yawn)/);
+      expect(ready.dataset["pose"]).toMatch(/^bored-(foot-tap|watch-check|yawn)$/);
+      v.unmount();
+    } finally { clock.restore(); }
+  });
+
+  test("submitting at N=4: judge and choosers think, a played seat waits then bored at grace and impatient at 20 s, still at 60 s", async () => {
+    const clock = fakeClock();
+    try {
+      const v = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+      const list = seats(v.container);
+      for (const i of [0, 1, 3]) {
+        const tile = tileOf(list[i]!, pid(i));
+        expect(tile.dataset["loop"]).toBe("thinking");
+        expect(tile.dataset["pose"]).toBe("thinking");
+        expect(tile.className).toContain("avatar-think");
+        expect(accentOf(tile)).toBe("chin");
+      }
+      expect(list[1]!.querySelector("[data-badge='judge']")!.textContent).toBe("Judge");
+      const played = tileOf(list[2]!, pid(2));
+      expect(played.dataset["loop"]).toBe("idle");
+      expect(accentOf(played)).toBe("arms");
+      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+      act(() => clock.advance(3000));
+      expect(played.dataset["loop"]).toBe("bored");
+      expect(played.className).toContain("avatar-bored-");
+      expect(played.dataset["pose"]).toMatch(/^bored-/);
+      act(() => clock.advance(17000));
+      expect(played.dataset["loop"]).toBe("impatient");
+      expect(played.className).toContain("avatar-impatient");
+      expect(played.dataset["pose"]).toBe("impatient");
+      act(() => clock.advance(40000));
+      expect(played.dataset["loop"]).toBe("still");
+      expect(played.className).not.toMatch(/avatar-(idle|writing|think|bored|impatient)/);
+      expect(played.dataset["pose"]).toBe("waiting");
+      expect(accentOf(played)).toBe("arms");
+      // Captions and the compact title still carry state; avatars stay aria-hidden.
+      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+      for (const tile of v.container.querySelectorAll("[data-avatar]")) expect(tile.getAttribute("aria-hidden")).toBe("true");
+      v.unmount();
+    } finally { clock.restore(); }
+  });
+
+  test("N=10 compact: waiting loops rotate across foot-tap, watch-check and yawn by id, judge stays thinking, captions/titles carry state", async () => {
+    const clock = fakeClock();
+    try {
+      const played = [0, 2, 3, 4, 5, 6, 7, 8, 9];
+      const v = await scene({ n: 10, phase: "PLAYING", roundPhase: "SUBMITTING", played, talk: { 6: "Hurry up" } });
+      const list = seats(v.container);
+      for (const li of list) expect(li.dataset["density"]).toBe("compact");
+      const judge = tileOf(list[1]!, pid(1));
+      expect(judge.dataset["loop"]).toBe("thinking");
+      expect(judge.className).toContain("avatar-think");
+      expect(list[1]!.querySelector("[data-caption]")!.textContent).toBe("Thinking");
+      expect(list[1]!.getAttribute("title")).toContain("Thinking");
+      act(() => clock.advance(3000));
+      const variants = new Set<string>();
+      for (const i of played) {
+        if (i === 6) continue; // talking overrides the waiting loop
+        const tile = tileOf(list[i]!, pid(i));
+        expect(tile.dataset["loop"]).toBe("bored");
+        expect(tile.dataset["pose"]).toMatch(/^bored-(foot-tap|watch-check|yawn)$/);
+        const variantsSeen = /avatar-bored-(foot-tap|watch-check|yawn)/.exec(tile.className)?.[1];
+        expect(variantsSeen).toBeTruthy();
+        variants.add(variantsSeen!);
+      }
+      expect(variants.size).toBe(3);
+      const talked = tileOf(list[6]!, pid(6));
+      expect(talked.dataset["loop"]).toBe("idle");
+      expect(talked.dataset["expression"]).toBe("surprised");
+      expect(list[6]!.querySelector("[data-caption]")!.textContent).toBe("Hurry up");
+      expect(list[6]!.getAttribute("title")).toContain("Hurry up");
+      for (const li of list) {
+        expect(li.querySelector("[data-caption]")!.className).toContain("sr-only");
+        expect(li.getAttribute("title")).toBeTruthy();
+        expect(li.querySelector("[data-avatar]")!.getAttribute("aria-hidden")).toBe("true");
+      }
+      expect(variants.size).toBe(3);
+      v.unmount();
+    } finally { clock.restore(); }
+  });
+
+  test("talk overrides a played seat's waiting loop and clearing restores its prior timed pose; writing keeps its loop", async () => {
+    const clock = fakeClock();
+    try {
+      const playing: TableViewOptions = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2], talk: { 2: "Nice" } };
+      const v = await scene(playing);
+      const tile = () => v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}'] [data-avatar]`)!;
+      expect(tile().dataset["loop"]).toBe("idle");
+      expect(tile().dataset["expression"]).toBe("surprised");
+      expect(accentOf(tile())).toBeNull();
+      act(() => clock.advance(10000));
+      const cleared = tableView({ ...playing, talk: { 2: null } });
+      await v.push(bumpDoc({ ...cleared, version: 10, view: { ...cleared.view!, version: 10 } } as ViewDocLoose, 10));
+      expect(tile().dataset["loop"]).toBe("bored");
+      expect(accentOf(tile())).toBe("arms");
+      v.unmount();
+      const w = await scene({ n: 4, phase: "WRITING", talk: { 0: "Hi" } });
+      expect(tileOf(seats(w.container)[0]!, pid(0)).dataset["loop"]).toBe("writing");
+      expect(tileOf(seats(w.container)[0]!, pid(0)).dataset["expression"]).toBe("surprised");
+      w.unmount();
+    } finally { clock.restore(); }
+  });
+
+  test("reduced motion renders each pose as a still frame with its accent, schedules no timer and adds no toss class", async () => {
+    setReduceMotion(true);
+    const clock = fakeClock();
+    try {
+      const v = await scene({ n: 4, phase: "WRITING", ready: [3] });
+      const list = seats(v.container);
+      expect(tileOf(list[0]!, pid(0)).dataset["loop"]).toBe("still");
+      expect(tileOf(list[0]!, pid(0)).dataset["pose"]).toBe("writing");
+      expect(accentOf(tileOf(list[0]!, pid(0)))).toBe("pencil");
+      expect(accentOf(tileOf(list[3]!, pid(3)))).toBe("arms");
+      for (const tile of v.container.querySelectorAll<HTMLElement>("[data-avatar]")) {
+        expect(tile.dataset["loop"]).toBe("still");
+        expect(tile.className).not.toMatch(/avatar-(idle|writing|think|bored|impatient|shot|toss)/);
+      }
+      expect(clock.timers.size).toBe(0);
+      v.unmount();
+      const playing = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+      const p = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+      const list2 = seats(p.container);
+      expect(accentOf(tileOf(list2[1]!, pid(1)))).toBe("chin");
+      expect(accentOf(tileOf(list2[2]!, pid(2)))).toBe("arms");
+      expect(tileOf(list2[2]!, pid(2)).dataset["pose"]).toBe("waiting");
+      await p.push(bumpDoc({ ...playing, version: 10, view: { ...playing.view!, version: 10, round: { ...(playing.view as Extract<GameViewLoose, { kind: "live" }>).round!, submittedBy: [pid(2), pid(3)] } } } as ViewDocLoose, 10));
+      const poolCards = p.container.querySelectorAll("[data-area='pool'] [data-pool-facedown]");
+      expect(poolCards).toHaveLength(2);
+      for (const card of poolCards) expect(card.getAttribute("data-pose")).toBe("card");
+      expect(p.container.querySelectorAll(".avatar-toss")).toHaveLength(0);
+      expect(p.container.querySelectorAll("[data-flight='pool']")).toHaveLength(0);
+      expect(clock.timers.size).toBe(0);
+      p.unmount();
+    } finally { clock.restore(); setReduceMotion(false); }
   });
 });
 

@@ -28,7 +28,7 @@ test.each(["family", "adult"] as const)("%s: create, start and the command respo
   expect(Object.hasOwn(g, "pack")).toBe(false);
   expect(g.settings.pack).toBe(pack);
   expect(g.pools.redReserve).toHaveLength(pack === "family" ? 150 : 210);
-  expect(g.pools.greenDeck).toHaveLength(pack === "family" ? 120 : 160);
+  expect(g.pools.greenDeck).toHaveLength(pack === "family" ? 119 : 158);
 }, 60_000);
 
 test("an invalid pack id is a typed INVALID_ARGUMENT rejection and writes no game", async () => {

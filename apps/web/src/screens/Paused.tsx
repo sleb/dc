@@ -1,12 +1,13 @@
 // Paused (LLD 7 section 7.2): why (the view's `pause`, #129), what happens next, who is still writing; invite someone with
 // the existing share sheet, and keep Me (leave) reachable. No End game button here: the host gets a link to the console.
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button, Screen, Title } from "../ui/kit";
-import { ShareSheet } from "../ui/Sheets";
 import { GreenCard, JudgeLine, PauseReason, useLiveView } from "./roundUi";
+
+const ShareSheet = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ShareSheet })));
 
 export function Paused() {
   const game = useGameSession();
@@ -30,7 +31,7 @@ export function Paused() {
       {player.you.isHost && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("pause.hostConsole")}</Link>}
       <JudgeLine view={player} />
       <GreenCard view={player} />
-      {sharing && <ShareSheet gameId={game.gameId} roomCode={player.you.roomCode} onClose={() => setSharing(false)} />}
+      {sharing && <Suspense fallback={null}><ShareSheet gameId={game.gameId} roomCode={player.you.roomCode} onClose={() => setSharing(false)} /></Suspense>}
     </Screen>
   );
 }

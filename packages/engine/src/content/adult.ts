@@ -1,6 +1,7 @@
 // 5.10 (#134): the adult pack's extras, drafted by an agent and cut by the owner in review. Family texts are
 // never copied here: getPack("adult") composes family + these arrays, so the adult pack is a superset with no
-// repeated text. Mature, but no slurs and no targeting of real people. Same text rules as family.ts.
+// repeated text. Mature, but no slurs and no targeting of real people. Same text rules as family.ts, including
+// no two greens may be near-synonyms of each other, across the composed pack as well as within one file.
 
 /** Mature red extras, authored order. 60 cards. */
 export const ADULT_RED: readonly string[] = Object.freeze([
@@ -66,12 +67,11 @@ export const ADULT_RED: readonly string[] = Object.freeze([
   "A liquid dinner",
 ]);
 
-/** Mature green extras, authored order. 40 cards. */
+/** Mature green extras, authored order. 39 cards. */
 export const ADULT_GREEN: readonly string[] = Object.freeze([
   "Unreasonably horny",
   "Slightly hungover",
   "Completely wasted",
-  "Barely legal",
   "Filthy rich",
   "Dirt cheap",
   "Sinfully good",

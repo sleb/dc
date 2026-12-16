@@ -1,22 +1,53 @@
-import { spriteFor, type Shape } from "./sprite";
+import type { CSSProperties } from "react";
+import { boredFor, GRIDS, INK, phaseFor, spriteFor, VARIANTS } from "./sprite";
+import type { AvatarState } from "./avatarState";
 
-// Eyes, ears and a mouth in a 16x16 box; the pair's foreground is the ink.
-const FACES: Record<Shape, string> = {
-  cat: "M3 2l3 3H10l3-3v6H3zM5 8h2v2H5zM9 8h2v2H9zM7 11h2v1H7z",
-  bear: "M2 2h4v3H10V2h4v5H2zM5 8h2v2H5zM9 8h2v2H9zM6 11h4v2H6z",
-  owl: "M3 3h4v4H3zM9 3h4v4H9zM4 4h2v2H4zM10 4h2v2h-2zM7 8h2v2H7zM3 11h10v2H3z",
-  robot: "M7 1h2v2H7zM3 3h10v9H3zM5 6h2v2H5zM9 6h2v2H9zM5 10h6v1H5z",
-  frog: "M2 3h4v3H2zM10 3h4v3h-4zM3 4h2v1H3zM11 4h2v1h-2zM2 8h12v4H2z",
-  ghost: "M3 2h10v11l-2-2-3 2-3-2-2 2zM5 5h2v2H5zM9 5h2v2H9z",
+const NEUTRAL: AvatarState = { expression: "neutral", oneShot: null, loop: "idle", pose: "idle" };
+const ACCENTS: Record<string, { name: string; cells: Array<[number, number, string]> }> = {
+  writing: { name: "pencil", cells: [[6, 2, "H"], [7, 3, "I"], [6, 3, "H"]] },
+  thinking: { name: "chin", cells: [[3, 6, "I"], [4, 6, "I"], [4, 7, "I"]] },
+  waiting: { name: "arms", cells: [[1, 5, "H"], [2, 6, "I"], [5, 5, "H"], [6, 6, "I"]] },
 };
 
-/** The avatar: decoration only, so it is hidden from assistive technology. It depends on the id and nothing else. */
-export function Avatar({ id, size = 28 }: { id: string; size?: number }) {
-  const { shape, pair } = spriteFor(id);
+/** The framed avatar tile: an 8x8 pixel sprite in a cream matte with an ink border and hard shadow, decoration only. */
+export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: number; state?: AvatarState | undefined }) {
+  const { shape, pair, variant } = spriteFor(id);
+  const grid = GRIDS[shape];
+  const bored = state.loop === "bored" ? boredFor(id) : null;
+  const loopClass =
+    state.loop === "idle" ? " avatar-idle"
+    : state.loop === "writing" ? " avatar-writing"
+    : state.loop === "thinking" ? " avatar-think"
+    : bored !== null ? ` avatar-bored-${bored}`
+    : state.loop === "impatient" ? " avatar-impatient"
+    : state.loop === "toss" ? " avatar-toss"
+    : "";
+  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5${loopClass}${state.oneShot !== null ? " avatar-shot" : ""}`;
+  const fill = (ch: string): string => (ch === "S" ? pair.fg : ch === "H" ? pair.hair : INK);
+  const accent = ACCENTS[state.pose];
+  const pose = bored !== null ? `bored-${bored}` : state.loop === "still" ? state.pose : state.loop;
   return (
-    <svg aria-hidden="true" focusable="false" data-avatar={shape} viewBox="0 0 16 16" width={size} height={size} shapeRendering="crispEdges" className="shrink-0 rounded-md">
-      <rect width="16" height="16" fill={pair.bg} />
-      <path d={FACES[shape]} fill={pair.fg} fillRule="evenodd" />
-    </svg>
+    <span
+      data-avatar={shape}
+      data-expression={state.expression}
+      data-variant={variant}
+      data-loop={state.loop}
+      data-pose={pose}
+      {...(state.oneShot !== null && { "data-one-shot": state.oneShot })}
+      aria-hidden="true"
+      style={{ width: size, height: size, "--avatar-delay": `-${phaseFor(id)}ms` } as CSSProperties}
+      className={classes}
+    >
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 8 8" width="100%" height="100%" shapeRendering="crispEdges" style={{ imageRendering: "pixelated" }} className="block h-full w-full">
+        <rect width="8" height="8" fill={pair.bg} />
+        {[...grid].map((c, i) => (c === "." ? null : <rect key={i} x={i % 8} y={Math.floor(i / 8)} width="1" height="1" fill={fill(c)} />))}
+        {VARIANTS[variant]!.map(([x, y], i) => <rect key={`v${i}`} x={x} y={y} width="1" height="1" fill={pair.hair} />)}
+        {accent !== undefined && (
+          <g data-pose-accent={accent.name} aria-hidden="true">
+            {accent.cells.map(([x, y, c], i) => <rect key={`a${i}`} x={x} y={y} width="1" height="1" fill={fill(c)} />)}
+          </g>
+        )}
+      </svg>
+    </span>
   );
 }

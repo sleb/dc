@@ -6,15 +6,30 @@
 // brief-specific per the #148 ruling, not a web string. Card text is collapsed to one line and never truncated. #148 adds
 // the target clause and any seat one win short to the live scores, the write payload shape, and the game-over block:
 // sorted standings, the host-ended note (always at ENDED) and the winner when there is one, and the last resolved round.
+// #174 adds the pack, pitch setting and room to the header, the pitch cap and `--seat` to printed commands, the primer
+// pairings at 0 saved, local elapsed on wait lines and the judge's pointer to `Plays:`.
 
 import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
 
 type Live = Extract<GameViewLoose, { kind: "live" }>;
 type Seat = Live["players"][number];
 
+/** The first local sighting of the current wait, persisted by `view --brief` in the seat's `v: 1` state file (#174). */
+export interface WaitSighting {
+  version: number;
+  turn: string;
+  at: number;
+}
+
 export interface BriefInput {
   /** Resolved rounds to report, oldest first (at most a few; the CLI caps them). */
   rounds: readonly RoundDocLoose[];
+  /** The seat label printed in copy-pasteable commands (#174). */
+  seat: string;
+  /** The local clock, for the wait line's elapsed time (#174). */
+  now: number;
+  /** The stored first sighting of the current wait, or null/absent when there is none (#174). */
+  waitSeen?: WaitSighting | null;
   /** New rounds, older than `rounds`, that were not read (the cap): a pointer line names them. */
   older?: { from: number; to: number };
   /** The seat has no cursor yet: the rounds are headed "Last round", not "Since your last look". */
@@ -28,8 +43,13 @@ export const isGameOver = (phase: string): boolean => phase === "FINISHED" || ph
 
 const DEPARTED: Record<string, string> = { left: "You left", removed: "The host removed you", gone: "This game has ended for you" };
 const CAUSES: Record<string, string> = { too_few_active: "too few active players", too_few_seated: "too few players seated" };
+/** Turns with nothing for the seat to do, whose line carries the local elapsed wait (#174). */
+const WAIT_TURNS: ReadonlySet<string> = new Set(["lobby", "ready", "submitted", "judge_wait", "wait", "sit_out", "paused"]);
 /** The write turn names the shape the payload takes (LLD 1 `saveDraft`: `{red, green}`, then `finishWriting`). */
-const SAVE_DRAFT = `command saveDraft --payload '{"red":["<noun>",…],"green":[]}', then command finishWriting`;
+const saveDraft = (seat: string): string =>
+  `command saveDraft --payload '{"red":["<noun>",…],"green":[]}' --seat ${seat}, then command finishWriting --seat ${seat}`;
+/** The three write primers from the web primer (#150), duplicated copy inside the script on purpose (#174). */
+const EXAMPLES = "Examples: Sticky: A melted popsicle · Overrated: The Mona Lisa · Dangerous: A slip 'n slide";
 
 /** Whitespace, newlines included, collapsed: one card is one line. */
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -39,6 +59,12 @@ const plural = (n: number, one: string, many: string): string => (n === 1 ? one 
 function nameList(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The current wait's `(version, turn)` for a player seat, or null when this look is not a wait (#174). */
+export function waitTurnOf(view: GameViewLoose): { version: number; turn: string } | null {
+  if (view.kind !== "live" || view.audience !== "player") return null;
+  return WAIT_TURNS.has(view.you.turn) ? { version: view.version, turn: view.you.turn } : null;
 }
 
 export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
@@ -52,9 +78,41 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
   };
   const round = view.round;
   const lines: string[] = [];
+  const room = view.audience === "player" && view.you.roomCode !== "" ? view.you.roomCode : view.gameId;
 
-  lines.push([round === null ? null : `Round ${round.number}`, view.phase, view.paused ? "paused" : null, `${view.resolved} resolved`, `v${view.version}`].filter((s) => s !== null).join(" · "));
-  if (you !== null) lines.push(`Your turn: ${turnLine(view, you, nameOf)}`);
+  lines.push(
+    [
+      round === null ? null : `Round ${round.number}`,
+      view.phase,
+      view.settings.pack,
+      `pitch ${view.settings.variants.pitch ? "on" : "off"}`,
+      `room ${room}`,
+      view.paused ? "paused" : null,
+      `${view.resolved} resolved`,
+      `v${view.version}`,
+    ]
+      .filter((s) => s !== null)
+      .join(" · "),
+  );
+  if (you !== null) {
+    const wait = waitTurnOf(view);
+    let line = `Your turn: ${turnLine(view, you, nameOf, input.seat)}`;
+    const seen = input.waitSeen ?? null;
+    if (wait !== null && seen !== null && seen.version === wait.version && seen.turn === wait.turn) {
+      const minutes = Math.floor((input.now - seen.at) / 60_000);
+      if (Number.isFinite(minutes) && minutes >= 1) line += ` (waiting at least ${minutes}m)`;
+    }
+    lines.push(line);
+    if (you.turn === "write") {
+      const own = view.players.find((p) => p.id === you.playerId);
+      const progress = own?.progress ?? null;
+      const zeroSaved =
+        progress !== null
+          ? progress.saved.red === 0
+          : own?.cardsLeft != null && you.writeTarget !== null && own.cardsLeft.red === you.writeTarget.red;
+      if (zeroSaved) lines.push(EXAMPLES);
+    }
+  }
   if (view.paused) lines.push(pauseLine(view, youId));
   if (round !== null) {
     lines.push(`Green: ${round.green.id}: "${oneLine(round.green.text)}"`);
@@ -91,14 +149,18 @@ export function formatBrief(view: GameViewLoose, input: BriefInput): string[] {
   if (input.rounds.length > 0 || older !== null) {
     lines.push(input.first ? "Last round:" : "Since your last look:");
     if (older !== null) {
-      lines.push(older.from === older.to ? `  Round ${older.from} also resolved; run round --n ${older.from}` : `  Rounds ${older.from}–${older.to} also resolved; run round --n <N> for one`);
+      lines.push(
+        older.from === older.to
+          ? `  Round ${older.from} also resolved; run round --n ${older.from} --seat ${input.seat}`
+          : `  Rounds ${older.from}–${older.to} also resolved; run round --n <N> --seat ${input.seat}`,
+      );
     }
     for (const r of input.rounds) lines.push(`  ${roundLine(r, nameOf)}`);
   }
   return lines;
 }
 
-function turnLine(view: Live, you: Extract<Live, { audience: "player" }>["you"], nameOf: (id: string | null) => string): string {
+function turnLine(view: Live, you: Extract<Live, { audience: "player" }>["you"], nameOf: (id: string | null) => string, seat: string): string {
   const round = view.round;
   const plays = (): string => {
     if (round === null) return "";
@@ -113,19 +175,19 @@ function turnLine(view: Live, you: Extract<Live, { audience: "player" }>["you"],
       const own = view.players.find((p) => p.id === you.playerId);
       const progress = own?.progress ?? null;
       const owed = progress !== null ? `${progress.saved.red} of ${progress.target.red} red saved` : `${you.cardsLeft?.red ?? own?.cardsLeft?.red ?? 0} red to go`;
-      return `write: ${owed} (${SAVE_DRAFT})`;
+      return `write: ${owed} (${saveDraft(seat)})`;
     }
     // A late joiner who finished writing in PLAYING is also `ready`: nobody waits on them (the web's `ready.playing`).
     case "ready": return view.phase === "PLAYING" ? "nothing; you're in, and you'll be dealt in at the next round" : "nothing; you finished writing, waiting for the others";
     case "submit": {
-      const pitch = view.settings.variants.pitch ? `,"pitch":"<why, optional>"` : "";
-      return `play a card from your hand: command confirmSubmission --payload '{"cardId":"<id>"${pitch}}'`;
+      const pitch = view.settings.variants.pitch ? `,"pitch":"<why, optional, up to 140 characters>"` : "";
+      return `play a card from your hand: command confirmSubmission --payload '{"cardId":"<id>"${pitch}}' --seat ${seat}`;
     }
     case "submitted": {
       const mine = you.yourSubmission === null ? "" : ` you played "${oneLine(you.yourSubmission.text)}";`;
       return `nothing;${mine} waiting for plays${plays()}`;
     }
-    case "judge": return `judge round ${round?.number ?? "?"}: pick a winner with command pickWinner --payload '{"submissionId":"<id>"}'`;
+    case "judge": return `judge round ${round?.number ?? "?"}: pick a winner with command pickWinner --payload '{"submissionId":"<id from Plays:>"}' --seat ${seat}`;
     case "judge_wait": return `nothing; waiting for ${round === null ? "the judge" : nameOf(round.judgeId)} to pick a winner`;
     case "wait":
       if (you.isJudge && round !== null) return `you are the judge for round ${round.number}; waiting for plays${plays()}`;

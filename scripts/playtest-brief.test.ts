@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { RoundDocLooseSchema, ViewDocLooseSchema } from "../packages/contracts/src/view";
 import type { GameViewLoose, RoundDocLoose } from "../packages/contracts/src/view";
-import { formatBrief } from "./playtest-brief";
+import { formatBrief, waitTurnOf } from "./playtest-brief";
+import type { WaitSighting } from "./playtest-brief";
 
 // B1 to B9 (issue #131): the pure formatter behind `view --brief`. Every view here is a projector fixture, parsed with the
 // loose schema exactly as the CLI parses what it reads, and edited only where a case needs a field the fixtures lack.
@@ -17,7 +18,8 @@ const fixture = (name: string): GameViewLoose => {
   return view;
 };
 const live = (name: string): Live => fixture(name) as Live;
-const brief = (view: GameViewLoose, rounds: RoundDocLoose[] = [], extra: Partial<Parameters<typeof formatBrief>[1]> = {}): string[] => formatBrief(view, { rounds, ...extra });
+const NOW = Date.parse("2026-12-06T12:00:00.000Z");
+const brief = (view: GameViewLoose, rounds: RoundDocLoose[] = [], extra: Partial<Parameters<typeof formatBrief>[1]> = {}): string[] => formatBrief(view, { rounds, seat: "s1", now: NOW, ...extra });
 const lineOf = (lines: string[], prefix: string): string | undefined => lines.find((l) => l.startsWith(prefix));
 const turnOf = (view: GameViewLoose): string => lineOf(brief(view), "Your turn:") ?? "(none)";
 
@@ -33,9 +35,9 @@ const roundDoc = (over: Record<string, unknown>): RoundDocLoose =>
 // ---------------------------------------------------------------------------------------------------------------------
 
 test("B1 the first line is the round, the phase, the resolved count and the version", () => {
-  expect(brief(fixture("submitting__judge"))[0]).toBe("Round 2 · PLAYING · 1 resolved · v9");
-  expect(brief(fixture("writing__player-writer"))[0]).toBe("WRITING · 0 resolved · v12");
-  expect(brief(fixture("paused__judge"))[0]).toBe("Round 1 · PLAYING · paused · 0 resolved · v9");
+  expect(brief(fixture("submitting__judge"))[0]).toBe("Round 2 · PLAYING · family · pitch on · room BCDF · 1 resolved · v9");
+  expect(brief(fixture("writing__player-writer"))[0]).toBe("WRITING · family · pitch off · room BCDF · 0 resolved · v12");
+  expect(brief(fixture("paused__judge"))[0]).toBe("Round 1 · PLAYING · family · pitch off · room BCDF · paused · 0 resolved · v9");
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -50,7 +52,7 @@ test("B2 a judge whose view says wait reads as waiting to judge, with counts and
 
 test("B2 a judge with the cards revealed gets the pickWinner command and every play as id: text (pitch)", () => {
   const lines = brief(fixture("judging__judge"));
-  expect(lineOf(lines, "Your turn:")).toBe(`Your turn: judge round 1: pick a winner with command pickWinner --payload '{"submissionId":"<id>"}'`);
+  expect(lineOf(lines, "Your turn:")).toBe(`Your turn: judge round 1: pick a winner with command pickWinner --payload '{"submissionId":"<id from Plays:>"}' --seat s1`);
   const at = lines.indexOf("Plays:");
   expect(at).toBeGreaterThan(0);
   expect(lines.slice(at + 1, at + 4)).toEqual([
@@ -62,7 +64,7 @@ test("B2 a judge with the cards revealed gets the pickWinner command and every p
 
 test("B2 the other turns: lobby, write, ready, submit, submitted, judge_wait, wait, sit_out, paused, over and an unknown one", () => {
   expect(turnOf(fixture("lobby__player"))).toBe("Your turn: nothing yet; waiting for the host to start the game");
-  expect(turnOf(fixture("writing__player-writer"))).toBe(`Your turn: write: 0 of 10 red saved (command saveDraft --payload '{"red":["<noun>",…],"green":[]}', then command finishWriting)`);
+  expect(turnOf(fixture("writing__player-writer"))).toBe(`Your turn: write: 0 of 10 red saved (command saveDraft --payload '{"red":["<noun>",…],"green":[]}' --seat s1, then command finishWriting --seat s1)`);
   expect(turnOf(fixture("writing__player-finished"))).toBe("Your turn: nothing; you finished writing, waiting for the others");
   expect(turnOf(fixture("submitting__player-unsubmitted"))).toMatch(/^Your turn: play a card from your hand: command confirmSubmission --payload '\{"cardId":"<id>"/);
   expect(turnOf(fixture("submitting__player-submitted"))).toMatch(/^Your turn: nothing; you played ".+"; waiting for plays \(\d+ of \d+ in; waiting on .+\)$/);
@@ -89,7 +91,7 @@ test("B2 ready in WRITING waits for the others; ready in PLAYING (a late joiner 
 test("B2 a write turn on a doc without progress falls back to the cards left", () => {
   const v = live("writing__player-writer");
   const old = { ...v, players: v.players.map((p) => ({ ...p, progress: null })) } as GameViewLoose;
-  expect(turnOf(old)).toBe(`Your turn: write: 10 red to go (command saveDraft --payload '{"red":["<noun>",…],"green":[]}', then command finishWriting)`);
+  expect(turnOf(old)).toBe(`Your turn: write: 10 red to go (command saveDraft --payload '{"red":["<noun>",…],"green":[]}' --seat s1, then command finishWriting --seat s1)`);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -242,11 +244,11 @@ test("B3 resolved rounds: who judged, who won with what, the pitch, a redacted r
   const at = lines.indexOf("Since your last look:");
   expect(lines.slice(at, at + 4)).toEqual([
     "Since your last look:",
-    "  Rounds 3–6 also resolved; run round --n <N> for one",
+    "  Rounds 3–6 also resolved; run round --n <N> --seat s1",
     '  Round 1: you judged "the green card"; Name2 won with "a single wet sock" (pitch: it squelches)',
     "  Round 2: Name0 judged; you won (text withdrawn)",
   ]);
-  expect(brief(v, [roundDoc({ round: 1 })], { older: { from: 4, to: 4 } })).toContain("  Round 4 also resolved; run round --n 4");
+  expect(brief(v, [roundDoc({ round: 1 })], { older: { from: 4, to: 4 } })).toContain("  Round 4 also resolved; run round --n 4 --seat s1");
   expect(brief(v, [roundDoc({ round: 1 })], { first: true })).toContain("Last round:");
   expect(brief(v).some((l) => l.startsWith("Since") || l.startsWith("Last round"))).toBe(false);
 });
@@ -294,6 +296,94 @@ test("B9c a tie at the top follows joinOrder; no final round prints nothing; a r
   expect(spectator.some((l) => l.startsWith("Your turn:"))).toBe(false);
   expect(lineOf(spectator, "Winner:")).toBe("Winner: Name2");
   expect(lineOf(spectator, "Final round:")).toBe('Final round: Round 3: Name1 judged "the green card"; Name2 won with "a single wet sock" (pitch: it squelches)');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// B10 to B15 (#174): brief context, copy-pasteable commands, examples, local elapsed and ready progress
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("B10 the header names the pack, pitch setting, room (code or gameId), paused and resolved count", () => {
+  expect(brief(fixture("submitting__judge"))[0]).toBe("Round 2 · PLAYING · family · pitch on · room BCDF · 1 resolved · v9");
+  expect(brief(fixture("writing__player-writer"))[0]).toBe("WRITING · family · pitch off · room BCDF · 0 resolved · v12");
+  const adult = live("submitting__judge");
+  const edited = { ...adult, settings: { ...adult.settings, pack: "adult" } } as GameViewLoose;
+  expect(brief(edited)[0]).toBe("Round 2 · PLAYING · adult · pitch on · room BCDF · 1 resolved · v9");
+  expect(brief(fixture("paused__judge"))[0]).toBe("Round 1 · PLAYING · family · pitch off · room BCDF · paused · 0 resolved · v9");
+  // Ruling 1: a view without you.roomCode uses the host's room code when present, else the gameId.
+  expect(brief(fixture("finished__spectator"))[0]).toBe("FINISHED · family · pitch off · room gameaaaaaaaaaaaaaaaa · 3 resolved · v9");
+  expect(brief(fixture("lobby__host"))[0]).toContain(" · family · pitch off · room BCDF · ");
+});
+
+test("B11 the submit turn line states the 140-character pitch cap and the payload carries --seat", () => {
+  const line = turnOf(fixture("submitting__player-unsubmitted"));
+  expect(line).toBe(`Your turn: play a card from your hand: command confirmSubmission --payload '{"cardId":"<id>","pitch":"<why, optional, up to 140 characters>"}' --seat s1`);
+  expect(line).toContain("140");
+  const v = live("submitting__player-unsubmitted");
+  const off = { ...v, settings: { ...v.settings, variants: { ...v.settings.variants, pitch: false } } } as GameViewLoose;
+  expect(turnOf(off)).toBe(`Your turn: play a card from your hand: command confirmSubmission --payload '{"cardId":"<id>"}' --seat s1`);
+});
+
+test("B12 every printed command and round pointer ends with --seat <SEAT> in working order", () => {
+  const write = turnOf(fixture("writing__player-writer"));
+  expect(write).toContain(`command saveDraft --payload '{"red":["<noun>",…],"green":[]}' --seat s1, then command finishWriting --seat s1`);
+  const submit = turnOf(fixture("submitting__player-unsubmitted"));
+  expect(submit.endsWith("--seat s1")).toBe(true);
+  const judge = turnOf(fixture("judging__judge"));
+  expect(judge.endsWith("--seat s1")).toBe(true);
+  const pointer = brief(live("submitting__judge"), [roundDoc({ round: 1 })], { older: { from: 3, to: 6 } });
+  expect(pointer).toContain("  Rounds 3–6 also resolved; run round --n <N> --seat s1");
+  const single = brief(live("submitting__judge"), [roundDoc({ round: 1 })], { older: { from: 4, to: 4 } });
+  expect(single).toContain("  Round 4 also resolved; run round --n 4 --seat s1");
+  const commands = [write, submit, judge, ...pointer.filter((l) => l.includes("run round")), ...single.filter((l) => l.includes("run round"))]
+    .flatMap((l) => l.split(/command |run round /).slice(1));
+  expect(commands.length).toBeGreaterThan(5);
+  for (const fragment of commands) {
+    expect(fragment.replace(/[),]\s*(then\s*)?$/, "").trim().endsWith("--seat s1")).toBe(true);
+  }
+});
+
+test("B13 the write turn at 0 saved prints the three primer pairings; absent once saved > 0 or off a write turn", () => {
+  const lines = brief(fixture("writing__player-writer"));
+  expect(lineOf(lines, "Examples:")).toBe("Examples: Sticky: A melted popsicle · Overrated: The Mona Lisa · Dangerous: A slip 'n slide");
+  const v = live("writing__player-writer");
+  const edited = {
+    ...v,
+    players: v.players.map((p) => (p.id === "p_aaaaaaac" && p.progress !== null ? { ...p, progress: { ...p.progress, saved: { ...p.progress.saved, red: 1 } } } : p)),
+  } as GameViewLoose;
+  expect(lineOf(brief(edited), "Examples:")).toBeUndefined();
+  // A pre-#132 doc has progress null: 0 saved is cardsLeft.red === writeTarget.red.
+  const noProgress = { ...v, players: v.players.map((p) => ({ ...p, progress: null })) } as GameViewLoose;
+  expect(lineOf(brief(noProgress), "Examples:")).toBe("Examples: Sticky: A melted popsicle · Overrated: The Mona Lisa · Dangerous: A slip 'n slide");
+  expect(brief(fixture("submitting__judge")).some((l) => l.startsWith("Examples:"))).toBe(false);
+});
+
+test("B14 wait lines append local elapsed floor minutes from a matching sighting; old state, a version or turn change prints none", () => {
+  const withWait = (view: GameViewLoose, seen: WaitSighting | null | undefined): string => lineOf(brief(view, [], seen === undefined ? {} : { waitSeen: seen }), "Your turn:") ?? "";
+  const v = live("submitting__player-submitted") as Extract<Live, { audience: "player" }>;
+  const turn = v.you.turn;
+  expect(withWait(v, undefined)).toBe(turnOf(v));
+  expect(withWait(v, null)).toBe(turnOf(v));
+  expect(withWait(v, { version: v.version, turn, at: NOW - (12 * 60 + 59) * 1000 })).toBe(`${turnOf(v)} (waiting at least 12m)`);
+  expect(withWait(v, { version: v.version, turn, at: NOW - 60_000 })).toBe(`${turnOf(v)} (waiting at least 1m)`);
+  expect(withWait(v, { version: v.version, turn, at: NOW - 59_000 })).toBe(turnOf(v));
+  expect(withWait(v, { version: v.version - 1, turn, at: NOW - 12 * 60_000 })).toBe(turnOf(v));
+  expect(withWait(v, { version: v.version, turn: "judge_wait", at: NOW - 12 * 60_000 })).toBe(turnOf(v));
+  const gap = live("judging__player-submitter") as Extract<Live, { audience: "player" }>;
+  expect(withWait(gap, { version: gap.version, turn: gap.you.turn, at: NOW - 5 * 60_000 })).toBe(`${turnOf(gap)} (waiting at least 5m)`);
+  const busy = live("submitting__player-unsubmitted") as Extract<Live, { audience: "player" }>;
+  expect(withWait(busy, { version: busy.version, turn: busy.you.turn, at: NOW - 5 * 60_000 })).toBe(turnOf(busy));
+  expect(waitTurnOf(fixture("writing__player-finished"))).toEqual({ version: 12, turn: "ready" });
+  expect(waitTurnOf(fixture("submitting__player-unsubmitted"))).toBeNull();
+  expect(waitTurnOf(fixture("finished__spectator"))).toBeNull();
+});
+
+test("B15 a ready seat in WRITING still sees writers' progress; the judge line says the id comes from Plays:", () => {
+  const ready = brief(fixture("writing__player-finished"));
+  expect(turnOf(fixture("writing__player-finished"))).toBe("Your turn: nothing; you finished writing, waiting for the others");
+  expect(lineOf(ready, "Still writing:")).toBe("Still writing: Name0: 4 of 10 red · Name2: 0 of 10 red · Name3: 10 of 10 red");
+  const judge = turnOf(fixture("judging__judge"));
+  expect(judge).toContain("Plays:");
+  expect(judge).toContain(`pickWinner --payload '{"submissionId":"<id from Plays:>"}' --seat s1`);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-// 5.10 (#134): the built-in family/adult card packs (V1-V8). Content plus a typed accessor:
+// 5.10 (#134): the built-in family/adult card packs (V1-V9). Content plus a typed accessor:
 // counts and shape only. Whether the text is funny, family-safe or free of near-duplicates in meaning is the
 // owner's cut; 5.11 proves the reserve and draw mechanics. The moderation `on` pass runs against the checked-in
 // placeholder wordlist (fake tokens until M8), so it proves the checker is wired, not that the text is safe.
@@ -40,15 +40,15 @@ describe("V1 pack ids and versions", () => {
       const pack = getPack(id);
       expect(pack.id).toBe(id);
       expect(pack.rating).toBe(id);
-      expect(pack.version).toBe(1);
+      expect(pack.version).toBe(2);
     }
   });
 });
 
 describe("V2 counts and floors", () => {
-  test("the family pack has exactly 150 red and 120 green cards", () => {
+  test("the family pack has exactly 150 red and 119 green cards", () => {
     expect(family.red).toHaveLength(150);
-    expect(family.green).toHaveLength(120);
+    expect(family.green).toHaveLength(119);
   });
 
   test("the family pack clears the floors (150 red / 100 green)", () => {
@@ -56,11 +56,11 @@ describe("V2 counts and floors", () => {
     expect(family.green.length).toBeGreaterThanOrEqual(100);
   });
 
-  test("the adult composition is exactly 210 red and 160 green", () => {
+  test("the adult composition is exactly 210 red and 158 green", () => {
     expect(adult.red).toHaveLength(210);
-    expect(adult.green).toHaveLength(160);
+    expect(adult.green).toHaveLength(158);
     expect(adult.red.length).toBe(family.red.length + 60);
-    expect(adult.green.length).toBe(family.green.length + 40);
+    expect(adult.green.length).toBe(family.green.length + 39);
   });
 });
 
@@ -193,5 +193,38 @@ describe("V8 authored order is stable", () => {
     expect(adult.red.at(-1)).toBe("A liquid dinner");
     expect(adult.green[family.green.length]).toBe("Unreasonably horny");
     expect(adult.green.at(-1)).toBe("Dirtier than expected");
+  });
+});
+
+/** Curated near-synonym keyword families for greens (V9). A family flags two or more greens matching it. */
+const GREEN_NEAR_SYNONYM_FAMILIES: Readonly<Record<string, readonly string[]>> = {
+  legal: ["legal", "legally", "illegal"],
+};
+
+const nearSynonymCollisions = (
+  texts: readonly string[],
+  families: Readonly<Record<string, readonly string[]>> = GREEN_NEAR_SYNONYM_FAMILIES,
+): Array<{ family: string; matches: string[] }> => {
+  const collisions: Array<{ family: string; matches: string[] }> = [];
+  for (const [family, words] of Object.entries(families)) {
+    const patterns = words.map((word) => new RegExp(`\\b${word}\\b`, "iu"));
+    const matches = texts.filter((text) => patterns.some((pattern) => pattern.test(text)));
+    if (matches.length > 1) collisions.push({ family, matches });
+  }
+  return collisions;
+};
+
+describe("V9 no near-synonym legal greens", () => {
+  test("at most one green in the composed adult pack matches the curated legal keyword family", () => {
+    expect(nearSynonymCollisions(adult.green)).toEqual([]);
+  });
+
+  test("the helper fails naming a planted pair in a copy of the adult deck", () => {
+    const planted = [...adult.green, "Barely legal"];
+    const collisions = nearSynonymCollisions(planted);
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0]?.family).toBe("legal");
+    expect(collisions[0]?.matches).toContain("Slightly illegal");
+    expect(collisions[0]?.matches).toContain("Barely legal");
   });
 });

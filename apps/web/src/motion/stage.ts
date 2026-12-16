@@ -33,6 +33,7 @@ const q = (attr: string, id: string) => `[${attr}="${id.replaceAll('"', "")}"]`;
 export function playPlan(plan: Plan, d: StageDeps): Stage {
   const anims: Anim[] = [];
   const nodes: HTMLElement[] = [];
+  const tossing = new Set<HTMLElement>();
   if (d.reduced) return { finish() {} };
 
   const tween = (el: Element, keyframes: Keyframe[], offset: number, m: Motion): Anim => {
@@ -143,14 +144,31 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "poolArrive") {
         // Face down from the seat to its pool slot: the drawn node is over the slot and carries no seat attribute, and the seat is
-        // only the flight's origin, read here and never written anywhere.
+        // only the flight's origin, read here and never written anywhere. The avatar's toss pose is the same flight's CSS class
+        // (#181): same delay and duration, no second flight and no scripted animation targeting [data-avatar].
         const [seat, card] = [d.root.querySelector(q("data-seat-id", m.id)), poolCards[m.index] ?? null];
         const [seatBox, box] = [boxAt(m, 0), boxAt(m, 1)];
         // Only an empty face-down slot may receive a flight: a face-up reveal card at that index would pair a seat with a card.
         if (seat === null || card === null || seatBox === null || box === null || !SHOWN(box) || !card.hasAttribute("data-pool-facedown")) continue;
         const [from, to] = [centre(seatBox), centre(box)];
         const node = flight("flight", "pool", box, "rounded-lg border border-card-red-text bg-card-red");
-        tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
+        const avatar = seat.querySelector<HTMLElement>("[data-avatar]");
+        if (avatar !== null) {
+          avatar.classList.add("avatar-toss");
+          avatar.style.setProperty("--avatar-toss-delay", `${offset + m.delay}ms`);
+          avatar.style.setProperty("--avatar-toss-duration", `${m.duration}ms`);
+          tossing.add(avatar);
+        }
+        const done = () => {
+          node.remove();
+          if (avatar !== null) {
+            avatar.classList.remove("avatar-toss");
+            avatar.style.removeProperty("--avatar-toss-delay");
+            avatar.style.removeProperty("--avatar-toss-duration");
+            tossing.delete(avatar);
+          }
+        };
+        tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = done;
       } else if (m.kind === "revealFlip") {
         // Keyed by submissionId only, over the pool card the pool rebuild put there in reveal order.
         const box = boxAt(m);
@@ -171,6 +189,15 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     finish() {
       for (const a of anims.splice(0)) a.cancel();
       for (const n of nodes.splice(0)) n.remove();
+      for (const avatar of tossing) {
+        avatar.classList.remove("avatar-toss");
+        avatar.style.removeProperty("--avatar-toss-delay");
+        avatar.style.removeProperty("--avatar-toss-duration");
+      }
+      tossing.clear();
     },
   };
 }
+
+/** The motion queue and plan ride the lazy stage chunk too (#181 budget: entry only holds the driver). */
+export { createMotionQueue } from "./queue";

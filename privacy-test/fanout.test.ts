@@ -11,7 +11,7 @@ import { makeProjector, project, viewersOf } from "@dc/engine";
 import type { Viewer } from "@dc/engine";
 import { PROJECTOR_REV } from "@dc/engine";
 
-// A pack game carries 270-370 cards (5.11), so a whole game's fan-out is heavier; a loaded machine must not turn that into a failure.
+// A pack game carries 269-368 cards (5.11), so a whole game's fan-out is heavier; a loaded machine must not turn that into a failure.
 setDefaultTimeout(600_000);
 import type { Game } from "@dc/engine";
 import { HOST_UID, deepFreeze, makePlayer, pid } from "@dc/engine/test-support/factories";

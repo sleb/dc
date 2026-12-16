@@ -1,13 +1,14 @@
 import type { GameViewLoose } from "@dc/contracts";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "wouter";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button, Confirm, Note, Screen, Title } from "../ui/kit";
 import { PitchSwitch } from "../ui/PitchSwitch";
-import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { playerCount, packLine } from "./gameLabels";
+
+const ShareSheet = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ShareSheet })));
 
 /** The Engine's minimum to start (gameplay.md); the server refuses below it whatever the client shows. */
 const MIN_PLAYERS = 3;
@@ -83,7 +84,7 @@ export function Lobby() {
       )}
       {isHost && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
       {player && <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>}
-      {sharing && <ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} />}
+      {sharing && <Suspense fallback={null}><ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} /></Suspense>}
       {removing && (
         <Confirm
           title={t("lobby.removeName", { name: removing.name })}

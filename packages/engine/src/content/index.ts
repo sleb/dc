@@ -10,7 +10,7 @@ export type { PackId };
 export interface Pack {
   readonly id: PackId;
   readonly rating: PackId; // family or adult; equals the id at launch (profanity gates offers, not cards)
-  readonly version: number; // content version, 1
+  readonly version: number; // content version, 2
   readonly red: readonly string[];
   readonly green: readonly string[];
 }
@@ -18,7 +18,7 @@ export interface Pack {
 /** The packs a host can pick, in display order. Frozen: the accessor never builds a fresh list. */
 export const PACK_IDS: readonly PackId[] = Object.freeze(["family", "adult"] as PackId[]);
 
-const PACK_VERSION = 1;
+const PACK_VERSION = 2;
 
 const FAMILY: Pack = Object.freeze({
   id: "family",

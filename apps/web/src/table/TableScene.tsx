@@ -1,11 +1,14 @@
-import { useRef, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useMotion } from "../motion/useMotion";
 import { TableContext } from "../ui/TableContext";
+import { avatarStatesFor } from "./avatarState";
 import { Pool } from "./Pool";
 import { Seat } from "./Seat";
-import { selectTable } from "./selectTable";
+import { avatarTableOf, selectTable } from "./selectTable";
+import { useAvatarClock } from "./useAvatarClock";
+import { useReducedMotion } from "./useReducedMotion";
 import { densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
 
 /** The square table box (#179): as wide as its container, capped at 480 px (`TABLE_BOX_PX.tablet`); the felt and the seat list share it. */
@@ -20,7 +23,7 @@ const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem]
  */
 export function TableScene({ header, table = true, children }: { header?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
-  const model = view === null || !table ? null : selectTable(view);
+  const model = useMemo(() => (view === null || !table ? null : selectTable(view)), [view, table]);
   const density = densityFor(model?.n ?? 0);
   const layout = model === null ? [] : layoutFor(model.n, model.viewerSlot);
   // 6.9's G6: at full density the green card is smaller and higher so the pool below it clears the viewer seat; compact keeps 6.6's.
@@ -28,6 +31,18 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
+  const reduced = useReducedMotion();
+  const snapshot = useMemo(() => (model === null ? null : avatarTableOf(model)), [model]);
+  const previousAvatars = useRef<ReturnType<typeof avatarTableOf> | null>(null);
+  const still = reduced || Boolean(model?.layers.includes("pause"));
+  const avatarLoops = useAvatarClock(snapshot, still);
+  const avatarStates = useMemo(
+    () => (snapshot === null ? null : avatarStatesFor(previousAvatars.current, snapshot, still, avatarLoops ?? undefined)),
+    [snapshot, still, avatarLoops],
+  );
+  useLayoutEffect(() => {
+    if (snapshot !== previousAvatars.current) previousAvatars.current = snapshot;
+  }, [snapshot]);
   const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
   // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause); on the over base the felt is the collapse (Scene over).
   const paused = active("pause");
@@ -64,7 +79,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
         {model !== null && (
           <ol aria-label={t("table.players")} data-seat-list className={BOX}>
             {model.seats.map((seat) => (
-              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} dimmed={paused} />
+              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} dimmed={paused} avatar={avatarStates?.get(seat.id)} />
             ))}
           </ol>
         )}

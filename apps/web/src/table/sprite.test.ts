@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import * as spriteModule from "./sprite";
 import { PALETTE, SHAPES, spriteFor } from "./sprite";
 
-// V3 (LLD 7 sections 7.1a and 9.1): the sprite is a function of the player id alone, and every palette pair is checked at
-// 4.5:1 for the text-grade pair (foreground on background) and 3:1 for the graphic (background on the seat surface), in
-// both schemes. The tokens are read from the stylesheet, so a changed token fails here.
+// A1/A2 (LLD 7 sections 7.1a and 9.1, #180): an 8x8 multi-tone pixel character built in code from the player id alone.
+// A fixed seed set reaches every shape, palette and hair/accessory variant (6 x 8 x 4 = 192 combos); there are no asset files.
+// Every drawn colour is contrast-checked against the tile and the seat surface in light and dark, and the tile/frame tokens
+// must exist and stay identical in the system-dark block.
 const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
 
 const block = (head: RegExp): string => {
@@ -32,7 +34,11 @@ export const contrast = (a: string, b: string) => {
   return (x! + 0.05) / (y! + 0.05);
 };
 
-describe("sprite (V3)", () => {
+const shapes = spriteModule.GRIDS as Record<string, string> | undefined;
+const variants = spriteModule.VARIANTS as readonly (readonly (readonly [number, number])[])[] | undefined;
+const ink = spriteModule.INK as string | undefined;
+
+describe("sprite (A1, #180)", () => {
   test("spriteFor takes the id alone and is deterministic", () => {
     expect(spriteFor.length).toBe(1);
     expect(spriteFor("p_aaaaaaab")).toEqual(spriteFor("p_aaaaaaab"));
@@ -40,36 +46,80 @@ describe("sprite (V3)", () => {
     expect(SHAPES).toContain(spriteFor("p_aaaaaaab").shape);
   });
 
-  test("a spread of ids reaches every shape and every palette pair", () => {
-    const ids = Array.from({ length: 400 }, (_, i) => `p_${(i * 2654435761 >>> 0).toString(32).replace(/[018-9]/g, "a").padStart(8, "a").slice(0, 8)}`);
+  test("a spread of ids reaches every shape, palette and variant (~192 combos)", () => {
+    const ids = Array.from({ length: 2400 }, (_, i) => `p_${(i * 2654435761 >>> 0).toString(32).replace(/[018-9]/g, "a").padStart(8, "a").slice(0, 8)}`);
     const sprites = ids.map(spriteFor);
     expect(new Set(sprites.map((s) => s.shape)).size).toBe(SHAPES.length);
     expect(new Set(sprites.map((s) => s.pair)).size).toBe(PALETTE.length);
+    expect(new Set(sprites.map((s) => s.variant)).size).toBe(4);
+    expect(new Set(sprites.map((s) => `${s.shape}|${s.pair.bg}|${s.variant}`)).size).toBe(SHAPES.length * PALETTE.length * 4);
+    expect(SHAPES.length * PALETTE.length * 4).toBe(192);
   });
 
-  test("the palette is eight distinct pairs", () => {
+  test("every shape is a hand-authored 8x8 multi-tone grid (no asset files or imports)", () => {
+    expect(shapes).toBeDefined();
+    expect(variants?.length).toBe(4);
+    expect(ink).toBeDefined();
+    for (const shape of SHAPES) {
+      const grid = shapes![shape]!;
+      expect(grid.length, shape).toBe(64);
+      expect([...grid].every((c) => ".SHE".includes(c)), shape).toBe(true);
+      expect(new Set(grid).size, shape).toBeGreaterThanOrEqual(3);
+    }
+    const source = readFileSync(new URL("./sprite.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/^\s*import\s/m);
+    expect(source).not.toMatch(/\.(?:png|jpe?g|webp|gif)\b|data:image/i);
+  });
+
+  test("hair variants never paint over a skin cell", () => {
+    for (const shape of SHAPES) {
+      const grid = shapes![shape]!;
+      for (const [vi, variant] of variants!.entries()) {
+        for (const [x, y] of variant) {
+          expect(grid[y! * 8 + x!], `${shape} variant ${vi} (${x},${y})`).not.toBe("S");
+        }
+      }
+    }
+  });
+
+  test("the palette is eight distinct multi-tone palettes", () => {
     expect(PALETTE.length).toBeGreaterThanOrEqual(8);
     expect(new Set(PALETTE.map((p) => p.bg)).size).toBe(PALETTE.length);
+    for (const pair of PALETTE) {
+      expect(pair.fg).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(pair.hair).toMatch(/^#[0-9a-f]{6}$/i);
+    }
   });
 
-  test("the table tokens exist in light and dark, and the system-dark block matches the explicit dark block", () => {
-    for (const token of ["seat", "felt", "felt-edge"]) {
-      expect(light[token]).toBeDefined();
-      expect(dark[token]).toBeDefined();
-      expect(darkMedia[token]).toBe(dark[token]!);
+  test("the table and tile tokens exist in light and dark, and the system-dark block matches the explicit dark block", () => {
+    for (const token of ["seat", "felt", "felt-edge", "tile", "tile-frame"]) {
+      expect(light[token], `light ${token}`).toBeDefined();
+      expect(dark[token], `dark ${token}`).toBeDefined();
+      expect(darkMedia[token], `media dark ${token}`).toBe(dark[token]!);
     }
     expect(dark["seat"]).not.toBe(light["seat"]);
+    expect(dark["tile"]).not.toBe(light["tile"]);
   });
 
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
-    test(`${scheme}: seat text is 4.5:1 and every palette pair is 4.5:1 text and 3:1 graphics on the seat`, () => {
+    test(`${scheme}: seat text, tile/frame and every drawn sprite colour meet contrast on the tile and seat`, () => {
       const seat = tokens["seat"]!;
+      const tile = tokens["tile"]!;
+      const frame = tokens["tile-frame"]!;
       expect(contrast(tokens["fg"]!, seat)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(tokens["muted"]!, seat)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(frame, tile)).toBeGreaterThanOrEqual(3);
+      expect(contrast(frame, seat)).toBeGreaterThanOrEqual(3);
       for (const pair of PALETTE) {
         expect(contrast(pair.fg, pair.bg)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(pair.bg, seat)).toBeGreaterThanOrEqual(3);
+        expect(contrast(pair.bg, tile)).toBeGreaterThanOrEqual(3);
+        expect(contrast(pair.hair, pair.bg)).toBeGreaterThanOrEqual(3);
+        expect(contrast(ink!, pair.fg)).toBeGreaterThanOrEqual(3);
+        expect(contrast(ink!, pair.bg)).toBeGreaterThanOrEqual(3);
       }
+      // #181: the toss card-back accent uses fg on tile (the frame token), which must read at 3:1 in both schemes.
+      expect(contrast(tokens["fg"]!, tokens["tile"]!)).toBeGreaterThanOrEqual(3);
     });
   }
 });
@@ -88,8 +138,8 @@ describe("compact seat contrast (C6)", () => {
   }
   test("the compact plate colours text, glyphs and outlines from fg, muted and focus only", () => {
     expect(compactSource.length).toBeGreaterThan(0);
-    const used = new Set([...compactSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge)\b/g)].map((m) => m[0]));
-    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted", "border-card-red-text", "bg-card-red"]);
+    const used = new Set([...compactSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge|tile|tile-frame)\b/g)].map((m) => m[0]));
+    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted", "border-card-red-text", "bg-card-red", "border-tile-frame", "bg-tile"]);
     for (const c of used) expect(allowed.has(c), c).toBe(true);
     expect(used.has("text-fg")).toBe(true);
   });

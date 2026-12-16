@@ -403,3 +403,90 @@ describe("stage plays, reveal and result", () => {
     expect(layer.children).toHaveLength(1);
   });
 });
+
+// V5, S3 (#181; LLD 7 section 7.1a): the avatar's toss pose is a CSS class added by the lazy stage in the existing
+// poolArrive path, on the same absolute delay and duration as the single face-down flight; never a second WAAPI flight or
+// a scripted animation targeting [data-avatar]; no toss when the flight is skipped.
+describe("avatar toss coordinated with pool arrival (#181)", () => {
+  const avatarSeat = (id: string, box: Box) => {
+    const node = el(`<li data-seat data-seat-id="${id}"><span data-avatar-fade><span data-avatar="cat" class="avatar-tile avatar-idle"></span></span></li>`);
+    boxes.set(node, box);
+    return node;
+  };
+  const poolCard = (box: Box, faceDown = true) => {
+    if (root.querySelector("[data-area='pool']") === null) el(`<div data-area="pool"></div>`);
+    const poolArea = root.querySelector("[data-area='pool']")!;
+    boxes.set(poolArea, { left: 150, top: 320, width: 100, height: 60 });
+    const node = el(`<div data-pool-card=""${faceDown ? " data-pool-facedown" : ""}></div>`, poolArea);
+    boxes.set(node, box);
+    return node;
+  };
+  const arrive = (delay = 60, duration = 300): Motion => ({ kind: "poolArrive", id: "p_a", index: 0, delay, duration, easing: "ease-out" });
+
+  test("adds avatar-toss to the origin seat's tile with the flight's absolute delay and duration, one flight, no WAAPI target on the avatar", () => {
+    const seatNode = avatarSeat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    poolCard({ left: 160, top: 320, width: 24, height: 34 });
+    const avatar = seatNode.querySelector<HTMLElement>("[data-avatar]")!;
+    const plan: Plan = [
+      { step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] },
+      { step: "pool", motions: [arrive(60, 300)] },
+    ];
+    playPlan(plan, deps());
+    expect(avatar.classList.contains("avatar-toss")).toBe(true);
+    expect(avatar.style.getPropertyValue("--avatar-toss-delay")).toBe("310ms");
+    expect(avatar.style.getPropertyValue("--avatar-toss-duration")).toBe("300ms");
+    expect(calls.some((c) => c.el === avatar || (c.el instanceof Element && c.el.closest("[data-avatar]") !== null))).toBe(false);
+    expect(layer.querySelectorAll("[data-flight='pool']")).toHaveLength(1);
+    expect(layer.querySelectorAll("[data-flight],[data-motion]")).toHaveLength(1);
+    const node = layer.querySelector<HTMLElement>("[data-flight='pool']")!;
+    expect(node.textContent).toBe("");
+    expect(node.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
+    expect([...avatar.classList].filter((c) => /p_|Name|seat|player|owner|slot/i.test(c))).toEqual([]);
+    calls.find((c) => c.el === node)!.anim.onfinish!();
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+    expect(layer.querySelectorAll("[data-flight='pool']")).toHaveLength(0);
+  });
+
+  test("finish() removes the toss class with the flight and is safe to repeat", () => {
+    const seatNode = avatarSeat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    poolCard({ left: 160, top: 320, width: 24, height: 34 });
+    const avatar = seatNode.querySelector<HTMLElement>("[data-avatar]")!;
+    const handle = playPlan([{ step: "pool", motions: [arrive(0, 300)] }], deps());
+    expect(avatar.classList.contains("avatar-toss")).toBe(true);
+    handle.finish();
+    handle.finish();
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("no toss when the flight is skipped: missing card, face-up card, missing box, reduced motion or no arrival motion", () => {
+    const seatNode = avatarSeat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    const avatar = seatNode.querySelector<HTMLElement>("[data-avatar]")!;
+    // Missing card.
+    playPlan([{ step: "pool", motions: [arrive()] }], deps());
+    expect(layer.children).toHaveLength(0);
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+    // Face-up card at the arrival slot (a race must pair no seat with a reveal card).
+    root.querySelector("[data-area='pool']")?.remove();
+    poolCard({ left: 160, top: 320, width: 24, height: 34 }, false);
+    playPlan([{ step: "pool", motions: [arrive()] }], deps());
+    expect(layer.children).toHaveLength(0);
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+    // Missing box.
+    root.querySelector("[data-area='pool']")?.remove();
+    const card = poolCard({ left: 160, top: 320, width: 24, height: 34 });
+    boxes.delete(card);
+    playPlan([{ step: "pool", motions: [arrive()] }], deps());
+    expect(layer.children).toHaveLength(0);
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+    // Reduced motion.
+    boxes.set(card, { left: 160, top: 320, width: 24, height: 34 });
+    playPlan([{ step: "pool", motions: [arrive()] }], deps({ reduced: true }));
+    expect(calls).toHaveLength(0);
+    expect(layer.children).toHaveLength(0);
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+    // No arrival motion (a coalesced view plans no poolArrive): a fade-only plan never touches the avatar.
+    playPlan([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }], deps());
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+  });
+});
