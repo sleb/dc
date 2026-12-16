@@ -1,10 +1,9 @@
-import type { CSSProperties } from "react";
 import { t } from "../i18n/t";
 import { Avatar } from "./Avatar";
 import type { AvatarState } from "./avatarState";
 import { compactMarks, seatCaption } from "./seatCaption";
 import type { Base, SeatModel } from "./selectTable";
-import { METER_PX, SEAT_COMPACT_LINES_PX, SEAT_LINES_PX, seatHeightCss, seatWidthCss, type Density, type Point } from "./slots";
+import { METER_PX, SEAT_LINES_PX, SEAT_TILE_PX, seatHeightCss, seatWidthCss, type Density, type Point } from "./slots";
 
 /** The writing meter (#160) on either density: the saved red count against the target, from `progress` alone. */
 function Meter({ name, meter, h }: { name: string; meter: NonNullable<SeatModel["progress"]>; h: number }) {
@@ -23,19 +22,17 @@ const badgesOf = (seat: SeatModel): Array<[string, string]> => [
 ];
 const Badges = ({ seat, className }: { seat: SeatModel; className: string }) =>
   badgesOf(seat).map(([kind, text]) => <span key={kind} data-badge={kind} className={className}>{text}</span>);
-const NameLine = ({ seat, className }: { seat: SeatModel; className: string }) => (
+const NameLine = ({ seat, nameClass, scoreClass }: { seat: SeatModel; nameClass: string; scoreClass: string }) => (
   <>
-    <span data-seat-name className={className}>
+    <span data-seat-name className={nameClass}>
       {seat.name}
       {seat.isViewer && <span className="sr-only"> {t("table.you")}</span>}
     </span>
-    <span data-score className={className.replace("font-medium", "")}>{t("table.points", { n: seat.score })}</span>
+    <span data-score className={scoreClass}>{t("table.points", { n: seat.score })}</span>
   </>
 );
 const GLYPHS = [["crown", "\u265B"], ["gone", "\u2715"], ["check", "\u2713"]] as const;
 const FADE = "opacity-60 grayscale";
-
-const BADGE = "rounded border border-muted px-0.5 text-[10px] leading-3";
 
 /** One seat at the density `slots.ts` chose for the table (`densityFor`): the full seat for N 1 to 5, the compact plate above. */
 export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Base; at: Point; density?: Density; dimmed?: boolean; avatar?: AvatarState | undefined }) {
@@ -43,15 +40,13 @@ export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Ba
 }
 
 /**
- * The full seat: avatar, name, score, public status and the judge, leader and host markers, all as text so colour and motion are never the
- * only signal. A departed seat fades its avatar only, so its text keeps full contrast. It is placed by `at`, a percentage of the table box.
+ * The full seat (#196): a transparent 80 by 120 outer box placed by `at`, holding a centred stack of the 40 px framed avatar
+ * tile (the viewer or judge spotlight ring sits on the tile), the name and score plate, the 2-line caption bubble and the
+ * visible judge, leader and host chips. Each text block paints its own `bg-seat` surface over the felt. A departed seat
+ * fades its avatar only, so its text keeps full contrast.
  */
 function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
-  const style = {
-    width: seatWidthCss("full"), height: seatHeightCss("full"),
-    left: `${at.x}%`, top: `${at.y}%`,
-  } as CSSProperties;
   const caption = seatCaption(seat, base);
   const { talk } = seat;
   const talking = !gone && talk !== null;
@@ -70,23 +65,25 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
       {...(seat.isViewer && { "data-viewer": "" })}
       {...(gone && { "data-departed": "" })}
       {...(spotlight && { "data-spotlight": "judge" })}
-      style={style}
-      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col gap-px overflow-hidden rounded-lg border bg-seat p-0.5 text-xs text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
+      style={{ width: seatWidthCss("full"), height: seatHeightCss("full"), left: `${at.x}%`, top: `${at.y}%` }}
+      className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-px text-fg"
     >
-      <div className="flex items-start gap-0.5" style={{ height: SEAT_LINES_PX.badges }}>
-        <span className="flex shrink-0 flex-col items-center gap-px">
-          <span data-avatar-fade className={`${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={24} state={avatar} /></span>
-        </span>
-        <span data-badges className="flex flex-col items-start gap-px"><Badges seat={seat} className={BADGE} /></span>
-      </div>
-      <NameLine seat={seat} className="truncate font-medium" />
-      <div className="flex flex-col overflow-hidden" style={{ height: SEAT_LINES_PX.caption, gap: METER_PX.gap }}>
-        <span data-caption {...(talking && { "data-talk": "" })} className={`${meter === null ? "line-clamp-3" : "line-clamp-2"} text-[11px] leading-[13px] text-muted`}>
+      <span data-seat-tile className={`shrink-0 rounded-md ${seat.isViewer ? "ring-2 ring-focus" : spotlight ? "ring-2 ring-fg" : ""}`}>
+        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} /></span>
+      </span>
+      <span className="flex w-full items-center justify-between bg-seat px-1 text-[10px]" style={{ height: SEAT_LINES_PX.plate }}>
+        <NameLine seat={seat} nameClass="truncate font-medium" scoreClass="shrink-0 text-muted" />
+      </span>
+      <div className="flex w-full flex-col" style={{ height: SEAT_LINES_PX.caption, gap: METER_PX.gap }}>
+        <span data-caption {...(talking && { "data-talk": "" })} className="line-clamp-2 h-7 w-full bg-seat px-1 py-0.5 text-[10px] leading-3 text-muted">
           {finished && <span aria-hidden="true">{"\u2713 "}</span>}
           {caption}
         </span>
         {meter !== null && <Meter name={seat.name} meter={meter} h={METER_PX.h} />}
       </div>
+      <span data-badges className="flex w-full flex-wrap items-start justify-center gap-px overflow-hidden" style={{ height: SEAT_LINES_PX.badges }}>
+        <Badges seat={seat} className="bg-seat px-1 text-[10px] leading-3 text-muted" />
+      </span>
     </li>
   );
 }
@@ -106,7 +103,6 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
   // A departed plate keeps its committed grey; the pause dims only its avatar and played outline (never its text).
   const dim = dimmed && !gone;
   const title = [seat.name + (seat.isViewer ? ` ${t("table.you")}` : ""), ...badgesOf(seat).map((b) => b[1]), caption].filter((part) => part !== "").join(", ");
-  const style = { width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` } as CSSProperties;
   const glyph = "absolute -right-2 top-0 flex h-3 w-3 items-center justify-center rounded-full border border-muted bg-seat text-[10px] leading-none text-fg";
   const spotlight = !gone && seat.isJudge && (base === "submitting" || base === "judging");
   return (
@@ -119,18 +115,18 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
       {...(gone && { "data-departed": "" })}
       {...(spotlight && { "data-spotlight": "judge" })}
       title={title}
-      style={style}
+      style={{ width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` }}
       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center overflow-hidden rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
-        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} state={avatar} /></span>
+        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char]) => marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>
-      <NameLine seat={seat} className="w-full truncate text-center font-medium" />
+      <NameLine seat={seat} nameClass="w-full truncate text-center font-medium" scoreClass="w-full truncate text-center" />
       <span data-badges><Badges seat={seat} className="sr-only" /></span>
       <span data-caption {...(talking && { "data-talk": "" })} className="sr-only">{caption}</span>
-      {meter !== null && <Meter name={seat.name} meter={meter} h={SEAT_COMPACT_LINES_PX.meter} />}
+      {meter !== null && <Meter name={seat.name} meter={meter} h={4} />}
     </li>
   );
 }

@@ -79,14 +79,17 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
 }
 
 /**
- * Seat box in CSS px at the default root size. The height is the sum of `SEAT_LINES_PX`: the border and padding, the badge
- * column (room for the judge, leader and host badges stacked, as at 79 px they cannot sit side by side), the name, the score
- * and a caption of up to three 13 px lines ("Removed, card withdrawn" wraps to three at the narrowest seat).
+ * Seat box in CSS px at the default root size (#196). The full seat is a transparent 80 by 120 stack: a 40 px framed avatar
+ * tile, a 16 px name/score plate, a 36 px caption slot (2-line 10/12 px bubble with 4 px padding = 28 px, plus an 8 px meter
+ * slot: 2 gap + 6 meter) and a 25 px badge area (two 12 px chip rows and a 1 px gap), with three 1 px gaps between the four
+ * blocks; the sum is 120. A caption of up to two lines wraps every shipped full-seat phrase at the narrowest seat.
  */
-export const SEAT_LINES_PX = { chrome: 6, badges: 38, name: 16, score: 16, caption: 39, gaps: 4 } as const;
-/** The writing meter (#160) sits inside the caption slot under at most two caption lines: 26 + 6 + 2 fits the 39 px slot. */
+export const SEAT_LINES_PX = { chrome: 0, caption: 36, tile: 40, plate: 16, badges: 25, gaps: 3 } as const;
+/** The writing meter (#160) sits inside the caption slot under at most two caption lines: 24 + 4 + 2 gap + 6 meter = 36. */
 export const METER_PX = { h: 6, gap: 2 } as const;
-export const SEAT_PX = { w: 92, h: 120 } as const;
+export const SEAT_PX = { w: 80, h: 120 } as const;
+/** The tile-size interface (#196, #212): the full seat's 40 px framed tile and the compact plate's 32 px tile. */
+export const SEAT_TILE_PX = { full: 40, compact: 32 } as const;
 /** The compact plate (#179): a 32 px tile, name, score pill. 64 px is the ceiling at N=10 on a 360 px box (adjacent plates are 52 px apart across, 72 px down). */
 export const SEAT_COMPACT_PX = { w: 56, h: 64 } as const;
 export const SEAT_COMPACT_LINES_PX = { chrome: 4, tile: 32, name: 12, score: 12, meter: 4 } as const;

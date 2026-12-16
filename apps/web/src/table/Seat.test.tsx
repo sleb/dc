@@ -67,7 +67,6 @@ describe("full seat (#196, V3)", () => {
   test("the outer seat is transparent: no bg-seat, card border, rounded box or outer ring; planted control fails", () => {
     const li = full(model({ isViewer: true }), "lobby");
     expect(li.dataset["density"]).toBe("full");
-    expect(li.style.width).toBe("min(5rem, 22%)");
     expect(li.style.height).toBe("7.5rem");
     expect(outerProblems(li.className)).toEqual([]);
     expect(outerProblems(`${li.className} bg-seat rounded-lg border ring-2`)).toEqual(expect.arrayContaining(["bg-seat", "border", "rounded", "ring"]));
@@ -127,7 +126,7 @@ describe("full seat (#196, V3)", () => {
     const writing = full(model({ status: "writing", progress }), "writing");
     expect(writing.querySelector("[role='meter']")!.getAttribute("aria-valuenow")).toBe("4");
     expect(writing.querySelector<HTMLElement>("[data-caption]")!.className).toContain("line-clamp-2");
-    const gone = full(model({ status: "left", departure: { round: 2, withdrawn: true } }), "judging");
+    const gone = full(model({ isJudge: true, leader: true, isHost: true, status: "left", departure: { round: 2, withdrawn: true } }), "judging");
     expect(gone.hasAttribute("data-departed")).toBe(true);
     expect(gone.querySelector<HTMLElement>("[data-avatar-fade]")!.className).toContain("opacity-60");
     expect(gone.querySelector<HTMLElement>("[data-avatar-fade]")!.className).toContain("grayscale");

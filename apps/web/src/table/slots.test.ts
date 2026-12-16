@@ -253,11 +253,11 @@ describe("geometry (V7, #179)", () => {
     expect((390 - TABLE_BOX_PX.phone.w) / 2, "side gutter").toBe(15);
     expect(gutterViolations(TABLE_BOX_PX.phone, 390)).toEqual([]);
   });
-  test("G8 negative control: the old 390 px box leaves 0 gutter and N=4 seats within 8 px of the edges", () => {
+  test("G8 negative control: the old 390 px box leaves 0 gutter and N=5 seats within 8 px of the edges", () => {
     const planted = gutterViolations({ w: 390, h: 390 }, 390);
     expect(planted).toContain("gutter 0");
-    expect(planted.some((p) => p.startsWith("N=4 viewer 0 left"))).toBe(true);
-    expect(planted.some((p) => p.startsWith("N=4 viewer 0 right"))).toBe(true);
+    expect(planted.some((p) => p.startsWith("N=5 viewer 0 left"))).toBe(true);
+    expect(planted.some((p) => p.startsWith("N=5 viewer 0 right"))).toBe(true);
   });
   for (const [key, label] of KEYS) {
     test(`G2 ${label}: every N from 3 to 10 and every viewer slot has no overlap and stays inside the box`, () => {
@@ -284,7 +284,7 @@ describe("geometry (V7, #179)", () => {
   });
   test("V1 #196 the full-seat line model sums to 120 and the caption and badge arithmetic fits the 2-line 10/12 px model", () => {
     expect(SEAT_LINES_PX as unknown as Record<string, number>).toEqual({ chrome: 0, caption: 36, tile: 40, plate: 16, badges: 25, gaps: 3 });
-    expect(Object.values(SEAT_LINES_PX).reduce((a, b) => a + b, 0)).toBe(120);
+    expect((Object.values(SEAT_LINES_PX) as number[]).reduce((a, b) => a + b, 0)).toBe(120);
     const lines = SEAT_LINES_PX as unknown as Record<string, number>;
     expect(lines["chrome"]).toBe(0);
     expect(lines["tile"]).toBe(40);
