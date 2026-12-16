@@ -118,13 +118,13 @@ describe("avatar waiting timing (#181)", () => {
     expect(avatarTiming(table, false, 7999, first.sightings).loops.get(pid(2))).toBe("idle");
     const bored = avatarTiming(table, false, 8000, first.sightings);
     expect(bored.loops.get(pid(2))).toBe("bored");
-    expect(bored.nextAt).toBe(20000);
-    expect(avatarTiming(table, false, 19999, first.sightings).loops.get(pid(2))).toBe("bored");
-    const impatient = avatarTiming(table, false, 20000, first.sightings);
+    expect(bored.nextAt).toBe(25000);
+    expect(avatarTiming(table, false, 24999, first.sightings).loops.get(pid(2))).toBe("bored");
+    const impatient = avatarTiming(table, false, 25000, first.sightings);
     expect(impatient.loops.get(pid(2))).toBe("impatient");
-    expect(impatient.nextAt).toBe(60000);
-    expect(avatarTiming(table, false, 59999, first.sightings).loops.get(pid(2))).toBe("impatient");
-    const asleep = avatarTiming(table, false, 60000, first.sightings);
+    expect(impatient.nextAt).toBe(65000);
+    expect(avatarTiming(table, false, 64999, first.sightings).loops.get(pid(2))).toBe("impatient");
+    const asleep = avatarTiming(table, false, 65000, first.sightings);
     expect(asleep.loops.get(pid(2))).toBe("still");
     expect(asleep.nextAt).toBeNull();
   });
@@ -134,7 +134,7 @@ describe("avatar waiting timing (#181)", () => {
     const first = avatarTiming(table, false, 0);
     const equal = avatarTiming(tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] }), false, 6000, first.sightings);
     expect(equal.sightings[pid(2)]).toEqual({ key: "waiting", at: 0 });
-    expect(equal.nextAt).toBe(8000);
+    expect(equal.nextAt).toBe(20000);
     expect(equal.loops.get(pid(2))).toBe("bored");
     // A changed pose key (played -> writing) resets the sighting at the new view time.
     const changed = avatarTiming({ ...table, seats: table.seats.map((s) => (s.id === pid(2) ? { ...s, played: false, status: "writing" } : s)) }, false, 9000, first.sightings);
@@ -255,7 +255,8 @@ describe("avatar one-shots from public fixture transitions (A3)", () => {
 
   test("avatarStatesFor takes optional timed loops and keeps emote overriding only a waiting loop", () => {
     const before = tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
-    const timed = avatarTiming(before, false, 20000);
+    const first = avatarTiming(before, false, 0);
+    const timed = avatarTiming(before, false, 20000, first.sightings);
     const states = avatarState.avatarStatesFor(before, before, false, timed.loops);
     expect(states.get(pid(2))!.loop).toBe("impatient");
     expect(states.get(pid(2))!.pose).toBe("waiting");

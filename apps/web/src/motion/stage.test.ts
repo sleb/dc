@@ -467,13 +467,13 @@ describe("avatar toss coordinated with pool arrival (#181)", () => {
     expect(layer.children).toHaveLength(0);
     expect(avatar.classList.contains("avatar-toss")).toBe(false);
     // Face-up card at the arrival slot (a race must pair no seat with a reveal card).
-    root.querySelector("[data-area='pool']")!.remove();
+    root.querySelector("[data-area='pool']")?.remove();
     poolCard({ left: 160, top: 320, width: 24, height: 34 }, false);
     playPlan([{ step: "pool", motions: [arrive()] }], deps());
     expect(layer.children).toHaveLength(0);
     expect(avatar.classList.contains("avatar-toss")).toBe(false);
     // Missing box.
-    root.querySelector("[data-area='pool']")!.remove();
+    root.querySelector("[data-area='pool']")?.remove();
     const card = poolCard({ left: 160, top: 320, width: 24, height: 34 });
     boxes.delete(card);
     playPlan([{ step: "pool", motions: [arrive()] }], deps());
