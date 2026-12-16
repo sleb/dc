@@ -10,18 +10,22 @@
 //   bun scripts/playtest.ts leave [--seat <label> [--force] | --all [--force]]
 //   bun scripts/playtest.ts cleanup [--seat <label> [--force] | --all [--force]]
 //
-// Each command holds a per-seat lock `.playtest/<seat>.lock` (`v: 1` JSON with only `v`, `pid`, `host` and `startedAt`,
-// mode 0600, created atomically via `StateIO.create`) for its duration: a concurrent command on the same seat exits 1 with
-// `seat <seat> is in use by <pid>` (plus ` on <host>` when the holder is on another host) before any token call, callable
-// or state write. A dead same-host pid, malformed lock or unknown version is taken over; a live or foreign-host lock is
-// refused. Every takeover, release and stale sweep is ownership-checked through `StateIO.removeIf` (conditional remove of
-// the exact record classified): a record that changed under the command is left untouched and re-read. `leave --seat` and
-// `cleanup --seat` remove state and lock; `cleanup` sweeps stale orphan locks and leaves a live lock with no state
-// untouched. `leave --all` and `cleanup --all` refuse while any stored state exists (exit 1, one `playtest:` stderr line
-// naming every stored seat and its game or pending state, no stdout, no token or callable call, states and locks
-// untouched) unless `--force` is passed, which performs today's behavior and removes the locks; `--force` on
-// `leave --seat`/`cleanup --seat` overrides a live lock, and bare `leave --force`/`cleanup --force` (without `--seat` or
-// `--all`) is a usage error. State stays `v: 1` mode 0600; the lock carries no token or secret.
+// Each per-seat command (everything except `leave --all`, `cleanup --all` and bare `cleanup`) holds a per-seat lock
+// `.playtest/<seat>.lock` (`v: 1` JSON with only `v`, `pid`, `host` and `startedAt`, mode 0600, created atomically via
+// `StateIO.create`) for its duration: a concurrent command on the same seat exits 1 with `seat <seat> is in use by <pid>`
+// (plus ` on <host>` when the holder is on another host) before any token call, callable or state write. A dead same-host
+// pid, malformed lock or unknown version is taken over; a live or foreign-host lock is refused. Every takeover, release
+// and stale sweep is ownership-checked through `StateIO.removeIf` (conditional remove of the exact record classified): a
+// record that changed under the command is left untouched and re-read. A per-seat `leave`/`cleanup` removes state and
+// lets its own release remove only the lock it holds; `leave --all --force` and `cleanup --all --force` remove a lock only
+// through conditional removal of the record read, so a replacement added before teardown survives. `cleanup` sweeps
+// stale orphan locks plus orphan `.claim`/`.tmp` files whose embedded pid is dead (or, when not provably same-host, aged)
+// and leaves a live lock or live process temp with no state untouched. `leave --all` and `cleanup --all` refuse while any
+// stored state exists (exit 1, one `playtest:` stderr line naming every stored seat and its game or pending state, no
+// stdout, no token or callable call, states and locks untouched) unless `--force` is passed, which performs today's
+// behavior and removes the locks; `--force` on `leave --seat`/`cleanup --seat` overrides a live lock, and bare
+// `leave --force`/`cleanup --force` (without `--seat` or `--all`) is a usage error. State stays `v: 1` mode 0600; the
+// lock carries no token or secret.
 //
 // Every subcommand takes `--project <id>` (default deepcuts-staging; a `demo-*` project means the local emulators),
 // `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout, except `view --brief` (#131), which
@@ -45,7 +49,7 @@
 // enforcement is proven on staging (#53).
 
 import { randomUUID } from "node:crypto";
-import { chmod, link, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { CONTRACT_V } from "../packages/contracts/src/version";
@@ -87,6 +91,8 @@ export interface StateIO {
   removeIf(path: string, expected: string): Promise<boolean>;
   /** File names (not paths) in `dir`; empty when it does not exist. */
   list(dir: string): Promise<string[]>;
+  /** Modification time in ms, or null when missing; optional seam, used by cleanup's orphan age rule. */
+  mtime?(path: string): Promise<number | null>;
 }
 
 /** Every outward-facing effect, injected so the decisions are tested without a network. */
@@ -771,9 +777,21 @@ async function cmdCommand(ctx: Ctx): Promise<number> {
 // leave, cleanup
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * Removes only a lock whose content is still the record read here. Used by the lockless `--all --force` paths; per-seat
+ * commands leave their own lock to `releaseLock`, so a replacement lock is never deleted.
+ */
+const removeLockChecked = async (ctx: Ctx, seat: string): Promise<void> => {
+  const path = lockPathFor(ctx, seat);
+  const stored = await ctx.d.state.read(path);
+  if (stored === null) return;
+  await ctx.d.state.removeIf(path, stored);
+};
+
+/** Removes a seat's state; per-seat commands release their own lock; lockless --all paths remove the classified lock. */
 const removeSeatState = async (ctx: Ctx, seat: string): Promise<void> => {
   await ctx.d.state.remove(pathFor(ctx, seat));
-  await ctx.d.state.remove(lockPathFor(ctx, seat));
+  if (ctx.p.all) await removeLockChecked(ctx, seat);
 };
 
 /** One refusal line naming every stored seat and its game or pending state, with secrets tracked for redaction. */
@@ -820,6 +838,33 @@ async function sweepStaleLocks(ctx: Ctx): Promise<void> {
   }
 }
 
+/** `<seat>.<lock|json>.<pid>[.<uuid>].tmp|claim`: StateIO temp files and removeIf quarantine files. */
+const ORPHAN_FILE_RE = /^([A-Za-z0-9_-]{1,32})\.(?:lock|json)\.(\d+)(?:\.[A-Za-z0-9-]+)?\.(?:tmp|claim)$/;
+
+/**
+ * Removes crashed StateIO temp and removeIf quarantine files: a live same-host owning pid is never deleted, and a record
+ * proved to belong to another host is kept until it is aged; removal is conditional on the content read.
+ */
+async function sweepStaleOrphans(ctx: Ctx): Promise<void> {
+  for (const name of await ctx.d.state.list(ctx.d.stateDir)) {
+    const match = ORPHAN_FILE_RE.exec(name);
+    if (match === null) continue;
+    const pid = Number(match[2]);
+    if (isAlive(ctx, pid)) continue;
+    const path = join(ctx.d.stateDir, name);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const text = await ctx.d.state.read(path);
+      if (text === null) break;
+      const lock = parseLock(text);
+      if (lock !== null && lock.host !== currentHost(ctx)) {
+        const mtime = (await ctx.d.state.mtime?.(path)) ?? null;
+        if (mtime === null || ctx.d.now() - mtime < ORPHAN_AFTER_MS) break;
+      }
+      if (await ctx.d.state.removeIf(path, text)) break;
+    }
+  }
+}
+
 async function seatsToHandle(ctx: Ctx): Promise<string[]> {
   if (!ctx.p.all) return [ctx.p.seat];
   return (await ctx.d.state.list(ctx.d.stateDir)).filter((f) => f.endsWith(".json")).map((f) => basename(f, ".json")).filter((s) => SEAT_RE.test(s)).sort();
@@ -844,7 +889,7 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
     } catch (e) {
       warn(ctx, `leave ${seat}: ${messageOf(e)}`);
       failed = true;
-      if (ctx.p.all && ctx.p.force) await ctx.d.state.remove(lockPathFor(ctx, seat));
+      if (ctx.p.all && ctx.p.force) await removeLockChecked(ctx, seat);
       continue;
     }
     if (state === null) {
@@ -877,7 +922,7 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
         } else {
           say(ctx, res.rejection);
           code = 1;
-          if (ctx.p.all && ctx.p.force) await ctx.d.state.remove(lockPathFor(ctx, seat));
+          if (ctx.p.all && ctx.p.force) await removeLockChecked(ctx, seat);
         }
       } catch (e) {
         if (e instanceof SessionLost) {
@@ -886,7 +931,7 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
         } else {
           warn(ctx, `leave ${seat}: ${messageOf(e)}`);
           code = 1;
-          if (ctx.p.all && ctx.p.force) await ctx.d.state.remove(lockPathFor(ctx, seat));
+          if (ctx.p.all && ctx.p.force) await removeLockChecked(ctx, seat);
         }
       }
     }
@@ -905,6 +950,7 @@ async function cmdCleanup(ctx: Ctx): Promise<number> {
     }
   }
   await sweepStaleLocks(ctx);
+  await sweepStaleOrphans(ctx);
   const listing = await withDeadline("listing the App Check debug tokens", (signal) => ctx.d.listDebugTokens(signal), tokenDeadlineMs(ctx));
   for (const t of listing) track(ctx, ...tokenIdentifiersOf(t.name));
   const deleted: string[] = [];
@@ -1014,10 +1060,11 @@ interface StateFs {
   rename: typeof rename;
   rm: typeof rm;
   readdir: typeof readdir;
+  stat: typeof stat;
 }
 
 export function fsStateIO(over: Partial<StateFs> = {}): StateIO {
-  const fs: StateFs = { mkdir, readFile, writeFile, chmod, link, rename, rm, readdir, ...over };
+  const fs: StateFs = { mkdir, readFile, writeFile, chmod, link, rename, rm, readdir, stat, ...over };
   return {
     read: async (path) => {
       try {
@@ -1088,6 +1135,14 @@ export function fsStateIO(over: Partial<StateFs> = {}): StateIO {
         return await fs.readdir(dir);
       } catch (e) {
         if (isMissing(e)) return [];
+        throw e;
+      }
+    },
+    mtime: async (path) => {
+      try {
+        return (await fs.stat(path)).mtimeMs;
+      } catch (e) {
+        if (isMissing(e)) return null;
         throw e;
       }
     },

@@ -1831,6 +1831,95 @@ test("T11 cleanup's stale-lock sweep removes only the classified stale content: 
   expect(h.files.get("/state/dead.lock")).toBe(fresh);
 });
 
+test("T13 lock teardown is ownership-checked: a replacement lock survives leave --seat release and leave --all --force conditional removal", async () => {
+  const replacement = lockJson(9999, "replacement-host", 2);
+  // Per-seat leave: lock swapped during the call; removeSeatState removes state only and releaseLock keeps the replacement.
+  const single = harness();
+  single.files.set("/state/s1.json", SESSION);
+  single.deps.call = async () => {
+    single.files.set("/state/s1.lock", replacement);
+    return commanded;
+  };
+  expect(await main(["leave", "--seat", "s1"], single.deps)).toBe(0);
+  expect(single.files.has("/state/s1.json")).toBe(false);
+  expect(single.files.get("/state/s1.lock")).toBe(replacement);
+
+  // leave --all --force is lockless: its lock removal reads the record and removes it conditionally; a swap before
+  // removeIf leaves the replacement untouched.
+  const h = harness();
+  h.files.set("/state/s1.json", SESSION);
+  const oldLock = lockJson(999, "other-host", 1);
+  h.files.set("/state/s1.lock", oldLock);
+  const base = h.deps.state;
+  const readCaptured = deferred();
+  const resume = deferred();
+  let paused = false;
+  h.deps.state = {
+    ...base,
+    read: async (path) => {
+      const text = await base.read(path);
+      if (path === "/state/s1.lock" && !paused) {
+        paused = true;
+        readCaptured.resolve();
+        await resume.promise;
+      }
+      return text;
+    },
+  };
+  const all = main(["leave", "--all", "--force"], h.deps);
+  await readCaptured.promise;
+  h.files.set("/state/s1.lock", replacement);
+  resume.resolve();
+  expect(await all).toBe(0);
+  expect(h.files.has("/state/s1.json")).toBe(false);
+  expect(h.files.get("/state/s1.lock")).toBe(replacement);
+
+  // The failure branch of leave --all --force also removes the classified lock when it is not replaced.
+  const failed = await run(
+    ["leave", "--all", "--force"],
+    { call: async () => { throw new Error("network down"); } },
+    {},
+    { "/state/s1.json": SESSION, "/state/s1.lock": lockJson(888, "other-host", 1) },
+  );
+  expect(failed.code).toBe(1);
+  expect(failed.h.files.has("/state/s1.json")).toBe(true);
+  expect(failed.h.files.has("/state/s1.lock")).toBe(false);
+});
+
+test("T14 cleanup sweeps orphan .claim/.tmp files with dead pids or aged foreign records and never a live process temp", async () => {
+  const aged = NOW - 6 * 60 * 1000;
+  const files: Record<string, string> = {
+    "/state/s1.lock.100.00000000-0000-4000-8000-000000000001.claim": lockJson(100, "test-host", 1),
+    "/state/s1.json.102.tmp": SESSION,
+    "/state/s1.lock.101.00000000-0000-4000-8000-000000000002.tmp": lockJson(101, "test-host", 2),
+    "/state/s2.lock.103.00000000-0000-4000-8000-000000000003.claim": lockJson(103, "other-host", 3),
+    "/state/s3.lock.104.00000000-0000-4000-8000-000000000004.claim": lockJson(104, "other-host", 4),
+    "/state/s4.lock.105.00000000-0000-4000-8000-000000000005.tmp": lockJson(105, "test-host", 5),
+  };
+  const mtimes: Record<string, number> = {
+    "/state/s1.lock.100.00000000-0000-4000-8000-000000000001.claim": NOW,
+    "/state/s1.json.102.tmp": NOW,
+    "/state/s1.lock.101.00000000-0000-4000-8000-000000000002.tmp": aged, // live pid is still protected
+    "/state/s2.lock.103.00000000-0000-4000-8000-000000000003.claim": NOW - 1000, // fresh foreign record kept
+    "/state/s3.lock.104.00000000-0000-4000-8000-000000000004.claim": aged,
+    "/state/s4.lock.105.00000000-0000-4000-8000-000000000005.tmp": aged, // dead pid with aged host record removed
+  };
+  const h = harness({ alive: (pid) => pid === 101, now: () => NOW });
+  for (const [k, v] of Object.entries(files)) h.files.set(k, v);
+  const base = h.deps.state;
+  h.deps.state = { ...base, mtime: async (path) => mtimes[path] ?? null };
+  expect(await main(["cleanup"], h.deps)).toBe(0);
+  expect([...h.files.keys()].sort()).toEqual([
+    "/state/s1.lock.101.00000000-0000-4000-8000-000000000002.tmp",
+    "/state/s2.lock.103.00000000-0000-4000-8000-000000000003.claim",
+  ]);
+  expect(await main(["cleanup"], h.deps)).toBe(0);
+  expect([...h.files.keys()].sort()).toEqual([
+    "/state/s1.lock.101.00000000-0000-4000-8000-000000000002.tmp",
+    "/state/s2.lock.103.00000000-0000-4000-8000-000000000003.claim",
+  ]);
+});
+
 test("T12 StateIO.create removes its temp file when write or chmod fails", async () => {
   const dir = await mkdtemp(join(tmpdir(), "playtest-create-fail-"));
   try {
