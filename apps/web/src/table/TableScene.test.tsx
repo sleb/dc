@@ -57,6 +57,12 @@ describe("TableScene (V4)", () => {
       }
       const list = seats(v.container);
       expect(list.length).toBe(n);
+      // #196 review: full seats carry visible caption text and visible chip text (never sr-only) in every base.
+      const fullCaption = (i: number): string =>
+        label === "lobby" ? "Joined"
+        : label === "writing" ? "Writing 3 of 10"
+        : label === "submitting" ? (i === 1 ? "Thinking" : i === 2 ? "Played" : "Choosing")
+        : i === 1 ? "Thinking" : "Waiting";
       list.forEach((li, i) => {
         expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`);
         expect(li.querySelector("[data-score]")!.textContent).toMatch(/\d/);
@@ -70,7 +76,10 @@ describe("TableScene (V4)", () => {
           expect(li.querySelector("[data-seat-tile]")!.contains(avatar)).toBe(true);
           expect(avatar.style.width).toBe("40px");
           expect(avatar.style.height).toBe("40px");
-          expect(li.querySelector("[data-caption]")!.className).toContain("line-clamp-2");
+          const caption = li.querySelector<HTMLElement>("[data-caption]")!;
+          expect(caption.textContent, `${label} N=${n} seat ${i}`).toBe(fullCaption(i));
+          expect(caption.className).not.toContain("sr-only");
+          expect(caption.className).toContain("line-clamp-2");
           for (const badge of li.querySelectorAll("[data-badge]")) expect(badge.className).not.toContain("sr-only");
         } else {
           expect(avatar.style.width).toBe("32px");
@@ -81,6 +90,16 @@ describe("TableScene (V4)", () => {
       const judges = list.filter((li) => li.querySelector("[data-badge='judge']"));
       expect(judges.length).toBe(label === "submitting" || label === "judging" ? 1 : 0);
       if (judges[0]) expect(judges[0].querySelector("[data-badge='judge']")!.textContent).toBe("Judge");
+      if (n <= 5) {
+        for (const [kind, text] of [["host", "Host"], ["leader", "Leader"], ["judge", "Judge"]] as const) {
+          const chips = list.flatMap((li) => [...li.querySelectorAll<HTMLElement>(`[data-badge='${kind}']`)]);
+          if (kind === "judge" && label !== "submitting" && label !== "judging") {
+            expect(chips, `${label} N=${n} ${kind}`).toHaveLength(0);
+            continue;
+          }
+          expect(chips.map((b) => [b.textContent, b.className.includes("sr-only")]), `${label} N=${n} ${kind}`).toEqual([[text, false]]);
+        }
+      }
       expect(v.container.textContent).not.toContain(HAND_MARKER);
       expect(v.container.querySelector("[data-banner='spectating']")).toBeNull();
     });
