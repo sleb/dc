@@ -10,23 +10,58 @@ const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.te
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
 /** Names of private or non-whitelisted view fields. `round.reveal` is public at judging (6.7) and read by `selectTable.ts` alone.
- *  `you.turn` is the one own field the table reads (6.8, the sit-out seat); `awards` and `winnerId` are the Over screen's, never the felt's. */
-const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.talk\b/, /\.awards\b/, /\.winnerId\b/, /\.you\.(?!playerId\b|turn\b)\w+/];
-export const violations = (text: string): string[] => FORBIDDEN.filter((re) => re.test(strip(text))).map(String);
+ *  `you.turn` is the one own field the table reads (6.8, the sit-out seat); `awards` and `winnerId` are the Over screen's, never the felt's.
+ *  #168: `players[].talk` is public live data (LLD 2 section 4.2). A `.talk` view read is allowed only in `selectTable.ts`;
+ *  the `talk` identifier (including destructuring) is allowed only in `selectTable.ts` and the approved SeatModel consumers
+ *  `seatCaption.ts` and `Seat.tsx`. The file argument is required: there is no silent default allowance. */
+const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.winnerId\b/, /\.you\.(?!playerId\b|turn\b)\w+/];
+const VIEW_TALK = /\.talk\b/;
+const TALK_WORD = /\btalk\b/;
+export const SEAT_MODEL_TALK_FILES = new Set(["selectTable.ts", "seatCaption.ts", "Seat.tsx"]);
+export const violations = (text: string, file: string): string[] => {
+  if (typeof file !== "string" || file === "") throw new Error("violations requires an explicit file name");
+  const clean = strip(text);
+  const found = FORBIDDEN.filter((re) => re.test(clean)).map(String);
+  if (file !== "selectTable.ts" && VIEW_TALK.test(clean)) found.push(String(VIEW_TALK));
+  if (!SEAT_MODEL_TALK_FILES.has(file) && TALK_WORD.test(clean)) found.push(String(TALK_WORD));
+  return found;
+};
 export const readsReveal = (text: string): boolean => /\.reveal\b/.test(strip(text));
+export const readsViewTalk = (text: string): boolean => VIEW_TALK.test(strip(text));
+export const mentionsTalk = (text: string): boolean => TALK_WORD.test(strip(text));
 
 describe("table privacy guard (V5)", () => {
   test("negative control: a planted private read is caught; the public reveal is not a private field", () => {
-    expect(violations("const hand = view.you.hand;")).not.toEqual([]);
-    expect(violations("const d = state.draft;")).not.toEqual([]);
-    expect(violations("view.you.yourSubmission.text")).not.toEqual([]);
-    expect(violations("// view.you.hand in a comment only")).toEqual([]);
-    expect(violations("round.reveal.map((c) => c.text)")).toEqual([]);
-    expect(violations("view.you.turn")).toEqual([]);
-    expect(violations("view.you.playerId")).toEqual([]);
+    expect(violations("const hand = view.you.hand;", "selectTable.ts")).not.toEqual([]);
+    expect(violations("const d = state.draft;", "selectTable.ts")).not.toEqual([]);
+    expect(violations("view.you.yourSubmission.text", "selectTable.ts")).not.toEqual([]);
+    expect(violations("// view.you.hand in a comment only", "selectTable.ts")).toEqual([]);
+    expect(violations("round.reveal.map((c) => c.text)", "selectTable.ts")).toEqual([]);
+    expect(violations("view.you.turn", "selectTable.ts")).toEqual([]);
+    expect(violations("view.you.playerId", "selectTable.ts")).toEqual([]);
+    // #168: view `.talk` is allowed only in selectTable.ts; a planted private read is still caught there and elsewhere.
+    expect(violations("view.players[0].talk", "selectTable.ts")).toEqual([]);
+    expect(violations("view.players[0].talk", "Seat.tsx")).not.toEqual([]);
+    expect(violations("view.players[0].talk", "TableScene.tsx")).not.toEqual([]);
+    // A destructuring or bare `talk` identifier is caught outside the approved SeatModel consumers, including in a non-approved table file.
+    expect(violations("const { talk } = view.players[0];", "TableScene.tsx")).not.toEqual([]);
+    expect(violations("const { talk } = view.players[0];", "Pool.tsx")).not.toEqual([]);
+    expect(violations("const { talk: emote } = view.players[0];", "TableScene.tsx")).not.toEqual([]);
+    expect(violations("const { talk } = seat;", "seatCaption.ts")).toEqual([]);
+    expect(violations("const { talk } = seat;", "Seat.tsx")).toEqual([]);
+    expect(violations("const { talk } = seat;", "TableScene.tsx")).not.toEqual([]);
+    expect(violations("const { talk } = seat;", "selectTable.ts")).toEqual([]);
+    // The file argument has no default allowance: omitting it is an error, not a silent pass.
+    expect(() => violations("view.players[0].talk" as string, undefined as unknown as string)).toThrow();
+    expect(readsViewTalk("p.talk")).toBe(true);
+    expect(readsViewTalk("// p.talk in a comment")).toBe(false);
+    expect(mentionsTalk("const { talk } = seat;")).toBe(true);
+    expect(mentionsTalk("// const { talk } = seat;")).toBe(false);
+    expect(violations("const hand = view.you.hand;", "Seat.tsx")).not.toEqual([]);
+    expect(violations("const d = state.draft;", "selectTable.ts")).not.toEqual([]);
     // The felt never reads the Over screen's fields (V10, 6.8).
-    expect(violations("view.awards.podium")).not.toEqual([]);
-    expect(violations("view.winnerId")).not.toEqual([]);
+    expect(violations("view.awards.podium", "selectTable.ts")).not.toEqual([]);
+    expect(violations("view.winnerId", "selectTable.ts")).not.toEqual([]);
     expect(readsReveal("round.reveal.map((c) => c.submissionId)")).toBe(true);
     expect(readsReveal("[data-pool-card]")).toBe(false);
   });
@@ -37,7 +72,15 @@ describe("table privacy guard (V5)", () => {
   });
 
   test("no non-test file under table/ reads a private or non-whitelisted field", () => {
-    for (const file of sources()) expect({ file, found: violations(readFileSync(join(DIR, file), "utf8")) }).toEqual({ file, found: [] });
+    for (const file of sources()) expect({ file, found: violations(readFileSync(join(DIR, file), "utf8"), file) }).toEqual({ file, found: [] });
+  });
+
+  test("only selectTable.ts names view `.talk`; talk identifiers only in the approved SeatModel consumers", () => {
+    for (const file of sources()) {
+      const text = readFileSync(join(DIR, file), "utf8");
+      expect({ file, viewTalk: readsViewTalk(text) }).toEqual({ file, viewTalk: file === "selectTable.ts" });
+      expect({ file, talk: mentionsTalk(text) }).toEqual({ file, talk: SEAT_MODEL_TALK_FILES.has(file) });
+    }
   });
 
   test("only selectTable.ts and TableScene.tsx import the view, and only Pool.tsx also reads the round-doc store", () => {

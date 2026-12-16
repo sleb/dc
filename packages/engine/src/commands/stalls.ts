@@ -2,6 +2,7 @@
 import { reject } from "../errors";
 import type { CommandSpec } from "../registry";
 import { abortRound, reassignJudge } from "../rules/rounds";
+import { clearTalk } from "../rules/talk";
 import { effects } from "./common";
 import type { Of } from "./common";
 import { versionOk } from "./rounds";
@@ -29,5 +30,8 @@ export const endGame: CommandSpec<Of<"endGame">> = {
   type: "endGame",
   phases: ["LOBBY", "WRITING", "PLAYING", "FINISHED"],
   actor: (i) => i.roles.host,
-  handle: ({ state }) => ({ ...effects(), state: { ...abortRound(state), phase: "ENDED", paused: false }, events: [{ t: "GameEnded" }] }),
+  handle: ({ state }) => {
+    const aborted = abortRound(state);
+    return { ...effects(), state: { ...aborted, players: clearTalk(aborted.players), phase: "ENDED", paused: false }, events: [{ t: "GameEnded" }] };
+  },
 };

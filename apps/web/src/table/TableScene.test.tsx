@@ -192,6 +192,29 @@ describe("TableScene (V4)", () => {
     expect(seats(v.container)[4]!.querySelector("[data-caption]")!.textContent).toBe("Dealt in next round");
   });
 
+  // #168 V2: a seat's bubble shows players[].talk when set, otherwise the public status; both densities carry the text.
+  test("talk replaces the seat caption at full density and stays text in the compact title; a clear restores the status", async () => {
+    const playing = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", talk: { 1: "Nice" } } as const;
+    const v = await scene(playing);
+    expect(seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Choosing", "Nice", "Played", "Choosing"]);
+    expect(seats(v.container)[1]!.querySelector("[data-talk]")).not.toBeNull();
+    expect(seats(v.container)[0]!.querySelector("[data-talk]")).toBeNull();
+    const cleared = tableView({ ...playing, talk: { 1: null } });
+    await v.push({ ...cleared, version: 10, view: { ...cleared.view!, version: 10 } } as ViewDocLoose);
+    expect(seats(v.container)[1]!.querySelector("[data-caption]")!.textContent).toBe("Thinking");
+    expect(seats(v.container)[1]!.querySelector("[data-talk]")).toBeNull();
+    v.unmount();
+
+    const compact = await scene({ n: 6, phase: "WRITING", talk: { 1: "Hurry up" } });
+    const seat = seats(compact.container)[1]!;
+    expect(seat.dataset["density"]).toBe("compact");
+    expect(seat.querySelector("[data-caption]")!.textContent).toBe("Hurry up");
+    expect(seat.querySelector("[data-caption]")!.className).toContain("sr-only");
+    expect(seat.getAttribute("title")).toContain("Hurry up");
+    expect(seat.querySelector("[data-talk]")).not.toBeNull();
+    compact.unmount();
+  });
+
   test("the pause, departure and result layers are inert elements", async () => {
     const v = await scene({ n: 4, phase: "PLAYING", paused: true });
     const layers = [...v.container.querySelectorAll<HTMLElement>("[data-layer]")];
@@ -246,7 +269,7 @@ describe("TableScene (V4)", () => {
   });
 
   test("a seat with judge, leader and host shows all three badges stacked, and a long caption is clamped, not truncated", () => {
-    const model = { id: pid(1), name: "Quinn", score: 3, status: "removed", joinOrder: 1, isHost: true, isJudge: true, isViewer: false, leader: true, departure: { round: 2, withdrawn: true }, progress: null, slot: 1, played: false, sittingOut: false };
+    const model = { id: pid(1), name: "Quinn", score: 3, status: "removed", joinOrder: 1, isHost: true, isJudge: true, isViewer: false, leader: true, departure: { round: 2, withdrawn: true }, progress: null, slot: 1, played: false, sittingOut: false, talk: null };
     const { container } = render(<ol><Seat seat={model} base="judging" at={{ x: 14, y: 88 }} /></ol>);
     const column = container.querySelector("[data-badges]")!;
     expect(column.className).toContain("flex-col");
@@ -628,6 +651,42 @@ describe("motion in the scene (MO14 to MO16)", () => {
     expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
     for (const card of v.container.querySelectorAll("[data-pool-card]")) expect(card.textContent).not.toBe("");
     v.unmount();
+    setReduceMotion(false);
+  });
+
+  // #168 V3/V4: a newly set non-null talk pops the bubble in the scene step (200 ms), and reduced motion draws it statically.
+  test("a new talk pops that seat's bubble; a clear, equal view and reduced motion play no animation", async () => {
+    const play = { n: 5, phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+    const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId="g" /></MotionDepsContext>, null);
+    await v.push(tableView(play));
+    await v.push(bump(tableView({ ...play, talk: { 1: "Nice" } }), 10));
+    const bubble = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(1)}'] [data-talk]`);
+    expect(bubble).not.toBeNull();
+    expect(bubble!.textContent).toBe("Nice");
+    const pop = recs.filter((r) => r.el === bubble);
+    expect(pop).toHaveLength(1);
+    expect(pop[0]!.options.duration).toBe(200);
+    expect(pop[0]!.options.fill).toBe("backwards");
+    // An equal view re-applied or a clear draws no new pop.
+    const before = recs.length;
+    await v.push(bump(tableView({ ...play, talk: { 1: "Nice" } }), 11));
+    expect(recs.length).toBe(before);
+    await v.push(bump(tableView({ ...play, talk: { 1: null } }), 12));
+    expect(recs.length).toBe(before);
+    expect(v.container.querySelector(`[data-seat-id='${pid(1)}'] [data-talk]`)).toBeNull();
+    v.unmount();
+
+    const beforeReduced = recs.length;
+    setReduceMotion(true);
+    const reduced = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId="g" /></MotionDepsContext>, null);
+    await reduced.push(tableView(play));
+    await reduced.push(bump(tableView({ ...play, talk: { 1: "GG" } }), 20));
+    const staticBubble = reduced.container.querySelector<HTMLElement>(`[data-seat-id='${pid(1)}'] [data-talk]`);
+    expect(staticBubble).not.toBeNull();
+    expect(staticBubble!.textContent).toBe("GG");
+    expect(recs).toHaveLength(beforeReduced);
+    expect(reduced.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
+    reduced.unmount();
     setReduceMotion(false);
   });
 

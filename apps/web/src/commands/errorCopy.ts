@@ -11,6 +11,7 @@ const COPY: Copy = {
   STALE: { text: "reject.stale" },
   NOT_IN_HAND: { text: "reject.notInHand" },
   ALREADY_SUBMITTED: { text: "reject.alreadySubmitted" },
+  ALREADY_TALKED: { text: "reject.alreadyTalked" },
   ROOM_FULL: { text: "reject.roomFull", details: { join_cap: "reject.joinCap" } },
   NAME_TAKEN: { text: "reject.nameTaken" },
   CONTENT_REJECTED: { text: "reject.content", details: { EMPTY: "reject.empty", TOO_LONG: "reject.tooLong", INVALID_CHARS: "reject.invalidChars", PROFANITY: "reject.profanity" } },

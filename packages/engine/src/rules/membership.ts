@@ -59,9 +59,10 @@ export function evictPlayer(game: Game, playerId: PlayerId, status: "left" | "re
       revealOrder: round.revealOrder === null || mine === undefined ? round.revealOrder : round.revealOrder.filter((c) => c !== mine.cardId),
       played: round.played.filter((id) => id !== playerId),
     };
+  const { talk: _talk, ...cleared } = gone; // #167: a departed seat keeps no talk
   let state: Game = {
     ...game,
-    players: game.players.map((p): Player => (p === gone ? { ...p, status, hand: [], scorePile: [], departure } : p)),
+    players: game.players.map((p): Player => (p === gone ? { ...cleared, status, hand: [], scorePile: [], departure } : p)),
     pools: { ...game.pools, redDeck, redDiscard, greenDeck },
     round: left,
   };

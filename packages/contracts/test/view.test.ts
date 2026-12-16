@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as contracts from "../src";
 import {
   DEPARTED_REASONS, GameViewLooseSchema, PAUSE_CAUSES, GameViewSchema, PHASES, PLAYER_STATUSES, ROUND_PHASES, RoundDocLooseSchema, RoundDocSchema,
-  ProfanitySchema, SettingsSchema, SpectatorsSchema, TargetOverrideSchema, VariantsSchema, ViewDocLooseSchema, ViewDocSchema, YOU_TURNS, makeViewSchemas,
+  ProfanitySchema, SettingsSchema, SpectatorsSchema, TALK_EMOTES, TargetOverrideSchema, VariantsSchema, ViewDocLooseSchema, ViewDocSchema, YOU_TURNS, makeViewSchemas,
 } from "../src";
 import type { GameView, GameViewLoose, RoundDoc, ViewDoc } from "../src";
 import { C, GID, gameViews, roundDocs, viewDocs } from "./fixtures/view";
@@ -26,6 +26,7 @@ assertType<Equal<LiveLoose["phase"], string>>();
 assertType<Equal<LiveLoose["settings"]["profanity"], string>>();
 assertType<Equal<LiveLoose["settings"]["pack"], string>>();
 assertType<Equal<LiveLoose["players"][number]["status"], string>>();
+assertType<Equal<LiveLoose["players"][number]["talk"], string | null>>();
 assertType<Equal<PlayerLoose["you"]["turn"], string>>();
 assertType<Equal<NonNullable<LiveLoose["pause"]>["cause"], string>>();
 assertType<Equal<PlayerLoose["you"]["status"], string>>();
@@ -68,7 +69,7 @@ const viewNorm = (p: Path): string => norm(p[0] === "view" && p.length > 1 ? p.s
 const OPTIONAL_KEYS = new Set(["draft", "draftSeq", "host(player)"]);
 // #126: a view doc stored before PROJECTOR_REV 4 has no players[].departure; the web (loose) reads it as null, the server (strict) requires it.
 // #129: likewise `pause` before PROJECTOR_REV 5. #132: likewise players[].progress before PROJECTOR_REV 6.
-const LOOSE_ONLY_OPTIONAL = new Set(["players[].departure", "pause", "players[].progress"]);
+const LOOSE_ONLY_OPTIONAL = new Set(["players[].departure", "pause", "players[].progress", "players[].talk"]);
 const optionalKey = (root: Json, p: Path): string => {
   const last = p[p.length - 1];
   const parent = get(root, p.slice(0, -1)) as Json;
@@ -97,7 +98,7 @@ describe("V1 valid fixtures parse strict and loose", () => {
 
 describe("V2 fixtures exercise every nullable", () => {
   const NULLABLE = [
-    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "players[].departure", "players[].progress", "pause", "awards", "winnerId", "settings.targetOverride",
+    "round.judgeId", "round.reveal", "round.reveal[].pitch", "writeCounts", "players[].cardsLeft", "players[].departure", "players[].progress", "players[].talk", "pause", "awards", "winnerId", "settings.targetOverride",
     "you.yourSubmission", "you.yourSubmission.pitch", "you.writeTarget", "you.cardsLeft", "host.writeCountsOverride", "view", "draft", "green.text",
     "plays[].text", "plays[].pitch",
   ];
@@ -202,6 +203,7 @@ describe("V7 enums: loose accepts unknown strings, strict rejects; literals stay
     ["round phase", "spectatorJudging", ["round", "phase"]], ["profanity", "spectatorLobby", ["settings", "profanity"]],
     ["pack", "spectatorLobby", ["settings", "pack"]],
     ["you.turn", "player", ["you", "turn"]], ["you.status", "player", ["you", "status"]], ["departed reason", "departed", ["reason"]],
+    ["players[].talk", "spectatorJudging", ["players", 1, "talk"]],
   ];
   for (const [label, name, p] of enumPaths) {
     test(`${label}: future value`, () => {
@@ -349,7 +351,7 @@ describe("V12 export surface", () => {
     for (const n of [
       "makeViewSchemas", "GameViewSchema", "ViewDocSchema", "RoundDocSchema", "GameViewLooseSchema", "ViewDocLooseSchema", "RoundDocLooseSchema",
       "PHASES", "PLAYER_STATUSES", "ROUND_PHASES", "YOU_TURNS", "DEPARTED_REASONS", "PhaseSchema", "PlayerStatusSchema", "RoundPhaseSchema",
-      "YouTurnSchema", "DepartedReasonSchema", "DraftSchema",
+      "YouTurnSchema", "DepartedReasonSchema", "DraftSchema", "TALK_EMOTES", "TalkEmoteSchema",
     ]) expect([n, n in contracts]).toEqual([n, true]);
   });
   test("the enum schemas accept exactly their tuples", () => {
@@ -504,8 +506,8 @@ describe("#132 players[].progress", () => {
     const draft = { saved: { red: 1, green: 0 }, target: { red: 2, green: 0 }, draft: ["secret"] };
     expect(ok(GameViewSchema, setAt(doc(), at, draft))).toBe(false);
   });
-  test("it is the last player key, right after departure, in schema order", () => {
-    expect(playerShape().slice(-3)).toEqual(["cardsLeft", "departure", "progress"]);
+  test("progress is right after departure, followed by talk, in schema order", () => {
+    expect(playerShape().slice(-4)).toEqual(["cardsLeft", "departure", "progress", "talk"]);
   });
   test("loose reads a missing progress (a doc written before rev 6) as null; strict rejects it", () => {
     const missing = del(doc(), ["players", 0, "progress"]);
@@ -513,5 +515,30 @@ describe("#132 players[].progress", () => {
     const parsed = GameViewLooseSchema.parse(missing) as Extract<GameViewLoose, { kind: "live" }>;
     expect(parsed.players[0]!.progress).toBeNull();
     expect((GameViewLooseSchema.parse(doc()) as Extract<GameViewLoose, { kind: "live" }>).players[0]!.progress).toEqual({ saved: { red: 3, green: 1 }, target: { red: 4, green: 3 } });
+  });
+});
+
+describe("#167 players[].talk", () => {
+  const at: Path = ["players", 1, "talk"];
+  const doc = (): Json => gameViews["spectatorJudging"]!;
+  test("strict and loose take null or any catalog id; a bad shape fails both, an unknown id fails strict only", () => {
+    for (const v of [null, ...TALK_EMOTES]) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc(), at, v)), ok(GameViewLooseSchema, setAt(doc(), at, v))]).toEqual([JSON.stringify(v), true, true]);
+    }
+    for (const v of ["Dance", "nice", "", "Nice ", 5, true, {}, []]) {
+      expect([JSON.stringify(v), ok(GameViewSchema, setAt(doc(), at, v)), ok(GameViewLooseSchema, setAt(doc(), at, v))]).toEqual([JSON.stringify(v), false, typeof v === "string"]);
+    }
+  });
+  test("loose reads a missing talk (a doc written before rev 7) as null; strict rejects it", () => {
+    const missing = del(doc(), ["players", 1, "talk"]);
+    expect(ok(GameViewSchema, missing)).toBe(false);
+    const parsed = GameViewLooseSchema.parse(missing) as Extract<GameViewLoose, { kind: "live" }>;
+    expect(parsed.players[1]!.talk).toBeNull();
+    expect((GameViewLooseSchema.parse(doc()) as Extract<GameViewLoose, { kind: "live" }>).players[1]!.talk).toBe("Nice");
+  });
+  test("RoundDoc gains no talk key", () => {
+    expect(ok(RoundDocSchema, setAt(roundDocs["plain"], ["talk"], 1))).toBe(false);
+    expect(ok(RoundDocLooseSchema, setAt(roundDocs["plain"], ["talk"], 1))).toBe(true);
+    for (const d of Object.values(roundDocs)) expect(JSON.stringify(d)).not.toContain("talk");
   });
 });

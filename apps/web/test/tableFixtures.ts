@@ -43,6 +43,8 @@ export type TableViewOptions = {
   scores?: Record<number, number>;
   /** Indices whose departure withdrew a card (default: the leaver at index 3, as the 6.7 fixtures first had it). */
   withdrawn?: number[];
+  /** Each seat's live table talk (#168): an emote id, or null to clear; unset seats are null. */
+  talk?: Record<number, string | null>;
 };
 
 const card = (id: string) => `c_${id.padEnd(10, "0")}`.slice(0, 12);
@@ -64,6 +66,7 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
     cardsLeft: writingSeat(i) ? { red: 41 + i, green: 0 } : null,
     departure: departed.has(i) ? { round: 2, withdrawn: o.withdrawn?.includes(i) ?? i === 3 } : null,
     progress: progressSeat(i) ? { saved: { red: o.saved?.[i] ?? 3, green: 0 }, target: { red: 10, green: 0 } } : null,
+    talk: o.talk?.[i] ?? null,
   }));
   const submitter = Math.min(2, n - 1) === judge ? 0 : Math.min(2, n - 1);
   const playedIdx = o.played ?? [submitter, ...(o.viewerSubmitted === true && viewer !== judge ? [viewer] : [])];

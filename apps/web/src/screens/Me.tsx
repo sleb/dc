@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { readReduceMotion, setReduceMotion, subscribeReduceMotion } from "../lib/reduceMotion";
 import { applyTheme, readTheme, THEME_CHOICES, type ThemeChoice } from "../lib/theme";
@@ -42,17 +43,17 @@ export function MeLive({ gameId }: { gameId: string }) {
         <>
           {name && <p className="break-all text-xl">{name}</p>}
           {seated && <Standings view={seated} list="none" />}
-          {host ? <p>{t("me.hostNote")}</p> : <PersonalLink gameId={gameId} />}
+          {host ? <p>{h("me.hostNote")}</p> : <PersonalLink gameId={gameId} />}
           <ThemeControl />
           <ReduceMotionControl />
           <SlotStatus slot="lifecycle" />
           {error}
-          {you && <Button look="danger" disabled={locked} onClick={() => setAsking(true)}>{t("me.leave")}</Button>}
+          {you && <Button look="danger" disabled={locked} onClick={() => setAsking(true)}>{h("me.leave")}</Button>}
         </>
       )}
-      <Link href={`/g/${gameId}`} className="underline">{t("me.back")}</Link>
+      <Link href={`/g/${gameId}`} className="underline">{h("me.back")}</Link>
       {asking && (
-        <Confirm title={t("me.leaveTitle")} body={t(host ? "me.leaveHost" : "me.leaveSeat")} action={t("me.leaveConfirm")} onConfirm={() => void leave()} onClose={() => setAsking(false)} />
+        <Confirm title={h("me.leaveTitle")} body={h(host ? "me.leaveHost" : "me.leaveSeat")} action={h("me.leaveConfirm")} onConfirm={() => void leave()} onClose={() => setAsking(false)} />
       )}
     </Screen>
   );
@@ -70,7 +71,7 @@ export function MeLive({ gameId }: { gameId: string }) {
 function PersonalLink({ gameId }: { gameId: string }) {
   const link = usePersonalLink(gameId);
   if (link === undefined) return <Loading rows={1} />;
-  if (link === null) return <Note>{t("me.noLink")}</Note>;
+  if (link === null) return <Note>{h("me.noLink")}</Note>;
   return (
     <>
       <Note>{t("saveLink.body")}</Note>
@@ -93,12 +94,12 @@ function ThemeControl() {
     setTheme(choice);
   };
   return (
-    <div role="group" aria-label={t("theme.label")} className="flex flex-col gap-2">
-      <p className="text-sm font-medium">{t("theme.label")}</p>
+    <div role="group" aria-label={h("theme.label")} className="flex flex-col gap-2">
+      <p className="text-sm font-medium">{h("theme.label")}</p>
       <div className="flex gap-2">
         {THEME_CHOICES.map((choice) => (
           <Button key={choice} look={theme === choice ? "primary" : "ghost"} aria-pressed={theme === choice} onClick={() => choose(choice)}>
-            {t(choice === "system" ? "theme.system" : choice === "light" ? "theme.light" : "theme.dark")}
+            {h(choice === "system" ? "theme.system" : choice === "light" ? "theme.light" : "theme.dark")}
           </Button>
         ))}
       </div>
@@ -113,8 +114,8 @@ function ReduceMotionControl() {
   const toggle = () => setReduceMotion(!on);
   return (
     <div className="flex flex-col gap-2">
-      <Button look={on ? "primary" : "ghost"} aria-pressed={on} onClick={toggle}>{t("motion.label")}</Button>
-      <Note>{t("motion.hint")}</Note>
+      <Button look={on ? "primary" : "ghost"} aria-pressed={on} onClick={toggle}>{h("motion.label")}</Button>
+      <Note>{h("motion.hint")}</Note>
     </div>
   );
 }

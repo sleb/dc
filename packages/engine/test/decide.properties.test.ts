@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { ERROR_CODES } from "@dc/contracts";
+import { ERROR_CODES, TALK_EMOTES } from "@dc/contracts";
 import type { Command } from "@dc/contracts";
 import { makeDecide } from "../src/decide";
 import { REGISTRY } from "../src/registry";
@@ -56,6 +56,7 @@ const arbRealTyped = fc.record({
   pitch: fc.oneof(fc.anything(), fc.string({ maxLength: 160 })),
   red: fc.oneof(fc.anything(), fc.array(fc.string(), { maxLength: 4 })),
   green: fc.oneof(fc.anything(), fc.array(fc.string(), { maxLength: 4 })),
+  emote: fc.oneof(fc.anything(), fc.constantFrom("Nice", "GG", "Ha!", "Dance")),
 }, { requiredKeys: ["type"] });
 const seatActor = (n: number): Actor => userActor(seatUidOf(GAME_ID, pid(n)));
 const arbActor = fc.constantFrom(userActor(HOST_UID), userActor(seatUidOf(GAME_ID, pid(1))), userActor("stranger"), { kind: "system" as const });
@@ -126,7 +127,7 @@ describe("X1 decide is total", () => {
 
   // The expected code per junk entry is written out from the guard ladder (5.3) and 7.1, not read off the handlers. Acceptances are not assumed away:
   // the host's updateSettings with an empty patch is legal in LOBBY, WRITING and PLAYING, and a seated player may leave in LOBBY.
-  const LOBBY_REAL = new Set(["createGame", "updateSettings", "join", "leave", "removePlayer", "startGame", "saveDraft", "finishWriting", "confirmSubmission", "closeSubmissions", "pickWinner", "passJudging", "endGame", "deleteGame", "markReminded", "removeCard"]); // independent of REGISTRY on purpose
+  const LOBBY_REAL = new Set(["createGame", "updateSettings", "join", "leave", "removePlayer", "startGame", "saveDraft", "finishWriting", "confirmSubmission", "closeSubmissions", "pickWinner", "passJudging", "endGame", "deleteGame", "markReminded", "removeCard", "setTableTalk"]); // independent of REGISTRY on purpose
   /** The round commands, from the guard ladder (5.3) and 7.1: 2 actor, 3 stale, 4 phase, 5 pause, 6 role, 9 preconditions 7 expectedVersion required as an integer (the junk bases carry none, so they stop here once past 6). */
   const expectedRound = (g: Game, actor: Actor, c: Command): Rejection | "accepted" => {
     const user = actor.kind === "user" ? actor.uid : null;
@@ -192,10 +193,43 @@ describe("X1 decide is total", () => {
       if (g.phase !== "PLAYING" || g.round === null) return { code: "WRONG_PHASE" };
       return g.paused ? { code: "PAUSED" } : { code: "INVALID_ARGUMENT" };
     }
+    if (c.type === "setTableTalk") {
+      // #167: seated non-departed actor only, unpaused WRITING/PLAYING; guard 7 checks TALK_EMOTES membership and rejects extra keys; guard 9 is ALREADY_TALKED from player.talk
+      if (actor.kind !== "user" || !seated) return { code: "NOT_AUTHORIZED" };
+      if (g.phase !== "WRITING" && g.phase !== "PLAYING") return { code: "WRONG_PHASE" };
+      if (g.paused) return { code: "PAUSED" };
+      const extra = Object.keys(c).filter((k) => k !== "type" && k !== "emote" && k !== "expectedVersion");
+      const emote = (c as { emote?: unknown }).emote;
+      if (extra.length > 0 || typeof emote !== "string" || !(TALK_EMOTES as readonly string[]).includes(emote)) return { code: "INVALID_ARGUMENT" };
+      const me = g.players.find((p) => p.uid === user && p.status !== "left" && p.status !== "removed");
+      if (me?.talk !== undefined) return { code: "ALREADY_TALKED" };
+      return "accepted";
+    }
     if (c.type === "removeCard") return !isHost ? { code: "NOT_AUTHORIZED" } : midGame ? { code: "NOT_FOUND" } : { code: "WRONG_PHASE" }; // cid(9999) and "nope" are in no junk game's history or round
     // removePlayer: the target pid(9) is not seated in these games
     return !isHost ? { code: "NOT_AUTHORIZED" } : midGame ? { code: "NOT_FOUND" } : { code: "WRONG_PHASE" };
   };
+
+  test("#167 the setTableTalk junk model covers a bad emote and ALREADY_TALKED for a seat that has talked", () => {
+    const g = buildGame({ n: 4, phase: "PLAYING", ready: [], handSize: 2, judge: 1, submitted: [false, false, true, false], paused: false });
+    const badEmote = { type: "setTableTalk", emote: "Dance" } as unknown as Command;
+    expect(expectedReal(g, seatActor(1), badEmote)).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    expect(realDecide(g, badEmote, ctxFor({ actor: seatActor(1) }))).toStrictEqual({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    const talked: Game = { ...g, players: g.players.map((p, i) => (i === 1 ? { ...p, talk: "Nice" as const } : p)) };
+    const second = { type: "setTableTalk", emote: TALK_EMOTES[0] } as unknown as Command;
+    expect(expectedReal(talked, seatActor(1), second)).toStrictEqual({ code: "ALREADY_TALKED" });
+    expect(realDecide(talked, second, ctxFor({ actor: seatActor(1) }))).toStrictEqual({ ok: false, error: { code: "ALREADY_TALKED" } });
+    const junkInputs = [
+      { actor: seatActor(1), cmd: badEmote },
+      { actor: seatActor(1), cmd: second },
+    ];
+    for (const { actor, cmd } of junkInputs) {
+      const r = realDecide(talked, cmd, ctxFor({ actor }));
+      const want = expectedReal(talked, actor, cmd);
+      if (want === "accepted") expect(r.ok).toBe(true);
+      else expect(r).toStrictEqual({ ok: false, error: want });
+    }
+  });
 
   test("the junkCommands list over the real registry: each entry gets its guard's code (or the lawful acceptance), the input is unchanged", () => {
     const shapes = [
@@ -294,7 +328,7 @@ describe("G1 generator sanity", () => {
     const types = new Set(legalCommands(lobby, {}, enumerators).map((e) => e.cmd.type));
     expect([...types].sort()).toEqual(["deleteGame", "endGame", "join", "leave", "removePlayer", "startGame", "updateSettings"]);
     const writing = buildGame({ n: 4, phase: "WRITING", ready: [false, false, false, false], handSize: 0, judge: 0, submitted: [], paused: false });
-    expect([...new Set(legalCommands(writing, {}, enumerators).map((e) => e.cmd.type))].sort()).toEqual(["deleteGame", "endGame", "join", "leave", "removePlayer", "saveDraft", "updateSettings"]);
+    expect([...new Set(legalCommands(writing, {}, enumerators).map((e) => e.cmd.type))].sort()).toEqual(["deleteGame", "endGame", "join", "leave", "removePlayer", "saveDraft", "setTableTalk", "updateSettings"]);
     const full = { [pid(1)]: { red: Array.from({ length: 10 }, () => "r"), green: Array.from({ length: 8 }, () => "g") } };
     expect(legalCommands(writing, full, enumerators).filter((e) => e.cmd.type === "finishWriting").map((e) => e.actor)).toEqual([seatActor(1)]);
   });
@@ -309,7 +343,7 @@ describe("G1 generator sanity", () => {
   test("meta: every registered command in the real registry has an enumerator or an explicit exemption; createGame is the one exemption", () => {
     expect(missingEnumerators(REGISTRY, enumerators, exemptions)).toEqual([]);
     expect(Object.keys(exemptions)).toEqual(["createGame"]);
-    expect(Object.keys(enumerators).sort()).toEqual(["closeSubmissions", "confirmSubmission", "deleteGame", "endGame", "finishWriting", "join", "leave", "markReminded", "passJudging", "pickWinner", "removeCard", "removePlayer", "saveDraft", "startGame", "updateSettings"]);
+    expect(Object.keys(enumerators).sort()).toEqual(["closeSubmissions", "confirmSubmission", "deleteGame", "endGame", "finishWriting", "join", "leave", "markReminded", "passJudging", "pickWinner", "removeCard", "removePlayer", "saveDraft", "setTableTalk", "startGame", "updateSettings"]);
   });
 
   test("meta: a registered lobby command with neither an enumerator nor an exemption fails the check (test the test)", () => {

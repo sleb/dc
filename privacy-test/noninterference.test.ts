@@ -187,3 +187,21 @@ describe("N8 a failure prints the minimal transformation and the diff path", () 
     expect(nonInterference(REAL, judging(), NONE, DEP(3, "left"), ALL)).toBeNull();
   });
 });
+
+describe("#167 talk is public live data", () => {
+  test("changing another player's talk moves every live audience's view and never a departed view; N1 to N6 leave talk untouched", () => {
+    const base = submitting(); // pid(2) talks "Nice"
+    const changed = { ...base, players: base.players.map((p) => (p.id === base.players[2]!.id ? { ...p, talk: "GG" as const } : p)) };
+    for (const v of [P(0), P(1), P(2), P(3), P(4), SPEC, HU]) {
+      const g = v === HU ? unseatHost(changed) : changed;
+      const before = v === HU ? unseatHost(base) : base;
+      expect(viewJson(REAL, g, NONE, v), JSON.stringify(v)).not.toBe(viewJson(REAL, before, NONE, v));
+    }
+    expect(viewJson(REAL, changed, NONE, DEP(2, "left"))).toBe(viewJson(REAL, base, NONE, DEP(2, "left")));
+    for (const t of TRANSFORMATIONS) {
+      const out = t.apply(base, NONE, P(0));
+      if (out === null) continue;
+      expect(out.game.players.map((p) => p.talk)).toEqual(base.players.map((p) => p.talk));
+    }
+  });
+});

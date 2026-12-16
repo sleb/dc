@@ -54,7 +54,8 @@ const withPitch = (g: Game, i: number, pitch: string): Game => g.round === null 
 /** Round 2 open, 5 players, judge 1, players 2 and 3 have played (3 first in time), one earlier round resolved. */
 export function submitting(): Game {
   const g = roundGame({ n: 5, judge: 1, submitted: [3, 2], scores: [0, 0, 1, 0, 0], history: [HISTORY1], extra: { settings: settings({ pitch: true }), waitingOn: [pid(0), pid(4)], ...NOISE } });
-  return withPitch(named(g), 2, "PITCH-P2");
+  const withTalk = named(g);
+  return withPitch({ ...withTalk, players: withTalk.players.map((p) => (p.id === pid(2) ? { ...p, talk: "Nice" as const } : p)) }, 2, "PITCH-P2");
 }
 
 /** Round 1 closed with three plays (2, 3, 4), six players, judge 1, player 5 did not play. revealOrder is the plays reversed. */

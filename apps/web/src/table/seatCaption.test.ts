@@ -5,7 +5,7 @@ import type { SeatModel } from "./selectTable";
 // The seat's public status text (LLD 7 section 7.1a, the #145 mask and the #147 fallback): status, never a count or a card.
 const seat = (over: Partial<SeatModel> = {}): SeatModel => ({
   id: "p_aaaaaaaa", name: "Ana", score: 0, status: "active", joinOrder: 0, isHost: false, isJudge: false, isViewer: false, leader: false,
-  departure: null, progress: null, slot: 0, played: false, sittingOut: false, ...over,
+  departure: null, progress: null, slot: 0, played: false, sittingOut: false, talk: null, ...over,
 });
 
 describe("seatCaption", () => {
@@ -53,5 +53,19 @@ describe("seatCaption", () => {
   test("a departure with no record still reads by status, and the end of the game has no caption", () => {
     expect(seatCaption(seat({ status: "left" }), "lobby")).toBe("Left");
     expect(seatCaption(seat(), "over")).toBe("");
+  });
+
+  // #168 V2: the bubble shows players[].talk when set, otherwise the public status; a clear or departure falls back.
+  test("talk replaces the public status in every live base, and a clear falls back to the status", () => {
+    expect(seatCaption(seat({ talk: "Nice" }), "writing")).toBe("Nice");
+    expect(seatCaption(seat({ talk: "Nice", status: "writing", progress: { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } }), "writing")).toBe("Nice");
+    expect(seatCaption(seat({ talk: "Hurry up" }), "submitting")).toBe("Hurry up");
+    expect(seatCaption(seat({ talk: "GG" }), "judging")).toBe("GG");
+    expect(seatCaption(seat({ talk: "Nice", isJudge: true }), "judging")).toBe("Nice");
+    expect(seatCaption(seat({ talk: "Nice", sittingOut: true }), "submitting")).toBe("Nice");
+    expect(seatCaption(seat({ talk: null }), "submitting")).toBe("Choosing");
+    expect(seatCaption(seat({ talk: "Nice", status: "ready" }), "writing")).toBe("Nice");
+    expect(seatCaption(seat({ talk: "Nice", status: "left", departure: { round: 2, withdrawn: true } }), "judging")).toBe("Left, card withdrawn");
+    expect(seatCaption(seat({ talk: "Nice", status: "removed", departure: { round: 2, withdrawn: false } }), "writing")).toBe("Removed");
   });
 });

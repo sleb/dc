@@ -42,8 +42,8 @@ const VARIANTS = { pitch: true, writeIn: true, redraw: false, peoplesChoice: tru
 const CREATED_SETTINGS = { ...DEFAULT_SETTINGS, variants: { ...DEFAULT_SETTINGS.variants, pitch: true } };
 
 describe("the real registry holds the lobby, writing and round commands", () => {
-  test("keys are the five lobby types, the three writing types (#21), the three round types (#22), passJudging and endGame (#23), markReminded (#24), removeCard (#25) and deleteGame (#36)", () => {
-    expect(Object.keys(REGISTRY).sort()).toEqual([...LOBBY_TYPES, "finishWriting", "saveDraft", "startGame", "confirmSubmission", "closeSubmissions", "pickWinner", "passJudging", "endGame", "markReminded", "removeCard", "deleteGame"].sort());
+  test("keys are the five lobby types, the three writing types (#21), the three round types (#22), passJudging and endGame (#23), markReminded (#24), removeCard (#25), deleteGame (#36) and setTableTalk (#167)", () => {
+    expect(Object.keys(REGISTRY).sort()).toEqual([...LOBBY_TYPES, "finishWriting", "saveDraft", "startGame", "confirmSubmission", "closeSubmissions", "pickWinner", "passJudging", "setTableTalk", "endGame", "markReminded", "removeCard", "deleteGame"].sort());
   });
 });
 

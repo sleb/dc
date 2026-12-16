@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostUser, useServices } from "../app/services";
 import type { CallResponse } from "../firebase/callable";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { isOutdated } from "../session/redeem";
 import type { GameRecord } from "../session/registry";
@@ -81,7 +82,7 @@ export function PastGames() {
         </>
       )}
       {sorted.length === 0 ? (
-        !failed && <Note>{t("past.empty")}</Note>
+        !failed && <Note>{h("past.empty")}</Note>
       ) : (
         <ul className="flex flex-col gap-2">
           {sorted.map((row) => (
@@ -94,7 +95,7 @@ export function PastGames() {
           ))}
         </ul>
       )}
-      {next && <Button look="ghost" onClick={() => void load(next)}>{t("host.more")}</Button>}
+      {next && <Button look="ghost" onClick={() => void load(next)}>{h("host.more")}</Button>}
       <Link href="/" className="underline">{t("home.back")}</Link>
     </Screen>
   );

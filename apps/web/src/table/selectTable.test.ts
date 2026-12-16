@@ -66,6 +66,20 @@ describe("selectTable", () => {
     expect(JSON.stringify(model)).not.toContain(HAND_MARKER);
   });
 
+  // #168: table talk is public live data carried into the seat model; a departed seat reads null even if a doc carried one.
+  test("seats carry players[].talk; a cleared or departed seat reads null and no hand text enters the model", () => {
+    const model = selectTable(tableViewOf({ n: 5, phase: "PLAYING", talk: { 0: "Ha!", 2: "Nice" } }))!;
+    expect(model.seats.map((s) => [s.id, s.talk])).toEqual([
+      [pid(0), "Ha!"], [pid(1), null], [pid(2), "Nice"], [pid(3), null], [pid(4), null],
+    ]);
+    const cleared = selectTable(tableViewOf({ n: 5, phase: "PLAYING", talk: { 2: null } }))!;
+    expect(cleared.seats[2]!.talk).toBeNull();
+    const departed = selectTable(tableViewOf({ n: 5, phase: "PLAYING", departed: [3], talk: { 3: "Wow" } }))!;
+    expect(departed.seats[3]!.talk).toBeNull();
+    expect(JSON.stringify(model)).not.toContain(HAND_MARKER);
+    expect(JSON.stringify(model)).not.toMatch(/yourSubmission|myVotes|powerUsage|draft/);
+  });
+
   // #159: the leader mark is derived from players[].score alone (no new view field).
   test("seats at the top score are leaders, and nobody is at 0", () => {
     const model = selectTable(tableViewOf({ n: 7, phase: "PLAYING" }))!;

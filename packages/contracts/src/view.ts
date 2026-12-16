@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CardIdSchema, GameIdSchema, PlayerIdSchema, ROOM_CODE_RE } from "./ids";
 import { VIEW_SCHEMA } from "./version";
+import { TalkEmoteSchema } from "./talk";
 import { NonNegInt } from "./wire";
 
 // GameView, ViewDoc and RoundDoc (LLD 2 4.1, 4.2, 7.1 are normative for fields; LLD 5 2.5 for the strict/loose rule).
@@ -59,11 +60,14 @@ export const makeViewSchemas = (mode: "strict" | "loose") => {
   // progress (#132): a writer's saved-card counts and their own write target, counts only (never draft text); null exactly when
   // cardsLeft is. A late joiner's target is their own, not writeCounts. A doc stored before PROJECTOR_REV 6 lacks it: loose reads absent as null.
   const Progress = obj({ saved: Counts, target: Counts }).nullable();
+  // talk (#167): the live emote id or null; a doc stored before PROJECTOR_REV 7 lacks it, so loose reads absent as null and strict requires it.
+  const Talk = en(TalkEmoteSchema).nullable();
   const PlayerPublic = obj({
     id: PlayerIdSchema, name: z.string(), joinOrder: NonNeg, status: en(PlayerStatusSchema),
     isHost: z.boolean(), score: NonNeg, cardsLeft: Counts.nullable(),
     departure: mode === "strict" ? Departure : Departure.default(null),
     progress: mode === "strict" ? Progress : Progress.default(null),
+    talk: mode === "strict" ? Talk : Talk.default(null),
   });
   const RevealCard = obj({ submissionId: CardIdSchema, text: z.string(), pitch: z.string().nullable() });
   // expected: who still owes a play. submittedBy: who played, and it is NOT the reveal: a play the host removed keeps its author here
@@ -129,9 +133,10 @@ export type ViewDoc = z.infer<Strict["ViewDoc"]>;
 export type RoundDoc = z.infer<Strict["RoundDoc"]>;
 
 /** The loose type: every enum position (phase, status, turn, profanity, pack, reason, cause) is a plain string. */
-type EnumKey = "phase" | "status" | "turn" | "profanity" | "pack" | "reason" | "cause";
+type EnumKey = "phase" | "status" | "turn" | "profanity" | "pack" | "reason" | "cause" | "talk";
 type WidenEnums<T> = T extends readonly (infer U)[] ? WidenEnums<U>[]
-  : T extends object ? { [K in keyof T]: K extends EnumKey ? string : WidenEnums<T[K]> } : T;
+  : T extends object ? { [K in keyof T]: K extends EnumKey ? WidenEnum<T[K]> : WidenEnums<T[K]> } : T;
+type WidenEnum<V> = V extends string ? string : WidenEnums<V>;
 export type GameViewLoose = WidenEnums<GameView>;
 export type ViewDocLoose = WidenEnums<ViewDoc>;
 export type RoundDocLoose = WidenEnums<RoundDoc>;

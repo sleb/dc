@@ -8,7 +8,7 @@ import { cid, pid } from "@dc/engine/test-support/factories";
 import { CELLS } from "./cells";
 import { DEP, FIXTURES, HU, P, SPEC, finished, judging, submitting, unseatHost, writing } from "./fixtures";
 import { maximalFinished, maximalJudging } from "./maximal";
-import { allowedFor, checkDoc, checkRoundDoc, forbiddenFor } from "./oracle";
+import { INTERNAL_KEYS, allowedFor, checkDoc, checkRoundDoc, forbiddenFor } from "./oracle";
 import type { Detector, OracleViewer } from "./oracle";
 import { storedDoc } from "./stored";
 
@@ -225,6 +225,19 @@ describe("O3 no false positives on the real projector", () => {
       }
     }
     expect(docs).toBeGreaterThan(100);
+  });
+
+  test("#167 players[].talk is public live data: clean in every live audience, never an internal key; talk on a RoundDoc is caught", () => {
+    const g = submitting();
+    for (const t of viewersOf(g)) {
+      if (t.viewer.kind === "departed") continue;
+      const doc = storedDoc(g, NONE, t.viewer, project(g, t.viewer));
+      expect(checkDoc(g, NONE, t.viewer, doc), t.docId).toEqual([]);
+    }
+    expect(INTERNAL_KEYS).not.toContain("talk");
+    const rec = { round: 1, judgeId: pid(1), greenCardId: cid(900), plays: [], winnerCardId: cid(206), winnerId: pid(2), green: { id: cid(900), text: "the green card" }, playsDetail: [], absent: [], resolvedAt: 5 };
+    const doc = { ...toRoundDoc(rec), talk: "Nice" } as unknown as RoundDoc;
+    expect(checkRoundDoc(g, rec, doc).map((f) => f.detector)).toContain("strictParse");
   });
 
   test("the 43 golden cells", () => {

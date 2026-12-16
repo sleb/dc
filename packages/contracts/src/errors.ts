@@ -1,14 +1,14 @@
 import { z } from "zod";
 
 export const ERROR_CODES = [
-  "NOT_AUTHORIZED", "WRONG_PHASE", "STALE", "NOT_IN_HAND", "ALREADY_SUBMITTED", "ROOM_FULL", "NAME_TAKEN",
+  "NOT_AUTHORIZED", "WRONG_PHASE", "STALE", "NOT_IN_HAND", "ALREADY_SUBMITTED", "ALREADY_TALKED", "ROOM_FULL", "NAME_TAKEN",
   "CONTENT_REJECTED", "PAUSED", "RATE_LIMITED", "NOT_FOUND",
   "NOT_PLAYABLE", "INVALID_ARGUMENT", "VARIANT_UNAVAILABLE",
 ] as const;
 export const ErrorCodeSchema = z.enum(ERROR_CODES);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 
-/** Closed set of `detail` strings per code. STALE, NOT_IN_HAND, ALREADY_SUBMITTED, NAME_TAKEN, PAUSED, RATE_LIMITED and INVALID_ARGUMENT never carry one. */
+/** Closed set of `detail` strings per code. STALE, NOT_IN_HAND, ALREADY_SUBMITTED, ALREADY_TALKED, NAME_TAKEN, PAUSED, RATE_LIMITED and INVALID_ARGUMENT never carry one. */
 export const DETAIL_BY_CODE = {
   CONTENT_REJECTED: ["EMPTY", "TOO_LONG", "INVALID_CHARS", "PROFANITY"],
   NOT_PLAYABLE: ["below_minimum", "players", "minimums", "no_submissions", "incomplete", "no_replacement"],

@@ -531,10 +531,33 @@ export const checkWaiting: Checker = ({ before, cmd, result }) => {
   if (a.episode !== null && (a.waitingSince !== before.waitingSince || a.reminderDueAt !== before.reminderDueAt)) throw new Error("a running episode's clock changed");
 };
 
+const TALK_EMOTES: readonly string[] = ["Ha!", "Nice", "Ouch", "Hmm…", "Hurry up", "Good luck", "Wow", "GG"]; // pinned to the contracts const by contracts-view-enums.test.ts
+const hasKeyDeep = (value: unknown, key: string): boolean => {
+  if (Array.isArray(value)) return value.some((v) => hasKeyDeep(v, key));
+  if (value === null || typeof value !== "object") return false;
+  for (const [k, v] of Object.entries(value)) if (k === key || hasKeyDeep(v, key)) return true;
+  return false;
+};
+
+/** #167 E2: talk is a live-game field only; a valid catalog id while set, never on a departed seat or in LOBBY/FINISHED/ENDED/PAUSED; never in round, history, events or records. */
+export const checkTalk: Checker = ({ result }) => {
+  if (!result.ok) return;
+  const a = result.value;
+  const g = a.state;
+  const allowed = g.phase === "WRITING" || g.phase === "PLAYING";
+  for (const p of g.players) {
+    if (!Object.hasOwn(p, "talk")) continue;
+    if (!allowed || !SEATED.has(p.status)) throw new Error(`player ${p.id} carries talk ${JSON.stringify(p.talk)} in ${g.phase} ${p.status}`);
+    if (typeof p.talk !== "string" || !TALK_EMOTES.includes(p.talk)) throw new Error(`player ${p.id} carries a non-catalog talk`);
+  }
+  if (hasKeyDeep(g.round, "talk") || hasKeyDeep(g.history, "talk")) throw new Error("talk leaked into the round or history");
+  if (hasKeyDeep(a.events, "talk") || hasKeyDeep(a.roundRecords, "talk")) throw new Error("talk leaked into events or round records");
+};
+
 /** Append-only: later steps push the E5 to E18 checkers here. */
 export const checkers: Checker[] = [
   checkSerializable, checkVersion, checkUnchangedWhenNotAggregate, checkConservation, checkHands, checkAggregateChanged, checkNoAuthorship,
-  checkOwnerHidden, checkRevealOrder, checkJudges, checkRoundMoves, checkTopUp, checkPlayable, checkScoring, checkFinished, checkEviction, checkLateJoin, checkWaiting, checkRemoveCard,
+  checkOwnerHidden, checkRevealOrder, checkJudges, checkRoundMoves, checkTopUp, checkPlayable, checkScoring, checkFinished, checkEviction, checkLateJoin, checkWaiting, checkRemoveCard, checkTalk,
 ];
 
 /** Run every checker on a step; a failure names the step index and seed so the run can be replayed. */

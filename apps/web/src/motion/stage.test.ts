@@ -141,6 +141,31 @@ describe("stage in place motions", () => {
     expect(calls).toHaveLength(0);
     expect(layer.children).toHaveLength(0);
   });
+
+  // #168 V3/V4: a talk pop tweens the seat's bubble with transform and opacity only; missing target and reduced motion play nothing.
+  test("a talk pop animates that seat's bubble with transform and opacity over 200 ms", () => {
+    el(`<li data-seat-id="p_a"><span data-talk>Nice</span></li>`);
+    const bubble = root.querySelector("[data-talk]")!;
+    const motion: Motion = { kind: "talkPop", id: "p_a", delay: 0, duration: 200, easing: "ease-out" };
+    playPlan([{ step: "scene", motions: [motion] }], deps());
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.el).toBe(bubble);
+    expect(calls[0]!.options.duration).toBe(200);
+    expect(calls[0]!.options.fill).toBe("backwards");
+    for (const frame of calls[0]!.keyframes) {
+      for (const key of Object.keys(frame)) expect(["transform", "opacity"]).toContain(key);
+    }
+    expect(calls[0]!.keyframes.some((frame) => "transform" in frame)).toBe(true);
+    expect(calls[0]!.keyframes.some((frame) => "opacity" in frame)).toBe(true);
+  });
+
+  test("a talk pop with no bubble target plays nothing, and reduced motion never calls animate", () => {
+    playPlan([{ step: "scene", motions: [{ kind: "talkPop", id: "p_gone", delay: 0, duration: 200, easing: "ease-out" }] }], deps());
+    expect(calls).toHaveLength(0);
+    el(`<li data-seat-id="p_a"><span data-talk>Nice</span></li>`);
+    playPlan([{ step: "scene", motions: [{ kind: "talkPop", id: "p_a", delay: 0, duration: 200, easing: "ease-out" }] }], deps({ reduced: true }));
+    expect(calls).toHaveLength(0);
+  });
 });
 
 // A5 (#166; LLD 7 section 7.1a, Motion and Skip): every scripted tween animates only `transform` and `opacity`, never a

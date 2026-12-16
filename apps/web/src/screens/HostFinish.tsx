@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useServices } from "../app/services";
 import { isSafeNext } from "../app/safeNext";
 import type { MessageKey } from "../i18n/en";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { keys } from "../lib/storage";
 import { authErrorKey } from "../session/emailLink";
@@ -47,17 +48,17 @@ export function HostFinish() {
 
   return (
     <Screen id="host-finish">
-      <Title>{t(busy ? "host.signingIn" : "screen.hostFinish")}</Title>
-      {!isLink && <p>{t("host.notThisPage")}</p>}
+      <Title>{h(busy ? "host.signingIn" : "screen.hostFinish")}</Title>
+      {!isLink && <p>{h("host.notThisPage")}</p>}
       {error && <ErrorText>{t(error)}</ErrorText>}
       {isLink && !busy && (
         <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void signIn(email.trim()))}>
-          <p>{t("host.confirmEmail")}</p>
-          <Field label={t("host.email")} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <Button type="submit" disabled={!email.trim()}>{t("host.signIn")}</Button>
+          <p>{h("host.confirmEmail")}</p>
+          <Field label={h("host.email")} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Button type="submit" disabled={!email.trim()}>{h("host.signIn")}</Button>
         </form>
       )}
-      <Link href="/host" className="underline">{t(error ? "host.newLink" : "host.backToHost")}</Link>
+      <Link href="/host" className="underline">{h(error ? "host.newLink" : "host.backToHost")}</Link>
     </Screen>
   );
 }

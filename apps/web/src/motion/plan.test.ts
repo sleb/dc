@@ -81,6 +81,36 @@ describe("writing meter (MO3)", () => {
   });
 });
 
+// #168 V3: a newly set non-null talk pops that seat's bubble in the scene step; clears, equal re-applies and first views do not.
+describe("talk bubble pop (#168)", () => {
+  const talking = (talk: Record<number, string | null>, extra: Partial<TableViewOptions> = {}) =>
+    view({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", ...extra, talk });
+  test("null to non-null talk on one or more seats emits one 200 ms talkPop per seat in players[] order", () => {
+    const plan = planMotion(talking({}), talking({ 2: "Nice", 0: "Ha!" }));
+    expect(plan.map((s) => s.step)).toEqual(["scene"]);
+    expect(all(plan)).toEqual([
+      { kind: "talkPop", id: pid(0), delay: 0, duration: 200, easing: "ease-out" },
+      { kind: "talkPop", id: pid(2), delay: 0, duration: 200, easing: "ease-out" },
+    ]);
+    expect(JSON.stringify(plan)).not.toContain(HAND_MARKER);
+    expect(JSON.stringify(plan)).not.toMatch(/c_|submissionId|cardId/);
+  });
+  test("a clear, equal re-apply, first view and a different already-talking emote emit no pop", () => {
+    expect(planMotion(talking({ 1: "Nice" }), talking({ 1: null }))).toEqual([]);
+    expect(planMotion(talking({ 1: "Nice" }), talking({ 1: "Nice" }))).toEqual([]);
+    expect(planMotion(talking({ 1: "Nice" }), { ...talking({ 1: "Nice" }), version: 10 } as GameViewLoose)).toEqual([]);
+    expect(planMotion(null, talking({ 1: "Nice" }))).toEqual([]);
+    expect(planMotion(talking({ 1: "Nice" }), talking({ 1: "GG" }))).toEqual([]);
+  });
+  test("talk pop sits in the existing scene step alongside another scene motion and never reads a hand or card", () => {
+    const plan = planMotion(talking({}), talking({ 1: "Nice" }, { paused: true }));
+    expect(plan.map((s) => s.step)).toEqual(["scene"]);
+    expect(kinds(plan)).toEqual(["dim", "talkPop"]);
+    const keys = new Set(all(plan).filter((m) => m.kind === "talkPop").flatMap((m) => Object.keys(m)));
+    expect([...keys].sort()).toEqual(["delay", "duration", "easing", "id", "kind"]);
+  });
+});
+
 describe("crossfades (MO4)", () => {
   test("a round-phase change or a scene change fades the new screen in over 250 ms; both in one view is one fade", () => {
     const fade: Motion = { kind: "fade", delay: 0, duration: 250, easing: "ease-out" };
@@ -470,7 +500,7 @@ const WHITELIST = new Set([
   ".round.submittedBy", ".round.submittedBy[]", ".round.reveal", ".round.reveal[]", ".round.reveal[].submissionId",
   ".players", ".players[]", ".players[].id", ".players[].joinOrder", ".players[].status", ".players[].departure", ".players[].departure.round",
   ".players[].departure.withdrawn", ".players[].progress", ".players[].progress.saved", ".players[].progress.saved.red", ".players[].progress.target", ".players[].progress.target.red",
-  ".players[].score", ".resolved", ".paused",
+  ".players[].score", ".players[].talk", ".resolved", ".paused",
   ".you", ".you.hand", ".you.hand[]", ".you.hand[].id", ".you.playerId",
 ]);
 describe("reads only the whitelist (MO8)", () => {
@@ -483,12 +513,14 @@ describe("reads only the whitelist (MO8)", () => {
       [view(PLAYING), view({ ...PLAYING, roundPhase: "JUDGING" })],
       [view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0, 1, 3], departed: [4] })],
       [view({ ...JUDGING, played: [0, 1, 3] }), view({ ...JUDGING, played: [0, 1, 3], scores: { 1: 2 } }, { resolved: 2 })],
+      [view({ n: 4, phase: "WRITING" }), view({ n: 4, phase: "WRITING", talk: { 1: "Nice" } })],
     ];
     for (const [a, b] of pairs) planMotion(recorded(a, reads), recorded(b, reads), roundDoc(2, { winnerCardId: revealIds(pairs[5]![0]!)[0]! }));
     expect([...reads].filter((p) => !WHITELIST.has(p))).toEqual([]);
     expect(reads.has(".you.hand[].id")).toBe(true);
     expect(reads.has(".round.green.id")).toBe(true);
     expect(reads.has(".round.reveal[].submissionId")).toBe(true);
+    expect(reads.has(".players[].talk")).toBe(true);
   });
   test("negative control: a planted read of round.green.text is recorded as not whitelisted, and a reveal card's text never reads", () => {
     const reads: Reads = new Set();
@@ -499,5 +531,14 @@ describe("reads only the whitelist (MO8)", () => {
     const j = recorded(view({ ...JUDGING, played: [0, 1] }) as Live, revealReads);
     void j.round!.reveal!.map((c) => c.text);
     expect([...revealReads].filter((p) => !WHITELIST.has(p))).toEqual([".round.reveal[].text"]);
+    // #168: the talk field is whitelisted and a planted private field beside it still fails.
+    const talkReads: Reads = new Set();
+    const t = recorded(view({ ...PLAYING, talk: { 1: "Nice" } }) as Live, talkReads);
+    void t.players.map((p) => p.talk);
+    expect([...talkReads].filter((p) => !WHITELIST.has(p))).toEqual([]);
+    const handReads: Reads = new Set();
+    const h = recorded(view(PLAYING) as Live, handReads);
+    void h.players[0]!.name;
+    expect([...handReads].filter((p) => !WHITELIST.has(p))).toEqual([".players[].name"]);
   });
 });

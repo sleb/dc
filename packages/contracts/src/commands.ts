@@ -3,16 +3,17 @@ import { CardIdSchema, GameIdSchema, IdempotencyKeySchema, PlayerIdSchema } from
 import type { GameId, PlayerId, Uid } from "./ids";
 import { WIRE_DRAFT_MAX, WIRE_TEXT_MAX } from "./limits";
 import { SettingsPatchSchema } from "./settings";
+import { TalkEmoteSchema } from "./talk";
 import type { Settings } from "./settings";
 
-const env = <T extends string, P extends z.ZodRawShape>(type: T, payload: P, needsVersion = false) =>
+const env = <T extends string, P extends z.ZodRawShape>(type: T, payload: P, needsVersion = false, strict = false) =>
   z.object({
     v: z.number().int().min(1),
     gameId: GameIdSchema,
     idempotencyKey: IdempotencyKeySchema,
     expectedVersion: needsVersion ? z.number().int().nonnegative() : z.number().int().nonnegative().optional(),
     type: z.literal(type),
-    payload: z.object(payload),
+    payload: strict ? z.strictObject(payload) : z.object(payload),
   });
 const Text = z.string().max(WIRE_TEXT_MAX);
 const Pitch = Text.optional();
@@ -32,6 +33,8 @@ export const CommandEnvelopeSchema = z.discriminatedUnion("type", [
   env("pickWinner", { submissionId: CardIdSchema }, true),
   env("passJudging", {}, true),
   env("castVote", { round: z.number().int().positive(), submissionId: CardIdSchema }),
+  // #167: the one strict command payload (LLD 5 2.4): no free-text field may ever be accepted or stripped into success.
+  env("setTableTalk", { emote: TalkEmoteSchema }, false, true),
   env("endGame", {}),
 ]);
 export type CommandEnvelope = z.infer<typeof CommandEnvelopeSchema>;

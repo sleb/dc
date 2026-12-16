@@ -21,6 +21,15 @@ const rec = (round: number, over: Partial<RoundRecord> = {}): RoundRecord => ({
   absent: [pid(4)], resolvedAt: 1_700_000_000_000, ...over,
 });
 
+describe("#167 no talk in a RoundDoc or a RoundRecord", () => {
+  test("toRoundDoc has no talk key for a record, and a record type carries none", () => {
+    const doc = toRoundDoc(rec(3)) as unknown as Record<string, unknown>;
+    expect(Object.keys(doc)).toEqual(["schema", "round", "judgeId", "winnerId", "winnerCardId", "green", "plays", "absent", "resolvedAt", "redacted"]);
+    expect(Object.keys(doc)).not.toContain("talk");
+    expect(JSON.stringify(rec(3))).not.toContain("talk");
+  });
+});
+
 describe("T1 toRoundDoc maps field by field", () => {
   test("a record with and without a pitch, written out by hand first", () => {
     const doc = toRoundDoc(rec(3));

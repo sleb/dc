@@ -34,6 +34,7 @@ const fixtures: Fixture[] = [
   { type: "pickWinner", payload: { submissionId: cid }, engine: { type: "pickWinner", submissionId: cid }, needsVersion: true },
   { type: "passJudging", payload: {}, engine: { type: "passJudging" }, needsVersion: true },
   { type: "castVote", payload: { round: 1, submissionId: cid }, engine: { type: "castVote", round: 1, submissionId: cid }, needsVersion: false },
+  { type: "setTableTalk", payload: { emote: "Nice" }, engine: { type: "setTableTalk", emote: "Nice" }, needsVersion: false },
   { type: "endGame", payload: {}, engine: { type: "endGame" }, needsVersion: false },
 ];
 const make = (f: Fixture, extra: Record<string, unknown> = {}) => ({ ...base, type: f.type, payload: f.payload, ...extra });
@@ -125,7 +126,7 @@ describe("C4 server-only commands", () => {
   const llD1Names = [
     "createGame", "updateSettings", "join", "leave", "removePlayer", "removeCard", "importDeck", "startGame",
     "saveDraft", "finishWriting", "confirmSubmission", "writeIn", "redraw", "closeSubmissions", "pickWinner",
-    "passJudging", "castVote", "endGame", "deleteGame", "markReminded",
+    "passJudging", "castVote", "setTableTalk", "endGame", "deleteGame", "markReminded",
   ];
   const clientTypes = CommandEnvelopeSchema.options.map((o) => o.shape.type.value as string);
   test("server-only is disjoint from the envelope types", () => {

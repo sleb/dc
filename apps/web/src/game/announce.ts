@@ -1,7 +1,7 @@
 // The one polite live region's content (LLD 7 section 9.2): a remote transition into a waited-on state says it is your
-// turn plus the screen's line once, a new resolved round says the result once, and a player who leaves the open round is
-// named once, for every live audience (#126). Own actions, plain snapshots and the first view are silent; the region never
-// repeats per snapshot.
+// turn plus the screen's line once, a new resolved round says the result once, and a player who leaves the open round or
+// newly sets table talk is named once, for every live audience (#126, #168). Own actions, plain snapshots and the first
+// view are silent; the region never repeats per snapshot.
 import type { GameViewLoose } from "@dc/contracts";
 import { t } from "../i18n/t";
 import { departureLines } from "./departures";
@@ -27,5 +27,12 @@ export function announcement(previous: GameViewLoose | null, next: GameViewLoose
   }
   const before = previous?.kind === "live" ? previous.resolved : 0;
   if (next.kind === "live" && next.audience === "player" && next.resolved > before) lines.push(t("announce.result", { round: next.resolved }));
+  // #168: remote newly set non-null talk for any seat, once in players[] order, appended after leave, turn and result.
+  if (previous !== null && previous.kind === "live" && next.kind === "live") {
+    for (const p of next.players) {
+      const was = previous.players.find((q) => q.id === p.id)?.talk ?? null;
+      if (was === null && p.talk !== null) lines.push(t("announce.talk", { name: p.name, emote: p.talk }));
+    }
+  }
   return lines.length === 0 ? null : lines.join(" ");
 }

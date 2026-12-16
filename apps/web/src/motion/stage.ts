@@ -119,6 +119,10 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         const fill = d.root.querySelector(`${q("data-seat-id", m.id)} [data-meter-fill]`);
         const start = m.to === 0 ? 1 : m.from / m.to;
         if (fill !== null) tween(fill, [{ transform: `scaleX(${start})` }, { transform: "scaleX(1)" }], offset, m);
+      } else if (m.kind === "talkPop") {
+        // #168: the seat bubble pops with transform and opacity only; React has already drawn the static end state.
+        const bubble = d.root.querySelector(`${q("data-seat-id", m.id)} [data-talk]`);
+        if (bubble !== null) tween(bubble, [{ opacity: 0, transform: "scale(0.9)" }, { opacity: 1, transform: "scale(1)" }], offset, m);
       } else if (m.kind === "glide") {
         const seat = d.root.querySelector(q("data-seat-id", m.id));
         const now = boxAt(m);
