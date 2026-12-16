@@ -39,8 +39,8 @@ export const GRIDS: Record<Shape, string> = {
 /** Four hair/accessory variants, as extra hair pixels over the grid: none, left tuft, right tuft, both tufts. */
 export const VARIANTS: readonly (readonly (readonly [number, number])[])[] = [
   [],
-  [[1, 0], [2, 0], [1, 1]],
-  [[5, 0], [6, 0], [6, 1]],
+  [[1, 0], [2, 0], [0, 1]],
+  [[5, 0], [6, 0], [7, 1]],
   [[1, 0], [2, 0], [5, 0], [6, 0]],
 ];
 

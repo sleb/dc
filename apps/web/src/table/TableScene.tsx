@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useMotion } from "../motion/useMotion";
@@ -22,7 +22,7 @@ const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem]
  */
 export function TableScene({ header, table = true, children }: { header?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
-  const model = view === null || !table ? null : selectTable(view);
+  const model = useMemo(() => (view === null || !table ? null : selectTable(view)), [view, table]);
   const density = densityFor(model?.n ?? 0);
   const layout = model === null ? [] : layoutFor(model.n, model.viewerSlot);
   // 6.9's G6: at full density the green card is smaller and higher so the pool below it clears the viewer seat; compact keeps 6.6's.
@@ -31,10 +31,16 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
   const reduced = useReducedMotion();
-  const snapshot = model === null ? null : avatarTableOf(model);
+  const snapshot = useMemo(() => (model === null ? null : avatarTableOf(model)), [model]);
   const previousAvatars = useRef<ReturnType<typeof avatarTableOf> | null>(null);
-  const avatarStates = snapshot === null ? null : avatarStatesFor(previousAvatars.current, snapshot, reduced || Boolean(model?.layers.includes("pause")));
-  useLayoutEffect(() => void (previousAvatars.current = snapshot), [snapshot]);
+  const still = reduced || Boolean(model?.layers.includes("pause"));
+  const avatarStates = useMemo(
+    () => (snapshot === null ? null : avatarStatesFor(previousAvatars.current, snapshot, still)),
+    [snapshot, still],
+  );
+  useLayoutEffect(() => {
+    if (snapshot !== previousAvatars.current) previousAvatars.current = snapshot;
+  }, [snapshot]);
   const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
   // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause); on the over base the felt is the collapse (Scene over).
   const paused = active("pause");

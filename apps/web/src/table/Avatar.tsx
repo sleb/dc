@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { GRIDS, INK, phaseFor, spriteFor, VARIANTS } from "./sprite";
 import type { AvatarState } from "./avatarState";
 
@@ -17,7 +18,7 @@ export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: 
       data-loop={state.loop}
       {...(state.oneShot !== null && { "data-one-shot": state.oneShot })}
       aria-hidden="true"
-      style={{ width: size, height: size, animationDelay: `-${phaseFor(id)}ms` }}
+      style={{ width: size, height: size, "--avatar-delay": `-${phaseFor(id)}ms` } as CSSProperties}
       className={classes}
     >
       <svg aria-hidden="true" focusable="false" viewBox="0 0 8 8" width="100%" height="100%" shapeRendering="crispEdges" style={{ imageRendering: "pixelated" }} className="block h-full w-full">

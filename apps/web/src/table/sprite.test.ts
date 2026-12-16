@@ -71,6 +71,17 @@ describe("sprite (A1, #180)", () => {
     expect(source).not.toMatch(/\.(?:png|jpe?g|webp|gif)\b|data:image/i);
   });
 
+  test("hair variants never paint over a skin cell", () => {
+    for (const shape of SHAPES) {
+      const grid = shapes![shape]!;
+      for (const [vi, variant] of variants!.entries()) {
+        for (const [x, y] of variant) {
+          expect(grid[y! * 8 + x!], `${shape} variant ${vi} (${x},${y})`).not.toBe("S");
+        }
+      }
+    }
+  });
+
   test("the palette is eight distinct multi-tone palettes", () => {
     expect(PALETTE.length).toBeGreaterThanOrEqual(8);
     expect(new Set(PALETTE.map((p) => p.bg)).size).toBe(PALETTE.length);

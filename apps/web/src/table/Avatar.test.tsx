@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
+import { useState } from "react";
 import { renderGame } from "../../test/game";
+import { snap } from "../../test/fakes/fakeGameDeps";
 import { pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
 import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
 import { resetSessions } from "../session/sessionStore";
@@ -63,8 +65,25 @@ describe("pixel avatar tile (A5, #180)", () => {
       expect(tile.dataset["loop"]).toBe("idle");
       expect(tile.className).toContain("avatar-idle");
     }
-    const phases = new Set(all.map((t) => t.style.animationDelay));
+    const phases = new Set(all.map((t) => t.style.getPropertyValue("--avatar-delay")));
     expect(phases.size).toBeGreaterThan(1);
+    for (const tile of all) {
+      expect(tile.style.getPropertyValue("--avatar-delay")).toMatch(/^-\d+ms$/);
+      expect(tile.style.animationDelay).toBe("");
+      expect(tile.querySelector("svg")!.style.animationDelay).toBe("");
+    }
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    const style = document.createElement("style");
+    const block = css.slice(css.indexOf("@layer components"));
+    style.textContent = block.slice(block.indexOf("{") + 1, block.lastIndexOf("}")).replace(/@media[^{]+\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "");
+    document.head.appendChild(style);
+    try {
+      const svgDelays = new Set(all.map((t) => getComputedStyle(t.querySelector("svg")!).animationDelay));
+      expect(svgDelays.size).toBeGreaterThan(1);
+      for (const tile of all) expect(getComputedStyle(tile.querySelector("svg")!).animationDelay).toBe(getComputedStyle(tile).animationDelay);
+    } finally {
+      style.remove();
+    }
 
     const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
     await v.push(bump(next, 10));
@@ -75,6 +94,29 @@ describe("pixel avatar tile (A5, #180)", () => {
     await v.push(bump(tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] }), 11));
     expect(v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}'] [data-avatar]`)!.dataset["oneShot"]).toBeUndefined();
     expect(v.container.querySelector(`[data-seat-id='${pid(2)}'] [data-avatar]`)!.className).not.toContain("avatar-shot");
+    v.unmount();
+  });
+
+  test("a re-render with the same view keeps a one-shot until the next view", async () => {
+    let bumpRender!: () => void;
+    function Probe() {
+      const [tick, setTick] = useState(0);
+      bumpRender = () => setTick((n) => n + 1);
+      return <TableScene header={<p>Header {tick}</p>}><Screen id="probe"><h1>Probe</h1></Screen></TableScene>;
+    }
+    const v = await renderGame(<Probe />, null);
+    await v.push(tableView({ n: 4, phase: "LOBBY" }));
+    const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+    await v.push(bump(next, 10));
+    const tile = () => v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}'] [data-avatar]`)!;
+    expect(tile().dataset["oneShot"]).toBe("submit");
+    expect(tile().className).toContain("avatar-shot");
+    act(() => bumpRender());
+    expect(tile().dataset["oneShot"]).toBe("submit");
+    expect(tile().className).toContain("avatar-shot");
+    await v.push(bump(tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] }), 11));
+    expect(tile().dataset["oneShot"]).toBeUndefined();
+    expect(tile().className).not.toContain("avatar-shot");
     v.unmount();
   });
 });
@@ -108,6 +150,7 @@ describe("reduced motion avatars (A4, #180)", () => {
     const spies = installSpies();
     try {
       const v = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2], talk: { 1: "Nice" } });
+      const baseline = { timers: spies.timers, rafs: spies.rafs, animates: spies.animates, getAnimations: spies.getAnimations };
       const all = avatars(v.container);
       expect(all.length).toBe(4);
       for (const tile of all) {
@@ -117,13 +160,16 @@ describe("reduced motion avatars (A4, #180)", () => {
         expect(tile.hasAttribute("data-one-shot")).toBe(false);
       }
       const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [1, 2], talk: { 1: null } });
-      await v.push(bump(next, 10));
+      await act(async () => {
+        v.f.listener().next(snap(bump(next, 10)));
+      });
       for (const tile of avatars(v.container)) {
         expect(tile.dataset["loop"]).toBe("still");
         expect(tile.className).not.toContain("avatar-idle");
         expect(tile.hasAttribute("data-one-shot")).toBe(false);
       }
-      expect([spies.rafs, spies.animates, spies.getAnimations]).toEqual([0, 0, 0]);
+      expect([spies.timers - baseline.timers, spies.rafs - baseline.rafs, spies.animates - baseline.animates, spies.getAnimations - baseline.getAnimations]).toEqual([0, 0, 0, 0]);
+      expect([spies.animates, spies.getAnimations]).toEqual([0, 0]);
       v.unmount();
     } finally {
       spies.restore();
@@ -142,7 +188,7 @@ describe("reduced motion avatars (A4, #180)", () => {
     }
   });
 
-  test("the system media query also renders still frames and no animation call", async () => {
+  test("the system media query also renders still frames and no timer, frame or animation call across a transition", async () => {
     const real = window.matchMedia;
     window.matchMedia = ((query: string) => ({
       matches: query.includes("prefers-reduced-motion"),
@@ -153,11 +199,22 @@ describe("reduced motion avatars (A4, #180)", () => {
     const spies = installSpies();
     try {
       const v = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+      const baseline = { timers: spies.timers, rafs: spies.rafs, animates: spies.animates, getAnimations: spies.getAnimations };
       for (const tile of avatars(v.container)) {
         expect(tile.dataset["loop"]).toBe("still");
         expect(tile.className).not.toContain("avatar-idle");
         expect(tile.hasAttribute("data-one-shot")).toBe(false);
       }
+      const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [1, 2], talk: { 1: null } });
+      await act(async () => {
+        v.f.listener().next(snap(bump(next, 10)));
+      });
+      for (const tile of avatars(v.container)) {
+        expect(tile.dataset["loop"]).toBe("still");
+        expect(tile.className).not.toContain("avatar-idle");
+        expect(tile.hasAttribute("data-one-shot")).toBe(false);
+      }
+      expect([spies.timers - baseline.timers, spies.rafs - baseline.rafs, spies.animates - baseline.animates, spies.getAnimations - baseline.getAnimations]).toEqual([0, 0, 0, 0]);
       expect([spies.animates, spies.getAnimations]).toEqual([0, 0]);
       v.unmount();
     } finally {
@@ -172,5 +229,11 @@ describe("reduced motion avatars (A4, #180)", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce/);
     expect(css).toMatch(/avatar-idle|avatar-shot/);
     expect(css).toMatch(/\.avatar-tile\s*\{[^}]*box-shadow/);
+    expect(css).toMatch(/\.avatar-idle\s*\{[^}]*animation-delay:\s*var\(--avatar-delay\)/);
+    expect(css).toMatch(/\.avatar-idle svg\s*\{[^}]*animation-delay:\s*var\(--avatar-delay\)/);
+    expect(css).toMatch(/\.avatar-shot svg\s*\{[^}]*animation:\s*avatar-shot\b[^}]*var\(--avatar-delay\)/);
+    expect(css).toMatch(/\.avatar-shot svg\s*\{[^}]*animation-delay:\s*0s,\s*var\(--avatar-delay\)/);
+    expect(css).not.toMatch(/\.avatar-shot svg\s*\{[^}]*animation:\s*avatar-bob/);
+    expect(css).toMatch(/@keyframes avatar-shot\s*\{[^}]*scale/);
   });
 });
