@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { createGame, joinByCode, signInAsHost, type Created } from "./support/game";
+import { createGame, dismissResult, joinByCode, registryEntry, signInAsHost, type Created } from "./support/game";
 
 test.slow();
 
@@ -35,13 +35,7 @@ async function judgeReveal(pages: Page[]): Promise<Page> {
 }
 
 async function dismissResults(pages: Page[]): Promise<void> {
-  for (const p of pages) {
-    const panel = p.locator("[data-result]");
-    if (!(await panel.isVisible().catch(() => false))) continue;
-    // Scope to the panel: the Toast's dismiss button has the same name.
-    await panel.getByRole("button", { name: "Dismiss" }).click();
-    await expect(panel).toHaveCount(0);
-  }
+  for (const p of pages) await dismissResult(p);
 }
 
 const ROUND_SCREENS = ["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut"] as const;

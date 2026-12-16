@@ -1,5 +1,5 @@
 // What the specs do with the app, by what a person sees. The emulators' REST APIs stand in for the inbox and a clean slate.
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const PROJECT = "demo-deepcuts";
 export const LOBBY = '[data-screen="lobby"]';
@@ -135,6 +135,29 @@ export async function gameKeys(page: Page, gameId: string): Promise<{ local: str
       session: Object.keys(sessionStorage).filter(ours).sort(),
     };
   }, gameId);
+}
+
+/** Holds a visible result toast open with the pointer over it (LLD 7 section 7.1, #191), moving no focus. */
+export async function hoverResult(page: Page, timeout = 30_000): Promise<void> {
+  const result = page.locator("[data-result]");
+  await expect(result).toBeVisible({ timeout });
+  await result.hover();
+}
+
+/** Focuses the result toast's Dismiss so the countdown pauses while a slow scan or geometry check runs. */
+export async function holdResult(page: Page, timeout = 30_000): Promise<Locator> {
+  const result = page.locator("[data-result]");
+  await expect(result).toBeVisible({ timeout });
+  await result.getByRole("button", { name: "Dismiss" }).focus();
+  return result;
+}
+
+/** Dismiss the result (toast or Over's inline panel) if it is showing; an already auto-dismissed toast is success too. */
+export async function dismissResult(page: Page): Promise<void> {
+  const panel = page.locator("[data-result]");
+  if (!(await panel.isVisible().catch(() => false))) return;
+  await panel.getByRole("button", { name: "Dismiss" }).click({ timeout: 1000 }).catch(() => {});
+  await expect(panel).toHaveCount(0, { timeout: 4000 });
 }
 
 /** The remembered-games registry entry (IndexedDB `dc/games`), or null when cleanup removed it. */
