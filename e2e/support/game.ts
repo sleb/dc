@@ -156,7 +156,13 @@ export async function holdResult(page: Page, timeout = 30_000): Promise<Locator>
 export async function dismissResult(page: Page): Promise<void> {
   const panel = page.locator("[data-result]");
   if (!(await panel.isVisible().catch(() => false))) return;
-  await panel.getByRole("button", { name: "Dismiss" }).click({ timeout: 1000 }).catch(() => {});
+  try {
+    await panel.getByRole("button", { name: "Dismiss" }).click({ timeout: 1000 });
+  } catch (error) {
+    // Only the auto-dismiss race is tolerable: the click failed because the toast detached/got hidden under it. A
+    // covered or broken Dismiss while the panel is still attached must fail loudly.
+    if (await panel.count()) throw error;
+  }
   await expect(panel).toHaveCount(0, { timeout: 4000 });
 }
 
