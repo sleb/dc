@@ -1,11 +1,13 @@
-import { useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useMotion } from "../motion/useMotion";
 import { TableContext } from "../ui/TableContext";
+import { avatarStatesFor } from "./avatarState";
 import { Pool } from "./Pool";
 import { Seat } from "./Seat";
-import { selectTable } from "./selectTable";
+import { avatarTableOf, selectTable } from "./selectTable";
+import { useReducedMotion } from "./useReducedMotion";
 import { densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
 
 /** The square table box (#179): as wide as its container, capped at 480 px (`TABLE_BOX_PX.tablet`); the felt and the seat list share it. */
@@ -28,6 +30,11 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
+  const reduced = useReducedMotion();
+  const snapshot = model === null ? null : avatarTableOf(model);
+  const previousAvatars = useRef<ReturnType<typeof avatarTableOf> | null>(null);
+  const avatarStates = snapshot === null ? null : avatarStatesFor(previousAvatars.current, snapshot, reduced || Boolean(model?.layers.includes("pause")));
+  useLayoutEffect(() => void (previousAvatars.current = snapshot), [snapshot]);
   const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
   // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause); on the over base the felt is the collapse (Scene over).
   const paused = active("pause");
@@ -64,7 +71,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
         {model !== null && (
           <ol aria-label={t("table.players")} data-seat-list className={BOX}>
             {model.seats.map((seat) => (
-              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} dimmed={paused} />
+              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} dimmed={paused} avatar={avatarStates?.get(seat.id)} />
             ))}
           </ol>
         )}

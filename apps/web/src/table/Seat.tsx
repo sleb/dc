@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { t } from "../i18n/t";
 import { Avatar } from "./Avatar";
+import type { AvatarState } from "./avatarState";
 import { compactMarks, seatCaption } from "./seatCaption";
 import type { Base, SeatModel } from "./selectTable";
 import { METER_PX, SEAT_COMPACT_LINES_PX, SEAT_LINES_PX, seatHeightCss, seatWidthCss, type Density, type Point } from "./slots";
@@ -38,7 +39,7 @@ const FADE = "opacity-60 grayscale";
 const BADGE = "rounded border border-muted px-0.5 text-[10px] leading-3";
 
 /** One seat at the density `slots.ts` chose for the table (`densityFor`): the full seat for N 1 to 5, the compact plate above. */
-export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Base; at: Point; density?: Density; dimmed?: boolean }) {
+export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Base; at: Point; density?: Density; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   return density === "compact" ? <CompactSeat {...props} /> : <FullSeat {...props} />;
 }
 
@@ -46,7 +47,7 @@ export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Ba
  * The full seat: avatar, name, score, public status and the judge, leader and host markers, all as text so colour and motion are never the
  * only signal. A departed seat fades its avatar only, so its text keeps full contrast. It is placed by `at`, a percentage of the table box.
  */
-function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean }) {
+function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
   const style = {
     width: seatWidthCss("full"), height: seatHeightCss("full"),
@@ -77,7 +78,7 @@ function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: B
     >
       <div className="flex items-start gap-0.5" style={{ height: SEAT_LINES_PX.badges }}>
         <span className="flex shrink-0 flex-col items-center gap-px">
-          <span data-avatar-fade className={`${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={24} /></span>
+          <span data-avatar-fade className={`${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={24} state={avatar} /></span>
           {/* In the badge row's flow under the 24 px avatar: 24 + 1 + 12 = 37 px of the 38 px row, so it cannot reach the name line. */}
           {facedown && <span data-facedown aria-hidden="true" className={FACEDOWN} />}
         </span>
@@ -100,7 +101,7 @@ function FullSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: B
  * nor motion: a crown (judge) or check (played, finished) glyph where there is one, the badges and the caption as screen-reader text,
  * and a `title` that says it all. A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
  */
-function CompactSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean }) {
+function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
   const caption = seatCaption(seat, base);
   const { talk } = seat;
@@ -127,7 +128,7 @@ function CompactSeat({ seat, base, at, dimmed = false }: { seat: SeatModel; base
       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center overflow-hidden rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
-        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} /></span>
+        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} state={avatar} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg${dim ? " opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char]) => marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
         {marks.facedown && <span data-facedown aria-hidden="true" className={`absolute -left-2 bottom-0 ${FACEDOWN}`} />}

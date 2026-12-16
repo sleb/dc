@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { render } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
 import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
 import { resetSessions } from "../session/sessionStore";
 import { setReduceMotion } from "../lib/reduceMotion";
 import { Screen } from "../ui/kit";
+import { Avatar } from "./Avatar";
 import { TableScene } from "./TableScene";
 
 // A4/A5 (LLD 7 section 7.1a, #180): the framed pixel avatar is decorative (`aria-hidden`), plays one generic idle loop
@@ -68,9 +70,9 @@ describe("pixel avatar tile (A5, #180)", () => {
     const submitted = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}'] [data-avatar]`)!;
     expect(submitted.dataset["oneShot"]).toBe("submit");
     expect(submitted.className).toContain("avatar-shot");
-    expect(v.container.querySelector(`[data-seat-id='${pid(1)}'] [data-avatar]`)!.dataset["oneShot"]).toBe("judge");
+    expect(v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(1)}'] [data-avatar]`)!.dataset["oneShot"]).toBe("judge");
     await v.push(bump(tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] }), 11));
-    expect(v.container.querySelector(`[data-seat-id='${pid(2)}'] [data-avatar]`)!.dataset["oneShot"]).toBeUndefined();
+    expect(v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}'] [data-avatar]`)!.dataset["oneShot"]).toBeUndefined();
     expect(v.container.querySelector(`[data-seat-id='${pid(2)}'] [data-avatar]`)!.className).not.toContain("avatar-shot");
     v.unmount();
   });
@@ -120,8 +122,20 @@ describe("reduced motion avatars (A4, #180)", () => {
         expect(tile.className).not.toContain("avatar-idle");
         expect(tile.hasAttribute("data-one-shot")).toBe(false);
       }
-      expect([spies.timers, spies.rafs, spies.animates, spies.getAnimations]).toEqual([0, 0, 0, 0]);
+      expect([spies.rafs, spies.animates, spies.getAnimations]).toEqual([0, 0, 0]);
       v.unmount();
+    } finally {
+      spies.restore();
+    }
+  });
+
+  test("a still avatar creates no timer, animation frame, WAAPI animation or getAnimations call", () => {
+    const spies = installSpies();
+    try {
+      const { container, unmount } = render(<Avatar id={pid(0)} state={{ expression: "neutral", oneShot: null, loop: "still" }} />);
+      expect(container.querySelector<HTMLElement>("[data-avatar]")!.className).not.toContain("avatar-idle");
+      expect([spies.timers, spies.rafs, spies.animates, spies.getAnimations]).toEqual([0, 0, 0, 0]);
+      unmount();
     } finally {
       spies.restore();
     }

@@ -15,6 +15,8 @@
   --color-seat: #ffffff;
   --color-felt: #2f6b4a;
   --color-felt-edge: #143626;
+  --color-tile: #f5f1e6;
+  --color-tile-frame: #1a1a1a;
 }
 @layer base {
   :root {
@@ -33,6 +35,8 @@
     --color-seat: #1e1e1e;
     --color-felt: #235238;
     --color-felt-edge: #0b2016;
+    --color-tile: #1b1b18;
+    --color-tile-frame: #f2f2ee;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -45,6 +49,8 @@
       --color-seat: #1e1e1e;
       --color-felt: #235238;
       --color-felt-edge: #0b2016;
+      --color-tile: #1b1b18;
+      --color-tile-frame: #f2f2ee;
       color-scheme: dark;
     }
   }
@@ -69,6 +75,33 @@
     [data-seat] {
       left: var(--px);
       top: var(--py);
+    }
+  }
+  /* Avatars (#180): generic decorative idle loops and one-shots, controlled only by hook-rendered classes; the media query
+     is a defensive backstop. */
+  @keyframes avatar-bob {
+    50% { transform: translateY(-2px); }
+  }
+  @keyframes avatar-blink {
+    50% { opacity: .5; }
+  }
+  @keyframes avatar-shot {
+    45% { transform: translateY(-2px) scale(1.08); }
+  }
+  .avatar-idle {
+    animation: avatar-bob 1.6s steps(2) infinite;
+  }
+  .avatar-idle svg {
+    animation: avatar-blink 3.2s steps(2) infinite;
+  }
+  .avatar-shot svg {
+    animation: avatar-shot 450ms ease-out 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .avatar-idle,
+    .avatar-idle svg,
+    .avatar-shot svg {
+      animation: none !important;
     }
   }
 }

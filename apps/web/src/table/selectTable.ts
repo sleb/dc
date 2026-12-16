@@ -4,6 +4,7 @@
 // nothing private can reach a seat (the source guard in guard.test.ts enforces it).
 import type { GameViewLoose } from "@dc/contracts";
 import { isLeader, topScore } from "../game/leaders";
+import type { AvatarTable } from "./avatarState";
 import { assignSlots, viewerSlotOf } from "./slots";
 
 export type Base = "lobby" | "writing" | "submitting" | "judging" | "over";
@@ -101,5 +102,19 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
     green: view.round?.green ?? null, pool, ended: view.phase === "ENDED",
+  };
+}
+
+/** The neutral avatar snapshot (LLD 7 section 7.1a, #180): public seat fields with the emote string kept apart from its model name. */
+export function avatarTableOf(model: TableModel): AvatarTable {
+  return {
+    judgeId: model.judgeId,
+    seats: model.seats.map((s) => {
+      const { talk } = s;
+      return {
+        id: s.id, status: s.status, isJudge: s.isJudge, played: s.played, score: s.score,
+        gone: s.departure !== null || s.status === "left" || s.status === "removed", emote: talk,
+      };
+    }),
   };
 }
