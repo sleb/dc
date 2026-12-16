@@ -11,12 +11,13 @@ import * as stagingClient from "./staging-client";
 const PROJECT = "deepcuts-staging";
 const PROJECT_NUMBER = "123456789012";
 const APP_ID = `1:${PROJECT_NUMBER}:web:app-sentinel-8`;
+const APP_SUFFIX = "web:app-sentinel-8";
 const RESOURCE_ID = "sentinel-resource-id-3";
 const DEBUG_TOKEN = "sentinel-debug-token-1";
 const APP_CHECK_TOKEN = "sentinel-appcheck-token-4";
 const CREATED_NAME = `projects/${PROJECT_NUMBER}/apps/${APP_ID}/debugTokens/${RESOURCE_ID}`;
 const ADMIN_HEADERS = { Authorization: "Bearer fake-admin-token", "x-goog-user-project": PROJECT };
-const ALL_SENTINELS = [DEBUG_TOKEN, CREATED_NAME, RESOURCE_ID, APP_ID, PROJECT_NUMBER];
+const ALL_SENTINELS = [DEBUG_TOKEN, CREATED_NAME, RESOURCE_ID, APP_ID, APP_SUFFIX, PROJECT_NUMBER];
 
 const fakeRoot = mkdtempSync(join(tmpdir(), "staging-client-"));
 const fakeBin = join(fakeRoot, "bin");
@@ -166,7 +167,7 @@ test("SC3 failed register and exchange redact the debug token, app id and projec
   expect(registered.ok).toBe(false);
   if (!registered.ok) {
     const text = errorMessage(registered.error);
-    for (const sentinel of [DEBUG_TOKEN, APP_ID, PROJECT_NUMBER]) expect(text).not.toContain(sentinel);
+    for (const sentinel of [DEBUG_TOKEN, APP_ID, APP_SUFFIX, PROJECT_NUMBER]) expect(text).not.toContain(sentinel);
     expect(text).toContain("<redacted>");
   }
 
@@ -181,7 +182,7 @@ test("SC3 failed register and exchange redact the debug token, app id and projec
   expect(exchanged.ok).toBe(false);
   if (!exchanged.ok) {
     const text = errorMessage(exchanged.error);
-    for (const sentinel of [DEBUG_TOKEN, APP_ID, PROJECT_NUMBER]) expect(text).not.toContain(sentinel);
+    for (const sentinel of [DEBUG_TOKEN, APP_ID, APP_SUFFIX, PROJECT_NUMBER]) expect(text).not.toContain(sentinel);
     expect(text).toContain("<redacted>");
   }
 });
