@@ -11,6 +11,8 @@ test.slow();
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
 
 test("four seats fit the table at both viewports and pass axe in both schemes", async ({ page, device }) => {
+  // #196 slice-gate fix: the 120 px full-seat stack fits exactly, so geometry reads must not race the idle avatar-bob animation.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const [ana, sam, lee] = [await device(), await device(), await device()];
@@ -20,6 +22,7 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
   await expect(page.locator("[data-table-scene]")).toBeVisible();
   const seats = page.locator("ol[aria-label='Seats at the table'] > li");
   await expect(seats).toHaveCount(4);
+  await settled(page);
   // The project's own viewport, then a 360 px phone: the side seats of four must stay inside the box and the page.
   const fits = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -287,6 +290,8 @@ test("reduced motion keeps thinking and played-waiting poses as still frames wit
 // E2 (#179): six and ten players draw compact plates at 360x800: no clipped plate, no overlap, nothing wider than the viewport, axe in both schemes.
 test("six and ten compact seats fit a 360 px phone and pass axe in both schemes", async ({ page, device }) => {
   test.setTimeout(240_000);
+  // #196 slice-gate fix: measure the static 32 px compact layout, not the animated idle tile.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
@@ -297,6 +302,7 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
     const seats = page.locator("ol[aria-label='Seats at the table'] > li");
     await expect(seats).toHaveCount(count);
     await expect(page.locator("ol[aria-label='Seats at the table'] > li[data-density='compact']")).toHaveCount(count);
+    await settled(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
     const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
@@ -568,8 +574,9 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
 });
 
 // #195 (LLD 7 section 7.1a): at 844x390 landscape the N=4 table column keeps 16 px on the right (landscape:pr-4) and the strip,
-// felt, surface and every seat stay at least 8 px from the viewport edges with no sideways scroll.
-test("landscape 844x390 N=4 keeps the right gutter and seat edges 8 px clear (#195)", async ({ page, device }) => {
+// felt, surface and every seat keep at least 8 px horizontal clearance from the left/right viewport edges with no sideways
+// scroll. Vertical scrolling is the known landscape-phone limit (#206/6.12), so vertical viewport-edge clearance is not asserted.
+test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 px clear (#195)", async ({ page, device }) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   for (const name of ["Ana", "Sam", "Lee"]) await joinByCode(await device(), game.code, name);
@@ -612,16 +619,12 @@ test("landscape 844x390 N=4 keeps the right gutter and seat edges 8 px clear (#1
   expect(Math.abs((read.width - read.felt!.right) - 16), "landscape right gutter").toBeLessThanOrEqual(1);
   for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
     expect(box.left, `${nameOf} left`).toBeGreaterThanOrEqual(8);
-    expect(box.top, `${nameOf} top`).toBeGreaterThanOrEqual(8);
     expect(read.width - box.right, `${nameOf} right`).toBeGreaterThanOrEqual(8);
-    expect(read.height - box.bottom, `${nameOf} bottom`).toBeGreaterThanOrEqual(8);
   }
   expect(read.seats).toHaveLength(4);
   read.seats.forEach((box, i) => {
     expect(box.left, `seat ${i} left`).toBeGreaterThanOrEqual(8);
-    expect(box.top, `seat ${i} top`).toBeGreaterThanOrEqual(8);
     expect(read.width - box.right, `seat ${i} right`).toBeGreaterThanOrEqual(8);
-    expect(read.height - box.bottom, `seat ${i} bottom`).toBeGreaterThanOrEqual(8);
   });
 });
 
