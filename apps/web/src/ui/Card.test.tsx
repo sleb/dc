@@ -13,7 +13,7 @@ describe("Card", () => {
     expect(r.textContent).toContain("RED");
     expect(r.querySelector("[data-glyph]")).not.toBeNull();
     expect(r.className).toContain("rounded-lg");
-    expect(r.className).not.toContain("rounded-none");
+    expect(r.className).not.toContain("rounded-" + "none");
     expect(r.className).toContain("min-h-[88px]");
     expect(r.className).toContain("whitespace-normal");
     expect(r.className).not.toContain("truncate");

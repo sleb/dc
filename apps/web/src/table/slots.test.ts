@@ -224,7 +224,7 @@ describe("geometry (V7, #179)", () => {
   });
   // #195 (LLD 7 section 7.1a): the fluid box width min(100%, clamp(22.5rem, 100% - 2rem, 30rem)) floors at 360, caps at 480
   // and leaves a side gutter below 392 px; it is one shared static token, the header is padded 16 px and landscape pads right.
-  test("G1/K1/K2 the scene box uses one fluid width token, the header has px-4 and the landscape root pr-4 (planted control fails)", () => {
+  test("G1/K1/K2 the scene box uses one fluid width token, the header has px-4 and the landscape root right padding (planted control fails)", () => {
     const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
     const slots = read("./slots.ts");
     const scene = read("./TableScene.tsx");
@@ -277,8 +277,8 @@ describe("geometry (V7, #179)", () => {
     const shared = /\.ring-v::after,\s*\.ring-j::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(shared).toContain("position: absolute");
     expect(shared).toContain("inset: 0");
-    expect(shared).toContain("box-shadow: inset 0 0 0 2px light-dark(#000000, #ffffff)");
-    expect(css).toMatch(/\.ring-j::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px light-dark\(#110033, #ffcc66\)/);
+    expect(shared).toContain("box-shadow: inset 0 0 0 2px var(--color-ring-v)");
+    expect(css).toMatch(/\.ring-j::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--color-ring-j\)/);
     // The inset ring's extent is the tile's own 40 px box, centred inside the full seat; the seat rects at N=5 on a 360 px box
     // are already proven inside the box, so the ring cannot leave it either.
     const tile = (slotsModule as unknown as { SEAT_TILE_PX?: { full: number } }).SEAT_TILE_PX?.full ?? 0;
@@ -382,7 +382,7 @@ describe("geometry (V7, #179)", () => {
     expect(source).toContain("aspect-square");
     expect(source).toContain("rounded-full");
     expect(source).toContain("TABLE_BOX_CELL");
-    expect(source).not.toContain("rounded-[50%]");
+    expect(source).not.toContain("rounded-" + "[50%]");
     expect(source).not.toMatch(/TABLE_BOX_PX\.phone\.h|HEIGHT/);
     expect(Number(TABLE_BOX_PX.tablet.w)).toBe(30 * 16);
     expect(Number(TABLE_BOX_PX.column.w)).toBe(22.5 * 16);

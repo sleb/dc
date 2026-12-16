@@ -17,6 +17,8 @@
   --color-felt-edge: #143626;
   --color-tile: #f5f1e6;
   --color-tile-frame: #1a1a1a;
+  --color-ring-v: #000000;
+  --color-ring-j: #110033;
 }
 @layer base {
   :root {
@@ -37,6 +39,8 @@
     --color-felt-edge: #0b2016;
     --color-tile: #1b1b18;
     --color-tile-frame: #f2f2ee;
+    --color-ring-v: #ffffff;
+    --color-ring-j: #ffcc66;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -51,6 +55,8 @@
       --color-felt-edge: #0b2016;
       --color-tile: #1b1b18;
       --color-tile-frame: #f2f2ee;
+      --color-ring-v: #ffffff;
+      --color-ring-j: #ffcc66;
       color-scheme: dark;
     }
   }
@@ -69,18 +75,18 @@
   .tbl {
     width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem));
   }
-  /* Full-seat viewer/judge ring (#196): a 2 px inset pseudo-element inside the 40 px tile (no geometry extension); the
-     scheme-aware light-dark colours contrast the green felt and the tile in both schemes. */
+  /* Full-seat viewer/judge ring (#196): a 2 px inset pseudo-element inside the 40 px tile (no geometry extension) whose
+     scheme-aware tokens contrast the green felt and the tile in light and dark. */
   .ring-v::after,
   .ring-j::after {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: 6px;
-    box-shadow: inset 0 0 0 2px light-dark(#000000, #ffffff);
+    box-shadow: inset 0 0 0 2px var(--color-ring-v);
   }
   .ring-j::after {
-    box-shadow: inset 0 0 0 2px light-dark(#110033, #ffcc66);
+    box-shadow: inset 0 0 0 2px var(--color-ring-j);
   }
   /* Avatars (#180): generic decorative idle loops and one-shots, controlled only by hook-rendered classes; the media query
      is a defensive backstop. */
