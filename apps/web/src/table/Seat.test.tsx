@@ -109,6 +109,8 @@ describe("full seat (#196, V3)", () => {
     expect(caption.className).toContain("bg-seat");
     expect(caption.className).toContain("text-[10px]");
     expect(caption.className).toContain("leading-3");
+    // #196 review: no horizontal padding on the 79.2 px bubble, so Removed, card withdrawn fits two lines in Chromium.
+    expect(caption.className).not.toMatch(/(^|\s)px-/);
     expect(caption.parentElement!.style.height).toBe(`${SEAT_LINES_PX.caption}px`);
     const badges = li.querySelector<HTMLElement>("[data-badges]")!;
     expect([...badges.children].map((b) => b.textContent)).toEqual(["Judge", "Leader", "Host"]);

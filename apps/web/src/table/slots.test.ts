@@ -580,17 +580,35 @@ describe("felt green card (G1, G2, #190)", () => {
 });
 
 // V4 (#196; LLD 7 section 7.1a, Seat model): every shipped full-seat caption wraps to at most two 10/12 px lines inside the
-// narrowest full-seat bubble (a 360 px table box), with a conservative glyph model; overlong text overflows. Badge chips
-// wrap into at most two 12 px rows with a 1 px gap to fit the 25 px slot.
+// narrowest full-seat bubble (a 360 px table box), with a glyph model calibrated against real headless Chromium 10 px widths
+// in the app font stack; overlong text and the old horizontally padded bubble overflow. Badge chips wrap into at most two
+// 12 px rows with a 1 px gap to fit the 25 px slot.
 describe("full-seat caption and badge fit (V4, #196)", () => {
-  /** Conservative glyph widths at 10 px system sans: wide letters 8 px, capitals 6.5, narrow 3, other 5.5, space 3. */
-  const charWidth = (ch: string): number => ("mwMW".includes(ch) ? 8 : ch === " " ? 3 : "iljtfrI".includes(ch) ? 3 : /[A-Z]/.test(ch) ? 6.5 : 5.5);
+  // Per-character widths measured in headless Chromium at 10 px with the app font stack (macOS system sans), each rounded up
+  // to the next 0.25 px; the summed per-character width is conservative over the shaped phrase width. Unknown glyphs get 10 px.
+  const CHAR_PX: Record<string, number> = {
+    " ": 3, "!": 3.25, ",": 3.25, "0": 6.5, "1": 5, "…": 8.25, "✓": 9,
+    A: 5.75, C: 7.5, D: 7.5, F: 6, G: 7.75, H: 7.75, J: 5.5, L: 6, N: 7.75, O: 8, P: 6.5, R: 6.75, T: 6.5, W: 10,
+    a: 5.75, c: 5.75, d: 6.5, e: 6, f: 3.75, g: 6.25, h: 6.25, i: 2.75, k: 5.75, l: 2.75, m: 9, n: 6, o: 6.25, p: 6.25,
+    r: 4, s: 5.5, t: 3.75, u: 6, v: 5.75, w: 8, x: 5.5, y: 5.75,
+  };
+  // Real shaped phrase widths from the same Chromium measurement, used to prove the glyph model never undercounts them.
+  const MEASURED_PHRASE_PX: Record<string, number> = {
+    "Joined": 32.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
+    "\u2713 Finished writing": 87.9248046875, "Thinking": 41.2939453125, "Played": 31.9970703125, "Choosing": 45.4296875,
+    "Waiting": 36.0302734375, "Dealt in next round": 91.240234375, "Left": 18.8671875, "Removed": 44.4140625,
+    "Left, card withdrawn": 98.7890625, "Removed, card withdrawn": 124.3359375, "Ha!": 16.4013671875, "Nice": 21.669921875,
+    "Ouch": 25.498046875, "Hmm\u2026": 33.33984375, "Hurry up": 42.138671875, "Good luck": 48.681640625, "Wow": 22.998046875,
+    "GG": 15.166015625, "Judge": 29.7509765625, "Leader": 33.0322265625, "Host": 22.6171875,
+  };
+  const charWidth = (ch: string): number => CHAR_PX[ch] ?? 10;
+  const textWidth = (text: string): number => [...text].reduce((sum, ch) => sum + charWidth(ch), 0);
   const wrapLines = (text: string, width: number): number => {
     let lines = 1;
     let used = 0;
     const space = charWidth(" ");
     for (const word of text.split(" ")) {
-      const wordWidth = [...word].reduce((sum, ch) => sum + charWidth(ch), 0);
+      const wordWidth = textWidth(word);
       if (used > 0 && used + space + wordWidth <= width) {
         used += space + wordWidth;
         continue;
@@ -614,7 +632,8 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
     }
     return lines;
   };
-  const bubbleInner = Math.min(SEAT_PX.w, SEAT_FRACTION * 360) - 8; // px-1 on both sides at the narrowest 360 px box
+  const bubbleInner = Math.min(SEAT_PX.w, SEAT_FRACTION * 360); // 79.2 px: the caption bubble has no horizontal padding
+  const OLD_BUBBLE_INNER = bubbleInner - 8; // the old px-1 on both sides
   const captions = [
     t("table.joined"),
     t("table.writing"),
@@ -632,22 +651,28 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
     t("table.removedWithdrawn"),
     ...TALK_EMOTES,
   ];
-  test("every shipped full-seat caption wraps to at most two lines at 10/12 px; the longest are pinned at two", () => {
-    expect(bubbleInner).toBeCloseTo(71.2, 5);
-    for (const caption of captions) expect(wrapLines(caption, bubbleInner), caption).toBeLessThanOrEqual(2);
-    for (const pinned of ["Removed, card withdrawn", "Dealt in next round", "\u2713 Finished writing", "Hmm\u2026"]) {
-      expect(captions, pinned).toContain(pinned);
-      expect(wrapLines(pinned, bubbleInner), `pinned ${pinned}`).toBeLessThanOrEqual(2);
+  test("the wrap model is calibrated conservatively against measured headless Chromium 10 px widths", () => {
+    for (const caption of captions) {
+      expect(MEASURED_PHRASE_PX[caption], caption).toBeDefined();
+      expect(textWidth(caption), caption).toBeGreaterThanOrEqual(MEASURED_PHRASE_PX[caption]!);
     }
-    expect(wrapLines("Removed, card withdrawn", bubbleInner)).toBe(2);
-    expect(wrapLines("Dealt in next round", bubbleInner)).toBe(2);
-    expect(wrapLines("\u2713 Finished writing", bubbleInner)).toBe(2);
   });
-  test("negative control: an overlong caption overflows the two-line bubble", () => {
+  test("every shipped full-seat caption wraps to at most two lines at 10/12 px; the longest are pinned at two", () => {
+    expect(bubbleInner).toBeCloseTo(79.2, 5);
+    for (const caption of captions) expect(wrapLines(caption, bubbleInner), caption).toBeLessThanOrEqual(2);
+    for (const pinned of ["Removed, card withdrawn", "Dealt in next round", "\u2713 Finished writing"]) {
+      expect(captions, pinned).toContain(pinned);
+      expect(wrapLines(pinned, bubbleInner), `pinned ${pinned}`).toBe(2);
+    }
+    expect(wrapLines("Hmm\u2026", bubbleInner)).toBeLessThanOrEqual(2);
+  });
+  test("negative controls: the old 71.2 px padded bubble clips Removed, card withdrawn to three lines and an overlong caption overflows the new bubble", () => {
+    expect(wrapLines("Removed, card withdrawn", bubbleInner)).toBe(2);
+    expect(wrapLines("Removed, card withdrawn", OLD_BUBBLE_INNER)).toBeGreaterThan(2);
     expect(wrapLines("Removed, card withdrawn and dealt in next round", bubbleInner)).toBeGreaterThan(2);
   });
   test("judge, leader and host chips wrap into two 12 px rows plus a 1 px gap in the 25 px badge slot", () => {
-    const chipWidth = (text: string) => [...text].reduce((sum, ch) => sum + charWidth(ch), 0) + 8; // px-1 on both sides, no vertical border
+    const chipWidth = (text: string) => textWidth(text) + 8; // px-1 on both sides, no vertical border
     const rows = (widths: number[]): number => {
       let count = 1;
       let used = 0;
