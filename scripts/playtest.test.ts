@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
@@ -6,7 +6,7 @@ import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
 import { ViewDocLooseSchema } from "../packages/contracts/src/view";
 import { GID, P1, P3, gameViews, roundDocs, viewDocs } from "../packages/contracts/test/fixtures/view";
 import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main, processAlive } from "./playtest";
-import type { PlaytestDeps } from "./playtest";
+import type { PlaytestDeps, StateIO } from "./playtest";
 import type { CallResult } from "./staging-client";
 
 // P1 to P9 (issue #111), P10 (#117) and P12 (#131): the seat CLI decides what to send, what to store and what to print, so that is tested here with
@@ -76,6 +76,11 @@ function harness(over: Partial<PlaytestDeps> = {}, replies: Record<string, CallR
         return true;
       },
       remove: async (path) => void files.delete(path),
+      removeIf: async (path, expected) => {
+        if (files.get(path) !== expected) return false;
+        files.delete(path);
+        return true;
+      },
       list: async (dir) => [...files.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)),
     },
     registerDebugToken: async (token, onRegistered) => {
@@ -149,7 +154,7 @@ test("P1 a refused project exits 2 before any effect, for every subcommand", asy
   };
   const none: Partial<PlaytestDeps> = {
     registerDebugToken: boom, exchangeDebugToken: boom, call: boom, signInWithCustomToken: boom, refreshIdToken: boom, readViewDoc: boom, readRoundDoc: boom, listDebugTokens: boom, deleteDebugToken: boom,
-    state: { read: boom, write: boom, create: boom, remove: boom, list: boom },
+    state: { read: boom, write: boom, create: boom, remove: boom, removeIf: boom, list: boom },
   };
   for (const argv of [["join", "--game", GID, "--name", "Bot"], ["view"], ["view", "--brief"], ["command", "leave"], ["rejoin"], ["leave"], ["leave", "--all"], ["round", "--n", "2"], ["cleanup"], ["cleanup", "--all"]]) {
     const { code, text } = await run([...argv, "--project", "deepcuts-prod"], none);
@@ -1006,9 +1011,9 @@ const subcommands: { argv: string[]; seed?: Record<string, string>; over?: Parti
   { argv: ["round", "--n", "2", "--seat", "s1"], seed: withSession },
   { argv: ["round", "--seat", "s1"], seed: withSession },
   { argv: ["leave", "--seat", "s1"], seed: withSession },
-  { argv: ["leave", "--all"], seed: withSession },
+  { argv: ["leave", "--all", "--force"], seed: withSession },
   { argv: ["cleanup"] },
-  { argv: ["cleanup", "--all"], seed: withSession },
+  { argv: ["cleanup", "--all", "--force"], seed: withSession },
 ];
 const failures: [string, Partial<PlaytestDeps>][] = [
   ["nothing", {}],
@@ -1452,7 +1457,7 @@ test("T5 leave --all and cleanup --all refuse over stored states: one playtest s
     const boom = (): never => {
       throw new Error("an effect ran during the --all refusal");
     };
-    h.deps.state = { ...h.deps.state, write: boom, create: boom, remove: boom };
+    h.deps.state = { ...h.deps.state, write: boom, create: boom, remove: boom, removeIf: boom };
     h.deps.registerDebugToken = boom;
     h.deps.exchangeDebugToken = boom;
     h.deps.call = boom;
@@ -1513,12 +1518,19 @@ test("T6 leave --all --force and cleanup --all --force perform today's behavior 
   expect([...singleClean.h.files.keys()]).toEqual([]);
   expect(JSON.parse(singleClean.h.out.join("\n"))).toEqual({ ok: true, removedSeats: ["s1"], deletedDebugTokens: 0 });
 
-  const bare = await run(["cleanup", "--force"]);
-  expect(bare.code).toBe(2);
-  expect(bare.h.calls).toEqual([]);
-  expect(bare.h.events).toEqual([]);
-  expect([...bare.h.files.keys()]).toEqual([]);
-  expect(bare.h.err.join("")).toContain("--force");
+  for (const argv of [
+    ["cleanup", "--force"],
+    ["leave", "--force"],
+    ["cleanup", "--force", "--state", "/state/other.json"],
+    ["leave", "--force", "--state", "/state/other.json"],
+  ]) {
+    const bare = await run(argv);
+    expect(`${argv.join(" ")}: ${bare.code}`).toBe(`${argv.join(" ")}: 2`);
+    expect(bare.h.calls).toEqual([]);
+    expect(bare.h.events).toEqual([]);
+    expect([...bare.h.files.keys()]).toEqual([]);
+    expect(bare.h.err.join("")).toContain("--force");
+  }
 
   for (const argv of [["view", "--force"], ["join", "--force"], ["command", "redraw", "--force"], ["rejoin", "--force"]]) {
     const r = await run([...argv, "--seat", "s1"], {}, {}, withSession);
@@ -1568,6 +1580,24 @@ test("T8 lock contention, --all refusal and force failure output is redacted; le
   for (const secret of ALL) expect(`${secret}:${echoed.text.includes(secret)}`).toBe(`${secret}:false`);
   expect(echoed.text).toContain("<redacted>");
 
+  const old = new Date(NOW - 60 * 60 * 1000).toISOString();
+  const cleanupLeak = `DELETE /v1/${DELETE_IDS.resourceName} answered 404 Debug token resource ${DELETE_IDS.resourceId} for app ${DELETE_IDS.appId} in project ${DELETE_IDS.projectNumber}`;
+  const cleanupEchoed = await run(
+    ["cleanup", "--all", "--force"],
+    {
+      listDebugTokens: async () => [{ name: DELETE_IDS.resourceName, displayName: `playtest-${old}` }],
+      deleteDebugToken: async () => { throw new Error(cleanupLeak); },
+    },
+    {},
+    { "/state/s1.json": SESSION },
+  );
+  expect(cleanupEchoed.code).toBe(1);
+  expect(cleanupEchoed.h.files.has("/state/s1.json")).toBe(false);
+  for (const sentinel of [DELETE_IDS.resourceName, DELETE_IDS.resourceId, DELETE_IDS.appId, DELETE_IDS.appSuffix, DELETE_IDS.projectNumber]) {
+    expect(cleanupEchoed.text).not.toContain(sentinel);
+  }
+  expect(cleanupEchoed.text).toContain("<redacted>");
+
   const pendingText = JSON.stringify({ v: 1, project: PROJECT, joinKey: SECRETS.joinKey, joinTarget: "bcdf", joinName: "Bot" });
   for (const [label, over] of [
     ["register", { registerDebugToken: async () => { throw new Error(`ECONNRESET token ${SECRETS.debug}`); } }],
@@ -1591,4 +1621,247 @@ test("T8 lock contention, --all refusal and force failure output is redacted; le
   expect(success.h.files.has("/state/s1.json")).toBe(false);
   expect(success.h.events).toEqual([`register:${SECRETS.debug}`, `exchange:${SECRETS.debug}`, "release"]);
   expect(JSON.parse(success.h.out.join("\n"))).toEqual({ ok: true, seat: "s1", left: false, note: "no seat was held; removed the pending join" });
+});
+
+test("T9 StateIO.removeIf removes only the expected record and leaves no quarantine file; stale takeover race lets only one contender proceed and the other re-reads and refuses the fresh lock", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "playtest-removeif-"));
+  const io = fsStateIO();
+  try {
+    const path = join(dir, "x.lock");
+    expect(typeof io.removeIf).toBe("function");
+    await io.write(path, "a");
+    expect(await io.removeIf(path, "b")).toBe(false);
+    expect(await io.read(path)).toBe("a");
+    expect(await io.list(dir)).toEqual(["x.lock"]);
+    expect(await io.removeIf(path, "a")).toBe(true);
+    expect(await io.read(path)).toBeNull();
+    expect(await io.removeIf(path, "a")).toBe(false);
+    expect(await io.list(dir)).toEqual([]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  const raceDir = await mkdtemp(join(tmpdir(), "playtest-stale-race-"));
+  try {
+    await io.write(join(raceDir, "s1.json"), SESSION);
+    const stale = lockJson(123, "host-a", 1);
+    await io.write(join(raceDir, "s1.lock"), stale);
+    const lockPath = join(raceDir, "s1.lock");
+    const readCaptured = deferred();
+    const resumeRead = deferred();
+    let paused = false;
+    const stateA: StateIO = {
+      ...io,
+      read: async (path) => {
+        const text = await io.read(path);
+        if (path === lockPath && !paused) {
+          paused = true;
+          readCaptured.resolve();
+          await resumeRead.promise;
+        }
+        return text;
+      },
+    };
+    const bInside = deferred();
+    const releaseB = deferred();
+    const alive = (pid: number): boolean => pid === 224;
+    const a = harness({ stateDir: raceDir, state: stateA, pid: 223, host: "host-a", alive });
+    const b = harness({
+      stateDir: raceDir,
+      state: io,
+      pid: 224,
+      host: "host-a",
+      alive,
+      readViewDoc: async () => {
+        bInside.resolve();
+        await releaseB.promise;
+        return { status: 200, doc: viewDocs["playerNoDraftRegion"] };
+      },
+    });
+    let runA: Promise<number> | undefined;
+    let runB: Promise<number> | undefined;
+    try {
+      runA = main(["view", "--seat", "s1"], a.deps);
+      await readCaptured.promise;
+      runB = main(["view", "--seat", "s1"], b.deps);
+      await bInside.promise;
+      const freshLock = await io.read(lockPath);
+      expect(freshLock).not.toBeNull();
+      resumeRead.resolve();
+      expect(await runA).toBe(1);
+      expect(a.err).toHaveLength(1);
+      expect(a.err[0]).toContain("seat s1 is in use by 224");
+      expect(a.calls).toEqual([]);
+      expect(await io.read(lockPath)).toBe(freshLock);
+      releaseB.resolve();
+      expect(await runB).toBe(0);
+      expect(await io.read(lockPath)).toBeNull();
+    } finally {
+      resumeRead.resolve();
+      releaseB.resolve();
+      if (runA !== undefined) await runA.catch(() => 1);
+      if (runB !== undefined) await runB.catch(() => 1);
+    }
+  } finally {
+    await rm(raceDir, { recursive: true, force: true });
+  }
+});
+
+test("T9b two --force contenders that read the same live lock let only one proceed; the loser re-reads and refuses the winner's fresh lock", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "playtest-force-race-"));
+  const io = fsStateIO();
+  const lockPath = join(dir, "s1.lock");
+  try {
+    await io.write(join(dir, "s1.json"), SESSION);
+    await io.write(lockPath, lockJson(999, "host-a", 1));
+    const readCaptured = deferred();
+    const resumeRead = deferred();
+    let paused = false;
+    const stateA: StateIO = {
+      ...io,
+      read: async (path) => {
+        const text = await io.read(path);
+        if (path === lockPath && !paused) {
+          paused = true;
+          readCaptured.resolve();
+          await resumeRead.promise;
+        }
+        return text;
+      },
+    };
+    const bInside = deferred();
+    const releaseB = deferred();
+    const alive = (pid: number): boolean => pid === 999 || pid === 224;
+    const a = harness({ stateDir: dir, state: stateA, pid: 223, host: "host-a", alive });
+    const b = harness({
+      stateDir: dir,
+      state: io,
+      pid: 224,
+      host: "host-a",
+      alive,
+      call: async () => {
+        bInside.resolve();
+        await releaseB.promise;
+        return commanded;
+      },
+    });
+    let runA: Promise<number> | undefined;
+    let runB: Promise<number> | undefined;
+    try {
+      runA = main(["leave", "--seat", "s1", "--force"], a.deps);
+      await readCaptured.promise;
+      runB = main(["leave", "--seat", "s1", "--force"], b.deps);
+      await bInside.promise;
+      const freshLock = await io.read(lockPath);
+      expect(freshLock).not.toBeNull();
+      resumeRead.resolve();
+      expect(await runA).toBe(1);
+      expect(a.err).toHaveLength(1);
+      expect(a.err[0]).toContain("seat s1 is in use by 224");
+      expect(a.calls).toEqual([]);
+      expect(await io.read(lockPath)).toBe(freshLock);
+      releaseB.resolve();
+      expect(await runB).toBe(0);
+      expect(await io.read(lockPath)).toBeNull();
+    } finally {
+      resumeRead.resolve();
+      releaseB.resolve();
+      if (runA !== undefined) await runA.catch(() => 1);
+      if (runB !== undefined) await runB.catch(() => 1);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("T10 releaseLock removes only the content it read: a lock swapped after release's read and before its remove is left untouched", async () => {
+  const replacement = lockJson(9999, "replacement-host", 2);
+  const h = harness();
+  h.files.set("/state/s1.json", SESSION);
+  const base = h.deps.state;
+  const readCaptured = deferred();
+  const resume = deferred();
+  let paused = false;
+  h.deps.state = {
+    ...base,
+    read: async (path) => {
+      const text = await base.read(path);
+      if (path === "/state/s1.lock" && !paused) {
+        paused = true;
+        readCaptured.resolve();
+        await resume.promise;
+      }
+      return text;
+    },
+  };
+  const run = main(["view", "--seat", "s1"], h.deps);
+  await readCaptured.promise;
+  h.files.set("/state/s1.lock", replacement);
+  resume.resolve();
+  expect(await run).toBe(0);
+  expect(h.files.get("/state/s1.lock")).toBe(replacement);
+});
+
+test("T11 cleanup's stale-lock sweep removes only the classified stale content: a fresh live lock replaced between sweep's read and remove is left untouched", async () => {
+  const stale = lockJson(100, "test-host", 1);
+  const fresh = lockJson(111, "test-host", 2);
+  const h = harness({ alive: (pid) => pid === 111 });
+  h.files.set("/state/dead.lock", stale);
+  const base = h.deps.state;
+  const readCaptured = deferred();
+  const resume = deferred();
+  let paused = false;
+  h.deps.state = {
+    ...base,
+    read: async (path) => {
+      const text = await base.read(path);
+      if (path === "/state/dead.lock" && !paused) {
+        paused = true;
+        readCaptured.resolve();
+        await resume.promise;
+      }
+      return text;
+    },
+  };
+  const run = main(["cleanup"], h.deps);
+  await readCaptured.promise;
+  h.files.set("/state/dead.lock", fresh);
+  resume.resolve();
+  expect(await run).toBe(0);
+  expect(h.files.get("/state/dead.lock")).toBe(fresh);
+});
+
+test("T12 StateIO.create removes its temp file when write or chmod fails", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "playtest-create-fail-"));
+  try {
+    const failingWrite = fsStateIO({
+      writeFile: async (path, text, opts) => {
+        await writeFile(path, text, opts);
+        throw new Error("write failed");
+      },
+    });
+    await expect(failingWrite.create(join(dir, "a.lock"), "one")).rejects.toThrow("write failed");
+    expect(await failingWrite.list(dir)).toEqual([]);
+
+    const failingChmod = fsStateIO({
+      chmod: async () => {
+        throw new Error("chmod failed");
+      },
+    });
+    await expect(failingChmod.create(join(dir, "b.lock"), "two")).rejects.toThrow("chmod failed");
+    expect(await failingChmod.list(dir)).toEqual([]);
+
+    const io = fsStateIO();
+    const ro = join(dir, "ro");
+    await io.write(join(ro, "placeholder"), "x");
+    await chmod(ro, 0o500);
+    try {
+      await expect(io.create(join(ro, "c.lock"), "three")).rejects.toThrow();
+      expect((await io.list(ro)).sort()).toEqual(["placeholder"]);
+    } finally {
+      await chmod(ro, 0o700);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
