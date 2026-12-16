@@ -150,6 +150,17 @@ describe("TableScene (V4)", () => {
     expect(before(banner, main)).toBe(false);
   });
 
+  // K1 (#195; LLD 7 section 7.1a/7.3): the header strip starts at the 16 px screen gutter on every live scene (px-4).
+  test("the header strip carries the 16 px gutter padding on every live scene (#195)", async () => {
+    for (const o of [{ n: 4, phase: "LOBBY" }, { n: 4, phase: "PLAYING" }, { n: 4, phase: "FINISHED" }] as TableViewOptions[]) {
+      const v = await scene(o);
+      const header = v.container.querySelector<HTMLElement>("[data-scene-header]")!;
+      expect(header, `${o.phase} header`).not.toBeNull();
+      expect(header.className.split(/\s+/), `${o.phase} header classes`).toContain("px-4");
+      v.unmount();
+    }
+  });
+
   test("the felt and every sprite are aria-hidden; the lobby's green and pool areas are empty", async () => {
     const v = await scene({ n: 7, phase: "LOBBY" });
     const felt = v.container.querySelector("[data-felt]")!;

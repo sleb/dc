@@ -202,8 +202,44 @@ describe("geometry (V7, #179)", () => {
   };
   const KEYS = [["phone", "390x844"], ["narrow", "360x800"], ["tablet", "768x1024 (capped at 480)"], ["column", "1280x720 landscape column"]] as const;
 
-  test("G1 the boxes are square: phone 390, narrow 360, column 360, tablet capped at 480", () => {
-    expect(TABLE_BOX_PX).toEqual({ phone: { w: 390, h: 390 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } });
+  test("G1 the boxes are square: phone 360, narrow 360, column 360, tablet capped at 480", () => {
+    expect<Record<string, { w: number; h: number }>>(TABLE_BOX_PX).toEqual({ phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } });
+  });
+  // #195 (LLD 7 section 7.1a): the fluid box width min(100%, clamp(22.5rem, 100% - 2rem, 30rem)) floors at 360, caps at 480
+  // and leaves a side gutter below 392 px; it is one shared static token, the header is padded 16 px and landscape pads right.
+  test("G1/K1/K2 the scene box uses one fluid width token, the header has px-4 and the landscape root pr-4 (planted control fails)", () => {
+    const width = "w-[min(100%,clamp(22.5rem,100%_-_2rem,30rem))]";
+    const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
+    const slots = read("./slots.ts");
+    const scene = read("./TableScene.tsx");
+    const result = read("./ResultScene.tsx");
+    expect(slots).toContain(`"${width}"`);
+    expect(scene).toContain("TABLE_BOX_WIDTH");
+    expect(scene).not.toContain("max-w-[30rem]");
+    expect(result).toContain("TABLE_BOX_WIDTH");
+    expect(result).not.toContain("max-w-[30rem]");
+    const headerLine = scene.split("\n").find((line) => line.includes("data-scene-header")) ?? "";
+    expect(headerLine).toContain("px-4");
+    const rootLine = scene.split("\n").find((line) => line.includes('"data-table-scene"')) ?? "";
+    expect(rootLine).toContain("landscape:pr-4");
+    // Planted control: the old fixed cap trips both the token and header pins.
+    const plantedScene = scene.replace("TABLE_BOX_WIDTH", "max-w-[30rem]").replace(" px-4", "");
+    expect(plantedScene.includes("TABLE_BOX_WIDTH")).toBe(false);
+    expect(plantedScene).toContain("max-w-[30rem]");
+  });
+  // G8 (#195; LLD 7 section 7.1a): at 390x844 the 360 px box gives a 15 px side gutter (>= 8 px) and every seat box of N 3 to 10
+  // and every viewer slot stays at least 8 px from both viewport edges after offsetting by the gutter.
+  test("G8 390x844: the 360 px phone box gives 15 px side gutters and every seat stays 8 px from both viewport edges", () => {
+    const box = TABLE_BOX_PX.phone;
+    const gutter = (390 - box.w) / 2;
+    expect(gutter, "side gutter").toBeGreaterThanOrEqual(8);
+    expect(gutter).toBe(15);
+    for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      for (const r of rects(n, viewer, "phone")) {
+        expect(gutter + r.x0, `N=${n} viewer ${viewer} left edge`).toBeGreaterThanOrEqual(8);
+        expect(390 - (gutter + r.x1), `N=${n} viewer ${viewer} right edge`).toBeGreaterThanOrEqual(8);
+      }
+    }
   });
   for (const [key, label] of KEYS) {
     test(`G2 ${label}: every N from 3 to 10 and every viewer slot has no overlap and stays inside the box`, () => {
@@ -242,6 +278,13 @@ describe("geometry (V7, #179)", () => {
   test("at 390x844 the green card is wholly under the toast at scroll 0, but scrolled to the top it ends above the toast", () => {
     const m = MEASURED_390x844;
     const cardH = m.greenBottom - m.greenTop;
+    // #195: the 360 px table ends at 380 px, so the card sits 104 px below it at 484 to 572; the toast stays 422 to 636.
+    expect<number>(m.header).toBe(20);
+    expect<number>(TABLE_BOX_PX.phone.h).toBe(360);
+    expect<number>(m.header + TABLE_BOX_PX.phone.h).toBe(380);
+    expect<number>(m.greenTop).toBe(484);
+    expect<number>(m.greenBottom).toBe(572);
+    expect<number>(m.greenTop).toBe(m.header + TABLE_BOX_PX.phone.h + 104);
     expect(cardH).toBe(MEASURED_1280x720.greenH);
     expect(Math.min(m.toastBottom, m.greenBottom) - Math.max(m.toastTop, m.greenTop)).toBe(cardH); // at scroll 0 the toast covers the whole card
     expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
@@ -253,7 +296,7 @@ describe("geometry (V7, #179)", () => {
     expect(source).toContain("landscape:grid-cols-[minmax(0,1fr)_22.5rem]");
     expect(source).toContain("aspect-square");
     expect(source).toContain("rounded-full");
-    expect(source).toContain("max-w-[30rem]");
+    expect(source).toContain("TABLE_BOX_WIDTH");
     expect(source).not.toContain("rounded-[50%]");
     expect(source).not.toMatch(/TABLE_BOX_PX\.phone\.h|HEIGHT/);
     expect(Number(TABLE_BOX_PX.tablet.w)).toBe(30 * 16);

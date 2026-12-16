@@ -448,6 +448,21 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
   await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
   await expect(result.locator("[data-result-row] [data-score]")).toHaveCount(3);
+  // #195: ResultScene sits in the same 360 px cell at 390x844, leaving 15 px side gutters, and the strip keeps its 16 px padding.
+  const resultBox = (await result.boundingBox())!;
+  expect(Math.abs(resultBox.width - 360), `over result cell width ${resultBox.width}`).toBeLessThanOrEqual(1);
+  expect(resultBox.x, "over result left gutter").toBeGreaterThanOrEqual(8);
+  expect(390 - (resultBox.x + resultBox.width), "over result right gutter").toBeGreaterThanOrEqual(8);
+  const stripLeft = await ana.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
+    const text = strip === null ? null : document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
+    if (text === null) return null;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect().left;
+  });
+  expect(stripLeft, "over strip text").not.toBeNull();
+  expect(stripLeft!, "over strip left gutter").toBeGreaterThanOrEqual(8);
   await scan(ana, "over result scene 390x844");
   const shot = testInfo.outputPath("over-result-390x844.png");
   await ana.screenshot({ path: shot });
@@ -471,4 +486,135 @@ test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, unch
   for (const p of [page, ...others]) await writeCards(p);
   await page.setViewportSize({ width: 390, height: 844 });
   await assertFeltGreenAt390x844(page, testInfo, "compact", "N10");
+});
+
+// #195 (LLD 7 section 7.1a): at 390x844 the scene box is 360 px square, so the strip text (16 px padding), the felt and every
+// seat of N 3 to 10 keep at least 8 px side gutters with no sideways scroll; the fluid width is 360 at 390 and 360, 480 at 768.
+test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  for (const [width, expected] of [[390, 360], [360, 360], [768, 480]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator("[data-felt]")).toBeVisible();
+    const box = (await page.locator("[data-felt]").boundingBox())!;
+    expect(Math.abs(box.width - expected), `lobby felt width at ${width}`).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}`).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+  const joined = ["Maya"];
+  for (let count = 3; count <= 10; count++) {
+    while (joined.length < count) {
+      const name = names[joined.length - 1]!;
+      await joinByCode(await device(), game.code, name);
+      joined.push(name);
+    }
+    await expectPlayers(page, joined);
+    await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
+    const read = await page.evaluate(() => {
+      const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
+      let stripLeft: number | null = null;
+      if (strip !== null) {
+        const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
+        if (text !== null) {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          stripLeft = range.getBoundingClientRect().left;
+        }
+      }
+      const boxOf = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      const felt = document.querySelector("[data-felt]");
+      const surface = document.querySelector("[data-felt-surface]");
+      return {
+        width: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        stripLeft,
+        felt: felt === null ? null : boxOf(felt),
+        surface: surface === null ? null : boxOf(surface),
+        seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(boxOf),
+      };
+    });
+    expect(read.scrollWidth, `N=${count} no sideways scroll`).toBeLessThanOrEqual(read.width);
+    expect(read.stripLeft, `N=${count} strip text`).not.toBeNull();
+    expect(read.stripLeft!, `N=${count} strip left`).toBeGreaterThanOrEqual(8);
+    expect(read.felt, `N=${count} felt`).not.toBeNull();
+    expect(read.surface, `N=${count} surface`).not.toBeNull();
+    for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
+      expect(box.left, `N=${count} ${nameOf} left`).toBeGreaterThanOrEqual(8);
+      expect(read.width - box.right, `N=${count} ${nameOf} right`).toBeGreaterThanOrEqual(8);
+    }
+    expect(read.seats).toHaveLength(count);
+    read.seats.forEach((box, i) => {
+      expect(box.left, `N=${count} seat ${i} left`).toBeGreaterThanOrEqual(8);
+      expect(read.width - box.right, `N=${count} seat ${i} right`).toBeGreaterThanOrEqual(8);
+    });
+    if (count === 3 || count === 10) {
+      const shot = testInfo.outputPath(`gutter-${count}-390x844.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`gutter ${count} seats at 390x844`, { path: shot, contentType: "image/png" });
+    }
+  }
+});
+
+// #195 (LLD 7 section 7.1a): at 844x390 landscape the N=4 table column keeps 16 px on the right (landscape:pr-4) and the strip,
+// felt, surface and every seat stay at least 8 px from the viewport edges with no sideways scroll.
+test("landscape 844x390 N=4 keeps the right gutter and seat edges 8 px clear (#195)", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  for (const name of ["Ana", "Sam", "Lee"]) await joinByCode(await device(), game.code, name);
+  await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(4);
+  const read = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
+    let stripLeft: number | null = null;
+    if (strip !== null) {
+      const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
+      if (text !== null) {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        stripLeft = range.getBoundingClientRect().left;
+      }
+    }
+    const boxOf = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width };
+    };
+    const felt = document.querySelector("[data-felt]");
+    const surface = document.querySelector("[data-felt-surface]");
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      stripLeft,
+      felt: felt === null ? null : boxOf(felt),
+      surface: surface === null ? null : boxOf(surface),
+      seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(boxOf),
+    };
+  });
+  expect(read.scrollWidth).toBeLessThanOrEqual(read.width);
+  expect(read.stripLeft).not.toBeNull();
+  expect(read.stripLeft!).toBeGreaterThanOrEqual(8);
+  expect(read.felt).not.toBeNull();
+  expect(read.surface).not.toBeNull();
+  expect(Math.abs(read.felt!.width - 360)).toBeLessThanOrEqual(1);
+  expect(Math.abs((read.width - read.felt!.right) - 16), "landscape right gutter").toBeLessThanOrEqual(1);
+  for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
+    expect(box.left, `${nameOf} left`).toBeGreaterThanOrEqual(8);
+    expect(box.top, `${nameOf} top`).toBeGreaterThanOrEqual(8);
+    expect(read.width - box.right, `${nameOf} right`).toBeGreaterThanOrEqual(8);
+    expect(read.height - box.bottom, `${nameOf} bottom`).toBeGreaterThanOrEqual(8);
+  }
+  expect(read.seats).toHaveLength(4);
+  read.seats.forEach((box, i) => {
+    expect(box.left, `seat ${i} left`).toBeGreaterThanOrEqual(8);
+    expect(box.top, `seat ${i} top`).toBeGreaterThanOrEqual(8);
+    expect(read.width - box.right, `seat ${i} right`).toBeGreaterThanOrEqual(8);
+    expect(read.height - box.bottom, `seat ${i} bottom`).toBeGreaterThanOrEqual(8);
+  });
 });
