@@ -129,3 +129,46 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
     expect(new Set(judges).size).toBeGreaterThan(1);
   });
 });
+
+// #191 (LLD 7 sections 7.1 and 11.2): a loaded result toast dismisses itself after 3 s through the Dismiss path, so a
+// reload does not replay it. No hover, focus, click or dismiss helper touches the toast before it expires naturally.
+test("the result toast auto-dismisses after 3 s and does not replay after reload", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const ana = await device();
+  const sam = await device();
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  const pages = [page, ana, sam];
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeAll(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  let plays = 0;
+  for (const p of pages) {
+    if (!(await isVisible(p, '[data-screen="hand"]'))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden();
+    plays += 1;
+  }
+  expect(plays).toBe(2);
+  const judge = await judgeReveal(pages);
+  await judge.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
+  await judge.getByRole("button", { name: /^Pick "/ }).click();
+  const writer = pages.find((p) => p !== judge)!;
+  const panel = writer.locator("[data-result]");
+  await expect(panel).toBeVisible({ timeout: 30_000 });
+  await expect(panel).toHaveCount(0, { timeout: 10_000 });
+  await expect
+    .poll(async () => ((await registryEntry(writer, game.gameId)) as { lastSeenResolved?: number } | null)?.lastSeenResolved ?? 0, { timeout: 10_000 })
+    .toBeGreaterThanOrEqual(1);
+  await writer.reload();
+  await expect
+    .poll(async () => {
+      for (const name of ["hand", "judgeWait", "judgeReveal", "judgingWait", "submitted"]) if (await isVisible(writer, `[data-screen="${name}"]`)) return true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  await writer.waitForTimeout(1000);
+  await expect(writer.locator("[data-result]")).toHaveCount(0);
+});
