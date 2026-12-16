@@ -37,8 +37,8 @@ import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
 import { formatBrief, isGameOver, waitTurnOf } from "./playtest-brief";
 import type { WaitSighting } from "./playtest-brief";
 import type { FlagSpec } from "./cli";
-import { APPCHECK_API, IDENTITY_API, adminHeaders, callCallable, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId } from "./staging-client";
-import type { CallResult } from "./staging-client";
+import { APPCHECK_API, IDENTITY_API, TOKEN_CALL_DEADLINE_MS, adminHeaders, callCallable, deleteDebugToken, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId, withDeadline } from "./staging-client";
+import type { CallResult, TokenIdentifiers } from "./staging-client";
 
 const ROOT = join(import.meta.dir, "..");
 const STAGING = "deepcuts-staging";
@@ -79,12 +79,14 @@ export interface PlaytestDeps {
   mintToken: () => string;
   stateDir: string;
   state: StateIO;
-  /** Registers a newly minted debug token; resolves to the function that deletes it. */
-  registerDebugToken: (token: string) => Promise<() => Promise<void>>;
+  /** Registers a newly minted debug token; resolves to the function that deletes it. The CLI bounds the call with `tokenDeadlineMs` and passes its abort signal. */
+  registerDebugToken: (token: string, onRegistered?: (info: TokenIdentifiers) => void, signal?: AbortSignal) => Promise<(signal?: AbortSignal) => Promise<void>>;
   /** Exchanges a debug token for a real App Check token (the JWT the callables verify). */
-  exchangeDebugToken: (debugToken: string) => Promise<string>;
+  exchangeDebugToken: (debugToken: string, signal?: AbortSignal) => Promise<string>;
   listDebugTokens: () => Promise<DebugTokenInfo[]>;
-  deleteDebugToken: (name: string) => Promise<void>;
+  deleteDebugToken: (name: string, signal?: AbortSignal) => Promise<void>;
+  /** Per-token-call deadline in ms; defaults to TOKEN_CALL_DEADLINE_MS (5 s). */
+  tokenDeadlineMs?: number | undefined;
   /** One callable call; `idToken` becomes the `Authorization` header. */
   call: (name: string, data: unknown, appCheckToken?: string, idToken?: string) => Promise<CallResult>;
   signInWithCustomToken: (customToken: string, appCheckToken: string) => Promise<{ idToken: string; refreshToken: string }>;
@@ -267,36 +269,49 @@ function needSession(seat: string, state: SeatState | null): asserts state is Se
 // App Check, calls
 // ---------------------------------------------------------------------------------------------------------------------
 
+const tokenDeadlineMs = (ctx: Ctx): number => ctx.d.tokenDeadlineMs ?? TOKEN_CALL_DEADLINE_MS;
+
 /** Runs `fn` with an App Check token: the env debug token, or one registered for this invocation and deleted after. */
 async function withAppCheck<T>(ctx: Ctx, fn: (appCheck: string) => Promise<T>): Promise<T> {
+  const deadline = tokenDeadlineMs(ctx);
   let debugToken = (ctx.d.env["APPCHECK_DEBUG_TOKEN"] ?? "").trim();
-  let release: (() => Promise<void>) | undefined;
+  let release: ((signal?: AbortSignal) => Promise<void>) | undefined;
   track(ctx, debugToken);
   if (!debugToken) {
     const minted = ctx.d.mintToken();
     track(ctx, minted);
     try {
-      release = await ctx.d.registerDebugToken(minted);
+      release = await withDeadline(
+        "registering an App Check debug token",
+        (signal) =>
+          ctx.d.registerDebugToken(
+            minted,
+            (info) => track(ctx, info.debugToken, info.appId, info.resourceName, info.resourceId, info.projectNumber),
+            signal,
+          ),
+        deadline,
+      );
     } catch (e) {
-      throw new Failure(`could not register an App Check debug token (${messageOf(e)}). Set APPCHECK_DEBUG_TOKEN to a token registered in the console, or sign in with \`gcloud auth application-default login\``);
+      // The token call failed before any command callable: the command was never sent, so no --key is involved.
+      throw new Failure(`could not register an App Check debug token (${messageOf(e)}): the command was not sent and needs no --key. Set APPCHECK_DEBUG_TOKEN to a token registered in the console, or sign in with \`gcloud auth application-default login\``);
     }
     debugToken = minted;
   }
   try {
     let appCheck: string;
     try {
-      appCheck = await ctx.d.exchangeDebugToken(debugToken);
+      appCheck = await withDeadline("exchanging the App Check debug token", (signal) => ctx.d.exchangeDebugToken(debugToken, signal), deadline);
     } catch (e) {
-      throw new Failure(`could not exchange the App Check debug token for an App Check token (${messageOf(e)})`);
+      throw new Failure(`could not exchange the App Check debug token for an App Check token (${messageOf(e)}): the command was not sent and needs no --key`);
     }
     track(ctx, appCheck);
     return await fn(appCheck);
   } finally {
     if (release) {
       try {
-        await release();
+        await withDeadline("deleting the App Check debug token registered for this run", (signal) => release(signal), deadline);
       } catch (e) {
-        warn(ctx, `could not delete the App Check debug token registered for this run (${messageOf(e)}); run \`cleanup\` to sweep it`);
+        warn(ctx, `could not delete the App Check debug token registered for this run (${messageOf(e)}); run cleanup to sweep it`);
       }
     }
   }
@@ -697,7 +712,7 @@ async function cmdCleanup(ctx: Ctx): Promise<number> {
     if (!t.displayName.startsWith(`${TOKEN_PREFIX}-`)) continue;
     const at = Date.parse(t.displayName.slice(TOKEN_PREFIX.length + 1));
     if (Number.isNaN(at) || ctx.d.now() - at < ORPHAN_AFTER_MS) continue;
-    await ctx.d.deleteDebugToken(t.name);
+    await withDeadline("deleting an App Check debug token", (signal) => ctx.d.deleteDebugToken(t.name, signal), tokenDeadlineMs(ctx));
     deleted.push(t.name);
   }
   say(ctx, { ok: true, removedSeats: removed, deletedDebugTokens: deleted.length });
@@ -818,6 +833,9 @@ export function realDeps(project: string): PlaytestDeps {
   const firestore = emulator ? `http://${firestoreHost}/v1` : "https://firestore.googleapis.com/v1";
   const apiKey = (): Promise<string> => (emulator ? Promise.resolve("demo") : webApiKey(project));
   const callable = callCallable(project, emulator ? (name) => `http://${functionsHost}/${project}/${REGION}/${name}` : undefined);
+  const registerToken = registerDebugToken(project, TOKEN_PREFIX);
+  const exchangeToken = exchangeDebugToken(project);
+  const removeToken = deleteDebugToken(project);
 
   const tokenCollection = async (): Promise<{ url: string; headers: Record<string, string> }> => ({
     url: `${APPCHECK_API}/projects/${project}/apps/${await webAppId(project)}/debugTokens`,
@@ -841,8 +859,8 @@ export function realDeps(project: string): PlaytestDeps {
     mintToken: () => randomUUID(),
     stateDir: join(ROOT, ".playtest"),
     state: fsStateIO(),
-    registerDebugToken: emulator ? async () => async () => {} : registerDebugToken(project, TOKEN_PREFIX),
-    exchangeDebugToken: emulator ? async () => EMULATOR_APP_CHECK : exchangeDebugToken(project),
+    registerDebugToken: emulator ? async () => async () => {} : (token, onRegistered, signal) => registerToken(token, onRegistered, signal),
+    exchangeDebugToken: emulator ? async () => EMULATOR_APP_CHECK : (debugToken, signal) => exchangeToken(debugToken, signal),
     listDebugTokens: async () => {
       if (emulator) return [];
       const { url, headers } = await tokenCollection();
@@ -858,9 +876,7 @@ export function realDeps(project: string): PlaytestDeps {
       } while (page);
       return found;
     },
-    deleteDebugToken: async (name) => {
-      await request(`${APPCHECK_API}/${name}`, { method: "DELETE", headers: await adminHeaders(project) });
-    },
+    deleteDebugToken: emulator ? async () => {} : removeToken,
     call: (name, data, appCheckToken, idToken) => callable(name, data, appCheckToken, idToken === undefined ? undefined : { Authorization: `Bearer ${idToken}` }),
     signInWithCustomToken: async (customToken, appCheckToken) => {
       const body = await postJson(`${identity}/accounts:signInWithCustomToken?key=${encodeURIComponent(await apiKey())}`, { "X-Firebase-AppCheck": appCheckToken }, JSON.stringify({ token: customToken, returnSecureToken: true }), "application/json");
