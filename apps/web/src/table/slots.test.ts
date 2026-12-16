@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
 import { assignSlots, COMPACT_FROM, densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import * as slotsModule from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -301,5 +302,151 @@ describe("geometry (V7, #179)", () => {
     expect(POOL_TOP).toEqual({ full: 0.59, compact: 0.68 });
     expect(POOL_WIDTH).toEqual({ full: 0.46, compact: 0.72 });
     expect(POOL_CARD_PX).toBe(36);
+  });
+});
+
+// G1 and G2 (#190; LLD 7 section 7.1a, felt green card): proportionate density radii, wrapping with no clamp, and a
+// conservative geometry proof over every shipped pack's green phrases.
+describe("felt green card (G1, G2, #190)", () => {
+  type Radii = { full: { top: number; bottom: number }; compact: { top: number; bottom: number } };
+  const feltGreenRadius = () => (slotsModule as unknown as { FELT_GREEN_RADIUS?: Radii }).FELT_GREEN_RADIUS;
+
+  test("G1 FELT_GREEN_RADIUS comes from one proportional rule; full is 8/4 on 56 px, compact 11/6 on 80 px, never 26 px", () => {
+    const radius = feltGreenRadius();
+    expect(radius).toBeDefined();
+    if (radius === undefined) return;
+    expect(radius).toEqual({ full: { top: 8, bottom: 4 }, compact: { top: 11, bottom: 6 } });
+    for (const density of ["full", "compact"] as const) {
+      const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+      const { top, bottom } = radius[density];
+      expect(top, density).toBeGreaterThan(bottom);
+      expect(bottom, density).toBeGreaterThan(0);
+      expect(top / box.w, density).toBeLessThanOrEqual(0.2);
+      expect(top, density).not.toBe(26);
+    }
+    expect(Math.abs(radius.full.top / GREEN_AREA_FULL_PX.w - radius.compact.top / GREEN_AREA_PX.w)).toBeLessThan(0.01);
+    expect(Math.abs(radius.full.bottom / GREEN_AREA_FULL_PX.w - radius.compact.bottom / GREEN_AREA_PX.w)).toBeLessThan(0.01);
+    expect(radius.compact.top).toBeGreaterThan(radius.full.top);
+    expect(radius.compact.bottom).toBeGreaterThan(radius.full.bottom);
+  });
+
+  const feltGreenMarkup = (source: string): string => {
+    const at = source.indexOf("data-felt-green");
+    if (at < 0) return "";
+    const start = source.lastIndexOf("<div", at);
+    const end = source.indexOf("</div>", at);
+    return start < 0 || end < 0 ? "" : source.slice(start, end + 6);
+  };
+  const guardFeltGreen = (source: string): string[] => {
+    const block = feltGreenMarkup(source);
+    if (block === "") return ["no felt green markup"];
+    const problems: string[] = [];
+    if (!block.includes("FELT_GREEN_RADIUS")) problems.push("FELT_GREEN_RADIUS");
+    if (!block.includes("borderRadius")) problems.push("inline borderRadius");
+    if (!block.includes("[overflow-wrap:anywhere]")) problems.push("[overflow-wrap:anywhere]");
+    if (!block.includes("p-1") || !block.includes("p-2")) problems.push("density padding p-1/p-2");
+    for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate"]) if (block.includes(old)) problems.push(old);
+    return problems;
+  };
+
+  test("G1/G2 TableScene's felt green markup uses FELT_GREEN_RADIUS and wrapping, not fixed shape/clamp/overflow classes (planted controls fail)", () => {
+    const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
+    expect(guardFeltGreen(source)).toEqual([]);
+    const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="line-clamp-6 truncate">{model.green.text}</span></div>`;
+    expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
+      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2",
+      "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
+    ]));
+    // The accessible Card keeps its arch: #190 does not touch Card.tsx or the screen's GreenCard banner (#205 B later).
+    const card = readFileSync(new URL("../ui/Card.tsx", import.meta.url), "utf8");
+    expect(card).toContain('green: "rounded-t-[26px] rounded-b-lg bg-card-green text-card-green-text"');
+  });
+
+  const arrayStrings = (source: string, name: string): string[] => {
+    const start = source.indexOf(`export const ${name}`);
+    const open = source.indexOf("Object.freeze([", start);
+    const close = source.indexOf("]);", open);
+    expect(start, name).toBeGreaterThanOrEqual(0);
+    return [...source.slice(open, close).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+  };
+  const greenPacks = (): string[] => {
+    const family = readFileSync(new URL("../../../../packages/engine/src/content/family.ts", import.meta.url), "utf8");
+    const adult = readFileSync(new URL("../../../../packages/engine/src/content/adult.ts", import.meta.url), "utf8");
+    const familyGreens = arrayStrings(family, "FAMILY_GREEN");
+    const adultGreens = arrayStrings(adult, "ADULT_GREEN");
+    expect(familyGreens).toHaveLength(119);
+    expect(adultGreens).toHaveLength(39);
+    const all = [...familyGreens, ...adultGreens];
+    expect(all).toHaveLength(158);
+    for (const phrase of ["Dangerously affectionate", "Commitment-phobic", "Forbidden"]) expect(all).toContain(phrase);
+    return all;
+  };
+
+  /** Conservative glyph widths at 11 px system sans: wide letters 9 px, capitals 7, narrow 3.5, other 6, space 3. */
+  const charWidth = (ch: string): number => ("mwMW".includes(ch) ? 9 : ch === " " ? 3 : "iljtfrI".includes(ch) ? 3.5 : /[A-Z]/.test(ch) ? 7 : 6);
+  /** Greedy word wrap with break-anywhere for words wider than a line, in px. */
+  const greenLines = (text: string, width: number): number => {
+    let lines = 1;
+    let used = 0;
+    const space = charWidth(" ");
+    for (const word of text.split(" ")) {
+      const wordWidth = [...word].reduce((sum, ch) => sum + charWidth(ch), 0);
+      if (used > 0 && used + space + wordWidth <= width) {
+        used += space + wordWidth;
+        continue;
+      }
+      if (used > 0) {
+        lines++;
+        used = 0;
+      }
+      if (wordWidth <= width) {
+        used = wordWidth;
+        continue;
+      }
+      for (const ch of word) {
+        const w = charWidth(ch);
+        if (used > 0 && used + w > width) {
+          lines++;
+          used = 0;
+        }
+        used += w;
+      }
+    }
+    return lines;
+  };
+  const TYPE_PX = 11;
+  const LINE_PX = TYPE_PX * 1.25; // leading-tight
+  const PADDING_PX = { full: 4, compact: 8 } as const; // p-1 at full, p-2 at compact
+  const innerBox = (density: Density) => {
+    const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+    const pad = PADDING_PX[density];
+    const width = box.w - 2 * pad;
+    const height = box.h - 2 * pad;
+    return { width, height, lines: Math.floor(height / LINE_PX) };
+  };
+
+  test("G2 every shipped green fits the full 56x68 (48x60 inner, 4 lines) and compact 80x112 (64x96 inner, 6 lines) boxes", () => {
+    const full = innerBox("full");
+    const compact = innerBox("compact");
+    expect([full.width, full.height, full.lines]).toEqual([48, 60, 4]);
+    expect([compact.width, compact.height, compact.lines]).toEqual([64, 96, 6]);
+    for (const phrase of greenPacks()) {
+      expect(greenLines(phrase, full.width), `full ${phrase}`).toBeLessThanOrEqual(full.lines);
+      expect(greenLines(phrase, compact.width), `compact ${phrase}`).toBeLessThanOrEqual(compact.lines);
+    }
+    for (const phrase of ["Dangerously affectionate", "Commitment-phobic", "Forbidden"]) {
+      expect(greenLines(phrase, full.width), `full pinned ${phrase}`).toBeLessThanOrEqual(full.lines);
+      expect(greenLines(phrase, compact.width), `compact pinned ${phrase}`).toBeLessThanOrEqual(compact.lines);
+    }
+  });
+
+  test("G2 negative control: an overlong phrase, a smaller box and the old full-density p-2 box overflow the model", () => {
+    const full = innerBox("full");
+    expect(greenLines("Dangerously affectionate and commitment-phobic", full.width)).toBeGreaterThan(full.lines);
+    const smaller = { width: 46 - 16, height: 56 - 16 };
+    expect(greenLines("Dangerously affectionate", smaller.width)).toBeGreaterThan(Math.floor(smaller.height / LINE_PX));
+    const oldFull = { width: GREEN_AREA_FULL_PX.w - 16, height: GREEN_AREA_FULL_PX.h - 16 };
+    expect(Math.floor(oldFull.height / LINE_PX)).toBe(3);
+    expect(greenLines("Dangerously affectionate", oldFull.width)).toBeGreaterThan(3);
   });
 });

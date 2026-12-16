@@ -14,6 +14,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
+import * as slotsModule from "./slots";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -1200,5 +1201,52 @@ describe("over scene (V7)", () => {
     expect(v.container.textContent).toContain("The host ended this game");
     expect(v.container.textContent).not.toContain("Winner:");
     expect(v.container.querySelector("[data-felt]")!.className).toContain("opacity-0");
+  });
+});
+
+// G1 and G2 (#190; LLD 7 section 7.1a): the felt green card uses proportionate density radii inline, wraps anywhere with
+// no clamp or ellipsis at either density, and leaves the screen's accessible GreenCard shape alone (#205 B later).
+describe("felt green card shape and wrapping (G1, G2, #190)", () => {
+  type Radii = { full: { top: number; bottom: number }; compact: { top: number; bottom: number } };
+  const radiusOf = () => (slotsModule as unknown as { FELT_GREEN_RADIUS?: Radii }).FELT_GREEN_RADIUS;
+  const playing = { phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+  const LONG = ["Dangerously affectionate", "Commitment-phobic", "Forbidden"];
+
+  test("G1 N=4 full and N=10 compact apply FELT_GREEN_RADIUS inline and drop fixed 26 px, pill, overflow and clamp classes", async () => {
+    const radius = radiusOf();
+    expect(radius).toBeDefined();
+    if (radius === undefined) return;
+    for (const n of [4, 10]) {
+      const density = n >= 6 ? "compact" : "full";
+      const v = await scene({ n, ...playing, green: "Forbidden" });
+      const card = v.container.querySelector<HTMLElement>("[data-felt-green]")!;
+      expect(card, `N=${n}`).not.toBeNull();
+      expect(card.getAttribute("aria-hidden")).toBe("true");
+      expect(card.style.borderRadius, `N=${n}`).toBe(`${radius[density].top}px ${radius[density].top}px ${radius[density].bottom}px ${radius[density].bottom}px`);
+      const tokens = card.className.split(/\s+/);
+      expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-1" : "p-2");
+      expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-1");
+      for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp-6", "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
+      expect(card.className).toContain("text-[11px]");
+      expect(card.className).toContain("leading-tight");
+      const span = card.querySelector("span")!;
+      expect(span.className).toContain("[overflow-wrap:anywhere]");
+      expect(span.className).not.toMatch(/line-clamp|truncate/);
+      v.unmount();
+    }
+  });
+
+  test("G2 long shipped greens render whole at both densities with no clamp, ellipsis or hidden lines", async () => {
+    for (const n of [4, 10]) for (const phrase of LONG) {
+      const v = await scene({ n, ...playing, green: phrase });
+      const card = v.container.querySelector<HTMLElement>("[data-felt-green]")!;
+      expect(card, `N=${n} ${phrase}`).not.toBeNull();
+      const span = card.querySelector("span")!;
+      expect(span.textContent, `N=${n} ${phrase}`).toBe(phrase);
+      expect(card.textContent, `N=${n} ${phrase}`).toBe(phrase);
+      expect(span.className, `N=${n} ${phrase}`).toContain("[overflow-wrap:anywhere]");
+      expect(span.className, `N=${n} ${phrase}`).not.toMatch(/line-clamp|truncate|overflow-hidden/);
+      v.unmount();
+    }
   });
 });

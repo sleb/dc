@@ -1,7 +1,8 @@
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import type { Page } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import { createGame, expectPlayers, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -269,4 +270,114 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
     joined.push(name);
   }
   await check(10);
+});
+
+// G2 and G3 (#190; LLD 7 sections 7.1a, 9.1, 10.1 and 11.3): the felt green card at 390x844 uses proportionate density
+// radii, wraps its text with nothing clipped in either density, and leaves the screen's accessible GreenCard banner
+// unchanged (#205 B keeps its compact one-line copy for later). Screenshots are attached for the slice-gate human eye
+// check; there is no pixel-diff gate. `scan()` runs axe in light and dark on the whole scene.
+const FELT_GREEN = "[data-felt-green]";
+const SCREEN_GREEN = "[data-screen] section[aria-label='Green card'] [data-card]";
+
+async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density: "full" | "compact", label: string): Promise<void> {
+  const felt = page.locator(FELT_GREEN);
+  await expect(felt).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(SCREEN_GREEN)).toBeVisible();
+  // Settled: the green flip and deal flights have finished and removed their motion-layer nodes.
+  await expect.poll(async () => page.locator("[data-motion-layer] > *").count(), { timeout: 10_000 }).toBe(0);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const read = await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>("[data-felt-green]");
+    const span = card?.querySelector<HTMLElement>("span") ?? null;
+    const screen = document.querySelector<HTMLElement>("[data-screen] section[aria-label='Green card'] [data-card]");
+    if (card === null || span === null || screen === null) return null;
+    const style = getComputedStyle(card);
+    const textStyle = getComputedStyle(span);
+    const screenStyle = getComputedStyle(screen);
+    const rect = card.getBoundingClientRect();
+    return {
+      text: span.textContent ?? "",
+      screenText: screen.textContent ?? "",
+      wrap: textStyle.overflowWrap,
+      radii: { topLeft: style.borderTopLeftRadius, topRight: style.borderTopRightRadius, bottomLeft: style.borderBottomLeftRadius, bottomRight: style.borderBottomRightRadius },
+      box: { width: rect.width, height: rect.height },
+      clip: {
+        card: { scrollWidth: card.scrollWidth, clientWidth: card.clientWidth, scrollHeight: card.scrollHeight, clientHeight: card.clientHeight },
+        span: { scrollWidth: span.scrollWidth, clientWidth: span.clientWidth, scrollHeight: span.scrollHeight, clientHeight: span.clientHeight },
+      },
+      screen: { shape: screen.getAttribute("data-shape"), classes: screen.className, top: screenStyle.borderTopLeftRadius, width: screen.getBoundingClientRect().width },
+    };
+  });
+  expect(read, `${label} green card present`).not.toBeNull();
+  const r = read!;
+  const expected = density === "full" ? FELT_GREEN_RADIUS.full : FELT_GREEN_RADIUS.compact;
+  const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+  expect(r.text.trim().length, `${label} green text`).toBeGreaterThan(0);
+  expect(r.box.width, `${label} card width`).toBeCloseTo(box.w, 0);
+  expect(r.box.height, `${label} card height`).toBeCloseTo(box.h, 0);
+  expect(r.radii, `${label} computed radii`).toEqual({
+    topLeft: `${expected.top}px`, topRight: `${expected.top}px`,
+    bottomLeft: `${expected.bottom}px`, bottomRight: `${expected.bottom}px`,
+  });
+  expect(parseFloat(r.radii.topLeft), `${label} top radius proportionate`).toBeLessThanOrEqual(0.2 * r.box.width);
+  expect(parseFloat(r.radii.topLeft), `${label} not the old fixed 26 px`).not.toBe(26);
+  expect(parseFloat(r.radii.topLeft)).toBeGreaterThan(parseFloat(r.radii.bottomLeft));
+  expect(r.wrap, `${label} overflow-wrap`).toBe("anywhere");
+  expect(r.clip.card.scrollWidth, `${label} card width clip`).toBeLessThanOrEqual(r.clip.card.clientWidth);
+  expect(r.clip.card.scrollHeight, `${label} card height clip`).toBeLessThanOrEqual(r.clip.card.clientHeight);
+  expect(r.clip.span.scrollWidth, `${label} span width clip`).toBeLessThanOrEqual(r.clip.span.clientWidth);
+  expect(r.clip.span.scrollHeight, `${label} span height clip`).toBeLessThanOrEqual(r.clip.span.clientHeight);
+  // The screen's accessible GreenCard banner is present, whole and the same pill shape (computed 26 px top).
+  const phrase = r.text.trim();
+  expect(r.screenText, `${label} screen banner full text`).toContain(phrase);
+  expect(r.screenText.trim().length, `${label} screen banner includes its chip`).toBeGreaterThan(phrase.length);
+  expect(r.screen.shape, `${label} banner shape`).toBe("pill");
+  expect(r.screen.classes, `${label} banner top class`).toContain("rounded-t-[26px]");
+  expect(r.screen.classes, `${label} banner bottom class`).toContain("rounded-b-lg");
+  expect(r.screen.top, `${label} banner computed top radius`).toBe("26px");
+  expect(r.screen.width, `${label} banner wider than the mini card`).toBeGreaterThan(box.w);
+  // Screenshots for the slice-gate human eye check (LLD 7 section 11.3, ruling Q4a): full page and card close-up.
+  const pageShot = testInfo.outputPath(`felt-green-${label}-390x844.png`);
+  await page.screenshot({ path: pageShot });
+  await testInfo.attach(`felt green ${label} at 390x844`, { path: pageShot, contentType: "image/png" });
+  const cardShot = testInfo.outputPath(`felt-green-${label}-card.png`);
+  await page.locator("[data-area='green']").screenshot({ path: cardShot });
+  await testInfo.attach(`felt green card ${label} close-up`, { path: cardShot, contentType: "image/png" });
+  await scan(page, `felt green card ${label}`);
+}
+
+test("G2/G3 felt green card at 390x844 N=4: radii, unclipped text, unchanged screen banner, screenshots and axe", async ({ page, device }, testInfo) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee"];
+  const others: Page[] = [];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of [page, ...others]) await writeCards(p);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertFeltGreenAt390x844(page, testInfo, "full", "N4");
+});
+
+test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, unchanged screen banner, screenshots and axe", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+  const others: Page[] = [];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of [page, ...others]) await writeCards(p);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertFeltGreenAt390x844(page, testInfo, "compact", "N10");
 });
