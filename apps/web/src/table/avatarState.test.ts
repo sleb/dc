@@ -253,6 +253,14 @@ describe("avatar one-shots from public fixture transitions (A3)", () => {
     expect(states.get(pid(2))).toEqual({ expression: "happy", oneShot: "score", loop: "thinking", pose: "thinking" });
   });
 
+  test("a departure transition renders the departed seat as a still frame with no one-shot", () => {
+    const playing = tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] });
+    const left = tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], departed: [3] });
+    expect(shots(playing, left)[pid(3)]).toBe("leave");
+    const states = avatarState.avatarStatesFor(playing, left, false);
+    expect(states.get(pid(3))).toEqual({ expression: "sad", oneShot: null, loop: "still", pose: "still" });
+  });
+
   test("reduced motion forces still frames and omits every one-shot, keeping each seat's semantic pose accent", () => {
     const before = tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] });
     const next = tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2], talk: { 1: "Nice" } });

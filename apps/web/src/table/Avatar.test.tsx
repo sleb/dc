@@ -99,6 +99,17 @@ describe("pixel avatar tile (A5, #180)", () => {
     v.unmount();
   });
 
+  test("a departed seat is a still frame with no animation class and no leave one-shot", async () => {
+    const v = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] });
+    await v.push(bump(tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], departed: [3] }), 10));
+    const gone = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(3)}'] [data-avatar]`)!;
+    expect(gone.dataset["loop"]).toBe("still");
+    expect(gone.dataset["pose"]).toBe("still");
+    expect(gone.hasAttribute("data-one-shot")).toBe(false);
+    expect(gone.className).not.toMatch(/avatar-(idle|writing|think|bored|impatient|shot|toss)/);
+    v.unmount();
+  });
+
   test("a re-render with the same view keeps a one-shot until the next view", async () => {
     let bumpRender!: () => void;
     function Probe() {

@@ -90,13 +90,13 @@ export function oneShotsFor(prev: AvatarTable | null, next: AvatarTable): Record
   return out;
 }
 
-/** Per-seat states keyed by id. `still` (reduced motion, pause) forces a still frame and suppresses every one-shot. */
+/** Per-seat states keyed by id. `still` (reduced motion, pause) and departed seats force a still frame and suppress every one-shot. */
 export function avatarStatesFor(prev: AvatarTable | null, next: AvatarTable, still = false, loops?: ReadonlyMap<string, Pose>): Map<string, AvatarState> {
   const shots = oneShotsFor(prev, next);
   const timed = loops ?? avatarTiming(next, still, 0).loops;
   return new Map(next.seats.map((seat) => {
-    const oneShot = still ? null : shots[seat.id] ?? null;
     const quiet = still || seat.gone;
+    const oneShot = quiet ? null : shots[seat.id] ?? null;
     const rest = restPoseFor(next.base, seat, false);
     const loop = quiet ? "still" : timed.get(seat.id) ?? (rest === "waiting" ? "idle" : rest);
     const pose: Accent = seat.gone ? "still" : seat.emote !== null && rest === "waiting" ? "idle" : rest;
