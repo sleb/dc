@@ -24,6 +24,23 @@ const seatBoxes = (page: Page): Promise<Array<{ slot: string | null; x: number; 
 /** Sub-pixel boxes rounded: a box only has to stay where it was, not byte-identical across two screens. */
 const rounded = (boxes: Awaited<ReturnType<typeof seatBoxes>>) => boxes.map((b) => ({ slot: b.slot, x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }));
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
+// A9 (#180; LLD 7 section 7.1a, Timing and Skip): scripted animations target no `[data-avatar]` element, so a settled screen can
+// still run the decorative avatar idle loops. The same classification as motion.spec's `animationCounts`.
+const animationCounts = (page: Page): Promise<{ avatar: number; scripted: number }> => page.evaluate(() => {
+  let avatar = 0;
+  let scripted = 0;
+  for (const animation of document.getAnimations()) {
+    const target = (animation as Animation & { effect?: KeyframeEffect | null }).effect?.target;
+    if (target instanceof Element && target.closest("[data-avatar]") !== null) avatar++;
+    else scripted++;
+  }
+  return { avatar, scripted };
+});
+/** On a normal-motion Over every present seat keeps its idle loop, while every scripted animation has finished. */
+async function settledWithAvatarLoops(page: Page): Promise<void> {
+  await expect.poll(async () => (await animationCounts(page)).scripted, { timeout: 10_000 }).toBe(0);
+  await expect.poll(async () => (await animationCounts(page)).avatar, { timeout: 10_000 }).toBeGreaterThan(0);
+}
 
 /** One player leaves through Me: the one route to `leave` that a person uses. */
 async function leaveGame(page: Page): Promise<void> {
@@ -181,7 +198,7 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
     await expect(p.locator("main").getByText(/^Winner: /).filter({ hasNotText: " with " })).toHaveCount(1);
     // The fold is the felt's collapse and not a second podium. With the People's Choice variant off (the create form's default)
     // `awards` is null, so this game has no podium at all: the open standings are the end state.
-    await settled(p);
+    await settledWithAvatarLoops(p);
     await expect.poll(() => opacity(p, "[data-felt]"), { timeout: 10_000 }).toBe("0");
     await expect(p.locator("[data-podium]")).toHaveCount(0);
     await expect(p.locator("[data-standings] [data-scores]")).toBeVisible();
