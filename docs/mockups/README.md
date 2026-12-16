@@ -121,3 +121,8 @@ winner lift and pixel burst decorate). The old felt fold, hidden table layer, Ov
 as the mockup draws. The earlier bug joined the class name to a template interpolation so Tailwind emitted no `.bg-felt`
 rule; a class-name join guard and computed-colour e2e now pin it. The mockup frames and `preview/m6-table-ui-*.png` renders
 stay proposals and still show the earlier proposals; LLD 7 wins on any disagreement.
+
+**Scene gutters (#195).** The app uses the fluid 360 to 480 px box (`min(100%, clamp(22.5rem, 100% - 2rem, 30rem))`,
+the `.tbl` cell) with 15 px side gutters at 390 px, 16 px header padding (`px-4`) matching the screens' gutter, and
+`landscape:pr-4` on the landscape scene; `ResultScene` shares the same width cell. The mockup frames remain proposals and
+still show the earlier fixed width; LLD 7 wins on any disagreement.

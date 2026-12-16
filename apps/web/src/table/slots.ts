@@ -142,5 +142,5 @@ export const POOL_CARD_PX = 36;
  * scrolled to the top of the viewport it is 0 to 88 px, above the toast (#179).
  */
 export const MEASURED_1280x720 = { header: 20, greenOffset: 104, greenH: 88, toastTop: 298, viewportH: 720 } as const;
-/** The same 390x844 measurement (#179): the screen's green card in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
+/** The same 390x844 measurement (#179, re-measured for the 360 px box in #195): the screen's green card in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
 export const MEASURED_390x844 = { header: 20, greenTop: 484, greenBottom: 572, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;

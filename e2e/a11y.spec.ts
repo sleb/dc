@@ -148,10 +148,11 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       const before = await screenBox.boundingBox();
       expect(before, `screen box (${scheme})`).not.toBeNull();
       // Owner's decision (#179), replacing the stricter "the toast never covers the green card at scroll 0": the round, shorter
-      // table puts the green card at 514 to 602 on a 390x844 phone, and the toast (fixed, 422 to 636) must sit above the sticky
-      // confirm bar, so at scroll 0 it covers the whole 88 px card and no position above the bar can avoid that. The invariant
-      // is now that the card can always be scrolled clear of the toast: with the card at the top of the viewport (0 to 88) it
-      // ends well above the toast's top. `MEASURED_390x844` in `slots.ts` pins that arithmetic.
+      // table (#195: the 360 px box with 15 px side gutters) puts the green card at 484 to 572 on a 390x844 phone, and the
+      // toast (fixed, 422 to 636) must sit above the sticky confirm bar, so at scroll 0 it covers the whole 88 px card and no
+      // position above the bar can avoid that. The invariant is now that the card can always be scrolled clear of the toast:
+      // with the card at the top of the viewport (0 to 88) it ends well above the toast's top. `MEASURED_390x844` in `slots.ts`
+      // pins that arithmetic.
       await green.evaluate((el) => el.scrollIntoView({ block: "start" }));
       await expect(green, `the result screen shows its green card (${scheme})`).toBeInViewport();
       const toastBox = await result.boundingBox();
