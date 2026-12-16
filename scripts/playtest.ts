@@ -65,6 +65,8 @@ export interface StateIO {
   read(path: string): Promise<string | null>;
   /** Writes the whole file, mode 0600 (the directory 0700 when it is created). */
   write(path: string, text: string): Promise<void>;
+  /** Creates `path` atomically with the given text, mode 0600; true when created, false when the target already exists. */
+  create(path: string, text: string): Promise<boolean>;
   remove(path: string): Promise<void>;
   /** File names (not paths) in `dir`; empty when it does not exist. */
   list(dir: string): Promise<string[]>;
@@ -80,6 +82,11 @@ export interface PlaytestDeps {
   mintToken: () => string;
   stateDir: string;
   state: StateIO;
+  /** This process's pid and host, injected for lock ownership tests (defaults to the real process id and hostname). */
+  pid?: number;
+  host?: string;
+  /** Whether a pid on this host is alive; defaults to `process.kill(pid, 0)` with EPERM counted as alive. */
+  alive?: (pid: number) => boolean;
   /** Registers a newly minted debug token; resolves to the function that deletes it. The CLI bounds the call with `tokenDeadlineMs` and passes its abort signal. */
   registerDebugToken: (token: string, onRegistered?: (info: TokenIdentifiers) => void, signal?: AbortSignal) => Promise<(signal?: AbortSignal) => Promise<void>>;
   /** Exchanges a debug token for a real App Check token (the JWT the callables verify). */
@@ -775,6 +782,11 @@ function decodeValue(v: unknown): unknown {
 
 const isMissing = (e: unknown): boolean => (e as { code?: string }).code === "ENOENT";
 
+/** Whether `pid` is alive on this host: `process.kill(pid, 0)` succeeds, or throws EPERM (exists, not ours). */
+export function processAlive(_pid: number, _kill: (pid: number, signal?: number) => unknown = () => true): boolean {
+  return false;
+}
+
 export function fsStateIO(): StateIO {
   return {
     read: async (path) => {
@@ -792,6 +804,7 @@ export function fsStateIO(): StateIO {
       await chmod(tmp, 0o600);
       await rename(tmp, path);
     },
+    create: async () => false,
     remove: (path) => rm(path, { force: true }),
     list: async (dir) => {
       try {

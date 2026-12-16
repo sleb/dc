@@ -1,11 +1,11 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
 import { ViewDocLooseSchema } from "../packages/contracts/src/view";
 import { GID, P1, P3, gameViews, roundDocs, viewDocs } from "../packages/contracts/test/fixtures/view";
-import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main } from "./playtest";
+import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main, processAlive } from "./playtest";
 import type { PlaytestDeps } from "./playtest";
 import type { CallResult } from "./staging-client";
 
@@ -64,9 +64,17 @@ function harness(over: Partial<PlaytestDeps> = {}, replies: Record<string, CallR
     uuid: () => U((n += 1)),
     mintToken: () => SECRETS.debug,
     stateDir: "/state",
+    pid: 4000,
+    host: "test-host",
+    alive: () => true,
     state: {
       read: async (path) => files.get(path) ?? null,
       write: async (path, text) => void files.set(path, text),
+      create: async (path, text) => {
+        if (files.has(path)) return false;
+        files.set(path, text);
+        return true;
+      },
       remove: async (path) => void files.delete(path),
       list: async (dir) => [...files.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)),
     },
@@ -141,7 +149,7 @@ test("P1 a refused project exits 2 before any effect, for every subcommand", asy
   };
   const none: Partial<PlaytestDeps> = {
     registerDebugToken: boom, exchangeDebugToken: boom, call: boom, signInWithCustomToken: boom, refreshIdToken: boom, readViewDoc: boom, readRoundDoc: boom, listDebugTokens: boom, deleteDebugToken: boom,
-    state: { read: boom, write: boom, remove: boom, list: boom },
+    state: { read: boom, write: boom, create: boom, remove: boom, list: boom },
   };
   for (const argv of [["join", "--game", GID, "--name", "Bot"], ["view"], ["view", "--brief"], ["command", "leave"], ["rejoin"], ["leave"], ["leave", "--all"], ["round", "--n", "2"], ["cleanup"], ["cleanup", "--all"]]) {
     const { code, text } = await run([...argv, "--project", "deepcuts-prod"], none);
@@ -486,7 +494,7 @@ test("P9 leave --all mixes a finished game, a live seat and a kept failure", asy
   const seed = { "/state/a.json": SESSION, "/state/b.json": SESSION, "/state/c.json": SESSION };
   const answers = [rejection("WRONG_PHASE"), commanded, rejection("RATE_LIMITED")];
   let i = 0;
-  const { code, h } = await run(["leave", "--all"], { call: async () => answers[i++] as CallResult }, {}, seed);
+  const { code, h } = await run(["leave", "--all", "--force"], { call: async () => answers[i++] as CallResult }, {}, seed);
   expect(code).toBe(1);
   expect([...h.files.keys()]).toEqual(["/state/c.json"]);
   expect(h.out.join("\n")).toContain('"note":"game over"');
@@ -510,7 +518,7 @@ test("P9 a transient refresh failure (network, 5xx, 429) keeps the state and nev
 
 test("P9 leave --all carries on past an unreadable, foreign or unknown-version state file and exits 1", async () => {
   const seed = { "/state/a.json": "{not json", "/state/b.json": JSON.stringify({ v: 1, project: "other", gameId: GID, playerId: P1 }), "/state/c.json": JSON.stringify({ v: 9 }), "/state/d.json": SESSION };
-  const { code, h } = await run(["leave", "--all"], {}, {}, seed);
+  const { code, h } = await run(["leave", "--all", "--force"], {}, {}, seed);
   expect(code).toBe(1);
   expect(h.calls.filter((c) => c.name === "command")).toHaveLength(1);
   expect([...h.files.keys()].sort()).toEqual(["/state/a.json", "/state/b.json", "/state/c.json"]);
@@ -518,7 +526,7 @@ test("P9 leave --all carries on past an unreadable, foreign or unknown-version s
 
 test("P9 leave --all leaves every stored seat", async () => {
   const seed = { "/state/a.json": SESSION, "/state/b.json": SESSION, "/state/notes.txt": "keep" };
-  const { code, h } = await run(["leave", "--all"], {}, {}, seed);
+  const { code, h } = await run(["leave", "--all", "--force"], {}, {}, seed);
   expect(code).toBe(0);
   expect(h.calls.filter((c) => c.name === "command")).toHaveLength(2);
   expect([...h.files.keys()]).toEqual(["/state/notes.txt"]);
@@ -550,7 +558,7 @@ test("P9 cleanup --all and --seat remove stored sessions without leaving, and ne
   const one = await run(["cleanup", "--seat", "a"], {}, {}, seed);
   expect([...one.h.files.keys()]).toEqual(["/state/b.json"]);
   expect(one.h.calls).toEqual([]);
-  const all = await run(["cleanup", "--all"], {}, {}, seed);
+  const all = await run(["cleanup", "--all", "--force"], {}, {}, seed);
   expect(all.h.files.size).toBe(0);
   const absent = await run(["cleanup", "--seat", "zzz"]);
   expect(absent.code).toBe(0);
@@ -1189,4 +1197,398 @@ test("A5 cleanup delete is bounded at the short deadline and a failing delete le
     expect(failed.text).not.toContain(sentinel);
   }
   expect(failed.text).toContain("<redacted>");
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// T1-T8 (#189): per-seat locks, guarded all-seat teardown and deferred leave pending-join cleanup
+// ---------------------------------------------------------------------------------------------------------------------
+
+function deferred<T = void>(): { promise: Promise<T>; resolve: (value: T | PromiseLike<T>) => void; reject: (reason?: unknown) => void } {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const lockJson = (pid: number, host: string, startedAt = 1, v = 1): string => JSON.stringify({ v, pid, host, startedAt });
+
+test("T1 a command holding s1.lock makes a concurrent command on the same seat exit 1 before any token/callable/write, leaving state and lock byte-for-byte unchanged", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "playtest-lock-"));
+  const io = fsStateIO();
+  const entered = deferred();
+  const proceed = deferred();
+  let firstRun: Promise<number> | undefined;
+  try {
+    await io.write(join(dir, "s1.json"), SESSION);
+    const first = harness({
+      stateDir: dir,
+      state: io,
+      pid: 4001,
+      host: "host-a",
+      alive: () => true,
+      refreshIdToken: async () => ({ idToken: SECRETS.id, refreshToken: SECRETS.refresh }),
+      call: async () => {
+        entered.resolve();
+        await proceed.promise;
+        return commanded;
+      },
+    });
+    firstRun = main(["command", "redraw", "--seat", "s1"], first.deps);
+    await entered.promise;
+    const lockPath = join(dir, "s1.lock");
+    const lockText = await io.read(lockPath);
+    expect(lockText).not.toBeNull();
+    if (lockText === null) {
+      proceed.resolve();
+      await firstRun;
+      return;
+    }
+    const lockBefore = lockText;
+    const stateBefore = await readFile(join(dir, "s1.json"), "utf8");
+
+    let stateWrites = 0;
+    let stateRemoves = 0;
+    const second = harness({ stateDir: dir, state: io, pid: 4002, host: "host-a", alive: () => true });
+    const baseState = second.deps.state;
+    second.deps.state = {
+      ...baseState,
+      write: async (path, text) => {
+        stateWrites += 1;
+        return baseState.write(path, text);
+      },
+      remove: async (path) => {
+        stateRemoves += 1;
+        return baseState.remove(path);
+      },
+    };
+    const code = await main(["command", "redraw", "--seat", "s1"], second.deps);
+    expect(code).toBe(1);
+    expect(second.calls).toEqual([]);
+    expect(second.events).toEqual([]);
+    expect(second.out).toEqual([]);
+    expect(second.err).toHaveLength(1);
+    expect((second.err[0] as string).startsWith("playtest: ")).toBe(true);
+    expect(second.err[0]).toContain("seat s1 is in use by 4001");
+    expect(stateWrites).toBe(0);
+    expect(stateRemoves).toBe(0);
+    expect(await readFile(join(dir, "s1.json"), "utf8")).toBe(stateBefore);
+    expect(await io.read(lockPath)).toBe(lockBefore);
+    expect((await io.list(dir)).sort()).toEqual(["s1.json", "s1.lock"]);
+
+    proceed.resolve();
+    expect(await firstRun).toBe(0);
+    expect(first.calls.filter((c) => c.name === "command")).toHaveLength(1);
+    expect(await io.read(lockPath)).toBeNull();
+  } finally {
+    proceed.resolve();
+    if (firstRun !== undefined) await firstRun.catch(() => 1);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("T2 a dead same-host pid, malformed lock or unknown version is taken over; live same-host and foreign-host locks are refused naming pid/host", async () => {
+  for (const [label, staleLock] of [
+    ["dead pid", lockJson(123, "host-a")],
+    ["malformed", "{not json"],
+    ["unknown version", lockJson(123, "host-a", 1, 2)],
+  ] as const) {
+    const dir = await mkdtemp(join(tmpdir(), "playtest-stale-"));
+    const io = fsStateIO();
+    try {
+      await io.write(join(dir, "s1.json"), SESSION);
+      await io.write(join(dir, "s1.lock"), staleLock);
+      let observed = "";
+      const h = harness({
+        stateDir: dir,
+        state: io,
+        pid: 222,
+        host: "host-a",
+        alive: (pid) => pid !== 123,
+        readViewDoc: async () => {
+          observed = (await io.read(join(dir, "s1.lock"))) ?? "";
+          return { status: 200, doc: viewDocs["playerNoDraftRegion"] };
+        },
+      });
+      const code = await main(["view", "--seat", "s1"], h.deps);
+      expect(`${label}: ${code}`).toBe(`${label}: 0`);
+      expect(JSON.parse(observed)).toEqual({ v: 1, pid: 222, host: "host-a", startedAt: NOW });
+      expect(await io.read(join(dir, "s1.lock"))).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  for (const [label, lockText, currentHost, alive, expected] of [
+    ["live same-host", lockJson(123, "host-a", 1), "host-a", (pid: number) => pid === 123, "seat s1 is in use by 123"],
+    ["foreign host", lockJson(123, "other-host", 1), "host-a", () => false, "seat s1 is in use by 123 on other-host"],
+  ] as const) {
+    const dir = await mkdtemp(join(tmpdir(), "playtest-refuse-"));
+    const io = fsStateIO();
+    try {
+      await io.write(join(dir, "s1.json"), SESSION);
+      await io.write(join(dir, "s1.lock"), lockText);
+      const h = harness({ stateDir: dir, state: io, pid: 222, host: currentHost, alive });
+      const code = await main(["view", "--seat", "s1"], h.deps);
+      expect(`${label}: ${code}`).toBe(`${label}: 1`);
+      expect(`${label}: ${h.calls.length}/${h.events.length}`).toBe(`${label}: 0/0`);
+      expect(h.out).toEqual([]);
+      expect(h.err).toHaveLength(1);
+      expect((h.err[0] as string).startsWith("playtest: ")).toBe(true);
+      expect(h.err[0]).toContain(expected);
+      expect(await io.read(join(dir, "s1.json"))).toBe(SESSION);
+      expect(await io.read(join(dir, "s1.lock"))).toBe(lockText);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("T2 processAlive treats EPERM as alive and ESRCH or no exception as dead/alive as reported", () => {
+  const codeError = (code: string): Error => Object.assign(new Error(code), { code });
+  expect(processAlive(123, () => true)).toBe(true);
+  expect(processAlive(123, () => { throw codeError("EPERM"); })).toBe(true);
+  expect(processAlive(123, () => { throw codeError("ESRCH"); })).toBe(false);
+});
+
+test("T3 StateIO.create is atomic, mode 0600; the lock is v1 with only v/pid/host/startedAt, mode 0600; release leaves a replaced lock untouched", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "playtest-create-"));
+  const dir2 = await mkdtemp(join(tmpdir(), "playtest-lockfields-"));
+  const proceed = deferred();
+  let running: Promise<number> | undefined;
+  try {
+    const io = fsStateIO();
+    expect(typeof io.create).toBe("function");
+    const created = await io.create(join(dir, "sub", "s1.lock"), "one");
+    expect(created).toBe(true);
+    const path = join(dir, "sub", "s1.lock");
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect((await stat(join(dir, "sub"))).mode & 0o777).toBe(0o700);
+    expect(await readFile(path, "utf8")).toBe("one");
+    expect(await io.list(join(dir, "sub"))).toEqual(["s1.lock"]);
+    expect(await io.create(path, "two")).toBe(false);
+    expect(await readFile(path, "utf8")).toBe("one");
+
+    await io.write(join(dir2, "s1.json"), SESSION);
+    const entered = deferred();
+    const h = harness({
+      stateDir: dir2,
+      state: io,
+      pid: 4100,
+      host: "host-a",
+      alive: (pid) => pid === 4100,
+      refreshIdToken: async () => ({ idToken: SECRETS.id, refreshToken: SECRETS.refresh }),
+      call: async () => {
+        entered.resolve();
+        await proceed.promise;
+        return commanded;
+      },
+    });
+    running = main(["command", "redraw", "--seat", "s1"], h.deps);
+    await entered.promise;
+    const lockPath = join(dir2, "s1.lock");
+    const lockText = await io.read(lockPath);
+    expect(lockText).not.toBeNull();
+    if (lockText === null) {
+      proceed.resolve();
+      await running;
+      return;
+    }
+    const lock = JSON.parse(lockText) as Record<string, unknown>;
+    expect(Object.keys(lock).sort()).toEqual(["host", "pid", "startedAt", "v"]);
+    expect(lock).toEqual({ v: 1, pid: 4100, host: "host-a", startedAt: NOW });
+    expect((await stat(lockPath)).mode & 0o777).toBe(0o600);
+    for (const secret of ALL) expect(`${secret}:${lockText.includes(secret)}`).toBe(`${secret}:false`);
+    expect((await stat(join(dir2, "s1.json"))).mode & 0o777).toBe(0o600);
+    expect((JSON.parse(await readFile(join(dir2, "s1.json"), "utf8")) as Record<string, unknown>)["v"]).toBe(1);
+
+    const replacement = lockJson(9999, "replacement-host", 2);
+    await io.write(lockPath, replacement);
+    proceed.resolve();
+    expect(await running).toBe(0);
+    expect(await io.read(lockPath)).toBe(replacement);
+  } finally {
+    proceed.resolve();
+    if (running !== undefined) await running.catch(() => 1);
+    await rm(dir, { recursive: true, force: true });
+    await rm(dir2, { recursive: true, force: true });
+  }
+});
+
+test("T4 leave --seat and cleanup --seat remove state and lock; cleanup sweeps stale orphan locks and leaves live and foreign locks", async () => {
+  const stale = lockJson(100, "test-host", 1);
+  const live = lockJson(101, "test-host", 2);
+  const foreign = lockJson(102, "other-host", 3);
+  const seed = {
+    "/state/a.json": SESSION,
+    "/state/b.json": SESSION,
+    "/state/dead.lock": stale,
+    "/state/bad.lock": "{nope",
+    "/state/live.lock": live,
+    "/state/foreign.lock": foreign,
+  };
+  const swept = await run(["cleanup"], { alive: (pid) => pid === 101 }, {}, seed);
+  expect(swept.code).toBe(0);
+  expect([...swept.h.files.keys()].sort()).toEqual(["/state/a.json", "/state/b.json", "/state/foreign.lock", "/state/live.lock"]);
+
+  const left = await run(["leave", "--seat", "a"], { alive: () => false }, {}, { "/state/a.json": SESSION, "/state/a.lock": stale });
+  expect(left.code).toBe(0);
+  expect([...left.h.files.keys()]).toEqual([]);
+
+  const cleaned = await run(["cleanup", "--seat", "b"], { alive: () => false }, {}, { "/state/b.json": SESSION, "/state/b.lock": live });
+  expect(cleaned.code).toBe(0);
+  expect([...cleaned.h.files.keys()]).toEqual([]);
+});
+
+test("T5 leave --all and cleanup --all refuse over stored states: one playtest stderr line naming every seat and its game/pending state, no stdout, no effects, states and locks untouched", async () => {
+  const pending = JSON.stringify({ v: 1, project: PROJECT, joinKey: SECRETS.joinKey, joinTarget: "bcdf", joinName: "Bot" });
+  const lock = lockJson(777, "other-host", 1);
+  for (const argv of [["leave", "--all"], ["cleanup", "--all"]]) {
+    const h = harness();
+    const seed: Record<string, string> = { "/state/a.json": SESSION, "/state/b.json": pending, "/state/a.lock": lock };
+    for (const [k, v] of Object.entries(seed)) h.files.set(k, v);
+    const boom = (): never => {
+      throw new Error("an effect ran during the --all refusal");
+    };
+    h.deps.state = { ...h.deps.state, write: boom, create: boom, remove: boom };
+    h.deps.registerDebugToken = boom;
+    h.deps.exchangeDebugToken = boom;
+    h.deps.call = boom;
+    h.deps.signInWithCustomToken = boom;
+    h.deps.refreshIdToken = boom;
+    h.deps.readViewDoc = boom;
+    h.deps.readRoundDoc = boom;
+    h.deps.listDebugTokens = boom;
+    h.deps.deleteDebugToken = boom;
+    const code = await main(argv, h.deps);
+    expect(`${argv.join(" ")} code`).toBe(`${argv.join(" ")} code: 1`);
+    expect(h.out).toEqual([]);
+    expect(h.err).toHaveLength(1);
+    const line = h.err[0] as string;
+    expect(line.startsWith("playtest: ")).toBe(true);
+    expect(line).not.toContain("\n");
+    expect(line).toContain(`a (game ${GID})`);
+    expect(line).toContain("b (pending join)");
+    expect(h.calls).toEqual([]);
+    expect(h.events).toEqual([]);
+    expect(h.deleted).toEqual([]);
+    expect([...h.files.keys()].sort()).toEqual(["/state/a.json", "/state/a.lock", "/state/b.json"]);
+    for (const [k, v] of Object.entries(seed)) expect(`${k}:${h.files.get(k) === v}`).toBe(`${k}:true`);
+  }
+});
+
+test("T6 leave --all --force and cleanup --all --force perform today's behavior and remove locks; per-seat --force overrides a live lock; bare cleanup --force is a usage error", async () => {
+  const liveLock = lockJson(999, "other-host", 5);
+  const seed = { "/state/a.json": SESSION, "/state/b.json": SESSION, "/state/a.lock": liveLock, "/state/b.lock": liveLock, "/state/notes.txt": "keep" };
+  const left = await run(["leave", "--all", "--force"], {}, {}, seed);
+  expect(left.code).toBe(0);
+  expect(left.h.calls.filter((c) => c.name === "command")).toHaveLength(2);
+  expect([...left.h.files.keys()]).toEqual(["/state/notes.txt"]);
+
+  const seed2 = { "/state/a.json": SESSION, "/state/b.json": SESSION, "/state/a.lock": liveLock, "/state/b.lock": liveLock };
+  const cleaned = await run(["cleanup", "--all", "--force"], {}, {}, seed2);
+  expect(cleaned.code).toBe(0);
+  expect([...cleaned.h.files.keys()]).toEqual([]);
+  expect(JSON.parse(cleaned.h.out.join("\n"))).toEqual({ ok: true, removedSeats: ["a", "b"], deletedDebugTokens: 0 });
+
+  const single = await run(
+    ["leave", "--seat", "s1", "--force"],
+    { alive: () => true },
+    {},
+    { "/state/s1.json": SESSION, "/state/s1.lock": lockJson(999, "test-host", 5) },
+  );
+  expect(single.code).toBe(0);
+  expect(single.h.calls.filter((c) => c.name === "command")).toHaveLength(1);
+  expect([...single.h.files.keys()]).toEqual([]);
+
+  const singleClean = await run(
+    ["cleanup", "--seat", "s1", "--force"],
+    { alive: () => true },
+    {},
+    { "/state/s1.json": SESSION, "/state/s1.lock": lockJson(999, "test-host", 5) },
+  );
+  expect(singleClean.code).toBe(0);
+  expect([...singleClean.h.files.keys()]).toEqual([]);
+  expect(JSON.parse(singleClean.h.out.join("\n"))).toEqual({ ok: true, removedSeats: ["s1"], deletedDebugTokens: 0 });
+
+  const bare = await run(["cleanup", "--force"]);
+  expect(bare.code).toBe(2);
+  expect(bare.h.calls).toEqual([]);
+  expect(bare.h.events).toEqual([]);
+  expect([...bare.h.files.keys()]).toEqual([]);
+  expect(bare.h.err.join("")).toContain("--force");
+
+  for (const argv of [["view", "--force"], ["join", "--force"], ["command", "redraw", "--force"], ["rejoin", "--force"]]) {
+    const r = await run([...argv, "--seat", "s1"], {}, {}, withSession);
+    expect(`${argv.join(" ")}: ${r.code}`).toBe(`${argv.join(" ")}: 2`);
+    expect(r.h.calls).toEqual([]);
+  }
+});
+
+test("T7 with no states leave --all and cleanup --all behave as today, twice in a row", async () => {
+  for (let i = 0; i < 2; i += 1) {
+    const l = await run(["leave", "--all"]);
+    expect(l.code).toBe(0);
+    expect(l.h.calls).toEqual([]);
+    expect(l.h.events).toEqual([]);
+    expect(l.h.out).toEqual([]);
+    const c = await run(["cleanup", "--all"]);
+    expect(c.code).toBe(0);
+    expect(c.h.events).toEqual([]);
+    expect(JSON.parse(c.h.out.join("\n"))).toEqual({ ok: true, removedSeats: [], deletedDebugTokens: 0 });
+  }
+});
+
+test("T8 lock contention, --all refusal and force failure output is redacted; leave pending-join cleanup is deferred until token acquisition succeeds", async () => {
+  const contention = await run(
+    ["view", "--seat", "s1"],
+    { host: "test-host", alive: () => true },
+    {},
+    { "/state/s1.json": SESSION, "/state/s1.lock": lockJson(123, SECRETS.refresh, 1) },
+  );
+  expect(contention.code).toBe(1);
+  for (const secret of ALL) expect(`${secret}:${contention.text.includes(secret)}`).toBe(`${secret}:false`);
+  expect(contention.h.err.join("\n")).toContain("seat s1 is in use by 123 on <redacted>");
+
+  const weird = JSON.stringify({ v: 1, project: PROJECT, gameId: SECRETS.id, playerId: P1, refreshToken: SECRETS.id, rejoinSecret: SECRETS.secret });
+  const refusal = await run(["cleanup", "--all"], {}, {}, { "/state/s1.json": weird });
+  expect(refusal.code).toBe(1);
+  for (const secret of ALL) expect(`${secret}:${refusal.text.includes(secret)}`).toBe(`${secret}:false`);
+  expect(refusal.h.err.join("\n")).toContain("s1 (game <redacted>)");
+
+  const echoed = await run(
+    ["leave", "--all", "--force"],
+    { call: async () => { throw new Error(`boom ${SECRETS.refresh}`); } },
+    {},
+    { "/state/s1.json": SESSION },
+  );
+  expect(echoed.code).toBe(1);
+  for (const secret of ALL) expect(`${secret}:${echoed.text.includes(secret)}`).toBe(`${secret}:false`);
+  expect(echoed.text).toContain("<redacted>");
+
+  const pendingText = JSON.stringify({ v: 1, project: PROJECT, joinKey: SECRETS.joinKey, joinTarget: "bcdf", joinName: "Bot" });
+  for (const [label, over] of [
+    ["register", { registerDebugToken: async () => { throw new Error(`ECONNRESET token ${SECRETS.debug}`); } }],
+    ["exchange", { exchangeDebugToken: async () => { throw new Error(`401 UNAUTHENTICATED for ${DELETE_IDS.appId}`); } }],
+  ] as [string, Partial<PlaytestDeps>][]) {
+    const { code, h, text } = await run(["leave", "--seat", "s1"], over, {}, { "/state/s1.json": pendingText });
+    expect(`${label}: ${code}`).toBe(`${label}: 1`);
+    expect(h.calls).toEqual([]);
+    expect(h.out).toEqual([]);
+    expect(h.files.get("/state/s1.json")).toBe(pendingText);
+    const err = h.err.join("\n");
+    expect(err).toContain("the command was not sent");
+    expect(err).toContain("needs no --key");
+    expect(`${label}: ${text.includes(DELETE_IDS.appId)}`).toBe(`${label}: false`);
+    expect(`${label}: ${text.includes(SECRETS.debug)}`).toBe(`${label}: false`);
+    expect(h.files.has("/state/s1.lock")).toBe(false);
+  }
+
+  const success = await run(["leave", "--seat", "s1"], {}, {}, { "/state/s1.json": pendingText });
+  expect(success.code).toBe(0);
+  expect(success.h.files.has("/state/s1.json")).toBe(false);
+  expect(success.h.events).toEqual([`register:${SECRETS.debug}`, `exchange:${SECRETS.debug}`, "release"]);
+  expect(JSON.parse(success.h.out.join("\n"))).toEqual({ ok: true, seat: "s1", left: false, note: "no seat was held; removed the pending join" });
 });
