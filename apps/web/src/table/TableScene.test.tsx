@@ -14,7 +14,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
-import { FELT_GREEN_RADIUS } from "./slots";
+import { FELT_GREEN_RADIUS, SEAT_LINES_PX } from "./slots";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -62,6 +62,19 @@ describe("TableScene (V4)", () => {
         expect(li.querySelector("[data-score]")!.textContent).toMatch(/\d/);
         expect(li.querySelector("[data-caption]")).not.toBeNull();
         expect(li.dataset["slot"]).toBe(String(i));
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        if (n <= 5) {
+          // #196: the full seat's outer box is transparent; the 40 px avatar tile carries the ring, and badges are visible chips.
+          expect(li.className).not.toContain("bg-seat");
+          expect(li.className).not.toMatch(/(^|\s)(border|rounded|ring-)/);
+          expect(li.querySelector("[data-seat-tile]")!.contains(avatar)).toBe(true);
+          expect(avatar.style.width).toBe("40px");
+          expect(avatar.style.height).toBe("40px");
+          expect(li.querySelector("[data-caption]")!.className).toContain("line-clamp-2");
+          for (const badge of li.querySelectorAll("[data-badge]")) expect(badge.className).not.toContain("sr-only");
+        } else {
+          expect(avatar.style.width).toBe("32px");
+        }
       });
       expect(list.filter((li) => li.querySelector("[data-badge='host']")).length).toBe(1);
       expect(list.filter((li) => li.hasAttribute("data-viewer")).length).toBe(1);
@@ -305,16 +318,24 @@ describe("TableScene (V4)", () => {
     expect(v.getByLabelText("probe")).toBe(input);
   });
 
-  test("a seat with judge, leader and host shows all three badges stacked, and a long caption is clamped, not truncated", () => {
+  test("a full seat shows judge, leader and host as visible wrapping chips and clamps the caption to two lines (#196)", () => {
     const model = { id: pid(1), name: "Quinn", score: 3, status: "removed", joinOrder: 1, isHost: true, isJudge: true, isViewer: false, leader: true, departure: { round: 2, withdrawn: true }, progress: null, slot: 1, played: false, sittingOut: false, talk: null };
     const { container } = render(<ol><Seat seat={model} base="judging" at={{ x: 14, y: 88 }} /></ol>);
-    const column = container.querySelector("[data-badges]")!;
-    expect(column.className).toContain("flex-col");
-    expect([...column.children].map((b) => b.textContent)).toEqual(["Judge", "Leader", "Host"]);
-    const caption = container.querySelector("[data-caption]")!;
+    const badges = container.querySelector<HTMLElement>("[data-badges]")!;
+    expect(badges.className).toContain("flex-wrap");
+    expect(badges.style.height).toBe(`${SEAT_LINES_PX.badges}px`);
+    expect([...badges.children].map((b) => b.textContent)).toEqual(["Judge", "Leader", "Host"]);
+    for (const badge of [...badges.children] as HTMLElement[]) {
+      expect(badge.className).not.toContain("sr-only");
+      expect(badge.className).toContain("bg-seat");
+    }
+    const caption = container.querySelector<HTMLElement>("[data-caption]")!;
     expect(caption.textContent).toBe("Removed, card withdrawn");
-    expect(caption.className).toContain("line-clamp-3");
+    expect(caption.className).toContain("line-clamp-2");
+    expect(caption.className).not.toContain("line-clamp-3");
     expect(caption.className).not.toContain("truncate");
+    expect(caption.parentElement!.style.height).toBe(`${SEAT_LINES_PX.caption}px`);
+    expect(caption.className).toContain("bg-seat");
   });
 
   // The e2e `expectPlayers` reads `getByRole("list", { name: "Players" })` then `[data-name]`: a table-mounted lobby must keep

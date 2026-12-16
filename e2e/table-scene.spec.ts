@@ -1,7 +1,7 @@
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
-import { createGame, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
+import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
@@ -309,6 +309,9 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
       expect(tile.y, "avatar tile outside plate").toBeGreaterThanOrEqual(b.y - 0.5);
       expect(tile.x + tile.width, "avatar tile outside plate").toBeLessThanOrEqual(b.x + b.width + 0.5);
       expect(tile.y + tile.height, "avatar tile outside plate").toBeLessThanOrEqual(b.y + b.height + 0.5);
+      // #196: the compact plate keeps its 32 px framed tile.
+      expect(tile.width, "compact avatar tile width").toBeCloseTo(32, 0);
+      expect(tile.height, "compact avatar tile height").toBeCloseTo(32, 0);
       for (const q of rects) expect(b.x < q.x + q.width - 0.5 && q.x < b.x + b.width - 0.5 && b.y < q.y + q.height - 0.5 && q.y < b.y + b.height - 0.5, "plates overlap").toBe(false);
       rects.push(b);
     }
@@ -617,4 +620,150 @@ test("landscape 844x390 N=4 keeps the right gutter and seat edges 8 px clear (#1
     expect(read.width - box.right, `seat ${i} right`).toBeGreaterThanOrEqual(8);
     expect(read.height - box.bottom, `seat ${i} bottom`).toBeGreaterThanOrEqual(8);
   });
+});
+
+// #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a
+// transparent 80x120 stack with a 40 px framed avatar tile, leaves the felt clear at the midpoints between adjacent seat
+// centres, shows the Joined caption and Host badge as visible text, attaches six viewport screenshots for the slice-gate
+// human eye check (no pixel-diff gate, Q4a) and passes axe in both schemes. Written red at the base; Chromium is the slice gate.
+test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent outer, 40 px avatar, felt between seats, text, screenshots and axe (#196)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const names = ["Ana", "Sam", "Lee", "Kai"];
+  const joined = ["Maya"];
+  for (let count = 3; count <= 5; count++) {
+    while (joined.length < count) {
+      const name = names[joined.length - 1]!;
+      await joinByCode(await device(), game.code, name);
+      joined.push(name);
+    }
+    await expectPlayers(page, joined);
+    const seats = page.locator("ol[aria-label='Seats at the table'] > li");
+    await expect(seats).toHaveCount(count);
+    await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(count);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+      const read = await page.evaluate(() => {
+        const seatEls = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+        const rect = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        const surfaces: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+        for (const seat of seatEls) {
+          for (const el of seat.querySelectorAll("[data-seat-tile], [data-caption], [data-badges]")) surfaces.push(rect(el));
+          const name = seat.querySelector("[data-seat-name]");
+          if (name?.parentElement) surfaces.push(rect(name.parentElement));
+        }
+        const centers = seatEls.map((seat) => {
+          const r = seat.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        });
+        const midpoints = centers.map((a, i) => {
+          const b = centers[(i + 1) % centers.length]!;
+          return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        });
+        const covers = (p: { x: number; y: number }, r: { left: number; top: number; right: number; bottom: number }) =>
+          p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+        return {
+          outer: seatEls.map((seat) => {
+            const s = getComputedStyle(seat);
+            return { background: s.backgroundColor, borders: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth] };
+          }),
+          avatars: seatEls.map((seat) => {
+            const r = seat.querySelector("[data-avatar]")!.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          }),
+          midpointsCoveredBySurface: midpoints.filter((p) => surfaces.some((r) => covers(p, r))).length,
+          midpointsCoveredBySeat: midpoints.filter((p) => {
+            const el = document.elementFromPoint(p.x, p.y);
+            return el !== null && el.closest("[data-seat]") !== null;
+          }).length,
+          captions: seatEls.map((seat) => seat.querySelector("[data-caption]")?.textContent ?? ""),
+        };
+      });
+      for (const [i, outer] of read.outer.entries()) {
+        expect(outer.background, `${count} seats ${scheme} seat ${i} background`).toBe("rgba(0, 0, 0, 0)");
+        expect(outer.borders, `${count} seats ${scheme} seat ${i} border`).toEqual(["0px", "0px", "0px", "0px"]);
+      }
+      expect(read.avatars).toHaveLength(count);
+      for (const a of read.avatars) {
+        expect(a.width, `${count} seats ${scheme} avatar width`).toBeCloseTo(40, 0);
+        expect(a.height, `${count} seats ${scheme} avatar height`).toBeCloseTo(40, 0);
+      }
+      expect(read.midpointsCoveredBySurface, `${count} seats ${scheme} felt clear between seats`).toBe(0);
+      expect(read.midpointsCoveredBySeat, `${count} seats ${scheme} no seat at midpoints`).toBe(0);
+      expect(read.captions).toEqual(Array.from({ length: count }, () => "Joined"));
+      await expect(page.locator("[data-seat] [data-badge='host']")).toHaveText("Host");
+      await expect(page.locator("[data-seat] [data-badge='host']")).toBeVisible();
+      await expect(page.locator("[data-seat] [data-caption]").first()).toBeVisible();
+      const shot = testInfo.outputPath(`full-seat-${count}-${scheme}-390x844.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`full seats ${count} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+    await scan(page, `full seats ${count} at 390x844`);
+  }
+});
+
+// #196 (FS2 A): one real scored N=3 round at 390x844 shows Judge, Leader, Host and the caption as visible text on full seats,
+// attaches a viewport screenshot for the slice-gate eye check and passes axe in both schemes.
+test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full seats with screenshot and axe (#196)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const ana = await device();
+  const sam = await device();
+  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
+  const pages = [page, ana, sam];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+  }
+  let judge: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+  await expect(card).toBeEnabled({ timeout: 30_000 });
+  await card.click();
+  const pick = judge!.getByRole("button", { name: /^Pick "/ });
+  await expect(pick).toBeEnabled({ timeout: 30_000 });
+  await pick.click();
+  // The winner gains one point (Leader badge) and target 2 keeps the game live; dismiss the result toast before the shot.
+  await expect.poll(async () => page.locator("[data-seat] [data-badge='leader']").count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+  for (const p of pages) await dismissResult(p);
+  await expect(page.locator("[data-result]")).toHaveCount(0, { timeout: 5000 });
+  await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(3);
+  await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(3);
+  for (const [kind, text] of [["judge", "Judge"], ["leader", "Leader"], ["host", "Host"]] as const) {
+    const badge = page.locator(`[data-seat] [data-badge='${kind}']`);
+    await expect(badge).toHaveCount(1);
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText(text);
+  }
+  const captions = page.locator("[data-seat] [data-caption]");
+  await expect(captions).toHaveCount(3);
+  for (const caption of await captions.all()) {
+    await expect(caption).toBeVisible();
+    expect((await caption.textContent())?.trim().length ?? 0).toBeGreaterThan(0);
+  }
+  const shot = testInfo.outputPath("scored-round-3-390x844.png");
+  await page.screenshot({ path: shot });
+  await testInfo.attach("scored round N=3 at 390x844", { path: shot, contentType: "image/png" });
+  await scan(page, "scored round N=3 at 390x844");
 });
