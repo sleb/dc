@@ -10,7 +10,7 @@ test.slow();
 
 const COUNTERS = `(() => {
   const w = window;
-  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 };
+  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0 };
   const count = (node) => {
     if (!(node instanceof Element)) return;
     const hit = (el, sel) => el.matches(sel) ? 1 : 0;
@@ -18,12 +18,16 @@ const COUNTERS = `(() => {
     w.__motion.flip += hit(node, '[data-motion="green-flip"]') + node.querySelectorAll('[data-motion="green-flip"]').length;
     w.__motion.pool += hit(node, '[data-flight="pool"]') + node.querySelectorAll('[data-flight="pool"]').length;
     w.__motion.reveal += hit(node, '[data-motion="reveal-flip"]') + node.querySelectorAll('[data-motion="reveal-flip"]').length;
+    for (const flight of [hit(node, '[data-flight="pool"]') ? node : null, ...node.querySelectorAll('[data-flight="pool"]')]) {
+      if (!flight) continue;
+      if (flight.getAttributeNames().some((a) => /seat|player|owner|slot|name/i.test(a)) || flight.textContent !== "") w.__motion.bad += 1;
+    }
   };
   const start = () => new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
   start();
 })();`;
 
-type Counts = { deal: number; flip: number; pool: number; reveal: number };
+type Counts = { deal: number; flip: number; pool: number; reveal: number; bad: number };
 const counts = (page: Page): Promise<Counts> => page.evaluate(() => (window as unknown as { __motion: Counts }).__motion);
 
 async function arm(page: Page, reduced: boolean): Promise<void> {
@@ -97,7 +101,7 @@ const PHONE = { width: 390, height: 844 };
 const NAMES = ["Maya", "Ana", "Sam"];
 
 const reset = (page: Page): Promise<void> => page.evaluate(() => {
-  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0 };
+  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0 };
 });
 
 async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
@@ -154,6 +158,7 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   for (const id of people) expect(feltHtml, "a felt pool card carries a player id").not.toContain(id);
   for (const p of pages) {
     const seen = await counts(p);
+    expect(seen.bad, "a pool flight carries no seat, player or owner attribute and no text").toBe(0);
     if (reduced) expect([seen.pool, seen.reveal], "no flight or flip under reduced motion").toEqual([0, 0]);
     else {
       expect(seen.pool, "a play flies to the pool at least once per page").toBeGreaterThanOrEqual(1);
@@ -175,7 +180,10 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await expect(panel).toContainText("Round 1");
     await expect(panel.locator("[data-seat-id]")).toHaveCount(0);
   }
-  for (const p of pages) await expectQuiet(p, reduced);
+  for (const p of pages) {
+    await expectQuiet(p, reduced);
+    await expect(p.locator(".avatar-toss")).toHaveCount(0);
+  }
 }
 
 test("MO21 a play flies to the pool, the judge's reveal flips face up and the pick lands at 390x844", async ({ page, device }) => {

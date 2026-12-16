@@ -459,6 +459,9 @@ describe("pool anonymity in the plan (V7)", () => {
     const played = [0, 2, 3];
     const plan = planMotion(view({ ...SUBMITTING, played: [] }), view({ ...SUBMITTING, played }));
     const arrival = all(plan).filter((m) => m.kind === "poolArrive");
+    // #181: one poolArrive per arrival is still the only play motion; the avatar toss rides it, no separate token.
+    expect(all(plan).map((m) => m.kind)).toEqual(Array(played.length).fill("poolArrive"));
+    expect(kinds(plan)).not.toContain("toss");
     const slots = new Map(arrival.map((m) => [(m as { id: string }).id, (m as { index: number }).index]));
     expect([...slots]).toEqual([[pid(0), 0], [pid(2), 1], [pid(3), 2]]);
     // The card that arrives in pool slot k is reveal[k] of an identity-order view; its place in any reveal is indexOf.

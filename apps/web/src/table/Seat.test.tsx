@@ -88,17 +88,31 @@ describe("compact seat markers (C2, C3, C4)", () => {
     expect(li.getAttribute("title")).toContain("Judge");
     expect(li.querySelector("[data-glyph='check']")).toBeNull();
   });
-  test("C3 a seat that has played shows a check, an outline, sr-only Played, a title and a face-down card while submitting", () => {
+  test("C3 a seat that has played shows a check, an outline, sr-only Played and a title, with no face-down marker on the seat (#181)", () => {
     const li = compact(model({ played: true }), "submitting");
     expect(li.querySelector("[data-glyph='check']")!.getAttribute("aria-hidden")).toBe("true");
     expect(li.querySelector("[data-outline]")!.className).toContain("ring-2");
     expect(li.querySelector("[data-caption]")!.textContent).toBe("Played");
     expect(li.getAttribute("title")).toContain("Played");
-    expect(li.querySelector("[data-facedown]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(li.querySelector("[data-facedown]")).toBeNull();
+    expect(li.querySelector("[data-pool-facedown]")).toBeNull();
   });
-  test("C3 no face-down card while judging or for a departed seat; a seat still choosing has no check", () => {
-    expect(compact(model({ played: true }), "judging").querySelector("[data-facedown]")).toBeNull();
-    expect(compact(model({ played: true, departure: { round: 1, withdrawn: false } }), "submitting").querySelector("[data-facedown]")).toBeNull();
+  test("C3 no face-down marker on either density while judging, for a departed seat or submitting; a seat still choosing has no check", () => {
+    const full = (seat: SeatModel, base: Base) => {
+      const { container } = render(<ol><Seat seat={seat} base={base} at={{ x: 14, y: 88 }} density="full" /></ol>);
+      return container.querySelector<HTMLElement>("li[data-seat]")!;
+    };
+    for (const li of [
+      full(model({ played: true }), "submitting"),
+      compact(model({ played: true }), "submitting"),
+      compact(model({ played: true }), "judging"),
+      compact(model({ played: true, departure: { round: 1, withdrawn: false } }), "submitting"),
+    ]) {
+      expect(li.querySelector("[data-facedown]")).toBeNull();
+    }
+    const fullPlayed = full(model({ played: true }), "submitting");
+    expect(fullPlayed.querySelector("[data-caption]")!.textContent).toBe("Played");
+    expect(fullPlayed.querySelector("[data-caption]")!.textContent).not.toBe("");
     const choosing = compact(model(), "submitting");
     expect(choosing.querySelector("[data-glyph]")).toBeNull();
     expect(choosing.querySelector("[data-caption]")!.textContent).toBe("Choosing");
@@ -122,12 +136,13 @@ describe("compact seat markers (C2, C3, C4)", () => {
     expect(late.querySelector("[data-caption]")!.textContent).toBe("Dealt in next round");
     expect(late.getAttribute("title")).toContain("Dealt in next round");
   });
-  test("compactMarks is the one mapping from public state to glyphs", () => {
-    expect(compactMarks(model({ isJudge: true }), "judging")).toEqual({ crown: true, check: false, facedown: false, gone: false });
-    expect(compactMarks(model({ played: true }), "submitting")).toEqual({ crown: false, check: true, facedown: true, gone: false });
-    expect(compactMarks(model({ played: true }), "judging")).toEqual({ crown: false, check: false, facedown: false, gone: false });
-    expect(compactMarks(model({ status: "ready" }), "writing")).toEqual({ crown: false, check: true, facedown: false, gone: false });
-    expect(compactMarks(model({ status: "left", played: true, isJudge: true }), "submitting")).toEqual({ crown: false, check: false, facedown: false, gone: true });
+  test("compactMarks maps public state to crown, check and gone only; the face-down marker is gone (#181)", () => {
+    expect(compactMarks(model({ isJudge: true }), "judging")).toEqual({ crown: true, check: false, gone: false });
+    expect(compactMarks(model({ played: true }), "submitting")).toEqual({ crown: false, check: true, gone: false });
+    expect(compactMarks(model({ played: true }), "judging")).toEqual({ crown: false, check: false, gone: false });
+    expect(compactMarks(model({ status: "ready" }), "writing")).toEqual({ crown: false, check: true, gone: false });
+    expect(compactMarks(model({ status: "left", played: true, isJudge: true }), "submitting")).toEqual({ crown: false, check: false, gone: true });
+    expect(Object.keys(compactMarks(model(), "submitting")).sort()).toEqual(["check", "crown", "gone"]);
   });
 });
 

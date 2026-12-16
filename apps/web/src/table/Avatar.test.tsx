@@ -10,6 +10,8 @@ import { resetSessions } from "../session/sessionStore";
 import { setReduceMotion } from "../lib/reduceMotion";
 import { Screen } from "../ui/kit";
 import { Avatar } from "./Avatar";
+import type { AvatarState } from "./avatarState";
+import * as spriteModule from "./sprite";
 import { TableScene } from "./TableScene";
 
 // A4/A5 (LLD 7 section 7.1a, #180): the framed pixel avatar is decorative (`aria-hidden`), plays one generic idle loop
@@ -179,7 +181,7 @@ describe("reduced motion avatars (A4, #180)", () => {
   test("a still avatar creates no timer, animation frame, WAAPI animation or getAnimations call", () => {
     const spies = installSpies();
     try {
-      const { container, unmount } = render(<Avatar id={pid(0)} state={{ expression: "neutral", oneShot: null, loop: "still" }} />);
+      const { container, unmount } = render(<Avatar id={pid(0)} state={{ expression: "neutral", oneShot: null, loop: "still", pose: "still" }} />);
       expect(container.querySelector<HTMLElement>("[data-avatar]")!.className).not.toContain("avatar-idle");
       expect([spies.timers, spies.rafs, spies.animates, spies.getAnimations]).toEqual([0, 0, 0, 0]);
       unmount();
@@ -235,5 +237,105 @@ describe("reduced motion avatars (A4, #180)", () => {
     expect(css).toMatch(/\.avatar-shot svg\s*\{[^}]*animation-delay:\s*0s,\s*var\(--avatar-delay\)/);
     expect(css).not.toMatch(/\.avatar-shot svg\s*\{[^}]*animation:\s*avatar-bob/);
     expect(css).toMatch(/@keyframes avatar-shot\s*\{[^}]*scale/);
+  });
+});
+
+
+// S2, S4 (#181): pose loops, id rotation and static accents on the aria-hidden tile; still frames keep distinct accents.
+describe("avatar pose loops and static accents (#181)", () => {
+  const boredFor = (id: string): string => {
+    const fn = (spriteModule as unknown as { boredFor?: unknown }).boredFor;
+    expect(typeof fn).toBe("function");
+    return (fn as (id: string) => string)(id);
+  };
+  const state = (loop: AvatarState["loop"], pose: AvatarState["pose"]): AvatarState => ({ expression: "neutral", oneShot: null, loop, pose });
+  const accent = (c: HTMLElement) => c.querySelector<SVGElement>("[data-pose-accent]");
+  const accentKey = (c: HTMLElement) => accent(c)?.getAttribute("data-pose-accent") ?? null;
+
+  test("writing, thinking, bored variants and impatient render distinct classes, data attributes and accents", () => {
+    const id = pid(0);
+    const variant = boredFor(id);
+    const { container } = render(
+      <>
+        <Avatar id={id} state={state("writing", "writing")} />
+        <Avatar id={id} state={state("thinking", "thinking")} />
+        <Avatar id={id} state={state("bored", "waiting")} />
+        <Avatar id={id} state={state("impatient", "waiting")} />
+      </>,
+    );
+    const tiles = avatars(container);
+    expect(tiles.map((t) => t.dataset["loop"])).toEqual(["writing", "thinking", "bored", "impatient"]);
+    expect(tiles.map((t) => t.dataset["pose"])).toEqual(["writing", "thinking", `bored-${variant}`, "impatient"]);
+    expect(tiles.map((t) => accentKey(t))).toEqual(["pencil", "chin", "arms", "arms"]);
+    expect(new Set(tiles.map((t) => t.dataset["pose"])).size).toBe(4);
+    expect(new Set(tiles.map((t) => accent(t)?.innerHTML)).size).toBe(3);
+    expect(tiles[0]!.className).toContain("avatar-writing");
+    expect(tiles[1]!.className).toContain("avatar-think");
+    expect(tiles[2]!.className).toContain(`avatar-bored-${variant}`);
+    expect(tiles[3]!.className).toContain("avatar-impatient");
+    for (const tile of tiles) {
+      expect(tile.className).toContain("avatar-tile");
+      expect(tile.getAttribute("aria-hidden")).toBe("true");
+      expect(tile.style.getPropertyValue("--avatar-delay")).toMatch(/^-\d+ms$/);
+      expect(accent(tile)!.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
+  test("waiting loops rotate foot-tap/watch-check/yawn by id and reach all three variants", () => {
+    const ids = Array.from({ length: 10 }, (_, i) => pid(i));
+    expect(new Set(ids.map(boredFor)).size).toBe(3);
+    const { container } = render(<>{ids.map((id) => <Avatar key={id} id={id} state={state("bored", "waiting")} />)}</>);
+    const tiles = avatars(container);
+    expect(tiles.map((t) => [t.dataset["seatId"], t.dataset["pose"]])).toEqual(ids.map((id) => [undefined, `bored-${boredFor(id)}`]));
+    expect(new Set(tiles.map((t) => t.dataset["pose"])).size).toBe(3);
+  });
+
+  test("reduced-motion still frames keep each state's distinct static pose accent and data-pose", () => {
+    const { container } = render(
+      <>
+        <Avatar id={pid(0)} state={state("still", "writing")} />
+        <Avatar id={pid(1)} state={state("still", "thinking")} />
+        <Avatar id={pid(2)} state={state("still", "waiting")} />
+      </>,
+    );
+    const tiles = avatars(container);
+    expect(tiles.map((t) => t.dataset["loop"])).toEqual(["still", "still", "still"]);
+    expect(tiles.map((t) => t.dataset["pose"])).toEqual(["writing", "thinking", "waiting"]);
+    expect(tiles.map((t) => accentKey(t))).toEqual(["pencil", "chin", "arms"]);
+    for (const tile of tiles) {
+      expect(tile.className).not.toMatch(/avatar-(idle|writing|think|bored|impatient|shot)/);
+      expect(tile.hasAttribute("data-one-shot")).toBe(false);
+      expect(tile.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
+  test("CSS defines transform/opacity-only loops for writing, thinking, the three bored variants, impatient and toss, with per-id delay and a reduced-motion backstop", () => {
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    for (const [cls, anim] of [
+      ["avatar-writing", "avatar-write"],
+      ["avatar-think", "avatar-think"],
+      ["avatar-bored-foot-tap", "avatar-foot"],
+      ["avatar-bored-watch-check", "avatar-watch"],
+      ["avatar-bored-yawn", "avatar-yawn"],
+      ["avatar-impatient", "avatar-fidget"],
+      ["avatar-toss", "avatar-toss"],
+    ] as const) {
+      expect(css, cls).toMatch(new RegExp(`\\.${cls}\\s*\\{[^}]*animation:\\s*${anim}\\b`));
+    }
+    for (const cls of ["avatar-writing", "avatar-think", "avatar-bored-foot-tap", "avatar-bored-watch-check", "avatar-bored-yawn", "avatar-impatient"]) {
+      expect(css, cls).toMatch(new RegExp(`\\.${cls}\\s*\\{[^}]*animation-delay:\\s*var\\(--avatar-delay\\)`));
+    }
+    for (const keyframes of ["avatar-write", "avatar-think", "avatar-foot", "avatar-watch", "avatar-yawn", "avatar-fidget", "avatar-toss"]) {
+      const match = new RegExp(`@keyframes\\s+${keyframes}\\s*\\{([\\s\\S]*?)\\n\\s*\\}`).exec(css);
+      expect(match, keyframes).not.toBeNull();
+      const body = match![1]!;
+      expect(body, keyframes).toMatch(/transform|opacity/);
+      expect(body, keyframes).not.toMatch(/\b(?:left|top|right|bottom|width|height|margin|padding|inset)\s*:/);
+    }
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    for (const cls of ["avatar-writing", "avatar-think", "avatar-bored-foot-tap", "avatar-bored-watch-check", "avatar-bored-yawn", "avatar-impatient", "avatar-toss"]) {
+      expect(reduced, cls).toContain(`.${cls}`);
+    }
+    expect(css).toMatch(/\.avatar-toss::after\s*\{[^}]*(?:background|border)[^}]*var\(--color-(?:fg|tile)/);
   });
 });
