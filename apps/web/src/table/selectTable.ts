@@ -106,16 +106,11 @@ export function selectTable(view: GameViewLoose): TableModel | null {
   const ended = view.phase === "ENDED";
   // #192: the over result ranks all players (departed included) by score descending then joinOrder ascending; `winnerId` is
   // read here only and resolves to a name from players[], never card text. ENDED carries no winner even if a doc has one.
-  const resultWinnerId = view.phase === "FINISHED" ? view.winnerId ?? null : null;
-  const resultRows: ResultRow[] = view.players
+  const winnerId = view.phase === "FINISHED" ? view.winnerId ?? null : null;
+  const rows: ResultRow[] = view.players
     .map((p) => ({ id: p.id, name: p.name, score: p.score, joinOrder: p.joinOrder, isViewer: p.id === viewerId }))
     .sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
-  const result: ResultModel = {
-    ended,
-    winnerId: resultWinnerId,
-    winnerName: resultWinnerId === null ? null : resultRows.find((r) => r.id === resultWinnerId)?.name ?? null,
-    rows: resultRows,
-  };
+  const result: ResultModel = { ended, winnerId, winnerName: rows.find((r) => r.id === winnerId)?.name ?? null, rows };
   return {
     base, layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,

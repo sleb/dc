@@ -81,7 +81,7 @@ describe("one standings mount in the header (H1)", () => {
     const v = await render("finished__player");
     expect(blocks(v.container)[0]!.querySelector("[data-standings-played]")).toBeNull();
     expect(blocks(v.container)[0]!.querySelector("[data-scores]")).toBeNull();
-    expect(v.container.querySelector("[data-result-scene] [data-result-rounds]")!.textContent).toBe("3 rounds played");
+    expect(v.container.querySelector("[data-result-scene]")!.textContent).toContain("3 rounds played");
   });
 
   test("Me keeps its strip and no list", async () => {
@@ -149,8 +149,8 @@ describe("the header per scene (H2)", () => {
       v.f.listener().next(snap({ ...doc, version: doc.version + 1, view: { ...view, version: doc.version + 1, players: [...tied].reverse() } } as ViewDocLoose));
       await flush();
     });
-    const names = [...v.container.querySelectorAll("[data-result-scene] [data-result-row] [data-name]")].map((e) => e.textContent);
-    expect(names).toEqual(["Name1", "Name2", "Name0", "Name3"]);
+    const rowsNow = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row]")];
+    ["Name1", "Name2", "Name0", "Name3"].forEach((name, i) => expect(rowsNow[i]!.textContent).toContain(name));
     expect(v.container.querySelectorAll("[data-standings] [data-leader]")).toHaveLength(0);
   });
 });

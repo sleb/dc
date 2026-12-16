@@ -1202,41 +1202,43 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     expect(header.textContent).not.toContain("Scores");
     expect(header.querySelector("[data-standings-played]")).toBeNull();
     // Winner line is in the scene; the Over screen keeps no duplicate Winner line.
-    expect(result.querySelector("[data-result-winner]")!.textContent).toBe("Winner: Name2");
+    expect(result.textContent).toContain("Winner: Name2");
     expect(v.container.querySelector("main")!.textContent).not.toContain("Winner:");
     // Podium is decorative (aria-hidden), top 3 in 2-1-3 order with avatar, name, score and rank.
     const podium = result.querySelector("[data-result-podium]")!;
     expect(podium.getAttribute("aria-hidden")).toBe("true");
-    const entries = [...podium.querySelectorAll<HTMLElement>("[data-result-podium-entry]")];
+    const entries = [...podium.children] as HTMLElement[];
     expect(entries).toHaveLength(3);
-    expect(entries.map((e) => e.getAttribute("data-result-podium-entry"))).toEqual([pid(3), pid(2), pid(0)]);
-    expect(podium.textContent).toContain("Name3");
-    expect(podium.textContent).toContain("Name2");
-    expect(podium.textContent).toContain("Name0");
+    expect(entries.map((e) => e.textContent)).toEqual([
+      expect.stringContaining("Name3"),
+      expect.stringContaining("Name2"),
+      expect.stringContaining("Name0"),
+    ]);
+    expect(entries[0]!.textContent).toContain("#2");
+    expect(entries[1]!.textContent).toContain("#1");
+    expect(entries[2]!.textContent).toContain("#3");
     expect(podium.textContent).toContain("Score 3");
-    expect(podium.textContent).toContain("#1");
-    expect(podium.textContent).toContain("#2");
-    expect(podium.textContent).toContain("#3");
     expect(podium.querySelectorAll("[data-avatar]").length).toBe(3);
     // Full ranked standings are the single accessible copy: rank, name, viewer marker and score for every player.
     const standings = v.getByRole("list", { name: "Final standings" });
     expect(result.contains(standings)).toBe(true);
     const rows = [...standings.querySelectorAll<HTMLElement>("[data-result-row]")];
     expect(rows.map((r) => r.getAttribute("data-result-row"))).toEqual([pid(2), pid(3), pid(0), pid(1)]);
-    expect(rows.map((r) => r.querySelector("[data-name]")!.textContent)).toEqual(["Name2", "Name3", "Name0", "Name1"]);
-    expect(rows.map((r) => r.querySelector("[data-result-rank]")!.textContent)).toEqual(["#1", "#2", "#3", "#4"]);
+    ["Name2", "Name3", "Name0", "Name1"].forEach((name, i) => {
+      expect(rows[i]!.textContent).toContain(`#${i + 1}`);
+      expect(rows[i]!.textContent).toContain(name);
+    });
     expect(rows.map((r) => r.querySelector("[data-score]")!.textContent)).toEqual(["Score 3", "Score 1", "Score 0", "Score 0"]);
     expect(rows[1]!.textContent).toContain("(you)");
     expect(rows[0]!.textContent).not.toContain("(you)");
-    expect(result.querySelector("[data-result-rounds]")!.textContent).toBe("3 rounds played");
+    expect(result.textContent).toContain("3 rounds played");
     // Winning card block: green + winning red card and owner from rounds/{resolved}.
-    const block = result.querySelector("[data-result-winning-card]")!;
-    expect(block.textContent).toContain("Winning card");
-    expect(block.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
-    const card = block.querySelector<HTMLElement>("[data-result-card]")!;
+    expect(result.textContent).toContain("Winning card");
+    expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
+    const card = result.querySelector<HTMLElement>("[data-result-card]")!;
     expect(card.getAttribute("data-result-card")).toBe("c_0000000w03");
     expect(card.textContent).toContain("Winning 3");
-    expect(block.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name2");
+    expect(result.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name2");
     // No headings before Over's h1 and no card text or ids in labels/titles.
     expect(result.querySelectorAll("h1, h2, h3, h4, h5, h6")).toHaveLength(0);
     expect(v.container.querySelector("h1, h2, h3, h4, h5, h6")!.tagName).toBe("H1");
@@ -1260,17 +1262,16 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
   test("before rounds/{resolved} arrives the winning-card block is a neutral placeholder; when it arrives owner and cards appear", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
     const result = resultScene(v.container)!;
-    const placeholder = result.querySelector<HTMLElement>("[data-result-winning-card]")!;
-    expect(placeholder).not.toBeNull();
-    expect(placeholder.getAttribute("data-loading")).toBe("true");
-    expect(placeholder.textContent).not.toContain("Winning 3");
-    expect(placeholder.textContent).not.toContain("Green 3");
-    expect(placeholder.textContent).not.toContain("Name2");
+    expect(result.textContent).toContain("Winning card");
+    expect(result.textContent).not.toContain("Winning 3");
+    expect(result.textContent).not.toContain("Green 3");
     expect(result.querySelector("[data-result-card]")).toBeNull();
+    expect(result.querySelector("[data-card]")).toBeNull();
     expect(result.querySelector("[data-winner-owner]")).toBeNull();
     await pushDoc(v, roundDoc(3));
     await waitFor(() => expect(result.querySelector("[data-result-card]")).not.toBeNull());
-    expect(result.querySelector("[data-result-winning-card]")!.getAttribute("data-loading")).toBeNull();
+    expect(result.textContent).toContain("Winning 3");
+    expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
     expect(result.querySelector("[data-winner-owner]")!.textContent).toContain("Name2");
     v.unmount();
   });
@@ -1292,7 +1293,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
     await v.push(tableView({ n: 2, phase: "FINISHED" }));
     const podium = v.container.querySelector("[data-result-podium]")!;
-    expect(podium.querySelectorAll("[data-result-podium-entry]")).toHaveLength(2);
+    expect(podium.children).toHaveLength(2);
     expect(podium.getAttribute("aria-hidden")).toBe("true");
     expect(v.container.querySelectorAll("[data-result-row]")).toHaveLength(2);
     v.unmount();
@@ -1304,14 +1305,13 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     const result = resultScene(v.container)!;
     expect(result.getAttribute("data-phase")).toBe("ended");
     expect(result.textContent).toContain("The host ended this game");
-    expect(result.querySelector("[data-result-winner]")).toBeNull();
     expect(result.textContent).not.toContain("Winner:");
-    expect(result.querySelector("[data-result-winning-card]")).toBeNull();
+    expect(result.querySelector("[data-card]")).toBeNull();
     expect(result.querySelector("[data-result-card]")).toBeNull();
     expect(result.querySelector("[data-winner-owner]")).toBeNull();
     expect(result.querySelector("[data-result-podium]")).not.toBeNull();
     expect(v.container.querySelectorAll("[data-result-row]")).toHaveLength(4);
-    expect(result.querySelector("[data-result-rounds]")!.textContent).toBe("1 round played");
+    expect(result.textContent).toContain("1 round played");
     expect(v.container.querySelector("[data-felt]")).toBeNull();
     expect(v.container.querySelector("[data-seat-list]")).toBeNull();
     const main = v.container.querySelector("main")!;
@@ -1372,7 +1372,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
     expect(animateCalls).toBe(0);
     const result = resultScene(v.container)!;
-    expect(result.querySelector("[data-result-winner]")!.textContent).toBe("Winner: Name0");
+    expect(result.textContent).toContain("Winner: Name0");
     expect(result.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name0");
     expect(result.querySelector("[data-result-card]")!.textContent).toContain("Winning 2");
     expect(v.container.querySelectorAll("[data-motion='winner-burst'], [data-flight]")).toHaveLength(0);

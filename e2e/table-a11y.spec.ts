@@ -179,7 +179,7 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await expect(over.locator('[data-result-scene][data-phase="ended"]')).toBeVisible();
   await expect(over.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
   await expect(over.getByRole("list", { name: "Final standings" })).toBeVisible();
-  await expect(over.locator("[data-result-winner], [data-result-winning-card]")).toHaveCount(0);
+  await expect(over.locator("[data-result-scene] [data-result-card], [data-result-scene] [data-winner-owner], [data-result-scene] [data-card]")).toHaveCount(0);
   await scan(over, "table over");
   await checkScene(over, "table over");
 });

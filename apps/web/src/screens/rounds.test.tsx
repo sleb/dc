@@ -547,7 +547,7 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(result.getAttribute("data-phase")).toBe("ended");
     expect(result.textContent).toContain("The host ended this game");
     expect(result.textContent).not.toContain("Winner:");
-    expect(result.querySelector("[data-result-winning-card]")).toBeNull();
+    expect(result.querySelector("[data-card], [data-result-card], [data-winner-owner]")).toBeNull();
     expect(v.container.querySelector('main[data-screen="over"]')!.textContent).not.toContain("Winner:");
   });
 

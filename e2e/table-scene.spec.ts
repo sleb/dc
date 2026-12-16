@@ -387,7 +387,8 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   const result = ana.locator('[data-result-scene][data-phase="ended"]');
   await expect(result).toBeVisible();
   await expect(result).toContainText("The host ended this game");
-  await expect(result.locator("[data-result-winner], [data-result-winning-card], [data-result-card]")).toHaveCount(0);
+  await expect(result).not.toContainText("Winner:");
+  await expect(result.locator("[data-result-card], [data-winner-owner], [data-card]")).toHaveCount(0);
   await expect(ana.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
   expect(await ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal scroll on the over result").toBe(true);
   await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");

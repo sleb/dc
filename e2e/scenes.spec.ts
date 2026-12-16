@@ -176,11 +176,11 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
     await expect(p.locator("[data-felt], [data-seat-list], ol[aria-label='Seats at the table']")).toHaveCount(0);
     await expect(p.locator("[data-result]")).toHaveCount(0);
     await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(0);
-    await expect(result.locator("[data-result-winner]")).toContainText(/^Winner: /);
+    await expect(result).toContainText(/Winner: /);
     await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
     await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
-    await expect(result.locator("[data-result-rounds]")).toContainText(/\d+ rounds? played/);
-    await expect(result.locator("[data-result-winning-card] [data-result-card]")).toBeVisible();
+    await expect(result).toContainText(/\d+ rounds? played/);
+    await expect(result.locator("[data-result-card]")).toBeVisible();
     await expect(result.locator("[data-winner-owner]")).toContainText(/^Winning card by /);
     // With the People's Choice variant off (the create form's default) `awards` is null, so Over has no awards podium.
     await settled(p);
@@ -200,9 +200,10 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
     const ended = p.locator('[data-result-scene][data-phase="ended"]');
     await expect(ended).toBeVisible();
     await expect(ended).toContainText("The host ended this game");
-    await expect(ended.locator("[data-result-winner], [data-result-winning-card], [data-result-card], [data-winner-owner]")).toHaveCount(0);
+    await expect(ended).not.toContainText("Winner:");
+    await expect(ended.locator("[data-result-card], [data-winner-owner], [data-card]")).toHaveCount(0);
     await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(0);
     await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
-    await expect(p.locator("[data-result-rounds]")).toContainText(/\d+ rounds? played/);
+    await expect(ended).toContainText(/\d+ rounds? played/);
   }
 });

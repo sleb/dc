@@ -13,7 +13,7 @@ export function Standings({ view }: { view: LiveView }) {
     : t("standings.spectator", { target: view.target });
   const round = view.round === null ? null : view.round.number;
   return (
-    <section data-standings className="flex flex-col gap-1">
+    <section data-standings>
       <p data-standings-strip className="text-sm">{line}{round !== null && ` ${t("standings.round", { n: round })}`}</p>
     </section>
   );

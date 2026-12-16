@@ -155,7 +155,7 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
       const result = p.locator('[data-result-scene][data-phase="finished"]');
       await expect(result).toBeVisible();
       await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
-      await expect(result.locator("[data-result-winning-card] [data-result-card]")).toBeVisible();
+      await expect(result.locator("[data-result-card]")).toBeVisible();
       await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
     }
     expect(judges.length).toBeGreaterThanOrEqual(2);

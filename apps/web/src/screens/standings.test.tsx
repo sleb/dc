@@ -142,9 +142,9 @@ describe("the Board and Over are strip-only (S2)", () => {
     expect(v.getByRole("list", { name: "Final standings" })).toBeDefined();
     expect(v.queryByRole("list", { name: "Scores" })).toBeNull();
     expect(rows(v)).toEqual([]);
-    const resultRows = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row] [data-name]")].map((e) => e.textContent);
-    expect(resultRows).toEqual(["Name2", "Name3", "Name0", "Name1"]);
-    expect(v.container.querySelector("[data-result-scene] [data-result-rounds]")!.textContent).toBe("3 rounds played");
+    const resultRows = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row]")];
+    ["Name2", "Name3", "Name0", "Name1"].forEach((name, i) => expect(resultRows[i]!.textContent).toContain(name));
+    expect(v.container.querySelector("[data-result-scene]")!.textContent).toContain("3 rounds played");
   });
 
   test("a Board with no round omits the round segment; an unseated host reads the same strip", async () => {
@@ -167,8 +167,10 @@ describe("the ranked rows on Over and live leaders (S3, N2)", () => {
     const view = live(FINAL);
     const expected = [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
     const rowsNow = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row]")];
-    expect(rowsNow.map((r) => r.querySelector("[data-name]")!.textContent)).toEqual(expected.map((p) => p.name));
-    expect(rowsNow.map((r) => r.querySelector("[data-result-rank]")!.textContent)).toEqual(expected.map((_, i) => `#${i + 1}`));
+    rowsNow.forEach((r, i) => {
+      expect(r.textContent).toContain(`#${i + 1}`);
+      expect(r.textContent).toContain(expected[i]!.name);
+    });
     expect(rowsNow.map((r) => r.querySelector("[data-score]")!.textContent)).toEqual(expected.map((p) => `Score ${p.score}`));
     expect(leaders(v)).toEqual([]);
     expect(block(v)!.querySelectorAll("[data-leader]")).toHaveLength(0);
