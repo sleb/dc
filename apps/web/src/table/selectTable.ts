@@ -108,6 +108,7 @@ export function selectTable(view: GameViewLoose): TableModel | null {
 /** The neutral avatar snapshot (LLD 7 section 7.1a, #180): public seat fields with the emote string kept apart from its model name. */
 export function avatarTableOf(model: TableModel): AvatarTable {
   return {
+    base: model.base,
     judgeId: model.judgeId,
     seats: model.seats.map((s) => {
       const { talk } = s;

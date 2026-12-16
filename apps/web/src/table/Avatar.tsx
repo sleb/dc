@@ -1,21 +1,38 @@
 import type { CSSProperties } from "react";
-import { GRIDS, INK, phaseFor, spriteFor, VARIANTS } from "./sprite";
+import { boredFor, GRIDS, INK, phaseFor, spriteFor, VARIANTS } from "./sprite";
 import type { AvatarState } from "./avatarState";
 
-const NEUTRAL: AvatarState = { expression: "neutral", oneShot: null, loop: "idle" };
+const NEUTRAL: AvatarState = { expression: "neutral", oneShot: null, loop: "idle", pose: "idle" };
+const ACCENTS: Record<string, { name: string; cells: Array<[number, number, string]> }> = {
+  writing: { name: "pencil", cells: [[6, 2, "H"], [7, 3, "I"], [6, 3, "H"]] },
+  thinking: { name: "chin", cells: [[3, 6, "I"], [4, 6, "I"], [4, 7, "I"]] },
+  waiting: { name: "arms", cells: [[1, 5, "H"], [2, 6, "I"], [5, 5, "H"], [6, 6, "I"]] },
+};
 
 /** The framed avatar tile: an 8x8 pixel sprite in a cream matte with an ink border and hard shadow, decoration only. */
 export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: number; state?: AvatarState | undefined }) {
   const { shape, pair, variant } = spriteFor(id);
   const grid = GRIDS[shape];
-  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5${state.loop === "idle" ? " avatar-idle" : ""}${state.oneShot !== null ? " avatar-shot" : ""}`;
+  const bored = state.loop === "bored" ? boredFor(id) : null;
+  const loopClass =
+    state.loop === "idle" ? " avatar-idle"
+    : state.loop === "writing" ? " avatar-writing"
+    : state.loop === "thinking" ? " avatar-think"
+    : bored !== null ? ` avatar-bored-${bored}`
+    : state.loop === "impatient" ? " avatar-impatient"
+    : state.loop === "toss" ? " avatar-toss"
+    : "";
+  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5${loopClass}${state.oneShot !== null ? " avatar-shot" : ""}`;
   const fill = (ch: string): string => (ch === "S" ? pair.fg : ch === "H" ? pair.hair : INK);
+  const accent = ACCENTS[state.pose];
+  const pose = bored !== null ? `bored-${bored}` : state.loop === "still" ? state.pose : state.loop;
   return (
     <span
       data-avatar={shape}
       data-expression={state.expression}
       data-variant={variant}
       data-loop={state.loop}
+      data-pose={pose}
       {...(state.oneShot !== null && { "data-one-shot": state.oneShot })}
       aria-hidden="true"
       style={{ width: size, height: size, "--avatar-delay": `-${phaseFor(id)}ms` } as CSSProperties}
@@ -25,6 +42,11 @@ export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: 
         <rect width="8" height="8" fill={pair.bg} />
         {[...grid].map((c, i) => (c === "." ? null : <rect key={i} x={i % 8} y={Math.floor(i / 8)} width="1" height="1" fill={fill(c)} />))}
         {VARIANTS[variant]!.map(([x, y], i) => <rect key={`v${i}`} x={x} y={y} width="1" height="1" fill={pair.hair} />)}
+        {accent !== undefined && (
+          <g data-pose-accent={accent.name} aria-hidden="true">
+            {accent.cells.map(([x, y, c], i) => <rect key={`a${i}`} x={x} y={y} width="1" height="1" fill={fill(c)} />)}
+          </g>
+        )}
       </svg>
     </span>
   );

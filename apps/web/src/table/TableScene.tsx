@@ -7,6 +7,7 @@ import { avatarStatesFor } from "./avatarState";
 import { Pool } from "./Pool";
 import { Seat } from "./Seat";
 import { avatarTableOf, selectTable } from "./selectTable";
+import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
 import { densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
 
@@ -34,9 +35,10 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   const snapshot = useMemo(() => (model === null ? null : avatarTableOf(model)), [model]);
   const previousAvatars = useRef<ReturnType<typeof avatarTableOf> | null>(null);
   const still = reduced || Boolean(model?.layers.includes("pause"));
+  const avatarLoops = useAvatarClock(snapshot, still);
   const avatarStates = useMemo(
-    () => (snapshot === null ? null : avatarStatesFor(previousAvatars.current, snapshot, still)),
-    [snapshot, still],
+    () => (snapshot === null ? null : avatarStatesFor(previousAvatars.current, snapshot, still, avatarLoops ?? undefined)),
+    [snapshot, still, avatarLoops],
   );
   useLayoutEffect(() => {
     if (snapshot !== previousAvatars.current) previousAvatars.current = snapshot;

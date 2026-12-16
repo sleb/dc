@@ -88,6 +88,28 @@
   @keyframes avatar-shot {
     45% { transform: scale(1.08); }
   }
+  @keyframes avatar-write {
+    50% { transform: translateY(-1px) rotate(-4deg); }
+  }
+  @keyframes avatar-think {
+    50% { transform: translateY(-1px) rotate(4deg); }
+  }
+  @keyframes avatar-foot {
+    50% { transform: translateY(1px) scaleY(.98); }
+  }
+  @keyframes avatar-watch {
+    50% { transform: rotate(-6deg); }
+  }
+  @keyframes avatar-yawn {
+    50% { transform: translateY(-2px) scale(1.04); }
+  }
+  @keyframes avatar-fidget {
+    25% { transform: translateX(-1px) rotate(-2deg); }
+    75% { transform: translateX(1px) rotate(2deg); }
+  }
+  @keyframes avatar-toss {
+    45% { transform: translate(-5px, -4px) rotate(-10deg); }
+  }
   .avatar-tile {
     box-shadow: 0 1px 0 var(--color-tile-frame);
   }
@@ -103,10 +125,55 @@
     animation: avatar-shot 450ms ease-out 1, avatar-blink 3.2s steps(2) infinite;
     animation-delay: 0s, var(--avatar-delay);
   }
+  .avatar-writing {
+    animation: avatar-write 1.4s steps(2) infinite;
+    animation-delay: var(--avatar-delay);
+  }
+  .avatar-think {
+    animation: avatar-think 1.8s steps(2) infinite;
+    animation-delay: var(--avatar-delay);
+  }
+  .avatar-bored-foot-tap {
+    animation: avatar-foot .8s steps(2) infinite;
+    animation-delay: var(--avatar-delay);
+  }
+  .avatar-bored-watch-check {
+    animation: avatar-watch 2s steps(2) infinite;
+    animation-delay: var(--avatar-delay);
+  }
+  .avatar-bored-yawn {
+    animation: avatar-yawn 2.4s steps(2) infinite;
+    animation-delay: var(--avatar-delay);
+  }
+  .avatar-impatient {
+    animation: avatar-fidget .5s steps(2) infinite;
+    animation-delay: var(--avatar-delay);
+  }
+  .avatar-toss {
+    animation: avatar-toss var(--avatar-toss-duration, 300ms) ease-out var(--avatar-toss-delay, 0ms) 1;
+  }
+  .avatar-toss::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 6px;
+    height: 8px;
+    border: 1px solid var(--color-tile);
+    border-radius: 1px;
+    background: var(--color-fg);
+  }
   @media (prefers-reduced-motion: reduce) {
     .avatar-idle,
     .avatar-idle svg,
-    .avatar-shot svg {
+    .avatar-shot svg,
+    .avatar-writing,
+    .avatar-think,
+    .avatar-bored-foot-tap,
+    .avatar-bored-watch-check,
+    .avatar-bored-yawn,
+    .avatar-impatient,
+    .avatar-toss {
       animation: none !important;
     }
   }

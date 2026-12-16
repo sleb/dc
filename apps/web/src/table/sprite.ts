@@ -63,3 +63,7 @@ export function spriteFor(id: string): Sprite {
 
 /** A deterministic 0 to 1599 ms negative phase offset for the idle loop, so seats never bob in lockstep. */
 export const phaseFor = (id: string): number => hash(id) % 1600;
+
+/** The three waiting loops (#181), chosen from the id alone so waiting seats never move in lockstep. */
+export const BORED = ["foot-tap", "watch-check", "yawn"] as const;
+export const boredFor = (id: string): (typeof BORED)[number] => BORED[hash(id) % BORED.length]!;

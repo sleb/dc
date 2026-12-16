@@ -116,7 +116,10 @@ describe("sprite (A1, #180)", () => {
         expect(contrast(pair.bg, tile)).toBeGreaterThanOrEqual(3);
         expect(contrast(pair.hair, pair.bg)).toBeGreaterThanOrEqual(3);
         expect(contrast(ink!, pair.fg)).toBeGreaterThanOrEqual(3);
+        expect(contrast(ink!, pair.bg)).toBeGreaterThanOrEqual(3);
       }
+      // #181: the toss card-back accent uses fg on tile (the frame token), which must read at 3:1 in both schemes.
+      expect(contrast(tokens["fg"]!, tokens["tile"]!)).toBeGreaterThanOrEqual(3);
     });
   }
 });
