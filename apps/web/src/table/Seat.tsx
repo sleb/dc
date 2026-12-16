@@ -75,7 +75,7 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
         <NameLine seat={seat} nameClass="truncate font-medium" scoreClass="shrink-0 text-muted" />
       </span>
       <div className="flex w-full flex-col" style={{ height: SEAT_LINES_PX.caption, gap: METER_PX.gap }}>
-        <span data-caption {...(talking && { "data-talk": "" })} className="line-clamp-2 h-7 w-full bg-seat px-1 py-0.5 text-[10px] leading-3 text-muted">
+        <span data-caption {...(talking && { "data-talk": "" })} className="line-clamp-2 h-7 w-full bg-seat py-0.5 text-[10px] leading-3 text-muted">
           {finished && <span aria-hidden="true">{"\u2713 "}</span>}
           {caption}
         </span>
