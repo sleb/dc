@@ -14,12 +14,14 @@
 // mode 0600, created atomically via `StateIO.create`) for its duration: a concurrent command on the same seat exits 1 with
 // `seat <seat> is in use by <pid>` (plus ` on <host>` when the holder is on another host) before any token call, callable
 // or state write. A dead same-host pid, malformed lock or unknown version is taken over; a live or foreign-host lock is
-// refused; release removes only the command's own lock. `leave --seat` and `cleanup --seat` remove state and lock;
-// `cleanup` sweeps stale orphan locks and leaves a live lock with no state untouched. `leave --all` and `cleanup --all`
-// refuse while any stored state exists (exit 1, one `playtest:` stderr line naming every stored seat and its game or pending
-// state, no stdout, no token or callable call, states and locks untouched) unless `--force` is passed, which performs
-// today's behavior and removes the locks; `--force` on `leave --seat`/`cleanup --seat` overrides a live lock, and bare
-// `cleanup --force` is a usage error. State stays `v: 1` mode 0600; the lock carries no token or secret.
+// refused. Every takeover, release and stale sweep is ownership-checked through `StateIO.removeIf` (conditional remove of
+// the exact record classified): a record that changed under the command is left untouched and re-read. `leave --seat` and
+// `cleanup --seat` remove state and lock; `cleanup` sweeps stale orphan locks and leaves a live lock with no state
+// untouched. `leave --all` and `cleanup --all` refuse while any stored state exists (exit 1, one `playtest:` stderr line
+// naming every stored seat and its game or pending state, no stdout, no token or callable call, states and locks
+// untouched) unless `--force` is passed, which performs today's behavior and removes the locks; `--force` on
+// `leave --seat`/`cleanup --seat` overrides a live lock, and bare `leave --force`/`cleanup --force` (without `--seat` or
+// `--all`) is a usage error. State stays `v: 1` mode 0600; the lock carries no token or secret.
 //
 // Every subcommand takes `--project <id>` (default deepcuts-staging; a `demo-*` project means the local emulators),
 // `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout, except `view --brief` (#131), which
@@ -81,6 +83,8 @@ export interface StateIO {
   /** Creates `path` atomically with the given text, mode 0600; true when created, false when the target already exists. */
   create(path: string, text: string): Promise<boolean>;
   remove(path: string): Promise<void>;
+  /** Removes `path` only when its content still equals `expected` (atomic ownership-checked removal); true when removed, false when missing or changed. */
+  removeIf(path: string, expected: string): Promise<boolean>;
   /** File names (not paths) in `dir`; empty when it does not exist. */
   list(dir: string): Promise<string[]>;
 }
@@ -151,7 +155,7 @@ const USAGE = `usage: bun scripts/playtest.ts <join|view|round|command|rejoin|le
   leave [--seat <label> [--force] | --all [--force]]
   cleanup [--seat <label> [--force] | --all [--force]]
         --all on leave/cleanup refuses while any seat state exists; --force performs today's leave/cleanup and removes locks
-        --force on leave/cleanup --seat overrides a live seat lock; bare cleanup --force is a usage error
+        --force on leave/cleanup --seat overrides a live seat lock; --force needs --seat or --all on leave/cleanup
   common: --project <id> (default ${STAGING}) --allow-project <id> --state <path>`;
 
 class UsageError extends Error {}
@@ -201,7 +205,7 @@ function parseArgv(argv: readonly string[]): Parsed {
   if (brief && sub !== "view") throw new UsageError("--brief applies to view only");
   if (force && sub !== "leave" && sub !== "cleanup") throw new UsageError("--force applies to leave and cleanup only");
   const seatGiven = rest.includes("--seat");
-  if (force && sub === "cleanup" && !all && !seatGiven && flags["state"] === undefined) throw new UsageError("--force on cleanup needs --seat <label> or --all");
+  if (force && (sub === "leave" || sub === "cleanup") && !all && !seatGiven) throw new UsageError(`--force on ${sub} needs --seat <label> or --all`);
   const seat = String(flags["seat"]);
   if (!SEAT_RE.test(seat)) throw new UsageError("--seat must be 1 to 32 letters, digits, - or _");
   if (all && flags["state"] !== undefined) throw new UsageError("--all and --state cannot be combined");
@@ -337,36 +341,41 @@ function refusalFor(ctx: Ctx, seat: string, lock: LockRecord): Failure {
   return new Failure(`seat ${seat} is in use by ${lock.pid}${where}`);
 }
 
-/** Creates this command's lock atomically; takes over a stale lock; refuses a live or foreign-host lock unless --force. */
+/**
+ * Creates this command's lock atomically; takes over a stale lock; refuses a live or foreign-host lock unless --force.
+ * Every takeover is an ownership-checked conditional removal of the exact record read: if the record changed under the
+ * command (another contender claimed it), the removal does nothing, the command re-reads, and a fresh live lock is
+ * refused even when --force was given. --force therefore overrides at most the one held lock classified on its attempt.
+ */
 async function acquireLock(ctx: Ctx, seat: string): Promise<LockRecord> {
   const path = lockPathFor(ctx, seat);
   const mine: LockRecord = { v: 1, pid: currentPid(ctx), host: currentHost(ctx), startedAt: ctx.d.now() };
   const text = JSON.stringify(mine);
+  let forceAvailable = ctx.p.force;
   for (let attempt = 0; attempt < 8; attempt += 1) {
     if (await ctx.d.state.create(path, text)) return mine;
     const stored = await ctx.d.state.read(path);
     if (stored === null) continue;
     const lock = parseLock(stored);
     if (lock !== null && lockIsHeld(ctx, lock)) {
-      if (ctx.p.force) {
-        await ctx.d.state.remove(path);
-        continue;
-      }
-      throw refusalFor(ctx, seat, lock);
+      if (!forceAvailable) throw refusalFor(ctx, seat, lock);
     }
-    await ctx.d.state.remove(path);
+    // Force is spent on this one classified record; a failed claim re-reads and refuses a newly appeared live lock.
+    forceAvailable = false;
+    if (!(await ctx.d.state.removeIf(path, stored))) continue;
   }
   throw new Failure(`could not acquire the lock for seat ${seat}`);
 }
 
-/** Removes only this command's own lock; a replaced or foreign lock is left untouched. */
+/** Removes only this command's own lock; a lock replaced after the read is left untouched by the conditional removal. */
 async function releaseLock(ctx: Ctx, seat: string, mine: LockRecord): Promise<void> {
-  const stored = await ctx.d.state.read(lockPathFor(ctx, seat));
+  const path = lockPathFor(ctx, seat);
+  const stored = await ctx.d.state.read(path);
   if (stored === null) return;
   const lock = parseLock(stored);
   if (lock === null) return;
   if (lock.v === mine.v && lock.pid === mine.pid && lock.host === mine.host && lock.startedAt === mine.startedAt) {
-    await ctx.d.state.remove(lockPathFor(ctx, seat));
+    await ctx.d.state.removeIf(path, stored);
   }
 }
 
@@ -790,18 +799,24 @@ async function refusalForAll(ctx: Ctx, seats: readonly string[]): Promise<Failur
   return new Failure(`refusing --all while stored seats exist: ${parts.join(", ")}; run leave --seat <seat> for each seat, or pass --force`);
 }
 
-/** Removes stale/orphan locks in the state directory; a live same-host or any foreign-host lock is left untouched. */
+/**
+ * Removes stale/orphan locks in the state directory; a live same-host or any foreign-host lock is left untouched. Each
+ * removal is conditional on the exact classified content, so a lock replaced by a fresh live one during the sweep is
+ * re-read and kept.
+ */
 async function sweepStaleLocks(ctx: Ctx): Promise<void> {
   for (const name of await ctx.d.state.list(ctx.d.stateDir)) {
     if (!name.endsWith(".lock")) continue;
     const seat = name.slice(0, -".lock".length);
     if (!SEAT_RE.test(seat)) continue;
     const path = join(ctx.d.stateDir, name);
-    const text = await ctx.d.state.read(path);
-    if (text === null) continue;
-    const lock = parseLock(text);
-    if (lock !== null && lockIsHeld(ctx, lock)) continue;
-    await ctx.d.state.remove(path);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const text = await ctx.d.state.read(path);
+      if (text === null) break;
+      const lock = parseLock(text);
+      if (lock !== null && lockIsHeld(ctx, lock)) break;
+      if (await ctx.d.state.removeIf(path, text)) break;
+    }
   }
 }
 
@@ -990,42 +1005,87 @@ export function processAlive(pid: number, kill: (pid: number, signal?: number) =
   }
 }
 
-export function fsStateIO(): StateIO {
+interface StateFs {
+  mkdir: typeof mkdir;
+  readFile: typeof readFile;
+  writeFile: typeof writeFile;
+  chmod: typeof chmod;
+  link: typeof link;
+  rename: typeof rename;
+  rm: typeof rm;
+  readdir: typeof readdir;
+}
+
+export function fsStateIO(over: Partial<StateFs> = {}): StateIO {
+  const fs: StateFs = { mkdir, readFile, writeFile, chmod, link, rename, rm, readdir, ...over };
   return {
     read: async (path) => {
       try {
-        return await readFile(path, "utf8");
+        return await fs.readFile(path, "utf8");
       } catch (e) {
         if (isMissing(e)) return null;
         throw e;
       }
     },
     write: async (path, text) => {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      await fs.mkdir(dirname(path), { recursive: true, mode: 0o700 });
       const tmp = `${path}.${process.pid}.tmp`;
-      await writeFile(tmp, text, { mode: 0o600 });
-      await chmod(tmp, 0o600);
-      await rename(tmp, path);
+      await fs.writeFile(tmp, text, { mode: 0o600 });
+      await fs.chmod(tmp, 0o600);
+      await fs.rename(tmp, path);
     },
     create: async (path, text) => {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      await fs.mkdir(dirname(path), { recursive: true, mode: 0o700 });
       const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-      await writeFile(tmp, text, { mode: 0o600 });
-      await chmod(tmp, 0o600);
       try {
-        await link(tmp, path);
-        return true;
-      } catch (e) {
-        if ((e as { code?: string }).code === "EEXIST") return false;
-        throw e;
+        await fs.writeFile(tmp, text, { mode: 0o600 });
+        await fs.chmod(tmp, 0o600);
+        try {
+          await fs.link(tmp, path);
+          return true;
+        } catch (e) {
+          if ((e as { code?: string }).code === "EEXIST") return false;
+          throw e;
+        }
       } finally {
-        await rm(tmp, { force: true });
+        await fs.rm(tmp, { force: true });
       }
     },
-    remove: (path) => rm(path, { force: true }),
+    remove: (path) => fs.rm(path, { force: true }),
+    removeIf: async (path, expected) => {
+      // Take the entry at `path` out of the way by atomic rename, verify it is still the record classified, discard it
+      // when it matches, and restore it without overwriting a newer lock when it changed under the caller.
+      const quarantine = `${path}.${process.pid}.${randomUUID()}.claim`;
+      try {
+        await fs.rename(path, quarantine);
+      } catch (e) {
+        if (isMissing(e)) return false;
+        throw e;
+      }
+      let matches = false;
+      try {
+        matches = (await fs.readFile(quarantine, "utf8")) === expected;
+      } catch {
+        matches = false;
+      }
+      if (matches) {
+        await fs.rm(quarantine, { force: true });
+        return true;
+      }
+      try {
+        await fs.link(quarantine, path);
+      } catch (e) {
+        if ((e as { code?: string }).code !== "EEXIST") {
+          await fs.rm(quarantine, { force: true });
+          throw e;
+        }
+      }
+      await fs.rm(quarantine, { force: true });
+      return false;
+    },
     list: async (dir) => {
       try {
-        return await readdir(dir);
+        return await fs.readdir(dir);
       } catch (e) {
         if (isMissing(e)) return [];
         throw e;
