@@ -17,6 +17,8 @@
   --color-felt-edge: #143626;
   --color-tile: #f5f1e6;
   --color-tile-frame: #1a1a1a;
+  --color-ring-v: #000000;
+  --color-ring-j: #110033;
 }
 @layer base {
   :root {
@@ -37,6 +39,8 @@
     --color-felt-edge: #0b2016;
     --color-tile: #1b1b18;
     --color-tile-frame: #f2f2ee;
+    --color-ring-v: #ffffff;
+    --color-ring-j: #ffcc66;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -51,6 +55,8 @@
       --color-felt-edge: #0b2016;
       --color-tile: #1b1b18;
       --color-tile-frame: #f2f2ee;
+      --color-ring-v: #ffffff;
+      --color-ring-j: #ffcc66;
       color-scheme: dark;
     }
   }
@@ -64,18 +70,23 @@
   }
 }
 
-/* The table seats (LLD 7 section 7.1a): a seat's position is two custom properties per orientation, so the orientation is
-   chosen by CSS and no script reads the viewport. */
 @layer components {
-  [data-seat] {
-    left: var(--lx);
-    top: var(--ly);
+  /* The square table box width (#195, LLD 7 section 7.1a): floor 360 px, cap 480 px, 16 px preferred side gutters. */
+  .tbl {
+    width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem));
   }
-  @media (orientation: portrait) {
-    [data-seat] {
-      left: var(--px);
-      top: var(--py);
-    }
+  /* Full-seat viewer/judge ring (#196): a 2 px inset pseudo-element inside the 40 px tile (no geometry extension) whose
+     scheme-aware tokens contrast the green felt and the tile in light and dark. */
+  .ring-v::after,
+  .ring-j::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 2px var(--color-ring-v);
+  }
+  .ring-j::after {
+    box-shadow: inset 0 0 0 2px var(--color-ring-j);
   }
   /* Avatars (#180): generic decorative idle loops and one-shots, controlled only by hook-rendered classes; the media query
      is a defensive backstop. */

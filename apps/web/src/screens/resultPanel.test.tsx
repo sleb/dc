@@ -387,16 +387,23 @@ describe("ResultPanel", () => {
     expect(fake.calls("markSeenResolved")).toHaveLength(1);
   });
 
-  // T2c (LLD 7 section 7.1): Over's inline result never auto-dismisses.
-  test("T2c Over's inline result never auto-dismisses", async () => {
+  // #192: Over has no inline ResultPanel or toast; the result presentation is in the table scene and nothing dismisses.
+  test("T2c Over renders no [data-result] panel or Dismiss button; ResultPanel is toast-only with no inline variant", async () => {
     const fake = fakeWithSeen(0);
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake });
     await v.settle();
     await pushRound(v, roundDoc(3));
-    expect(resultOf(v).closest('main[data-screen="over"]')).not.toBeNull();
+    expect(v.container.querySelector('main[data-screen="over"] [data-result]')).toBeNull();
+    expect(v.container.querySelector("[data-result]")).toBeNull();
+    expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(v.container.querySelector("[data-result-scene] [data-result-card]")).not.toBeNull();
     await advance(v, 10 * RESULT_TOAST_MS);
-    expect(v.queryByRole("button", { name: "Dismiss" })).not.toBeNull();
+    expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(v.container.querySelector("[data-result]")).toBeNull();
     expect(fake.calls("markSeenResolved")).toHaveLength(0);
+    const src = await Bun.file(new URL("./ResultPanel.tsx", import.meta.url)).text();
+    const clean = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+    expect(clean).not.toMatch(/variant|data-result-layer.*inline|inline/);
   });
 
   // T3b (LLD 7 section 9.2): auto-dismiss never moves focus, and focus inside prevents auto-dismiss.

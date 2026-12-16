@@ -19,13 +19,14 @@ export type Motion = Timing & (
   | { kind: "greenFlip" }
   | { kind: "deal"; cardId: string; index: number }
   | { kind: "winnerLift"; submissionId: string }
+  | { kind: "winnerOwner" }
+  | { kind: "winnerBurst"; submissionId: string }
   | { kind: "scoreTick"; id: string }
   | { kind: "poolArrive"; id: string; index: number }
   | { kind: "revealFlip"; submissionId: string; index: number }
-  | { kind: "fold" }
 );
-/** The fixed order of LLD 7 Timing: departure, scene, result, green, deal, pool, reveal, then the over fold (6.8). */
-export const STEP_ORDER = ["departure", "scene", "result", "green", "deal", "pool", "reveal", "fold"] as const;
+/** The fixed order of LLD 7 Timing: departure, scene, result, green, deal, pool, reveal (#192 removed the over fold). */
+export const STEP_ORDER = ["departure", "scene", "result", "green", "deal", "pool", "reveal"] as const;
 export type StepName = (typeof STEP_ORDER)[number];
 export type Step = { step: StepName; motions: Motion[] };
 export type Plan = Step[];
@@ -37,7 +38,7 @@ const METER_MS = 200;
 const TALK_MS = 200;
 const FLIP_MS = 400;
 const DEAL = { stagger: 80, flight: 240 } as const;
-const RESULT = { lift: 500, tick: 250 } as const;
+const RESULT = { lift: 500, ownerDelay: 250, owner: 250, burst: 300, tick: 250 } as const;
 const POOL = { stagger: 60, flight: 300 } as const;
 const REVEAL = { stagger: 120, flip: 300 } as const;
 
@@ -58,14 +59,21 @@ type Live = Extract<GameViewLoose, { kind: "live" }>;
 const liveOf = (v: GameViewLoose | null): Live | null => (v !== null && v.kind === "live" ? v : null);
 const handIds = (v: Live): string[] => (v.audience === "player" ? v.you.hand.map((c) => c.id) : []);
 
-/** The result step (LLD 7 Timing, Scenes result): the lift needs the round doc, the tick needs only the scores. */
+/** The result step (LLD 7 Timing, Scenes result and over): the lift, owner and pixel burst need the round doc and the
+ *  previous reveal; the tick needs only the scores. Owner naming and the burst are the final FINISHED result only. */
 function resultMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): Motion[] {
   if (next.resolved <= prev.resolved) return [];
   const motions: Motion[] = [];
   // The winning card is the one whose submissionId is the round doc's winnerCardId, taken from the previous view's reveal; before
   // the doc loads (or after a reconnect with no previous reveal) the lift is skipped and the tick still plays.
   const won = roundDoc === null ? null : (prev.round?.reveal ?? []).find((c) => c.submissionId === roundDoc.winnerCardId) ?? null;
-  if (won !== null) motions.push({ kind: "winnerLift", submissionId: won.submissionId, ...out(0, RESULT.lift) });
+  if (won !== null) {
+    motions.push({ kind: "winnerLift", submissionId: won.submissionId, ...out(0, RESULT.lift) });
+    if (next.phase === "FINISHED") {
+      motions.push({ kind: "winnerOwner", ...out(RESULT.ownerDelay, RESULT.owner) });
+      motions.push({ kind: "winnerBurst", submissionId: won.submissionId, ...out(0, RESULT.burst) });
+    }
+  }
   // The winner is the seat whose score rose (scores can fall when a leaver's points leave with them: a fall is never a win).
   for (const p of next.players) {
     const was = prev.players.find((q) => q.id === p.id)?.score;
@@ -82,11 +90,10 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   const scene: Motion[] = [];
   const depart: Motion[] = [];
   const sameLobby = prev.phase === "LOBBY" && next.phase === "LOBBY";
-  // The over base (6.8): the fold is the transition on *entering* it, and no card motion plays once it is the previous base.
-  // FINISHED to ENDED (the host ends a finished game) re-renders the same hidden felt, so it folds nothing (review 4909325222).
+  // The over base (#192): single-layer result presentation, so entering it has no fold or generic scene fade; FINISHED
+  // gets only the result step and no card motion plays once it is the previous base.
   const over = next.phase === "FINISHED" || next.phase === "ENDED";
   const overPrev = prev.phase === "FINISHED" || prev.phase === "ENDED";
-  const folding = over && !overPrev;
 
   // A seat that left fades in place before anything else plays. `withdrawn` means the seat had played this round, not that its
   // card is still in the pool (a host removeCard may already have taken it), so the dissolve also needs the pool to shrink; the
@@ -102,7 +109,7 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   }
   if (withdrew && poolShrank) depart.push({ kind: "dissolve", ...out(0, FADE_MS) });
 
-  // One fade of the new screen when the round phase or the scene changed, whichever or both; the over fold is its own transition.
+  // One fade of the new screen when the round phase or the scene changed, whichever or both; the over base has no scene fade.
   if (!over && (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null))) scene.push({ kind: "fade", ...out(0, FADE_MS) });
 
   // Pause dims the decorative felt surface, each present avatar and each played outline by opacity only (LLD 7 section 7.1a,
@@ -131,8 +138,8 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     if (was === null && p.talk !== null) scene.push({ kind: "talkPop", id: p.id, ...out(0, TALK_MS) });
   }
 
-  // ENDED folds directly: the host can end a game mid-round and the last result may never have played. A later over view (a
-  // re-delivered or mixed-cache FINISHED) has already folded, so it plays no lift either.
+  // ENDED has no result even when resolved rose (the host can end a game mid-round and no result is invented); a later or
+  // re-delivered over view has already shown its result, so it plays nothing either.
   const result = overPrev || next.phase === "ENDED" ? [] : resultMotions(prev, next, roundDoc ?? null);
 
   const green: Motion[] = [];
@@ -168,7 +175,6 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     { step: "deal", motions: deal },
     { step: "pool", motions: pool },
     { step: "reveal", motions: reveal },
-    { step: "fold", motions: folding ? [{ kind: "fold", ...out(0, 400) }] : [] },
   ];
   return steps.filter((s) => s.motions.length > 0);
 }

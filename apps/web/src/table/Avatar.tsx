@@ -22,7 +22,7 @@ export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: 
     : state.loop === "impatient" ? " avatar-impatient"
     : state.loop === "toss" ? " avatar-toss"
     : "";
-  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5${loopClass}${state.oneShot !== null ? " avatar-shot" : ""}`;
+  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5 ${loopClass}${state.oneShot !== null ? " avatar-shot" : ""}`;
   const fill = (ch: string): string => (ch === "S" ? pair.fg : ch === "H" ? pair.hair : INK);
   const accent = ACCENTS[state.pose];
   const pose = bored !== null ? `bored-${bored}` : state.loop === "still" ? state.pose : state.loop;

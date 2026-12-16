@@ -469,10 +469,20 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
       expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
 
       const view = live(name);
-      // #171: the Board header is the strip alone; the seat plates carry each score.
+      // #171/#192: the Board header is the strip alone; live plates carry each score, the over result scene its ranked list.
       expect(v.queryByRole("list", { name: "Scores" })).toBeNull();
-      const seats = v.container.querySelector("ol[aria-label='Seats at the table']")!.textContent!;
-      for (const p of view.players) expect(seats).toContain(`Score ${p.score}`);
+      if (name.startsWith("finished")) {
+        expect(v.container.querySelector("[data-felt]")).toBeNull();
+        expect(v.container.querySelector("ol[aria-label='Seats at the table']")).toBeNull();
+        const result = v.container.querySelector("[data-result-scene]")!;
+        expect(result.getAttribute("data-phase")).toBe("finished");
+        expect(result.textContent).toContain("Winner: Name2");
+        for (const p of view.players) expect(v.getByRole("list", { name: "Final standings" }).textContent).toContain(p.name);
+        expect(v.container.querySelector('main[data-screen="board"]')!.textContent).not.toContain("Winner:");
+      } else {
+        const seats = v.container.querySelector("ol[aria-label='Seats at the table']")!.textContent!;
+        for (const p of view.players) expect(seats).toContain(`Score ${p.score}`);
+      }
       if (view.round === null) expect(cards(v)).toHaveLength(0);
       else expect(v.container.textContent).toContain(view.round.green.text);
     });
@@ -519,32 +529,46 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.textContent).toContain("Podium one");
     expect(v.container.textContent).toContain("Podium two");
     expect(v.container.querySelectorAll("[data-podium] li")).toHaveLength(view.awards!.podium.length);
+    // #192: the result presentation lives in the table scene inside the table box, not inline in Over's main.
+    const main = v.container.querySelector('main[data-screen="over"]')!;
+    expect(main.querySelector("[data-result-scene]")).toBeNull();
+    expect(main.textContent).not.toContain("Winner:");
+    const result = v.container.querySelector("[data-result-scene]")!;
+    expect(result.textContent).toContain("Winner: Name2");
+    expect(v.container.textContent).toContain("3 rounds played");
   });
 
-  test("ended says the host ended it and shows ENDED copy", async () => {
+  test("ended says the host ended it and shows ENDED copy in Over and the scene", async () => {
     const v = await render("ended__player");
     expect(screen(v)).toBe("over");
-    expect(v.container.textContent).toContain("The host ended this game");
+    expect(v.container.querySelector('main[data-screen="over"]')!.textContent).toContain("The host ended this game");
     expect(v.container.textContent).toContain("Ended");
+    const result = v.container.querySelector("[data-result-scene]")!;
+    expect(result.getAttribute("data-phase")).toBe("ended");
+    expect(result.textContent).toContain("The host ended this game");
+    expect(result.textContent).not.toContain("Winner:");
+    expect(result.querySelector("[data-card], [data-result-card], [data-winner-owner]")).toBeNull();
+    expect(v.container.querySelector('main[data-screen="over"]')!.textContent).not.toContain("Winner:");
   });
 
-  // V8: Over has no next screen to cover, so the last result stays inline and complete, with no disclosure.
-  test("the result for the last resolved round is inline and complete inside Over, and dismisses", async () => {
+  // #192: Over keeps h1/h2 and the ended body, links and awards, with no inline ResultPanel or Dismiss button; the last
+  // round's bar card pair and owner come from rounds/{resolved} inside the result scene.
+  test("the result for the last resolved round is in the scene (cards and owner), with no Over inline result or Dismiss", async () => {
     const v = await render("finished__player", 0);
     await pushRound(v, roundDoc(3));
-    const panel = v.container.querySelector("[data-result]")!;
-    expect(panel.closest('main[data-screen="over"]')).not.toBeNull();
-    expect(panel.parentElement!.className).not.toContain("fixed");
-    // The inline mount uses the same neutral landmark label as the toast (#115 review 4821445442).
-    expect(panel.getAttribute("aria-label")).toBe("Round result");
-    expect(panel.getAttribute("aria-label")).not.toContain("Green 3");
-    expect(v.container.querySelector("details")).toBeNull();
-    expect(v.container.textContent).toContain("Also played");
-    expect(v.container.textContent).toContain("Other 3");
-    expect(v.container.textContent).toContain("Sat out");
-    expect(v.container.textContent).toContain("Name3");
-    await act(async () => v.getByRole("button", { name: "Dismiss" }).click());
+    const main = v.container.querySelector('main[data-screen="over"]')!;
+    expect(main.querySelector("[data-result]")).toBeNull();
+    expect(v.container.querySelector("[data-result]")).toBeNull();
     expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(v.container.querySelector("details")).toBeNull();
+    expect(v.container.textContent).not.toContain("Also played");
+    const result = v.container.querySelector("[data-result-scene]")!;
+    const card = result.querySelector("[data-result-card='c_0000000w03']")!;
+    expect(card.textContent).toContain("Winning 3");
+    expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
+    expect(result.querySelector("[data-winner-owner]")!.textContent).toContain("Name2");
+    expect(v.container.textContent).toContain("History");
+    expect(v.container.textContent).toContain("My seat");
   });
 });
 

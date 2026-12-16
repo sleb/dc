@@ -6,20 +6,24 @@ import { TableContext } from "../ui/TableContext";
 import { avatarStatesFor } from "./avatarState";
 import { Pool } from "./Pool";
 import { Seat } from "./Seat";
+import { ResultScene } from "./ResultScene";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
-import { densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
+import { densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, TABLE_BOX_CELL } from "./slots";
 
-/** The square table box (#179): as wide as its container, capped at 480 px (`TABLE_BOX_PX.tablet`); the felt and the seat list share it. */
-const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem] justify-self-center landscape:col-start-2";
+/** The square table box (#179, #195): fluid 360 to 480 px (the shared `.tbl` cell), so 390 px leaves 15 px side gutters; the felt and the seat list share it. */
+const BOX = `relative aspect-square ${TABLE_BOX_CELL}`;
 
 /**
  * The table scene shell (LLD 7 section 7.1a, #158). Seats around a round felt table in a square box, with the existing screen below it. DOM order
  * is the reading order: the header slot (6.3 mounts the standings), the decorative felt, the screen, the Spectating banner,
  * then the seats. The grid places them: the header and banner on top, the felt and seats sharing the table row, the screen
  * under it, or, in landscape, beside it (a 22.5 rem table column on the right), so a short wide viewport keeps the screen's
- * first block above the result toast (measured in `slots.ts`). With no table (no live view, or `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. The felt's green area and the pool (6.7) are decorative; the pause and departure layers are inert here (6.8).
+ * first block above the result toast (measured in `slots.ts`). #192: the over base is single-layer: `ResultScene` replaces the
+ * felt and seat list in the table-box cell (reading order: header, result scene, screen). With no table (no live view, or
+ * `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. The felt's
+ * green area and the pool (6.7) are decorative; the pause and departure layers are inert here (6.8).
  */
 export function TableScene({ header, table = true, children }: { header?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
@@ -43,22 +47,22 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   useLayoutEffect(() => {
     if (snapshot !== previousAvatars.current) previousAvatars.current = snapshot;
   }, [snapshot]);
-  const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
-  // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause); on the over base the felt is the collapse (Scene over).
-  const paused = active("pause");
+  // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause). On the single-layer over base
+  // (#192) there is no felt or seat list: ResultScene fills the table-box grid cell instead.
+  const paused = model?.layers.includes("pause") ?? false;
   const over = model?.base === "over";
   // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;
   // only the siblings around the screen come and go.
   return (
     <TableContext value={model !== null}>
-      <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid w-full max-w-4xl grid-cols-1 landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem]"}>
-        {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 landscape:col-span-2">{header}</div>}
-        {model !== null && (
-          <div data-felt aria-hidden="true" className={`${BOX} ${over ? "opacity-0" : ""}`}>
+      <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid max-w-4xl landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem] landscape:pr-4"}>
+        {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 px-4 landscape:col-span-2">{header}</div>}
+        {model !== null && over && <ResultScene model={model} />}
+        {model !== null && !over && (
+          <div data-felt aria-hidden="true" className={BOX}>
             {/* The felt's surface and edge are the decorative part, so the pause dims only this layer (6.9 ruling 1); the green
-                card and the pool below keep full opacity, because their text must not composite below 4.5:1. The over fold hides
-                the whole wrapper. */}
-            <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt${paused ? " opacity-50" : ""}`} />
+                card and the pool below keep full opacity, because their text must not composite below 4.5:1. */}
+            <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt ${paused ? "opacity-50" : ""}`} />
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
             <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
               {model.green !== null && (
@@ -76,7 +80,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
         {model !== null && model.layers.includes("spectator") && (
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center landscape:col-span-2 text-sm font-medium">{t("table.spectating")}</p>
         )}
-        {model !== null && (
+        {model !== null && !over && (
           <ol aria-label={t("table.players")} data-seat-list className={BOX}>
             {model.seats.map((seat) => (
               <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} dimmed={paused} avatar={avatarStates?.get(seat.id)} />
@@ -85,7 +89,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
         )}
         {model !== null && <div ref={layer} data-motion-layer aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />}
         {model !== null && (["pause", "departure"] as const).map((name) => (
-          <div key={name} data-layer={name} data-active={active(name)} hidden />
+          <div key={name} data-layer={name} data-active={model.layers.includes(name)} hidden />
         ))}
       </div>
     </TableContext>

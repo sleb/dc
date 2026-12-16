@@ -83,6 +83,44 @@ async function leaveGame(page: Page): Promise<void> {
 }
 
 const visible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
+
+/** #194 (6.9 ruling 1): a pause dims only the felt surface; the seat list and captions keep opacity 1, and the green card
+ *  and the pool (with any card in it) keep opacity 1 whenever rendered. The N=10 WRITING pause has `round: null`, so no
+ *  green card is drawn there; it is asserted only when present. Covers both densities through MO24 (full) and X1/X2. */
+async function expectPauseDimsOnlyFelt(page: Page): Promise<void> {
+  const read = await page.evaluate(() => {
+    const opacityOf = (selector: string): string | null => {
+      const el = document.querySelector<HTMLElement>(selector);
+      return el === null ? null : getComputedStyle(el).opacity;
+    };
+    const poolChildren = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] *")].map((el) => getComputedStyle(el).opacity);
+    return {
+      feltSurface: opacityOf("[data-felt-surface]"),
+      greenCard: opacityOf("[data-felt-green]"),
+      greenText: opacityOf("[data-felt-green] span"),
+      pool: opacityOf("[data-area='pool']"),
+      poolChildrenOne: poolChildren.every((o) => o === "1"),
+      seatList: opacityOf("[data-seat-list]"),
+      caption: opacityOf("[data-seat-list] [data-caption]"),
+    };
+  });
+  expect({
+    feltSurface: read.feltSurface,
+    pool: read.pool,
+    poolChildrenOne: read.poolChildrenOne,
+    seatList: read.seatList,
+    caption: read.caption,
+  }).toEqual({
+    feltSurface: "0.5",
+    pool: "1",
+    poolChildrenOne: true,
+    seatList: "1",
+    caption: "1",
+  });
+  expect(read.greenCard === null, "green card and its text span render together").toBe(read.greenText === null);
+  if (read.greenCard !== null) expect(read.greenCard, "green card keeps full opacity").toBe("1");
+  if (read.greenText !== null) expect(read.greenText, "green text keeps full opacity").toBe("1");
+}
 const pollScreen = async (pages: Page[], name: string): Promise<Page> => {
   let found: Page | undefined;
   await expect.poll(async () => {
@@ -168,14 +206,19 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await leaveGame(leaverB!);
   const paused = await pollScreen(seats, "paused");
   await expect(paused.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true", { timeout: 30_000 });
+  await expectPauseDimsOnlyFelt(paused);
   await scan(paused, "table pause");
   await checkScene(paused, "table pause");
 
-  // Over.
+  // Over (#192: the host ends the game here, so ENDED renders the ended result scene; no felt or seat list, ranked list present).
   await page.getByRole("link", { name: "Host console" }).first().click();
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
   const over = await pollScreen(seats, "over");
+  await expect(over.locator('[data-result-scene][data-phase="ended"]')).toBeVisible();
+  await expect(over.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
+  await expect(over.getByRole("list", { name: "Final standings" })).toBeVisible();
+  await expect(over.locator("[data-result-scene] [data-result-card], [data-result-scene] [data-winner-owner], [data-result-scene] [data-card]")).toHaveCount(0);
   await scan(over, "table over");
   await checkScene(over, "table over");
 });
@@ -204,6 +247,7 @@ test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks"
   for (const p of others.slice(1)) await leaveGame(p);
   await expect(page.locator('[data-layer="pause"]'), "the ten-seat table pauses").toHaveAttribute("data-active", "true", { timeout: 30_000 });
   expect(await page.locator(SEATS).count()).toBe(10);
+  await expectPauseDimsOnlyFelt(page);
   await scan(page, "table pause N=10");
   await checkScene(page, "table pause N=10");
   await scan(others[0]!, "table N=10 (other player)");

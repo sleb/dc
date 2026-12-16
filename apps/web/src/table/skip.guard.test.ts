@@ -22,7 +22,7 @@ describe("skip invariants (HT8a)", () => {
   });
 
   test("the guard has sources to read", () => {
-    expect(files()).toEqual(expect.arrayContaining([join("motion", "useMotion.ts"), join("table", "Seat.tsx"), join("table", "TableScene.tsx"), "screens/Hand.tsx", "ui/Card.tsx"]));
+    expect(files()).toEqual(expect.arrayContaining([join("motion", "useMotion.ts"), join("table", "Seat.tsx"), join("table", "TableScene.tsx"), join("table", "ResultScene.tsx"), "screens/Hand.tsx", "ui/Card.tsx"]));
   });
 
   test("none of them calls preventDefault or stopPropagation", () => {

@@ -112,9 +112,11 @@ async function playRound(pages: Page[], round: number): Promise<string> {
   if (name === null) throw new Error(`round ${round}: the judge line is missing or unnamed`);
   await screen(judge, "judgeReveal").locator('[role="radio"]').first().click();
   await judge.getByRole("button", { name: /^Pick "/ }).click();
+  // #192: the final round goes straight to the single-layer over result scene (no toast or inline panel), so accept
+  // either the round-result toast or the over screen before dismissing any toast.
   await expect
     .poll(async () => {
-      for (const p of pages) if (await isVisible(p, "[data-result]")) return true;
+      for (const p of pages) if ((await isVisible(p, "[data-result]")) || (await isVisible(p, '[data-screen="over"]'))) return true;
       return false;
     }, { timeout: 30_000 })
     .toBe(true);
@@ -149,8 +151,14 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
     for (const p of pages) {
       await expect(screen(p, "over")).toBeVisible();
       await expect(p.getByRole("heading", { name: /Finished/ })).toBeVisible();
-      await expect(p.locator("[data-standings] [data-scores]")).toBeVisible(); // Over keeps the open final list (#171)
+      // #192: header is strip-only; the ranked final standings and winning card are in the in-scene result presentation.
+      await expect(p.locator("[data-standings] [data-scores]")).toHaveCount(0);
       await expect(p.locator("[data-standings] summary")).toHaveCount(0);
+      const result = p.locator('[data-result-scene][data-phase="finished"]');
+      await expect(result).toBeVisible();
+      await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
+      await expect(result.locator("[data-result-card]")).toBeVisible();
+      await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
     }
     expect(judges.length).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < judges.length; i++) expect(judges[i]).not.toBe(judges[i - 1]); // the judge rotates every round
