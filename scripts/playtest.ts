@@ -21,12 +21,14 @@
 // state file written mode 0600 (`.playtest/<seat>.json` by default).
 //
 // App Check: `APPCHECK_DEBUG_TOKEN` when set; otherwise one `playtest-<timestamp>` debug token is registered for the
-// invocation and deleted in a `finally`, with each register, exchange and delete call bounded at 5 s (`tokenDeadlineMs`
-// injectable for tests). Registration exposes the debug token's resource name, resource id, app id and project number
-// through the injected seam so every value is redacted from output. A pre-send token failure says the command was not
-// sent and needs no `--key`; a failed post-result delete prints one redacted warning with `run cleanup to sweep it` and
-// leaves the result and exit 0 unchanged. `cleanup` sweeps tokens a crashed run left behind. The emulators accept any App
-// Check header, so a `demo-*` project registers nothing. Real enforcement is proven on staging (#53).
+// invocation and deleted in a `finally`, with each register, exchange, delete and cleanup listing call bounded at 5 s
+// (`tokenDeadlineMs` injectable for tests), including the async `gcloud` header spawn. Registration exposes the debug
+// token's resource name, resource id, app id and project number through the injected seam so every value is redacted from
+// output. For join, view, round, command and rejoin, a pre-send token failure says the command was not sent and needs no
+// `--key`; a failed post-result delete prints one redacted warning with `run cleanup to sweep it` and leaves the result
+// and exit 0 unchanged. `cleanup` sweeps tokens a crashed run left behind and bounds its listing and deletes at the same
+// deadline, redacting their errors. The emulators accept any App Check header, so a `demo-*` project registers nothing.
+// Real enforcement is proven on staging (#53).
 
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -41,8 +43,8 @@ import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
 import { formatBrief, isGameOver, waitTurnOf } from "./playtest-brief";
 import type { WaitSighting } from "./playtest-brief";
 import type { FlagSpec } from "./cli";
-import { APPCHECK_API, IDENTITY_API, TOKEN_CALL_DEADLINE_MS, adminHeaders, callCallable, deleteDebugToken, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId, withDeadline } from "./staging-client";
-import type { CallResult, TokenIdentifiers } from "./staging-client";
+import { IDENTITY_API, TOKEN_CALL_DEADLINE_MS, callCallable, deleteDebugToken, exchangeDebugToken, listDebugTokens, registerDebugToken, tokenIdentifiersOf, webApiKey, withDeadline } from "./staging-client";
+import type { CallResult, DebugTokenInfo, TokenIdentifiers } from "./staging-client";
 
 const ROOT = join(import.meta.dir, "..");
 const STAGING = "deepcuts-staging";
@@ -68,11 +70,6 @@ export interface StateIO {
   list(dir: string): Promise<string[]>;
 }
 
-export interface DebugTokenInfo {
-  name: string;
-  displayName: string;
-}
-
 /** Every outward-facing effect, injected so the decisions are tested without a network. */
 export interface PlaytestDeps {
   env: Record<string, string | undefined>;
@@ -87,7 +84,7 @@ export interface PlaytestDeps {
   registerDebugToken: (token: string, onRegistered?: (info: TokenIdentifiers) => void, signal?: AbortSignal) => Promise<(signal?: AbortSignal) => Promise<void>>;
   /** Exchanges a debug token for a real App Check token (the JWT the callables verify). */
   exchangeDebugToken: (debugToken: string, signal?: AbortSignal) => Promise<string>;
-  listDebugTokens: () => Promise<DebugTokenInfo[]>;
+  listDebugTokens: (signal?: AbortSignal) => Promise<DebugTokenInfo[]>;
   deleteDebugToken: (name: string, signal?: AbortSignal) => Promise<void>;
   /** Per-token-call deadline in ms; defaults to TOKEN_CALL_DEADLINE_MS (5 s). */
   tokenDeadlineMs?: number | undefined;
@@ -710,7 +707,8 @@ async function cmdCleanup(ctx: Ctx): Promise<number> {
       removed.push(seat);
     }
   }
-  const listing = await ctx.d.listDebugTokens();
+  const listing = await withDeadline("listing the App Check debug tokens", (signal) => ctx.d.listDebugTokens(signal), tokenDeadlineMs(ctx));
+  for (const t of listing) track(ctx, ...tokenIdentifiersOf(t.name));
   const deleted: string[] = [];
   for (const t of listing) {
     if (!t.displayName.startsWith(`${TOKEN_PREFIX}-`)) continue;
@@ -840,11 +838,7 @@ export function realDeps(project: string): PlaytestDeps {
   const registerToken = registerDebugToken(project, TOKEN_PREFIX);
   const exchangeToken = exchangeDebugToken(project);
   const removeToken = deleteDebugToken(project);
-
-  const tokenCollection = async (): Promise<{ url: string; headers: Record<string, string> }> => ({
-    url: `${APPCHECK_API}/projects/${project}/apps/${await webAppId(project)}/debugTokens`,
-    headers: await adminHeaders(project),
-  });
+  const listTokens = listDebugTokens(project);
 
   const readDoc = async (path: string, idToken: string, appCheckToken: string): Promise<{ status: number; doc?: unknown }> => {
     const res = await fetch(`${firestore}/projects/${project}/databases/(default)/documents/${path}`, {
@@ -865,21 +859,7 @@ export function realDeps(project: string): PlaytestDeps {
     state: fsStateIO(),
     registerDebugToken: emulator ? async () => async () => {} : (token, onRegistered, signal) => registerToken(token, onRegistered, signal),
     exchangeDebugToken: emulator ? async () => EMULATOR_APP_CHECK : (debugToken, signal) => exchangeToken(debugToken, signal),
-    listDebugTokens: async () => {
-      if (emulator) return [];
-      const { url, headers } = await tokenCollection();
-      const found: DebugTokenInfo[] = [];
-      let page = "";
-      do {
-        const body = await request(`${url}?pageSize=100${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers });
-        for (const t of Array.isArray(body["debugTokens"]) ? body["debugTokens"] : []) {
-          const o = objectOf(t);
-          found.push({ name: stringOf(o["name"]), displayName: stringOf(o["displayName"]) });
-        }
-        page = stringOf(body["nextPageToken"]);
-      } while (page);
-      return found;
-    },
+    listDebugTokens: emulator ? async () => [] : listTokens,
     deleteDebugToken: emulator ? async () => {} : removeToken,
     call: (name, data, appCheckToken, idToken) => callable(name, data, appCheckToken, idToken === undefined ? undefined : { Authorization: `Bearer ${idToken}` }),
     signInWithCustomToken: async (customToken, appCheckToken) => {

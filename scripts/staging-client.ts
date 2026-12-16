@@ -1,14 +1,15 @@
 // The staging client helpers `smoke.ts` and the seat CLI (`playtest.ts`, #111) share: the App Check debug-token
-// register/exchange pair, the bounded delete helper, the callable POST, the Identity Toolkit custom-token sign-in, the
-// REST request wrapper and the public web config lookup. Every App Check token call is bounded by TOKEN_CALL_DEADLINE_MS
-// (5 s) and aborts its fetch on timeout; `redact` replaces values longest-first so the debug token's full resource name
-// goes before its resource id, app id and project number (#188). The smoke tests (S1-S16) and staging-client.test.ts are
-// the regression guard. No value passing through here is ever logged.
+// register/exchange pair, the bounded delete and cleanup-listing helpers, the callable POST, the Identity Toolkit
+// custom-token sign-in, the REST request wrapper and the public web config lookup. Every App Check token call (register,
+// exchange, delete, cleanup listing, including the async `gcloud` access-token header spawn) is bounded by
+// TOKEN_CALL_DEADLINE_MS (5 s) and aborts its fetch and kills the header process on timeout; `redact` replaces values
+// longest-first so the debug token's full resource name goes before its resource id, app id and project number (#188).
+// The smoke tests (S1-S16) and staging-client.test.ts are the regression guard. No value passing through here is ever
+// logged.
 
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { messageOf as message, objectOf, stringOf } from "./cli";
-import { makeGcloud } from "./gcloud";
 
 export const REGION = "us-central1";
 export const APPCHECK_API = "https://firebaseappcheck.googleapis.com/v1";
@@ -38,8 +39,14 @@ export interface TokenIdentifiers {
 export interface TokenCallOptions {
   /** Deadline in milliseconds; defaults to TOKEN_CALL_DEADLINE_MS. Ignored when the call receives a caller-owned signal. */
   deadlineMs?: number | undefined;
-  /** Admin REST headers; defaults to `adminHeaders(project)`. */
-  headers?: (() => Promise<Record<string, string>>) | undefined;
+  /** Admin REST headers; defaults to `adminHeaders(project, signal)`. */
+  headers?: ((signal?: AbortSignal) => Promise<Record<string, string>>) | undefined;
+}
+
+/** One debug token as the cleanup listing reports it. */
+export interface DebugTokenInfo {
+  name: string;
+  displayName: string;
 }
 
 /** Messages can come back from Google with the values we sent; redact every value longest-first so a full resource name goes before its parts. */
@@ -78,10 +85,35 @@ const projectNumberOf = (name: string): string => /(?:^|\/)projects\/([^/]+)/.ex
 /** The last path segment of a resource name: the debug token's resource id. */
 const resourceIdOf = (resourceName: string): string => resourceName.split("/").at(-1) ?? "";
 
-export async function adcToken(): Promise<string> {
-  const child = Bun.spawnSync(["gcloud", "auth", "print-access-token"], { stdin: "ignore" });
-  if (child.exitCode !== 0) throw new Error("`gcloud auth print-access-token` failed; sign in with `gcloud auth application-default login`");
-  return child.stdout.toString().trim();
+/** The app id embedded in a debug-token resource name (`projects/<n>/apps/<appId>/debugTokens/<id>`). */
+const appIdOf = (resourceName: string): string => /\/apps\/([^/]+)\//.exec(resourceName)?.[1] ?? "";
+
+/** Every identifier a vendor error for `resourceName` can echo; `redact` sorts them longest-first. */
+export const tokenIdentifiersOf = (resourceName: string): string[] => {
+  const appId = appIdOf(resourceName);
+  return [resourceName, resourceIdOf(resourceName), appId, projectNumberOf(resourceName) || projectNumberOf(appId)];
+};
+
+async function spawnAdcToken(signal: AbortSignal): Promise<string> {
+  if (signal.aborted) throw new Error("`gcloud auth print-access-token` was aborted before it started");
+  const child = Bun.spawn(["gcloud", "auth", "print-access-token"], { env: process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const kill = (): void => void child.kill("SIGKILL");
+  signal.addEventListener("abort", kill, { once: true });
+  try {
+    const [stdout, , code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    if (signal.aborted) throw new Error("`gcloud auth print-access-token` was aborted");
+    if (code !== 0) throw new Error("`gcloud auth print-access-token` failed; sign in with `gcloud auth application-default login`");
+    return stdout.trim();
+  } finally {
+    signal.removeEventListener("abort", kill);
+    if (signal.aborted) child.kill("SIGKILL");
+  }
+}
+
+/** Runs the async, abortable `gcloud auth print-access-token`; without a caller signal it is bounded at the shared 5 s deadline. */
+export async function adcToken(signal?: AbortSignal): Promise<string> {
+  if (signal !== undefined) return spawnAdcToken(signal);
+  return withDeadline("running `gcloud auth print-access-token`", spawnAdcToken, TOKEN_CALL_DEADLINE_MS);
 }
 
 export type RequestInitLite = { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal };
@@ -132,14 +164,16 @@ export function callCallable(project: string, urlFor: (name: string) => string =
   };
 }
 
-export async function adminHeaders(project: string): Promise<Record<string, string>> {
-  return { Authorization: `Bearer ${await adcToken()}`, "x-goog-user-project": project };
+export async function adminHeaders(project: string, signal?: AbortSignal): Promise<Record<string, string>> {
+  return { Authorization: `Bearer ${await adcToken(signal)}`, "x-goog-user-project": project };
 }
+
+const headersFor = (project: string, options: TokenCallOptions): ((signal?: AbortSignal) => Promise<Record<string, string>>) =>
+  options.headers ?? ((signal) => adminHeaders(project, signal));
 
 /** The registered web app's App Check app id. The App Check API has no app list; the Firebase management API has one. */
 export function webAppId(project: string, options: TokenCallOptions = {}, signal?: AbortSignal): Promise<string> {
-  const headers = options.headers ?? (() => adminHeaders(project));
-  return headers()
+  return headersFor(project, options)(signal)
     .then((h) => request(`${FIREBASE_API}/projects/${project}/webApps`, { headers: h, ...(signal === undefined ? {} : { signal }) }))
     .then((web) => {
       const appId = stringOf(objectOf(Array.isArray(web["apps"]) ? web["apps"][0] : undefined)["appId"]);
@@ -181,7 +215,7 @@ export function registerDebugToken(
     let appId = "";
     try {
       return await boundedBy("registering an App Check debug token", options, signal, async (callSignal) => {
-        const headers = await (options.headers ?? (() => adminHeaders(project)))();
+        const headers = await headersFor(project, options)(callSignal);
         appId = await webAppId(project, options, callSignal);
         const created = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}/debugTokens`, {
           method: "POST",
@@ -197,7 +231,7 @@ export function registerDebugToken(
         return async (deleteSignal?: AbortSignal) => {
           try {
             await boundedBy("deleting the App Check debug token", options, deleteSignal, async (deleteCallSignal) => {
-              const deleteHeaders = await (options.headers ?? (() => adminHeaders(project)))();
+              const deleteHeaders = await headersFor(project, options)(deleteCallSignal);
               await request(`${APPCHECK_API}/${createdName}`, { method: "DELETE", headers: deleteHeaders, signal: deleteCallSignal });
             });
           } catch (e) {
@@ -218,11 +252,38 @@ export function deleteDebugToken(project: string, options: TokenCallOptions = {}
   return async (name, signal) => {
     try {
       await boundedBy("deleting an App Check debug token", options, signal, async (callSignal) => {
-        const headers = await (options.headers ?? (() => adminHeaders(project)))();
+        const headers = await headersFor(project, options)(callSignal);
         await request(`${APPCHECK_API}/${name}`, { method: "DELETE", headers, signal: callSignal });
       });
     } catch (e) {
-      throw new Error(redact(e, name, resourceIdOf(name), projectNumberOf(name)));
+      throw new Error(redact(e, ...tokenIdentifiersOf(name)));
+    }
+  };
+}
+
+/** Lists an app's App Check debug tokens for cleanup, bounded and redacting the app id and project number on failure. */
+export function listDebugTokens(project: string, options: TokenCallOptions = {}): (signal?: AbortSignal) => Promise<DebugTokenInfo[]> {
+  return async (signal) => {
+    let appId = "";
+    try {
+      return await boundedBy("listing the App Check debug tokens", options, signal, async (callSignal) => {
+        appId = await webAppId(project, options, callSignal);
+        const headers = await headersFor(project, options)(callSignal);
+        const found: DebugTokenInfo[] = [];
+        let page = "";
+        do {
+          const url = `${APPCHECK_API}/projects/${project}/apps/${appId}/debugTokens?pageSize=100${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`;
+          const body = await request(url, { headers, signal: callSignal });
+          for (const t of Array.isArray(body["debugTokens"]) ? body["debugTokens"] : []) {
+            const o = objectOf(t);
+            found.push({ name: stringOf(o["name"]), displayName: stringOf(o["displayName"]) });
+          }
+          page = stringOf(body["nextPageToken"]);
+        } while (page);
+        return found;
+      });
+    } catch (e) {
+      throw new Error(redact(e, appId, projectNumberOf(appId)));
     }
   };
 }
