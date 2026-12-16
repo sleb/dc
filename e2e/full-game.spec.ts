@@ -112,9 +112,11 @@ async function playRound(pages: Page[], round: number): Promise<string> {
   if (name === null) throw new Error(`round ${round}: the judge line is missing or unnamed`);
   await screen(judge, "judgeReveal").locator('[role="radio"]').first().click();
   await judge.getByRole("button", { name: /^Pick "/ }).click();
+  // #192: the final round goes straight to the single-layer over result scene (no toast or inline panel), so accept
+  // either the round-result toast or the over screen before dismissing any toast.
   await expect
     .poll(async () => {
-      for (const p of pages) if (await isVisible(p, "[data-result]")) return true;
+      for (const p of pages) if ((await isVisible(p, "[data-result]")) || (await isVisible(p, '[data-screen="over"]'))) return true;
       return false;
     }, { timeout: 30_000 })
     .toBe(true);
