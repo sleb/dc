@@ -136,10 +136,10 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
   });
 
   test.each([
-    ["family" as const, 3, 150, 120],
-    ["family" as const, 10, 150, 120],
-    ["adult" as const, 3, 210, 160],
-    ["adult" as const, 10, 210, 160],
+    ["family" as const, 3, 150, 119],
+    ["family" as const, 10, 150, 119],
+    ["adult" as const, 3, 210, 158],
+    ["adult" as const, 10, 210, 158],
   ])("%s at n=%i: %i red reserve + %i green deck, every id minted, keys sorted, writeCounts {10,0}", (pack, n, red, green) => {
     const mint = counterMintId(5000);
     const v = accepted(lobby(pack, n), { type: "startGame" }, ctxFor({ mintId: mint }));
@@ -162,7 +162,7 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
     const started = accepted(changed, { type: "startGame" }, ctxFor({ mintId: counterMintId(5000) })).state;
     expect(started.pools.redReserve ?? []).toHaveLength(210);
     expect([...(started.pools.redReserve ?? [])].slice(0, 3).map((id) => started.cards[id]?.text)).toEqual([...getPack("adult").red].slice(0, 3));
-    expect(started.pools.greenDeck).toHaveLength(160);
+    expect(started.pools.greenDeck).toHaveLength(158);
   });
 
   test("the opening deal is entirely player-written; the reserve and the pack green are untouched by it", () => {
@@ -195,7 +195,7 @@ describe("startGame materialises the chosen pack (8.4, 9.3, E5, E7)", () => {
     expect(Object.hasOwn(withoutPack.settings, "pack")).toBe(false);
     const started = accepted(withoutPack, { type: "startGame" }, ctxFor({ mintId: counterMintId(5000) })).state;
     expect(started.pools.redReserve ?? []).toHaveLength(150);
-    expect(started.pools.greenDeck).toHaveLength(120);
+    expect(started.pools.greenDeck).toHaveLength(119);
     expect([...(started.pools.redReserve ?? [])].map((id) => started.cards[id]?.text)).toEqual([...getPack("family").red]);
   });
 });
@@ -312,7 +312,7 @@ describe("determinism and the mint (E5, E8, X3)", () => {
     const v = accepted(lobby("family", 3), { type: "startGame" }, ctxFor({ rng, mintId: counterMintId(5000) }));
     expect(v.redactEnvelope).toBe(false);
     expect(rng.log).toEqual([]); // the seeded rng supplies no id and no shuffle
-    expect(Object.keys(v.state.cards).sort()).toEqual(Array.from({ length: 270 }, (_, k) => cid(5000 + k)).sort());
+    expect(Object.keys(v.state.cards).sort()).toEqual(Array.from({ length: 269 }, (_, k) => cid(5000 + k)).sort());
   });
 
   test("the same seed with a different mint gives disjoint pack ids", () => {
@@ -393,8 +393,8 @@ describe("no per-card origin marker (E8)", () => {
 
 describe("aggregate size (ST6)", () => {
   test.each([
-    ["family" as const, 270],
-    ["adult" as const, 370],
+    ["family" as const, 269],
+    ["adult" as const, 368],
   ])("%s: %i minted cards stay far under the store budget", (pack, cards) => {
     const g = startState(pack, 10);
     const bytes = new TextEncoder().encode(JSON.stringify(g)).length;

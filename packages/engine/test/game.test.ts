@@ -55,15 +55,15 @@ describe("S1 the scripted 3-player game, from createGame to a win", () => {
     for (const i of [0, 1, 2]) {
       const draft = { red: Array.from({ length: 10 }, (_, k) => `p${i} red ${k}`), green: [] };
       t.run(seat(i), { type: "saveDraft", ...draft }, scriptedRng([]));
-      // The last finish also begins play: shuffle red (30) and green (120) for the pooled cards, then again for beginPlay, then int(3) for the first judge.
-      const rng = scriptedRng(i < 2 ? zeros(400) : [...zeros(29 + 119 + 29 + 119), 1]);
+      // The last finish also begins play: shuffle red (30) and green (119) for the pooled cards, then again for beginPlay, then int(3) for the first judge.
+      const rng = scriptedRng(i < 2 ? zeros(400) : [...zeros(29 + 118 + 29 + 118), 1]);
       finish = t.run(seat(i), { type: "finishWriting" }, rng);
       lastFinish = rng;
     }
-    expect(lastFinish?.drawn).toBe(29 + 119 + 29 + 119 + 1); // shuffle red, shuffle green, shuffle red, shuffle green, int: the rng order of 8.7
+    expect(lastFinish?.drawn).toBe(29 + 118 + 29 + 118 + 1); // shuffle red, shuffle green, shuffle red, shuffle green, int: the rng order of 8.7
     expect(types(finish?.events ?? [])).toEqual(["PlayerFinishedWriting", "PlayStarted", "PlayerActivated", "PlayerActivated", "PlayerActivated", "RoundOpened"]);
     expect(finish?.events[1]).toEqual({ t: "PlayStarted", playerIds: [pid(0), pid(1), pid(2)], firstJudgeId: pid(1) });
-    expect(Object.values(t.state.cards).filter((c) => c.kind === "green")).toHaveLength(120); // the family pack's green deck
+    expect(Object.values(t.state.cards).filter((c) => c.kind === "green")).toHaveLength(119); // the family pack's green deck
 
     // Rounds. Everyone plays their first card in joinOrder; the zero-script shuffle of two cards reverses them, so the second to confirm is revealed first, and the judge picks that.
     const judges: number[] = [];

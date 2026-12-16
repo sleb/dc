@@ -142,7 +142,7 @@ describe("V7 episode clock", () => {
 // #24 (1.7) through the real REGISTRY and `decide`
 
 const system: Actor = { kind: "system" };
-/** One mint for the file: startGame seeds 270 pack ids, so a fresh counter per command would collide with them. */
+/** One mint for the file: startGame seeds 269 pack ids, so a fresh counter per command would collide with them. */
 const mint = counterMintId(100_000);
 const run = (g: Game | null, c: object, actor: Actor, ctx: Partial<Ctx> = {}) => decide(g === null ? null : deepFreeze(structuredClone(g)), cmd(c), ctxFor({ actor, mintId: mint, ...ctx }));
 const accepted = (g: Game, c: object, actor: Actor, ctx: Partial<Ctx> = {}): Accepted => {

@@ -121,14 +121,14 @@ describe("S2 startGame effects (7.2, 9.3)", () => {
     expect(v.state).toMatchObject({ target: 5, writeCounts: { red: 10, green: 0 } });
   });
 
-  test("a reused deck, partial: n=5, T=7, existing 20 red and 10 green -> everyone writes 5 red and no green; the pack adds 270 cards", () => {
+  test("a reused deck, partial: n=5, T=7, existing 20 red and 10 green -> everyone writes 5 red and no green; the pack adds 269 cards", () => {
     const v = accepted(lobbyWithDeck(5, 20, 10), { type: "startGame" });
     expect(v.state.writeCounts).toEqual({ red: 5, green: 0 });
     expect(v.state.phase).toBe("WRITING");
     expect(v.state.players.every((p) => p.status === "writing")).toBe(true);
-    expect(Object.keys(v.state.cards)).toHaveLength(30 + 270);
+    expect(Object.keys(v.state.cards)).toHaveLength(30 + 269);
     expect(v.state.pools.redReserve).toHaveLength(150);
-    expect(v.state.pools.greenDeck).toHaveLength(10 + 120);
+    expect(v.state.pools.greenDeck).toHaveLength(10 + 119);
   });
 
   test("a reused deck that suffices: everyone is ready at once and play starts in the same command (PlayStarted ... RoundOpened)", () => {
@@ -641,9 +641,9 @@ describe("X/G1 a scripted LOBBY, startGame, all finished, PLAYING game with roun
     expect(g.phase).toBe("PLAYING");
     expect(g.round).toMatchObject({ number: 1, phase: "SUBMITTING" });
     expect(g.players.every((p) => p.status === "active" && p.hand.length === 7)).toBe(true);
-    expect(Object.keys(g.cards)).toHaveLength(270 + 40);
+    expect(Object.keys(g.cards)).toHaveLength(269 + 40);
     expect(g.pools.redDeck).toHaveLength(12);
-    expect(g.pools.greenDeck).toHaveLength(120 - 1);
+    expect(g.pools.greenDeck).toHaveLength(119 - 1);
     expect(g.round?.roster).toHaveLength(4);
     expect(g.players.map((p) => p.id)).toContain(g.round?.judgeId ?? "");
     expect(results.slice(0, 3).every((r) => r.events.length === 1)).toBe(true);

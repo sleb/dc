@@ -90,7 +90,7 @@ describe("P-X8 over seeded games with churn and reminders (every checker after e
 describe("checkWaiting fails rather than passes vacuously", () => {
   const draft = (red: number, green: number): Draft => ({ red: Array.from({ length: red }, () => "r"), green: Array.from({ length: green }, () => "g") });
   const lobby4 = (): Game => gameWithDeck(4, 0, 0, { version: 3, players: [0, 1, 2, 3].map((i) => makePlayer(i)) });
-  // One counter for the test: startGame seeds 270 pack ids, so a per-call counter would collide with them.
+  // One counter for the test: startGame seeds 269 pack ids, so a per-call counter would collide with them.
   let mintFrom = 70_000;
   const stepOf = (g: Game, c: object, who: ReturnType<typeof seat> | { kind: "system" }, now: number, drafts: Record<string, Draft> = {}): Step & { value: Accepted } => {
     const ctx = ctxFor({ actor: who, now, rng: makeRng("chk"), mintId: counterMintId((mintFrom += 1_000) - 1_000), drafts });
