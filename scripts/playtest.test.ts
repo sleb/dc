@@ -27,6 +27,12 @@ const ALL = Object.values(SECRETS);
 const U = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const NOW = Date.parse("2026-12-06T12:00:00.000Z");
 const PROJECT = "deepcuts-staging";
+const DELETE_IDS = {
+  projectNumber: "123456789012",
+  appId: "1:123456789012:web:sentinel-app-id-7",
+  resourceId: "sentinel-resource-id-8",
+  resourceName: "projects/123456789012/apps/1:123456789012:web:sentinel-app-id-7/debugTokens/sentinel-resource-id-8",
+};
 
 const ok = (result: unknown): CallResult => ({ ok: true, result });
 const joined = ok({ ok: true, gameId: GID, playerId: P1, customToken: SECRETS.custom, rejoinUrl: `https://x.test/g/${GID}#k=${SECRETS.secret}`, version: 3, replay: false, sv: 1 });
@@ -63,8 +69,9 @@ function harness(over: Partial<PlaytestDeps> = {}, replies: Record<string, CallR
       remove: async (path) => void files.delete(path),
       list: async (dir) => [...files.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)),
     },
-    registerDebugToken: async (token) => {
+    registerDebugToken: async (token, onRegistered) => {
       h.events.push(`register:${token}`);
+      onRegistered?.({ debugToken: token, appId: DELETE_IDS.appId, resourceName: DELETE_IDS.resourceName, resourceId: DELETE_IDS.resourceId, projectNumber: DELETE_IDS.projectNumber });
       return async () => void h.events.push("release");
     },
     exchangeDebugToken: async (token) => {
@@ -102,6 +109,17 @@ const SESSION = JSON.stringify({ v: 1, project: PROJECT, gameId: GID, playerId: 
 const withSession = { "/state/s1.json": SESSION };
 const stateOf = (h: Harness, seat = "s1"): Record<string, unknown> => JSON.parse(h.files.get(`/state/${seat}.json`) ?? "null") as Record<string, unknown>;
 const joinArgv = ["join", "--game", GID, "--name", "Bot", "--seat", "s1"];
+
+/** A promise that settles within `ms` (green) or is reported as hung (red for a missing deadline). */
+async function beforeDeadline<T>(promise: Promise<T>, ms = 1000): Promise<{ settled: true; value: T } | { settled: false }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<{ settled: false }>((resolve) => {
+    timer = setTimeout(() => resolve({ settled: false }), ms);
+  });
+  const outcome = await Promise.race([promise.then((value) => ({ settled: true as const, value })), timeout]);
+  if (timer !== undefined) clearTimeout(timer);
+  return outcome;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // P1: the project guard
@@ -1014,4 +1032,116 @@ test("P2 a server rejection that echoes a secret is redacted, and a successful r
     const { text: okText } = await run(argv, { ...(argv[0] === "join" ? { uuid: () => SECRETS.joinKey } : {}), ...over }, {}, seed);
     for (const secret of ALL) expect(okText).not.toContain(secret);
   }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A1 to A3 (#188): delete redaction, bounded token calls and pre-send wording
+// ---------------------------------------------------------------------------------------------------------------------
+
+test("A1 a failed delete echoing every identifier leaks none of them, prints one redacted warning, keeps the result JSON and exits 0", async () => {
+  const args = ["command", "redraw", "--seat", "s1"];
+  const baseline = await run(args, {}, {}, withSession);
+  expect(baseline.code).toBe(0);
+  const leak = `DELETE /v1/${DELETE_IDS.resourceName} answered 404 NOT_FOUND Debug token ${SECRETS.debug} resource ${DELETE_IDS.resourceId} for app ${DELETE_IDS.appId} in project ${DELETE_IDS.projectNumber} not found`;
+  const over: Partial<PlaytestDeps> = {
+    registerDebugToken: async (token, onRegistered) => {
+      onRegistered?.({ debugToken: token, appId: DELETE_IDS.appId, resourceName: DELETE_IDS.resourceName, resourceId: DELETE_IDS.resourceId, projectNumber: DELETE_IDS.projectNumber });
+      return async () => {
+        throw new Error(leak);
+      };
+    },
+  };
+  const { code, h, text } = await run(args, over, {}, withSession);
+  expect(code).toBe(0);
+  expect(h.out).toEqual(baseline.h.out);
+  expect(h.out).toHaveLength(1);
+  for (const sentinel of [SECRETS.debug, DELETE_IDS.resourceName, DELETE_IDS.resourceId, DELETE_IDS.appId, DELETE_IDS.projectNumber]) {
+    expect(text).not.toContain(sentinel);
+  }
+  const warnings = h.err.filter((line) => line.startsWith("playtest:"));
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toContain("<redacted>");
+  expect(warnings[0]).toContain("run cleanup to sweep it");
+});
+
+test("A2 a never-resolving register settles at the short deadline, exits 1 and sends no callable", async () => {
+  const started = performance.now();
+  const guarded = await beforeDeadline(run(joinArgv, { tokenDeadlineMs: 20, registerDebugToken: () => new Promise(() => {}) }), 1000);
+  expect(guarded.settled).toBe(true);
+  if (!guarded.settled) return;
+  const { code, h, text } = guarded.value;
+  expect(performance.now() - started).toBeLessThan(900);
+  expect(code).toBe(1);
+  expect(h.calls).toEqual([]);
+  expect(h.files.size).toBe(0);
+  expect(text).toContain("the command was not sent");
+  expect(text).toContain("needs no --key");
+  expect(text).not.toMatch(/unknown/i);
+});
+
+test("A2 a never-resolving exchange settles at the short deadline, releases the token and exits 1", async () => {
+  const started = performance.now();
+  const guarded = await beforeDeadline(run(["view", "--seat", "s1"], { tokenDeadlineMs: 20, exchangeDebugToken: () => new Promise(() => {}) }, {}, withSession), 1000);
+  expect(guarded.settled).toBe(true);
+  if (!guarded.settled) return;
+  const { code, h, text } = guarded.value;
+  expect(performance.now() - started).toBeLessThan(900);
+  expect(code).toBe(1);
+  expect(h.calls).toEqual([]);
+  expect(h.events.at(-1)).toBe("release");
+  expect(text).toContain("the command was not sent");
+  expect(text).toContain("needs no --key");
+  expect(text).not.toMatch(/unknown/i);
+});
+
+test("A2 an applied command with a hung delete prints its result once, warns once and exits 0 within the deadline", async () => {
+  const args = ["command", "redraw", "--seat", "s1"];
+  const baseline = await run(args, {}, {}, withSession);
+  const started = performance.now();
+  const guarded = await beforeDeadline(
+    run(args, { tokenDeadlineMs: 20, registerDebugToken: async () => async () => new Promise(() => {}) }, {}, withSession),
+    1000,
+  );
+  expect(guarded.settled).toBe(true);
+  if (!guarded.settled) return;
+  const { code, h, text } = guarded.value;
+  expect(performance.now() - started).toBeLessThan(900);
+  expect(code).toBe(0);
+  expect(h.out).toEqual(baseline.h.out);
+  expect(h.out).toHaveLength(1);
+  const warnings = h.err.filter((line) => line.startsWith("playtest:"));
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toContain("run cleanup to sweep it");
+  expect(warnings[0]).toMatch(/timed out/);
+  expect(text).toContain("run cleanup to sweep it");
+});
+
+test("A3 register and exchange failures say the command was not sent and needs no --key, send no callable and leave the state byte-for-byte unchanged", async () => {
+  const before = withSession["/state/s1.json"];
+  const failures: [string, Partial<PlaytestDeps>][] = [
+    ["register", { registerDebugToken: async () => { throw new Error(`ECONNRESET token ${SECRETS.debug}`); } }],
+    ["exchange", { exchangeDebugToken: async () => { throw new Error(`401 UNAUTHENTICATED for ${DELETE_IDS.appId}`); } }],
+  ];
+  for (const [label, over] of failures) {
+    for (const argv of [["command", "redraw", "--seat", "s1"], ["view", "--seat", "s1"]]) {
+      const { code, h, text } = await run(argv, over, {}, withSession);
+      expect(code).toBe(1);
+      expect(label).toBeTruthy();
+      expect(h.calls).toEqual([]);
+      expect(h.out).toEqual([]);
+      expect(h.files.get("/state/s1.json")).toBe(before);
+      const err = h.err.join("\n");
+      expect(err).toContain("the command was not sent");
+      expect(err).toContain("needs no --key");
+      expect(err).not.toMatch(/unknown/i);
+      expect(err).not.toContain("re-run the same command");
+      expect(err).not.toContain("retry safely");
+      expect(text).not.toContain(DELETE_IDS.appId);
+    }
+  }
+  const failedJoin = await run(joinArgv, { registerDebugToken: async () => { throw new Error("ECONNRESET"); } });
+  expect(failedJoin.code).toBe(1);
+  expect(failedJoin.h.calls).toEqual([]);
+  expect(failedJoin.h.files.size).toBe(0);
+  expect(failedJoin.h.err.join("\n")).toContain("the command was not sent and needs no --key");
 });
