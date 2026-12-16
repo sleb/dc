@@ -428,7 +428,7 @@ describe("ResultPanel", () => {
     const details = v.container.querySelector<HTMLDetailsElement>("[data-result] details")!;
     const summary = details.querySelector("summary")!;
     fireEvent.click(summary);
-    summary.focus();
+    act(() => summary.focus());
     expect(details.open).toBe(true);
     expect(document.activeElement).toBe(summary);
 

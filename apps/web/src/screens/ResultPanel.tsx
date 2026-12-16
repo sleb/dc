@@ -1,14 +1,18 @@
 // The resolved-round result (LLD 7 sections 4.1, 7.1 and 9.2): hidden until the registry read settles and until
 // `rounds/{resolved}` arrives. The default is a fixed, non-modal bottom toast over the next round screen, so it cannot
-// move the screen; `over` has no next screen and uses the inline variant. The one polite `LiveRegion` announces it; this
-// is `role="region"`, never a second live region. Dismissal advances the registry's `lastSeenResolved`; never a
-// sessionStorage flag.
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+// move the screen; `over` has no next screen and uses the inline variant. A loaded toast auto-dismisses after 3 s through
+// the same Dismiss path (`markSeenResolved`, no replay); hover, keyboard focus within and an open disclosure pause it and
+// resume the remaining time. The one polite `LiveRegion` announces it; this is `role="region"`, never a second live
+// region. Dismissal advances the registry's `lastSeenResolved`; never a sessionStorage flag.
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button } from "../ui/kit";
 import { playerName } from "./roundUi";
+
+/** A loaded result toast's auto-dismiss delay in milliseconds (LLD 7 section 7.1). */
+export const RESULT_TOAST_MS = 3000;
 
 /**
  * `toast` is the default; `over` passes `inline` because there is no next screen to cover. `bottomInset` is the measured
@@ -24,6 +28,10 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   const [dismissed, setDismissed] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [prevResolved, setPrevResolved] = useState(resolved);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const dismissRef = useRef<() => void>(() => {});
+  const remaining = useRef<{ resolved: number; ms: number }>({ resolved: -1, ms: RESULT_TOAST_MS });
 
   // A newer resolved closes the disclosure by state, not by remounting <details>, so focus is not dropped. Adjusting during
   // render (React's derived-state pattern) means no frame ever paints the old open state (#115).
@@ -42,7 +50,36 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
     return () => void (stale = true);
   }, [services, game.gameId]);
 
-  if (seen === null || resolved === 0 || resolved <= Math.max(seen, dismissed)) return null;
+  const shown = seen !== null && resolved !== 0 && resolved > Math.max(seen, dismissed);
+  const active = shown && variant === "toast" && round !== undefined;
+  const held = hovered || focused || expanded;
+
+  // Hover, keyboard focus within and an open disclosure pause the countdown; leaving resumes the remaining time. A newer
+  // resolved resets to the full 3 s once its doc is loaded; an old timer cannot outlive that identity change.
+  useEffect(() => {
+    if (!active || held) return;
+    if (remaining.current.resolved !== resolved) remaining.current = { resolved, ms: RESULT_TOAST_MS };
+    const entry = remaining.current;
+    const left = entry.ms;
+    if (left <= 0) return void dismissRef.current();
+    const start = services.now();
+    const timer = setTimeout(() => {
+      entry.ms = 0;
+      dismissRef.current();
+    }, left);
+    return () => {
+      clearTimeout(timer);
+      if (remaining.current === entry) entry.ms = Math.max(0, left - (services.now() - start));
+    };
+  }, [active, resolved, held, services]);
+
+  useEffect(() => {
+    if (active) return;
+    setHovered(false);
+    setFocused(false);
+  }, [active]);
+
+  if (!shown) return null;
 
   // The fixed layer is pointer-events-none; only the panel takes taps (LLD 7 section 7.1). Its bottom padding is the max
   // of the safe area and the measured distance from the viewport edge to the confirm bar's top (its height, a wrapped
@@ -96,6 +133,7 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
     setDismissed(resolved);
     void services.registry.markSeenResolved(game.gameId, resolved).catch(() => {});
   };
+  dismissRef.current = dismiss;
 
   // The winner always shows; "Also played" and "Sat out" share one native disclosure so nine entries stay compact. Its
   // content is capped and scrolls, and controlled `open` state closes it again for a newer result without a remount.
@@ -124,6 +162,14 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
       role="region"
       // Neutral: card text and ids never appear in an aria-label (section 7.4). The visible heading carries the text.
       aria-label={t("result.label")}
+      {...(toast && {
+        onPointerEnter: () => setHovered(true),
+        onPointerLeave: () => setHovered(false),
+        onFocus: () => setFocused(true),
+        onBlur: (e: FocusEvent<HTMLElement>) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+        },
+      })}
       className={toast
         ? `${panelClass} flex max-h-[min(45dvh,22rem)] flex-col gap-2 overflow-y-auto rounded-lg border border-muted p-4 shadow-lg`
         : "flex flex-col gap-2 rounded-lg border border-muted p-4"}
