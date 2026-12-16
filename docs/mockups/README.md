@@ -98,3 +98,10 @@ plate (56 by 64 px) from 6 to 10; the judge's crown and the played or finished c
 screen-reader text and a `title`. Only the `lobby`, `spectator-10`, `landscape` and `layouts` frames are redrawn to
 that; the other frames still show the earlier ellipse and seats and stay proposals, and the
 `preview/m6-table-ui-*.png` renders predate this change.
+
+**Animated pixel avatars (#180).** The 8x8 multi-tone pixel sprites and framed cream/ink tile are now implemented:
+six hand-authored shapes in code x eight palettes x four hair/accessory variants (192 id-only combinations) in
+`table/sprite.ts`, rendered in `table/Avatar.tsx` at the unchanged 24 px (full) and 32 px (compact) tile sizes.
+Expressions, one-shots and the generic idle (blink + 1.6 s two-step bob, phase-offset by id, every present seat
+including the judge) are not drawn in the mockup; where the mockup's judge-only `bob` rule differs, LLD 7 wins. The
+`preview/m6-table-ui-*.png` renders predate #180.
