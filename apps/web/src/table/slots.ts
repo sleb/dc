@@ -112,13 +112,13 @@ export const GREEN_AREA_PX = { w: 80, h: 112 } as const;
 export const GREEN_AREA_FULL_PX = { w: 56, h: 68 } as const;
 /**
  * The felt green card's corner radii (#190): one proportional rule from the card's own width, rounded to whole px (top 14%,
- * bottom 7%). Full 56 px -> 8/4 px; compact 80 px -> 11/6 px. `TableScene` applies it inline as a border-radius shorthand,
+ * bottom 7%). Full 56 px -> 8/4 px; compact 80 px -> 11/6 px. `TableScene` applies it inline as a border-radius shorthand and the green-flip overlay in `motion/stage.ts` derives the same radii from the measured green box width, so the 400 ms flip never shows the old fixed 26 px top,
  * unlike the screen's accessible Card, which keeps its 26 px top and 12 px bottom arch (#205 B later).
  */
-const greenRadius = (width: number) => ({ top: Math.round(width * 0.14), bottom: Math.round(width * 0.07) });
+export const feltGreenRadius = (width: number) => ({ top: Math.round(width * 0.14), bottom: Math.round(width * 0.07) });
 export const FELT_GREEN_RADIUS = {
-  full: greenRadius(GREEN_AREA_FULL_PX.w),
-  compact: greenRadius(GREEN_AREA_PX.w),
+  full: feltGreenRadius(GREEN_AREA_FULL_PX.w),
+  compact: feltGreenRadius(GREEN_AREA_PX.w),
 } as const;
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
 export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;

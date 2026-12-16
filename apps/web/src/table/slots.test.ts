@@ -355,6 +355,29 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(card).toContain('green: "rounded-t-[26px] rounded-b-lg bg-card-green text-card-green-text"');
   });
 
+  const greenFlipMarkup = (source: string): string => {
+    const at = source.indexOf('m.kind === "greenFlip"');
+    if (at < 0) return "";
+    const end = source.indexOf("} else if (", at);
+    return end < 0 ? "" : source.slice(at, end);
+  };
+  const guardGreenFlip = (source: string): string[] => {
+    const block = greenFlipMarkup(source);
+    if (block === "") return ["no greenFlip branch"];
+    const problems: string[] = [];
+    if (!block.includes("feltGreenRadius")) problems.push("feltGreenRadius");
+    if (!block.includes("borderRadius")) problems.push("inline borderRadius");
+    for (const old of ["rounded-t-[26px]", "rounded-b-lg"]) if (block.includes(old)) problems.push(old);
+    return problems;
+  };
+
+  test("G1 review #190: the green-flip stage overlay uses the density radius, not the old fixed pill classes (planted control fails)", () => {
+    const stage = readFileSync(new URL("../motion/stage.ts", import.meta.url), "utf8");
+    expect(guardGreenFlip(stage)).toEqual([]);
+    const planted = `} else if (m.kind === "greenFlip") { const node = flight("motion", "green-flip", greenBox, "rounded-t-[26px] rounded-b-lg bg-card-green"); } else if (`;
+    expect(guardGreenFlip(planted)).toEqual(expect.arrayContaining(["feltGreenRadius", "inline borderRadius", "rounded-t-[26px]", "rounded-b-lg"]));
+  });
+
   const arrayStrings = (source: string, name: string): string[] => {
     const start = source.indexOf(`export const ${name}`);
     const open = source.indexOf("Object.freeze([", start);
