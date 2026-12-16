@@ -84,8 +84,9 @@ async function leaveGame(page: Page): Promise<void> {
 
 const visible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
 
-/** #194 (6.9 ruling 1): a pause dims only the felt surface; the green card, its text, the pool (and any card in it), the
- *  seat list and captions keep opacity 1. Covers both densities through MO24 (full) and X1/X2 (full and N=10 compact). */
+/** #194 (6.9 ruling 1): a pause dims only the felt surface; the seat list and captions keep opacity 1, and the green card
+ *  and the pool (with any card in it) keep opacity 1 whenever rendered. The N=10 WRITING pause has `round: null`, so no
+ *  green card is drawn there; it is asserted only when present. Covers both densities through MO24 (full) and X1/X2. */
 async function expectPauseDimsOnlyFelt(page: Page): Promise<void> {
   const read = await page.evaluate(() => {
     const opacityOf = (selector: string): string | null => {
@@ -103,15 +104,22 @@ async function expectPauseDimsOnlyFelt(page: Page): Promise<void> {
       caption: opacityOf("[data-seat-list] [data-caption]"),
     };
   });
-  expect(read).toEqual({
+  expect({
+    feltSurface: read.feltSurface,
+    pool: read.pool,
+    poolChildrenOne: read.poolChildrenOne,
+    seatList: read.seatList,
+    caption: read.caption,
+  }).toEqual({
     feltSurface: "0.5",
-    greenCard: "1",
-    greenText: "1",
     pool: "1",
     poolChildrenOne: true,
     seatList: "1",
     caption: "1",
   });
+  expect(read.greenCard === null, "green card and its text span render together").toBe(read.greenText === null);
+  if (read.greenCard !== null) expect(read.greenCard, "green card keeps full opacity").toBe("1");
+  if (read.greenText !== null) expect(read.greenText, "green text keeps full opacity").toBe("1");
 }
 const pollScreen = async (pages: Page[], name: string): Promise<Page> => {
   let found: Page | undefined;
