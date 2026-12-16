@@ -7,8 +7,19 @@
 //   bun scripts/playtest.ts command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
 //   bun scripts/playtest.ts round [--n <round>] [--seat <label>]
 //   bun scripts/playtest.ts rejoin [--seat <label>]
-//   bun scripts/playtest.ts leave [--seat <label> | --all]
-//   bun scripts/playtest.ts cleanup [--seat <label> | --all]
+//   bun scripts/playtest.ts leave [--seat <label> [--force] | --all [--force]]
+//   bun scripts/playtest.ts cleanup [--seat <label> [--force] | --all [--force]]
+//
+// Each command holds a per-seat lock `.playtest/<seat>.lock` (`v: 1` JSON with only `v`, `pid`, `host` and `startedAt`,
+// mode 0600, created atomically via `StateIO.create`) for its duration: a concurrent command on the same seat exits 1 with
+// `seat <seat> is in use by <pid>` (plus ` on <host>` when the holder is on another host) before any token call, callable
+// or state write. A dead same-host pid, malformed lock or unknown version is taken over; a live or foreign-host lock is
+// refused; release removes only the command's own lock. `leave --seat` and `cleanup --seat` remove state and lock;
+// `cleanup` sweeps stale orphan locks and leaves a live lock with no state untouched. `leave --all` and `cleanup --all`
+// refuse while any stored state exists (exit 1, one `playtest:` stderr line naming every stored seat and its game or pending
+// state, no stdout, no token or callable call, states and locks untouched) unless `--force` is passed, which performs
+// today's behavior and removes the locks; `--force` on `leave --seat`/`cleanup --seat` overrides a live lock, and bare
+// `cleanup --force` is a usage error. State stays `v: 1` mode 0600; the lock carries no token or secret.
 //
 // Every subcommand takes `--project <id>` (default deepcuts-staging; a `demo-*` project means the local emulators),
 // `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout, except `view --brief` (#131), which
@@ -24,11 +35,12 @@
 // invocation and deleted in a `finally`, with each register, exchange, delete and cleanup listing call bounded at 5 s
 // (`tokenDeadlineMs` injectable for tests), including the async `gcloud` header spawn. Registration exposes the debug
 // token's resource name, resource id, app id and project number through the injected seam so every value is redacted from
-// output. For join, view, round, command and rejoin, a pre-send token failure says the command was not sent and needs no
-// `--key`; a failed post-result delete prints one redacted warning with `run cleanup to sweep it` and leaves the result
-// and exit 0 unchanged. `cleanup` sweeps tokens a crashed run left behind and bounds its listing and deletes at the same
-// deadline, redacting their errors. The emulators accept any App Check header, so a `demo-*` project registers nothing.
-// Real enforcement is proven on staging (#53).
+// output. For join, view, round, command, rejoin and leave (leave's pending-join removal is deferred until token
+// acquisition succeeds), a pre-send token failure says the command was not sent and needs no `--key`; a failed
+// post-result delete prints one redacted warning with `run cleanup to sweep it` and leaves the result and exit 0
+// unchanged. `cleanup` sweeps tokens a crashed run left behind and bounds its listing and deletes at the same deadline,
+// redacting their errors. The emulators accept any App Check header, so a `demo-*` project registers nothing. Real
+// enforcement is proven on staging (#53).
 
 import { randomUUID } from "node:crypto";
 import { chmod, link, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -136,7 +148,10 @@ const USAGE = `usage: bun scripts/playtest.ts <join|view|round|command|rejoin|le
   round [--n <round>] [--seat <label>]
   command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
   rejoin [--seat <label>]
-  leave [--seat <label> | --all]      cleanup [--seat <label> | --all]
+  leave [--seat <label> [--force] | --all [--force]]
+  cleanup [--seat <label> [--force] | --all [--force]]
+        --all on leave/cleanup refuses while any seat state exists; --force performs today's leave/cleanup and removes locks
+        --force on leave/cleanup --seat overrides a live seat lock; bare cleanup --force is a usage error
   common: --project <id> (default ${STAGING}) --allow-project <id> --state <path>`;
 
 class UsageError extends Error {}
