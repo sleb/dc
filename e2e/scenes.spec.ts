@@ -24,23 +24,8 @@ const seatBoxes = (page: Page): Promise<Array<{ slot: string | null; x: number; 
 /** Sub-pixel boxes rounded: a box only has to stay where it was, not byte-identical across two screens. */
 const rounded = (boxes: Awaited<ReturnType<typeof seatBoxes>>) => boxes.map((b) => ({ slot: b.slot, x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }));
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
-// A9 (#180; LLD 7 section 7.1a, Timing and Skip): scripted animations target no `[data-avatar]` element, so a settled screen can
-// still run the decorative avatar idle loops. The same classification as motion.spec's `animationCounts`.
-const animationCounts = (page: Page): Promise<{ avatar: number; scripted: number }> => page.evaluate(() => {
-  let avatar = 0;
-  let scripted = 0;
-  for (const animation of document.getAnimations()) {
-    const target = (animation as Animation & { effect?: KeyframeEffect | null }).effect?.target;
-    if (target instanceof Element && target.closest("[data-avatar]") !== null) avatar++;
-    else scripted++;
-  }
-  return { avatar, scripted };
-});
-/** On a normal-motion Over every present seat keeps its idle loop, while every scripted animation has finished. */
-async function settledWithAvatarLoops(page: Page): Promise<void> {
-  await expect.poll(async () => (await animationCounts(page)).scripted, { timeout: 10_000 }).toBe(0);
-  await expect.poll(async () => (await animationCounts(page)).avatar, { timeout: 10_000 }).toBeGreaterThan(0);
-}
+// #192: the over base has no seat avatars (the decorative podium portraits are still frames), so a settled over scene
+// has zero running animations of any kind (`settled`).
 
 /** One player leaves through Me: the one route to `leave` that a person uses. */
 async function leaveGame(page: Page): Promise<void> {
@@ -134,9 +119,10 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await expect(page.getByText(/more players?$/)).toHaveCount(0);
 });
 
-// MO25: the finish. The last result plays, then the felt collapses and the Over screen's podium and open list are the end state;
-// a game the host then ends folds again with no winner.
-test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, device }) => {
+// MO25: the finish. The single-layer result scene replaces the felt and seats in the table box (winner line, podium,
+// ranked final standings, rounds played, winning card), with no fold; a game the host then ends keeps the ended note and
+// has no winner line or winning card.
+test("MO25 the finish renders the result scene and ENDED has no winner", async ({ page, device }) => {
   const [ana, sam] = [await device(), await device()];
   const pages = [page, ana, sam];
   await playingRound(pages);
@@ -183,30 +169,40 @@ test("MO25 the finish folds the felt and ENDED has no winner", async ({ page, de
   for (const p of pages) {
     await expect(p.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
     await expect(p.getByRole("heading", { name: /Final results/ })).toBeVisible();
-    // The fixed round-result toast is dismissed; Over additionally renders the last result inline (a "Winner: ... with card"
-    // line), so the screen's own "Winner: name" line is the one without the card phrase.
     await dismissResult(p);
-    await expect(p.locator("main").getByText(/^Winner: /).filter({ hasNotText: " with " })).toHaveCount(1);
-    // The fold is the felt's collapse and not a second podium. With the People's Choice variant off (the create form's default)
-    // `awards` is null, so this game has no podium at all: the open standings are the end state.
-    await settledWithAvatarLoops(p);
-    await expect.poll(() => opacity(p, "[data-felt]"), { timeout: 10_000 }).toBe("0");
+    // #192: single-layer over base: the result scene replaces felt and seats; no inline result, no duplicate Winner line.
+    const result = p.locator('[data-result-scene][data-phase="finished"]');
+    await expect(result).toBeVisible();
+    await expect(p.locator("[data-felt], [data-seat-list], ol[aria-label='Seats at the table']")).toHaveCount(0);
+    await expect(p.locator("[data-result]")).toHaveCount(0);
+    await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(0);
+    await expect(result.locator("[data-result-winner]")).toContainText(/^Winner: /);
+    await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
+    await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
+    await expect(result.locator("[data-result-rounds]")).toContainText(/\d+ rounds? played/);
+    await expect(result.locator("[data-result-winning-card] [data-result-card]")).toBeVisible();
+    await expect(result.locator("[data-winner-owner]")).toContainText(/^Winning card by /);
+    // With the People's Choice variant off (the create form's default) `awards` is null, so Over has no awards podium.
+    await settled(p);
+    await expect(p.locator("[data-standings] [data-scores]")).toHaveCount(0);
     await expect(p.locator("[data-podium]")).toHaveCount(0);
-    await expect(p.locator("[data-standings] [data-scores]")).toBeVisible();
-    await expect(p.locator("[data-standings-played]")).toContainText(/\d+ rounds? played/);
     await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0);
   }
 
-  // ENDED: the host ends the finished game; the same players' Over screen says so, the felt stays hidden (no second fold), and names no winner.
+  // ENDED: the host ends the finished game; the same players' Over screen says so and the result scene has no winner line or card.
   await openHostConsole(page);
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
-  // The console route renders no game screen (no Over, no felt): the seated players' pages carry the change.
+  // The console route renders no game screen (no Over, no result scene): the seated players' pages carry the change.
   for (const p of [ana, sam]) {
     await expect(p.getByText("The host ended this game")).toBeVisible({ timeout: 30_000 });
     await dismissResult(p);
+    const ended = p.locator('[data-result-scene][data-phase="ended"]');
+    await expect(ended).toBeVisible();
+    await expect(ended).toContainText("The host ended this game");
+    await expect(ended.locator("[data-result-winner], [data-result-winning-card], [data-result-card], [data-winner-owner]")).toHaveCount(0);
     await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(0);
-    // No second fold: the felt was already hidden and stays hidden.
-    await expect.poll(() => opacity(p, "[data-felt]"), { timeout: 10_000 }).toBe("0");
+    await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
+    await expect(p.locator("[data-result-rounds]")).toContainText(/\d+ rounds? played/);
   }
 });

@@ -218,10 +218,15 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await scan(revoked, "needs-link");
   await newLink.getByRole("button", { name: "Open the lobby" }).click();
 
-  // End and delete: Over, then Gone on the remaining seat.
+  // End and delete: Over, then Gone on the remaining seat. #192: the result presentation is in the table scene's result
+  // scene (header strip only, ranked Final standings list, no inline result panel) and also passes axe.
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "End game" }).click();
   const over = await pollScreen([sam], "over");
+  await expect(over.locator('[data-result-scene][data-phase="ended"]')).toBeVisible();
+  await expect(over.locator("[data-result]")).toHaveCount(0);
+  await expect(over.locator("[data-standings] [data-scores]")).toHaveCount(0);
+  await expect(over.getByRole("list", { name: "Final standings" })).toBeVisible();
   await scan(over, "over");
   // History is reached from Over (LLD 7 section 7.2); the host console has no link to it.
   await over.getByRole("link", { name: "History" }).click();

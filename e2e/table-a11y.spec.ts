@@ -171,11 +171,15 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await scan(paused, "table pause");
   await checkScene(paused, "table pause");
 
-  // Over.
+  // Over (#192: the host ends the game here, so ENDED renders the ended result scene; no felt or seat list, ranked list present).
   await page.getByRole("link", { name: "Host console" }).first().click();
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
   const over = await pollScreen(seats, "over");
+  await expect(over.locator('[data-result-scene][data-phase="ended"]')).toBeVisible();
+  await expect(over.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
+  await expect(over.getByRole("list", { name: "Final standings" })).toBeVisible();
+  await expect(over.locator("[data-result-winner], [data-result-winning-card]")).toHaveCount(0);
   await scan(over, "table over");
   await checkScene(over, "table over");
 });

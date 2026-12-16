@@ -108,3 +108,11 @@ including the judge) are not drawn in the mockup; where the mockup's judge-only 
 
 
 **Avatar pose loops, waiting timing and toss (#181).** The writing, thinking, bored (foot-tap / watch-check / yawn by id), impatient fidget and toss poses are implemented in LLD 7 section 7.1a: `avatar-writing`, `avatar-think`, `avatar-bored-*`, `avatar-impatient` and `avatar-toss` CSS loops with static pencil/chin/arms accents and a pool card-back `data-pose="card"`; local grace 3 s, impatient 20 s, still 60 s; talk replaces a waiting loop until cleared. The seat face-down chip is removed: the card-back now lives in the seat-less pool, and the avatar toss class rides the single `poolArrive` flight with the same delay and duration (no second flight; skipped when the flight is skipped, including reduced motion, where every pose is a still frame and the card simply appears in the pool). The mockup frames predate #181 and still show the earlier ellipse/seat proposals; LLD 7 wins on any disagreement.
+
+**In-scene final result (#192).** The `#result` and `#over` frames' result presentation is now built inside the table
+scene as a single-layer `ResultScene` on the over base: winner line or ended note, decorative aria-hidden top-3 podium,
+accessible ranked "Final standings" `<ol>` for every player with rank/name/`(you)`/score, "{n} rounds played", and on
+FINISHED only the green + winning red card with owner from `rounds/{resolved}` (the same `[data-result-card]` hook the
+winner lift and pixel burst decorate). The old felt fold, hidden table layer, Over open list in the header and inline
+`ResultPanel` are gone; Over itself keeps its heading, links, People's Choice and podium awards. The mockup frames and
+`preview/m6-table-ui-*.png` renders predate #192 and still show the earlier proposals; LLD 7 wins on any disagreement.

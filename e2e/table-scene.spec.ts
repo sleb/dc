@@ -1,7 +1,7 @@
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
-import { createGame, expectPlayers, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { createGame, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
@@ -361,6 +361,42 @@ test("G2/G3 felt green card at 390x844 N=4: radii, unclipped text, unchanged scr
   for (const p of [page, ...others]) await writeCards(p);
   await page.setViewportSize({ width: 390, height: 844 });
   await assertFeltGreenAt390x844(page, testInfo, "full", "N4");
+});
+
+// #192: the over base on a real browser is the single-layer result scene in the table box: no felt/seats, ended note,
+// aria-hidden podium, accessible ranked list, no horizontal overflow and axe in both schemes (the FINISHED path with the
+// winning card and owner is covered by scenes MO25; this ENDED case needs no judged round).
+test("over result scene fits at 390x844 and passes axe in both schemes (#192)", async ({ page, device }, testInfo) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const others: Page[] = [];
+  for (const name of ["Ana", "Sam"]) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(page.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  await openHostConsole(page);
+  await page.getByRole("button", { name: "End game" }).click();
+  await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
+  const ana = others[0]!;
+  await ana.setViewportSize({ width: 390, height: 844 });
+  await expect(ana.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
+  const result = ana.locator('[data-result-scene][data-phase="ended"]');
+  await expect(result).toBeVisible();
+  await expect(result).toContainText("The host ended this game");
+  await expect(result.locator("[data-result-winner], [data-result-winning-card], [data-result-card]")).toHaveCount(0);
+  await expect(ana.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
+  expect(await ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal scroll on the over result").toBe(true);
+  await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
+  await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
+  await expect(result.locator("[data-result-row] [data-score]")).toHaveCount(3);
+  await scan(ana, "over result scene 390x844");
+  const shot = testInfo.outputPath("over-result-390x844.png");
+  await ana.screenshot({ path: shot });
+  await testInfo.attach("over result scene at 390x844", { path: shot, contentType: "image/png" });
 });
 
 test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, unchanged screen banner, screenshots and axe", async ({ page, device }, testInfo) => {

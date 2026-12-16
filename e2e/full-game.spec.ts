@@ -149,8 +149,14 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
     for (const p of pages) {
       await expect(screen(p, "over")).toBeVisible();
       await expect(p.getByRole("heading", { name: /Finished/ })).toBeVisible();
-      await expect(p.locator("[data-standings] [data-scores]")).toBeVisible(); // Over keeps the open final list (#171)
+      // #192: header is strip-only; the ranked final standings and winning card are in the in-scene result presentation.
+      await expect(p.locator("[data-standings] [data-scores]")).toHaveCount(0);
       await expect(p.locator("[data-standings] summary")).toHaveCount(0);
+      const result = p.locator('[data-result-scene][data-phase="finished"]');
+      await expect(result).toBeVisible();
+      await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
+      await expect(result.locator("[data-result-winning-card] [data-result-card]")).toBeVisible();
+      await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
     }
     expect(judges.length).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < judges.length; i++) expect(judges[i]).not.toBe(judges[i - 1]); // the judge rotates every round
