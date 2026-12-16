@@ -18,6 +18,12 @@ function sources(dir: string, prefix = ""): string[] {
   });
 }
 
+/** Keywords after which a quote opens a JS string rather than being a JSX text apostrophe (return "x", from "../x"). */
+const JS_STRING_KEYWORDS = new Set([
+  "as", "asserts", "await", "case", "default", "delete", "do", "else", "export", "extends", "from", "import", "implements",
+  "in", "infer", "instanceof", "is", "keyof", "new", "of", "return", "satisfies", "throw", "typeof", "void", "yield",
+]);
+
 /** Blank JS/TS comments with spaces (newlines kept) so a comment cannot trip the guard; strings and templates stay raw. */
 export function stripComments(text: string): string {
   const out: string[] = [];
@@ -62,6 +68,19 @@ export function stripComments(text: string): string {
         continue;
       }
       if (ch === '"' || ch === "'") {
+        // A quote directly after a word (Don't, players') is JSX text, not a JS string, unless the word is a keyword
+        // that can precede a string literal (return, from, as...). Keeping it plain stops the lexer swallowing comments.
+        let j = out.length - 1;
+        while (j >= 0 && /\s/.test(out[j]!)) j--;
+        if (j >= 0 && /[\w$]/.test(out[j]!)) {
+          let k = j;
+          while (k >= 0 && /[\w$]/.test(out[k]!)) k--;
+          if (!JS_STRING_KEYWORDS.has(out.slice(k + 1, j + 1).join(""))) {
+            out.push(ch);
+            i++;
+            continue;
+          }
+        }
         out.push(ch);
         i++;
         while (i < text.length) {
@@ -286,6 +305,9 @@ describe("class-name join guard (#194, LLD 7 section 9.1)", () => {
     expect(violations('<span className={`avatar-bored-${bored}`} />', "ok.tsx")).toEqual([]);
     // Comments never trip the guard.
     expect(violations('// className={`x bg-felt${p ? " opacity-50" : ""}`}\n/* <div className={`y ring-fg${dim ? " opacity-50" : ""}`} /> */', "ok.tsx")).toEqual([]);
+    // JSX text apostrophes are not JS string openers: a later commented-out joined class stays stripped.
+    expect(violations('const x = <p>Don\'t</p>;\n// className={`x bg-felt${p ? " opacity-50" : ""}`}', "jsx-text.tsx")).toEqual([]);
+    expect(violations('const x = <p>players\' seats</p>;\nconst y = <div className={`x ring-fg${dim ? " opacity-50" : ""}`} />;', "jsx-text.tsx")).toEqual(["jsx-text.tsx: ring-fg${"]);
   });
 
   test("the guard has sources to read, including the three table files", () => {
