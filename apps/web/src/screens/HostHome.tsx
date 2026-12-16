@@ -31,7 +31,7 @@ function SignIn() {
   const [mode, setMode] = useState<"form" | "sent" | "paste">("form");
   const [email, setEmail] = useState(() => services.local.get(keys.hostEmail) ?? "");
   const [link, setLink] = useState("");
-  const [error, setError] = useState<{ key: MessageKey; sec?: number } | null>(null);
+  const [error, setError] = useState<{ key: MessageKey | "host.wait" | "host.notALink"; sec?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
   const wait = sendWaitSec(services.local, services.now());
@@ -74,7 +74,7 @@ function SignIn() {
     });
   };
 
-  const alert = error && <ErrorText>{t(error.key, { sec: error.sec ?? 0 })}</ErrorText>;
+  const alert = error && <ErrorText>{error.key === "host.wait" || error.key === "host.notALink" ? h(error.key, { sec: error.sec ?? 0 }) : t(error.key, { sec: error.sec ?? 0 })}</ErrorText>;
   const emailField = <Field label={h("host.email")} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />;
 
   if (mode === "sent") {

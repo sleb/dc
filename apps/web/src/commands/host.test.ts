@@ -3,6 +3,7 @@ import type { CallRequest, CallResponse } from "../firebase/callable";
 import { CallError } from "../firebase/callable";
 import { fakeGameDeps, flush } from "../../test/fakes/fakeGameDeps";
 import { G, SECRET } from "../../test/fakes/fakeServices";
+import { h as lazyCopy } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { resetSessions, sessionStore } from "../session/sessionStore";
 import { deleteGame, reissueLink, type HostDeps } from "./host";
@@ -98,7 +99,7 @@ describe("commands/host reissueRejoinLink", () => {
     broken.deps.reissueRejoinLink = async () => { calls++; throw new CallError("functions/unavailable"); };
     const outcome = await reissueLink(G, "p_aaaaaaab", broken.deps);
     expect(outcome.kind).toBe("failed");
-    if (outcome.kind === "failed") expect(t(outcome.message.key)).toBe("Couldn't confirm. Reissue again.");
+    if (outcome.kind === "failed") expect(outcome.message.key === "host.reissueRetry" ? lazyCopy("host.reissueRetry") : t(outcome.message.key)).toBe("Couldn't confirm. Reissue again.");
     expect(calls).toBe(1);
   });
 

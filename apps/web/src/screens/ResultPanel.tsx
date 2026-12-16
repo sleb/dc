@@ -32,9 +32,7 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   const [focused, setFocused] = useState(false);
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
-  const dismissRef = useRef<(target: number) => void>(() => {});
   const markedRef = useRef<string | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remaining = useRef<{ resolved: number; ms: number }>({ resolved: -1, ms: RESULT_TOAST_MS });
 
   // A newer resolved closes the disclosure by state, not by remounting <details>, so focus is not dropped. Adjusting during
@@ -58,25 +56,17 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   const active = shown && variant === "toast" && round !== undefined;
   const held = hovered || focused || expanded;
 
-  const clearTimer = () => {
-    if (timerRef.current === null) return;
-    clearTimeout(timerRef.current);
-    timerRef.current = null;
-  };
   // Dismiss only the result it targets, and write lastSeenResolved at most once for that game/result, so a timer already
   // due at a newer-resolved commit or a Dismiss/timer boundary race can never hide a newer result or double-write.
   const dismissTarget = (target: number) => {
+    if (target !== resolvedRef.current) return;
     const key = `${game.gameId}:${target}`;
     if (markedRef.current === key) return;
     markedRef.current = key;
-    clearTimer();
-    if (remaining.current.resolved === target) remaining.current.ms = 0;
+    setHovered(false);
+    setFocused(false);
     setDismissed((d) => Math.max(d, target));
     void services.registry.markSeenResolved(game.gameId, target).catch(() => {});
-  };
-  dismissRef.current = (target) => {
-    if (target !== resolvedRef.current) return;
-    dismissTarget(target);
   };
 
   // Hover, keyboard focus within and an open disclosure pause the countdown; leaving resumes the remaining time. A newer
@@ -87,26 +77,14 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
     if (remaining.current.resolved !== resolved) remaining.current = { resolved, ms: RESULT_TOAST_MS };
     const entry = remaining.current;
     const left = entry.ms;
-    if (left <= 0) return void dismissRef.current(resolved);
+    if (left <= 0) return void dismissTarget(resolved);
     const start = services.now();
-    const timer = setTimeout(() => {
-      if (timerRef.current === timer) timerRef.current = null;
-      entry.ms = 0;
-      dismissRef.current(resolved);
-    }, left);
-    timerRef.current = timer;
+    const timer = setTimeout(() => dismissTarget(resolved), left);
     return () => {
       clearTimeout(timer);
-      if (timerRef.current === timer) timerRef.current = null;
       if (remaining.current === entry) entry.ms = Math.max(0, left - (services.now() - start));
     };
   }, [active, resolved, held, services]);
-
-  useEffect(() => {
-    if (active) return;
-    setHovered(false);
-    setFocused(false);
-  }, [active]);
 
   if (!shown) return null;
 
@@ -186,15 +164,9 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
       // Neutral: card text and ids never appear in an aria-label (section 7.4). The visible heading carries the text.
       aria-label={t("result.label")}
       {...(toast && {
-        onPointerEnter: () => {
-          clearTimer();
-          setHovered(true);
-        },
+        onPointerEnter: () => setHovered(true),
         onPointerLeave: () => setHovered(false),
-        onFocus: () => {
-          clearTimer();
-          setFocused(true);
-        },
+        onFocus: () => setFocused(true),
         onBlur: (e: FocusEvent<HTMLElement>) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
         },
@@ -206,17 +178,14 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
       <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
       <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
       {!more ? null : toast ? (
-        <details open={expanded} onToggle={(e) => {
-            if (e.currentTarget.open) clearTimer();
-            setExpanded(e.currentTarget.open);
-          }} className="flex flex-col gap-1">
+        <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)} className="flex flex-col gap-1">
           <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("result.more")}</summary>
           <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
         </details>
       ) : extra}
       {/* The panel scrolls; the action must not scroll away below the fold (#115 review 4821445433). */}
       <div data-result-footer className="sticky bottom-0 flex flex-col bg-bg pt-2">
-        <Button look="ghost" onClick={() => dismissRef.current(resolved)}>{t("result.dismiss")}</Button>
+        <Button look="ghost" onClick={() => dismissTarget(resolved)}>{t("result.dismiss")}</Button>
       </div>
     </section>,
   );

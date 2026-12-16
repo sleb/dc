@@ -9,10 +9,12 @@ import { classify, retryLoop } from "./retry";
 import type { CallRequest, CallResponse } from "../firebase/callable";
 import { blockApp } from "../session/sessionStore";
 
+export type HostMessage = { key: Message["key"] | "host.reissueRetry"; params?: Record<string, string | number> };
+
 export type HostOutcome =
   | { kind: "applied"; rejoinUrl?: string }
   | { kind: "rejected"; reason: string; detail?: string; message: Message; retryAfterMs?: number }
-  | { kind: "failed"; message: Message };
+  | { kind: "failed"; message: HostMessage };
 
 export type HostDeps = {
   uuid(): string;
