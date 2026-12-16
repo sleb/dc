@@ -21,7 +21,11 @@
 // state file written mode 0600 (`.playtest/<seat>.json` by default).
 //
 // App Check: `APPCHECK_DEBUG_TOKEN` when set; otherwise one `playtest-<timestamp>` debug token is registered for the
-// invocation and deleted in a `finally`. `cleanup` sweeps tokens a crashed run left behind. The emulators accept any App
+// invocation and deleted in a `finally`, with each register, exchange and delete call bounded at 5 s (`tokenDeadlineMs`
+// injectable for tests). Registration exposes the debug token's resource name, resource id, app id and project number
+// through the injected seam so every value is redacted from output. A pre-send token failure says the command was not
+// sent and needs no `--key`; a failed post-result delete prints one redacted warning with `run cleanup to sweep it` and
+// leaves the result and exit 0 unchanged. `cleanup` sweeps tokens a crashed run left behind. The emulators accept any App
 // Check header, so a `demo-*` project registers nothing. Real enforcement is proven on staging (#53).
 
 import { randomUUID } from "node:crypto";

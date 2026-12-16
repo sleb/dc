@@ -1,7 +1,9 @@
 // The staging client helpers `smoke.ts` and the seat CLI (`playtest.ts`, #111) share: the App Check debug-token
-// register/exchange pair, the callable POST, the Identity Toolkit custom-token sign-in, the REST request wrapper and the
-// public web config lookup. Moved out of `smoke.ts` unchanged (apart from the shared types and the debug token's
-// display-name prefix); the smoke tests (S1-S16) are the regression guard. No value passes through here is ever logged.
+// register/exchange pair, the bounded delete helper, the callable POST, the Identity Toolkit custom-token sign-in, the
+// REST request wrapper and the public web config lookup. Every App Check token call is bounded by TOKEN_CALL_DEADLINE_MS
+// (5 s) and aborts its fetch on timeout; `redact` replaces values longest-first so the debug token's full resource name
+// goes before its resource id, app id and project number (#188). The smoke tests (S1-S16) and staging-client.test.ts are
+// the regression guard. No value passing through here is ever logged.
 
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
