@@ -4,6 +4,7 @@
 // already in their final boxes, so a tap never lands on a moving target. Every tween uses `fill: "backwards"` and an absolute delay
 // (the step offset plus the motion's own), so a cancelled or finished animation always leaves the element as React drew it.
 // `finish()` is a cancel. `animate` and `rect` are injected: happy-dom has neither WAAPI nor layout.
+import { feltGreenRadius } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
 export type Box = { left: number; top: number; width: number; height: number };
@@ -133,7 +134,10 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         if (dx !== 0 || dy !== 0) tween(seat, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0px, 0px)" }], offset, m);
       } else if (m.kind === "greenFlip") {
         if (greenBox === null || !SHOWN(greenBox)) continue;
-        const node = flight("motion", "green-flip", greenBox, "rounded-t-[26px] rounded-b-lg bg-card-green");
+        // Same density-proportionate rule as the rendered mini card (#190), from the green area's measured width.
+        const radius = feltGreenRadius(greenBox.width);
+        const node = flight("motion", "green-flip", greenBox, "bg-card-green");
+        node.style.borderRadius = `${radius.top}px ${radius.top}px ${radius.bottom}px ${radius.bottom}px`;
         tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "deal") {
         const box = boxAt(m);

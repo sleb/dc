@@ -6,7 +6,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { Link, Redirect } from "wouter";
 import { useServices } from "../app/services";
 import type { Message } from "../commands/client";
-import { deleteGame, reissueLink, type HostDeps } from "../commands/host";
+import { deleteGame, reissueLink, type HostDeps, type HostMessage } from "../commands/host";
 import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
@@ -69,9 +69,9 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [code, setCode] = useState("");
   const [reissuing, setReissuing] = useState<string | null>(null);
-  const [reissueError, setReissueError] = useState<Message | null>(null);
+  const [reissueError, setReissueError] = useState<HostMessage | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<Message | null>(null);
+  const [deleteError, setDeleteError] = useState<HostMessage | null>(null);
   const [deletePhase, setDeletePhase] = useState<Phase>("pending");
   const [deleteLimitedUntil, setDeleteLimitedUntil] = useState(0);
   const [reissueLimitedUntil, setReissueLimitedUntil] = useState(0);
@@ -204,7 +204,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       {round && (
         <section className="flex flex-col gap-2">
           <h2 className="font-medium">{t("round.heading", { n: round.number })}</h2>
-          <p>{h("host.waiting", { names: waitingNames.join(", ") || t("round.nobody") })}</p>
+          <p>{h("host.waiting", { names: waitingNames.join(", ") || h("round.nobody") })}</p>
           <ul aria-label={h("host.cardsOnTable")} className="flex flex-col gap-2">
             {[green, ...reveal].flatMap((card) =>
               card === null ? [] : [
@@ -227,9 +227,9 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       )}
       <SlotStatus slot="host" />
       {error}
-      {reissueError && <ErrorText>{t(reissueError.key, reissueError.params)}</ErrorText>}
+      {reissueError && <ErrorText>{reissueError.key === "host.reissueRetry" ? h("host.reissueRetry", reissueError.params) : t(reissueError.key, reissueError.params)}</ErrorText>}
       <SlotStatus slot="lifecycle" />
-      {deleteError && <ErrorText>{t(deleteError.key, deleteError.params)}</ErrorText>}
+      {deleteError && <ErrorText>{deleteError.key === "host.reissueRetry" ? h("host.reissueRetry", deleteError.params) : t(deleteError.key, deleteError.params)}</ErrorText>}
       <div className="flex flex-col gap-2">
         {live.phase !== "ENDED" && (
           <Button look="danger" disabled={lifecycleLocked} onClick={() => setConfirm({ kind: "end" })}>{h("host.endGame")}</Button>

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { createGame, joinByCode, signInAsHost } from "./support/game";
+import { createGame, hoverResult, joinByCode, signInAsHost } from "./support/game";
 
 // X3 (#166; LLD 7 section 7.1a, AC2): a whole round from the keyboard at 390x844 and 1280x720, reduced motion on. Every table
 // control is reached with Tab and activated with Enter or Space; the draft is typed, not filled. Stated relaxation (the plan's
@@ -117,8 +117,9 @@ async function runRound(page: Page, device: () => Promise<Page>, viewport: { wid
   await expect.poll(() => writer.evaluate(() => document.activeElement?.tagName ?? "")).toBe("BODY");
   await pickFromKeyboard(reveal);
 
-  // The result toast: Dismiss is a real button, reached and pressed from the keyboard; still no programmatic focus move.
-  await expect(writer.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
+  // The result toast: pointer hover pauses the 3 s countdown without moving focus (#191); Dismiss is still a real button
+  // reached and pressed from the keyboard, with no programmatic focus move.
+  await hoverResult(writer);
   expect(await writer.evaluate(() => document.activeElement?.tagName ?? ""), "a remote result moved focus").toBe("BODY");
   await tabTo(writer, writer.locator("[data-result]").getByRole("button", { name: "Dismiss" }));
   await writer.keyboard.press("Enter");

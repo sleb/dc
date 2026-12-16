@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import {
-  createGame, expectPlayers, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
+  createGame, expectPlayers, holdResult, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
 } from "./support/game";
 
 // X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable screen in the section 7.2 inventory, in both schemes, at the
@@ -124,6 +124,8 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
     }
     return false;
   }, { timeout: 30_000 }).toBe(true);
+  // Focus inside pauses the 3 s auto-dismiss (#191) while the axe scan and geometry rounds run.
+  await holdResult(resultPage!);
   await scan(resultPage!, "result panel");
 
   // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths, in both themes. It must

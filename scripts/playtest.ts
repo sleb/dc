@@ -7,8 +7,25 @@
 //   bun scripts/playtest.ts command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
 //   bun scripts/playtest.ts round [--n <round>] [--seat <label>]
 //   bun scripts/playtest.ts rejoin [--seat <label>]
-//   bun scripts/playtest.ts leave [--seat <label> | --all]
-//   bun scripts/playtest.ts cleanup [--seat <label> | --all]
+//   bun scripts/playtest.ts leave [--seat <label> [--force] | --all [--force]]
+//   bun scripts/playtest.ts cleanup [--seat <label> [--force] | --all [--force]]
+//
+// Each per-seat command (everything except `leave --all`, `cleanup --all` and bare `cleanup`) holds a per-seat lock
+// `.playtest/<seat>.lock` (`v: 1` JSON with only `v`, `pid`, `host` and `startedAt`, mode 0600, created atomically via
+// `StateIO.create`) for its duration: a concurrent command on the same seat exits 1 with `seat <seat> is in use by <pid>`
+// (plus ` on <host>` when the holder is on another host) before any token call, callable or state write. A dead same-host
+// pid, malformed lock or unknown version is taken over; a live or foreign-host lock is refused. Every takeover, release
+// and stale sweep is ownership-checked through `StateIO.removeIf` (conditional remove of the exact record classified): a
+// record that changed under the command is left untouched and re-read. A per-seat `leave`/`cleanup` removes state and
+// lets its own release remove only the lock it holds; `leave --all --force` and `cleanup --all --force` remove a lock only
+// through conditional removal of the record read, so a replacement added before teardown survives. `cleanup` sweeps
+// stale orphan locks plus orphan `.claim`/`.tmp` files whose embedded pid is dead (or, when not provably same-host, aged)
+// and leaves a live lock or live process temp with no state untouched. `leave --all` and `cleanup --all` refuse while any
+// stored state exists (exit 1, one `playtest:` stderr line naming every stored seat and its game or pending state, no
+// stdout, no token or callable call, states and locks untouched) unless `--force` is passed, which performs today's
+// behavior and removes the locks; `--force` on `leave --seat`/`cleanup --seat` overrides a live lock, and bare
+// `leave --force`/`cleanup --force` (without `--seat` or `--all`) is a usage error. State stays `v: 1` mode 0600; the
+// lock carries no token or secret.
 //
 // Every subcommand takes `--project <id>` (default deepcuts-staging; a `demo-*` project means the local emulators),
 // `--allow-project <id>` and `--state <path>`. Output is one JSON document on stdout, except `view --brief` (#131), which
@@ -21,11 +38,19 @@
 // state file written mode 0600 (`.playtest/<seat>.json` by default).
 //
 // App Check: `APPCHECK_DEBUG_TOKEN` when set; otherwise one `playtest-<timestamp>` debug token is registered for the
-// invocation and deleted in a `finally`. `cleanup` sweeps tokens a crashed run left behind. The emulators accept any App
-// Check header, so a `demo-*` project registers nothing. Real enforcement is proven on staging (#53).
+// invocation and deleted in a `finally`, with each register, exchange, delete and cleanup listing call bounded at 5 s
+// (`tokenDeadlineMs` injectable for tests), including the async `gcloud` header spawn. Registration exposes the debug
+// token's resource name, resource id, app id and project number through the injected seam so every value is redacted from
+// output. For join, view, round, command, rejoin and leave (leave's pending-join removal is deferred until token
+// acquisition succeeds), a pre-send token failure says the command was not sent and needs no `--key`; a failed
+// post-result delete prints one redacted warning with `run cleanup to sweep it` and leaves the result and exit 0
+// unchanged. `cleanup` sweeps tokens a crashed run left behind and bounds its listing and deletes at the same deadline,
+// redacting their errors. The emulators accept any App Check header, so a `demo-*` project registers nothing. Real
+// enforcement is proven on staging (#53).
 
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { CONTRACT_V } from "../packages/contracts/src/version";
 import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
@@ -37,8 +62,8 @@ import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
 import { formatBrief, isGameOver, waitTurnOf } from "./playtest-brief";
 import type { WaitSighting } from "./playtest-brief";
 import type { FlagSpec } from "./cli";
-import { APPCHECK_API, IDENTITY_API, adminHeaders, callCallable, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId } from "./staging-client";
-import type { CallResult } from "./staging-client";
+import { IDENTITY_API, TOKEN_CALL_DEADLINE_MS, callCallable, deleteDebugToken, exchangeDebugToken, listDebugTokens, registerDebugToken, tokenIdentifiersOf, webApiKey, withDeadline } from "./staging-client";
+import type { CallResult, DebugTokenInfo, TokenIdentifiers } from "./staging-client";
 
 const ROOT = join(import.meta.dir, "..");
 const STAGING = "deepcuts-staging";
@@ -59,14 +84,15 @@ export interface StateIO {
   read(path: string): Promise<string | null>;
   /** Writes the whole file, mode 0600 (the directory 0700 when it is created). */
   write(path: string, text: string): Promise<void>;
+  /** Creates `path` atomically with the given text, mode 0600; true when created, false when the target already exists. */
+  create(path: string, text: string): Promise<boolean>;
   remove(path: string): Promise<void>;
+  /** Removes `path` only when its content still equals `expected` (atomic ownership-checked removal); true when removed, false when missing or changed. */
+  removeIf(path: string, expected: string): Promise<boolean>;
   /** File names (not paths) in `dir`; empty when it does not exist. */
   list(dir: string): Promise<string[]>;
-}
-
-export interface DebugTokenInfo {
-  name: string;
-  displayName: string;
+  /** Modification time in ms, or null when missing; optional seam, used by cleanup's orphan age rule. */
+  mtime?(path: string): Promise<number | null>;
 }
 
 /** Every outward-facing effect, injected so the decisions are tested without a network. */
@@ -79,12 +105,19 @@ export interface PlaytestDeps {
   mintToken: () => string;
   stateDir: string;
   state: StateIO;
-  /** Registers a newly minted debug token; resolves to the function that deletes it. */
-  registerDebugToken: (token: string) => Promise<() => Promise<void>>;
+  /** This process's pid and host, injected for lock ownership tests (defaults to the real process id and hostname). */
+  pid?: number;
+  host?: string;
+  /** Whether a pid on this host is alive; defaults to `process.kill(pid, 0)` with EPERM counted as alive. */
+  alive?: (pid: number) => boolean;
+  /** Registers a newly minted debug token; resolves to the function that deletes it. The CLI bounds the call with `tokenDeadlineMs` and passes its abort signal. */
+  registerDebugToken: (token: string, onRegistered?: (info: TokenIdentifiers) => void, signal?: AbortSignal) => Promise<(signal?: AbortSignal) => Promise<void>>;
   /** Exchanges a debug token for a real App Check token (the JWT the callables verify). */
-  exchangeDebugToken: (debugToken: string) => Promise<string>;
-  listDebugTokens: () => Promise<DebugTokenInfo[]>;
-  deleteDebugToken: (name: string) => Promise<void>;
+  exchangeDebugToken: (debugToken: string, signal?: AbortSignal) => Promise<string>;
+  listDebugTokens: (signal?: AbortSignal) => Promise<DebugTokenInfo[]>;
+  deleteDebugToken: (name: string, signal?: AbortSignal) => Promise<void>;
+  /** Per-token-call deadline in ms; defaults to TOKEN_CALL_DEADLINE_MS (5 s). */
+  tokenDeadlineMs?: number | undefined;
   /** One callable call; `idToken` becomes the `Authorization` header. */
   call: (name: string, data: unknown, appCheckToken?: string, idToken?: string) => Promise<CallResult>;
   signInWithCustomToken: (customToken: string, appCheckToken: string) => Promise<{ idToken: string; refreshToken: string }>;
@@ -125,7 +158,10 @@ const USAGE = `usage: bun scripts/playtest.ts <join|view|round|command|rejoin|le
   round [--n <round>] [--seat <label>]
   command <type> [--payload <json>] [--expected-version <n>] [--key <k>] [--seat <label>]
   rejoin [--seat <label>]
-  leave [--seat <label> | --all]      cleanup [--seat <label> | --all]
+  leave [--seat <label> [--force] | --all [--force]]
+  cleanup [--seat <label> [--force] | --all [--force]]
+        --all on leave/cleanup refuses while any seat state exists; --force performs today's leave/cleanup and removes locks
+        --force on leave/cleanup --seat overrides a live seat lock; --force needs --seat or --all on leave/cleanup
   common: --project <id> (default ${STAGING}) --allow-project <id> --state <path>`;
 
 class UsageError extends Error {}
@@ -142,6 +178,8 @@ interface Parsed {
   type?: string;
   all: boolean;
   brief: boolean;
+  /** `--force` overrides a live lock on a per-seat leave/cleanup and the --all state guard. */
+  force: boolean;
   /** `--seat` was given explicitly (cleanup then removes that seat's state). */
   seatGiven: boolean;
   project: string;
@@ -161,7 +199,8 @@ function parseArgv(argv: readonly string[]): Parsed {
   if (!SUBS.includes(sub as Sub)) throw new UsageError(sub === undefined ? "no subcommand" : `unknown subcommand ${sub}`);
   const all = rest.includes("--all");
   const brief = rest.includes("--brief");
-  const args = rest.filter((a) => a !== "--all" && a !== "--brief");
+  const force = rest.includes("--force");
+  const args = rest.filter((a) => a !== "--all" && a !== "--brief" && a !== "--force");
   let type: string | undefined;
   if (sub === "command" && args[0] !== undefined && !args[0].startsWith("--")) type = args.shift();
   const flags = parseFlags(args, FLAGS);
@@ -170,6 +209,9 @@ function parseArgv(argv: readonly string[]): Parsed {
   if (flags["n"] !== undefined && sub !== "round") throw new UsageError("--n applies to round only");
   if (all && sub !== "leave" && sub !== "cleanup") throw new UsageError("--all applies to leave and cleanup only");
   if (brief && sub !== "view") throw new UsageError("--brief applies to view only");
+  if (force && sub !== "leave" && sub !== "cleanup") throw new UsageError("--force applies to leave and cleanup only");
+  const seatGiven = rest.includes("--seat");
+  if (force && (sub === "leave" || sub === "cleanup") && !all && !seatGiven) throw new UsageError(`--force on ${sub} needs --seat <label> or --all`);
   const seat = String(flags["seat"]);
   if (!SEAT_RE.test(seat)) throw new UsageError("--seat must be 1 to 32 letters, digits, - or _");
   if (all && flags["state"] !== undefined) throw new UsageError("--all and --state cannot be combined");
@@ -179,7 +221,8 @@ function parseArgv(argv: readonly string[]): Parsed {
     ...(type === undefined ? {} : { type }),
     all,
     brief,
-    seatGiven: rest.includes("--seat"),
+    force,
+    seatGiven,
     project: String(flags["project"]),
     allow: flags["allow-project"] === undefined ? undefined : String(flags["allow-project"]),
     seat,
@@ -257,6 +300,109 @@ async function load(ctx: Ctx, seat: string): Promise<SeatState | null> {
 
 const save = (ctx: Ctx, seat: string, state: SeatState): Promise<void> => ctx.d.state.write(pathFor(ctx, seat), JSON.stringify(state));
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The per-seat advisory lock: .playtest/<seat>.lock, v1, only v/pid/host/startedAt (#189)
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface LockRecord {
+  v: 1;
+  pid: number;
+  host: string;
+  startedAt: number;
+}
+
+const LOCK_KEYS = ["host", "pid", "startedAt", "v"];
+const lockPathFor = (ctx: Ctx, seat: string): string => join(ctx.d.stateDir, `${seat}.lock`);
+const currentPid = (ctx: Ctx): number => ctx.d.pid ?? process.pid;
+const currentHost = (ctx: Ctx): string => ctx.d.host ?? hostname();
+const isAlive = (ctx: Ctx, pid: number): boolean => (ctx.d.alive ?? processAlive)(pid);
+
+function parseLock(text: string): LockRecord | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const o = objectOf(parsed);
+  const keys = Object.keys(o).sort();
+  if (keys.length !== LOCK_KEYS.length || keys.some((k, i) => k !== LOCK_KEYS[i])) return null;
+  const pid = o["pid"];
+  const host = o["host"];
+  const startedAt = o["startedAt"];
+  if (o["v"] !== 1) return null;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (typeof host !== "string" || host.length === 0) return null;
+  if (typeof startedAt !== "number" || !Number.isFinite(startedAt)) return null;
+  return { v: 1, pid, host, startedAt };
+}
+
+/** A same-host lock is held while its pid is alive; a foreign-host lock is conservatively held. Malformed locks are stale. */
+function lockIsHeld(ctx: Ctx, lock: LockRecord): boolean {
+  return lock.host !== currentHost(ctx) || isAlive(ctx, lock.pid);
+}
+
+function refusalFor(ctx: Ctx, seat: string, lock: LockRecord): Failure {
+  const where = lock.host === currentHost(ctx) ? "" : ` on ${lock.host}`;
+  return new Failure(`seat ${seat} is in use by ${lock.pid}${where}`);
+}
+
+/**
+ * Creates this command's lock atomically; takes over a stale lock; refuses a live or foreign-host lock unless --force.
+ * Every takeover is an ownership-checked conditional removal of the exact record read: if the record changed under the
+ * command (another contender claimed it), the removal does nothing, the command re-reads, and a fresh live lock is
+ * refused even when --force was given. --force therefore overrides at most the one held lock classified on its attempt.
+ */
+async function acquireLock(ctx: Ctx, seat: string): Promise<LockRecord> {
+  const path = lockPathFor(ctx, seat);
+  const mine: LockRecord = { v: 1, pid: currentPid(ctx), host: currentHost(ctx), startedAt: ctx.d.now() };
+  const text = JSON.stringify(mine);
+  let forceAvailable = ctx.p.force;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    if (await ctx.d.state.create(path, text)) return mine;
+    const stored = await ctx.d.state.read(path);
+    if (stored === null) continue;
+    const lock = parseLock(stored);
+    if (lock !== null && lockIsHeld(ctx, lock)) {
+      if (!forceAvailable) throw refusalFor(ctx, seat, lock);
+    }
+    // Force is spent on this one classified record; a failed claim re-reads and refuses a newly appeared live lock.
+    forceAvailable = false;
+    if (!(await ctx.d.state.removeIf(path, stored))) continue;
+  }
+  throw new Failure(`could not acquire the lock for seat ${seat}`);
+}
+
+/** Removes only this command's own lock; a lock replaced after the read is left untouched by the conditional removal. */
+async function releaseLock(ctx: Ctx, seat: string, mine: LockRecord): Promise<void> {
+  const path = lockPathFor(ctx, seat);
+  const stored = await ctx.d.state.read(path);
+  if (stored === null) return;
+  const lock = parseLock(stored);
+  if (lock === null) return;
+  if (lock.v === mine.v && lock.pid === mine.pid && lock.host === mine.host && lock.startedAt === mine.startedAt) {
+    await ctx.d.state.removeIf(path, stored);
+  }
+}
+
+/** Tracks secrets already stored for this seat before a lock refusal prints anything: refusal lines still pass through redaction. */
+async function trackStoredSecrets(ctx: Ctx, seat: string): Promise<void> {
+  let text: string | null;
+  try {
+    text = await ctx.d.state.read(pathFor(ctx, seat));
+  } catch {
+    return;
+  }
+  if (text === null) return;
+  try {
+    const o = objectOf(JSON.parse(text));
+    const value = (k: string): string | undefined => (typeof o[k] === "string" ? (o[k] as string) : undefined);
+    track(ctx, value("refreshToken"), value("rejoinSecret"), value("joinKey"));
+  } catch {
+    // load reports the unreadable state in its own wording.
+  }
+}
+
 function needSession(seat: string, state: SeatState | null): asserts state is SeatState & { gameId: string; playerId: string } {
   if (state === null || state.gameId === undefined || state.playerId === undefined) {
     throw new Failure(`no session for seat ${seat}: run \`join --game <gameId|ROOM> --name <name> --seat ${seat}\` first`);
@@ -267,36 +413,49 @@ function needSession(seat: string, state: SeatState | null): asserts state is Se
 // App Check, calls
 // ---------------------------------------------------------------------------------------------------------------------
 
+const tokenDeadlineMs = (ctx: Ctx): number => ctx.d.tokenDeadlineMs ?? TOKEN_CALL_DEADLINE_MS;
+
 /** Runs `fn` with an App Check token: the env debug token, or one registered for this invocation and deleted after. */
 async function withAppCheck<T>(ctx: Ctx, fn: (appCheck: string) => Promise<T>): Promise<T> {
+  const deadline = tokenDeadlineMs(ctx);
   let debugToken = (ctx.d.env["APPCHECK_DEBUG_TOKEN"] ?? "").trim();
-  let release: (() => Promise<void>) | undefined;
+  let release: ((signal?: AbortSignal) => Promise<void>) | undefined;
   track(ctx, debugToken);
   if (!debugToken) {
     const minted = ctx.d.mintToken();
     track(ctx, minted);
     try {
-      release = await ctx.d.registerDebugToken(minted);
+      release = await withDeadline(
+        "registering an App Check debug token",
+        (signal) =>
+          ctx.d.registerDebugToken(
+            minted,
+            (info) => track(ctx, info.debugToken, info.appId, info.resourceName, info.resourceId, info.projectNumber),
+            signal,
+          ),
+        deadline,
+      );
     } catch (e) {
-      throw new Failure(`could not register an App Check debug token (${messageOf(e)}). Set APPCHECK_DEBUG_TOKEN to a token registered in the console, or sign in with \`gcloud auth application-default login\``);
+      // The token call failed before any command callable: the command was never sent, so no --key is involved.
+      throw new Failure(`could not register an App Check debug token (${messageOf(e)}): the command was not sent and needs no --key. Set APPCHECK_DEBUG_TOKEN to a token registered in the console, or sign in with \`gcloud auth application-default login\``);
     }
     debugToken = minted;
   }
   try {
     let appCheck: string;
     try {
-      appCheck = await ctx.d.exchangeDebugToken(debugToken);
+      appCheck = await withDeadline("exchanging the App Check debug token", (signal) => ctx.d.exchangeDebugToken(debugToken, signal), deadline);
     } catch (e) {
-      throw new Failure(`could not exchange the App Check debug token for an App Check token (${messageOf(e)})`);
+      throw new Failure(`could not exchange the App Check debug token for an App Check token (${messageOf(e)}): the command was not sent and needs no --key`);
     }
     track(ctx, appCheck);
     return await fn(appCheck);
   } finally {
     if (release) {
       try {
-        await release();
+        await withDeadline("deleting the App Check debug token registered for this run", (signal) => release(signal), deadline);
       } catch (e) {
-        warn(ctx, `could not delete the App Check debug token registered for this run (${messageOf(e)}); run \`cleanup\` to sweep it`);
+        warn(ctx, `could not delete the App Check debug token registered for this run (${messageOf(e)}); run cleanup to sweep it`);
       }
     }
   }
@@ -618,6 +777,94 @@ async function cmdCommand(ctx: Ctx): Promise<number> {
 // leave, cleanup
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * Removes only a lock whose content is still the record read here. Used by the lockless `--all --force` paths; per-seat
+ * commands leave their own lock to `releaseLock`, so a replacement lock is never deleted.
+ */
+const removeLockChecked = async (ctx: Ctx, seat: string): Promise<void> => {
+  const path = lockPathFor(ctx, seat);
+  const stored = await ctx.d.state.read(path);
+  if (stored === null) return;
+  await ctx.d.state.removeIf(path, stored);
+};
+
+/** Removes a seat's state; per-seat commands release their own lock; lockless --all paths remove the classified lock. */
+const removeSeatState = async (ctx: Ctx, seat: string): Promise<void> => {
+  await ctx.d.state.remove(pathFor(ctx, seat));
+  if (ctx.p.all) await removeLockChecked(ctx, seat);
+};
+
+/** One refusal line naming every stored seat and its game or pending state, with secrets tracked for redaction. */
+async function refusalForAll(ctx: Ctx, seats: readonly string[]): Promise<Failure> {
+  const parts: string[] = [];
+  for (const seat of seats) {
+    const text = await ctx.d.state.read(join(ctx.d.stateDir, `${seat}.json`));
+    if (text === null) continue;
+    let description = "unreadable state";
+    try {
+      const o = objectOf(JSON.parse(text));
+      const value = (k: string): string | undefined => (typeof o[k] === "string" ? (o[k] as string) : undefined);
+      track(ctx, value("refreshToken"), value("rejoinSecret"), value("joinKey"));
+      if (o["v"] !== 1) description = "unknown-version state";
+      else if (typeof o["gameId"] === "string" && typeof o["playerId"] === "string") description = `game ${o["gameId"]}`;
+      else if (o["joinKey"] !== undefined || o["gameId"] !== undefined || o["playerId"] !== undefined) description = "pending join";
+      else description = "state";
+    } catch {
+      // keep "unreadable state"
+    }
+    parts.push(`${seat} (${description})`);
+  }
+  return new Failure(`refusing --all while stored seats exist: ${parts.join(", ")}; run leave --seat <seat> for each seat, or pass --force`);
+}
+
+/**
+ * Removes stale/orphan locks in the state directory; a live same-host or any foreign-host lock is left untouched. Each
+ * removal is conditional on the exact classified content, so a lock replaced by a fresh live one during the sweep is
+ * re-read and kept.
+ */
+async function sweepStaleLocks(ctx: Ctx): Promise<void> {
+  for (const name of await ctx.d.state.list(ctx.d.stateDir)) {
+    if (!name.endsWith(".lock")) continue;
+    const seat = name.slice(0, -".lock".length);
+    if (!SEAT_RE.test(seat)) continue;
+    const path = join(ctx.d.stateDir, name);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const text = await ctx.d.state.read(path);
+      if (text === null) break;
+      const lock = parseLock(text);
+      if (lock !== null && lockIsHeld(ctx, lock)) break;
+      if (await ctx.d.state.removeIf(path, text)) break;
+    }
+  }
+}
+
+/** `<seat>.<lock|json>.<pid>[.<uuid>].tmp|claim`: StateIO temp files and removeIf quarantine files. */
+const ORPHAN_FILE_RE = /^([A-Za-z0-9_-]{1,32})\.(?:lock|json)\.(\d+)(?:\.[A-Za-z0-9-]+)?\.(?:tmp|claim)$/;
+
+/**
+ * Removes crashed StateIO temp and removeIf quarantine files: a live same-host owning pid is never deleted, and a record
+ * proved to belong to another host is kept until it is aged; removal is conditional on the content read.
+ */
+async function sweepStaleOrphans(ctx: Ctx): Promise<void> {
+  for (const name of await ctx.d.state.list(ctx.d.stateDir)) {
+    const match = ORPHAN_FILE_RE.exec(name);
+    if (match === null) continue;
+    const pid = Number(match[2]);
+    if (isAlive(ctx, pid)) continue;
+    const path = join(ctx.d.stateDir, name);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const text = await ctx.d.state.read(path);
+      if (text === null) break;
+      const lock = parseLock(text);
+      if (lock !== null && lock.host !== currentHost(ctx)) {
+        const mtime = (await ctx.d.state.mtime?.(path)) ?? null;
+        if (mtime === null || ctx.d.now() - mtime < ORPHAN_AFTER_MS) break;
+      }
+      if (await ctx.d.state.removeIf(path, text)) break;
+    }
+  }
+}
+
 async function seatsToHandle(ctx: Ctx): Promise<string[]> {
   if (!ctx.p.all) return [ctx.p.seat];
   return (await ctx.d.state.list(ctx.d.stateDir)).filter((f) => f.endsWith(".json")).map((f) => basename(f, ".json")).filter((s) => SEAT_RE.test(s)).sort();
@@ -631,7 +878,9 @@ const isOverRejection = (r: Rejected): boolean => r.reason === "WRONG_PHASE";
 
 async function cmdLeave(ctx: Ctx): Promise<number> {
   const seats = await seatsToHandle(ctx);
+  if (ctx.p.all && !ctx.p.force && seats.length > 0) throw await refusalForAll(ctx, seats);
   const held: [string, SeatState & { gameId: string; playerId: string }][] = [];
+  const pending: string[] = [];
   let failed = false;
   for (const seat of seats) {
     let state: SeatState | null;
@@ -640,42 +889,49 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
     } catch (e) {
       warn(ctx, `leave ${seat}: ${messageOf(e)}`);
       failed = true;
+      if (ctx.p.all && ctx.p.force) await removeLockChecked(ctx, seat);
       continue;
     }
     if (state === null) {
       say(ctx, { ok: true, seat, left: false, note: "no session" });
     } else if (state.gameId === undefined || state.playerId === undefined) {
-      await ctx.d.state.remove(pathFor(ctx, seat));
-      say(ctx, { ok: true, seat, left: false, note: "no seat was held; removed the pending join" });
+      pending.push(seat);
     } else {
       held.push([seat, state as SeatState & { gameId: string; playerId: string }]);
     }
   }
-  if (held.length === 0) return failed ? 1 : 0;
+  if (held.length === 0 && pending.length === 0) return failed ? 1 : 0;
   return withAppCheck(ctx, async (appCheck) => {
     let code = failed ? 1 : 0;
+    // Pending-join removal waits until token acquisition succeeded (#189): a pre-send failure leaves the state untouched.
+    for (const seat of pending) {
+      await removeSeatState(ctx, seat);
+      say(ctx, { ok: true, seat, left: false, note: "no seat was held; removed the pending join" });
+    }
     for (const [seat, state] of held) {
       try {
         const { idToken } = await idTokenFor(ctx, seat, state, appCheck);
         const envelope = { v: CONTRACT_V, gameId: state.gameId, idempotencyKey: ctx.d.uuid(), type: "leave", payload: {} };
         const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken);
         if (!res.ok && isOverRejection(res.rejection)) {
-          await ctx.d.state.remove(pathFor(ctx, seat));
+          await removeSeatState(ctx, seat);
           say(ctx, { ok: true, seat, left: false, note: "game over" });
         } else if (res.ok || isGone(res.rejection)) {
-          await ctx.d.state.remove(pathFor(ctx, seat));
+          await removeSeatState(ctx, seat);
           say(ctx, { ok: true, seat, left: res.ok });
         } else {
           say(ctx, res.rejection);
           code = 1;
+          if (ctx.p.all && ctx.p.force) await removeLockChecked(ctx, seat);
         }
       } catch (e) {
         if (e instanceof SessionLost) {
-          await ctx.d.state.remove(pathFor(ctx, seat));
+          await removeSeatState(ctx, seat);
           say(ctx, { ok: true, seat, left: false, note: "the session was already gone" });
         } else {
           warn(ctx, `leave ${seat}: ${messageOf(e)}`);
           code = 1;
+          if (ctx.p.all && ctx.p.force) await removeLockChecked(ctx, seat);
         }
       }
     }
@@ -684,20 +940,25 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
 }
 
 async function cmdCleanup(ctx: Ctx): Promise<number> {
+  const seats = await seatsToHandle(ctx);
+  if (ctx.p.all && !ctx.p.force && seats.length > 0) throw await refusalForAll(ctx, seats);
   const removed: string[] = [];
   if (ctx.p.all || ctx.p.seatGiven || ctx.p.statePath !== undefined) {
-    for (const seat of await seatsToHandle(ctx)) {
-      await ctx.d.state.remove(pathFor(ctx, seat));
+    for (const seat of seats) {
+      await removeSeatState(ctx, seat);
       removed.push(seat);
     }
   }
-  const listing = await ctx.d.listDebugTokens();
+  await sweepStaleLocks(ctx);
+  await sweepStaleOrphans(ctx);
+  const listing = await withDeadline("listing the App Check debug tokens", (signal) => ctx.d.listDebugTokens(signal), tokenDeadlineMs(ctx));
+  for (const t of listing) track(ctx, ...tokenIdentifiersOf(t.name));
   const deleted: string[] = [];
   for (const t of listing) {
     if (!t.displayName.startsWith(`${TOKEN_PREFIX}-`)) continue;
     const at = Date.parse(t.displayName.slice(TOKEN_PREFIX.length + 1));
     if (Number.isNaN(at) || ctx.d.now() - at < ORPHAN_AFTER_MS) continue;
-    await ctx.d.deleteDebugToken(t.name);
+    await withDeadline("deleting an App Check debug token", (signal) => ctx.d.deleteDebugToken(t.name, signal), tokenDeadlineMs(ctx));
     deleted.push(t.name);
   }
   say(ctx, { ok: true, removedSeats: removed, deletedDebugTokens: deleted.length });
@@ -726,11 +987,33 @@ export async function main(argv: readonly string[], deps?: PlaytestDeps): Promis
     return 2;
   }
   try {
-    return await RUN[parsed.sub](ctx);
+    let lock: LockRecord | undefined;
+    try {
+      if (needsSeatLock(parsed)) {
+        await trackStoredSecrets(ctx, parsed.seat);
+        lock = await acquireLock(ctx, parsed.seat);
+      }
+      return await RUN[parsed.sub](ctx);
+    } finally {
+      if (lock !== undefined) {
+        try {
+          await releaseLock(ctx, parsed.seat, lock);
+        } catch (e) {
+          warn(ctx, `could not release the lock for seat ${parsed.seat} (${messageOf(e)})`);
+        }
+      }
+    }
   } catch (e) {
     d.err(`playtest: ${safe(ctx, messageOf(e))}${e instanceof UsageError ? `\n${USAGE}` : ""}`);
     return e instanceof UsageError ? 2 : 1;
   }
+}
+
+/** Cleanup with no seat target and --all never hold a seat lock; leave --all is guarded instead of locked. */
+function needsSeatLock(p: Parsed): boolean {
+  if (p.sub === "leave" && p.all) return false;
+  if (p.sub === "cleanup" && (p.all || (!p.seatGiven && p.statePath === undefined))) return false;
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -758,29 +1041,108 @@ function decodeValue(v: unknown): unknown {
 
 const isMissing = (e: unknown): boolean => (e as { code?: string }).code === "ENOENT";
 
-export function fsStateIO(): StateIO {
+/** Whether `pid` is alive on this host: `process.kill(pid, 0)` succeeds, or throws EPERM (exists, not ours). */
+export function processAlive(pid: number, kill: (pid: number, signal?: number) => unknown = (p, s) => process.kill(p, s)): boolean {
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as { code?: string }).code === "EPERM";
+  }
+}
+
+interface StateFs {
+  mkdir: typeof mkdir;
+  readFile: typeof readFile;
+  writeFile: typeof writeFile;
+  chmod: typeof chmod;
+  link: typeof link;
+  rename: typeof rename;
+  rm: typeof rm;
+  readdir: typeof readdir;
+  stat: typeof stat;
+}
+
+export function fsStateIO(over: Partial<StateFs> = {}): StateIO {
+  const fs: StateFs = { mkdir, readFile, writeFile, chmod, link, rename, rm, readdir, stat, ...over };
   return {
     read: async (path) => {
       try {
-        return await readFile(path, "utf8");
+        return await fs.readFile(path, "utf8");
       } catch (e) {
         if (isMissing(e)) return null;
         throw e;
       }
     },
     write: async (path, text) => {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      await fs.mkdir(dirname(path), { recursive: true, mode: 0o700 });
       const tmp = `${path}.${process.pid}.tmp`;
-      await writeFile(tmp, text, { mode: 0o600 });
-      await chmod(tmp, 0o600);
-      await rename(tmp, path);
+      await fs.writeFile(tmp, text, { mode: 0o600 });
+      await fs.chmod(tmp, 0o600);
+      await fs.rename(tmp, path);
     },
-    remove: (path) => rm(path, { force: true }),
+    create: async (path, text) => {
+      await fs.mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+      try {
+        await fs.writeFile(tmp, text, { mode: 0o600 });
+        await fs.chmod(tmp, 0o600);
+        try {
+          await fs.link(tmp, path);
+          return true;
+        } catch (e) {
+          if ((e as { code?: string }).code === "EEXIST") return false;
+          throw e;
+        }
+      } finally {
+        await fs.rm(tmp, { force: true });
+      }
+    },
+    remove: (path) => fs.rm(path, { force: true }),
+    removeIf: async (path, expected) => {
+      // Take the entry at `path` out of the way by atomic rename, verify it is still the record classified, discard it
+      // when it matches, and restore it without overwriting a newer lock when it changed under the caller.
+      const quarantine = `${path}.${process.pid}.${randomUUID()}.claim`;
+      try {
+        await fs.rename(path, quarantine);
+      } catch (e) {
+        if (isMissing(e)) return false;
+        throw e;
+      }
+      let matches = false;
+      try {
+        matches = (await fs.readFile(quarantine, "utf8")) === expected;
+      } catch {
+        matches = false;
+      }
+      if (matches) {
+        await fs.rm(quarantine, { force: true });
+        return true;
+      }
+      try {
+        await fs.link(quarantine, path);
+      } catch (e) {
+        if ((e as { code?: string }).code !== "EEXIST") {
+          await fs.rm(quarantine, { force: true });
+          throw e;
+        }
+      }
+      await fs.rm(quarantine, { force: true });
+      return false;
+    },
     list: async (dir) => {
       try {
-        return await readdir(dir);
+        return await fs.readdir(dir);
       } catch (e) {
         if (isMissing(e)) return [];
+        throw e;
+      }
+    },
+    mtime: async (path) => {
+      try {
+        return (await fs.stat(path)).mtimeMs;
+      } catch (e) {
+        if (isMissing(e)) return null;
         throw e;
       }
     },
@@ -818,11 +1180,10 @@ export function realDeps(project: string): PlaytestDeps {
   const firestore = emulator ? `http://${firestoreHost}/v1` : "https://firestore.googleapis.com/v1";
   const apiKey = (): Promise<string> => (emulator ? Promise.resolve("demo") : webApiKey(project));
   const callable = callCallable(project, emulator ? (name) => `http://${functionsHost}/${project}/${REGION}/${name}` : undefined);
-
-  const tokenCollection = async (): Promise<{ url: string; headers: Record<string, string> }> => ({
-    url: `${APPCHECK_API}/projects/${project}/apps/${await webAppId(project)}/debugTokens`,
-    headers: await adminHeaders(project),
-  });
+  const registerToken = registerDebugToken(project, TOKEN_PREFIX);
+  const exchangeToken = exchangeDebugToken(project);
+  const removeToken = deleteDebugToken(project);
+  const listTokens = listDebugTokens(project);
 
   const readDoc = async (path: string, idToken: string, appCheckToken: string): Promise<{ status: number; doc?: unknown }> => {
     const res = await fetch(`${firestore}/projects/${project}/databases/(default)/documents/${path}`, {
@@ -841,26 +1202,10 @@ export function realDeps(project: string): PlaytestDeps {
     mintToken: () => randomUUID(),
     stateDir: join(ROOT, ".playtest"),
     state: fsStateIO(),
-    registerDebugToken: emulator ? async () => async () => {} : registerDebugToken(project, TOKEN_PREFIX),
-    exchangeDebugToken: emulator ? async () => EMULATOR_APP_CHECK : exchangeDebugToken(project),
-    listDebugTokens: async () => {
-      if (emulator) return [];
-      const { url, headers } = await tokenCollection();
-      const found: DebugTokenInfo[] = [];
-      let page = "";
-      do {
-        const body = await request(`${url}?pageSize=100${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers });
-        for (const t of Array.isArray(body["debugTokens"]) ? body["debugTokens"] : []) {
-          const o = objectOf(t);
-          found.push({ name: stringOf(o["name"]), displayName: stringOf(o["displayName"]) });
-        }
-        page = stringOf(body["nextPageToken"]);
-      } while (page);
-      return found;
-    },
-    deleteDebugToken: async (name) => {
-      await request(`${APPCHECK_API}/${name}`, { method: "DELETE", headers: await adminHeaders(project) });
-    },
+    registerDebugToken: emulator ? async () => async () => {} : (token, onRegistered, signal) => registerToken(token, onRegistered, signal),
+    exchangeDebugToken: emulator ? async () => EMULATOR_APP_CHECK : (debugToken, signal) => exchangeToken(debugToken, signal),
+    listDebugTokens: emulator ? async () => [] : listTokens,
+    deleteDebugToken: emulator ? async () => {} : removeToken,
     call: (name, data, appCheckToken, idToken) => callable(name, data, appCheckToken, idToken === undefined ? undefined : { Authorization: `Bearer ${idToken}` }),
     signInWithCustomToken: async (customToken, appCheckToken) => {
       const body = await postJson(`${identity}/accounts:signInWithCustomToken?key=${encodeURIComponent(await apiKey())}`, { "X-Firebase-AppCheck": appCheckToken }, JSON.stringify({ token: customToken, returnSecureToken: true }), "application/json");

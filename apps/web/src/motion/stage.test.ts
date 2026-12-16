@@ -142,6 +142,26 @@ describe("stage in place motions", () => {
     expect(layer.children).toHaveLength(0);
   });
 
+  // Review 4943634014 (#190): the green flip's decorative overlay matches the rendered mini card's density radii, never the
+  // old fixed 26 px pill shape on a 56 px card.
+  test("the green flip overlay uses the density card's proportional radius, never the fixed 26 px pill", () => {
+    const green = root.querySelector("[data-area='green']")!;
+    const cases = [
+      { box: { left: 150, top: 300, width: 56, height: 68 }, radii: ["8px", "8px", "4px", "4px"] },
+      { box: { left: 150, top: 300, width: 80, height: 112 }, radii: ["11px", "11px", "6px", "6px"] },
+    ];
+    for (const c of cases) {
+      boxes.set(green, c.box);
+      playPlan([{ step: "green", motions: [{ kind: "greenFlip", delay: 0, duration: 400, easing: "ease-in-out" }] }], deps());
+      const node = layer.lastElementChild as HTMLElement;
+      expect(node.dataset["motion"]).toBe("green-flip");
+      expect([node.style.borderTopLeftRadius, node.style.borderTopRightRadius, node.style.borderBottomLeftRadius, node.style.borderBottomRightRadius]).toEqual(c.radii);
+      expect(node.className).toContain("bg-card-green");
+      expect(node.className).not.toContain("rounded-t-[26px]");
+      expect(node.className).not.toContain("rounded-b-lg");
+    }
+  });
+
   // #168 V3/V4: a talk pop tweens the seat's bubble with transform and opacity only; missing target and reduced motion play nothing.
   test("a talk pop animates that seat's bubble with transform and opacity over 200 ms", () => {
     el(`<li data-seat-id="p_a"><span data-talk>Nice</span></li>`);
