@@ -21,8 +21,9 @@ export function ResultScene({ model }: { model: TableModel }) {
   const podium = [1, 0, 2].filter((i) => rows[i]);
   const winningPlay = roundDoc?.plays.find((p) => p.cardId === roundDoc.winnerCardId);
   const removed = t("result.cardRemoved");
-  // The owner comes from the resolved round doc's winning play; the name from the ranked players list.
-  const ownerName = rows.find((r) => r.id === winningPlay?.playerId)?.name;
+  // The owner comes from the resolved round doc's winning play row; without a matching play, fall back to the projected
+  // winner name so the owner text (and the winnerOwner motion target) is always in the DOM once the doc arrives.
+  const ownerName = rows.find((r) => r.id === winningPlay?.playerId)?.name ?? result.winnerName;
 
   return (
     <section data-result-scene data-phase={ended ? "ended" : "finished"} aria-label={t("over.title")} className={CELL}>
