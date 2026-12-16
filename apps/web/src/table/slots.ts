@@ -79,14 +79,17 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
 }
 
 /**
- * Seat box in CSS px at the default root size. The height is the sum of `SEAT_LINES_PX`: the border and padding, the badge
- * column (room for the judge, leader and host badges stacked, as at 79 px they cannot sit side by side), the name, the score
- * and a caption of up to three 13 px lines ("Removed, card withdrawn" wraps to three at the narrowest seat).
+ * Seat box in CSS px at the default root size (#196). The full seat is a transparent 80 by 120 stack: a 40 px framed avatar
+ * tile, a 16 px name/score plate, a 36 px caption slot (2-line 10/12 px bubble with 4 px padding = 28 px, plus an 8 px meter
+ * slot: 2 gap + 6 meter) and a 25 px badge area (two 12 px chip rows and a 1 px gap), with three 1 px gaps between the four
+ * blocks; the sum is 120. A caption of up to two lines wraps every shipped full-seat phrase at the narrowest seat.
  */
-export const SEAT_LINES_PX = { chrome: 6, badges: 38, name: 16, score: 16, caption: 39, gaps: 4 } as const;
-/** The writing meter (#160) sits inside the caption slot under at most two caption lines: 26 + 6 + 2 fits the 39 px slot. */
+export const SEAT_LINES_PX = { chrome: 0, caption: 36, tile: 40, plate: 16, badges: 25, gaps: 3 } as const;
+/** The writing meter (#160) sits inside the caption slot under at most two caption lines: 24 + 4 + 2 gap + 6 meter = 36. */
 export const METER_PX = { h: 6, gap: 2 } as const;
-export const SEAT_PX = { w: 92, h: 120 } as const;
+export const SEAT_PX = { w: 80, h: 120 } as const;
+/** The tile-size interface (#196, #212): the full seat's 40 px framed tile and the compact plate's 32 px tile. */
+export const SEAT_TILE_PX = { full: 40, compact: 32 } as const;
 /** The compact plate (#179): a 32 px tile, name, score pill. 64 px is the ceiling at N=10 on a 360 px box (adjacent plates are 52 px apart across, 72 px down). */
 export const SEAT_COMPACT_PX = { w: 56, h: 64 } as const;
 export const SEAT_COMPACT_LINES_PX = { chrome: 4, tile: 32, name: 12, score: 12, meter: 4 } as const;
@@ -97,12 +100,15 @@ const rem = (px: number) => `${px / 16}rem`;
 export const seatWidthCss = (density: Density = "full"): string => (density === "compact" ? rem(SEAT_COMPACT_PX.w) : `min(${rem(SEAT_PX.w)}, ${SEAT_FRACTION * 100}%)`);
 export const seatHeightCss = (density: Density = "full"): string => rem(density === "compact" ? SEAT_COMPACT_PX.h : SEAT_PX.h);
 /**
- * The table box is square (#179), as wide as its container up to 480 px. `phone` and `narrow` are portrait phones (390 and 360 px
- * wide), `tablet` a 768 px portrait viewport capped at 480, and `column` the 22.5 rem (360 px) table column beside the screen at
- * 1280x720 (`TableScene`). One set of lists serves every box: a column of this width reuses the proven 360 px geometry, and a
- * 360 px square table sits above the 720 px viewport's fold with the header (see `MEASURED_1280x720`).
+ * The table box is square (#179, #195), `min(100%, clamp(22.5rem, 100% - 2rem, 30rem))`: floor 360 px, cap 480 px, 16 px
+ * preferred side gutters (so 390 px gives a 360 px box with 15 px gutters; 360 px floors at 360 with no gutter). `phone` and
+ * `narrow` are portrait phones (390 and 360 px wide), `tablet` a 768 px portrait viewport capped at 480, and `column` the
+ * 22.5 rem (360 px) table column beside the screen at 1280x720 (`TableScene`). One set of lists serves every box: a column
+ * of this width reuses the proven 360 px geometry, and a 360 px square table sits above the 720 px viewport's fold with the
+ * header (see `MEASURED_1280x720`).
  */
-export const TABLE_BOX_PX = { phone: { w: 390, h: 390 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
+export const TABLE_BOX_CELL = "tbl col-start-1 row-start-3 justify-self-center landscape:col-start-2";
+export const TABLE_BOX_PX = { phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
 /**
  * The green card on the felt (#163): a mini card centred in the table box. At compact density (N 6 to 10) no seat of any viewer
  * slot touches it at box widths 360 to 480 (`slots.test.ts`, MO16). At full density (N 3 to 5) 6.9 shrank it to 56 by 68 px and
@@ -133,10 +139,11 @@ export const POOL_CARD_PX = 36;
  * green card and the #115 result toast. Header 20 px; the green card sits 104 px below the screen's top and is 88 px tall (124 to
  * 212); the 360 px square table column ends at 380 px. The result toast (with a round doc) is 214 px tall and rides above the 192 px
  * confirm bar (inset 208 px), so its top is 298 px from the viewport top: the green card ends 86 px above it.
- * At 390x844 the table is 390 px square (20 to 410), the green card is 514 to 602 and the toast 422 to 636, so at scroll 0 the toast
- * covers the whole green card (the toast is fixed and must stay above the sticky bar, so no position avoids this). The invariant is
- * instead that the card can be scrolled clear: scrolled to the top of the viewport it is 0 to 88 px, above the toast (#179).
+ * At 390x844 the table is 360 px square with 15 px gutters (#195; 20 to 380), so the green card is 104 px below the box at
+ * 484 to 572 and the toast 422 to 636 (unchanged): at scroll 0 the toast covers the whole green card (the toast is fixed and
+ * must stay above the sticky bar, so no position avoids this). The invariant is instead that the card can be scrolled clear:
+ * scrolled to the top of the viewport it is 0 to 88 px, above the toast (#179).
  */
 export const MEASURED_1280x720 = { header: 20, greenOffset: 104, greenH: 88, toastTop: 298, viewportH: 720 } as const;
-/** The same 390x844 measurement (#179): the screen's green card in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
-export const MEASURED_390x844 = { header: 20, greenTop: 514, greenBottom: 602, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;
+/** The same 390x844 measurement (#179, re-measured for the 360 px box in #195): the screen's green card in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
+export const MEASURED_390x844 = { header: 20, greenTop: 484, greenBottom: 572, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;

@@ -93,7 +93,7 @@ seat layouts (#145) and the view-diff motion map (#144). Same tokens, mock data 
 style is not taken from the #53 playtest screenshot, and LLD 7 wins on any disagreement.
 
 **Table shape and seats (#179, #182).** LLD 7 wins on the seat, the markers and the felt shape: a round felt in a
-square box (at most 480 px); a full seat (92 by 120 px, badges and a caption as text) for 1 to 5 seats, a compact
+square box (at most 480 px); the full seat as it was in #179 (badges and a caption as text) for 1 to 5 seats, a compact
 plate (56 by 64 px) from 6 to 10; the judge's crown and the played or finished check are glyphs backed by
 screen-reader text and a `title`. Only the `lobby`, `spectator-10`, `landscape` and `layouts` frames are redrawn to
 that; the other frames still show the earlier ellipse and seats and stay proposals, and the
@@ -101,10 +101,36 @@ that; the other frames still show the earlier ellipse and seats and stay proposa
 
 **Animated pixel avatars (#180).** The 8x8 multi-tone pixel sprites and framed cream/ink tile are now implemented:
 six hand-authored shapes in code x eight palettes x four hair/accessory variants (192 id-only combinations) in
-`table/sprite.ts`, rendered in `table/Avatar.tsx` at the unchanged 24 px (full) and 32 px (compact) tile sizes.
+`table/sprite.ts`, rendered in `table/Avatar.tsx` at the compact 32 px tile; #196 later moves the full tile to 40 px (see below).
 Expressions, one-shots and the generic idle (blink + 1.6 s two-step bob, phase-offset by id, every present seat
 including the judge) are not drawn in the mockup; where the mockup's judge-only `bob` rule differs, LLD 7 wins. The
 `preview/m6-table-ui-*.png` renders predate #180.
 
 
 **Avatar pose loops, waiting timing and toss (#181).** The writing, thinking, bored (foot-tap / watch-check / yawn by id), impatient fidget and toss poses are implemented in LLD 7 section 7.1a: `avatar-writing`, `avatar-think`, `avatar-bored-*`, `avatar-impatient` and `avatar-toss` CSS loops with static pencil/chin/arms accents and a pool card-back `data-pose="card"`; local grace 3 s, impatient 20 s, still 60 s; talk replaces a waiting loop until cleared. The seat face-down chip is removed: the card-back now lives in the seat-less pool, and the avatar toss class rides the single `poolArrive` flight with the same delay and duration (no second flight; skipped when the flight is skipped, including reduced motion, where every pose is a still frame and the card simply appears in the pool). The mockup frames predate #181 and still show the earlier ellipse/seat proposals; LLD 7 wins on any disagreement.
+
+**In-scene final result (#192).** The `#result` and `#over` frames' result presentation is now built inside the table
+scene as a single-layer `ResultScene` on the over base: winner line or ended note, decorative aria-hidden top-3 podium,
+accessible ranked "Final standings" `<ol>` for every player with rank/name/`(you)`/score, "{n} rounds played", and on
+FINISHED only the green + winning red card with owner from `rounds/{resolved}` (the same `[data-result-card]` hook the
+winner lift and pixel burst decorate). The old felt fold, hidden table layer, Over open list in the header and inline
+`ResultPanel` are gone; Over itself keeps its heading, links, People's Choice and podium awards. The mockup frames and
+`preview/m6-table-ui-*.png` renders predate #192 and still show the earlier proposals; LLD 7 wins on any disagreement.
+
+**Green felt (#194).** The app's felt now renders green (`bg-felt` / `--color-felt`) with the `--color-felt-edge` border
+as the mockup draws. The earlier bug joined the class name to a template interpolation so Tailwind emitted no `.bg-felt`
+rule; a class-name join guard and computed-colour e2e now pin it. The mockup frames and `preview/m6-table-ui-*.png` renders
+stay proposals and still show the earlier proposals; LLD 7 wins on any disagreement.
+
+**Scene gutters (#195).** The app uses the fluid 360 to 480 px box (`min(100%, clamp(22.5rem, 100% - 2rem, 30rem))`,
+the `.tbl` cell) with 15 px side gutters at 390 px, 16 px header padding (`px-4`) matching the screens' gutter, and
+`landscape:pr-4` on the landscape scene; `ResultScene` shares the same width cell. The mockup frames remain proposals and
+still show the earlier fixed width; LLD 7 wins on any disagreement.
+
+**Full-seat redesign (#196).** The live full seat (N 1 to 5) is now a transparent 80 by 120 px stack: a 40 px framed avatar
+tile (`SEAT_TILE_PX.full`; the viewer/spotlight ring sits on the tile), a 16 px name/score plate, a 2-line 10/12 px
+`bg-seat` caption bubble with the 6 px meter under a 2 px gap (36 px slot), and visible `bg-seat` Judge/Leader/Host chips
+wrapped in at most two 12 px rows plus a 1 px gap (25 px), with three 1 px gaps (`SEAT_LINES_PX` sums to 120). Slot
+coordinates, green/pool constants, the 360 px box contract and the compact 56 by 64 plate are unchanged; the full seat
+keeps `bg-seat` on each text surface because the outer box is transparent over the felt. The mockup frames and
+`preview/m6-table-ui-*.png` renders predate #196 and still show the earlier seats/proposals; LLD 7 wins on any disagreement.

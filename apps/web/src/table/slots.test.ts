@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { TALK_EMOTES } from "@dc/contracts";
 import fc from "fast-check";
+import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import * as slotsModule from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -119,6 +122,7 @@ describe("densityFor (G4, #179 cutover)", () => {
     expect(seatWidthCss("compact")).toBe("3.5rem");
     expect(seatHeightCss("compact")).toBe("4rem");
     expect(seatHeightCss("full")).toBe("7.5rem");
+    expect(SEAT_COMPACT_LINES_PX.meter).toBe(4);
   });
 });
 
@@ -190,8 +194,7 @@ describe("geometry (V7, #179)", () => {
   };
   const cssHeight = (density: Density): number => Number(/^([\d.]+)rem$/.exec(seatHeightCss(density))![1]) * 16;
   type Rect = { x0: number; y0: number; x1: number; y1: number };
-  const rects = (n: number, viewer: number, key: keyof typeof TABLE_BOX_PX): Rect[] => {
-    const box = TABLE_BOX_PX[key];
+  const rectsFor = (box: { w: number; h: number }, n: number, viewer: number): Rect[] => {
     const density = densityFor(n);
     const [w, h] = [cssWidth(density, box.w), cssHeight(density)];
     return layoutFor(n, viewer).map((p) => {
@@ -200,10 +203,62 @@ describe("geometry (V7, #179)", () => {
       return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
     });
   };
+  const rects = (n: number, viewer: number, key: keyof typeof TABLE_BOX_PX): Rect[] => rectsFor(TABLE_BOX_PX[key], n, viewer);
+  /** Gutter-guard violations (#195): box width vs viewport width, every seat of N 3 to 10 and every viewer slot at least 8 px clear. */
+  const gutterViolations = (box: { w: number; h: number }, viewportW: number): string[] => {
+    const gutter = (viewportW - box.w) / 2;
+    const problems: string[] = [];
+    if (gutter < 8) problems.push(`gutter ${gutter}`);
+    for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      for (const r of rectsFor(box, n, viewer)) {
+        if (gutter + r.x0 < 8) problems.push(`N=${n} viewer ${viewer} left ${gutter + r.x0}`);
+        if (viewportW - (gutter + r.x1) < 8) problems.push(`N=${n} viewer ${viewer} right ${viewportW - (gutter + r.x1)}`);
+      }
+    }
+    return problems;
+  };
   const KEYS = [["phone", "390x844"], ["narrow", "360x800"], ["tablet", "768x1024 (capped at 480)"], ["column", "1280x720 landscape column"]] as const;
 
-  test("G1 the boxes are square: phone 390, narrow 360, column 360, tablet capped at 480", () => {
-    expect(TABLE_BOX_PX).toEqual({ phone: { w: 390, h: 390 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } });
+  test("G1 the boxes are square: phone 360, narrow 360, column 360, tablet capped at 480", () => {
+    expect<Record<string, { w: number; h: number }>>(TABLE_BOX_PX).toEqual({ phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } });
+  });
+  // #195 (LLD 7 section 7.1a): the fluid box width min(100%, clamp(22.5rem, 100% - 2rem, 30rem)) floors at 360, caps at 480
+  // and leaves a side gutter below 392 px; it is one shared static token, the header is padded 16 px and landscape pads right.
+  test("G1/K1/K2 the scene box uses one fluid width token, the header has px-4 and the landscape root right padding (planted control fails)", () => {
+    const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
+    const slots = read("./slots.ts");
+    const scene = read("./TableScene.tsx");
+    const result = read("./ResultScene.tsx");
+    const css = read("../styles/index.css");
+    const oldCap = ["max-w-", "[30rem]"].join("");
+    expect(slots).toContain('"tbl col-start-1 row-start-3 justify-self-center landscape:col-start-2"');
+    expect(css).toContain("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))");
+    expect(scene).toContain("TABLE_BOX_CELL");
+    expect(scene).not.toContain(oldCap);
+    expect(result).toContain("TABLE_BOX_CELL");
+    expect(result).not.toContain(oldCap);
+    const headerLine = scene.split("\n").find((line) => line.includes("data-scene-header")) ?? "";
+    expect(headerLine).toContain("px-4");
+    const rootLine = scene.split("\n").find((line) => line.includes('"data-table-scene"')) ?? "";
+    expect(rootLine).toContain("landscape:pr-4");
+    // Planted control: the old fixed cap trips both the token and header pins.
+    const plantedScene = scene.replaceAll("TABLE_BOX_CELL", oldCap).replace(" px-4", "");
+    expect(plantedScene.includes("TABLE_BOX_CELL")).toBe(false);
+    expect(plantedScene).toContain(oldCap);
+    const plantedHeader = plantedScene.split("\n").find((line) => line.includes("data-scene-header")) ?? "";
+    expect(plantedHeader).not.toContain("px-4");
+  });
+  // G8 (#195; LLD 7 section 7.1a): at 390x844 the 360 px box gives a 15 px side gutter (>= 8 px) and every seat box of N 3 to 10
+  // and every viewer slot stays at least 8 px from both viewport edges after offsetting by the gutter.
+  test("G8 390x844: the 360 px phone box gives 15 px side gutters and every seat stays 8 px from both viewport edges", () => {
+    expect((390 - TABLE_BOX_PX.phone.w) / 2, "side gutter").toBe(15);
+    expect(gutterViolations(TABLE_BOX_PX.phone, 390)).toEqual([]);
+  });
+  test("G8 negative control: the old 390 px box leaves 0 gutter and N=5 seats within 8 px of the edges", () => {
+    const planted = gutterViolations({ w: 390, h: 390 }, 390);
+    expect(planted).toContain("gutter 0");
+    expect(planted.some((p) => p.startsWith("N=5 viewer 0 left"))).toBe(true);
+    expect(planted.some((p) => p.startsWith("N=5 viewer 0 right"))).toBe(true);
   });
   for (const [key, label] of KEYS) {
     test(`G2 ${label}: every N from 3 to 10 and every viewer slot has no overlap and stays inside the box`, () => {
@@ -217,20 +272,79 @@ describe("geometry (V7, #179)", () => {
       }
     });
   }
-  test("the full seat is clamped by its share of the box", () => {
+  test("#196 review: the full-seat ring is a 2 px inset pseudo-element inside the 40 px tile, adding no geometry outside the seat box", () => {
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    const shared = /\.ring-v::after,\s*\.ring-j::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(shared).toContain("position: absolute");
+    expect(shared).toContain("inset: 0");
+    expect(shared).toContain("box-shadow: inset 0 0 0 2px var(--color-ring-v)");
+    expect(css).toMatch(/\.ring-j::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--color-ring-j\)/);
+    // The inset ring's extent is the tile's own 40 px box, centred inside the full seat; the seat rects at N=5 on a 360 px box
+    // are already proven inside the box, so the ring cannot leave it either.
+    const tile = (slotsModule as unknown as { SEAT_TILE_PX?: { full: number } }).SEAT_TILE_PX?.full ?? 0;
+    expect(tile).toBe(40);
+    expect(tile).toBeLessThanOrEqual(SEAT_PX.w);
+    expect(tile).toBeLessThanOrEqual(SEAT_FRACTION * 360);
+    for (const r of rectsFor({ w: 360, h: 360 }, 5, 0)) expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= 360.01 && r.y1 <= 360.01).toBe(true);
+  });
+  test("V1 #196 the full seat is 80 by 120, min(5rem, 22%), 7.5rem tall; the tile interface is 40 full and 32 compact", () => {
+    expect(SEAT_PX as unknown as { w: number; h: number }).toEqual({ w: 80, h: 120 });
+    expect(SEAT_FRACTION).toBe(0.22);
+    expect(seatWidthCss("full")).toBe("min(5rem, 22%)");
+    expect(seatHeightCss("full")).toBe("7.5rem");
     expect(cssWidth("full", 360)).toBeLessThan(SEAT_PX.w);
     expect(cssWidth("full", 480)).toBe(SEAT_PX.w);
     expect(cssWidth("compact", 360)).toBe(SEAT_COMPACT_PX.w);
+    expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).toEqual({ full: 40, compact: 32 });
+    // Planted old-size controls: the superseded 92 px seat width and 24 px full tile are not the shipped values.
+    expect(SEAT_PX as unknown as { w: number; h: number }).not.toEqual({ w: 92, h: 120 });
+    expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).not.toEqual({ full: 24, compact: 32 });
+    expect(SEAT_COMPACT_LINES_PX.tile).toBe(32);
   });
-  test("the full seat's stacked lines (border and padding, three badges, name, score, three caption lines, gaps) fit the seat height", () => {
-    expect(Object.values(SEAT_LINES_PX).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(SEAT_PX.h);
-    expect(SEAT_LINES_PX.badges).toBeGreaterThanOrEqual(3 * 12 + 2); // three 12 px badges and the gaps between them
-    expect(Number(SEAT_LINES_PX.caption)).toBe(3 * 13);
+  test("V1 #196 the full-seat line model sums to 120 and the caption and badge arithmetic fits the 2-line 10/12 px model", () => {
+    expect(SEAT_LINES_PX as unknown as Record<string, number>).toEqual({ chrome: 0, caption: 36, tile: 40, plate: 16, badges: 25, gaps: 3 });
+    expect((Object.values(SEAT_LINES_PX) as number[]).reduce((a, b) => a + b, 0)).toBe(120);
+    const lines = SEAT_LINES_PX as unknown as Record<string, number>;
+    expect(lines["chrome"]).toBe(0);
+    expect(lines["tile"]).toBe(40);
+    expect(lines["plate"]).toBe(16);
+    expect(SEAT_PX.h).toBe(120);
+    expect(2 * 12 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
+    expect(2 * 12 + 4 + METER_PX.gap + METER_PX.h).toBe(SEAT_LINES_PX.caption); // two 12 px lines + 4 px padding + 2 gap + 6 meter = 36
+    expect(2 * 12 + 1).toBe(SEAT_LINES_PX.badges); // two 12 px badge rows and the 1 px gap = 25
   });
-  // #160 W9: the writing caption (two 13 px lines) plus the meter and its gap fit the caption slot that exists already.
-  test("W9 two caption lines and the meter fit the 39 px caption slot, so the full seat size is unchanged", () => {
-    expect(2 * 13 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
-    expect(SEAT_PX).toEqual({ w: 92, h: 120 });
+  // #160 W9, updated #196: two 12 px caption lines plus the meter fit the 36 px caption slot with the new 80x120 seat.
+  test("W9 two caption lines (10/12 px) and the meter fit the 36 px caption slot; the full seat is 80x120", () => {
+    expect(2 * 12 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
+    expect(SEAT_PX as unknown as { w: number; h: number }).toEqual({ w: 80, h: 120 });
+  });
+  test("FS1 #196 full seats N 1 to 5 at 360, 390 and 480 square boxes and all TABLE_BOX_PX keys fit inside with no overlap", () => {
+    const boxes = [360, 390, 480].map((w) => ({ w, h: w }));
+    for (const box of [...boxes, ...Object.values(TABLE_BOX_PX)]) for (let n = 1; n <= 5; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const all = rectsFor(box, n, viewer);
+      expect(all.length, `N=${n}`).toBe(n);
+      all.forEach((r, i) => {
+        expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= box.w + 0.01 && r.y1 <= box.h + 0.01, `box ${box.w} N=${n} viewer ${viewer} inside`).toBe(true);
+        for (const q of all.slice(i + 1)) expect(r.x0 <= q.x1 && q.x0 <= r.x1 && r.y0 <= q.y1 && q.y0 <= r.y1, `box ${box.w} N=${n} viewer ${viewer} overlap`).toBe(false);
+      });
+    }
+  });
+  test("FS1 #196 positive control: N=5 at 360 fits with positive side and vertical margins", () => {
+    const all = rectsFor({ w: 360, h: 360 }, 5, 0);
+    const side = Math.min(...all.map((r) => Math.min(r.x0, 360 - r.x1)));
+    const vertical = Math.min(...all.map((r) => Math.min(r.y0, 360 - r.y1)));
+    expect(side).toBeGreaterThan(3);
+    expect(side).toBeLessThan(4);
+    expect(vertical).toBeGreaterThan(0);
+  });
+  test("FS1 #196 negative control: the old 92x120 seat overflows the 360 box at N=5", () => {
+    const old = layoutFor(5, 0).map((p) => {
+      const cx = (p.x / 100) * 360, cy = (p.y / 100) * 360;
+      return { x0: cx - 46, y0: cy - 60, x1: cx + 46, y1: cy + 60 };
+    });
+    const out = old.filter((r) => r.x0 < -0.01 || r.y0 < -0.01 || r.x1 > 360.01 || r.y1 > 360.01);
+    expect(out.length).toBeGreaterThan(0);
+    expect(out.some((r) => r.x0 < 0)).toBe(true);
   });
   test("at 1280x720 the screen's green card ends above the result toast, and the table column fits under the header", () => {
     const m = MEASURED_1280x720;
@@ -242,19 +356,33 @@ describe("geometry (V7, #179)", () => {
   test("at 390x844 the green card is wholly under the toast at scroll 0, but scrolled to the top it ends above the toast", () => {
     const m = MEASURED_390x844;
     const cardH = m.greenBottom - m.greenTop;
+    // #195: the 360 px table ends at 380 px, so the card sits 104 px below it at 484 to 572; the toast stays 422 to 636.
+    expect<number>(m.header).toBe(20);
+    expect<number>(TABLE_BOX_PX.phone.h).toBe(360);
+    expect<number>(m.header + TABLE_BOX_PX.phone.h).toBe(380);
+    expect<number>(m.greenTop).toBe(484);
+    expect<number>(m.greenBottom).toBe(572);
+    expect<number>(m.greenTop).toBe(m.header + TABLE_BOX_PX.phone.h + 104);
     expect(cardH).toBe(MEASURED_1280x720.greenH);
     expect(Math.min(m.toastBottom, m.greenBottom) - Math.max(m.toastTop, m.greenTop)).toBe(cardH); // at scroll 0 the toast covers the whole card
     expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
     expect(cardH).toBeLessThan(m.toastTop); // scrolled to the top (0 to cardH) the card ends above the toast
     expect(cardH).toBeLessThan(m.viewportH - m.toastInset); // and so within the space above the bar
   });
+  test("T1 negative control: the stale 514/602 green-card numbers disagree with the 360 px box", () => {
+    const m = MEASURED_390x844;
+    expect(514).not.toBe(m.greenTop);
+    expect(602).not.toBe(m.greenBottom);
+    expect(m.header + TABLE_BOX_PX.phone.h + 104).toBe(m.greenTop);
+    expect(514 - m.header - TABLE_BOX_PX.phone.h).not.toBe(104);
+  });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     expect(source).toContain("landscape:grid-cols-[minmax(0,1fr)_22.5rem]");
     expect(source).toContain("aspect-square");
     expect(source).toContain("rounded-full");
-    expect(source).toContain("max-w-[30rem]");
-    expect(source).not.toContain("rounded-[50%]");
+    expect(source).toContain("TABLE_BOX_CELL");
+    expect(source).not.toContain("rounded-" + "[50%]");
     expect(source).not.toMatch(/TABLE_BOX_PX\.phone\.h|HEIGHT/);
     expect(Number(TABLE_BOX_PX.tablet.w)).toBe(30 * 16);
     expect(Number(TABLE_BOX_PX.column.w)).toBe(22.5 * 16);
@@ -464,5 +592,123 @@ describe("felt green card (G1, G2, #190)", () => {
     const oldFull = { width: GREEN_AREA_FULL_PX.w - 16, height: GREEN_AREA_FULL_PX.h - 16 };
     expect(Math.floor(oldFull.height / LINE_PX)).toBe(3);
     expect(greenLines("Dangerously affectionate", oldFull.width)).toBeGreaterThan(3);
+  });
+});
+
+// V4 (#196; LLD 7 section 7.1a, Seat model): every shipped full-seat caption wraps to at most two 10/12 px lines inside the
+// narrowest full-seat bubble (a 360 px table box), with a glyph model calibrated against real headless Chromium 10 px widths
+// in the app font stack; overlong text and the old horizontally padded bubble overflow. Badge chips wrap into at most two
+// 12 px rows with a 1 px gap to fit the 25 px slot.
+describe("full-seat caption and badge fit (V4, #196)", () => {
+  // Per-character widths measured in headless Chromium at 10 px with the app font stack (macOS system sans), each rounded up
+  // to the next 0.25 px; the summed per-character width is conservative over the shaped phrase width. Unknown glyphs get 10 px.
+  const CHAR_PX: Record<string, number> = {
+    " ": 3, "!": 3.25, ",": 3.25, "0": 6.5, "1": 5, "…": 8.25, "✓": 9,
+    A: 5.75, C: 7.5, D: 7.5, F: 6, G: 7.75, H: 7.75, J: 5.5, L: 6, N: 7.75, O: 8, P: 6.5, R: 6.75, T: 6.5, W: 10,
+    a: 5.75, c: 5.75, d: 6.5, e: 6, f: 3.75, g: 6.25, h: 6.25, i: 2.75, k: 5.75, l: 2.75, m: 9, n: 6, o: 6.25, p: 6.25,
+    r: 4, s: 5.5, t: 3.75, u: 6, v: 5.75, w: 8, x: 5.5, y: 5.75,
+  };
+  // Real shaped phrase widths from the same Chromium measurement, used to prove the glyph model never undercounts them.
+  const MEASURED_PHRASE_PX: Record<string, number> = {
+    "Joined": 32.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
+    "\u2713 Finished writing": 87.9248046875, "Thinking": 41.2939453125, "Played": 31.9970703125, "Choosing": 45.4296875,
+    "Waiting": 36.0302734375, "Dealt in next round": 91.240234375, "Left": 18.8671875, "Removed": 44.4140625,
+    "Left, card withdrawn": 98.7890625, "Removed, card withdrawn": 124.3359375, "Ha!": 16.4013671875, "Nice": 21.669921875,
+    "Ouch": 25.498046875, "Hmm\u2026": 33.33984375, "Hurry up": 42.138671875, "Good luck": 48.681640625, "Wow": 22.998046875,
+    "GG": 15.166015625, "Judge": 29.7509765625, "Leader": 33.0322265625, "Host": 22.6171875,
+  };
+  const charWidth = (ch: string): number => CHAR_PX[ch] ?? 10;
+  const textWidth = (text: string): number => [...text].reduce((sum, ch) => sum + charWidth(ch), 0);
+  const wrapLines = (text: string, width: number): number => {
+    let lines = 1;
+    let used = 0;
+    const space = charWidth(" ");
+    for (const word of text.split(" ")) {
+      const wordWidth = textWidth(word);
+      if (used > 0 && used + space + wordWidth <= width) {
+        used += space + wordWidth;
+        continue;
+      }
+      if (used > 0) {
+        lines++;
+        used = 0;
+      }
+      if (wordWidth <= width) {
+        used = wordWidth;
+        continue;
+      }
+      for (const ch of word) {
+        const w = charWidth(ch);
+        if (used > 0 && used + w > width) {
+          lines++;
+          used = 0;
+        }
+        used += w;
+      }
+    }
+    return lines;
+  };
+  const bubbleInner = Math.min(SEAT_PX.w, SEAT_FRACTION * 360); // 79.2 px: the caption bubble has no horizontal padding
+  const OLD_BUBBLE_INNER = bubbleInner - 8; // the old px-1 on both sides
+  const captions = [
+    t("table.joined"),
+    t("table.writing"),
+    t("table.writingCount", { saved: 10, target: 10 }),
+    t("table.finished"),
+    "\u2713 " + t("table.finished"),
+    t("table.thinking"),
+    t("table.played"),
+    t("table.choosing"),
+    t("table.waiting"),
+    t("table.dealtNext"),
+    t("table.left"),
+    t("table.removed"),
+    t("table.leftWithdrawn"),
+    t("table.removedWithdrawn"),
+    ...TALK_EMOTES,
+  ];
+  test("the wrap model is calibrated conservatively against measured headless Chromium 10 px widths", () => {
+    for (const caption of captions) {
+      expect(MEASURED_PHRASE_PX[caption], caption).toBeDefined();
+      expect(textWidth(caption), caption).toBeGreaterThanOrEqual(MEASURED_PHRASE_PX[caption]!);
+    }
+  });
+  test("every shipped full-seat caption wraps to at most two lines at 10/12 px; the longest are pinned at two", () => {
+    expect(bubbleInner).toBeCloseTo(79.2, 5);
+    for (const caption of captions) expect(wrapLines(caption, bubbleInner), caption).toBeLessThanOrEqual(2);
+    for (const pinned of ["Removed, card withdrawn", "Dealt in next round", "\u2713 Finished writing"]) {
+      expect(captions, pinned).toContain(pinned);
+      expect(wrapLines(pinned, bubbleInner), `pinned ${pinned}`).toBe(2);
+    }
+    expect(wrapLines("Hmm\u2026", bubbleInner)).toBeLessThanOrEqual(2);
+  });
+  test("negative controls: the old 71.2 px padded bubble clips Removed, card withdrawn to three lines and an overlong caption overflows the new bubble", () => {
+    expect(wrapLines("Removed, card withdrawn", bubbleInner)).toBe(2);
+    expect(wrapLines("Removed, card withdrawn", OLD_BUBBLE_INNER)).toBeGreaterThan(2);
+    expect(wrapLines("Removed, card withdrawn and dealt in next round", bubbleInner)).toBeGreaterThan(2);
+  });
+  test("judge, leader and host chips wrap into two 12 px rows plus a 1 px gap in the 25 px badge slot", () => {
+    const chipWidth = (text: string) => textWidth(text) + 8; // px-1 on both sides, no vertical border
+    const rows = (widths: number[]): number => {
+      let count = 1;
+      let used = 0;
+      for (const w of widths) {
+        if (used === 0) used = w;
+        else if (used + 1 + w <= bubbleInner) used += 1 + w;
+        else {
+          count++;
+          used = w;
+        }
+      }
+      return count;
+    };
+    const chips = [t("table.judge"), t("standings.leader"), t("table.host")].map(chipWidth);
+    expect(rows(chips)).toBe(2);
+    expect(rows(chips) * 12 + (rows(chips) - 1)).toBe(25);
+    expect(rows(chips) * 12 + (rows(chips) - 1)).toBeLessThanOrEqual(SEAT_LINES_PX.badges);
+    expect(SEAT_LINES_PX.badges as number).toBe(25);
+    for (const subset of [[chips[0]!], [chips[1]!], [chips[2]!], [chips[0]!, chips[1]!], [chips[1]!, chips[2]!], [chips[0]!, chips[2]!], [chips[2]!, chips[0]!]]) {
+      expect(rows(subset)).toBeLessThanOrEqual(2);
+    }
   });
 });

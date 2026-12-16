@@ -1,13 +1,18 @@
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
-import { createGame, expectPlayers, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
 
+/** #196: wait until no CSS/WAAPI animation runs (avatars are still under reduced motion), so reads and shots are settled. */
+const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
+
 test("four seats fit the table at both viewports and pass axe in both schemes", async ({ page, device }) => {
+  // #196 slice-gate fix: the 120 px full-seat stack fits exactly, so geometry reads must not race the idle avatar-bob animation.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const [ana, sam, lee] = [await device(), await device(), await device()];
@@ -17,13 +22,14 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
   await expect(page.locator("[data-table-scene]")).toBeVisible();
   const seats = page.locator("ol[aria-label='Seats at the table'] > li");
   await expect(seats).toHaveCount(4);
+  await settled(page);
   // The project's own viewport, then a 360 px phone: the side seats of four must stay inside the box and the page.
   const fits = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
     for (const seat of await seats.all()) {
       // Nothing inside a seat may be clipped: badges, name, score and caption all fit (the three-badge worst case is the
-      // same box, since the badge column reserves three rows).
+      // same box; the #196 full-seat badge area wraps chips into at most two rows inside SEAT_LINES_PX.badges 25 px).
       expect(await seat.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), "seat content is clipped").toBe(true);
       const b = (await seat.boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(box.x - 1);
@@ -169,6 +175,60 @@ test("the felt is a circle at 390x844 and 1280x720", async ({ page }, testInfo) 
   }
 });
 
+// #194 (LLD 7 sections 7.1a, 9.1, 11.3): the felt surface renders the felt token green (light rgb(47, 107, 74), dark
+// rgb(35, 82, 56)) with the felt-edge border at 390x844 for N=3 full, N=6 compact and N=10 compact, in light and dark.
+// 390x844 viewport screenshots are attached for the slice-gate human eye check (no pixel-diff gate, ruling Q4a), and
+// scan() runs axe in both schemes. Written red at the base (bg-felt has no CSS rule, so the fill is transparent); the
+// Chromium run is the slice gate.
+test("felt surface renders the felt tokens at 390x844 for N=3, 6 and 10 in light and dark (#194)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+  const joined = ["Maya"];
+  const tokens = {
+    light: { fill: "rgb(47, 107, 74)", edge: "rgb(20, 54, 38)" },
+    dark: { fill: "rgb(35, 82, 56)", edge: "rgb(11, 32, 22)" },
+  } as const;
+  const check = async (count: number) => {
+    await expectPlayers(page, joined);
+    await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
+    const surface = page.locator("[data-felt-surface]");
+    await expect(surface).toBeVisible();
+    for (const scheme of ["light", "dark"] as const) {
+      await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+      const read = await surface.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { fill: style.backgroundColor, edge: style.borderTopColor };
+      });
+      expect(read.fill, `${count} seats ${scheme} felt fill`).toBe(tokens[scheme].fill);
+      expect(read.edge, `${count} seats ${scheme} felt edge`).toBe(tokens[scheme].edge);
+      const shot = testInfo.outputPath(`felt-${count}-${scheme}-390x844.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`felt ${count} seats ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+    await scan(page, `felt ${count} seats at 390x844`);
+  };
+  for (const name of names.slice(0, 2)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(3);
+  for (const name of names.slice(2, 5)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(6);
+  for (const name of names.slice(5)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(10);
+});
+
 // A4 (#180): with reduced motion every avatar is one still frame: no animation class, no one-shot and no running animation.
 test("reduced motion draws every avatar as one still frame and runs no animation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -230,6 +290,8 @@ test("reduced motion keeps thinking and played-waiting poses as still frames wit
 // E2 (#179): six and ten players draw compact plates at 360x800: no clipped plate, no overlap, nothing wider than the viewport, axe in both schemes.
 test("six and ten compact seats fit a 360 px phone and pass axe in both schemes", async ({ page, device }) => {
   test.setTimeout(240_000);
+  // #196 slice-gate fix: measure the static 32 px compact layout, not the animated idle tile.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
@@ -240,6 +302,7 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
     const seats = page.locator("ol[aria-label='Seats at the table'] > li");
     await expect(seats).toHaveCount(count);
     await expect(page.locator("ol[aria-label='Seats at the table'] > li[data-density='compact']")).toHaveCount(count);
+    await settled(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
     const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
@@ -255,6 +318,9 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
       expect(tile.y, "avatar tile outside plate").toBeGreaterThanOrEqual(b.y - 0.5);
       expect(tile.x + tile.width, "avatar tile outside plate").toBeLessThanOrEqual(b.x + b.width + 0.5);
       expect(tile.y + tile.height, "avatar tile outside plate").toBeLessThanOrEqual(b.y + b.height + 0.5);
+      // #196: the compact plate keeps its 32 px framed tile.
+      expect(tile.width, "compact avatar tile width").toBeCloseTo(32, 0);
+      expect(tile.height, "compact avatar tile height").toBeCloseTo(32, 0);
       for (const q of rects) expect(b.x < q.x + q.width - 0.5 && q.x < b.x + b.width - 0.5 && b.y < q.y + q.height - 0.5 && q.y < b.y + b.height - 0.5, "plates overlap").toBe(false);
       rects.push(b);
     }
@@ -363,6 +429,58 @@ test("G2/G3 felt green card at 390x844 N=4: radii, unclipped text, unchanged scr
   await assertFeltGreenAt390x844(page, testInfo, "full", "N4");
 });
 
+// #192: the over base on a real browser is the single-layer result scene in the table box: no felt/seats, ended note,
+// aria-hidden podium, accessible ranked list, no horizontal overflow and axe in both schemes (the FINISHED path with the
+// winning card and owner is covered by scenes MO25; this ENDED case needs no judged round).
+test("over result scene fits at 390x844 and passes axe in both schemes (#192)", async ({ page, device }, testInfo) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const others: Page[] = [];
+  for (const name of ["Ana", "Sam"]) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(page.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  await openHostConsole(page);
+  await page.getByRole("button", { name: "End game" }).click();
+  await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
+  const ana = others[0]!;
+  await ana.setViewportSize({ width: 390, height: 844 });
+  await expect(ana.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
+  const result = ana.locator('[data-result-scene][data-phase="ended"]');
+  await expect(result).toBeVisible();
+  await expect(result).toContainText("The host ended this game");
+  await expect(result).not.toContainText("Winner:");
+  await expect(result.locator("[data-result-card], [data-winner-owner], [data-card]")).toHaveCount(0);
+  await expect(ana.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
+  expect(await ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal scroll on the over result").toBe(true);
+  await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
+  await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
+  await expect(result.locator("[data-result-row] [data-score]")).toHaveCount(3);
+  // #195: ResultScene sits in the same 360 px cell at 390x844, leaving 15 px side gutters, and the strip keeps its 16 px padding.
+  const resultBox = (await result.boundingBox())!;
+  expect(Math.abs(resultBox.width - 360), `over result cell width ${resultBox.width}`).toBeLessThanOrEqual(1);
+  expect(resultBox.x, "over result left gutter").toBeGreaterThanOrEqual(8);
+  expect(390 - (resultBox.x + resultBox.width), "over result right gutter").toBeGreaterThanOrEqual(8);
+  const stripLeft = await ana.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
+    const text = strip === null ? null : document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
+    if (text === null) return null;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect().left;
+  });
+  expect(stripLeft, "over strip text").not.toBeNull();
+  expect(stripLeft!, "over strip left gutter").toBeGreaterThanOrEqual(8);
+  await scan(ana, "over result scene 390x844");
+  const shot = testInfo.outputPath("over-result-390x844.png");
+  await ana.screenshot({ path: shot });
+  await testInfo.attach("over result scene at 390x844", { path: shot, contentType: "image/png" });
+});
+
 test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, unchanged screen banner, screenshots and axe", async ({ page, device }, testInfo) => {
   test.slow();
   test.setTimeout(300_000);
@@ -380,4 +498,284 @@ test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, unch
   for (const p of [page, ...others]) await writeCards(p);
   await page.setViewportSize({ width: 390, height: 844 });
   await assertFeltGreenAt390x844(page, testInfo, "compact", "N10");
+});
+
+// #195 (LLD 7 section 7.1a): at 390x844 the scene box is 360 px square, so the strip text (16 px padding), the felt and every
+// seat of N 3 to 10 keep at least 8 px side gutters with no sideways scroll; the fluid width is 360 at 390 and 360, 480 at 768.
+test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  for (const [width, expected] of [[390, 360], [360, 360], [768, 480]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator("[data-felt]")).toBeVisible();
+    const box = (await page.locator("[data-felt]").boundingBox())!;
+    expect(Math.abs(box.width - expected), `lobby felt width at ${width}`).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}`).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+  const joined = ["Maya"];
+  for (let count = 3; count <= 10; count++) {
+    while (joined.length < count) {
+      const name = names[joined.length - 1]!;
+      await joinByCode(await device(), game.code, name);
+      joined.push(name);
+    }
+    await expectPlayers(page, joined);
+    await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
+    const read = await page.evaluate(() => {
+      const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
+      let stripLeft: number | null = null;
+      if (strip !== null) {
+        const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
+        if (text !== null) {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          stripLeft = range.getBoundingClientRect().left;
+        }
+      }
+      const boxOf = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      };
+      const felt = document.querySelector("[data-felt]");
+      const surface = document.querySelector("[data-felt-surface]");
+      return {
+        width: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        stripLeft,
+        felt: felt === null ? null : boxOf(felt),
+        surface: surface === null ? null : boxOf(surface),
+        seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(boxOf),
+      };
+    });
+    expect(read.scrollWidth, `N=${count} no sideways scroll`).toBeLessThanOrEqual(read.width);
+    expect(read.stripLeft, `N=${count} strip text`).not.toBeNull();
+    expect(read.stripLeft!, `N=${count} strip left`).toBeGreaterThanOrEqual(8);
+    expect(read.felt, `N=${count} felt`).not.toBeNull();
+    expect(read.surface, `N=${count} surface`).not.toBeNull();
+    for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
+      expect(box.left, `N=${count} ${nameOf} left`).toBeGreaterThanOrEqual(8);
+      expect(read.width - box.right, `N=${count} ${nameOf} right`).toBeGreaterThanOrEqual(8);
+    }
+    expect(read.seats).toHaveLength(count);
+    read.seats.forEach((box, i) => {
+      expect(box.left, `N=${count} seat ${i} left`).toBeGreaterThanOrEqual(8);
+      expect(read.width - box.right, `N=${count} seat ${i} right`).toBeGreaterThanOrEqual(8);
+    });
+    if (count === 3 || count === 10) {
+      const shot = testInfo.outputPath(`gutter-${count}-390x844.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`gutter ${count} seats at 390x844`, { path: shot, contentType: "image/png" });
+    }
+  }
+});
+
+// #195 (LLD 7 section 7.1a): at 844x390 landscape the N=4 table column keeps 16 px on the right (landscape:pr-4) and the strip,
+// felt, surface and every seat keep at least 8 px horizontal clearance from the left/right viewport edges with no sideways
+// scroll. Vertical scrolling is the known landscape-phone limit (#206/6.12), so vertical viewport-edge clearance is not asserted.
+test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 px clear (#195)", async ({ page, device }) => {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  for (const name of ["Ana", "Sam", "Lee"]) await joinByCode(await device(), game.code, name);
+  await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(4);
+  const read = await page.evaluate(() => {
+    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
+    let stripLeft: number | null = null;
+    if (strip !== null) {
+      const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
+      if (text !== null) {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        stripLeft = range.getBoundingClientRect().left;
+      }
+    }
+    const boxOf = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width };
+    };
+    const felt = document.querySelector("[data-felt]");
+    const surface = document.querySelector("[data-felt-surface]");
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      stripLeft,
+      felt: felt === null ? null : boxOf(felt),
+      surface: surface === null ? null : boxOf(surface),
+      seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(boxOf),
+    };
+  });
+  expect(read.scrollWidth).toBeLessThanOrEqual(read.width);
+  expect(read.stripLeft).not.toBeNull();
+  expect(read.stripLeft!).toBeGreaterThanOrEqual(8);
+  expect(read.felt).not.toBeNull();
+  expect(read.surface).not.toBeNull();
+  expect(Math.abs(read.felt!.width - 360)).toBeLessThanOrEqual(1);
+  expect(Math.abs((read.width - read.felt!.right) - 16), "landscape right gutter").toBeLessThanOrEqual(1);
+  for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
+    expect(box.left, `${nameOf} left`).toBeGreaterThanOrEqual(8);
+    expect(read.width - box.right, `${nameOf} right`).toBeGreaterThanOrEqual(8);
+  }
+  expect(read.seats).toHaveLength(4);
+  read.seats.forEach((box, i) => {
+    expect(box.left, `seat ${i} left`).toBeGreaterThanOrEqual(8);
+    expect(read.width - box.right, `seat ${i} right`).toBeGreaterThanOrEqual(8);
+  });
+});
+
+// #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a
+// transparent 80x120 stack with a 40 px framed avatar tile, leaves the felt clear at the midpoints between adjacent seat
+// centres, shows the Joined caption and Host badge as visible text, attaches six viewport screenshots for the slice-gate
+// human eye check (no pixel-diff gate, Q4a) and passes axe in both schemes. Written red at the base; Chromium is the slice gate.
+test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent outer, 40 px avatar, felt between seats, text, screenshots and axe (#196)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const names = ["Ana", "Sam", "Lee", "Kai"];
+  const joined = ["Maya"];
+  for (let count = 3; count <= 5; count++) {
+    while (joined.length < count) {
+      const name = names[joined.length - 1]!;
+      await joinByCode(await device(), game.code, name);
+      joined.push(name);
+    }
+    await expectPlayers(page, joined);
+    const seats = page.locator("ol[aria-label='Seats at the table'] > li");
+    await expect(seats).toHaveCount(count);
+    await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(count);
+    await settled(page);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+      const read = await page.evaluate(() => {
+        const seatEls = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+        const rect = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        const surfaces: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+        for (const seat of seatEls) {
+          for (const el of seat.querySelectorAll("[data-seat-tile], [data-caption], [data-badges]")) surfaces.push(rect(el));
+          const name = seat.querySelector("[data-seat-name]");
+          if (name?.parentElement) surfaces.push(rect(name.parentElement));
+        }
+        const centers = seatEls.map((seat) => {
+          const r = seat.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        });
+        const midpoints = centers.map((a, i) => {
+          const b = centers[(i + 1) % centers.length]!;
+          return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        });
+        const covers = (p: { x: number; y: number }, r: { left: number; top: number; right: number; bottom: number }) =>
+          p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+        return {
+          outer: seatEls.map((seat) => {
+            const s = getComputedStyle(seat);
+            return { background: s.backgroundColor, borders: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth] };
+          }),
+          avatars: seatEls.map((seat) => {
+            const r = seat.querySelector("[data-avatar]")!.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          }),
+          midpointsCoveredBySurface: midpoints.filter((p) => surfaces.some((r) => covers(p, r))).length,
+          midpointsCoveredBySeat: midpoints.filter((p) => {
+            const el = document.elementFromPoint(p.x, p.y);
+            return el !== null && el.closest("[data-seat]") !== null;
+          }).length,
+          captions: seatEls.map((seat) => seat.querySelector("[data-caption]")?.textContent ?? ""),
+        };
+      });
+      for (const [i, outer] of read.outer.entries()) {
+        expect(outer.background, `${count} seats ${scheme} seat ${i} background`).toBe("rgba(0, 0, 0, 0)");
+        expect(outer.borders, `${count} seats ${scheme} seat ${i} border`).toEqual(["0px", "0px", "0px", "0px"]);
+      }
+      expect(read.avatars).toHaveLength(count);
+      for (const a of read.avatars) {
+        expect(a.width, `${count} seats ${scheme} avatar width`).toBeCloseTo(40, 0);
+        expect(a.height, `${count} seats ${scheme} avatar height`).toBeCloseTo(40, 0);
+      }
+      expect(read.midpointsCoveredBySurface, `${count} seats ${scheme} felt clear between seats`).toBe(0);
+      expect(read.midpointsCoveredBySeat, `${count} seats ${scheme} no seat at midpoints`).toBe(0);
+      expect(read.captions).toEqual(Array.from({ length: count }, () => "Joined"));
+      await expect(page.locator("[data-seat] [data-badge='host']")).toHaveText("Host");
+      await expect(page.locator("[data-seat] [data-badge='host']")).toBeVisible();
+      await expect(page.locator("[data-seat] [data-caption]").first()).toBeVisible();
+      const shot = testInfo.outputPath(`full-seat-${count}-${scheme}-390x844.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`full seats ${count} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+    await scan(page, `full seats ${count} at 390x844`);
+  }
+});
+
+// #196 (FS2 A): one real scored N=3 round at 390x844 shows Judge, Leader, Host and the caption as visible text on full seats,
+// attaches a viewport screenshot for the slice-gate eye check and passes axe in both schemes.
+test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full seats with screenshot and axe (#196)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const ana = await device();
+  const sam = await device();
+  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
+  const pages = [page, ana, sam];
+  for (const p of pages) {
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.emulateMedia({ reducedMotion: "reduce" });
+  }
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+  }
+  let judge: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+  await expect(card).toBeEnabled({ timeout: 30_000 });
+  await card.click();
+  const pick = judge!.getByRole("button", { name: /^Pick "/ });
+  await expect(pick).toBeEnabled({ timeout: 30_000 });
+  await pick.click();
+  // The winner gains one point (Leader badge) and target 2 keeps the game live; dismiss the result toast before the shot.
+  await expect.poll(async () => page.locator("[data-seat] [data-badge='leader']").count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+  for (const p of pages) await dismissResult(p);
+  await expect(page.locator("[data-result]")).toHaveCount(0, { timeout: 5000 });
+  await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(3);
+  await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(3);
+  for (const [kind, text] of [["judge", "Judge"], ["leader", "Leader"], ["host", "Host"]] as const) {
+    const badge = page.locator(`[data-seat] [data-badge='${kind}']`);
+    await expect(badge).toHaveCount(1);
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText(text);
+  }
+  const captions = page.locator("[data-seat] [data-caption]");
+  await expect(captions).toHaveCount(3);
+  for (const caption of await captions.all()) {
+    await expect(caption).toBeVisible();
+    expect((await caption.textContent())?.trim().length ?? 0).toBeGreaterThan(0);
+  }
+  await settled(page);
+  const shot = testInfo.outputPath("scored-round-3-390x844.png");
+  await page.screenshot({ path: shot });
+  await testInfo.attach("scored round N=3 at 390x844", { path: shot, contentType: "image/png" });
+  await scan(page, "scored round N=3 at 390x844");
 });

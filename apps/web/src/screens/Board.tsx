@@ -1,17 +1,17 @@
 // The read-only Board (LLD 7 sections 7.1, 7.2): a spectator or an unseated host after the lobby. No hand, no reveal,
-// no vote and no host controls; the result panel is the same one seated players get.
+// no vote and no host controls; the result panel is the same one seated players get. The over base's ResultScene carries
+// the winner line and final standings, so the Board has no duplicate Winner line (#192).
 import { Link } from "wouter";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, PauseReason, useLiveView, playerName } from "./roundUi";
+import { GreenCard, JudgeLine, PauseReason, useLiveView } from "./roundUi";
 import { packLine } from "./gameLabels";
 
 export function Board() {
   const view = useLiveView();
   const unavailable = useGame((s) => s.spectatorUnavailable);
   if (!view && !unavailable) return null;
-  const winner = view === null ? null : playerName(view, view.winnerId);
   return (
     <Screen id="board">
       <Title>{t("round.spectating")}</Title>
@@ -27,7 +27,6 @@ export function Board() {
               <GreenCard view={view} />
             </>
           )}
-          {winner !== null && <p>{t("over.winner", { name: winner })}</p>}
         </>
       )}
       <Note><Link href="/" className="inline-flex min-h-11 items-center underline">{t("home.back")}</Link></Note>

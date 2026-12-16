@@ -274,6 +274,9 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
       { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
       { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
     ]);
+    // A mid-game round result keeps the lift and tick only: owner naming and the pixel burst are the final FINISHED result.
+    expect(kinds(plan)).not.toContain("winnerOwner");
+    expect(kinds(plan)).not.toContain("winnerBurst");
     // Seat 3 fell from 3 to 0 (its points left with it): a fall is never a win and never ticks.
     expect(all(plan).some((m) => m.kind === "scoreTick" && (m as { id: string }).id === pid(3))).toBe(false);
     expect(all(plan).some((m) => m.kind === "scoreTick" && (m as { id: string }).id === judge)).toBe(false);
@@ -283,6 +286,8 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
   });
   test("a winner card that was not in the previous view's reveal is no lift, and no previous view is no plan", () => {
     expect(kinds(planMotion(prev, next, doc("c_zzzzzzzzzz")))).not.toContain("winnerLift");
+    expect(kinds(planMotion(prev, next, doc("c_zzzzzzzzzz")))).not.toContain("winnerOwner");
+    expect(kinds(planMotion(prev, next, doc("c_zzzzzzzzzz")))).not.toContain("winnerBurst");
     expect(planMotion(null, next, doc(won))).toEqual([]);
     expect(planMotion(prev, prev, doc(won))).toEqual([]);
   });
@@ -339,8 +344,9 @@ describe("departure and dissolve (V6)", () => {
     expect(kindsNow.filter((k) => k === "departFade")).toHaveLength(2);
     expect(kindsNow.filter((k) => k === "dissolve")).toHaveLength(1);
   });
-  test("the step order is departure, scene, result, green, deal, pool, reveal, fold", () => {
-    expect(STEP_ORDER).toEqual(["departure", "scene", "result", "green", "deal", "pool", "reveal", "fold"]);
+  test("the step order is departure, scene, result, green, deal, pool, reveal (no fold)", () => {
+    expect(STEP_ORDER).toEqual(["departure", "scene", "result", "green", "deal", "pool", "reveal"]);
+    expect(STEP_ORDER).not.toContain("fold");
     const before = view({ ...JUDGING, played: [0] });
     const after = view({ ...SUBMITTING, played: [0, 1, 3], departed: [4] });
     expect(planMotion(before, after).map((s) => s.step)).toEqual(["departure", "scene", "pool"]);
@@ -390,49 +396,74 @@ describe("displacement at ten seats (V4)", () => {
   });
 });
 
-// V6 (#165; LLD 7 section 7.1a, Scenes over): FINISHED plays the last result, then exactly one fold; ENDED folds directly.
-describe("the over fold (V6)", () => {
-  const fold = { kind: "fold", delay: 0, duration: 400, easing: "ease-out" } as const;
+// V3, V6 (#192; LLD 7 section 7.1a, Scenes over and result): FINISHED from PLAYING with a resolving round plays one 750 ms
+// result step (lift, owner, burst, tick) with no fold and no scene fade; ENDED, first/cached and later/re-delivered over
+// views and FINISHED -> ENDED play nothing.
+describe("the final result motion (V3, V6)", () => {
   const winning = (phase: "FINISHED" | "ENDED", resolved: number) => view({ n: 5, phase }, { resolved });
-  test("FINISHED from PLAYING with a resolving round plays the result step, then one fold, and no scene fade", () => {
+  const doc = (winnerCardId: string) => roundDoc(2, { winnerCardId, winnerId: pid(0) });
+  test("FINISHED from PLAYING with a resolving round emits lift, owner, burst and tick in one 750 ms result step, no fold/fade", () => {
     const before = view({ ...JUDGING, played: [0, 2, 3], scores: { 0: 0, 3: 3 } }, { resolved: 1 });
-    // The winner's score rises with the pick, so the result step is the lift plus the tick, as on a real finish.
     const after = { ...(winning("FINISHED", 2) as Live), players: (before as Live).players.map((p) => (p.id === pid(0) ? { ...p, score: 1 } : p)) };
     const won = revealIds(before)[0]!;
     const plan = planMotion(before, after, roundDoc(2, { winnerCardId: won, winnerId: pid(0) }));
-    expect(plan.map((s) => s.step)).toEqual(["result", "fold"]);
-    expect(kinds(plan).filter((k) => k === "fold")).toHaveLength(1);
-    expect(all(plan).at(-1)).toEqual(fold);
+    expect(plan.map((s) => s.step)).toEqual(["result"]);
+    expect(plan[0]!.step).toBe("result");
+    expect(stepMs(plan[0]!)).toBe(750);
+    expect(planMs(plan)).toBe(750);
+    expect(all(plan)).toEqual([
+      { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
+      { kind: "winnerBurst", submissionId: won, delay: 0, duration: 300, easing: "ease-out" },
+      { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
+    ]);
+    expect(kinds(plan)).not.toContain("fold");
     expect(kinds(plan)).not.toContain("fade");
-    expect(planMs(plan)).toBe(750 + 400);
     expect(planMs(capPlan(plan))).toBeLessThanOrEqual(CAP_MS);
+    // Plan tokens carry ids, timing and kinds only: never names or card text.
+    expect(JSON.stringify(plan)).not.toContain("Name");
+    expect(JSON.stringify(plan)).not.toContain("Winning");
+    expect(JSON.stringify(plan)).not.toContain("Green");
+    expect(JSON.stringify(plan)).not.toContain(HAND_MARKER);
   });
-  test("a FINISHED view whose resolved did not rise folds alone", () => {
-    expect(all(planMotion(view({ ...SUBMITTING }), winning("FINISHED", 1)))).toEqual([fold]);
+  test("without the round doc the FINISHED result still ticks but skips lift, owner and burst", () => {
+    const before = view({ ...JUDGING, played: [0, 2, 3], scores: { 0: 0, 3: 3 } }, { resolved: 1 });
+    const after = { ...(winning("FINISHED", 2) as Live), players: (before as Live).players.map((p) => (p.id === pid(0) ? { ...p, score: 1 } : p)) };
+    expect(all(planMotion(before, after))).toEqual([{ kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" }]);
   });
-  test("ENDED folds directly with no result, even when resolved rose", () => {
+  test("a winner card not in the previous reveal gets no lift, owner or burst; the tick still plays", () => {
+    const before = view({ ...JUDGING, played: [0, 2, 3] }, { resolved: 1 });
+    const after = winning("FINISHED", 2);
+    const plan = planMotion(before, after, doc("c_zzzzzzzzzz"));
+    expect(kinds(plan)).not.toContain("winnerLift");
+    expect(kinds(plan)).not.toContain("winnerOwner");
+    expect(kinds(plan)).not.toContain("winnerBurst");
+  });
+  test("a FINISHED view whose resolved did not rise plans nothing", () => {
+    expect(planMotion(view({ ...SUBMITTING }), winning("FINISHED", 1))).toEqual([]);
+  });
+  test("ENDED has no result motions, even when resolved rose and a doc exists", () => {
     const before = view({ ...JUDGING, played: [0, 2, 3], scores: { 3: 3 } }, { resolved: 1 });
     const after = winning("ENDED", 2);
     const plan = planMotion(before, after, roundDoc(2, { winnerCardId: revealIds(before)[0]! }));
-    expect(plan.map((s) => s.step)).toEqual(["fold"]);
-    expect(all(plan)).toEqual([fold]);
+    expect(plan).toEqual([]);
+    expect(kinds(plan)).not.toContain("fold");
+    expect(kinds(plan)).not.toContain("fade");
   });
-  test("fold is the last step; a distinct later view of the same over phase plans nothing", () => {
-    expect(STEP_ORDER.at(-1)).toBe("fold");
+  test("a first/cached over view is the baseline: no plan even with resolved or a doc", () => {
+    expect(planMotion(null, winning("FINISHED", 3), roundDoc(3))).toEqual([]);
+    expect(planMotion(null, winning("ENDED", 2), roundDoc(2))).toEqual([]);
+  });
+  test("a distinct later/re-delivered view of the same over phase plans nothing", () => {
     const finished = winning("FINISHED", 3);
-    // A distinct view (a new version, same content), not the same object twice: the one-shot check has to survive a re-render.
     const again = { ...(finished as Live), version: 10 } as Live;
     expect(planMotion(finished, again)).toEqual([]);
     expect(planMotion(winning("ENDED", 2), { ...(winning("ENDED", 2) as Live), version: 11 } as Live)).toEqual([]);
-    expect(planMotion(view({ ...SUBMITTING }), winning("FINISHED", 1)).map((s) => s.step)).toEqual(["fold"]);
   });
-  // Review 4909325222: FINISHED -> ENDED (the host ends a finished game) is not "entering" the over base. A second fold would
-  // tween the already-hidden felt from opacity 1 and pop it back for 400 ms, so the fold is keyed on the entry only.
-  test("FINISHED to ENDED plans nothing: no second fold, no fade, no pop of the hidden felt", () => {
+  test("FINISHED to ENDED plans nothing: no result, no fade, no fold", () => {
     const finished = { ...(winning("FINISHED", 3) as Live), players: (winning("FINISHED", 3) as Live).players.map((p) => (p.id === pid(0) ? { ...p, score: 2 } : p)) };
     const ended = { ...(finished as Live), phase: "ENDED", resolved: 4, version: 10, winnerId: null } as Live;
     expect(planMotion(finished, ended, roundDoc(4, { winnerCardId: revealIds(finished)[0] ?? "c_zzzzzzzzzz" }))).toEqual([]);
-    expect(kinds(planMotion(finished, ended))).not.toContain("fold");
   });
   test("a later over view plays no lift and no card motion, even when resolved rises", () => {
     const base = view({ ...JUDGING, played: [0, 2, 3] }, { resolved: 3 }) as Live;
@@ -447,7 +478,8 @@ describe("the over fold (V6)", () => {
     expect(kinds(plan)).not.toContain("poolArrive");
     expect(kinds(plan)).not.toContain("revealFlip");
     expect(kinds(plan)).not.toContain("winnerLift");
-    expect(kinds(plan)).not.toContain("fold");
+    expect(kinds(plan)).not.toContain("winnerOwner");
+    expect(kinds(plan)).not.toContain("winnerBurst");
   });
 });
 
@@ -509,21 +541,24 @@ const WHITELIST = new Set([
 describe("reads only the whitelist (MO8)", () => {
   test("a recording proxy over both views sees only whitelist paths, across the scenario views", () => {
     const reads: Reads = new Set();
+    const judging = view({ ...JUDGING, played: [0, 1, 3] });
     const pairs: Array<[GameViewLoose, GameViewLoose]> = [
       [view({ ...PLAYING, viewerSubmitted: true }, { round: green("c_green00001", 1) }), view(PLAYING, { hand: 7, round: green("c_green00002", 2) })],
       [view({ n: 4, phase: "WRITING", saved: { 1: 1 } }), view({ n: 5, phase: "WRITING", saved: { 1: 4 } })],
       [view({ n: 3, phase: "LOBBY" }), view({ n: 4, phase: "LOBBY" })],
       [view(PLAYING), view({ ...PLAYING, roundPhase: "JUDGING" })],
       [view({ ...SUBMITTING, played: [0] }), view({ ...SUBMITTING, played: [0, 1, 3], departed: [4] })],
-      [view({ ...JUDGING, played: [0, 1, 3] }), view({ ...JUDGING, played: [0, 1, 3], scores: { 1: 2 } }, { resolved: 2 })],
+      [judging, view({ ...JUDGING, played: [0, 1, 3], scores: { 1: 2 } }, { resolved: 2 })],
       [view({ n: 4, phase: "WRITING" }), view({ n: 4, phase: "WRITING", talk: { 1: "Nice" } })],
+      [judging, view({ n: 5, phase: "FINISHED" }, { resolved: 2 })],
     ];
-    for (const [a, b] of pairs) planMotion(recorded(a, reads), recorded(b, reads), roundDoc(2, { winnerCardId: revealIds(pairs[5]![0]!)[0]! }));
+    for (const [a, b] of pairs) planMotion(recorded(a, reads), recorded(b, reads), roundDoc(2, { winnerCardId: revealIds(judging)[0]!, winnerId: pid(0) }));
     expect([...reads].filter((p) => !WHITELIST.has(p))).toEqual([]);
     expect(reads.has(".you.hand[].id")).toBe(true);
     expect(reads.has(".round.green.id")).toBe(true);
     expect(reads.has(".round.reveal[].submissionId")).toBe(true);
     expect(reads.has(".players[].talk")).toBe(true);
+    expect(reads.has(".winnerId")).toBe(false);
   });
   test("negative control: a planted read of round.green.text is recorded as not whitelisted, and a reveal card's text never reads", () => {
     const reads: Reads = new Set();

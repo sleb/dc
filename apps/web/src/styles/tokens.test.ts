@@ -58,6 +58,9 @@ const UI_PAIRS = [
   ["focus", "bg"], ["focus", "seat"], ["fg", "seat"], ["muted", "seat"],
   ["card-red-text", "card-red"], ["card-green-text", "card-green"],
   ["tile-frame", "tile"], ["tile-frame", "seat"],
+  // #196 review: the full-seat viewer/judge ring sits over the green felt, so its scheme-aware tokens meet 3:1 against
+  // both the felt backdrop and the tile surface in light and dark.
+  ["ring-v", "felt"], ["ring-j", "felt"], ["ring-v", "tile"], ["ring-j", "tile"],
 ] as const;
 
 describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
@@ -72,6 +75,7 @@ describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
         expect(contrast(token(tokens, a), token(tokens, b))).toBeGreaterThanOrEqual(3);
       });
     }
+
     // The pause dims only the decorative felt surface, the avatars and the played outline. The outline is the one dimmed
     // state signal, so its 50% composite must still read at 3:1. Text never dims (A7 walks the scene, the felt's green card
     // and the pool included), so there is no text composite to compute here: the undimmed pairs above are the proof.

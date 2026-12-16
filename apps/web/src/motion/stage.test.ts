@@ -201,6 +201,8 @@ describe("stage motion properties and read/write order (A5)", () => {
     const poolCard = el(`<div data-pool-card="" data-pool-facedown></div>`, pool);
     const revealCard = el(`<div data-pool-card="c_s0"></div>`, pool);
     const result = el(`<div data-result-card="c_w"></div>`);
+    el(`<p data-winner-owner>Winning card by Name2</p>`);
+    el(`<div data-result-row="p_a"><span data-score>Score 1</span></div>`);
     const list = el(`<ol data-seat-list></ol>`);
     const a = el(`<li data-seat data-seat-id="p_a"><span data-avatar-fade></span><span data-outline></span><span data-score></span></li>`);
     const b = el(`<li data-seat data-seat-id="p_b"><span data-avatar-fade></span><div data-meter-fill></div></li>`);
@@ -227,12 +229,11 @@ describe("stage motion properties and read/write order (A5)", () => {
   const fullPlan = (): Plan => [
     { step: "departure", motions: [{ kind: "departFade", id: "p_c", ...t }, { kind: "dissolve", ...t }] },
     { step: "scene", motions: [{ kind: "fade", ...t }, { kind: "seatFade", id: "p_b", ...t }, { kind: "dim", on: true, ...t }, { kind: "glide", id: "p_a", ...t }, { kind: "meter", id: "p_b", from: 0.2, to: 0.5, ...t }] },
-    { step: "result", motions: [{ kind: "winnerLift", submissionId: "c_w", ...t }, { kind: "scoreTick", id: "p_a", ...t }] },
+    { step: "result", motions: [{ kind: "winnerLift", submissionId: "c_w", ...t }, { kind: "winnerOwner", ...t }, { kind: "winnerBurst", submissionId: "c_w", ...t }, { kind: "scoreTick", id: "p_a", ...t }] },
     { step: "green", motions: [{ kind: "greenFlip", ...t }] },
     { step: "deal", motions: [deal(0)] },
     { step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, ...t }] },
     { step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, ...t }] },
-    { step: "fold", motions: [{ kind: "fold", ...t }] },
   ];
 
   test("every keyframe of a full plan names only transform and opacity", () => {
@@ -261,8 +262,7 @@ describe("stage motion properties and read/write order (A5)", () => {
       { step: "deal", motions: [deal(0)] },
       { step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, ...t }] },
       { step: "reveal", motions: [{ kind: "revealFlip", submissionId: "c_s0", index: 0, ...t }] },
-      { step: "result", motions: [{ kind: "scoreTick", id: "p_a", ...t }] },
-      { step: "fold", motions: [{ kind: "fold", ...t }] },
+      { step: "result", motions: [{ kind: "scoreTick", id: "p_a", ...t }, { kind: "winnerBurst", submissionId: "c_w", ...t }] },
     ];
     boxes.set(a, { left: 20, top: 500, width: 90, height: 120 });
     playPlan(plan, { ...deps(), rect: reading, animate: writing, before: new Map([["p_a", { left: 40, top: 500, width: 90, height: 120 }]]) });
@@ -284,46 +284,91 @@ describe("stage motion properties and read/write order (A5)", () => {
   });
 });
 
-// Follow-up 7691659215 (6.9): the FINISHED view keeps React's folded end state, but the last lift and tick must be visible.
-// The stage holds the felt at opacity 1 from the plan's start until the fold begins, then the fold fades 1 to 0; without a
-// result step (ENDED) or off the over base the hold is not added. Happy-dom has no CSS, so visibility here is the felt's
-// animation interval covering the result step and starting at 0.
-describe("the final lift is visible on the over base (follow-up 7691659215)", () => {
-  const result = (duration: number): Motion => ({ kind: "winnerLift", submissionId: "c_w", delay: 0, duration, easing: "ease-out" });
-  const fold = (): Motion => ({ kind: "fold", delay: 0, duration: 400, easing: "ease-out" });
-  const feltCalls = () => calls.filter((call) => call.el === root.querySelector("[data-felt]"));
+// #192 (R2, V4): the FINISHED result scene decorates the in-scene presentation: the winner lift, owner naming, pixel
+// burst and result-row score tick, all transform/opacity only, burst nodes decorative and empty, removed on finish, and
+// nothing at all under reduced motion (the final-frame DOM text stays).
+describe("result scene motion (V4, R2)", () => {
+  const owner = () => root.querySelector("[data-winner-owner]")!;
+  const resultCard = () => root.querySelector("[data-result-card='c_w']")!;
+  const burstNodes = () => [...layer.querySelectorAll<HTMLElement>("[data-motion='winner-burst']")];
   beforeEach(() => {
     root.setAttribute("data-base", "over");
-    const felt = el(`<div data-felt></div>`);
-    el(`<div data-result-card="c_w"></div>`);
-    boxes.set(felt, { left: 0, top: 0, width: 300, height: 300 });
-    boxes.set(root.querySelector("[data-result-card='c_w']")!, { left: 0, top: 0, width: 300, height: 90 });
+    el(`<div data-result-scene data-phase="finished"></div>`);
+    el(`<p data-winner-owner>Winning card by Name2</p>`);
+    el(`<div data-result-card="c_w"><span>Winning 2</span></div>`);
+    el(`<div data-result-row="p_a"><span data-score>Score 1</span></div>`);
+    boxes.set(resultCard(), { left: 40, top: 20, width: 200, height: 90 });
   });
 
-  test("a result step on the over base holds the felt at opacity 1 until the fold, which fades 1 to 0", () => {
-    playPlan([{ step: "result", motions: [result(500)] }, { step: "fold", motions: [fold()] }], deps());
-    const [hold, collapse] = feltCalls();
-    expect(hold!.keyframes).toEqual([{ opacity: 1 }, { opacity: 1 }]);
-    expect(hold!.options.delay).toBe(0);
-    expect(hold!.options.duration).toBe(500);
-    expect(collapse!.keyframes.map((k) => k["opacity"])).toEqual([1, 0]);
-    expect(collapse!.options.delay).toBe(500);
-  });
-
-  test("the hold covers every step before the fold, so the lift and tick play over a visible table", () => {
-    playPlan([{ step: "result", motions: [result(500)] }, { step: "green", motions: [{ kind: "greenFlip", delay: 0, duration: 400, easing: "ease-in-out" }] }, { step: "fold", motions: [fold()] }], deps());
-    const [hold, collapse] = feltCalls();
-    expect(hold!.options.duration).toBe(900);
-    expect(collapse!.options.delay).toBe(900);
-  });
-
-  test("no hold without a result step (ENDED), and none off the over base", () => {
-    playPlan([{ step: "fold", motions: [fold()] }], deps());
-    expect(feltCalls()).toHaveLength(1);
-    root.setAttribute("data-base", "judging");
+  test("owner naming rises and fades in the 250 ms slot, transform and opacity only; missing target skips it", () => {
+    playPlan([{ step: "result", motions: [{ kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" }] }], deps());
+    const call = calls.find((c) => c.el === owner())!;
+    expect(call).toBeDefined();
+    expect(call.options.delay).toBe(250);
+    expect(call.options.duration).toBe(250);
+    expect(call.options.fill).toBe("backwards");
+    for (const frame of call.keyframes) for (const key of Object.keys(frame)) expect(["transform", "opacity"]).toContain(key);
+    expect(call.keyframes.some((frame) => "transform" in frame)).toBe(true);
+    expect(call.keyframes.some((frame) => "opacity" in frame)).toBe(true);
     calls.length = 0;
-    playPlan([{ step: "result", motions: [result(500)] }, { step: "fold", motions: [fold()] }], deps());
-    expect(feltCalls()).toHaveLength(1);
+    owner().remove();
+    playPlan([{ step: "result", motions: [{ kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" }] }], deps());
+    expect(calls).toHaveLength(0);
+  });
+
+  test("the pixel burst draws empty aria-hidden nodes around the measured result card, never named after a seat or card, and removes them on finish/end", () => {
+    const handle = playPlan([{ step: "result", motions: [{ kind: "winnerBurst", submissionId: "c_w", delay: 0, duration: 300, easing: "ease-out" }] }], deps());
+    const nodes = burstNodes();
+    expect(nodes.length).toBeGreaterThanOrEqual(4);
+    expect(layer.getAttribute("aria-hidden")).toBe("true");
+    for (const node of nodes) {
+      expect(node.textContent).toBe("");
+      expect(node.closest("[aria-hidden='true']")).toBe(layer);
+      expect(node.getAttribute("data-motion")).toBe("winner-burst");
+      expect(node.getAttributeNames().filter((a) => /seat|player|owner|submission|card/i.test(a))).toEqual([]);
+      const call = calls.find((c) => c.el === node)!;
+      expect(call.options.duration).toBe(300);
+      expect(call.options.fill).toBe("backwards");
+      for (const frame of call.keyframes) for (const key of Object.keys(frame)) expect(["transform", "opacity"]).toContain(key);
+      const box = { left: parseFloat(node.style.left), top: parseFloat(node.style.top) };
+      expect(Number.isFinite(box.left) && Number.isFinite(box.top)).toBe(true);
+      expect(box.left + parseFloat(node.style.width)).toBeGreaterThan(0);
+    }
+    // One node removes itself when its animation ends; finish() cancels every animation and removes the rest, safely repeated.
+    calls.find((c) => c.el === nodes[0])!.anim.onfinish!();
+    expect(burstNodes()).toHaveLength(nodes.length - 1);
+    handle.finish();
+    handle.finish();
+    expect(burstNodes()).toHaveLength(0);
+    expect(calls.every((c) => c.anim.cancelled)).toBe(true);
+  });
+
+  test("a burst on a missing or zero-box result card draws nothing", () => {
+    playPlan([{ step: "result", motions: [{ kind: "winnerBurst", submissionId: "c_gone", delay: 0, duration: 300, easing: "ease-out" }] }], deps());
+    expect(burstNodes()).toHaveLength(0);
+    boxes.set(resultCard(), { left: 0, top: 0, width: 0, height: 0 });
+    playPlan([{ step: "result", motions: [{ kind: "winnerBurst", submissionId: "c_w", delay: 0, duration: 300, easing: "ease-out" }] }], deps());
+    expect(burstNodes()).toHaveLength(0);
+  });
+
+  test("score tick pops the result row's score on the over base (no seat present), and reduced motion does nothing", () => {
+    playPlan([{ step: "result", motions: [{ kind: "scoreTick", id: "p_a", delay: 500, duration: 250, easing: "ease-out" }] }], deps());
+    const tick = calls.find((c) => c.el === root.querySelector("[data-result-row='p_a'] [data-score]"))!;
+    expect(tick).toBeDefined();
+    expect(tick.keyframes.map((k) => k["transform"])).toEqual(["scale(1)", "scale(1.2)", "scale(1)"]);
+    expect(tick.options.delay).toBe(500);
+    const before = calls.length;
+    playPlan([{ step: "result", motions: [
+      { kind: "winnerLift", submissionId: "c_w", delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
+      { kind: "winnerBurst", submissionId: "c_w", delay: 0, duration: 300, easing: "ease-out" },
+      { kind: "scoreTick", id: "p_a", delay: 500, duration: 250, easing: "ease-out" },
+    ] }], deps({ reduced: true }));
+    expect(calls).toHaveLength(before);
+    expect(burstNodes()).toHaveLength(0);
+    // The final-frame DOM still carries the owner and card text.
+    expect(owner().textContent).toBe("Winning card by Name2");
+    expect(resultCard().textContent).toBe("Winning 2");
   });
 });
 
