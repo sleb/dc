@@ -14,14 +14,67 @@ export const FIREBASE_API = "https://firebase.googleapis.com/v1beta1";
 export const IDENTITY_API = "https://identitytoolkit.googleapis.com/v1";
 const ROOT = join(import.meta.dir, "..");
 
+/** The deadline one App Check token call (register, exchange, delete) gets unless a caller owns the abort signal. */
+export const TOKEN_CALL_DEADLINE_MS = 5000;
+
 /** What a callable answered: its result, or the callable's error status (lowercased) and the HTTP status. */
 export type CallResult = { ok: true; result: unknown } | { ok: false; status: number; code: string };
 
 /** One callable call with the request body it posts. */
 export type CallFn = (name: string, data: unknown, appCheckToken?: string, headers?: Record<string, string>) => Promise<CallResult>;
 
-/** Messages can come back from Google with the value we sent; redact it before it is printed. */
-export const redact = (e: unknown, ...values: string[]): string => values.reduce((text, value) => (value ? text.replaceAll(value, "<redacted>") : text), message(e));
+/** The identifiers a debug-token registration received; a vendor error can echo any of them. */
+export interface TokenIdentifiers {
+  debugToken: string;
+  appId: string;
+  resourceName?: string | undefined;
+  resourceId?: string | undefined;
+  projectNumber?: string | undefined;
+}
+
+/** Per-call token options: the deadline and the admin-header seam for tests (so no real `gcloud` is spawned). */
+export interface TokenCallOptions {
+  /** Deadline in milliseconds; defaults to TOKEN_CALL_DEADLINE_MS. Ignored when the call receives a caller-owned signal. */
+  deadlineMs?: number | undefined;
+  /** Admin REST headers; defaults to `adminHeaders(project)`. */
+  headers?: (() => Promise<Record<string, string>>) | undefined;
+}
+
+/** Messages can come back from Google with the values we sent; redact every value longest-first so a full resource name goes before its parts. */
+export const redact = (e: unknown, ...values: string[]): string =>
+  [...new Set(values.filter((value) => value.length > 0))]
+    .sort((a, b) => b.length - a.length)
+    .reduce((text, value) => text.replaceAll(value, "<redacted>"), message(e));
+
+/** Runs `work` under a fresh AbortController; on timeout aborts it and rejects with a clear message, always clearing the timer. */
+export async function withDeadline<T>(label: string, work: (signal: AbortSignal) => Promise<T>, deadlineMs = TOKEN_CALL_DEADLINE_MS): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Reject first so the timeout message wins the race even if the abort makes the work reject immediately.
+      reject(new Error(`${label} timed out after ${deadlineMs} ms and was aborted`));
+      controller.abort();
+    }, deadlineMs);
+  });
+  const started = Promise.resolve().then(() => work(controller.signal));
+  started.catch(() => undefined);
+  try {
+    return await Promise.race([started, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/** A caller-owned signal carries its own deadline; otherwise the call gets its own `withDeadline` timer. */
+const boundedBy = <T>(label: string, options: TokenCallOptions, signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> =>
+  signal === undefined ? withDeadline(label, work, options.deadlineMs ?? TOKEN_CALL_DEADLINE_MS) : work(signal);
+
+/** The project number in a resource name (`projects/<number>/...`) or an App Check app id (`1:<number>:web:...`). */
+const projectNumberOf = (name: string): string => /(?:^|\/)projects\/([^/]+)/.exec(name)?.[1] ?? /^1:([^:]+):/.exec(name)?.[1] ?? "";
+
+/** The last path segment of a resource name: the debug token's resource id. */
+const resourceIdOf = (resourceName: string): string => resourceName.split("/").at(-1) ?? "";
 
 export async function adcToken(): Promise<string> {
   const child = Bun.spawnSync(["gcloud", "auth", "print-access-token"], { stdin: "ignore" });
@@ -29,12 +82,15 @@ export async function adcToken(): Promise<string> {
   return child.stdout.toString().trim();
 }
 
-export async function request(url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}): Promise<Record<string, unknown>> {
+export type RequestInitLite = { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal };
+
+export async function request(url: string, init: RequestInitLite = {}): Promise<Record<string, unknown>> {
   const method = init.method ?? "GET";
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json", ...init.headers },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    ...(init.signal === undefined ? {} : { signal: init.signal }),
   });
   const text = await res.text();
   let parsed: Record<string, unknown> = {};
@@ -79,9 +135,10 @@ export async function adminHeaders(project: string): Promise<Record<string, stri
 }
 
 /** The registered web app's App Check app id. The App Check API has no app list; the Firebase management API has one. */
-export function webAppId(project: string): Promise<string> {
-  return adminHeaders(project)
-    .then((headers) => request(`${FIREBASE_API}/projects/${project}/webApps`, { headers }))
+export function webAppId(project: string, options: TokenCallOptions = {}, signal?: AbortSignal): Promise<string> {
+  const headers = options.headers ?? (() => adminHeaders(project));
+  return headers()
+    .then((h) => request(`${FIREBASE_API}/projects/${project}/webApps`, { headers: h, ...(signal === undefined ? {} : { signal }) }))
     .then((web) => {
       const appId = stringOf(objectOf(Array.isArray(web["apps"]) ? web["apps"][0] : undefined)["appId"]);
       if (!appId) throw new Error(`project ${project} has no registered web app to attach an App Check debug token to`);
@@ -89,47 +146,81 @@ export function webAppId(project: string): Promise<string> {
     });
 }
 
-export function exchangeDebugToken(project: string): (debugToken: string) => Promise<string> {
-  return async (debugToken) => {
+export function exchangeDebugToken(project: string, options: TokenCallOptions = {}): (debugToken: string, signal?: AbortSignal) => Promise<string> {
+  return async (debugToken, signal) => {
+    let appId = "";
     try {
-      const appId = await webAppId(project);
-      const key = await webApiKey(project);
-      const body = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}:exchangeDebugToken?key=${key}`, {
-        method: "POST",
-        body: { debugToken },
+      return await boundedBy("exchanging the App Check debug token", options, signal, async (callSignal) => {
+        appId = await webAppId(project, options, callSignal);
+        const key = await webApiKey(project);
+        const body = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}:exchangeDebugToken?key=${key}`, {
+          method: "POST",
+          body: { debugToken },
+          signal: callSignal,
+        });
+        const token = stringOf(body["token"]);
+        if (!token) throw new Error("App Check returned no token for the debug token");
+        return token;
       });
-      const token = stringOf(body["token"]);
-      if (!token) throw new Error("App Check returned no token for the debug token");
-      return token;
     } catch (e) {
-      throw new Error(redact(e, debugToken));
+      // The path carries the app id (and with it the project number); the vendor message can echo the debug token too.
+      throw new Error(redact(e, debugToken, appId, projectNumberOf(appId)));
     }
   };
 }
 
 /** Registers `debugToken` under `${displayPrefix}-<timestamp>`; resolves to the function that deletes it. */
-export function registerDebugToken(project: string, displayPrefix = "smoke"): (debugToken: string) => Promise<() => Promise<void>> {
-  return async (debugToken) => {
+export function registerDebugToken(
+  project: string,
+  displayPrefix = "smoke",
+  options: TokenCallOptions = {},
+): (debugToken: string, onRegistered?: (info: TokenIdentifiers) => void, signal?: AbortSignal) => Promise<(signal?: AbortSignal) => Promise<void>> {
+  return async (debugToken, onRegistered, signal) => {
+    let appId = "";
     try {
-      const headers = await adminHeaders(project);
-      const appId = await webAppId(project);
-      const created = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}/debugTokens`, {
-        method: "POST",
-        headers,
-        body: { displayName: `${displayPrefix}-${new Date().toISOString()}`, token: debugToken },
+      return await boundedBy("registering an App Check debug token", options, signal, async (callSignal) => {
+        const headers = await (options.headers ?? (() => adminHeaders(project)))();
+        appId = await webAppId(project, options, callSignal);
+        const created = await request(`${APPCHECK_API}/projects/${project}/apps/${appId}/debugTokens`, {
+          method: "POST",
+          headers,
+          body: { displayName: `${displayPrefix}-${new Date().toISOString()}`, token: debugToken },
+          signal: callSignal,
+        });
+        const createdName = stringOf(created["name"]);
+        if (!createdName) throw new Error("App Check did not return the new debug token's name");
+        const resourceId = resourceIdOf(createdName);
+        const projectNumber = projectNumberOf(createdName) || projectNumberOf(appId);
+        onRegistered?.({ debugToken, appId, resourceName: createdName, resourceId, projectNumber });
+        return async (deleteSignal?: AbortSignal) => {
+          try {
+            await boundedBy("deleting the App Check debug token", options, deleteSignal, async (deleteCallSignal) => {
+              const deleteHeaders = await (options.headers ?? (() => adminHeaders(project)))();
+              await request(`${APPCHECK_API}/${createdName}`, { method: "DELETE", headers: deleteHeaders, signal: deleteCallSignal });
+            });
+          } catch (e) {
+            // The path and vendor message carry the resource name, resource id, app id and project number.
+            throw new Error(redact(e, debugToken, createdName, resourceId, appId, projectNumber));
+          }
+        };
       });
-      const createdName = stringOf(created["name"]);
-      if (!createdName) throw new Error("App Check did not return the new debug token's name");
-      return async () => {
-        try {
-          await request(`${APPCHECK_API}/${createdName}`, { method: "DELETE", headers: await adminHeaders(project) });
-        } catch (e) {
-          // The path carries the token's resource name; a failure here must not put it on stderr.
-          throw new Error(redact(e, debugToken));
-        }
-      };
     } catch (e) {
-      throw new Error(redact(e, debugToken));
+      // The path carries the app id (and with it the project number); the vendor message can echo the debug token too.
+      throw new Error(redact(e, debugToken, appId, projectNumberOf(appId)));
+    }
+  };
+}
+
+/** Deletes one App Check debug token by resource name, bounded and redacting its identifiers on failure. */
+export function deleteDebugToken(project: string, options: TokenCallOptions = {}): (name: string, signal?: AbortSignal) => Promise<void> {
+  return async (name, signal) => {
+    try {
+      await boundedBy("deleting an App Check debug token", options, signal, async (callSignal) => {
+        const headers = await (options.headers ?? (() => adminHeaders(project)))();
+        await request(`${APPCHECK_API}/${name}`, { method: "DELETE", headers, signal: callSignal });
+      });
+    } catch (e) {
+      throw new Error(redact(e, name, resourceIdOf(name), projectNumberOf(name)));
     }
   };
 }
