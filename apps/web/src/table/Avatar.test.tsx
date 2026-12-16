@@ -42,6 +42,7 @@ describe("pixel avatar tile (A5, #180)", () => {
     expect(all.length).toBe(4);
     for (const tile of all) {
       expect(tile.getAttribute("aria-hidden")).toBe("true");
+      expect(tile.className).toContain("avatar-tile");
       expect(tile.className).toContain("border-tile-frame");
       expect(tile.className).toContain("bg-tile");
       const svg = tile.querySelector("svg")!;
@@ -170,5 +171,6 @@ describe("reduced motion avatars (A4, #180)", () => {
     expect(css).toMatch(/@keyframes avatar-bob/);
     expect(css).toMatch(/prefers-reduced-motion: reduce/);
     expect(css).toMatch(/avatar-idle|avatar-shot/);
+    expect(css).toMatch(/\.avatar-tile\s*\{[^}]*box-shadow/);
   });
 });

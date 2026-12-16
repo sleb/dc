@@ -166,6 +166,23 @@ test("the felt is a circle at 390x844 and 1280x720", async ({ page }, testInfo) 
   }
 });
 
+// A4 (#180): with reduced motion every avatar is one still frame: no animation class, no one-shot and no running animation.
+test("reduced motion draws every avatar as one still frame and runs no animation", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signInAsHost(page);
+  await createGame(page, "Maya", { target: 2 });
+  const avatars = page.locator("[data-avatar]");
+  await expect(avatars).toHaveCount(1);
+  for (const tile of await avatars.all()) {
+    await expect(tile).toHaveAttribute("data-loop", "still");
+    await expect(tile).toHaveAttribute("aria-hidden", "true");
+    expect(await tile.getAttribute("class")).not.toContain("avatar-idle");
+    expect(await tile.getAttribute("class")).not.toContain("avatar-shot");
+    expect(await tile.getAttribute("data-one-shot")).toBeNull();
+  }
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
 // E2 (#179): six and ten players draw compact plates at 360x800: no clipped plate, no overlap, nothing wider than the viewport, axe in both schemes.
 test("six and ten compact seats fit a 360 px phone and pass axe in both schemes", async ({ page, device }) => {
   test.setTimeout(240_000);

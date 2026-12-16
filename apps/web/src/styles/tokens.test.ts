@@ -57,6 +57,7 @@ const TEXT_PAIRS = [
 const UI_PAIRS = [
   ["focus", "bg"], ["focus", "seat"], ["fg", "seat"], ["muted", "seat"],
   ["card-red-text", "card-red"], ["card-green-text", "card-green"],
+  ["tile-frame", "tile"], ["tile-frame", "seat"],
 ] as const;
 
 describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
