@@ -124,7 +124,7 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_COMPACT_LINES_PX.tile} state={avatar} /></span>
-        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg${dim ? " opacity-50" : ""}`} />}
+        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char]) => marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>
       <NameLine seat={seat} className="w-full truncate text-center font-medium" />

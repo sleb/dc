@@ -47,10 +47,9 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   useLayoutEffect(() => {
     if (snapshot !== previousAvatars.current) previousAvatars.current = snapshot;
   }, [snapshot]);
-  const active = (layer: string) => (model?.layers as string[] | undefined)?.includes(layer) ?? false;
   // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause). On the single-layer over base
   // (#192) there is no felt or seat list: ResultScene fills the table-box grid cell instead.
-  const paused = active("pause");
+  const paused = model?.layers.includes("pause") ?? false;
   const over = model?.base === "over";
   // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;
   // only the siblings around the screen come and go.
@@ -63,7 +62,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
           <div data-felt aria-hidden="true" className={BOX}>
             {/* The felt's surface and edge are the decorative part, so the pause dims only this layer (6.9 ruling 1); the green
                 card and the pool below keep full opacity, because their text must not composite below 4.5:1. */}
-            <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt${paused ? " opacity-50" : ""}`} />
+            <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt ${paused ? "opacity-50" : ""}`} />
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
             <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
               {model.green !== null && (
@@ -90,7 +89,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
         )}
         {model !== null && <div ref={layer} data-motion-layer aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />}
         {model !== null && (["pause", "departure"] as const).map((name) => (
-          <div key={name} data-layer={name} data-active={active(name)} hidden />
+          <div key={name} data-layer={name} data-active={model.layers.includes(name)} hidden />
         ))}
       </div>
     </TableContext>
