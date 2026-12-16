@@ -69,6 +69,19 @@
   .tbl {
     width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem));
   }
+  /* Full-seat viewer/judge ring (#196): a 2 px inset pseudo-element inside the 40 px tile (no geometry extension); the
+     scheme-aware light-dark colours contrast the green felt and the tile in both schemes. */
+  .ring-v::after,
+  .ring-j::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 2px light-dark(#000000, #ffffff);
+  }
+  .ring-j::after {
+    box-shadow: inset 0 0 0 2px light-dark(#110033, #ffcc66);
+  }
   /* Avatars (#180): generic decorative idle loops and one-shots, controlled only by hook-rendered classes; the media query
      is a defensive backstop. */
   @keyframes avatar-bob {

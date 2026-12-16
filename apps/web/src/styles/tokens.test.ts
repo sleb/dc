@@ -58,9 +58,6 @@ const UI_PAIRS = [
   ["focus", "bg"], ["focus", "seat"], ["fg", "seat"], ["muted", "seat"],
   ["card-red-text", "card-red"], ["card-green-text", "card-green"],
   ["tile-frame", "tile"], ["tile-frame", "seat"],
-  // #196 review: the full-seat viewer/judge ring sits over the green felt, so its scheme-aware tokens meet 3:1 against
-  // both the felt backdrop and the tile surface in light and dark.
-  ["ring-viewer", "felt"], ["ring-judge", "felt"], ["ring-viewer", "tile"], ["ring-judge", "tile"],
 ] as const;
 
 describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
@@ -75,6 +72,28 @@ describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
         expect(contrast(token(tokens, a), token(tokens, b))).toBeGreaterThanOrEqual(3);
       });
     }
+
+  // #196 review: the full-seat viewer/judge ring sits over the green felt, so its scheme-aware light-dark colours must meet
+  // 3:1 against both the felt backdrop and the tile surface in light and dark.
+  const ringRule = (cls: string): { light: string; dark: string } => {
+    for (const block of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = block[1]!.trim();
+      if (!selector.includes(`.${cls}::after`)) continue;
+      if (cls === "ring-j" && selector !== ".ring-j::after") continue;
+      const colours = /box-shadow:\s*inset 0 0 0 2px light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(block[2]!);
+      if (colours !== null) return { light: colours[1]!, dark: colours[2]! };
+    }
+    throw new Error(`missing ${cls} ring colours`);
+  };
+  for (const cls of ["ring-v", "ring-j"]) {
+    test(`${cls} ring meets 3:1 against the felt and tile in light and dark`, () => {
+      const ring = ringRule(cls);
+      for (const [scheme, value] of [["light", ring.light], ["dark", ring.dark]] as const) {
+        const tokens = scheme === "light" ? light : dark;
+        for (const bg of ["felt", "tile"]) expect(contrast(value, token(tokens, bg)), `${cls} ${scheme} on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
     // The pause dims only the decorative felt surface, the avatars and the played outline. The outline is the one dimmed
     // state signal, so its 50% composite must still read at 3:1. Text never dims (A7 walks the scene, the felt's green card
     // and the pool included), so there is no text composite to compute here: the undimmed pairs above are the proof.

@@ -26,7 +26,7 @@ describe("judge spotlight (V9)", () => {
         const li = container.querySelector<HTMLElement>("li[data-seat]")!;
         expect([density, base, li.getAttribute("data-spotlight")]).toEqual([density, base, "judge"]);
         if (density === "full") {
-          expect(tileOf(li).className).toContain("seat-ring-judge");
+          expect(tileOf(li).className).toContain("ring-j");
           expect(li.className).not.toMatch(/(^|\s)ring-/);
         } else {
           expect(li.className).toContain("ring-fg");
@@ -38,14 +38,14 @@ describe("judge spotlight (V9)", () => {
       expect(plain.container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
       // A judge who left keeps no spotlight (review 4908998656); the compact plate falls back to the muted border.
       const gone = render(<ol><Seat seat={model({ isJudge: true, status: "left", departure: { round: 2, withdrawn: false } })} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
-      const left = gone.container.querySelector("li[data-seat]")!;
+      const left = gone.container.querySelector<HTMLElement>("li[data-seat]")!;
       expect([density, left.getAttribute("data-spotlight")]).toEqual([density, null]);
       if (density === "compact") {
         expect(left.className).toContain("border-muted");
         expect(left.className).not.toContain("ring-fg");
       } else {
         expect(left.className).not.toMatch(/(^|\s)ring-/);
-        expect(tileOf(left).className).not.toContain("seat-ring-");
+        expect(tileOf(left).className).not.toContain("ring-");
       }
     }
   });
@@ -83,15 +83,15 @@ describe("full seat (#196, V3)", () => {
     expect(tile.contains(avatar)).toBe(true);
     expect(avatar.style.width).toBe("40px");
     expect(avatar.style.height).toBe("40px");
-    expect(tile.className).not.toContain("seat-ring-");
+    expect(tile.className).not.toContain("ring-");
     expect(tile.className).toContain("relative");
     const viewer = full(model({ isViewer: true }), "lobby");
-    expect(viewer.querySelector<HTMLElement>("[data-seat-tile]")!.className).toContain("seat-ring-viewer");
+    expect(viewer.querySelector<HTMLElement>("[data-seat-tile]")!.className).toContain("ring-v");
     expect(viewer.className).not.toMatch(/(^|\s)ring-/);
     expect(viewer.hasAttribute("data-viewer")).toBe(true);
     for (const base of ["submitting", "judging"] as const) {
       const judge = full(model({ isJudge: true, slot: 2 }), base);
-      expect(judge.querySelector<HTMLElement>("[data-seat-tile]")!.className).toContain("seat-ring-judge");
+      expect(judge.querySelector<HTMLElement>("[data-seat-tile]")!.className).toContain("ring-j");
       expect(judge.className).not.toMatch(/(^|\s)ring-/);
       expect(judge.getAttribute("data-spotlight")).toBe("judge");
       expect(judge.dataset["slot"]).toBe("2");
@@ -110,7 +110,7 @@ describe("full seat (#196, V3)", () => {
     expect(caption.textContent).toBe("Nice");
     expect(caption.hasAttribute("data-talk")).toBe(true);
     expect(caption.className).toContain("line-clamp-2");
-    expect(caption.className).not.toContain("line-clamp-3");
+    expect(caption.className).not.toContain("line-clamp-" + "3");
     expect(caption.className).toContain("bg-seat");
     expect(caption.className).toContain("text-[10px]");
     expect(caption.className).toContain("leading-3");

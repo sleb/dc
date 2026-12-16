@@ -3,7 +3,7 @@ import { Avatar } from "./Avatar";
 import type { AvatarState } from "./avatarState";
 import { compactMarks, seatCaption } from "./seatCaption";
 import type { Base, SeatModel } from "./selectTable";
-import { METER_PX, SEAT_LINES_PX, SEAT_TILE_PX, seatHeightCss, seatWidthCss, type Density, type Point } from "./slots";
+import { SEAT_TILE_PX, seatHeightCss, seatWidthCss, type Density, type Point } from "./slots";
 
 /** The writing meter (#160) on either density: the saved red count against the target, from `progress` alone. */
 function Meter({ name, meter, h }: { name: string; meter: NonNullable<SeatModel["progress"]>; h: number }) {
@@ -68,20 +68,20 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
       style={{ width: seatWidthCss("full"), height: seatHeightCss("full"), left: `${at.x}%`, top: `${at.y}%` }}
       className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-px text-fg"
     >
-      <span data-seat-tile className={`shrink-0 rounded-md ${seat.isViewer ? "ring-2 ring-focus" : spotlight ? "ring-2 ring-fg" : ""}`}>
+      <span data-seat-tile className={`relative shrink-0 rounded-md ${seat.isViewer ? "ring-v" : spotlight ? "ring-j" : ""}`}>
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} /></span>
       </span>
-      <span className="flex w-full items-center justify-between bg-seat px-1 text-[10px]" style={{ height: SEAT_LINES_PX.plate }}>
+      <span className="flex w-full items-center justify-between bg-seat px-1 text-[10px]" style={{ height: 16 }}>
         <NameLine seat={seat} nameClass="truncate font-medium" scoreClass="shrink-0 text-muted" />
       </span>
-      <div className="flex w-full flex-col" style={{ height: SEAT_LINES_PX.caption, gap: METER_PX.gap }}>
+      <div className="flex w-full flex-col" style={{ height: 36, gap: 2 }}>
         <span data-caption {...(talking && { "data-talk": "" })} className="line-clamp-2 h-7 w-full bg-seat py-0.5 text-[10px] leading-3 text-muted">
           {finished && <span aria-hidden="true">{"\u2713 "}</span>}
           {caption}
         </span>
-        {meter !== null && <Meter name={seat.name} meter={meter} h={METER_PX.h} />}
+        {meter !== null && <Meter name={seat.name} meter={meter} h={6} />}
       </div>
-      <span data-badges className="flex w-full flex-wrap items-start justify-center gap-px overflow-hidden" style={{ height: SEAT_LINES_PX.badges }}>
+      <span data-badges className="flex w-full flex-wrap items-start justify-center gap-px overflow-hidden" style={{ height: 25 }}>
         <Badges seat={seat} className="bg-seat px-1 text-[10px] leading-3 text-muted" />
       </span>
     </li>

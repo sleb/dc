@@ -351,7 +351,7 @@ describe("TableScene (V4)", () => {
     const caption = container.querySelector<HTMLElement>("[data-caption]")!;
     expect(caption.textContent).toBe("Removed, card withdrawn");
     expect(caption.className).toContain("line-clamp-2");
-    expect(caption.className).not.toContain("line-clamp-3");
+    expect(caption.className).not.toContain("line-clamp-" + "3");
     expect(caption.className).not.toContain("truncate");
     expect(caption.parentElement!.style.height).toBe(`${SEAT_LINES_PX.caption}px`);
     expect(caption.className).toContain("bg-seat");

@@ -92,7 +92,7 @@ describe("sprite (A1, #180)", () => {
   });
 
   test("the table and tile tokens exist in light and dark, and the system-dark block matches the explicit dark block", () => {
-    for (const token of ["seat", "felt", "felt-edge", "tile", "tile-frame", "ring-viewer", "ring-judge"]) {
+    for (const token of ["seat", "felt", "felt-edge", "tile", "tile-frame"]) {
       expect(light[token], `light ${token}`).toBeDefined();
       expect(dark[token], `dark ${token}`).toBeDefined();
       expect(darkMedia[token], `media dark ${token}`).toBe(dark[token]!);
@@ -151,24 +151,21 @@ describe("full seat contrast and token guard (#196, V5)", () => {
   const source = readFileSync(new URL("./Seat.tsx", import.meta.url), "utf8");
   const fullSource = source.slice(source.indexOf("function FullSeat"), source.indexOf("function CompactSeat"));
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
-    test(`${scheme}: full-seat text (fg, muted) is 4.5:1 on seat and viewer/judge rings are 3:1 on felt and tile`, () => {
+    test(`${scheme}: full-seat text (fg, muted) is 4.5:1 on the seat`, () => {
       const seat = tokens["seat"]!;
       for (const token of ["fg", "muted"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(4.5);
-      for (const ring of ["ring-viewer", "ring-judge"]) for (const bg of ["felt", "tile"]) {
-        expect(contrast(tokens[ring]!, tokens[bg]!), `${ring} on ${bg}`).toBeGreaterThanOrEqual(3);
-      }
     });
   }
   test("the full seat uses fg, muted and seat-ring tokens only and paints bg-seat on each of its three visible text blocks", () => {
     expect(fullSource.length).toBeGreaterThan(0);
-    const used = new Set([...fullSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge|tile|tile-frame|viewer|judge)\b/g)].map((m) => m[0]));
-    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "ring-viewer", "ring-judge", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted"]);
+    const used = new Set([...fullSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge|tile|tile-frame|v|j)\b/g)].map((m) => m[0]));
+    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "ring-v", "ring-j", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted"]);
     for (const c of used) expect(allowed.has(c), c).toBe(true);
     expect(used.has("bg-seat")).toBe(true);
     expect(used.has("text-fg")).toBe(true);
     expect(used.has("text-muted")).toBe(true);
-    expect(used.has("ring-viewer")).toBe(true);
-    expect(used.has("ring-judge")).toBe(true);
+    expect(used.has("ring-v")).toBe(true);
+    expect(used.has("ring-j")).toBe(true);
     expect((fullSource.match(/\bbg-seat\b/g) ?? []).length).toBeGreaterThanOrEqual(3);
     expect(fullSource).not.toContain("sr-only");
     expect(fullSource).not.toContain("line-clamp-" + "3");

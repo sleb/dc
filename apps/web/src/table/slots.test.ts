@@ -274,11 +274,11 @@ describe("geometry (V7, #179)", () => {
   }
   test("#196 review: the full-seat ring is a 2 px inset pseudo-element inside the 40 px tile, adding no geometry outside the seat box", () => {
     const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
-    const shared = /\.seat-ring-viewer::after,\s*\.seat-ring-judge::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const shared = /\.ring-v::after,\s*\.ring-j::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(shared).toContain("position: absolute");
     expect(shared).toContain("inset: 0");
-    expect(shared).toContain("box-shadow: inset 0 0 0 2px var(--color-ring-viewer)");
-    expect(css).toMatch(/\.seat-ring-judge::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--color-ring-judge\)/);
+    expect(shared).toContain("box-shadow: inset 0 0 0 2px light-dark(#000000, #ffffff)");
+    expect(css).toMatch(/\.ring-j::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px light-dark\(#110033, #ffcc66\)/);
     // The inset ring's extent is the tile's own 40 px box, centred inside the full seat; the seat rects at N=5 on a 360 px box
     // are already proven inside the box, so the ring cannot leave it either.
     const tile = (slotsModule as unknown as { SEAT_TILE_PX?: { full: number } }).SEAT_TILE_PX?.full ?? 0;
