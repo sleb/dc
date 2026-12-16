@@ -98,12 +98,13 @@ export function stripComments(text: string): string {
   return out.join("");
 }
 
-type ParsedTemplate = { end: number; chunks: string[] };
+type ParsedTemplate = { end: number; chunks: string[]; nested: ParsedTemplate[] };
 
-/** Skip a `${ ... }` expression starting just after `${`; returns the index just past its closing `}`. */
-function skipExpression(text: string, start: number): number {
+/** Parse a `${ ... }` expression starting just after `${`; returns the index past its closing `}` and any templates inside. */
+function parseExpression(text: string, start: number): { end: number; templates: ParsedTemplate[] } {
   let i = start;
   let depth = 1;
+  const templates: ParsedTemplate[] = [];
   while (i < text.length) {
     const ch = text[i]!;
     if (ch === '"' || ch === "'") {
@@ -117,26 +118,29 @@ function skipExpression(text: string, start: number): number {
       continue;
     }
     if (ch === "`") {
-      i = parseTemplate(text, i).end;
+      const parsed = parseTemplate(text, i);
+      templates.push(parsed);
+      i = parsed.end;
       continue;
     }
     if (ch === "{") { depth++; i++; continue; }
     if (ch === "}") {
       depth--;
       i++;
-      if (depth === 0) return i;
+      if (depth === 0) return { end: i, templates };
       continue;
     }
     i++;
   }
-  return i;
+  return { end: i, templates };
 }
 
-/** Parse a template literal at `start` (the backtick); returns its static chunks and the index past the closing backtick. */
+/** Parse a template literal at `start` (the backtick); returns its chunks, nested templates and the index past the closing backtick. */
 function parseTemplate(text: string, start: number): ParsedTemplate {
   let i = start + 1;
   let chunk = "";
   const chunks: string[] = [];
+  const nested: ParsedTemplate[] = [];
   while (i < text.length) {
     const ch = text[i]!;
     if (ch === "\\") {
@@ -146,19 +150,26 @@ function parseTemplate(text: string, start: number): ParsedTemplate {
     }
     if (ch === "`") {
       chunks.push(chunk);
-      return { end: i + 1, chunks };
+      return { end: i + 1, chunks, nested };
     }
     if (ch === "$" && text[i + 1] === "{") {
       chunks.push(chunk);
       chunk = "";
-      i = skipExpression(text, i + 2);
+      const expr = parseExpression(text, i + 2);
+      nested.push(...expr.templates);
+      i = expr.end;
       continue;
     }
     chunk += ch;
     i++;
   }
   chunks.push(chunk);
-  return { end: i, chunks };
+  return { end: i, chunks, nested };
+}
+
+/** A template and every template nested inside its interpolations. */
+function flatten(parsed: ParsedTemplate): ParsedTemplate[] {
+  return [parsed, ...parsed.nested.flatMap(flatten)];
 }
 
 /** Replace string and template literals in an expression with spaces, leaving identifiers and punctuation. */
@@ -202,7 +213,7 @@ export function violations(text: string, file: string): string[] {
     const start = m.index! + m[0].length - 1;
     const parsed = parseTemplate(clean, start);
     const list = constTemplates.get(name) ?? [];
-    list.push(parsed);
+    list.push(...flatten(parsed));
     constTemplates.set(name, list);
   }
 
@@ -226,7 +237,7 @@ export function violations(text: string, file: string): string[] {
       }
       if (ch === "`") {
         const parsed = parseTemplate(clean, i);
-        templates.push(parsed);
+        templates.push(...flatten(parsed));
         i = parsed.end;
         continue;
       }
@@ -262,6 +273,9 @@ describe("class-name join guard (#194, LLD 7 section 9.1)", () => {
   test("negative controls: planted joined classes fail; leading space, URL/key templates, dynamic prefixes and comments pass", () => {
     expect(violations('<div className={`x bg-felt${p ? " opacity-50" : ""}`} />', "planted.tsx")).toEqual(["planted.tsx: bg-felt${"]);
     expect(violations('const classes = `avatar-tile p-0.5${loop}${shot ? " avatar-shot" : ""}`;\nconst el = <span className={classes} />;', "Plant.tsx")).toEqual(["Plant.tsx: p-0.5${"]);
+    // A class template nested inside a className interpolation is still class-bearing (inline and via a classes const).
+    expect(violations('<div className={`x ${ok ? `bg-felt${p ? " opacity-50" : ""}` : ""}`} />', "nested.tsx")).toEqual(["nested.tsx: bg-felt${"]);
+    expect(violations('const classes = `x ${ok ? `ring-fg${dim ? " opacity-50" : ""}` : ""}`;\nconst el = <span className={classes} />;', "Nested.tsx")).toEqual(["Nested.tsx: ring-fg${"]);
     // A leading space before every interpolation, and an interpolation first, are fine.
     expect(violations('<div className={`x bg-felt ${p ? "opacity-50" : ""}`} />', "ok.tsx")).toEqual([]);
     expect(violations('<div className={`${gone ? "opacity-60 grayscale" : ""}${dim ? " opacity-50" : ""}`} />', "ok.tsx")).toEqual([]);
