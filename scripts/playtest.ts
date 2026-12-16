@@ -747,6 +747,49 @@ async function cmdCommand(ctx: Ctx): Promise<number> {
 // leave, cleanup
 // ---------------------------------------------------------------------------------------------------------------------
 
+const removeSeatState = async (ctx: Ctx, seat: string): Promise<void> => {
+  await ctx.d.state.remove(pathFor(ctx, seat));
+  await ctx.d.state.remove(lockPathFor(ctx, seat));
+};
+
+/** One refusal line naming every stored seat and its game or pending state, with secrets tracked for redaction. */
+async function refusalForAll(ctx: Ctx, seats: readonly string[]): Promise<Failure> {
+  const parts: string[] = [];
+  for (const seat of seats) {
+    const text = await ctx.d.state.read(join(ctx.d.stateDir, `${seat}.json`));
+    if (text === null) continue;
+    let description = "unreadable state";
+    try {
+      const o = objectOf(JSON.parse(text));
+      const value = (k: string): string | undefined => (typeof o[k] === "string" ? (o[k] as string) : undefined);
+      track(ctx, value("refreshToken"), value("rejoinSecret"), value("joinKey"));
+      if (o["v"] !== 1) description = "unknown-version state";
+      else if (typeof o["gameId"] === "string" && typeof o["playerId"] === "string") description = `game ${o["gameId"]}`;
+      else if (o["joinKey"] !== undefined || o["gameId"] !== undefined || o["playerId"] !== undefined) description = "pending join";
+      else description = "state";
+    } catch {
+      // keep "unreadable state"
+    }
+    parts.push(`${seat} (${description})`);
+  }
+  return new Failure(`refusing --all while stored seats exist: ${parts.join(", ")}; run leave --seat <seat> for each seat, or pass --force`);
+}
+
+/** Removes stale/orphan locks in the state directory; a live same-host or any foreign-host lock is left untouched. */
+async function sweepStaleLocks(ctx: Ctx): Promise<void> {
+  for (const name of await ctx.d.state.list(ctx.d.stateDir)) {
+    if (!name.endsWith(".lock")) continue;
+    const seat = name.slice(0, -".lock".length);
+    if (!SEAT_RE.test(seat)) continue;
+    const path = join(ctx.d.stateDir, name);
+    const text = await ctx.d.state.read(path);
+    if (text === null) continue;
+    const lock = parseLock(text);
+    if (lock !== null && lockIsHeld(ctx, lock)) continue;
+    await ctx.d.state.remove(path);
+  }
+}
+
 async function seatsToHandle(ctx: Ctx): Promise<string[]> {
   if (!ctx.p.all) return [ctx.p.seat];
   return (await ctx.d.state.list(ctx.d.stateDir)).filter((f) => f.endsWith(".json")).map((f) => basename(f, ".json")).filter((s) => SEAT_RE.test(s)).sort();
@@ -760,6 +803,7 @@ const isOverRejection = (r: Rejected): boolean => r.reason === "WRONG_PHASE";
 
 async function cmdLeave(ctx: Ctx): Promise<number> {
   const seats = await seatsToHandle(ctx);
+  if (ctx.p.all && !ctx.p.force && seats.length > 0) throw await refusalForAll(ctx, seats);
   const held: [string, SeatState & { gameId: string; playerId: string }][] = [];
   let failed = false;
   for (const seat of seats) {
@@ -769,12 +813,13 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
     } catch (e) {
       warn(ctx, `leave ${seat}: ${messageOf(e)}`);
       failed = true;
+      if (ctx.p.all && ctx.p.force) await ctx.d.state.remove(lockPathFor(ctx, seat));
       continue;
     }
     if (state === null) {
       say(ctx, { ok: true, seat, left: false, note: "no session" });
     } else if (state.gameId === undefined || state.playerId === undefined) {
-      await ctx.d.state.remove(pathFor(ctx, seat));
+      await removeSeatState(ctx, seat);
       say(ctx, { ok: true, seat, left: false, note: "no seat was held; removed the pending join" });
     } else {
       held.push([seat, state as SeatState & { gameId: string; playerId: string }]);
@@ -789,22 +834,24 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
         const envelope = { v: CONTRACT_V, gameId: state.gameId, idempotencyKey: ctx.d.uuid(), type: "leave", payload: {} };
         const res = await callParsed(ctx, "command", envelope, CommandResponseLooseSchema, appCheck, idToken);
         if (!res.ok && isOverRejection(res.rejection)) {
-          await ctx.d.state.remove(pathFor(ctx, seat));
+          await removeSeatState(ctx, seat);
           say(ctx, { ok: true, seat, left: false, note: "game over" });
         } else if (res.ok || isGone(res.rejection)) {
-          await ctx.d.state.remove(pathFor(ctx, seat));
+          await removeSeatState(ctx, seat);
           say(ctx, { ok: true, seat, left: res.ok });
         } else {
           say(ctx, res.rejection);
           code = 1;
+          if (ctx.p.all && ctx.p.force) await ctx.d.state.remove(lockPathFor(ctx, seat));
         }
       } catch (e) {
         if (e instanceof SessionLost) {
-          await ctx.d.state.remove(pathFor(ctx, seat));
+          await removeSeatState(ctx, seat);
           say(ctx, { ok: true, seat, left: false, note: "the session was already gone" });
         } else {
           warn(ctx, `leave ${seat}: ${messageOf(e)}`);
           code = 1;
+          if (ctx.p.all && ctx.p.force) await ctx.d.state.remove(lockPathFor(ctx, seat));
         }
       }
     }
@@ -813,13 +860,16 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
 }
 
 async function cmdCleanup(ctx: Ctx): Promise<number> {
+  const seats = await seatsToHandle(ctx);
+  if (ctx.p.all && !ctx.p.force && seats.length > 0) throw await refusalForAll(ctx, seats);
   const removed: string[] = [];
   if (ctx.p.all || ctx.p.seatGiven || ctx.p.statePath !== undefined) {
-    for (const seat of await seatsToHandle(ctx)) {
-      await ctx.d.state.remove(pathFor(ctx, seat));
+    for (const seat of seats) {
+      await removeSeatState(ctx, seat);
       removed.push(seat);
     }
   }
+  await sweepStaleLocks(ctx);
   const listing = await withDeadline("listing the App Check debug tokens", (signal) => ctx.d.listDebugTokens(signal), tokenDeadlineMs(ctx));
   for (const t of listing) track(ctx, ...tokenIdentifiersOf(t.name));
   const deleted: string[] = [];
