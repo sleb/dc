@@ -1310,6 +1310,17 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     v.unmount();
   });
 
+  test("when the resolved doc has no matching winning play, the owner falls back to the projected winner name", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
+    await pushDoc(v, roundDoc(3, { plays: [] }));
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+    const result = resultScene(v.container)!;
+    // #192 cross-step review: the owner text is always in the DOM so the winnerOwner motion target stays in sync.
+    expect(result.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name2");
+    expect(result.querySelector("[data-result-card]")!.textContent).toContain("[card removed]");
+    v.unmount();
+  });
+
   test("before rounds/{resolved} arrives the winning-card block is a neutral placeholder; when it arrives owner and cards appear", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
     const result = resultScene(v.container)!;
