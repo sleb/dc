@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { renderGame } from "../../test/game";
+import { pid, tableView, type TableViewOptions } from "../../test/tableFixtures";
+import { ViewDocLooseSchema, type ViewDocLoose } from "@dc/contracts";
+import { resetSessions } from "../session/sessionStore";
+import { setReduceMotion } from "../lib/reduceMotion";
+import { Screen } from "../ui/kit";
+import { TableScene } from "./TableScene";
+
+// A4/A5 (LLD 7 section 7.1a, #180): the framed pixel avatar is decorative (`aria-hidden`), plays one generic idle loop
+// normally, and under reduced motion (the Me setting or the media query) renders one still frame with no animation class, no
+// WAAPI animation, no timer, no animation frame and no `getAnimations()` call. Reduced motion suppresses one-shots and idle
+// loops alike.
+beforeEach(() => {
+  resetSessions();
+  setReduceMotion(false);
+  localStorage.clear();
+});
+afterEach(() => {
+  setReduceMotion(false);
+  localStorage.clear();
+});
+
+async function scene(o: TableViewOptions) {
+  const v = await renderGame(
+    <TableScene header={<p>Header</p>}><Screen id="probe"><h1>Probe</h1></Screen></TableScene>,
+    null,
+  );
+  await v.push(tableView(o));
+  return v;
+}
+const avatars = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-avatar]")];
+const bump = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+
+describe("pixel avatar tile (A5, #180)", () => {
+  test("renders an 8x8 crisp pixel sprite in a framed tile, hidden from assistive technology", async () => {
+    const v = await scene({ n: 4, phase: "LOBBY" });
+    const all = avatars(v.container);
+    expect(all.length).toBe(4);
+    for (const tile of all) {
+      expect(tile.getAttribute("aria-hidden")).toBe("true");
+      expect(tile.className).toContain("border-tile-frame");
+      expect(tile.className).toContain("bg-tile");
+      const svg = tile.querySelector("svg")!;
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("shape-rendering")).toBe("crispEdges");
+      expect(svg.getAttribute("viewBox")).toBe("0 0 8 8");
+      const rects = [...svg.querySelectorAll("rect")];
+      expect(rects.length).toBeGreaterThan(10);
+      expect(new Set(rects.map((r) => r.getAttribute("fill"))).size).toBeGreaterThanOrEqual(3);
+    }
+    v.unmount();
+  });
+
+  test("normal motion plays one generic idle loop with a per-id phase offset; a transition plays a one-shot and an equal view clears it", async () => {
+    const v = await scene({ n: 4, phase: "LOBBY" });
+    const all = avatars(v.container);
+    for (const tile of all) {
+      expect(tile.dataset["loop"]).toBe("idle");
+      expect(tile.className).toContain("avatar-idle");
+    }
+    const phases = new Set(all.map((t) => t.style.animationDelay));
+    expect(phases.size).toBeGreaterThan(1);
+
+    const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+    await v.push(bump(next, 10));
+    const submitted = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}'] [data-avatar]`)!;
+    expect(submitted.dataset["oneShot"]).toBe("submit");
+    expect(submitted.className).toContain("avatar-shot");
+    expect(v.container.querySelector(`[data-seat-id='${pid(1)}'] [data-avatar]`)!.dataset["oneShot"]).toBe("judge");
+    await v.push(bump(tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] }), 11));
+    expect(v.container.querySelector(`[data-seat-id='${pid(2)}'] [data-avatar]`)!.dataset["oneShot"]).toBeUndefined();
+    expect(v.container.querySelector(`[data-seat-id='${pid(2)}'] [data-avatar]`)!.className).not.toContain("avatar-shot");
+    v.unmount();
+  });
+});
+
+describe("reduced motion avatars (A4, #180)", () => {
+  type Spies = { timers: number; rafs: number; animates: number; getAnimations: number; restore: () => void };
+  function installSpies(): Spies {
+    const s: Spies = { timers: 0, rafs: 0, animates: 0, getAnimations: 0, restore: () => {} };
+    const w = window as unknown as Record<string, unknown>;
+    const origTimeout = w.setTimeout;
+    const origInterval = w.setInterval;
+    const origRaf = w.requestAnimationFrame;
+    const origAnimate = Element.prototype.animate;
+    const origDocGet = document.getAnimations;
+    const origElGet = Element.prototype.getAnimations;
+    w.setTimeout = ((...a: Parameters<typeof setTimeout>) => { s.timers++; return (origTimeout as typeof setTimeout)(...a); }) as typeof setTimeout;
+    w.setInterval = ((...a: Parameters<typeof setInterval>) => { s.timers++; return (origInterval as typeof setInterval)(...a); }) as typeof setInterval;
+    w.requestAnimationFrame = ((cb: FrameRequestCallback) => { s.rafs++; return typeof origRaf === "function" ? origRaf(cb) : 0; }) as typeof requestAnimationFrame;
+    Element.prototype.animate = function (...args: Parameters<Element["animate"]>) { s.animates++; return origAnimate.apply(this, args); };
+    document.getAnimations = function () { s.getAnimations++; return typeof origDocGet === "function" ? origDocGet.call(this) : []; };
+    Element.prototype.getAnimations = function () { s.getAnimations++; return typeof origElGet === "function" ? origElGet.call(this) : []; };
+    s.restore = () => {
+      w.setTimeout = origTimeout; w.setInterval = origInterval; w.requestAnimationFrame = origRaf;
+      Element.prototype.animate = origAnimate; document.getAnimations = origDocGet; Element.prototype.getAnimations = origElGet;
+    };
+    return s;
+  }
+
+  test("the Me setting renders still frames, no animation class and no timer, frame or animation call, suppressing one-shots too", async () => {
+    setReduceMotion(true);
+    const spies = installSpies();
+    try {
+      const v = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2], talk: { 1: "Nice" } });
+      const all = avatars(v.container);
+      expect(all.length).toBe(4);
+      for (const tile of all) {
+        expect(tile.dataset["loop"]).toBe("still");
+        expect(tile.className).not.toContain("avatar-idle");
+        expect(tile.className).not.toContain("avatar-shot");
+        expect(tile.hasAttribute("data-one-shot")).toBe(false);
+      }
+      const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [1, 2], talk: { 1: null } });
+      await v.push(bump(next, 10));
+      for (const tile of avatars(v.container)) {
+        expect(tile.dataset["loop"]).toBe("still");
+        expect(tile.className).not.toContain("avatar-idle");
+        expect(tile.hasAttribute("data-one-shot")).toBe(false);
+      }
+      expect([spies.timers, spies.rafs, spies.animates, spies.getAnimations]).toEqual([0, 0, 0, 0]);
+      v.unmount();
+    } finally {
+      spies.restore();
+    }
+  });
+
+  test("the system media query also renders still frames and no animation call", async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    const spies = installSpies();
+    try {
+      const v = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+      for (const tile of avatars(v.container)) {
+        expect(tile.dataset["loop"]).toBe("still");
+        expect(tile.className).not.toContain("avatar-idle");
+        expect(tile.hasAttribute("data-one-shot")).toBe(false);
+      }
+      expect([spies.animates, spies.getAnimations]).toEqual([0, 0]);
+      v.unmount();
+    } finally {
+      spies.restore();
+      window.matchMedia = real;
+    }
+  });
+
+  test("CSS defends the reduced-motion media query and the style sheet keeps the avatar keyframes compact", () => {
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    expect(css).toMatch(/@keyframes avatar-bob/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce/);
+    expect(css).toMatch(/avatar-idle|avatar-shot/);
+  });
+});

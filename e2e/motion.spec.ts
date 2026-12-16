@@ -31,6 +31,26 @@ async function arm(page: Page, reduced: boolean): Promise<void> {
   if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
 }
 
+// A9 (#180; LLD 7 section 7.1a, Timing and Skip): after a scripted plan the plan's own animations and motion nodes are
+// gone; under normal motion the decorative avatar idle loops may keep running, while under reduced motion there are zero
+// animations anywhere (loops and one-shots included). Scripted animations target no `[data-avatar]` element.
+const animationCounts = (page: Page): Promise<{ avatar: number; scripted: number }> => page.evaluate(() => {
+  let avatar = 0;
+  let scripted = 0;
+  for (const animation of document.getAnimations()) {
+    const target = (animation as Animation & { effect?: KeyframeEffect | null }).effect?.target;
+    if (target instanceof Element && target.closest("[data-avatar]") !== null) avatar++;
+    else scripted++;
+  }
+  return { avatar, scripted };
+});
+async function expectQuiet(page: Page, reduced: boolean): Promise<void> {
+  await expect(page.locator("[data-flight], [data-motion]")).toHaveCount(0, { timeout: 10_000 });
+  await expect.poll(async () => (await animationCounts(page)).scripted, { timeout: 10_000 }).toBe(0);
+  if (reduced) await expect.poll(async () => (await animationCounts(page)).avatar, { timeout: 10_000 }).toBe(0);
+  else await expect.poll(async () => (await animationCounts(page)).avatar, { timeout: 10_000 }).toBeGreaterThan(0);
+}
+
 async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
   const pages = [host, ana, sam];
   await signInAsHost(host);
@@ -46,9 +66,8 @@ async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
     const seen = await counts(p);
     expect(seen.flip, "one green flip per page").toBe(reduced ? 0 : 1);
     expect(seen.deal, onHand ? "seven deal flights" : "the judge is dealt nothing").toBe(reduced || !onHand ? 0 : 7);
-    // Nothing is left behind: no flight, no flip node, no running animation.
-    await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0, { timeout: 10_000 });
-    await expect.poll(() => p.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
+    // Nothing is left behind: no flight, no flip node, no running scripted animation (avatar loops allowed unless reduced).
+    await expectQuiet(p, reduced);
     if (onHand) await expect(p.locator('[data-screen="hand"] [role="radio"]')).toHaveCount(7);
     const felt = (await p.locator("[data-felt] [data-felt-green]").textContent())!.trim();
     expect(felt.length).toBeGreaterThan(0);
@@ -156,10 +175,7 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await expect(panel).toContainText("Round 1");
     await expect(panel.locator("[data-seat-id]")).toHaveCount(0);
   }
-  for (const p of pages) {
-    await expect(p.locator("[data-flight], [data-motion]")).toHaveCount(0, { timeout: 10_000 });
-    await expect.poll(() => p.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
-  }
+  for (const p of pages) await expectQuiet(p, reduced);
 }
 
 test("MO21 a play flies to the pool, the judge's reveal flips face up and the pick lands at 390x844", async ({ page, device }) => {

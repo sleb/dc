@@ -29,6 +29,12 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
       expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
       expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
+      // #180: the framed avatar tile stays inside its seat box.
+      const tile = (await seat.locator("[data-avatar]").boundingBox())!;
+      expect(tile.x, "avatar tile outside seat").toBeGreaterThanOrEqual(b.x - 0.5);
+      expect(tile.y, "avatar tile outside seat").toBeGreaterThanOrEqual(b.y - 0.5);
+      expect(tile.x + tile.width, "avatar tile outside seat").toBeLessThanOrEqual(b.x + b.width + 0.5);
+      expect(tile.y + tile.height, "avatar tile outside seat").toBeLessThanOrEqual(b.y + b.height + 0.5);
     }
   };
   await fits();
@@ -183,6 +189,11 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
       expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
       expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
+      const tile = (await seat.locator("[data-avatar]").boundingBox())!;
+      expect(tile.x, "avatar tile outside plate").toBeGreaterThanOrEqual(b.x - 0.5);
+      expect(tile.y, "avatar tile outside plate").toBeGreaterThanOrEqual(b.y - 0.5);
+      expect(tile.x + tile.width, "avatar tile outside plate").toBeLessThanOrEqual(b.x + b.width + 0.5);
+      expect(tile.y + tile.height, "avatar tile outside plate").toBeLessThanOrEqual(b.y + b.height + 0.5);
       for (const q of rects) expect(b.x < q.x + q.width - 0.5 && q.x < b.x + b.width - 0.5 && b.y < q.y + q.height - 0.5 && q.y < b.y + b.height - 0.5, "plates overlap").toBe(false);
       rects.push(b);
     }
