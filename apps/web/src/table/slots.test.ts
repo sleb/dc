@@ -190,8 +190,7 @@ describe("geometry (V7, #179)", () => {
   };
   const cssHeight = (density: Density): number => Number(/^([\d.]+)rem$/.exec(seatHeightCss(density))![1]) * 16;
   type Rect = { x0: number; y0: number; x1: number; y1: number };
-  const rects = (n: number, viewer: number, key: keyof typeof TABLE_BOX_PX): Rect[] => {
-    const box = TABLE_BOX_PX[key];
+  const rectsFor = (box: { w: number; h: number }, n: number, viewer: number): Rect[] => {
     const density = densityFor(n);
     const [w, h] = [cssWidth(density, box.w), cssHeight(density)];
     return layoutFor(n, viewer).map((p) => {
@@ -199,6 +198,20 @@ describe("geometry (V7, #179)", () => {
       const cy = (p.y / 100) * box.h;
       return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
     });
+  };
+  const rects = (n: number, viewer: number, key: keyof typeof TABLE_BOX_PX): Rect[] => rectsFor(TABLE_BOX_PX[key], n, viewer);
+  /** Gutter-guard violations (#195): box width vs viewport width, every seat of N 3 to 10 and every viewer slot at least 8 px clear. */
+  const gutterViolations = (box: { w: number; h: number }, viewportW: number): string[] => {
+    const gutter = (viewportW - box.w) / 2;
+    const problems: string[] = [];
+    if (gutter < 8) problems.push(`gutter ${gutter}`);
+    for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      for (const r of rectsFor(box, n, viewer)) {
+        if (gutter + r.x0 < 8) problems.push(`N=${n} viewer ${viewer} left ${gutter + r.x0}`);
+        if (viewportW - (gutter + r.x1) < 8) problems.push(`N=${n} viewer ${viewer} right ${viewportW - (gutter + r.x1)}`);
+      }
+    }
+    return problems;
   };
   const KEYS = [["phone", "390x844"], ["narrow", "360x800"], ["tablet", "768x1024 (capped at 480)"], ["column", "1280x720 landscape column"]] as const;
 
@@ -234,16 +247,14 @@ describe("geometry (V7, #179)", () => {
   // G8 (#195; LLD 7 section 7.1a): at 390x844 the 360 px box gives a 15 px side gutter (>= 8 px) and every seat box of N 3 to 10
   // and every viewer slot stays at least 8 px from both viewport edges after offsetting by the gutter.
   test("G8 390x844: the 360 px phone box gives 15 px side gutters and every seat stays 8 px from both viewport edges", () => {
-    const box = TABLE_BOX_PX.phone;
-    const gutter = (390 - box.w) / 2;
-    expect(gutter, "side gutter").toBeGreaterThanOrEqual(8);
-    expect(gutter).toBe(15);
-    for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
-      for (const r of rects(n, viewer, "phone")) {
-        expect(gutter + r.x0, `N=${n} viewer ${viewer} left edge`).toBeGreaterThanOrEqual(8);
-        expect(390 - (gutter + r.x1), `N=${n} viewer ${viewer} right edge`).toBeGreaterThanOrEqual(8);
-      }
-    }
+    expect((390 - TABLE_BOX_PX.phone.w) / 2, "side gutter").toBe(15);
+    expect(gutterViolations(TABLE_BOX_PX.phone, 390)).toEqual([]);
+  });
+  test("G8 negative control: the old 390 px box leaves 0 gutter and N=4 seats within 8 px of the edges", () => {
+    const planted = gutterViolations({ w: 390, h: 390 }, 390);
+    expect(planted).toContain("gutter 0");
+    expect(planted.some((p) => p.startsWith("N=4 viewer 0 left"))).toBe(true);
+    expect(planted.some((p) => p.startsWith("N=4 viewer 0 right"))).toBe(true);
   });
   for (const [key, label] of KEYS) {
     test(`G2 ${label}: every N from 3 to 10 and every viewer slot has no overlap and stays inside the box`, () => {
@@ -294,6 +305,13 @@ describe("geometry (V7, #179)", () => {
     expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
     expect(cardH).toBeLessThan(m.toastTop); // scrolled to the top (0 to cardH) the card ends above the toast
     expect(cardH).toBeLessThan(m.viewportH - m.toastInset); // and so within the space above the bar
+  });
+  test("T1 negative control: the stale 514/602 green-card numbers disagree with the 360 px box", () => {
+    const m = MEASURED_390x844;
+    expect(514).not.toBe(m.greenTop);
+    expect(602).not.toBe(m.greenBottom);
+    expect(m.header + TABLE_BOX_PX.phone.h + 104).toBe(m.greenTop);
+    expect(514 - m.header - TABLE_BOX_PX.phone.h).not.toBe(104);
   });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
