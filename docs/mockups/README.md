@@ -116,3 +116,8 @@ FINISHED only the green + winning red card with owner from `rounds/{resolved}` (
 winner lift and pixel burst decorate). The old felt fold, hidden table layer, Over open list in the header and inline
 `ResultPanel` are gone; Over itself keeps its heading, links, People's Choice and podium awards. The mockup frames and
 `preview/m6-table-ui-*.png` renders predate #192 and still show the earlier proposals; LLD 7 wins on any disagreement.
+
+**Green felt (#194).** The app's felt now renders green (`bg-felt` / `--color-felt`) with the `--color-felt-edge` border
+as the mockup draws. The earlier bug joined the class name to a template interpolation so Tailwind emitted no `.bg-felt`
+rule; a class-name join guard and computed-colour e2e now pin it. The mockup frames and `preview/m6-table-ui-*.png` renders
+stay proposals and still show the earlier proposals; LLD 7 wins on any disagreement.
