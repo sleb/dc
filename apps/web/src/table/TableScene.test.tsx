@@ -1240,7 +1240,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     // No headings before Over's h1 and no card text or ids in labels/titles.
     expect(result.querySelectorAll("h1, h2, h3, h4, h5, h6")).toHaveLength(0);
     expect(v.container.querySelector("h1, h2, h3, h4, h5, h6")!.tagName).toBe("H1");
-    for (const el of result.querySelectorAll("[aria-label], [title]")) {
+    for (const el of [result, ...result.querySelectorAll("[aria-label], [title]")]) {
       const text = `${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("title") ?? ""}`;
       expect(text).not.toContain("Winning 3");
       expect(text).not.toContain("Green 3");

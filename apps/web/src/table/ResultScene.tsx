@@ -6,9 +6,12 @@ import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { Avatar } from "./Avatar";
+import type { AvatarState } from "./avatarState";
 import type { TableModel } from "./selectTable";
 
 const CELL = "relative col-start-1 row-start-3 flex w-full max-w-[30rem] flex-col gap-3 justify-self-center rounded-lg border border-muted p-3 landscape:col-start-2";
+/** Decorative podium portraits are still frames: no idle loop, one-shot or motion on the over base (#192). */
+const STILL: AvatarState = { expression: "neutral", oneShot: null, loop: "still", pose: "still" };
 
 export function ResultScene({ model }: { model: TableModel }) {
   const { ended, result, resolved } = model;
@@ -31,7 +34,7 @@ export function ResultScene({ model }: { model: TableModel }) {
       <div data-result-podium aria-hidden="true" className="flex items-end justify-center gap-3">
         {podium.map(({ row, rank }) => (
           <div key={row.id} data-result-podium-entry={row.id} className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg border border-muted bg-seat p-2 text-center text-fg">
-            <Avatar id={row.id} size={rank === 1 ? 32 : 24} />
+            <Avatar id={row.id} size={rank === 1 ? 32 : 24} state={STILL} />
             <span className="text-xs font-semibold">{t("over.rank", { rank })}</span>
             <span className="max-w-full break-all text-xs font-medium">{row.name}</span>
             <span className="text-xs text-muted">{t("table.points", { n: row.score })}</span>
