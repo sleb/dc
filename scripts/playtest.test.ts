@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
 import { ViewDocLooseSchema } from "../packages/contracts/src/view";
-import { GID, P1, gameViews, roundDocs, viewDocs } from "../packages/contracts/test/fixtures/view";
+import { GID, P1, P3, gameViews, roundDocs, viewDocs } from "../packages/contracts/test/fixtures/view";
 import { REQUIRES_EXPECTED, checkProject, decodeFirestoreDoc, fsStateIO, main } from "./playtest";
 import type { PlaytestDeps } from "./playtest";
 import type { CallResult } from "./staging-client";
@@ -546,25 +546,37 @@ test("P9 cleanup --all and --seat remove stored sessions without leaving, and ne
 // ---------------------------------------------------------------------------------------------------------------------
 
 const resolvedView = { ...(viewDocs["playerNoDraftRegion"] as Record<string, unknown>), view: { ...(gameViews["player"] as Record<string, unknown>), resolved: 2 } };
-const noViewRead: Partial<PlaytestDeps> = { readViewDoc: async () => { throw new Error("the view was read"); } };
 const printed = (h: Harness): Record<string, unknown> => JSON.parse(h.out.join("")) as Record<string, unknown>;
 
-test("P10 round --n 2 reads rounds/2 with the seat's ID and App Check tokens, prints the round, and reads no view", async () => {
+test("P10 round --n 2 reads rounds/2 and the seat's view once for play names, printing playerId and name on every play", async () => {
   const reads: unknown[][] = [];
-  const { code, h } = await run(["round", "--n", "2", "--seat", "s1"], { ...noViewRead, readRoundDoc: async (...a) => { reads.push(a); return { status: 200, doc: roundDocs["plain"] }; } }, {}, withSession);
+  let viewReads = 0;
+  const { code, h } = await run(["round", "--n", "2", "--seat", "s1"], {
+    readViewDoc: async () => (viewReads += 1, { status: 200, doc: viewDocs["playerNoDraftRegion"] }),
+    readRoundDoc: async (...a) => { reads.push(a); return { status: 200, doc: roundDocs["plain"] }; },
+  }, {}, withSession);
   expect(code).toBe(0);
+  expect(viewReads).toBe(1);
   expect(reads).toEqual([[GID, 2, SECRETS.id, SECRETS.appCheck]]);
   expect(printed(h)).toMatchObject({
     ok: true, round: 2, judgeId: expect.any(String), winner: { playerId: expect.any(String), cardId: expect.any(String), text: "first", pitch: null },
-    green: { text: "the green card" }, plays: [{ text: "first" }, { text: "second", pitch: "because" }], absent: expect.any(Array), redacted: false, resolvedAt: 1700000000000,
+    green: { text: "the green card" }, absent: expect.any(Array), redacted: false, resolvedAt: 1700000000000,
   });
+  expect(printed(h)["plays"]).toEqual([
+    { playerId: P1, name: "Ada", cardId: "c_0000000001", text: "first", pitch: null },
+    { playerId: P3, name: "Cy", cardId: "c_0000000002", text: "second", pitch: "because" },
+  ]);
 });
 
-test("P10 --n defaults to the last resolved round of the seat's view; resolved 0 and a departed view are clear errors", async () => {
+test("P10 --n defaults to the last resolved round of the seat's view, reusing that one view read for play names; resolved 0 and a departed view are clear errors", async () => {
   const reads: unknown[][] = [];
-  const read: Partial<PlaytestDeps> = { readViewDoc: async () => ({ status: 200, doc: resolvedView }), readRoundDoc: async (...a) => { reads.push(a); return { status: 200, doc: roundDocs["plain"] }; } };
-  expect((await run(["round", "--seat", "s1"], read, {}, withSession)).code).toBe(0);
+  let viewReads = 0;
+  const read: Partial<PlaytestDeps> = { readViewDoc: async () => (viewReads += 1, { status: 200, doc: resolvedView }), readRoundDoc: async (...a) => { reads.push(a); return { status: 200, doc: roundDocs["plain"] }; } };
+  const def = await run(["round", "--seat", "s1"], read, {}, withSession);
+  expect(def.code).toBe(0);
+  expect(viewReads).toBe(1);
   expect(reads[0]?.[1]).toBe(2);
+  expect((printed(def.h)["plays"] as Record<string, unknown>[]).map((p) => p["name"])).toEqual(["Ada", "Cy"]);
   const none = await run(["round", "--seat", "s1"], {}, {}, withSession);
   expect(none.code).toBe(1);
   expect(none.h.err.join("")).toContain("no round has resolved yet");
@@ -619,6 +631,20 @@ test("P10 --n must be a whole number of 1 or more and belongs to round only; rou
   expect(none.h.err.join("")).toContain("no session for seat s1");
 });
 
+test("P13 round --n still prints plays with playerId and name null plus a warning when its view read fails", async () => {
+  for (const over of [
+    { readViewDoc: async () => { throw new Error("view unavailable"); } },
+    { readViewDoc: async () => ({ status: 503 }) },
+  ] as Partial<PlaytestDeps>[]) {
+    const { code, h } = await run(["round", "--n", "2", "--seat", "s1"], { ...over, readRoundDoc: async () => ({ status: 200, doc: roundDocs["plain"] }) }, {}, withSession);
+    expect(code).toBe(0);
+    expect(h.err.join("\n")).toContain("play names");
+    const plays = printed(h)["plays"] as Record<string, unknown>[];
+    expect(plays.map((p) => [p["playerId"], p["name"]])).toEqual([[P1, null], [P3, null]]);
+    expect(h.out.join("")).not.toContain('"name":"Ada"');
+  }
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // P12 (issue #131): view --brief, plain text lines and the seen-rounds cursor
 // ---------------------------------------------------------------------------------------------------------------------
@@ -640,7 +666,7 @@ test("P12a view --brief prints text lines, not JSON; plain view is byte-for-byte
   expect(b.code).toBe(0);
   const text = b.h.out.join("\n");
   expect(() => JSON.parse(text)).toThrow();
-  expect(text.split("\n")[0]).toBe("Round 2 · PLAYING · 0 resolved · v7");
+  expect(text.split("\n")[0]).toBe("Round 2 · PLAYING · family · pitch on · room BCDF · 0 resolved · v7");
   expect(text).toContain("Your turn: play a card from your hand");
   expect(text).toContain("Scores: Ada 0 · Bo 2 · Cy 1 (left) · first to 5");
   expect(text).toContain("Cy left; their card was withdrawn");
@@ -649,6 +675,7 @@ test("P12a view --brief prints text lines, not JSON; plain view is byte-for-byte
   // The loose parse fixes the key order, as it did before #131; the one-off comparison against the step base is in the ledger.
   expect(plain.h.out).toEqual([JSON.stringify({ ok: true, version: 7, view: ViewDocLooseSchema.parse(viewDocs["playerNoDraftRegion"]).view })]);
   expect(stateOf(plain.h)["seenResolved"]).toBeUndefined();
+  expect(stateOf(plain.h)["waitSeen"]).toBeUndefined();
 });
 
 test("P12b with no cursor the brief shows only the last resolved round and saves the cursor", async () => {
@@ -677,7 +704,7 @@ test("P12b cursor k with resolved k+2 reads k+1 and k+2; more than 3 new rounds 
   const capped: number[] = [];
   const many = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(6) }), ...roundReader(capped) }, {}, withCursor(1));
   expect(capped).toEqual([4, 5, 6]);
-  expect(many.h.out.join("\n")).toContain("  Rounds 2–3 also resolved; run round --n <N> for one");
+  expect(many.h.out.join("\n")).toContain("  Rounds 2–3 also resolved; run round --n <N> --seat s1");
   expect(stateOf(many.h)["seenResolved"]).toBe(6);
 
   const idle: number[] = [];
@@ -837,6 +864,96 @@ test("P2 view --brief redacts a secret in the final round's green text, play tex
   for (const secret of ALL) expect(text).not.toContain(secret);
   expect(h.out.join("\n")).toContain("Final round:");
   expect(h.out.join("\n").match(/<redacted>/g)?.length).toBe(3);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// P14, P15 (#174): local wait sighting in the v1 state file and redaction of the new output
+// ---------------------------------------------------------------------------------------------------------------------
+
+const waitView = (over: Record<string, unknown> = {}): Record<string, unknown> => {
+  const base = gameViews["player"] as { you: Record<string, unknown> };
+  return viewAt(0, { version: 7, you: { ...base.you, turn: "submitted", status: "active" }, ...over });
+};
+
+test("P14 view --brief saves the wait sighting in v1 state, shows floor minutes from the first sighting, resets on version or turn change, and clears off a wait turn", async () => {
+  const read = { readViewDoc: async () => ({ status: 200, doc: waitView() }) };
+  const first = await run(briefArgv, read, {}, withSession);
+  expect(first.code).toBe(0);
+  expect(first.h.out.join("\n")).not.toContain("waiting at least");
+  const firstState = stateOf(first.h);
+  expect(firstState["v"]).toBe(1);
+  expect(firstState["waitSeen"]).toEqual({ version: 7, turn: "submitted", at: NOW });
+  expect(Object.keys(firstState["waitSeen"] as object).sort()).toEqual(["at", "turn", "version"]);
+  const saved = { "/state/s1.json": first.h.files.get("/state/s1.json") as string };
+
+  const later = NOW + (12 * 60 + 37) * 1000;
+  const second = await run(briefArgv, { ...read, now: () => later }, {}, saved);
+  expect(second.code).toBe(0);
+  const secondText = second.h.out.join("\n");
+  expect(secondText).toMatch(/Your turn: nothing; waiting for plays.*\(waiting at least 12m\)$/m);
+  expect(stateOf(second.h)["waitSeen"]).toEqual({ version: 7, turn: "submitted", at: NOW });
+  const afterSecond = { "/state/s1.json": second.h.files.get("/state/s1.json") as string };
+
+  // A repeat look at the same clock prints the same bytes and writes nothing: the sighting is idempotent.
+  const h = harness({ ...read, now: () => later });
+  h.files.set("/state/s1.json", afterSecond["/state/s1.json"]);
+  let writes = 0;
+  const state = h.deps.state;
+  h.deps.state = { ...state, write: async (path, value) => (writes += 1, state.write(path, value)) };
+  expect(await main(briefArgv, h.deps)).toBe(0);
+  expect(writes).toBe(0);
+  expect(h.out.join("\n")).toBe(secondText);
+
+  // A version bump resets the sighting: no suffix, and the new sighting starts now.
+  const bumped = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: waitView({ version: 8 }) }), now: () => later }, {}, afterSecond);
+  expect(bumped.h.out.join("\n")).not.toContain("waiting at least");
+  expect(stateOf(bumped.h)["waitSeen"]).toEqual({ version: 8, turn: "submitted", at: later });
+  const afterBump = { "/state/s1.json": bumped.h.files.get("/state/s1.json") as string };
+  // A turn change resets it too.
+  const base = gameViews["player"] as { you: Record<string, unknown> };
+  const changedTurn = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: waitView({ version: 8, you: { ...base.you, turn: "judge_wait", status: "active" } }) }), now: () => later + 5 * 60_000 }, {}, afterBump);
+  expect(changedTurn.code).toBe(0);
+  expect(changedTurn.h.out.join("\n")).not.toContain("waiting at least");
+  expect(stateOf(changedTurn.h)["waitSeen"]).toEqual({ version: 8, turn: "judge_wait", at: later + 5 * 60_000 });
+
+  // A non-wait look clears the stored sighting; plain view never writes it even on a wait turn.
+  const cleared = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: viewAt(0) }) }, {}, afterBump);
+  expect(cleared.code).toBe(0);
+  expect(stateOf(cleared.h)["waitSeen"]).toBeUndefined();
+  expect(stateOf(cleared.h)["v"]).toBe(1);
+  const plain = await run(["view", "--seat", "s1"], read, {}, withSession);
+  expect(plain.code).toBe(0);
+  expect(stateOf(plain.h)["waitSeen"]).toBeUndefined();
+  expect(stateOf(plain.h)["seenResolved"]).toBeUndefined();
+  // leave and cleanup still remove a state file carrying a sighting.
+  for (const argv of [["leave", "--seat", "s1"], ["cleanup", "--seat", "s1"]]) {
+    const r = await run(argv, {}, {}, afterBump);
+    expect(r.code).toBe(0);
+    expect(r.h.files.size).toBe(0);
+  }
+});
+
+test("P15 new brief and round text passes through redaction; the wait sighting stores only version, turn and at", async () => {
+  const base = gameViews["player"] as { you: Record<string, unknown>; players: Record<string, unknown>[] };
+  const leak = `leak ${SECRETS.refresh2}`;
+  const players = base.players.map((p) => (p["id"] === P1 ? { ...p, name: leak } : p));
+  const briefDoc = waitView({ players, you: { ...base.you, turn: "judge_wait", status: "active" } });
+  const b = await run(briefArgv, { readViewDoc: async () => ({ status: 200, doc: briefDoc }) }, {}, withSession);
+  expect(b.code).toBe(0);
+  for (const secret of ALL) expect(b.text).not.toContain(secret);
+  expect(b.h.out.join("\n")).toContain("<redacted>");
+  const sighting = stateOf(b.h)["waitSeen"] as Record<string, unknown>;
+  expect(Object.keys(sighting).sort()).toEqual(["at", "turn", "version"]);
+  for (const secret of ALL) expect(JSON.stringify(sighting)).not.toContain(secret);
+  expect(stateOf(b.h)["v"]).toBe(1);
+
+  const round = { ...(roundDocs["plain"] as Record<string, unknown>), plays: [{ playerId: P1, cardId: "c_0000000001", text: "ok", pitch: null }, { playerId: P3, cardId: "c_0000000002", text: "second", pitch: null }] };
+  const r = await run(["round", "--n", "2", "--seat", "s1"], { readViewDoc: async () => ({ status: 200, doc: viewAt(0, { players }) }), readRoundDoc: async () => ({ status: 200, doc: round }) }, {}, withSession);
+  expect(r.code).toBe(0);
+  for (const secret of ALL) expect(r.text).not.toContain(secret);
+  expect(r.h.out.join("")).toContain("<redacted>");
+  const plays = printed(r.h)["plays"] as Record<string, unknown>[];
+  expect(plays[0]?.["name"]).toBe("<redacted>");
 });
 
 // A failing effect throws what a real one does: a message echoing what it was sent. Anything the CLI sent, it must redact.
