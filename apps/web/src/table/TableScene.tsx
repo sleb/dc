@@ -10,10 +10,10 @@ import { ResultScene } from "./ResultScene";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
-import { densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
+import { densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, TABLE_BOX_CELL } from "./slots";
 
-/** The square table box (#179): as wide as its container, capped at 480 px (`TABLE_BOX_PX.tablet`); the felt and the seat list share it. */
-const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem] justify-self-center landscape:col-start-2";
+/** The square table box (#179, #195): fluid 360 to 480 px (the shared `.tbl` cell), so 390 px leaves 15 px side gutters; the felt and the seat list share it. */
+const BOX = `relative aspect-square ${TABLE_BOX_CELL}`;
 
 /**
  * The table scene shell (LLD 7 section 7.1a, #158). Seats around a round felt table in a square box, with the existing screen below it. DOM order
@@ -55,8 +55,8 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
   // only the siblings around the screen come and go.
   return (
     <TableContext value={model !== null}>
-      <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid w-full max-w-4xl grid-cols-1 landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem]"}>
-        {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 landscape:col-span-2">{header}</div>}
+      <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid max-w-4xl landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem] landscape:pr-4"}>
+        {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 px-4 landscape:col-span-2">{header}</div>}
         {model !== null && over && <ResultScene model={model} />}
         {model !== null && !over && (
           <div data-felt aria-hidden="true" className={BOX}>

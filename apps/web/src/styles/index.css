@@ -64,18 +64,10 @@
   }
 }
 
-/* The table seats (LLD 7 section 7.1a): a seat's position is two custom properties per orientation, so the orientation is
-   chosen by CSS and no script reads the viewport. */
 @layer components {
-  [data-seat] {
-    left: var(--lx);
-    top: var(--ly);
-  }
-  @media (orientation: portrait) {
-    [data-seat] {
-      left: var(--px);
-      top: var(--py);
-    }
+  /* The square table box width (#195, LLD 7 section 7.1a): floor 360 px, cap 480 px, 16 px preferred side gutters. */
+  .tbl {
+    width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem));
   }
   /* Avatars (#180): generic decorative idle loops and one-shots, controlled only by hook-rendered classes; the media query
      is a defensive backstop. */

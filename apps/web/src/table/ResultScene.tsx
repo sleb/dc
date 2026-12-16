@@ -8,8 +8,9 @@ import { Card } from "../ui/Card";
 import { Avatar } from "./Avatar";
 import type { AvatarState } from "./avatarState";
 import type { TableModel } from "./selectTable";
+import { TABLE_BOX_CELL } from "./slots";
 
-const CELL = "col-start-1 row-start-3 w-full max-w-[30rem] justify-self-center landscape:col-start-2";
+const CELL = TABLE_BOX_CELL;
 const STILL: AvatarState = { expression: "neutral", oneShot: null, loop: "still", pose: "still" };
 
 export function ResultScene({ model }: { model: TableModel }) {

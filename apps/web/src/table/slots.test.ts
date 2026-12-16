@@ -208,24 +208,28 @@ describe("geometry (V7, #179)", () => {
   // #195 (LLD 7 section 7.1a): the fluid box width min(100%, clamp(22.5rem, 100% - 2rem, 30rem)) floors at 360, caps at 480
   // and leaves a side gutter below 392 px; it is one shared static token, the header is padded 16 px and landscape pads right.
   test("G1/K1/K2 the scene box uses one fluid width token, the header has px-4 and the landscape root pr-4 (planted control fails)", () => {
-    const width = "w-[min(100%,clamp(22.5rem,100%_-_2rem,30rem))]";
     const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
     const slots = read("./slots.ts");
     const scene = read("./TableScene.tsx");
     const result = read("./ResultScene.tsx");
-    expect(slots).toContain(`"${width}"`);
-    expect(scene).toContain("TABLE_BOX_WIDTH");
-    expect(scene).not.toContain("max-w-[30rem]");
-    expect(result).toContain("TABLE_BOX_WIDTH");
-    expect(result).not.toContain("max-w-[30rem]");
+    const css = read("../styles/index.css");
+    const oldCap = ["max-w-", "[30rem]"].join("");
+    expect(slots).toContain('"tbl col-start-1 row-start-3 justify-self-center landscape:col-start-2"');
+    expect(css).toContain("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))");
+    expect(scene).toContain("TABLE_BOX_CELL");
+    expect(scene).not.toContain(oldCap);
+    expect(result).toContain("TABLE_BOX_CELL");
+    expect(result).not.toContain(oldCap);
     const headerLine = scene.split("\n").find((line) => line.includes("data-scene-header")) ?? "";
     expect(headerLine).toContain("px-4");
     const rootLine = scene.split("\n").find((line) => line.includes('"data-table-scene"')) ?? "";
     expect(rootLine).toContain("landscape:pr-4");
     // Planted control: the old fixed cap trips both the token and header pins.
-    const plantedScene = scene.replace("TABLE_BOX_WIDTH", "max-w-[30rem]").replace(" px-4", "");
-    expect(plantedScene.includes("TABLE_BOX_WIDTH")).toBe(false);
-    expect(plantedScene).toContain("max-w-[30rem]");
+    const plantedScene = scene.replaceAll("TABLE_BOX_CELL", oldCap).replace(" px-4", "");
+    expect(plantedScene.includes("TABLE_BOX_CELL")).toBe(false);
+    expect(plantedScene).toContain(oldCap);
+    const plantedHeader = plantedScene.split("\n").find((line) => line.includes("data-scene-header")) ?? "";
+    expect(plantedHeader).not.toContain("px-4");
   });
   // G8 (#195; LLD 7 section 7.1a): at 390x844 the 360 px box gives a 15 px side gutter (>= 8 px) and every seat box of N 3 to 10
   // and every viewer slot stays at least 8 px from both viewport edges after offsetting by the gutter.
@@ -296,7 +300,7 @@ describe("geometry (V7, #179)", () => {
     expect(source).toContain("landscape:grid-cols-[minmax(0,1fr)_22.5rem]");
     expect(source).toContain("aspect-square");
     expect(source).toContain("rounded-full");
-    expect(source).toContain("TABLE_BOX_WIDTH");
+    expect(source).toContain("TABLE_BOX_CELL");
     expect(source).not.toContain("rounded-[50%]");
     expect(source).not.toMatch(/TABLE_BOX_PX\.phone\.h|HEIGHT/);
     expect(Number(TABLE_BOX_PX.tablet.w)).toBe(30 * 16);
