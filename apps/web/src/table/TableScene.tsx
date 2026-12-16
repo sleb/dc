@@ -9,7 +9,7 @@ import { Seat } from "./Seat";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
-import { densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
+import { densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH } from "./slots";
 
 /** The square table box (#179): as wide as its container, capped at 480 px (`TABLE_BOX_PX.tablet`); the felt and the seat list share it. */
 const BOX = "relative col-start-1 row-start-3 aspect-square w-full max-w-[30rem] justify-self-center landscape:col-start-2";
@@ -62,8 +62,8 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
             <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
               {model.green !== null && (
-                <div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center text-[11px] leading-tight text-card-green-text">
-                  <span className="line-clamp-6">{model.green.text}</span>
+                <div data-felt-green aria-hidden="true" style={{ borderRadius: `${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].bottom}px ${FELT_GREEN_RADIUS[density].bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-1" : "p-2"} text-center text-[11px] leading-tight text-card-green-text`}>
+                  <span className="[overflow-wrap:anywhere]">{model.green.text}</span>
                 </div>
               )}
             </div>

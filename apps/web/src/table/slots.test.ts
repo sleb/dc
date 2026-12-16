@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { tableViewOf, pid } from "../../test/tableFixtures";
-import { assignSlots, COMPACT_FROM, densityFor, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
-import * as slotsModule from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -308,26 +307,20 @@ describe("geometry (V7, #179)", () => {
 // G1 and G2 (#190; LLD 7 section 7.1a, felt green card): proportionate density radii, wrapping with no clamp, and a
 // conservative geometry proof over every shipped pack's green phrases.
 describe("felt green card (G1, G2, #190)", () => {
-  type Radii = { full: { top: number; bottom: number }; compact: { top: number; bottom: number } };
-  const feltGreenRadius = () => (slotsModule as unknown as { FELT_GREEN_RADIUS?: Radii }).FELT_GREEN_RADIUS;
-
   test("G1 FELT_GREEN_RADIUS comes from one proportional rule; full is 8/4 on 56 px, compact 11/6 on 80 px, never 26 px", () => {
-    const radius = feltGreenRadius();
-    expect(radius).toBeDefined();
-    if (radius === undefined) return;
-    expect(radius).toEqual({ full: { top: 8, bottom: 4 }, compact: { top: 11, bottom: 6 } });
+    expect(FELT_GREEN_RADIUS).toEqual({ full: { top: 8, bottom: 4 }, compact: { top: 11, bottom: 6 } });
     for (const density of ["full", "compact"] as const) {
       const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
-      const { top, bottom } = radius[density];
+      const { top, bottom } = FELT_GREEN_RADIUS[density];
       expect(top, density).toBeGreaterThan(bottom);
       expect(bottom, density).toBeGreaterThan(0);
       expect(top / box.w, density).toBeLessThanOrEqual(0.2);
       expect(top, density).not.toBe(26);
     }
-    expect(Math.abs(radius.full.top / GREEN_AREA_FULL_PX.w - radius.compact.top / GREEN_AREA_PX.w)).toBeLessThan(0.01);
-    expect(Math.abs(radius.full.bottom / GREEN_AREA_FULL_PX.w - radius.compact.bottom / GREEN_AREA_PX.w)).toBeLessThan(0.01);
-    expect(radius.compact.top).toBeGreaterThan(radius.full.top);
-    expect(radius.compact.bottom).toBeGreaterThan(radius.full.bottom);
+    expect(Math.abs(FELT_GREEN_RADIUS.full.top / GREEN_AREA_FULL_PX.w - FELT_GREEN_RADIUS.compact.top / GREEN_AREA_PX.w)).toBeLessThan(0.01);
+    expect(Math.abs(FELT_GREEN_RADIUS.full.bottom / GREEN_AREA_FULL_PX.w - FELT_GREEN_RADIUS.compact.bottom / GREEN_AREA_PX.w)).toBeLessThan(0.01);
+    expect(FELT_GREEN_RADIUS.compact.top).toBeGreaterThan(FELT_GREEN_RADIUS.full.top);
+    expect(FELT_GREEN_RADIUS.compact.bottom).toBeGreaterThan(FELT_GREEN_RADIUS.full.bottom);
   });
 
   const feltGreenMarkup = (source: string): string => {
