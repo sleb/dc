@@ -805,6 +805,7 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
   const seats = await seatsToHandle(ctx);
   if (ctx.p.all && !ctx.p.force && seats.length > 0) throw await refusalForAll(ctx, seats);
   const held: [string, SeatState & { gameId: string; playerId: string }][] = [];
+  const pending: string[] = [];
   let failed = false;
   for (const seat of seats) {
     let state: SeatState | null;
@@ -819,15 +820,19 @@ async function cmdLeave(ctx: Ctx): Promise<number> {
     if (state === null) {
       say(ctx, { ok: true, seat, left: false, note: "no session" });
     } else if (state.gameId === undefined || state.playerId === undefined) {
-      await removeSeatState(ctx, seat);
-      say(ctx, { ok: true, seat, left: false, note: "no seat was held; removed the pending join" });
+      pending.push(seat);
     } else {
       held.push([seat, state as SeatState & { gameId: string; playerId: string }]);
     }
   }
-  if (held.length === 0) return failed ? 1 : 0;
+  if (held.length === 0 && pending.length === 0) return failed ? 1 : 0;
   return withAppCheck(ctx, async (appCheck) => {
     let code = failed ? 1 : 0;
+    // Pending-join removal waits until token acquisition succeeded (#189): a pre-send failure leaves the state untouched.
+    for (const seat of pending) {
+      await removeSeatState(ctx, seat);
+      say(ctx, { ok: true, seat, left: false, note: "no seat was held; removed the pending join" });
+    }
     for (const [seat, state] of held) {
       try {
         const { idToken } = await idTokenFor(ctx, seat, state, appCheck);
