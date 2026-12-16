@@ -1,9 +1,10 @@
-// The stage (LLD 7 section 7.1a, Timing and Skip; #163): turns a plan into Web Animations on the DOM that React has already
-// rendered in its end state. In-place motions (fades, the writing meter, the seat glide) tween an element from its previous look to
-// its final one; deal flights and the green flip are faceless, text-free shapes on the `aria-hidden` layer, drawn above cards that are
-// already in their final boxes, so a tap never lands on a moving target. Every tween uses `fill: "backwards"` and an absolute delay
-// (the step offset plus the motion's own), so a cancelled or finished animation always leaves the element as React drew it.
-// `finish()` is a cancel. `animate` and `rect` are injected: happy-dom has neither WAAPI nor layout.
+// The stage (LLD 7 section 7.1a, Timing and Skip; #163, #192): turns a plan into Web Animations on the DOM that React has already
+// rendered in its end state. In-place motions (fades, the writing meter, the seat glide, the winner lift, owner naming and score
+// tick) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the winner pixel
+// burst are faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final places, so a
+// tap never lands on a moving target. Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's
+// own), so a cancelled or finished animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and
+// `rect` are injected: happy-dom has neither WAAPI nor layout.
 import { feltGreenRadius } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
@@ -68,24 +69,14 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
   const boxOf = (el: Element | null): Box | null => (el === null ? null : d.rect(el));
   const measured = new Map<Motion, Array<Box | null>>();
   for (const step of plan) for (const m of step.motions) {
-    if (m.kind === "fold") measured.set(m, [boxOf(d.root.querySelector("[data-felt]"))]);
-    else if (m.kind === "glide") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id)))]);
+    if (m.kind === "glide") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id)))]);
     else if (m.kind === "deal") measured.set(m, [boxOf(d.root.querySelector(q("data-card-id", m.cardId)))]);
     else if (m.kind === "poolArrive") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id))), boxOf(poolCards[m.index] ?? null)]);
     else if (m.kind === "revealFlip") measured.set(m, [boxOf(d.root.querySelector(q("data-pool-card", m.submissionId)))]);
+    else if (m.kind === "winnerBurst") measured.set(m, [boxOf(d.root.querySelector(q("data-result-card", m.submissionId)))]);
   }
 
   const boxAt = (m: Motion, i = 0): Box | null => measured.get(m)?.[i] ?? null;
-
-  // Follow-up 7691659215: React draws the over base's felt folded (`opacity-0`), but the last winner lift and tick must be
-  // visible. Hold the felt at opacity 1 from the plan's start until the fold begins; the fold then fades 1 to 0, and when the
-  // hold ends (or is cancelled) React's folded end state applies again.
-  const feltEl = d.root.querySelector("[data-felt]");
-  const resultStep = plan.some((s) => s.step === "result" && s.motions.length > 0);
-  const beforeFold = plan.filter((s) => s.step !== "fold").reduce((ms, s) => ms + stepMs(s), 0);
-  if (d.root.getAttribute("data-base") === "over" && resultStep && feltEl !== null && beforeFold > 0) {
-    anims.push(d.animate(feltEl, [{ opacity: 1 }, { opacity: 1 }], { duration: beforeFold, delay: 0, easing: CURVE["ease-out"], fill: "backwards" }));
-  }
 
   let offset = 0;
   for (const step of plan) {
@@ -99,11 +90,6 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         const targets = [...d.root.querySelectorAll("[data-felt-surface], [data-avatar-fade], [data-outline]")]
           .filter((el) => el.hasAttribute("data-felt-surface") || el.hasAttribute("data-outline") || el.closest("[data-departed]") === null);
         for (const el of targets) tween(el, [{ opacity: a }, { opacity: b }], offset, m);
-      } else if (m.kind === "fold") {
-        // The felt collapses (Scene over): React draws it hidden on the over base, so the fold is the last thing the table does.
-        const box = boxAt(m);
-        if (box === null || !SHOWN(box)) continue;
-        tween(d.root.querySelector("[data-felt]")!, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.9)" }], offset, m);
       } else if (m.kind === "seatFade") fadeIn(d.root.querySelector(q("data-seat-id", m.id)), offset, m);
       else if (m.kind === "departFade") {
         // Into the committed grey of a departed seat (React already draws `opacity-60 grayscale`): only the fade to that state
@@ -182,8 +168,28 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
       } else if (m.kind === "winnerLift") {
         const card = d.root.querySelector(q("data-result-card", m.submissionId));
         if (card !== null) tween(card, [{ transform: "translateY(28px) scale(0.92)" }, { transform: "translateY(0) scale(1)" }], offset, m);
+      } else if (m.kind === "winnerOwner") {
+        // #192: the owner line rises and fades in; its text is always in the DOM, so reduced motion shows the final frame.
+        const owner = d.root.querySelector("[data-winner-owner]");
+        if (owner !== null) tween(owner, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "translateY(0)" }], offset, m);
+      } else if (m.kind === "winnerBurst") {
+        // #192: empty decorative pixels fly out from the measured winning-card box on the aria-hidden layer (no ids, no text).
+        const box = boxAt(m);
+        if (box === null || !SHOWN(box)) continue;
+        const cx = box.left + box.width / 2;
+        const cy = box.top + box.height / 2;
+        const distance = Math.max(box.width, box.height) * 0.65 + 8;
+        const count = 8;
+        for (let i = 0; i < count; i++) {
+          const angle = (2 * Math.PI * i) / count;
+          const node = flight("motion", "winner-burst", { left: cx - 2, top: cy - 2, width: 4, height: 4 }, "rounded-[1px] bg-fg");
+          const dx = Math.round(Math.cos(angle) * distance);
+          const dy = Math.round(Math.sin(angle) * distance);
+          tween(node, [{ opacity: 1, transform: "translate(0px, 0px) scale(1)" }, { opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(0.6)` }], offset, m).onfinish = () => node.remove();
+        }
       } else if (m.kind === "scoreTick") {
-        const score = d.root.querySelector(`${q("data-seat-id", m.id)} [data-score]`);
+        // The live seat plate's score, or the over result row's score (#192): never both on one screen.
+        const score = d.root.querySelector(`${q("data-seat-id", m.id)} [data-score], ${q("data-result-row", m.id)} [data-score]`);
         if (score !== null) tween(score, [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], offset, m);
       }
     }

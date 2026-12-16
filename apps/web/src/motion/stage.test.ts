@@ -324,7 +324,8 @@ describe("result scene motion (V4, R2)", () => {
     for (const node of nodes) {
       expect(node.textContent).toBe("");
       expect(node.closest("[aria-hidden='true']")).toBe(layer);
-      expect(node.getAttributeNames().filter((a) => /seat|player|owner|submission|card/i.test(a))).toEqual(["data-motion"]);
+      expect(node.getAttribute("data-motion")).toBe("winner-burst");
+      expect(node.getAttributeNames().filter((a) => /seat|player|owner|submission|card/i.test(a))).toEqual([]);
       const call = calls.find((c) => c.el === node)!;
       expect(call.options.duration).toBe(300);
       expect(call.options.fill).toBe("backwards");
