@@ -169,6 +169,60 @@ test("the felt is a circle at 390x844 and 1280x720", async ({ page }, testInfo) 
   }
 });
 
+// #194 (LLD 7 sections 7.1a, 9.1, 11.3): the felt surface renders the felt token green (light rgb(47, 107, 74), dark
+// rgb(35, 82, 56)) with the felt-edge border at 390x844 for N=3 full, N=6 compact and N=10 compact, in light and dark.
+// 390x844 viewport screenshots are attached for the slice-gate human eye check (no pixel-diff gate, ruling Q4a), and
+// scan() runs axe in both schemes. Written red at the base (bg-felt has no CSS rule, so the fill is transparent); the
+// Chromium run is the slice gate.
+test("felt surface renders the felt tokens at 390x844 for N=3, 6 and 10 in light and dark (#194)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+  const joined = ["Maya"];
+  const tokens = {
+    light: { fill: "rgb(47, 107, 74)", edge: "rgb(20, 54, 38)" },
+    dark: { fill: "rgb(35, 82, 56)", edge: "rgb(11, 32, 22)" },
+  } as const;
+  const check = async (count: number) => {
+    await expectPlayers(page, joined);
+    await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
+    const surface = page.locator("[data-felt-surface]");
+    await expect(surface).toBeVisible();
+    for (const scheme of ["light", "dark"] as const) {
+      await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+      const read = await surface.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { fill: style.backgroundColor, edge: style.borderTopColor };
+      });
+      expect(read.fill, `${count} seats ${scheme} felt fill`).toBe(tokens[scheme].fill);
+      expect(read.edge, `${count} seats ${scheme} felt edge`).toBe(tokens[scheme].edge);
+      const shot = testInfo.outputPath(`felt-${count}-${scheme}-390x844.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`felt ${count} seats ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+    await scan(page, `felt ${count} seats at 390x844`);
+  };
+  for (const name of names.slice(0, 2)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(3);
+  for (const name of names.slice(2, 5)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(6);
+  for (const name of names.slice(5)) {
+    await joinByCode(await device(), game.code, name);
+    joined.push(name);
+  }
+  await check(10);
+});
+
 // A4 (#180): with reduced motion every avatar is one still frame: no animation class, no one-shot and no running animation.
 test("reduced motion draws every avatar as one still frame and runs no animation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });

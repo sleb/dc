@@ -83,6 +83,36 @@ async function leaveGame(page: Page): Promise<void> {
 }
 
 const visible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
+
+/** #194 (6.9 ruling 1): a pause dims only the felt surface; the green card, its text, the pool (and any card in it), the
+ *  seat list and captions keep opacity 1. Covers both densities through MO24 (full) and X1/X2 (full and N=10 compact). */
+async function expectPauseDimsOnlyFelt(page: Page): Promise<void> {
+  const read = await page.evaluate(() => {
+    const opacityOf = (selector: string): string | null => {
+      const el = document.querySelector<HTMLElement>(selector);
+      return el === null ? null : getComputedStyle(el).opacity;
+    };
+    const poolChildren = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] *")].map((el) => getComputedStyle(el).opacity);
+    return {
+      feltSurface: opacityOf("[data-felt-surface]"),
+      greenCard: opacityOf("[data-felt-green]"),
+      greenText: opacityOf("[data-felt-green] span"),
+      pool: opacityOf("[data-area='pool']"),
+      poolChildrenOne: poolChildren.every((o) => o === "1"),
+      seatList: opacityOf("[data-seat-list]"),
+      caption: opacityOf("[data-seat-list] [data-caption]"),
+    };
+  });
+  expect(read).toEqual({
+    feltSurface: "0.5",
+    greenCard: "1",
+    greenText: "1",
+    pool: "1",
+    poolChildrenOne: true,
+    seatList: "1",
+    caption: "1",
+  });
+}
 const pollScreen = async (pages: Page[], name: string): Promise<Page> => {
   let found: Page | undefined;
   await expect.poll(async () => {
@@ -168,6 +198,7 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await leaveGame(leaverB!);
   const paused = await pollScreen(seats, "paused");
   await expect(paused.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true", { timeout: 30_000 });
+  await expectPauseDimsOnlyFelt(paused);
   await scan(paused, "table pause");
   await checkScene(paused, "table pause");
 
@@ -208,6 +239,7 @@ test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks"
   for (const p of others.slice(1)) await leaveGame(p);
   await expect(page.locator('[data-layer="pause"]'), "the ten-seat table pauses").toHaveAttribute("data-active", "true", { timeout: 30_000 });
   expect(await page.locator(SEATS).count()).toBe(10);
+  await expectPauseDimsOnlyFelt(page);
   await scan(page, "table pause N=10");
   await checkScene(page, "table pause N=10");
   await scan(others[0]!, "table N=10 (other player)");

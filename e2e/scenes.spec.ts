@@ -90,9 +90,12 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true");
   await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe("0.5");
   await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe("0.5");
-  // Text is never dimmed: the list and the caption keep full opacity.
+  // Text is never dimmed: the list and the caption keep full opacity, and the felt's green card and pool stay at 1 (#194).
   await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("1");
   await expect.poll(() => opacity(page, `${SEATS} [data-caption]`)).toBe("1");
+  await expect.poll(() => opacity(page, "[data-felt-green]")).toBe("1");
+  await expect.poll(() => opacity(page, "[data-felt-green] span")).toBe("1");
+  await expect.poll(() => opacity(page, "[data-area='pool']")).toBe("1");
   await expect(page.getByText("Waiting for 1 more player")).toBeVisible();
   await expect(page.getByText(/picks up again once enough players/)).toBeVisible();
   // Opacity only: every slot and box is where it was, and the queue is finished (nothing animating).
