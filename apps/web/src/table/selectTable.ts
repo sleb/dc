@@ -1,6 +1,6 @@
 // The only place under table/ that reads the view (LLD 7 section 7.1a). It names exactly the #144 whitelist and the named
-// additions: phase, paused, audience, target, resolved, round.number / phase / judgeId / submittedBy / reveal, and per player id,
-// name, score, status, joinOrder, isHost, departure, progress, talk, plus the viewer's own id and turn (6.8's sit-out seat). Nothing private is read, so
+// additions: phase, paused, audience, target, resolved, winnerId (#192 over result), round.number / phase / judgeId / submittedBy / reveal,
+// and per player id, name, score, status, joinOrder, isHost, departure, progress, talk, plus the viewer's own id and turn (6.8's sit-out seat). Nothing private is read, so
 // nothing private can reach a seat (the source guard in guard.test.ts enforces it).
 import type { GameViewLoose } from "@dc/contracts";
 import { isLeader, topScore } from "../game/leaders";
@@ -15,6 +15,10 @@ export type Progress = { saved: { red: number; green: number }; target: { red: n
 export type PoolCard = { submissionId: string; text: string };
 /** The seat-less central pool (LLD 7 section 7.1a): face-down cards while submitting, the reveal in reveal order while judging. */
 export type Pool = { faceDown: number; faceUp: PoolCard[] };
+/** One ranked final-standings row for the over result scene (#192): public player fields and whether it is the viewer. */
+export type ResultRow = { id: string; name: string; score: number; joinOrder: number; isViewer: boolean };
+/** The over result model (#192): ended flag, resolved winner (FINISHED only) and rows ranked score desc then joinOrder asc. */
+export type ResultModel = { ended: boolean; winnerId: string | null; winnerName: string | null; rows: ResultRow[] };
 
 export type SeatModel = {
   id: string;
@@ -53,8 +57,10 @@ export type TableModel = {
   green: { id: string; text: string } | null;
   /** The felt's central pool (#164): face-down cards or the public reveal, never a seat. */
   pool: Pool;
-  /** ENDED, not FINISHED: the finished game keeps its result card for the final lift until the fold ends (#166). */
+  /** ENDED, not FINISHED: the finished game never draws a result card (#192). */
   ended: boolean;
+  /** The over result presentation (#192): winner from winnerId, all players ranked for the final standings. */
+  result: ResultModel;
 };
 
 const baseOf = (phase: string, roundPhase: string | undefined): Base =>
@@ -97,11 +103,24 @@ export function selectTable(view: GameViewLoose): TableModel | null {
       ? (view.round?.reveal ?? []).map((c) => ({ submissionId: c.submissionId, text: c.text }))
       : [],
   };
+  const ended = view.phase === "ENDED";
+  // #192: the over result ranks all players (departed included) by score descending then joinOrder ascending; `winnerId` is
+  // read here only and resolves to a name from players[], never card text. ENDED carries no winner even if a doc has one.
+  const resultWinnerId = view.phase === "FINISHED" ? view.winnerId ?? null : null;
+  const resultRows: ResultRow[] = view.players
+    .map((p) => ({ id: p.id, name: p.name, score: p.score, joinOrder: p.joinOrder, isViewer: p.id === viewerId }))
+    .sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
+  const result: ResultModel = {
+    ended,
+    winnerId: resultWinnerId,
+    winnerName: resultWinnerId === null ? null : resultRows.find((r) => r.id === resultWinnerId)?.name ?? null,
+    rows: resultRows,
+  };
   return {
     base, layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
-    green: view.round?.green ?? null, pool, ended: view.phase === "ENDED",
+    green: view.round?.green ?? null, pool, ended, result,
   };
 }
 
