@@ -31,7 +31,8 @@
 // Real enforcement is proven on staging (#53).
 
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { CONTRACT_V } from "../packages/contracts/src/version";
 import { CommandEnvelopeSchema } from "../packages/contracts/src/commands";
@@ -152,6 +153,8 @@ interface Parsed {
   type?: string;
   all: boolean;
   brief: boolean;
+  /** `--force` overrides a live lock on a per-seat leave/cleanup and the --all state guard. */
+  force: boolean;
   /** `--seat` was given explicitly (cleanup then removes that seat's state). */
   seatGiven: boolean;
   project: string;
@@ -171,7 +174,8 @@ function parseArgv(argv: readonly string[]): Parsed {
   if (!SUBS.includes(sub as Sub)) throw new UsageError(sub === undefined ? "no subcommand" : `unknown subcommand ${sub}`);
   const all = rest.includes("--all");
   const brief = rest.includes("--brief");
-  const args = rest.filter((a) => a !== "--all" && a !== "--brief");
+  const force = rest.includes("--force");
+  const args = rest.filter((a) => a !== "--all" && a !== "--brief" && a !== "--force");
   let type: string | undefined;
   if (sub === "command" && args[0] !== undefined && !args[0].startsWith("--")) type = args.shift();
   const flags = parseFlags(args, FLAGS);
@@ -180,6 +184,9 @@ function parseArgv(argv: readonly string[]): Parsed {
   if (flags["n"] !== undefined && sub !== "round") throw new UsageError("--n applies to round only");
   if (all && sub !== "leave" && sub !== "cleanup") throw new UsageError("--all applies to leave and cleanup only");
   if (brief && sub !== "view") throw new UsageError("--brief applies to view only");
+  if (force && sub !== "leave" && sub !== "cleanup") throw new UsageError("--force applies to leave and cleanup only");
+  const seatGiven = rest.includes("--seat");
+  if (force && sub === "cleanup" && !all && !seatGiven && flags["state"] === undefined) throw new UsageError("--force on cleanup needs --seat <label> or --all");
   const seat = String(flags["seat"]);
   if (!SEAT_RE.test(seat)) throw new UsageError("--seat must be 1 to 32 letters, digits, - or _");
   if (all && flags["state"] !== undefined) throw new UsageError("--all and --state cannot be combined");
@@ -189,7 +196,8 @@ function parseArgv(argv: readonly string[]): Parsed {
     ...(type === undefined ? {} : { type }),
     all,
     brief,
-    seatGiven: rest.includes("--seat"),
+    force,
+    seatGiven,
     project: String(flags["project"]),
     allow: flags["allow-project"] === undefined ? undefined : String(flags["allow-project"]),
     seat,
@@ -266,6 +274,104 @@ async function load(ctx: Ctx, seat: string): Promise<SeatState | null> {
 }
 
 const save = (ctx: Ctx, seat: string, state: SeatState): Promise<void> => ctx.d.state.write(pathFor(ctx, seat), JSON.stringify(state));
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The per-seat advisory lock: .playtest/<seat>.lock, v1, only v/pid/host/startedAt (#189)
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface LockRecord {
+  v: 1;
+  pid: number;
+  host: string;
+  startedAt: number;
+}
+
+const LOCK_KEYS = ["host", "pid", "startedAt", "v"];
+const lockPathFor = (ctx: Ctx, seat: string): string => join(ctx.d.stateDir, `${seat}.lock`);
+const currentPid = (ctx: Ctx): number => ctx.d.pid ?? process.pid;
+const currentHost = (ctx: Ctx): string => ctx.d.host ?? hostname();
+const isAlive = (ctx: Ctx, pid: number): boolean => (ctx.d.alive ?? processAlive)(pid);
+
+function parseLock(text: string): LockRecord | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const o = objectOf(parsed);
+  const keys = Object.keys(o).sort();
+  if (keys.length !== LOCK_KEYS.length || keys.some((k, i) => k !== LOCK_KEYS[i])) return null;
+  const pid = o["pid"];
+  const host = o["host"];
+  const startedAt = o["startedAt"];
+  if (o["v"] !== 1) return null;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (typeof host !== "string" || host.length === 0) return null;
+  if (typeof startedAt !== "number" || !Number.isFinite(startedAt)) return null;
+  return { v: 1, pid, host, startedAt };
+}
+
+/** A same-host lock is held while its pid is alive; a foreign-host lock is conservatively held. Malformed locks are stale. */
+function lockIsHeld(ctx: Ctx, lock: LockRecord): boolean {
+  return lock.host !== currentHost(ctx) || isAlive(ctx, lock.pid);
+}
+
+function refusalFor(ctx: Ctx, seat: string, lock: LockRecord): Failure {
+  const where = lock.host === currentHost(ctx) ? "" : ` on ${lock.host}`;
+  return new Failure(`seat ${seat} is in use by ${lock.pid}${where}`);
+}
+
+/** Creates this command's lock atomically; takes over a stale lock; refuses a live or foreign-host lock unless --force. */
+async function acquireLock(ctx: Ctx, seat: string): Promise<LockRecord> {
+  const path = lockPathFor(ctx, seat);
+  const mine: LockRecord = { v: 1, pid: currentPid(ctx), host: currentHost(ctx), startedAt: ctx.d.now() };
+  const text = JSON.stringify(mine);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    if (await ctx.d.state.create(path, text)) return mine;
+    const stored = await ctx.d.state.read(path);
+    if (stored === null) continue;
+    const lock = parseLock(stored);
+    if (lock !== null && lockIsHeld(ctx, lock)) {
+      if (ctx.p.force) {
+        await ctx.d.state.remove(path);
+        continue;
+      }
+      throw refusalFor(ctx, seat, lock);
+    }
+    await ctx.d.state.remove(path);
+  }
+  throw new Failure(`could not acquire the lock for seat ${seat}`);
+}
+
+/** Removes only this command's own lock; a replaced or foreign lock is left untouched. */
+async function releaseLock(ctx: Ctx, seat: string, mine: LockRecord): Promise<void> {
+  const stored = await ctx.d.state.read(lockPathFor(ctx, seat));
+  if (stored === null) return;
+  const lock = parseLock(stored);
+  if (lock === null) return;
+  if (lock.v === mine.v && lock.pid === mine.pid && lock.host === mine.host && lock.startedAt === mine.startedAt) {
+    await ctx.d.state.remove(lockPathFor(ctx, seat));
+  }
+}
+
+/** Tracks secrets already stored for this seat before a lock refusal prints anything: refusal lines still pass through redaction. */
+async function trackStoredSecrets(ctx: Ctx, seat: string): Promise<void> {
+  let text: string | null;
+  try {
+    text = await ctx.d.state.read(pathFor(ctx, seat));
+  } catch {
+    return;
+  }
+  if (text === null) return;
+  try {
+    const o = objectOf(JSON.parse(text));
+    const value = (k: string): string | undefined => (typeof o[k] === "string" ? (o[k] as string) : undefined);
+    track(ctx, value("refreshToken"), value("rejoinSecret"), value("joinKey"));
+  } catch {
+    // load reports the unreadable state in its own wording.
+  }
+}
 
 function needSession(seat: string, state: SeatState | null): asserts state is SeatState & { gameId: string; playerId: string } {
   if (state === null || state.gameId === undefined || state.playerId === undefined) {
@@ -750,11 +856,33 @@ export async function main(argv: readonly string[], deps?: PlaytestDeps): Promis
     return 2;
   }
   try {
-    return await RUN[parsed.sub](ctx);
+    let lock: LockRecord | undefined;
+    try {
+      if (needsSeatLock(parsed)) {
+        await trackStoredSecrets(ctx, parsed.seat);
+        lock = await acquireLock(ctx, parsed.seat);
+      }
+      return await RUN[parsed.sub](ctx);
+    } finally {
+      if (lock !== undefined) {
+        try {
+          await releaseLock(ctx, parsed.seat, lock);
+        } catch (e) {
+          warn(ctx, `could not release the lock for seat ${parsed.seat} (${messageOf(e)})`);
+        }
+      }
+    }
   } catch (e) {
     d.err(`playtest: ${safe(ctx, messageOf(e))}${e instanceof UsageError ? `\n${USAGE}` : ""}`);
     return e instanceof UsageError ? 2 : 1;
   }
+}
+
+/** Cleanup with no seat target and --all never hold a seat lock; leave --all is guarded instead of locked. */
+function needsSeatLock(p: Parsed): boolean {
+  if (p.sub === "leave" && p.all) return false;
+  if (p.sub === "cleanup" && (p.all || (!p.seatGiven && p.statePath === undefined))) return false;
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -783,8 +911,13 @@ function decodeValue(v: unknown): unknown {
 const isMissing = (e: unknown): boolean => (e as { code?: string }).code === "ENOENT";
 
 /** Whether `pid` is alive on this host: `process.kill(pid, 0)` succeeds, or throws EPERM (exists, not ours). */
-export function processAlive(_pid: number, _kill: (pid: number, signal?: number) => unknown = () => true): boolean {
-  return false;
+export function processAlive(pid: number, kill: (pid: number, signal?: number) => unknown = (p, s) => process.kill(p, s)): boolean {
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as { code?: string }).code === "EPERM";
+  }
 }
 
 export function fsStateIO(): StateIO {
@@ -804,7 +937,21 @@ export function fsStateIO(): StateIO {
       await chmod(tmp, 0o600);
       await rename(tmp, path);
     },
-    create: async () => false,
+    create: async (path, text) => {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+      await writeFile(tmp, text, { mode: 0o600 });
+      await chmod(tmp, 0o600);
+      try {
+        await link(tmp, path);
+        return true;
+      } catch (e) {
+        if ((e as { code?: string }).code === "EEXIST") return false;
+        throw e;
+      } finally {
+        await rm(tmp, { force: true });
+      }
+    },
     remove: (path) => rm(path, { force: true }),
     list: async (dir) => {
       try {

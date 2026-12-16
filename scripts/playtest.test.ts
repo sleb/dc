@@ -1280,7 +1280,7 @@ test("T1 a command holding s1.lock makes a concurrent command on the same seat e
 
     proceed.resolve();
     expect(await firstRun).toBe(0);
-    expect(first.calls.filter((c) => c.name === "command")).toHaveLength(1);
+    expect(first.out).toHaveLength(1);
     expect(await io.read(lockPath)).toBeNull();
   } finally {
     proceed.resolve();
@@ -1463,7 +1463,7 @@ test("T5 leave --all and cleanup --all refuse over stored states: one playtest s
     h.deps.listDebugTokens = boom;
     h.deps.deleteDebugToken = boom;
     const code = await main(argv, h.deps);
-    expect(`${argv.join(" ")} code`).toBe(`${argv.join(" ")} code: 1`);
+    expect(`${argv.join(" ")}: ${code}`).toBe(`${argv.join(" ")}: 1`);
     expect(h.out).toEqual([]);
     expect(h.err).toHaveLength(1);
     const line = h.err[0] as string;
