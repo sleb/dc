@@ -7,6 +7,9 @@ import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX } from "../apps/we
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
 
+/** #196: wait until no CSS/WAAPI animation runs (avatars are still under reduced motion), so reads and shots are settled. */
+const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
+
 test("four seats fit the table at both viewports and pass axe in both schemes", async ({ page, device }) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -629,6 +632,7 @@ test("landscape 844x390 N=4 keeps the right gutter and seat edges 8 px clear (#1
 test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent outer, 40 px avatar, felt between seats, text, screenshots and axe (#196)", async ({ page, device }, testInfo) => {
   test.slow();
   test.setTimeout(300_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -644,6 +648,7 @@ test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent oute
     const seats = page.locator("ol[aria-label='Seats at the table'] > li");
     await expect(seats).toHaveCount(count);
     await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(count);
+    await settled(page);
     for (const scheme of ["light", "dark"] as const) {
       await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
       const read = await page.evaluate(() => {
@@ -720,7 +725,10 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
   const sam = await device();
   for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
   const pages = [page, ana, sam];
-  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  for (const p of pages) {
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.emulateMedia({ reducedMotion: "reduce" });
+  }
   await expectPlayers(page, ["Maya", "Ana", "Sam"]);
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of pages) await writeCards(p);
@@ -762,6 +770,7 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
     await expect(caption).toBeVisible();
     expect((await caption.textContent())?.trim().length ?? 0).toBeGreaterThan(0);
   }
+  await settled(page);
   const shot = testInfo.outputPath("scored-round-3-390x844.png");
   await page.screenshot({ path: shot });
   await testInfo.attach("scored round N=3 at 390x844", { path: shot, contentType: "image/png" });
