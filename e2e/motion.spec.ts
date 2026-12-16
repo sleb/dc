@@ -10,7 +10,7 @@ test.slow();
 
 const COUNTERS = `(() => {
   const w = window;
-  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0 };
+  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [] };
   const count = (node) => {
     if (!(node instanceof Element)) return;
     const hit = (el, sel) => el.matches(sel) ? 1 : 0;
@@ -23,11 +23,21 @@ const COUNTERS = `(() => {
       if (flight.getAttributeNames().some((a) => /seat|player|owner|slot|name/i.test(a)) || flight.textContent !== "") w.__motion.bad += 1;
     }
   };
-  const start = () => new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
+  const toss = (records) => records.forEach((r) => {
+    if (!(r.target instanceof Element) || !r.target.classList.contains("avatar-toss")) return;
+    if (/(^|\\s)avatar-toss(\\s|$)/.test(r.oldValue ?? "")) return;
+    w.__motion.toss += 1;
+    const seat = r.target.closest("[data-seat-id]");
+    w.__motion.tossSeats.push(seat?.getAttribute("data-seat-id") ?? null);
+  });
+  const start = () => {
+    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
+    new MutationObserver(toss).observe(document, { attributes: true, attributeFilter: ["class"], attributeOldValue: true, subtree: true });
+  };
   start();
 })();`;
 
-type Counts = { deal: number; flip: number; pool: number; reveal: number; bad: number };
+type Counts = { deal: number; flip: number; pool: number; reveal: number; bad: number; toss: number; tossSeats: Array<string | null> };
 const counts = (page: Page): Promise<Counts> => page.evaluate(() => (window as unknown as { __motion: Counts }).__motion);
 
 async function arm(page: Page, reduced: boolean): Promise<void> {
@@ -101,7 +111,7 @@ const PHONE = { width: 390, height: 844 };
 const NAMES = ["Maya", "Ana", "Sam"];
 
 const reset = (page: Page): Promise<void> => page.evaluate(() => {
-  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0 };
+  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [] };
 });
 
 async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
@@ -120,13 +130,20 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
     await reset(p);
   }
-  // Every non-judge plays one card; the judge does not.
+  // Every non-judge plays one card; the judge does not. Remember the playing seats so the toss can be tied to an arriving play.
+  const playedSeats: string[] = [];
   for (const p of pages) {
     if (!(await p.locator('[data-screen="hand"]').isVisible())) continue;
+    const viewerSeat = p.locator("[data-viewer]").first();
+    await expect(viewerSeat).toHaveAttribute("data-seat-id");
+    const seatId = await viewerSeat.getAttribute("data-seat-id");
+    expect(seatId).toBeTruthy();
+    playedSeats.push(seatId!);
     await p.locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
     await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
   }
+  expect(playedSeats.length).toBeGreaterThan(0);
   let judge!: Page;
   await expect
     .poll(async () => {
@@ -159,10 +176,16 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   for (const p of pages) {
     const seen = await counts(p);
     expect(seen.bad, "a pool flight carries no seat, player or owner attribute and no text").toBe(0);
-    if (reduced) expect([seen.pool, seen.reveal], "no flight or flip under reduced motion").toEqual([0, 0]);
-    else {
+    if (reduced) {
+      expect([seen.pool, seen.reveal], "no flight or flip under reduced motion").toEqual([0, 0]);
+      expect(seen.toss, "no avatar toss under reduced motion").toBe(0);
+      expect(seen.tossSeats).toEqual([]);
+    } else {
       expect(seen.pool, "a play flies to the pool at least once per page").toBeGreaterThanOrEqual(1);
       expect(seen.reveal, "the reveal flips at least once per page").toBeGreaterThanOrEqual(1);
+      expect(seen.toss, "avatar-toss is added at least once per page").toBeGreaterThanOrEqual(1);
+      expect(seen.tossSeats.length, "one seat recorded per avatar-toss addition").toBe(seen.toss);
+      for (const seat of seen.tossSeats) expect(playedSeats, "the toss lands on a seat whose play arrived").toContain(seat);
     }
   }
   await reveal.locator('[role="radio"]').first().click();

@@ -24,19 +24,20 @@ const seat = (o: Partial<SnapshotSeat> = {}): SnapshotSeat => ({
   id: pid(0), status: "active", isJudge: false, played: false, score: 0, gone: false, emote: null, ...o,
 });
 type RestPose = "idle" | "writing" | "thinking" | "waiting" | "still";
-type Timing = { loops: Map<string, "idle" | "writing" | "thinking" | "bored" | "impatient" | "still" | "toss">; sightings: Record<string, { key: RestPose; at: number }>; nextAt: number | null };
+type Sighting = { key: string; at: number };
+type Timing = { loops: Map<string, "idle" | "writing" | "thinking" | "bored" | "impatient" | "still" | "toss">; sightings: Record<string, Sighting>; nextAt: number | null };
 const api = avatarState as unknown as {
   GRACE_MS?: number;
   IMPATIENT_MS?: number;
   SLEEP_MS?: number;
   restPoseFor?: (base: string, seat: SnapshotSeat, still?: boolean) => RestPose;
-  avatarTiming?: (table: Snapshot, still: boolean, now: number, prev?: Record<string, { key: RestPose; at: number }>) => Timing;
+  avatarTiming?: (table: Snapshot, still: boolean, now: number, prev?: Record<string, Sighting>) => Timing;
 };
 const restPoseFor = (base: string, s: SnapshotSeat, still = false): RestPose => {
   expect(typeof api.restPoseFor).toBe("function");
   return api.restPoseFor!(base, s, still);
 };
-const avatarTiming = (table: Snapshot, still: boolean, now: number, prev?: Record<string, { key: RestPose; at: number }>): Timing => {
+const avatarTiming = (table: Snapshot, still: boolean, now: number, prev?: Record<string, Sighting>): Timing => {
   expect(typeof api.avatarTiming).toBe("function");
   return api.avatarTiming!(table, still, now, prev);
 };
@@ -113,7 +114,7 @@ describe("avatar waiting timing (#181)", () => {
     expect(first.loops.get(pid(2))).toBe("idle");
     expect(first.loops.get(pid(0))).toBe("thinking");
     expect(first.loops.get(pid(1))).toBe("thinking");
-    expect(first.sightings[pid(2)]).toEqual({ key: "waiting", at: 5000 });
+    expect(first.sightings[pid(2)]).toEqual({ key: "submitting:active:waiting", at: 5000 });
     expect(first.nextAt).toBe(8000);
     expect(avatarTiming(table, false, 7999, first.sightings).loops.get(pid(2))).toBe("idle");
     const bored = avatarTiming(table, false, 8000, first.sightings);
@@ -133,24 +134,37 @@ describe("avatar waiting timing (#181)", () => {
     const table = tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
     const first = avatarTiming(table, false, 0);
     const equal = avatarTiming(tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] }), false, 6000, first.sightings);
-    expect(equal.sightings[pid(2)]).toEqual({ key: "waiting", at: 0 });
+    expect(equal.sightings[pid(2)]).toEqual({ key: "submitting:active:waiting", at: 0 });
     expect(equal.nextAt).toBe(20000);
     expect(equal.loops.get(pid(2))).toBe("bored");
     // A changed pose key (played -> writing) resets the sighting at the new view time.
     const changed = avatarTiming({ ...table, seats: table.seats.map((s) => (s.id === pid(2) ? { ...s, played: false, status: "writing" } : s)) }, false, 9000, first.sightings);
-    expect(changed.sightings[pid(2)]).toEqual({ key: "writing", at: 9000 });
+    expect(changed.sightings[pid(2)]).toEqual({ key: "submitting:writing:writing", at: 9000 });
     expect(changed.nextAt).toBeNull();
     expect(changed.loops.get(pid(2))).toBe("writing");
     // Back to waiting: the sighting starts at that view time, not the old one.
     const back = avatarTiming(table, false, 12000, changed.sightings);
-    expect(back.sightings[pid(2)]).toEqual({ key: "waiting", at: 12000 });
+    expect(back.sightings[pid(2)]).toEqual({ key: "submitting:active:waiting", at: 12000 });
     expect(back.loops.get(pid(2))).toBe("idle");
     expect(back.nextAt).toBe(15000);
     // A late opener at 100 s starts at 100 s: no server truth, no instant impatience.
     const late = avatarTiming(table, false, 100000);
-    expect(late.sightings[pid(2)]).toEqual({ key: "waiting", at: 100000 });
+    expect(late.sightings[pid(2)]).toEqual({ key: "submitting:active:waiting", at: 100000 });
     expect(late.loops.get(pid(2))).toBe("idle");
     expect(late.nextAt).toBe(103000);
+  });
+
+  test("a coalesced writing-ready to submitting-played change resets the sighting and grants a fresh grace", () => {
+    const writing = tableOf({ n: 4, phase: "WRITING", ready: [2] });
+    const ready = avatarTiming(writing, false, 0);
+    expect(ready.sightings[pid(2)]).toEqual({ key: "writing:ready:waiting", at: 0 });
+    expect(avatarTiming(writing, false, 25000, ready.sightings).loops.get(pid(2))).toBe("impatient");
+    // The seat moves directly from writing-ready to submitting-played in one view: the key must change even though both are waiting.
+    const submitting = tableOf({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [2] });
+    const coalesced = avatarTiming(submitting, false, 40000, ready.sightings);
+    expect(coalesced.sightings[pid(2)]).toEqual({ key: "submitting:active:waiting", at: 40000 });
+    expect(coalesced.loops.get(pid(2))).toBe("idle");
+    expect(coalesced.nextAt).toBe(43000);
   });
 
   test("reduced motion and pause force still frames with no next boundary, and non-waiting poses schedule nothing", () => {
@@ -158,7 +172,7 @@ describe("avatar waiting timing (#181)", () => {
     const still = avatarTiming(table, true, 8000);
     for (const loop of still.loops.values()) expect(loop).toBe("still");
     expect(still.nextAt).toBeNull();
-    expect(still.sightings[pid(2)]).toEqual({ key: "still", at: 8000 });
+    expect(still.sightings[pid(2)]).toEqual({ key: "submitting:active:still", at: 8000 });
     const lobby = avatarTiming(tableOf({ n: 4, phase: "LOBBY" }), false, 0);
     expect(lobby.nextAt).toBeNull();
     expect([...lobby.loops.values()].every((l) => l === "idle")).toBe(true);
@@ -169,7 +183,7 @@ describe("avatar waiting timing (#181)", () => {
     const first = avatarTiming(base(null), false, 0);
     const talking = avatarTiming(base("Nice"), false, 10000, first.sightings);
     expect(talking.loops.get(pid(2))).toBe("idle");
-    expect(talking.sightings[pid(2)]).toEqual({ key: "waiting", at: 0 });
+    expect(talking.sightings[pid(2)]).toEqual({ key: "submitting:active:waiting", at: 0 });
     expect(talking.nextAt).toBeNull();
     const cleared = avatarTiming(base(null), false, 25000, talking.sightings);
     expect(cleared.loops.get(pid(2))).toBe("impatient");

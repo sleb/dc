@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { setReduceMotion } from "../lib/reduceMotion";
 import { renderGame } from "../../test/game";
 import { tableView } from "../../test/tableFixtures";
@@ -62,6 +62,36 @@ describe("the lazy motion stage", () => {
     const v = await deal();
     expect(calls).toBeGreaterThan(0);
     v.unmount();
+  });
+
+  test("pointerdown and keydown on the scene root before the chunk loads or after a failed import never throw", async () => {
+    let release!: () => void;
+    stageSeam.import = () => new Promise<Awaited<ReturnType<typeof real>>>((resolve) => (release = () => void real().then(resolve)));
+    const pending = await deal();
+    const root = pending.container.querySelector<HTMLElement>("[data-table-scene]")!;
+    expect(root).not.toBeNull();
+    await act(async () => {
+      expect(() => fireEvent.pointerDown(root)).not.toThrow();
+      expect(() => fireEvent.keyDown(root, { key: "Tab" })).not.toThrow();
+    });
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    pending.unmount();
+
+    stageSeam.reset();
+    stageSeam.import = () => Promise.reject(new Error("chunk failed"));
+    const failed = await deal();
+    await new Promise((r) => setTimeout(r, 20));
+    const failedRoot = failed.container.querySelector<HTMLElement>("[data-table-scene]")!;
+    expect(failedRoot).not.toBeNull();
+    await act(async () => {
+      expect(() => fireEvent.pointerDown(failedRoot)).not.toThrow();
+      expect(() => fireEvent.keyDown(failedRoot, { key: "Tab" })).not.toThrow();
+    });
+    expect(unhandled).toHaveLength(0);
+    failed.unmount();
   });
 
   test("with the stage loaded before the first push, the plan animates", async () => {

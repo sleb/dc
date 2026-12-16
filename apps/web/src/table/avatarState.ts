@@ -22,7 +22,7 @@ export type AvatarTable = { base: string; judgeId: string | null; seats: AvatarS
 export const GRACE_MS = 3000;
 export const IMPATIENT_MS = 20000;
 export const SLEEP_MS = 60000;
-export type Sighting = { key: Accent; at: number };
+export type Sighting = { key: string; at: number };
 export type Sightings = Record<string, Sighting>;
 export type Timing = { loops: Map<string, Pose>; sightings: Sightings; nextAt: number | null };
 
@@ -59,9 +59,10 @@ export function avatarTiming(table: AvatarTable, still: boolean, now: number, pr
   let nextAt: number | null = null;
   for (const seat of table.seats) {
     const rest = restPoseFor(table.base, seat, still);
+    const key = `${table.base}:${seat.status}:${rest}`;
     const was = previous[seat.id];
-    const at = was !== undefined && was.key === rest ? was.at : now;
-    sightings[seat.id] = { key: rest, at };
+    const at = was !== undefined && was.key === key ? was.at : now;
+    sightings[seat.id] = { key, at };
     const elapsed = Math.max(0, now - at);
     loops.set(seat.id, loopFor(rest, elapsed, seat.emote));
     if (rest === "waiting" && seat.emote === null && elapsed < SLEEP_MS) {

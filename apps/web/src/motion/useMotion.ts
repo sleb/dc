@@ -119,10 +119,10 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
   const inHeader = (e: { target: EventTarget }) => e.target instanceof Element && e.target.closest("[data-scene-header]") !== null;
   return {
     onPointerDownCapture: (e: PointerEvent<HTMLElement>) => {
-      if (!inHeader(e)) queue.current!.finish();
+      if (!inHeader(e)) queue.current?.finish();
     },
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-      if (!e.defaultPrevented) queue.current!.finish();
+      if (!e.defaultPrevented) queue.current?.finish();
     },
   };
 }
