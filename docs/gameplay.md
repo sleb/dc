@@ -23,7 +23,7 @@ The game supports 3 to 10 players; 4 to 8 is the sweet spot. One player is the j
 | Hand | Red cards a player holds | 7 per player |
 | Score pile | Green cards a player has won; one point each | Starts at 0 |
 
-For `N` players and score target `T`, a game needs at least `N × T` green cards and `7N + max(2N, 7)` red cards (the initial deal plus a draw pile of at least `2N`, never fewer than 7). The pack supplies the green deck (120 family / 160 adult green cards) and every player writes 10 red; the pack adds its red reserve on top of the written red deck (150 family cards, or 210 in the adult pack with the 60 mature extras). The game shows each player how many red cards they still need to write.
+For `N` players and score target `T`, a game needs at least `N × T` green cards and `7N + max(2N, 7)` red cards (the initial deal plus a draw pile of at least `2N`, never fewer than 7). The pack supplies the green deck (119 family / 158 adult green cards) and every player writes 10 red; the pack adds its red reserve on top of the written red deck (150 family cards, or 210 in the adult pack with the 60 mature extras). The game shows each player how many red cards they still need to write.
 
 **Built (5.11):** the written red cards are pooled and shuffled at game start, and the pack's reserve sits behind them as a separate tail — the deal and the first rounds use written cards, then the reserve is shuffled in once when the written deck empties, and only after that does the discard pile get reshuffled. Green cards come from the pack and are not written. With one green card per player per point of the target, the pack's green deck can't run out before someone wins.
 
