@@ -74,8 +74,8 @@ function PersonalLink({ gameId }: { gameId: string }) {
   if (link === null) return <Note>{h("me.noLink")}</Note>;
   return (
     <>
-      <Note>{t("saveLink.body")}</Note>
-      <CopyButton text={link} label={t("link.copy")} />
+      <Note>{h("saveLink.body")}</Note>
+      <CopyButton text={link} label={h("link.copy")} />
     </>
   );
 }

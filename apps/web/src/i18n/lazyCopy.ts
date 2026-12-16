@@ -79,6 +79,19 @@ const COPY = {
   "host.removeCardTitle": "Remove \"{text}\"?",
   "host.removeCardBody": "The card leaves the game for everyone.",
   "host.removeCardAction": "Remove card",
+  "share.title": "Your game is ready",
+  "share.codeLife": "Works for 72 hours.",
+  "share.copyCode": "Copy room code",
+  "share.link": "Invite link",
+  "share.linkLife": "Never expires.",
+  "share.copyLink": "Copy invite link",
+  "share.share": "Share invite",
+  "share.close": "Open the lobby",
+  "link.copy": "Copy personal link",
+  "link.share": "Share personal link",
+  "saveLink.title": "Save your personal link",
+  "saveLink.body": "It brings you back to this seat if this browser forgets you. Keep it to yourself.",
+  "saveLink.continue": "Continue",
 } as const;
 
 /** Lazy routes' `t()`: same shape and format, their own catalogue. */

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useServices } from "../app/services";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { closeSheet, useSheet } from "../lib/uiStore";
 import { CopyButton } from "./CopyButton";
@@ -16,15 +17,15 @@ export function ShareSheet({ gameId, roomCode, onClose = closeSheet }: { gameId:
   const services = useServices();
   const url = `${services.origin}/g/${gameId}`;
   return (
-    <Dialog title={t("share.title")} onClose={onClose}>
+    <Dialog title={h("share.title")} onClose={onClose}>
       <p>{t("share.code")} <strong className="text-2xl tracking-widest">{roomCode}</strong></p>
-      <Note>{t("share.codeLife")}</Note>
-      <CopyButton text={roomCode} label={t("share.copyCode")} />
-      <p>{t("share.link")} <span className="break-all">{url}</span></p>
-      <Note>{t("share.linkLife")}</Note>
-      <CopyButton text={url} label={t("share.copyLink")} />
-      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{t("share.share")}</Button>}
-      <Button look="ghost" onClick={onClose}>{t("share.close")}</Button>
+      <Note>{h("share.codeLife")}</Note>
+      <CopyButton text={roomCode} label={h("share.copyCode")} />
+      <p>{h("share.link")} <span className="break-all">{url}</span></p>
+      <Note>{h("share.linkLife")}</Note>
+      <CopyButton text={url} label={h("share.copyLink")} />
+      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{h("share.share")}</Button>}
+      <Button look="ghost" onClick={onClose}>{h("share.close")}</Button>
     </Dialog>
   );
 }
@@ -51,11 +52,11 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
   const link = fromJoin ?? stored;
   if (!link) return null;
   return (
-    <Dialog title={t("saveLink.title")} onClose={closeSheet}>
-      <p>{t("saveLink.body")}</p>
-      <CopyButton text={link} label={t("link.copy")} look="primary" />
-      {services.share && <Button look="ghost" onClick={() => void services.share?.({ url: link }).catch(() => {})}>{t("link.share")}</Button>}
-      <Button look="ghost" onClick={closeSheet}>{t("saveLink.continue")}</Button>
+    <Dialog title={h("saveLink.title")} onClose={closeSheet}>
+      <p>{h("saveLink.body")}</p>
+      <CopyButton text={link} label={h("link.copy")} look="primary" />
+      {services.share && <Button look="ghost" onClick={() => void services.share?.({ url: link }).catch(() => {})}>{h("link.share")}</Button>}
+      <Button look="ghost" onClick={closeSheet}>{h("saveLink.continue")}</Button>
     </Dialog>
   );
 }

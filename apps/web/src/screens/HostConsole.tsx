@@ -264,7 +264,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
         <Dialog title={h("host.reissueNew", { name: confirm.player.name })} onClose={close}>
           <p data-new-link className="break-all">{confirm.url}</p>
           <CopyButton text={confirm.url} label={h("host.copyLink")} />
-          <Button look="ghost" onClick={close}>{t("share.close")}</Button>
+          <Button look="ghost" onClick={close}>{h("share.close")}</Button>
         </Dialog>
       )}
       {confirm?.kind === "delete" && (

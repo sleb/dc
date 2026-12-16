@@ -5,17 +5,28 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Key
 import type { RoundDocLoose } from "@dc/contracts";
 import { useGame } from "../game/GameSession";
 import { useReducedMotion } from "../table/useReducedMotion";
-import { createMotionQueue } from "./queue";
+import type { Offer } from "./queue";
+import type { Plan } from "./plan";
 import type * as Stage from "./stage";
 import type { Anim, Animate, Box } from "./stage";
 
-// The stage (WAAPI tweens and flights) is decoration, so it loads on first use as its own chunk (LLD 7 section 10.1) and keeps the entry
-// under budget. A plan offered before it has loaded plays nothing: React has already rendered the end state, which is all a skipped plan leaves.
+// The stage, queue and plan (WAAPI tweens, flights and the pure diff) are decoration, so they load on first use as one chunk
+// (LLD 7 sections 7.1a and 10.1) and keep the entry under budget (#181). A plan offered before it has loaded plays nothing:
+// React has already rendered the end state, which is all a skipped plan leaves.
 let stage: typeof Stage | null = null;
+let stageLoading: Promise<void> | null = null;
 // A failed chunk import is swallowed here (every call site would otherwise leave an unhandled rejection) and retried by the next plan.
 // `stageSeam` is the test seam: the import and the loaded state.
-export const stageSeam = { import: (): Promise<typeof Stage> => import("./stage"), reset: () => void (stage = null), loaded: () => stage !== null };
-const loadStage = () => stageSeam.import().then((m) => void (stage = m), () => {});
+export const stageSeam = {
+  import: (): Promise<typeof Stage> => import("./stage"),
+  reset: () => void (stage = null, stageLoading = null),
+  loaded: () => stage !== null,
+};
+const loadStage = () => {
+  if (stage !== null) return Promise.resolve();
+  stageLoading ??= stageSeam.import().then((m) => void (stage = m), () => {}).finally(() => void (stageLoading = null));
+  return stageLoading;
+};
 
 export type MotionDeps = { animate: Animate; rect: (el: Element) => Box };
 /** Tests inject `animate` and `rect` (happy-dom has neither WAAPI nor layout); in the app this is absent and the browser's own are used. */
@@ -51,14 +62,28 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
   const latest = useRef({ reduced, injected });
   latest.current = { reduced, injected };
   const before = useRef<ReadonlyMap<string, Box>>(new Map());
-  const queue = useRef<ReturnType<typeof createMotionQueue> | null>(null);
-  queue.current ??= createMotionQueue((plan) => {
+  const queue = useRef<ReturnType<typeof import("./queue").createMotionQueue> | null>(null);
+  const pending = useRef<Offer | null>(null);
+  const play = (plan: Plan) => {
     const [r, l] = [root.current, layer.current];
     const animate = latest.current.injected?.animate ?? browserAnimate;
     if (r === null || l === null || animate === null) return { finish() {} };
-    if (stage === null) return void loadStage(), { finish() {} };
+    if (stage === null) return { finish() {} };
     return stage.playPlan(plan, { root: r, layer: l, animate, rect: latest.current.injected?.rect ?? browserRect, reduced: latest.current.reduced, before: before.current });
-  });
+  };
+  const ready = () => {
+    if (stage === null || queue.current !== null) return;
+    const q = stage.createMotionQueue(play);
+    queue.current = q;
+    if (pending.current !== null) {
+      q.offer(pending.current);
+      pending.current = null;
+    }
+  };
+  const ensure = () => {
+    if (stage !== null) ready();
+    else void loadStage().then(ready);
+  };
 
   // After the commit (so the DOM is in its end state), before paint: offer the view, then remember where the seats are. A running glide
   // is finished first and the seats measured before the next plan starts, so `before` holds final boxes, never a glide's first keyframe.
@@ -67,17 +92,26 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
     const rect = latest.current.injected?.rect ?? browserRect;
     const changed = offered.current !== view;
     offered.current = view;
-    if (changed) queue.current!.finish();
+    if (changed) queue.current?.finish();
     const boxes = root.current !== null && changed ? seatBoxes(root.current, rect) : null;
-    queue.current!.offer({ view, viewsRev, confirmed, conn, roundDoc });
+    const offer: Offer = { view, viewsRev, confirmed, conn, roundDoc };
+    if (queue.current !== null) queue.current.offer(offer);
+    else {
+      pending.current = offer;
+      ensure();
+    }
     if (boxes !== null) before.current = boxes;
   }, [view, viewsRev, confirmed, conn, roundDoc]);
   useEffect(() => {
-    if (reduced) queue.current!.finish();
+    if (reduced) queue.current?.finish();
   }, [reduced]);
   useEffect(() => {
-    void loadStage();
-    return () => queue.current!.finish();
+    let alive = true;
+    void loadStage().then(() => alive && ready());
+    return () => {
+      alive = false;
+      queue.current?.finish();
+    };
   }, []);
 
   // Skip (LLD 7 Skip): a tap or key finishes the plan and is never prevented or stopped, so the click still lands where the finger was.
