@@ -4,12 +4,15 @@
 # Copy it onto PATH as `gcloud` (the tests do) and point FAKE_GCLOUD_STATE at a state directory holding:
 #   <kind>.json / <kind>.<n>.json   stdout of the nth call of that kind (falls back to the unsuffixed file)
 #   <kind>.exit                    exit code for that kind of call (default 0)
+#   <kind>.hang                    block (exec sleep 30) for that kind of call, writing its pid to <kind>.pid
 #   <kind>.argv                    this script appends every call of that kind, one argv line per call
 # `auth print-access-token` prints a fixed fake token and touches no state.
 set -u
 state="${FAKE_GCLOUD_STATE:?fake gcloud: set FAKE_GCLOUD_STATE}"
 case "$*" in
-  "auth print-access-token"*) echo "fake-access-token"; exit 0 ;;
+  "auth print-access-token"*)
+    if [ -f "$state/auth.hang" ]; then echo $$ >"$state/auth.pid"; exec sleep 30; fi
+    echo "fake-access-token"; exit 0 ;;
   "firestore indexes composite list"*) kind=composite ;;
   "firestore fields ttls list"*) kind=ttls ;;
   "logging metrics list"*) kind=metrics-list ;;

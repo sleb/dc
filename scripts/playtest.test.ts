@@ -30,6 +30,7 @@ const PROJECT = "deepcuts-staging";
 const DELETE_IDS = {
   projectNumber: "123456789012",
   appId: "1:123456789012:web:sentinel-app-id-7",
+  appSuffix: "web:sentinel-app-id-7",
   resourceId: "sentinel-resource-id-8",
   resourceName: "projects/123456789012/apps/1:123456789012:web:sentinel-app-id-7/debugTokens/sentinel-resource-id-8",
 };
@@ -1055,7 +1056,7 @@ test("A1 a failed delete echoing every identifier leaks none of them, prints one
   expect(code).toBe(0);
   expect(h.out).toEqual(baseline.h.out);
   expect(h.out).toHaveLength(1);
-  for (const sentinel of [SECRETS.debug, DELETE_IDS.resourceName, DELETE_IDS.resourceId, DELETE_IDS.appId, DELETE_IDS.projectNumber]) {
+  for (const sentinel of [SECRETS.debug, DELETE_IDS.resourceName, DELETE_IDS.resourceId, DELETE_IDS.appId, DELETE_IDS.appSuffix, DELETE_IDS.projectNumber]) {
     expect(text).not.toContain(sentinel);
   }
   const warnings = h.err.filter((line) => line.startsWith("playtest:"));
@@ -1144,4 +1145,48 @@ test("A3 register and exchange failures say the command was not sent and needs n
   expect(failedJoin.h.calls).toEqual([]);
   expect(failedJoin.h.files.size).toBe(0);
   expect(failedJoin.h.err.join("\n")).toContain("the command was not sent and needs no --key");
+});
+
+test("A4 cleanup bounds listing and a hung or failed listing exits 1 at the short deadline", async () => {
+  const started = performance.now();
+  const hung = await beforeDeadline(run(["cleanup"], { tokenDeadlineMs: 20, listDebugTokens: () => new Promise(() => {}) }), 1000);
+  expect(hung.settled).toBe(true);
+  if (!hung.settled) return;
+  expect(performance.now() - started).toBeLessThan(900);
+  expect(hung.value.code).toBe(1);
+  expect(hung.value.text).toMatch(/timed out after 20 ms/);
+
+  const failed = await run(["cleanup"], { tokenDeadlineMs: 20, listDebugTokens: async () => { throw new Error("listing failed"); } });
+  expect(failed.code).toBe(1);
+  expect(failed.text).toContain("listing failed");
+});
+
+test("A5 cleanup delete is bounded at the short deadline and a failing delete leaks no token identifier", async () => {
+  const old = new Date(NOW - 60 * 60 * 1000).toISOString();
+  const listing = [{ name: DELETE_IDS.resourceName, displayName: `playtest-${old}` }];
+
+  const started = performance.now();
+  const hung = await beforeDeadline(
+    run(["cleanup"], { tokenDeadlineMs: 20, listDebugTokens: async () => listing, deleteDebugToken: () => new Promise(() => {}) }),
+    1000,
+  );
+  expect(hung.settled).toBe(true);
+  if (!hung.settled) return;
+  expect(performance.now() - started).toBeLessThan(900);
+  expect(hung.value.code).toBe(1);
+  expect(hung.value.text).toMatch(/timed out after 20 ms/);
+
+  const leak = `DELETE /v1/${DELETE_IDS.resourceName} answered 404 Debug token resource ${DELETE_IDS.resourceId} for app ${DELETE_IDS.appId} in project ${DELETE_IDS.projectNumber}`;
+  const failed = await run(["cleanup"], {
+    tokenDeadlineMs: 500,
+    listDebugTokens: async () => listing,
+    deleteDebugToken: async () => {
+      throw new Error(leak);
+    },
+  });
+  expect(failed.code).toBe(1);
+  for (const sentinel of [DELETE_IDS.resourceName, DELETE_IDS.resourceId, DELETE_IDS.appId, DELETE_IDS.appSuffix, DELETE_IDS.projectNumber]) {
+    expect(failed.text).not.toContain(sentinel);
+  }
+  expect(failed.text).toContain("<redacted>");
 });

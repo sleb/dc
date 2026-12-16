@@ -1,12 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as stagingClient from "./staging-client";
 
-// SC1 to SC8 (#188): the shared App Check token helpers must redact every identifier a vendor error can echo, bound every
-// token call with a deadline that aborts its fetch, and leave no timer behind. A fake fetch observes the AbortSignal; a
-// fake `gcloud` on PATH avoids spawning the real CLI.
+// SC1 to SC11 (#188): the shared App Check token helpers must redact every identifier a vendor error can echo, bound every
+// token call (including cleanup listing and the async gcloud header spawn) with a deadline that aborts it, and leave no
+// timer behind. A fake fetch observes the AbortSignal; a fake `gcloud` on PATH avoids spawning the real CLI.
 
 const PROJECT = "deepcuts-staging";
 const PROJECT_NUMBER = "123456789012";
@@ -320,4 +320,113 @@ test("SC8 register, exchange and delete fast successes leave no pending timer", 
     timers.restore();
   }
   expect(timers.active()).toBe(0);
+});
+
+test("SC9 failed deleteDebugToken redacts the full resource name, resource id, app id, app suffix and project number", async () => {
+  const remove = stagingClient.deleteDebugToken;
+  expect(typeof remove).toBe("function");
+  if (typeof remove !== "function") return;
+  const handler: Handler = (sent) => {
+    if (sent.method === "DELETE") {
+      return json(
+        { error: { status: "NOT_FOUND", message: `Debug token delete failed for ${CREATED_NAME} resource ${RESOURCE_ID} for app ${APP_ID} in project ${PROJECT_NUMBER}` } },
+        404,
+      );
+    }
+    throw new Error(`unexpected ${sent.method} ${sent.url}`);
+  };
+  const result = await withFetch(handler, async () => await settle(remove(PROJECT, { deadlineMs: 500, headers: async () => ADMIN_HEADERS })(CREATED_NAME)));
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  const text = errorMessage(result.error);
+  for (const sentinel of [CREATED_NAME, RESOURCE_ID, APP_ID, APP_SUFFIX, PROJECT_NUMBER]) expect(text).not.toContain(sentinel);
+  expect(text).toContain("<redacted>");
+});
+
+const pidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("SC10 admin headers use an async abortable gcloud spawn that is killed at the deadline", async () => {
+  const success = await withFetch(
+    (sent) => {
+      if (sent.url.endsWith("/webApps")) return webApp();
+      if (sent.url.endsWith("/debugTokens") && sent.method === "POST") return json({ name: CREATED_NAME });
+      throw new Error(`unexpected ${sent.method} ${sent.url}`);
+    },
+    async (sent) => {
+      const release = await stagingClient.registerDebugToken(PROJECT, "playtest", { deadlineMs: 500 })(DEBUG_TOKEN);
+      expect(sent.find((s) => s.url.endsWith("/webApps"))?.headers["Authorization"]).toBe("Bearer fake-access-token");
+      return release;
+    },
+  );
+  await success;
+
+  const hangMarker = join(fakeState, "auth.hang");
+  const pidFile = join(fakeState, "auth.pid");
+  rmSync(pidFile, { force: true });
+  writeFileSync(hangMarker, "1");
+  let pid: number | undefined;
+  try {
+    const outcome = await withFetch(
+      (sent) => hang(sent.signal),
+      async () => await beforeDeadline(settle(stagingClient.registerDebugToken(PROJECT, "playtest", { deadlineMs: 300 })(DEBUG_TOKEN)), 2000),
+    );
+    expect(outcome.settled).toBe(true);
+    if (!outcome.settled) return;
+    expect(outcome.value.ok).toBe(false);
+    if (!outcome.value.ok) expect(errorMessage(outcome.value.error)).toMatch(/timed out after 300 ms/);
+    expect(existsSync(pidFile)).toBe(true);
+    pid = Number(readFileSync(pidFile, "utf8").trim());
+    const until = Date.now() + 1000;
+    while (pidAlive(pid) && Date.now() < until) await Bun.sleep(10);
+    expect(pidAlive(pid)).toBe(false);
+  } finally {
+    rmSync(hangMarker, { force: true });
+    if (pid !== undefined && pidAlive(pid)) process.kill(pid, "SIGKILL");
+    rmSync(pidFile, { force: true });
+  }
+});
+
+test("SC11 listDebugTokens redacts the app id and project number on failure and aborts its fetch at the deadline", async () => {
+  const list = stagingClient.listDebugTokens;
+  expect(typeof list).toBe("function");
+  if (typeof list !== "function") return;
+
+  const failureHandler: Handler = (sent) => {
+    if (sent.url.endsWith("/webApps")) return webApp();
+    if (sent.method === "GET") {
+      return json({ error: { status: "PERMISSION_DENIED", message: `debugTokens.list denied for app ${APP_ID} in project ${PROJECT_NUMBER}` } }, 403);
+    }
+    throw new Error(`unexpected ${sent.method} ${sent.url}`);
+  };
+  const failed = await withFetch(failureHandler, async () => await settle(list(PROJECT, { deadlineMs: 500, headers: async () => ADMIN_HEADERS })()));
+  expect(failed.ok).toBe(false);
+  if (!failed.ok) {
+    const text = errorMessage(failed.error);
+    for (const sentinel of [APP_ID, APP_SUFFIX, PROJECT_NUMBER]) expect(text).not.toContain(sentinel);
+    expect(text).toContain("<redacted>");
+  }
+
+  const timeoutHandler: Handler = (sent) => {
+    if (sent.url.endsWith("/webApps")) return webApp();
+    if (sent.method === "GET") return hang(sent.signal);
+    throw new Error(`unexpected ${sent.method} ${sent.url}`);
+  };
+  const timedOut = await withFetch(timeoutHandler, async (sent) => {
+    const outcome = await beforeDeadline(settle(list(PROJECT, { deadlineMs: 25, headers: async () => ADMIN_HEADERS })()));
+    return { outcome, sent };
+  });
+  expect(timedOut.outcome.settled).toBe(true);
+  if (!timedOut.outcome.settled) return;
+  expect(timedOut.outcome.value.ok).toBe(false);
+  if (!timedOut.outcome.value.ok) expect(errorMessage(timedOut.outcome.value.error)).toMatch(/timed out after 25 ms/);
+  const signal = timedOut.sent.find((s) => s.method === "GET")?.signal;
+  expect(signal).toBeDefined();
+  expect(signal?.aborted).toBe(true);
 });
