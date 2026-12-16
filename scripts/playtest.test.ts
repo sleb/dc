@@ -953,7 +953,7 @@ test("P15 new brief and round text passes through redaction; the wait sighting s
   for (const secret of ALL) expect(r.text).not.toContain(secret);
   expect(r.h.out.join("")).toContain("<redacted>");
   const plays = printed(r.h)["plays"] as Record<string, unknown>[];
-  expect(plays[0]?.["name"]).toBe("<redacted>");
+  expect(plays[0]?.["name"]).toBe("leak <redacted>");
 });
 
 // A failing effect throws what a real one does: a message echoing what it was sent. Anything the CLI sent, it must redact.

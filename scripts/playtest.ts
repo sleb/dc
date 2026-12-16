@@ -34,7 +34,8 @@ import { GameIdSchema } from "../packages/contracts/src/ids";
 import { RoundDocLooseSchema, RoundDocSchema, ViewDocLooseSchema, ViewDocSchema } from "../packages/contracts/src/view";
 import type { RoundDocLoose } from "../packages/contracts/src/view";
 import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
-import { formatBrief, isGameOver } from "./playtest-brief";
+import { formatBrief, isGameOver, waitTurnOf } from "./playtest-brief";
+import type { WaitSighting } from "./playtest-brief";
 import type { FlagSpec } from "./cli";
 import { APPCHECK_API, IDENTITY_API, adminHeaders, callCallable, exchangeDebugToken, registerDebugToken, request, webApiKey, webAppId } from "./staging-client";
 import type { CallResult } from "./staging-client";
@@ -214,6 +215,8 @@ interface SeatState {
   joinName?: string;
   /** The last resolved round `view --brief` reported (#131); only the brief view writes it. */
   seenResolved?: number;
+  /** The local first sighting of the current wait (#174); optional, only `view --brief` writes it. */
+  waitSeen?: WaitSighting;
 }
 
 interface Ctx {
@@ -387,8 +390,9 @@ async function cmdView(ctx: Ctx): Promise<number> {
  * printed as `Final round:` (#148): the loop above covers it when the cursor is behind, so it is read only when absent.
  */
 async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string }, view: NonNullable<Awaited<ReturnType<typeof readView>>["view"]>, appCheck: string, idToken: string): Promise<number> {
+  const now = ctx.d.now();
   if (view.kind === "departed") {
-    sayText(ctx, formatBrief(view, { rounds: [] }));
+    sayText(ctx, formatBrief(view, { rounds: [], seat, now }));
     return 0;
   }
   const first = state.seenResolved === undefined;
@@ -411,10 +415,24 @@ async function brief(ctx: Ctx, seat: string, state: SeatState & { gameId: string
     const at = rounds.findIndex((r) => r.round === view.resolved);
     finalRound = at >= 0 ? (rounds.splice(at, 1)[0] ?? null) : await readBriefRound(ctx, state.gameId, view.resolved, appCheck, idToken);
   }
-  sayText(ctx, formatBrief(view, { rounds, older: { from: after + 1, to: from - 1 }, first, finalRound }));
-  if (state.seenResolved !== seen) await save(ctx, seat, { ...state, seenResolved: seen });
+  const wait = waitTurnOf(view);
+  const stored = state.waitSeen;
+  const matching = stored !== undefined && wait !== null && stored.version === wait.version && stored.turn === wait.turn && Number.isFinite(stored.at);
+  const waitSeen: WaitSighting | undefined =
+    wait === null ? undefined : matching ? { version: stored.version, turn: stored.turn, at: stored.at } : { version: wait.version, turn: wait.turn, at: now };
+  sayText(ctx, formatBrief(view, { rounds, older: { from: after + 1, to: from - 1 }, first, finalRound, seat, now, waitSeen: waitSeen ?? null }));
+  const changedSeen = state.seenResolved !== seen;
+  const changedWait = !sameSighting(stored, waitSeen);
+  if (changedSeen || changedWait) {
+    const { waitSeen: _old, ...base } = state;
+    const next: SeatState = { ...base, ...(changedSeen ? { seenResolved: seen } : {}), ...(waitSeen === undefined ? {} : { waitSeen }) };
+    await save(ctx, seat, next);
+  }
   return 0;
 }
+
+const sameSighting = (a: WaitSighting | undefined, b: WaitSighting | undefined): boolean =>
+  a === undefined ? b === undefined : b !== undefined && a.version === b.version && a.turn === b.turn && a.at === b.at;
 
 async function readBriefRound(ctx: Ctx, gameId: string, n: number, appCheck: string, idToken: string): Promise<RoundDocLoose | null> {
   let res: { status: number; doc?: unknown };
@@ -443,11 +461,19 @@ async function cmdRound(ctx: Ctx): Promise<number> {
   return withAppCheck(ctx, async (appCheck) => {
     const { idToken } = await idTokenFor(ctx, seat, state, appCheck);
     let n = ctx.p.n;
+    let view: Awaited<ReturnType<typeof readView>>["view"] | null = null;
+    let viewError: string | null = null;
     if (n === undefined) {
-      const { view } = await readView(ctx, seat, state, appCheck, idToken);
+      ({ view } = await readView(ctx, seat, state, appCheck, idToken));
       if (view === null || view.kind === "departed") throw new Failure(`seat ${seat} has no current view to take the last round from; pass --n <round>`);
       if (view.resolved === 0) throw new Failure("no round has resolved yet");
       n = view.resolved;
+    } else {
+      try {
+        ({ view } = await readView(ctx, seat, state, appCheck, idToken));
+      } catch (e) {
+        viewError = messageOf(e);
+      }
     }
     const res = await ctx.d.readRoundDoc(state.gameId, n, idToken, appCheck);
     if (res.status === 404) throw new Failure(`round ${n} of this game has not resolved (or does not exist)`);
@@ -459,11 +485,15 @@ async function cmdRound(ctx: Ctx): Promise<number> {
     if (!loose.success) throw new Failure("the round does not match this CLI's contract; update the repo (git pull) and retry");
     if (!RoundDocSchema.safeParse(res.doc).success) warn(ctx, "the round has values this CLI does not know; update the repo (git pull) for full fidelity");
     const r = loose.data;
-    const won = r.plays.find((p) => p.playerId === r.winnerId && p.cardId === r.winnerCardId);
+    const names = view !== null && view.kind === "live" ? new Map(view.players.map((p) => [p.id, p.name])) : null;
+    if (viewError !== null) warn(ctx, `could not read the seat's view for play names (${viewError}); plays print without names`);
+    else if (names === null) warn(ctx, "could not read play names from the seat's view; plays print without names");
+    const plays = r.plays.map((p) => ({ playerId: p.playerId, name: names?.get(p.playerId) ?? null, cardId: p.cardId, text: p.text, pitch: p.pitch }));
+    const won = plays.find((p) => p.playerId === r.winnerId && p.cardId === r.winnerCardId);
     say(ctx, {
       ok: true, round: r.round, judgeId: r.judgeId,
       winner: { playerId: r.winnerId, cardId: r.winnerCardId, text: won?.text ?? null, pitch: won?.pitch ?? null },
-      green: r.green, plays: r.plays, absent: r.absent, redacted: r.redacted, resolvedAt: r.resolvedAt,
+      green: r.green, plays, absent: r.absent, redacted: r.redacted, resolvedAt: r.resolvedAt,
     });
     return 0;
   });
