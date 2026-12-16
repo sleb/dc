@@ -40,15 +40,15 @@ describe("V1 pack ids and versions", () => {
       const pack = getPack(id);
       expect(pack.id).toBe(id);
       expect(pack.rating).toBe(id);
-      expect(pack.version).toBe(1);
+      expect(pack.version).toBe(2);
     }
   });
 });
 
 describe("V2 counts and floors", () => {
-  test("the family pack has exactly 150 red and 120 green cards", () => {
+  test("the family pack has exactly 150 red and 119 green cards", () => {
     expect(family.red).toHaveLength(150);
-    expect(family.green).toHaveLength(120);
+    expect(family.green).toHaveLength(119);
   });
 
   test("the family pack clears the floors (150 red / 100 green)", () => {
@@ -56,11 +56,11 @@ describe("V2 counts and floors", () => {
     expect(family.green.length).toBeGreaterThanOrEqual(100);
   });
 
-  test("the adult composition is exactly 210 red and 160 green", () => {
+  test("the adult composition is exactly 210 red and 158 green", () => {
     expect(adult.red).toHaveLength(210);
-    expect(adult.green).toHaveLength(160);
+    expect(adult.green).toHaveLength(158);
     expect(adult.red.length).toBe(family.red.length + 60);
-    expect(adult.green.length).toBe(family.green.length + 40);
+    expect(adult.green.length).toBe(family.green.length + 39);
   });
 });
 

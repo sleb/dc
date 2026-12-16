@@ -1,7 +1,8 @@
 // 5.10 (#134): the family pack, drafted by an agent and cut by the owner in review. Authored order is the
 // play order later steps build on: do not sort at load. Texts must be unique on the cleaned, case-folded key,
-// non-empty, control-free and at most TEXT_LIMITS.card (80) code points. The family register stays obviously
-// safe; mature text lives in adult.ts as extras only.
+// non-empty, control-free and at most TEXT_LIMITS.card (80) code points. No two greens may be near-synonyms of
+// each other, across the composed pack as well as within one file. The family register stays obviously safe;
+// mature text lives in adult.ts as extras only.
 
 /** Family red nouns, authored order. 150 cards: the reserve plus the written deck at every table size. */
 export const FAMILY_RED: readonly string[] = Object.freeze([
@@ -157,7 +158,7 @@ export const FAMILY_RED: readonly string[] = Object.freeze([
   "A yo-yo",
 ]);
 
-/** Family green adjective phrases, authored order. 120 cards: covers N × T = 100 at 10 players. */
+/** Family green adjective phrases, authored order. 119 cards: covers N × T = 100 at 10 players. */
 export const FAMILY_GREEN: readonly string[] = Object.freeze([
   "Sticky",
   "Dangerous",
@@ -166,7 +167,6 @@ export const FAMILY_GREEN: readonly string[] = Object.freeze([
   "Delightfully weird",
   "Utterly cursed",
   "Surprisingly wholesome",
-  "Legally questionable",
   "Emotionally unavailable",
   "Aggressively beige",
   "Mildly haunted",
