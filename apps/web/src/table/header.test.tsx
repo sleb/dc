@@ -132,7 +132,7 @@ describe("the header per scene (H2)", () => {
       expect(block.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
       expect(block.querySelector("[data-scores]")).toBeNull();
       expect(block.textContent).not.toContain("Scores");
-      expect(strip(v.container)).toBe("You 1 of 8");
+      expect(strip(v.container)).toBe("You 1 of 3");
       expect(v.container.querySelectorAll("[data-result-scene] [data-result-row]")).toHaveLength(4);
       const firstHeading = v.container.querySelector("h1, h2, h3, h4, h5, h6")!;
       expect(firstHeading.tagName).toBe("H1");

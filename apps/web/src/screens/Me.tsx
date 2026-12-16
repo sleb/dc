@@ -42,7 +42,7 @@ export function MeLive({ gameId }: { gameId: string }) {
       ) : (
         <>
           {name && <p className="break-all text-xl">{name}</p>}
-          {seated && <Standings view={seated} list="none" />}
+          {seated && <Standings view={seated} />}
           {host ? <p>{h("me.hostNote")}</p> : <PersonalLink gameId={gameId} />}
           <ThemeControl />
           <ReduceMotionControl />

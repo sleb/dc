@@ -1,5 +1,6 @@
-// Over (LLD 7 sections 4.1 and 7.2): the final scores, the ENDED/FINISHED difference and the People's Choice. Podium card
-// texts come from Over's all-rounds query; a missing round doc omits only that row's text. History is 5.7's.
+// Over (LLD 7 sections 4.1 and 7.2): the screen header, ENDED/FINISHED copy, People's Choice and podium awards. The winner
+// line, final standings, podium visual and winning card are the table scene's ResultScene (#192); podium card texts come from
+// Over's all-rounds query, a missing round doc omits only that row's text. History is 5.7's.
 import { useEffect } from "react";
 import { Link } from "wouter";
 import { useServices } from "../app/services";
@@ -7,7 +8,6 @@ import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { Screen, Title } from "../ui/kit";
-import { ResultPanel } from "./ResultPanel";
 import { playerName, useLiveView } from "./roundUi";
 
 export function Over() {
@@ -24,7 +24,6 @@ export function Over() {
   const player = view?.audience === "player" ? view : null;
   if (!view || !player) return null;
   const ended = view.phase === "ENDED";
-  const winner = playerName(view, view.winnerId);
   const choice = view.awards?.peoplesChoice.flatMap((id) => {
     const name = playerName(view, id);
     return name === null ? [] : [{ id, name }];
@@ -32,7 +31,6 @@ export function Over() {
 
   return (
     <Screen id="over">
-      <ResultPanel variant="inline" />
       <header className="flex items-start justify-between gap-2">
         <Title>{t("over.title")}</Title>
         <span className="flex gap-3">
@@ -42,7 +40,6 @@ export function Over() {
       </header>
       <h2 className="text-xl font-semibold">{t(ended ? "over.ended" : "over.finished")}</h2>
       {ended && <p>{t("over.endedBody")}</p>}
-      {winner !== null && <p>{t("over.winner", { name: winner })}</p>}
       {choice.length > 0 && (
         <>
           <h3 className="font-medium">{t("over.peoplesChoice")}</h3>
