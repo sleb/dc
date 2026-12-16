@@ -355,8 +355,8 @@ test("B13 the write turn at 0 saved prints the three primer pairings; absent onc
 });
 
 test("B14 wait lines append local elapsed floor minutes from a matching sighting; old state, a version or turn change prints none", () => {
-  const withWait = (view: GameViewLoose, seen: WaitSighting | null | undefined): string => lineOf(brief(view, [], { waitSeen: seen }), "Your turn:") ?? "";
-  const v = live("submitting__player-submitted");
+  const withWait = (view: GameViewLoose, seen: WaitSighting | null | undefined): string => lineOf(brief(view, [], seen === undefined ? {} : { waitSeen: seen }), "Your turn:") ?? "";
+  const v = live("submitting__player-submitted") as Extract<Live, { audience: "player" }>;
   const turn = v.you.turn;
   expect(withWait(v, undefined)).toBe(turnOf(v));
   expect(withWait(v, null)).toBe(turnOf(v));
@@ -365,9 +365,9 @@ test("B14 wait lines append local elapsed floor minutes from a matching sighting
   expect(withWait(v, { version: v.version, turn, at: NOW - 59_000 })).toBe(turnOf(v));
   expect(withWait(v, { version: v.version - 1, turn, at: NOW - 12 * 60_000 })).toBe(turnOf(v));
   expect(withWait(v, { version: v.version, turn: "judge_wait", at: NOW - 12 * 60_000 })).toBe(turnOf(v));
-  const gap = live("judging__player-submitter");
+  const gap = live("judging__player-submitter") as Extract<Live, { audience: "player" }>;
   expect(withWait(gap, { version: gap.version, turn: gap.you.turn, at: NOW - 5 * 60_000 })).toBe(`${turnOf(gap)} (waiting at least 5m)`);
-  const busy = live("submitting__player-unsubmitted");
+  const busy = live("submitting__player-unsubmitted") as Extract<Live, { audience: "player" }>;
   expect(withWait(busy, { version: busy.version, turn: busy.you.turn, at: NOW - 5 * 60_000 })).toBe(turnOf(busy));
   expect(waitTurnOf(fixture("writing__player-finished"))).toEqual({ version: 12, turn: "ready" });
   expect(waitTurnOf(fixture("submitting__player-unsubmitted"))).toBeNull();
