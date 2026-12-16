@@ -336,7 +336,7 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
   expect(r.screen.classes, `${label} banner bottom class`).toContain("rounded-b-lg");
   expect(r.screen.top, `${label} banner computed top radius`).toBe("26px");
   expect(r.screen.width, `${label} banner wider than the mini card`).toBeGreaterThan(box.w);
-  // Screenshots for the slice-gate human eye check (LLD 7 section 11.3, ruling Q4a): full page and card close-up.
+  // Screenshots for the slice-gate human eye check (LLD 7 section 11.3, ruling Q4a): 390×844 viewport screenshot (not full page) and card close-up.
   const pageShot = testInfo.outputPath(`felt-green-${label}-390x844.png`);
   await page.screenshot({ path: pageShot });
   await testInfo.attach(`felt green ${label} at 390x844`, { path: pageShot, contentType: "image/png" });
