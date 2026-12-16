@@ -36,6 +36,7 @@ describe("table live-copy guard (A2)", () => {
   test("the guard has sources to read", () => {
     expect(sources()).toContain("TableScene.tsx");
     expect(sources()).toContain("Pool.tsx");
+    expect(sources()).toContain("ResultScene.tsx");
     expect(sources().length).toBeGreaterThan(8);
   });
 
@@ -44,15 +45,18 @@ describe("table live-copy guard (A2)", () => {
   });
 
   test("a live table scene holds no live region, and the route's region is its sibling outside it", async () => {
-    for (const fixture of ["lobby__player", "judging__judge", "submitting__player-submitted"]) {
+    for (const fixture of ["lobby__player", "judging__judge", "submitting__player-submitted", "finished__player", "ended__player"]) {
       const v = await renderGame(
         createElement(Fragment, null, createElement(LiveRegion, null, "It's your turn."), createElement(GameBody, { gameId: "g" })),
         fixture,
       );
       const scene = v.container.querySelector("[data-table-scene]");
       expect([fixture, scene !== null]).toEqual([fixture, true]);
+      if (fixture === "finished__player" || fixture === "ended__player") expect([fixture, scene!.querySelector("[data-result-scene]") !== null]).toEqual([fixture, true]);
       const inside = [...scene!.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")];
       expect([fixture, inside.map((el) => el.outerHTML.slice(0, 40))]).toEqual([fixture, []]);
+      const resultScene = scene!.querySelector("[data-result-scene]");
+      if (resultScene !== null) expect([fixture, resultScene.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']")]).toEqual([fixture, []]);
       const regions = [...v.container.querySelectorAll("[aria-live='polite'].sr-only")];
       expect([fixture, regions.length]).toEqual([fixture, 1]);
       expect([fixture, scene!.contains(regions[0]!)]).toEqual([fixture, false]);

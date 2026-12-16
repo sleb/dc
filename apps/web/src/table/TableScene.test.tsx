@@ -74,12 +74,24 @@ describe("TableScene (V4)", () => {
     ["spectator", { n: 5, phase: "PLAYING", audience: "spectator" }],
   ];
   for (const [label, o] of SCENES) {
-    test(`${label}: header, felt, screen, banner, then the seats last, in join order`, async () => {
+    test(`${label}: header, ${label === "over" ? "result scene" : "felt"}, screen, banner, then the seats last, in join order`, async () => {
       const v = await scene(o);
       const header = v.getByTestId("header");
-      const felt = v.container.querySelector("[data-felt]")!;
       const main = v.container.querySelector("main")!;
       const banner = v.container.querySelector("[data-banner='spectating']");
+      if (label === "over") {
+        // #192: the over base is single-layer: the result scene replaces the felt and seat list in the table-box cell.
+        const resultScene = v.container.querySelector("[data-result-scene]")!;
+        expect(resultScene).not.toBeNull();
+        expect(resultScene.getAttribute("data-phase")).toBe("finished");
+        expect(v.container.querySelector("[data-felt]")).toBeNull();
+        expect(v.container.querySelector("ol[aria-label='Seats at the table']")).toBeNull();
+        expect([label, before(header, resultScene) && before(resultScene, main)]).toEqual([label, true]);
+        expect([label, before(resultScene, header)]).toEqual([label, false]);
+        v.unmount();
+        return;
+      }
+      const felt = v.container.querySelector("[data-felt]")!;
       const list = v.container.querySelector("ol[aria-label='Seats at the table']")!;
       expect([label, before(header, felt) && before(felt, main)]).toEqual([label, true]);
       if (banner !== null) expect([label, banner.textContent, before(main, banner) && before(banner, list)]).toEqual([label, "Spectating", true]);
@@ -1145,36 +1157,159 @@ describe("sit out and spectator scenes (V5)", () => {
   });
 });
 
-describe("over scene (V7)", () => {
-  test("the felt is the collapse, not a second podium, and the screen keeps the open list", async () => {
+describe("over result scene (V1, V2, V3, V6, #192)", () => {
+  const resultScene = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-result-scene]");
+  const pushDoc = async (v: Awaited<ReturnType<typeof renderGame>>, doc: unknown) => {
+    await act(async () => {
+      v.f.listener("rounds").next(snap(doc));
+      await flush();
+    });
+  };
+
+  test("FINISHED renders the single-layer result scene in the table box: winner, podium, ranked standings, rounds and winning cards", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
-    const felt = v.container.querySelector("[data-felt]")!;
-    expect(felt.className).toContain("opacity-0");
-    expect(felt.querySelector("[data-podium]")).toBeNull();
+    await pushDoc(v, roundDoc(3));
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+    const scene = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
+    const result = resultScene(v.container)!;
+    expect(result).not.toBeNull();
+    expect(result.getAttribute("data-phase")).toBe("finished");
+    expect(scene.contains(result)).toBe(true);
+    expect(result.className).toContain("col-start-1");
+    expect(result.className).toContain("row-start-3");
+    expect(result.className).not.toContain("aspect-square");
+    // No felt, no seat list, no hidden table layer.
+    expect(v.container.querySelector("[data-felt]")).toBeNull();
+    expect(v.container.querySelector("[data-seat-list]")).toBeNull();
+    expect(v.container.querySelector("ol[aria-label='Seats at the table']")).toBeNull();
+    // Header standings are the strip alone: no Scores list above the table.
+    const header = v.container.querySelector("[data-scene-header]")!;
+    expect(header.querySelector("[data-standings-strip]")!.textContent).toBe("You 1 of 8");
+    expect(header.querySelector("[data-scores]")).toBeNull();
+    expect(header.textContent).not.toContain("Scores");
+    expect(header.querySelector("[data-standings-played]")).toBeNull();
+    // Winner line is in the scene; the Over screen keeps no duplicate Winner line.
+    expect(result.querySelector("[data-result-winner]")!.textContent).toBe("Winner: Name2");
+    expect(v.container.querySelector("main")!.textContent).not.toContain("Winner:");
+    // Podium is decorative (aria-hidden), top 3 in 2-1-3 order with avatar, name, score and rank.
+    const podium = result.querySelector("[data-result-podium]")!;
+    expect(podium.getAttribute("aria-hidden")).toBe("true");
+    const entries = [...podium.querySelectorAll<HTMLElement>("[data-result-podium-entry]")];
+    expect(entries).toHaveLength(3);
+    expect(entries.map((e) => e.getAttribute("data-result-podium-entry"))).toEqual([pid(3), pid(2), pid(0)]);
+    expect(podium.textContent).toContain("Name3");
+    expect(podium.textContent).toContain("Name2");
+    expect(podium.textContent).toContain("Name0");
+    expect(podium.textContent).toContain("Score 3");
+    expect(podium.textContent).toContain("#1");
+    expect(podium.textContent).toContain("#2");
+    expect(podium.textContent).toContain("#3");
+    expect(podium.querySelectorAll("[data-avatar]").length).toBe(3);
+    // Full ranked standings are the single accessible copy: rank, name, viewer marker and score for every player.
+    const standings = v.getByRole("list", { name: "Final standings" });
+    expect(result.contains(standings)).toBe(true);
+    const rows = [...standings.querySelectorAll<HTMLElement>("[data-result-row]")];
+    expect(rows.map((r) => r.getAttribute("data-result-row"))).toEqual([pid(2), pid(3), pid(0), pid(1)]);
+    expect(rows.map((r) => r.querySelector("[data-name]")!.textContent)).toEqual(["Name2", "Name3", "Name0", "Name1"]);
+    expect(rows.map((r) => r.querySelector("[data-result-rank]")!.textContent)).toEqual(["#1", "#2", "#3", "#4"]);
+    expect(rows.map((r) => r.querySelector("[data-score]")!.textContent)).toEqual(["Score 3", "Score 1", "Score 0", "Score 0"]);
+    expect(rows[1]!.textContent).toContain("(you)");
+    expect(rows[0]!.textContent).not.toContain("(you)");
+    expect(result.querySelector("[data-result-rounds]")!.textContent).toBe("3 rounds played");
+    // Winning card block: green + winning red card and owner from rounds/{resolved}.
+    const block = result.querySelector("[data-result-winning-card]")!;
+    expect(block.textContent).toContain("Winning card");
+    expect(block.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
+    const card = block.querySelector<HTMLElement>("[data-result-card]")!;
+    expect(card.getAttribute("data-result-card")).toBe("c_0000000w03");
+    expect(card.textContent).toContain("Winning 3");
+    expect(block.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name2");
+    // No headings before Over's h1 and no card text or ids in labels/titles.
+    expect(result.querySelectorAll("h1, h2, h3, h4, h5, h6")).toHaveLength(0);
+    expect(v.container.querySelector("h1, h2, h3, h4, h5, h6")!.tagName).toBe("H1");
+    for (const el of result.querySelectorAll("[aria-label], [title]")) {
+      const text = `${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("title") ?? ""}`;
+      expect(text).not.toContain("Winning 3");
+      expect(text).not.toContain("Green 3");
+      expect(text).not.toContain("c_0000000w03");
+      expect(text).not.toContain("Name2");
+    }
+    // No inline ResultPanel, no Dismiss, no old podium/award list duplicate.
+    expect(v.container.querySelector("[data-result]")).toBeNull();
+    expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
     expect(v.container.querySelector("main [data-podium]")).not.toBeNull();
-    expect(v.container.textContent).toContain("3 rounds played");
+    expect(result.querySelector("[data-podium]")).toBeNull();
+    expect(v.container.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']").length).toBe(0);
+    expect(v.container.textContent).not.toContain(HAND_MARKER);
+    v.unmount();
   });
 
-  // 6.9 (cross-step 4909719501): FINISHED keeps `model.resolved`, so the result card exists while the fold plays and the
-  // documented final lift has a target. ENDED passes 0 and draws none. The stage lift is asserted below with a real plan.
-  test("the entering FINISHED view keeps the result card for the final lift; ENDED draws none", async () => {
+  test("before rounds/{resolved} arrives the winning-card block is a neutral placeholder; when it arrives owner and cards appear", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
-    await act(async () => {
-      v.f.listener("rounds").next(snap(roundDoc(3)));
-      await flush();
-    });
-    expect(v.container.querySelector("[data-result-card]")).not.toBeNull();
-    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("true");
-    const ended = await renderGame(<GameBody gameId={G} />, "ended__player", { fake: fakeSeen() });
-    await act(async () => {
-      ended.f.listener("rounds").next(snap(roundDoc(3)));
-      await flush();
-    });
-    expect(ended.container.querySelector("[data-result-card]")).toBeNull();
-    expect(ended.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+    const result = resultScene(v.container)!;
+    const placeholder = result.querySelector<HTMLElement>("[data-result-winning-card]")!;
+    expect(placeholder).not.toBeNull();
+    expect(placeholder.getAttribute("data-loading")).toBe("true");
+    expect(placeholder.textContent).not.toContain("Winning 3");
+    expect(placeholder.textContent).not.toContain("Green 3");
+    expect(placeholder.textContent).not.toContain("Name2");
+    expect(result.querySelector("[data-result-card]")).toBeNull();
+    expect(result.querySelector("[data-winner-owner]")).toBeNull();
+    await pushDoc(v, roundDoc(3));
+    await waitFor(() => expect(result.querySelector("[data-result-card]")).not.toBeNull());
+    expect(result.querySelector("[data-result-winning-card]")!.getAttribute("data-loading")).toBeNull();
+    expect(result.querySelector("[data-winner-owner]")!.textContent).toContain("Name2");
+    v.unmount();
   });
 
-  test("the final winner lift animates the retained result card on the FINISHED view", async () => {
+  test("a redacted winning card and green text use [card removed]", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
+    await pushDoc(v, roundDoc(3, {
+      green: { id: "c_0000000g03", text: null },
+      plays: [{ playerId: "p_aaaaaaac", cardId: "c_0000000w03", text: null, pitch: null }],
+    }));
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+    const result = resultScene(v.container)!;
+    expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("[card removed]");
+    expect(result.querySelector("[data-result-card]")!.textContent).toContain("[card removed]");
+    v.unmount();
+  });
+
+  test("a podium with fewer than three players renders the available steps", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
+    await v.push(tableView({ n: 2, phase: "FINISHED" }));
+    const podium = v.container.querySelector("[data-result-podium]")!;
+    expect(podium.querySelectorAll("[data-result-podium-entry]")).toHaveLength(2);
+    expect(podium.getAttribute("aria-hidden")).toBe("true");
+    expect(v.container.querySelectorAll("[data-result-row]")).toHaveLength(2);
+    v.unmount();
+  });
+
+  test("ENDED renders the same scene with the ended note, no winner line/winning card and no result motion", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "ended__player", { fake: fakeSeen() });
+    await pushDoc(v, roundDoc(1));
+    const result = resultScene(v.container)!;
+    expect(result.getAttribute("data-phase")).toBe("ended");
+    expect(result.textContent).toContain("The host ended this game");
+    expect(result.querySelector("[data-result-winner]")).toBeNull();
+    expect(result.textContent).not.toContain("Winner:");
+    expect(result.querySelector("[data-result-winning-card]")).toBeNull();
+    expect(result.querySelector("[data-result-card]")).toBeNull();
+    expect(result.querySelector("[data-winner-owner]")).toBeNull();
+    expect(result.querySelector("[data-result-podium]")).not.toBeNull();
+    expect(v.container.querySelectorAll("[data-result-row]")).toHaveLength(4);
+    expect(result.querySelector("[data-result-rounds]")!.textContent).toBe("1 round played");
+    expect(v.container.querySelector("[data-felt]")).toBeNull();
+    expect(v.container.querySelector("[data-seat-list]")).toBeNull();
+    const main = v.container.querySelector("main")!;
+    expect(main.querySelector("h1")!.textContent).toBe("Final results");
+    expect(main.querySelector("h2")!.textContent).toBe("Ended");
+    expect(main.textContent).toContain("The host ended this game");
+    expect(main.textContent).not.toContain("Winner:");
+    v.unmount();
+  });
+
+  test("the FINISHED plan animates the result card, owner, burst pixels and result-row tick", async () => {
     const animated: Element[] = [];
     const animate = (el: Element): { cancel(): void; onfinish: (() => void) | null } => {
       animated.push(el);
@@ -1186,21 +1321,51 @@ describe("over scene (V7)", () => {
     await v.push(judging);
     const won = (judging.view as Live).round!.reveal![0]!;
     await act(async () => {
-      v.f.listener("rounds").next(snap(roundDoc(2, { winnerCardId: won.submissionId, plays: [{ playerId: "p_aaaaaaac", cardId: won.submissionId, text: "Winning 2", pitch: null }] })));
+      v.f.listener("rounds").next(snap(roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] })));
       await flush();
     });
     const finished = tableView({ n: 5, phase: "FINISHED" });
     const live = finished.view as Live;
-    await v.push({ ...finished, version: 10, view: { ...live, version: 10, resolved: 2 } } as ViewDocLoose);
+    const rose = { ...finished, version: 10, view: { ...live, version: 10, resolved: 2, players: live.players.map((p) => (p.id === pid(0) ? { ...p, score: p.score + 1 } : p)) } } as ViewDocLoose;
+    await v.push(rose);
     await waitFor(() => expect(animated.some((el) => el.hasAttribute("data-result-card"))).toBe(true));
     expect(v.container.querySelector("[data-result-card]")!.textContent).toBe("Winning 2");
+    expect(animated.some((el) => el.hasAttribute("data-winner-owner"))).toBe(true);
+    expect(animated.some((el) => el.getAttribute("data-motion") === "winner-burst")).toBe(true);
+    expect(animated.some((el) => el === v.container.querySelector(`[data-result-row='${pid(0)}'] [data-score]`))).toBe(true);
+    expect(v.container.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name0");
+    v.unmount();
   });
 
-  test("ENDED folds without a winner", async () => {
-    const v = await renderGame(<GameBody gameId={G} />, "ended__player", { fake: fakeSeen() });
-    expect(v.container.textContent).toContain("The host ended this game");
-    expect(v.container.textContent).not.toContain("Winner:");
-    expect(v.container.querySelector("[data-felt]")!.className).toContain("opacity-0");
+  test("reduced motion renders the final result frame with zero animate calls and no burst nodes", async () => {
+    setReduceMotion(true);
+    let animateCalls = 0;
+    const animate = (): { cancel(): void; onfinish: (() => void) | null } => {
+      animateCalls += 1;
+      return { cancel() {}, onfinish: null };
+    };
+    const rect = () => ({ left: 0, top: 0, width: 100, height: 60 });
+    const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null, { fake: fakeSeen() });
+    const judging = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1, 3], viewerIndex: 2 });
+    await v.push(judging);
+    const won = (judging.view as Live).round!.reveal![0]!;
+    await act(async () => {
+      v.f.listener("rounds").next(snap(roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] })));
+      await flush();
+    });
+    const finished = tableView({ n: 5, phase: "FINISHED" });
+    const live = finished.view as Live;
+    await v.push({ ...finished, version: 10, view: { ...live, version: 10, resolved: 2, players: live.players.map((p) => (p.id === pid(0) ? { ...p, score: p.score + 1 } : p)) } } as ViewDocLoose);
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+    expect(animateCalls).toBe(0);
+    const result = resultScene(v.container)!;
+    expect(result.querySelector("[data-result-winner]")!.textContent).toBe("Winner: Name0");
+    expect(result.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name0");
+    expect(result.querySelector("[data-result-card]")!.textContent).toBe("Winning 2");
+    expect(v.container.querySelectorAll("[data-motion='winner-burst'], [data-flight]")).toHaveLength(0);
+    expect(v.container.querySelector("[data-motion-layer]")!.children).toHaveLength(0);
+    v.unmount();
+    setReduceMotion(false);
   });
 });
 

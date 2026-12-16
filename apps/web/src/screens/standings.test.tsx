@@ -1,6 +1,6 @@
-// The live standings block (#142, #171, LLD 7 sections 7.2, 7.3 and 9.2): the compact strip alone on every live scene and
-// the Board (the seat plates carry each score), and the open list on Over only. Fixture-driven through `GameBody`, so it renders the
-// screens as a player sees them; the source-read guard pins the field list the block may use.
+// The live standings block (#142, #171, #192, LLD 7 sections 7.2, 7.3 and 9.2): the compact strip alone on every live scene,
+// the Board and Over (the seat plates carry each live score and the over result scene its ranked standings). Fixture-driven
+// through `GameBody`, so it renders the screens as a player sees them; the source-read guard pins the field list the block may use.
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { GameViewLoose, ViewDocLoose } from "@dc/contracts";
@@ -118,8 +118,8 @@ describe("the strip on the nine player live screens (S1, S4, N4)", () => {
   });
 });
 
-// S2: the Board shows the strip alone; Over keeps the one open list with the resolved count.
-describe("the Board is strip-only and Over keeps the open list (S2)", () => {
+// S2: the Board and Over show the strip alone in the header; the over result scene owns the ranked standings.
+describe("the Board and Over are strip-only (S2)", () => {
   test("a spectator Board shows the strip alone, and the plates still show every score", async () => {
     const v = await render("submitting__spectator");
     const view = live("submitting__spectator");
@@ -131,19 +131,20 @@ describe("the Board is strip-only and Over keeps the open list (S2)", () => {
     for (const p of view.players) expect(seats).toContain(`Score ${p.score}`);
   });
 
-  test("Over shows the list open and the rounds played, and the existing scores assertions still hold", async () => {
+  test("Over shows the strip alone in the header, the ranked standings only in the result scene", async () => {
     const v = await render("finished__player");
     const view = live("finished__player");
     expect(screen(v)).toBe("over");
     expect(v.container.querySelectorAll("[data-standings]")).toHaveLength(1);
     expect(strip(v)).toBe(`You ${own(view)!.score} of ${view.target}`);
-    expect(block(v)!.querySelector("summary")).toBeNull();
+    noList(v);
     expect(v.queryByRole("heading", { name: "Scores" })).toBeNull();
-    expect(v.getByRole("list", { name: "Scores" })).toBeDefined();
-    expect(block(v)!.textContent).toContain("3 rounds played");
-    expect(block(v)!.querySelector("[data-scores-title]")!.textContent).toBe("Scores"); // a label: the header precedes the h1
-    expect(rows(v)).toEqual(["Name2", "Name3", "Name0", "Name1"]);
-    expect(leaders(v)).toEqual(["Leader"]);
+    expect(v.getByRole("list", { name: "Final standings" })).toBeDefined();
+    expect(v.queryByRole("list", { name: "Scores" })).toBeNull();
+    expect(rows(v)).toEqual([]);
+    const resultRows = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row] [data-name]")].map((e) => e.textContent);
+    expect(resultRows).toEqual(["Name2", "Name3", "Name0", "Name1"]);
+    expect(v.container.querySelector("[data-result-scene] [data-result-rounds]")!.textContent).toBe("3 rounds played");
   });
 
   test("a Board with no round omits the round segment; an unseated host reads the same strip", async () => {
@@ -157,30 +158,20 @@ describe("the Board is strip-only and Over keeps the open list (S2)", () => {
   });
 });
 
-// S3: on Over, rows sorted by score then joinOrder, every top score marked "Leader" with text as well as style.
-describe("the sorted rows and the leaders on Over (S3, N2)", () => {
+// S3: the over result scene ranks rows by score then joinOrder with rank text; the header leader marker stays on live plates.
+describe("the ranked rows on Over and live leaders (S3, N2)", () => {
   const FINAL = "finished__player";
 
-  test("a constructed tie at the top keeps joinOrder and marks both leaders", async () => {
+  test("the over result scene ranks by score descending then joinOrder ascending", async () => {
     const v = await render(FINAL);
     const view = live(FINAL);
-    // Score 3 for two seats, in reverse array order; joinOrder 1 must still come first.
-    const tied = view.players.map((p) => (p.id === "p_aaaaaaac" ? { ...p, score: 3, joinOrder: 5 } : p.id === "p_aaaaaaab" ? { ...p, score: 3, joinOrder: 1 } : { ...p, score: 0 }));
-    await act(async () => {
-      v.f.listener().next(snap(bump(FINAL, (s) => ({ ...s, players: [...tied].reverse() }))));
-      await flush();
-    });
-    expect(rows(v)).toEqual(["Name1", "Name2", "Name0", "Name3"]);
-    expect(leaders(v)).toEqual(["Leader", "Leader"]);
-    expect([...block(v)!.querySelectorAll("[data-leader]")].map((badge) => badge.closest("li")?.querySelector("[data-name]")?.textContent)).toEqual(["Name1", "Name2"]);
-  });
-
-  test("the top score is marked by attribute and by the word Leader", async () => {
-    const v = await render(FINAL);
-    const view = live(FINAL);
-    expect(rows(v)).toEqual([...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder).map((p) => p.name));
-    expect(block(v)!.querySelectorAll("[data-leader]")).toHaveLength(1);
-    expect(leaders(v)).toEqual(["Leader"]);
+    const expected = [...view.players].sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
+    const rowsNow = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row]")];
+    expect(rowsNow.map((r) => r.querySelector("[data-name]")!.textContent)).toEqual(expected.map((p) => p.name));
+    expect(rowsNow.map((r) => r.querySelector("[data-result-rank]")!.textContent)).toEqual(expected.map((_, i) => `#${i + 1}`));
+    expect(rowsNow.map((r) => r.querySelector("[data-score]")!.textContent)).toEqual(expected.map((p) => `Score ${p.score}`));
+    expect(leaders(v)).toEqual([]);
+    expect(block(v)!.querySelectorAll("[data-leader]")).toHaveLength(0);
   });
 });
 
@@ -205,11 +196,14 @@ describe("nothing private in the block (S5, N3)", () => {
     });
   }
 
-  test("the block source reads exactly the permitted view and player fields", async () => {
+  test("the block source reads only the strip's permitted view and player fields, with no open-list or title path", async () => {
     const src = readFileSync(new URL("./standings.tsx", import.meta.url), "utf8");
     expect(readFields(src)).toEqual([
-      "audience", "id", "joinOrder", "name", "number", "playerId", "players", "resolved", "round", "score", "target", "you",
+      "audience", "id", "number", "playerId", "players", "round", "score", "target", "you",
     ]);
+    // Dead paths removed (#192): strip only, no list/title props or row markup.
+    const clean = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+    expect(clean).not.toMatch(/data-scores|data-standings-played|ScoreRows|list\s*=|title\s*=/);
     // Test the test: the extractor catches a new read, so the allowlist cannot pass on the title alone.
     expect(readFields(`${src}\nconst extra = view.phase;`)).toContain("phase");
     expect(readFields("const leaked = player.settings;")).toEqual(["settings"]);

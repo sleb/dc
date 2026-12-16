@@ -80,6 +80,38 @@ describe("selectTable", () => {
     expect(JSON.stringify(model)).not.toMatch(/yourSubmission|myVotes|powerUsage|draft/);
   });
 
+  // #192: the over result model ranks 1..N by score descending then joinOrder ascending, includes departed seats, marks
+  // the viewer and derives the winner name from winnerId on FINISHED only. ENDED carries no winner.
+  test("the result model ranks all players by score then joinOrder, marks the viewer and keeps departed seats", () => {
+    const model = selectTable(tableViewOf({ n: 5, phase: "FINISHED", viewerIndex: 2, departed: [3], scores: { 0: 0, 1: 0, 2: 3, 3: 1, 4: 3 } }))!;
+    expect(model.result.ended).toBe(false);
+    expect(model.result.winnerId).toBe(pid(0));
+    expect(model.result.winnerName).toBe("Name0");
+    // Score 3 tie: joinOrder 0 (Name4 joined last, joinOrder 4) after Name2? No: joinOrder 2 (Name2) before joinOrder 4 (Name4).
+    expect(model.result.rows.map((r) => r.id)).toEqual([pid(2), pid(4), pid(3), pid(0), pid(1)]);
+    expect(model.result.rows.map((r) => r.score)).toEqual([3, 3, 1, 0, 0]);
+    expect(model.result.rows.map((r) => r.joinOrder)).toEqual([2, 4, 3, 0, 1]);
+    expect(model.result.rows.filter((r) => r.isViewer).map((r) => r.id)).toEqual([pid(2)]);
+    expect(model.result.rows.some((r) => r.id === pid(3))).toBe(true); // departed seat still ranked
+    expect(model.result.rows.map((r) => r.name)).toEqual(["Name2", "Name4", "Name3", "Name0", "Name1"]);
+  });
+
+  test("a tie keeps joinOrder ascending whatever the players[] order; ENDED has no winner", () => {
+    const doc = tableView({ n: 4, phase: "FINISHED", viewerIndex: 1 });
+    const view = doc.view as { players: Array<{ id: string; score: number; joinOrder: number }> };
+    const tied = view.players.map((p) => ({ ...p, score: p.id === pid(3) ? 3 : p.id === pid(1) ? 3 : 0 }));
+    const reversed = { ...doc, view: { ...view, players: [...tied].reverse() } } as typeof doc;
+    const model = selectTable(reversed.view!)!;
+    expect(model.result.rows.map((r) => r.id)).toEqual([pid(1), pid(3), pid(0), pid(2)]);
+    expect(model.result.rows.map((r) => r.isViewer)).toEqual([true, false, false, false]);
+    const ended = selectTable(tableViewOf({ n: 4, phase: "ENDED" }))!;
+    expect(ended.ended).toBe(true);
+    expect(ended.result.ended).toBe(true);
+    expect(ended.result.winnerId).toBeNull();
+    expect(ended.result.winnerName).toBeNull();
+    expect(ended.result.rows).toHaveLength(4);
+  });
+
   // #159: the leader mark is derived from players[].score alone (no new view field).
   test("seats at the top score are leaders, and nobody is at 0", () => {
     const model = selectTable(tableViewOf({ n: 7, phase: "PLAYING" }))!;

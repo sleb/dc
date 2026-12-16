@@ -33,28 +33,30 @@ const blocks = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-st
 const strip = (c: HTMLElement) => c.querySelector("[data-standings-strip]")?.textContent ?? "";
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-const SCENES: Array<[string, string, boolean]> = [
-  ["lobby", "lobby__player", false],
-  ["writing", "writing__player-writer", false],
-  ["submitting", "submitting__player-unsubmitted", false],
-  ["judging", "judging__judge", false],
-  ["pause", "paused__judge", false],
-  ["spectator", "submitting__spectator", false],
-  ["over", "finished__player", true],
+const SCENES: Array<[string, string]> = [
+  ["lobby", "lobby__player"],
+  ["writing", "writing__player-writer"],
+  ["submitting", "submitting__player-unsubmitted"],
+  ["judging", "judging__judge"],
+  ["pause", "paused__judge"],
+  ["spectator", "submitting__spectator"],
+  ["over", "finished__player"],
 ];
 
-// H1: one mount, in the header, on every live scene.
+// H1: one mount, in the header, on every live scene, strip only (#192: the over result scene owns the ranked list).
 describe("one standings mount in the header (H1)", () => {
-  for (const [label, name, finalList] of SCENES) {
-    test(`${label}: exactly one block, in the header, before the felt and outside the screen`, async () => {
+  for (const [label, name] of SCENES) {
+    test(`${label}: exactly one block, in the header, before the felt/result scene and outside the screen`, async () => {
       const v = await render(name);
       const found = blocks(v.container);
       expect(found).toHaveLength(1);
       expect(found[0]!.closest("[data-screen]")).toBeNull();
       expect(found[0]!.closest("[data-table-scene]")).not.toBeNull();
-      expect(before(found[0]!, v.container.querySelector("[data-felt]")!)).toBe(true);
+      const anchor = v.container.querySelector(label === "over" ? "[data-result-scene]" : "[data-felt]")!;
+      expect(anchor).not.toBeNull();
+      expect(before(found[0]!, anchor)).toBe(true);
       expect(found[0]!.querySelector("details, summary")).toBeNull();
-      expect(found[0]!.querySelector("[data-scores]") !== null).toBe(finalList);
+      expect(found[0]!.querySelector("[data-scores]")).toBeNull();
       expect(found[0]!.querySelector("[data-standings-strip]")).not.toBeNull();
       expect(found[0]!.querySelectorAll("a[href], button, input, [tabindex]")).toHaveLength(0);
     });
@@ -75,9 +77,11 @@ describe("one standings mount in the header (H1)", () => {
     expect(mounts.sort()).toEqual(["Game.tsx", "Me.tsx"]);
   });
 
-  test("Over keeps the played line", async () => {
+  test("Over keeps the rounds-played line in the result scene, not the header", async () => {
     const v = await render("finished__player");
-    expect(blocks(v.container)[0]!.querySelector("[data-standings-played]")!.textContent).toBe("3 rounds played");
+    expect(blocks(v.container)[0]!.querySelector("[data-standings-played]")).toBeNull();
+    expect(blocks(v.container)[0]!.querySelector("[data-scores]")).toBeNull();
+    expect(v.container.querySelector("[data-result-scene] [data-result-rounds]")!.textContent).toBe("3 rounds played");
   });
 
   test("Me keeps its strip and no list", async () => {
@@ -121,20 +125,22 @@ describe("the header per scene (H2)", () => {
     }
   });
 
-  test("the open list on the over scene is a non-heading label, so no heading precedes the screen h1", async () => {
+  test("the over header is the strip alone, so no list or heading precedes the screen h1", async () => {
     for (const name of ["finished__player"]) {
       const v = await render(name);
       const block = blocks(v.container)[0]!;
       expect(block.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
-      expect(block.querySelector("[data-scores]")!.getAttribute("aria-label")).toBe("Scores");
-      expect(block.textContent).toContain("Scores");
+      expect(block.querySelector("[data-scores]")).toBeNull();
+      expect(block.textContent).not.toContain("Scores");
+      expect(strip(v.container)).toBe("You 1 of 8");
+      expect(v.container.querySelectorAll("[data-result-scene] [data-result-row]")).toHaveLength(4);
       const firstHeading = v.container.querySelector("h1, h2, h3, h4, h5, h6")!;
       expect(firstHeading.tagName).toBe("H1");
       v.unmount();
     }
   });
 
-  test("on Over, rows sort by score then joinOrder, and a constructed tie keeps joinOrder", async () => {
+  test("the over result scene rows sort by score then joinOrder, and a constructed tie keeps joinOrder", async () => {
     const v = await render("finished__player");
     const doc = parsed("finished__player");
     const view = doc.view as Live;
@@ -143,9 +149,9 @@ describe("the header per scene (H2)", () => {
       v.f.listener().next(snap({ ...doc, version: doc.version + 1, view: { ...view, version: doc.version + 1, players: [...tied].reverse() } } as ViewDocLoose));
       await flush();
     });
-    const names = [...v.container.querySelectorAll("[data-standings] [data-scores] [data-name]")].map((e) => e.textContent);
+    const names = [...v.container.querySelectorAll("[data-result-scene] [data-result-row] [data-name]")].map((e) => e.textContent);
     expect(names).toEqual(["Name1", "Name2", "Name0", "Name3"]);
-    expect([...v.container.querySelectorAll("[data-standings] [data-leader]")]).toHaveLength(2);
+    expect(v.container.querySelectorAll("[data-standings] [data-leader]")).toHaveLength(0);
   });
 });
 
