@@ -4,7 +4,7 @@
 // the same Dismiss path (`markSeenResolved`, no replay); hover, keyboard focus within and an open disclosure pause it and
 // resume the remaining time. The one polite `LiveRegion` announces it; this is `role="region"`, never a second live
 // region. Dismissal advances the registry's `lastSeenResolved`; never a sessionStorage flag.
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
@@ -30,7 +30,11 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   const [prevResolved, setPrevResolved] = useState(resolved);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const dismissRef = useRef<() => void>(() => {});
+  const resolvedRef = useRef(resolved);
+  resolvedRef.current = resolved;
+  const dismissRef = useRef<(target: number) => void>(() => {});
+  const markedRef = useRef<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remaining = useRef<{ resolved: number; ms: number }>({ resolved: -1, ms: RESULT_TOAST_MS });
 
   // A newer resolved closes the disclosure by state, not by remounting <details>, so focus is not dropped. Adjusting during
@@ -54,21 +58,46 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   const active = shown && variant === "toast" && round !== undefined;
   const held = hovered || focused || expanded;
 
+  const clearTimer = () => {
+    if (timerRef.current === null) return;
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+  };
+  // Dismiss only the result it targets, and write lastSeenResolved at most once for that game/result, so a timer already
+  // due at a newer-resolved commit or a Dismiss/timer boundary race can never hide a newer result or double-write.
+  const dismissTarget = (target: number) => {
+    const key = `${game.gameId}:${target}`;
+    if (markedRef.current === key) return;
+    markedRef.current = key;
+    clearTimer();
+    if (remaining.current.resolved === target) remaining.current.ms = 0;
+    setDismissed((d) => Math.max(d, target));
+    void services.registry.markSeenResolved(game.gameId, target).catch(() => {});
+  };
+  dismissRef.current = (target) => {
+    if (target !== resolvedRef.current) return;
+    dismissTarget(target);
+  };
+
   // Hover, keyboard focus within and an open disclosure pause the countdown; leaving resumes the remaining time. A newer
-  // resolved resets to the full 3 s once its doc is loaded; an old timer cannot outlive that identity change.
-  useEffect(() => {
+  // resolved resets to the full 3 s once its doc is loaded; cleanup is synchronous at commit, and the captured target
+  // guard above keeps an old timer harmless even if it was already due.
+  useLayoutEffect(() => {
     if (!active || held) return;
     if (remaining.current.resolved !== resolved) remaining.current = { resolved, ms: RESULT_TOAST_MS };
     const entry = remaining.current;
     const left = entry.ms;
-    if (left <= 0) return void dismissRef.current();
+    if (left <= 0) return void dismissRef.current(resolved);
     const start = services.now();
     const timer = setTimeout(() => {
+      if (timerRef.current === timer) timerRef.current = null;
       entry.ms = 0;
-      dismissRef.current();
+      dismissRef.current(resolved);
     }, left);
+    timerRef.current = timer;
     return () => {
       clearTimeout(timer);
+      if (timerRef.current === timer) timerRef.current = null;
       if (remaining.current === entry) entry.ms = Math.max(0, left - (services.now() - start));
     };
   }, [active, resolved, held, services]);
@@ -129,12 +158,6 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
   });
   const more = also.length > 0 || absent.length > 0;
 
-  const dismiss = () => {
-    setDismissed(resolved);
-    void services.registry.markSeenResolved(game.gameId, resolved).catch(() => {});
-  };
-  dismissRef.current = dismiss;
-
   // The winner always shows; "Also played" and "Sat out" share one native disclosure so nine entries stay compact. Its
   // content is capped and scrolls, and controlled `open` state closes it again for a newer result without a remount.
   const extra = (
@@ -163,9 +186,15 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
       // Neutral: card text and ids never appear in an aria-label (section 7.4). The visible heading carries the text.
       aria-label={t("result.label")}
       {...(toast && {
-        onPointerEnter: () => setHovered(true),
+        onPointerEnter: () => {
+          clearTimer();
+          setHovered(true);
+        },
         onPointerLeave: () => setHovered(false),
-        onFocus: () => setFocused(true),
+        onFocus: () => {
+          clearTimer();
+          setFocused(true);
+        },
         onBlur: (e: FocusEvent<HTMLElement>) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
         },
@@ -177,14 +206,17 @@ export function ResultPanel({ variant = "toast", bottomInset = 0 }: { variant?: 
       <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
       <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
       {!more ? null : toast ? (
-        <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)} className="flex flex-col gap-1">
+        <details open={expanded} onToggle={(e) => {
+            if (e.currentTarget.open) clearTimer();
+            setExpanded(e.currentTarget.open);
+          }} className="flex flex-col gap-1">
           <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("result.more")}</summary>
           <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
         </details>
       ) : extra}
       {/* The panel scrolls; the action must not scroll away below the fold (#115 review 4821445433). */}
       <div data-result-footer className="sticky bottom-0 flex flex-col bg-bg pt-2">
-        <Button look="ghost" onClick={dismiss}>{t("result.dismiss")}</Button>
+        <Button look="ghost" onClick={() => dismissRef.current(resolved)}>{t("result.dismiss")}</Button>
       </div>
     </section>,
   );

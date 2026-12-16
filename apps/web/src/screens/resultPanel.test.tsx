@@ -259,6 +259,44 @@ describe("ResultPanel", () => {
     expect(fake.calls("markSeenResolved")).toEqual([["markSeenResolved", G, 2]]);
   });
 
+  // #191 review (4943840255): a timer already due at the commit boundary must not dismiss a newer result or write twice.
+  test("T2a an old timer firing at the newer resolved boundary cannot dismiss the newer result", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await pushRound(v, roundDoc(1));
+    await advance(v, 2000);
+    const oldTimers = [...timers.values()];
+    await pushRound(v, roundDoc(2));
+    await pushResolved(v, 2);
+    expect(v.container.textContent).toContain("Round 2");
+    await act(async () => {
+      for (const timer of oldTimers) timer.fn();
+      await flush();
+    });
+    expect(v.queryByRole("button", { name: "Dismiss" })).not.toBeNull();
+    expect(fake.calls("markSeenResolved")).toHaveLength(0);
+  });
+
+  test("T1b Dismiss at the expiry boundary writes lastSeenResolved once even if the due timer also runs", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await pushRound(v, roundDoc(1));
+    await advance(v, 1000);
+    const dueTimers = [...timers.values()];
+    await act(async () => {
+      v.getByRole("button", { name: "Dismiss" }).click();
+      await flush();
+    });
+    expect(fake.calls("markSeenResolved")).toEqual([["markSeenResolved", G, 1]]);
+    await act(async () => {
+      for (const timer of dueTimers) timer.fn();
+      await flush();
+    });
+    expect(fake.calls("markSeenResolved")).toHaveLength(1);
+  });
+
   // T2b (LLD 7 section 7.1): hover, focus within and an open disclosure pause; leaving resumes the remaining time.
   test("T2b hover pauses the countdown and leaving resumes the remaining time", async () => {
     const fake = fakeWithSeen(0);
@@ -299,7 +337,7 @@ describe("ResultPanel", () => {
     expect(fake.calls("markSeenResolved")).toHaveLength(1);
   });
 
-  test("T2b an open disclosure pauses the countdown and closing it resumes the remaining time", async () => {
+  test("T2b an open disclosure pauses the countdown and closing it with focus outside resumes the remaining time", async () => {
     const fake = fakeWithSeen(0);
     const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
     await v.settle();
@@ -315,6 +353,35 @@ describe("ResultPanel", () => {
     expect(resultOf(v).querySelector("details")!.open).toBe(false);
     await advance(v, 1999);
     expect(v.queryByRole("button", { name: "Dismiss" })).not.toBeNull();
+    await advance(v, 1);
+    expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    expect(fake.calls("markSeenResolved")).toHaveLength(1);
+  });
+
+  // #191 review (4943841627): in Chromium a pointer click on <summary> focuses it, so closing while focus remains inside
+  // the toast keeps it paused until focus leaves.
+  test("T2b closing an open disclosure while focus stays on the summary remains paused until focus leaves", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await pushRound(v, roundDoc(1));
+    await advance(v, 1000);
+    const summary = resultOf(v).querySelector("summary")!;
+    act(() => summary.focus());
+    fireEvent.click(summary);
+    expect(resultOf(v).querySelector("details")!.open).toBe(true);
+    await advance(v, 5000);
+    expect(v.queryByRole("button", { name: "Dismiss" })).not.toBeNull();
+    fireEvent.click(summary);
+    expect(resultOf(v).querySelector("details")!.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+    await advance(v, 5000);
+    expect(v.queryByRole("button", { name: "Dismiss" })).not.toBeNull();
+    expect(fake.calls("markSeenResolved")).toHaveLength(0);
+    act(() => summary.blur());
+    await advance(v, 1999);
+    expect(v.queryByRole("button", { name: "Dismiss" })).not.toBeNull();
+    expect(fake.calls("markSeenResolved")).toHaveLength(0);
     await advance(v, 1);
     expect(v.queryByRole("button", { name: "Dismiss" })).toBeNull();
     expect(fake.calls("markSeenResolved")).toHaveLength(1);
