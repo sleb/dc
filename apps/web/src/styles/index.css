@@ -85,8 +85,8 @@
   @keyframes avatar-blink {
     50% { opacity: .5; }
   }
-  @keyframes avatar-shot {
-    45% { transform: translateY(-2px) scale(1.08); }
+  .avatar-tile {
+    box-shadow: 0 1px 0 var(--color-tile-frame);
   }
   .avatar-idle {
     animation: avatar-bob 1.6s steps(2) infinite;
@@ -95,7 +95,7 @@
     animation: avatar-blink 3.2s steps(2) infinite;
   }
   .avatar-shot svg {
-    animation: avatar-shot 450ms ease-out 1;
+    animation: avatar-bob 450ms ease-out 1;
   }
   @media (prefers-reduced-motion: reduce) {
     .avatar-idle,

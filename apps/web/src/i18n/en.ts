@@ -277,7 +277,6 @@ export const en = {
   "ready.playing": "You're in. You'll be dealt in at the next round",
   "ready.stillToWrite": "Still to write",
   "ready.everyone": "Everyone else is ready.",
-  "screen.history": "History",
   "screen.me": "My seat",
   "screen.hostConsole": "Host console",
   "host.reissueRetry": "Couldn't confirm. Reissue again.",

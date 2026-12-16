@@ -7,7 +7,7 @@ const NEUTRAL: AvatarState = { expression: "neutral", oneShot: null, loop: "idle
 export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: number; state?: AvatarState | undefined }) {
   const { shape, pair, variant } = spriteFor(id);
   const grid = GRIDS[shape];
-  const classes = `relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5${state.loop === "idle" ? " avatar-idle" : ""}${state.oneShot !== null ? " avatar-shot" : ""}`;
+  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5${state.loop === "idle" ? " avatar-idle" : ""}${state.oneShot !== null ? " avatar-shot" : ""}`;
   const fill = (ch: string): string => (ch === "S" ? pair.fg : ch === "H" ? pair.hair : INK);
   return (
     <span
