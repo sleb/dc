@@ -183,6 +183,12 @@ test("the result toast auto-dismisses after 3 s and does not replay after reload
   const judge = await judgeReveal(pages);
   await judge.locator('[data-screen="judgeReveal"] [role="radio"]').first().click();
   const writer = pages.find((p) => p !== judge)!;
+  // Keep the writer foregrounded so Chromium does not throttle its 3 s timer as a background page, and park the pointer
+  // and focus away from the bottom of the viewport so the stationary Play click neither hovers the toast (pausing it)
+  // nor leaves focus inside it.
+  await writer.mouse.move(0, 0);
+  await writer.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await writer.bringToFront();
   // Timestamp the toast's appearance in the page from an observer installed before the pick so the 3 s bound is pinned.
   await writer.evaluate(() => {
     const w = window as unknown as { __resultShownAt?: number | undefined };
