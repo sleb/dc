@@ -173,7 +173,6 @@ test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand ca
       const viewer = document.querySelector("ol[aria-label='Seats at the table'] [data-viewer]")!;
       const cards = [...document.querySelectorAll(`${rowSel} [role="radio"]`)].map(rect);
       const bar = document.querySelector(barSel)!;
-      const play = Array.from(bar.querySelectorAll("button")).find((b) => b.textContent!.startsWith("Play"))!;
       const table = document.querySelector("ol[aria-label='Seats at the table']")!;
       const felt = document.querySelector("[data-felt]")!;
       const focusableSel = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
@@ -183,7 +182,7 @@ test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand ca
         scrollWidth: document.documentElement.scrollWidth,
         viewer: rect(viewer),
         cards,
-        play: rect(play),
+        bar: rect(bar),
         focusable: [...table.querySelectorAll(focusableSel), ...felt.querySelectorAll(focusableSel)].length,
       };
     }, { rowSel: ROW, barSel: CONFIRM_BAR });
@@ -192,7 +191,7 @@ test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand ca
     expect(read.viewer.left, `viewer seat left ${at}`).toBeGreaterThanOrEqual(0);
     expect(read.viewer.right, `viewer seat right ${at}`).toBeLessThanOrEqual(read.w + 0.5);
     expect(read.viewer.bottom, `viewer seat bottom ${at}`).toBeLessThanOrEqual(read.h + 0.5);
-    expect(read.cards.some((c) => c.top >= 0 && c.left >= 0 && c.right <= read.w + 0.5 && c.bottom <= read.h + 0.5 && c.bottom <= read.play.top + 0.5), `a hand card fully inside the viewport above Play ${at}`).toBe(true);
+    expect(read.cards.some((c) => c.top >= 0 && c.left >= 0 && c.right <= read.w + 0.5 && c.bottom <= read.h + 0.5 && c.bottom <= read.bar.top + 0.5), `a hand card fully inside the viewport above the Play bar ${at}`).toBe(true);
     expect(read.scrollWidth, "no sideways scroll").toBeLessThanOrEqual(read.w);
     expect(read.focusable, "no focusable element in the table").toBe(0);
     await scan(p, "short landscape hand");

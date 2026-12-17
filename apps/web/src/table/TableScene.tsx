@@ -19,7 +19,7 @@ const BOX_BELOW = `relative aspect-square ${TABLE_BOX_CELL_BELOW}`;
 
 /**
  * The table scene shell (LLD 7 section 7.1a, #158). Seats around a round felt table in a square box, with the existing screen below it. DOM order
- * is the reading order: the header slot (6.3 mounts the standings), the decorative felt, the screen, the Spectating banner,
+ * is the reading order: the header cell (the top chrome slot, #206, then the header slot with the standings), the decorative felt, the screen, the Spectating banner,
  * then the seats. The grid places them: the header and banner on top, the felt and seats sharing the table row, the screen
  * under it, or, in landscape, beside it (a 22.5 rem table column on the right), so a short wide viewport keeps the screen's
  * first block above the result toast (measured in `slots.ts`). #192: the over base is single-layer: `ResultScene` replaces the
@@ -30,7 +30,7 @@ const BOX_BELOW = `relative aspect-square ${TABLE_BOX_CELL_BELOW}`;
  * stays on the page under them; the DOM, and so the reading and Tab order, is unchanged (the felt is aria-hidden and the
  * table holds no focusable element).
  */
-export function TableScene({ header, table = true, playsFirst = false, children }: { header?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; playsFirst?: boolean; children: ReactNode }) {
+export function TableScene({ header, chrome, table = true, playsFirst = false, children }: { header?: ReactNode; chrome?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; playsFirst?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
   const model = useMemo(() => (view === null || !table ? null : selectTable(view)), [view, table]);
   const density = densityFor(model?.n ?? 0);
@@ -62,7 +62,12 @@ export function TableScene({ header, table = true, playsFirst = false, children 
   return (
     <TableContext value={model !== null}>
       <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : `mx-auto grid w-full flex-1 max-w-4xl landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem] landscape:grid-rows-[auto_auto_1fr] landscape:pr-4 ${playsFirst ? "content-start" : "grid-rows-[auto_auto_auto_1fr]"}`}>
-        {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 px-4 landscape:col-span-2">{header}</div>}
+        {model !== null && (chrome !== undefined || header !== undefined) && (
+          <div data-scene-header className="col-start-1 row-start-1 px-4 landscape:col-span-2">
+            {chrome}
+            {header}
+          </div>
+        )}
         {model !== null && over && <ResultScene model={model} />}
         {model !== null && !over && (
           <div data-felt aria-hidden="true" className={box}>

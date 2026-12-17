@@ -42,7 +42,7 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   const game = useContext(GameContext);
   const host = view?.kind === "live" && (view.audience === "host" || (view.audience === "player" && view.you.isHost));
   return (
-    <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4">
+    <div data-game-status className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
       {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
@@ -52,6 +52,13 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
 
 /** The screens that also mount the result panel (LLD 7 section 7.1); the table is `SCREEN_MAP`'s decision (6.8). */
 const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
+/** #206: on compact phone/landscape layouts the Play-only bar is the sticky bottom region; desktop keeps the stacked region. */
+const COMPACT_BAR_QUERY = "(max-width: 639px), (orientation: landscape) and (max-height: 500px)";
+const activeConfirmBar = (root: HTMLElement): HTMLElement | null => {
+  const compact = typeof window.matchMedia === "function" && window.matchMedia(COMPACT_BAR_QUERY).matches;
+  if (compact) return root.querySelector<HTMLElement>("[data-confirm-bar]");
+  return root.querySelector<HTMLElement>("[data-confirm-region]") ?? root.querySelector<HTMLElement>("[data-confirm-bar]");
+};
 
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
@@ -101,7 +108,8 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // confirm label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
   // is right before the new screen paints.
   useLayoutEffect(() => {
-    const bar = barAnchor.current?.parentElement?.querySelector<HTMLElement>("[data-confirm-bar]") ?? null;
+    const anchor = barAnchor.current?.parentElement ?? null;
+    const bar = anchor === null ? null : activeConfirmBar(anchor);
     if (bar === null) {
       setBarInset(0);
       return;
@@ -179,13 +187,20 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // With a table, the game body is at least the viewport tall and the scene fills it, so the screen's sticky confirm bar sits
   // on the viewport's bottom edge even when the screen is short (#202 fix).
   const fill = table && view?.kind === "live";
-  return (
-    <div className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
+  // #206: on table live screens the status row and notices ride the scene's top-chrome slot (inside the header cell);
+  // non-table screens keep them standalone before the scene wrapper.
+  const chrome = (
+    <>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
+    </>
+  );
+  return (
+    <div className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
+      {!table && chrome}
       <div hidden ref={barAnchor} />
-      <TableScene header={header} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
+      <TableScene header={header} chrome={table ? chrome : undefined} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <Suspense fallback={null}><ResultPanel bottomInset={barInset} onShown={onShown} /></Suspense>}
     </div>
   );

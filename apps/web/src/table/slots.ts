@@ -144,10 +144,10 @@ export const POOL_CARD_PX = 36;
  * toast (with a round doc) is 214 px tall and rides above the 192 px confirm bar (inset 208 px), so its top is 298 px from
  * the viewport top: the green line ends 78 px above it.
  * At 390x844 the table is 360 px square with 15 px gutters (#195; 80 to 440), so the green line is at 556 to 580 and the
- * toast 422 to 636: at scroll 0 the toast covers the whole line (the toast is fixed and must stay above the sticky bar, so no
- * position avoids this). The invariant is instead that the line can be scrolled clear: scrolled to the top of the viewport it
- * is 0 to 24 px, above the toast (#179).
+ * toast 562 to 776 above the compact 68 px Play-only bar (inset 68): at scroll 0 the toast overlaps the lower part of the
+ * line. The invariant is that the line can be scrolled clear: scrolled to the top of the viewport it is 0 to 24 px, above
+ * the toast (#179, #206).
  */
 export const MEASURED_1280x720 = { header: 80, lineOffset: 116, lineH: 24, toastTop: 298, viewportH: 720 } as const;
 /** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
-export const MEASURED_390x844 = { header: 80, lineTop: 556, lineBottom: 580, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;
+export const MEASURED_390x844 = { header: 80, lineTop: 556, lineBottom: 580, toastTop: 562, toastBottom: 776, toastInset: 68, viewportH: 844 } as const;

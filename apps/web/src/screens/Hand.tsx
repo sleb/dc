@@ -1,4 +1,5 @@
-// The hand (LLD 7 sections 7.2, 7.4 and 9.2): pick then confirm, one `confirmSubmission`, no optimistic game state.
+// The hand (LLD 7 sections 7.2, 7.4 and 9.2): pick then confirm, one `confirmSubmission`, no optimistic game state. The pitch
+// lives in its dock after the hand row; the compact media rule makes the Play-only bar sticky below it (#206).
 import { TEXT_LIMITS } from "@dc/contracts";
 import { useEffect, useId, useState } from "react";
 import { Link } from "wouter";
@@ -66,9 +67,9 @@ export function Hand() {
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
-      <div data-confirm-bar className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+      <div data-confirm-region className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         {pitchOn && (
-          <div className="flex flex-col gap-1">
+          <div data-pitch-dock className="flex flex-col gap-1">
             <label htmlFor={pitchId} className="text-sm font-medium">{t("round.pitchLabel")}</label>
             <input
               id={pitchId}
@@ -80,14 +81,16 @@ export function Hand() {
               onChange={(e) => setPitch(e.target.value)}
               className="min-h-11 rounded-lg border border-muted bg-bg px-3"
             />
-            <span id={`${pitchId}-hint`} className="text-sm text-muted">{t("round.pitchHint")}</span>
+            <span id={`${pitchId}-hint`} data-pitch-hint className="text-sm text-muted">{t("round.pitchHint")}</span>
             <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
           </div>
         )}
-        <Button className="[overflow-wrap:anywhere]" disabled={selected === null || locked || pitchOver} onClick={() => void play()}>
-          {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
-        </Button>
-        <SlotStatus slot="submit" />
+        <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2">
+          <Button className="[overflow-wrap:anywhere]" disabled={selected === null || locked || pitchOver} onClick={() => void play()}>
+            {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
+          </Button>
+          <SlotStatus slot="submit" />
+        </div>
       </div>
     </Screen>
   );

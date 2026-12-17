@@ -366,7 +366,7 @@ describe("geometry (V7, #179)", () => {
     if (m.lineTop < m.header + TABLE_BOX_PX.phone.h) problems.push("under the table box");
     if (!(lineH > 0 && lineH <= ONE_LINE_PX)) problems.push("one line");
     if (lineH !== MEASURED_1280x720.lineH) problems.push("the same line at both viewports");
-    if (Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop) !== lineH) problems.push("the toast covers the whole line at scroll 0");
+    if (Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop) <= 0) problems.push("the toast overlaps the line at scroll 0");
     if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm bar");
     if (!(lineH < m.toastTop)) problems.push("scrolled to the top, the line ends above the toast");
     if (!(lineH < m.viewportH - m.toastInset)) problems.push("within the space above the bar");
@@ -383,7 +383,7 @@ describe("geometry (V7, #179)", () => {
     expect(problems).toContain("the same line at both viewports");
   });
   // #206 C5: the compact Play-only bar replaces the 192 px stacked bar at 390x844, so the re-measured toast rides above it.
-  const COMPACT_TOAST_INSET = 84;
+  const COMPACT_TOAST_INSET = 68;
   const compactInsetProblems = (m: At390): string[] => {
     const problems: string[] = [];
     if (m.toastInset !== COMPACT_TOAST_INSET) problems.push("compact Play-only bar inset");
@@ -1124,9 +1124,10 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
       if (!/\[data-scene-header\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*1/s.test(short)) p.push("short-landscape header cell");
       if (!/\[data-screen-wrap\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*2/s.test(short)) p.push("short-landscape screen cell");
       if (!/\[data-table-scene\]\s*>\s*\.tbl[^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1\s*\/\s*span\s*2/s.test(short)) p.push("short-landscape table top");
-      if (!/\[data-screen\][^{]*\{[^}]*padding:\s*0\.5rem[^}]*gap:\s*0\.5rem/s.test(short)) p.push("short-landscape screen spacing");
+      if (!/\[data-screen\][^{]*\{[^}]*padding:\s*0\.25rem[^}]*gap:\s*0\.25rem/s.test(short)) p.push("short-landscape screen spacing");
       if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/s.test(short)) p.push("short-landscape pitch line");
       if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(short)) p.push("short-landscape hint described");
+      if (!/\[data-update-banner\][^{]*\{[^}]*padding-top:\s*2px/s.test(short)) p.push("short-landscape banner compact");
     }
     if (!/\.tbl\s*\{[^}]*width:\s*min\(100%,\s*clamp\(22\.5rem,\s*100%\s*-\s*2rem,\s*30rem\)\)/s.test(source)) p.push(".tbl width");
     if (TABLE_BOX_PX.phone.w !== 360 || TABLE_BOX_PX.phone.h !== 360 || TABLE_BOX_PX.narrow.w !== 360 || TABLE_BOX_PX.narrow.h !== 360 || TABLE_BOX_PX.tablet.w !== 480 || TABLE_BOX_PX.tablet.h !== 480 || TABLE_BOX_PX.column.w !== 360 || TABLE_BOX_PX.column.h !== 360) p.push("TABLE_BOX_PX");

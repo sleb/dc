@@ -96,16 +96,14 @@ describe("GameBody", () => {
     expect(notice).not.toBeNull();
     expect(notice.closest("[data-scene-header]")).not.toBeNull();
     dep.unmount();
+  });
 
-    // A command notice (ALREADY_SUBMITTED) on the hand is in the same header cell.
-    const hand = await renderGame(<GameBody gameId="g" />, "submitting__player-unsubmitted", { fake: fakeServices() });
+  test("C4 a command notice on the hand is in the scene header cell", async () => {
+    const hand = await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted", { fake: fakeServices() });
     await hand.settle();
     await act(async () => hand.getAllByRole("radio")[0]!.click());
     await act(async () => hand.getByRole("button", { name: /^Play "/ }).click());
-    await act(async () => {
-      hand.f.calls.at(-1)!.reply(rejection("ALREADY_SUBMITTED"));
-      await flush();
-    });
+    await hand.reply(rejection("ALREADY_SUBMITTED"));
     const commandNotice = hand.container.querySelector("[data-command-notice]")!;
     expect(commandNotice).not.toBeNull();
     expect(commandNotice.closest("[data-scene-header]")).not.toBeNull();
