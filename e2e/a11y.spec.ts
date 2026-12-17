@@ -69,6 +69,9 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await expect(screen(sam, "lobby")).toBeVisible();
 
   await ana.getByRole("link", { name: "My seat" }).click();
+  // Me is a lazy route with its own loading gate: wait for the real screen content, not its Suspense fallback or skeleton.
+  await expect(screen(ana, "me")).toBeVisible({ timeout: 30_000 });
+  await expect(ana.getByRole("button", { name: "Copy personal link" })).toBeVisible({ timeout: 30_000 });
   await scan(ana, "me");
   await ana.getByRole("button", { name: "Dark" }).click();
   await scan(ana, "me (dark chosen)");
