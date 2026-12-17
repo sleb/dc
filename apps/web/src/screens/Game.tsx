@@ -43,7 +43,7 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   const game = useContext(GameContext);
   const host = view?.kind === "live" && (view.audience === "host" || (view.audience === "player" && view.you.isHost));
   return (
-    <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4">
+    <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
       {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
@@ -69,6 +69,12 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
   const [barInset, setBarInset] = useState(0);
   const barAnchor = useRef<HTMLDivElement | null>(null);
+  // LLD 7 section 7.1 (#179, #202 fix): once the result toast shows on a screen, the page keeps room for the toast's height
+  // until the screen or round changes, so anything the toast covers can be scrolled clear of it, even on a short page. The
+  // room stays after Dismiss, so dismissing never moves the screen.
+  const roomKey = `${key}:${view?.kind === "live" ? (view.round?.number ?? 0) : 0}`;
+  const [roomFor, setRoomFor] = useState<string | null>(null);
+  const room = roomFor === roomKey;
 
   // LLD 7 section 9.2: an own action's screen change moves focus to the new heading; a remote change never does, and a
   // remote transition into a waited-on state or a new result is announced once.
@@ -157,15 +163,19 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <TalkPicker key={`${key}:${talkKey}`} />
     </div>
   ) : undefined;
+  const table = mode === "table" || (mode === "board-if-view" && view !== null);
+  // With a table, the game body is at least the viewport tall and the scene fills it, so the screen's sticky confirm bar sits
+  // on the viewport's bottom edge even when the screen is short (#202 fix): the result toast's inset assumes it does.
+  const fill = table && view?.kind === "live";
   return (
-    <>
+    <div data-game-body className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
-      <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
-      {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
-    </>
+      <TableScene header={header} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
+      {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} onShown={() => setRoomFor(roomKey)} />}
+    </div>
   );
 }
 

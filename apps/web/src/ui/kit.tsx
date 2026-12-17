@@ -9,7 +9,7 @@ import { TableContext } from "./TableContext";
 export function Screen({ id, round, children }: { id: string; round?: number; children: ReactNode }) {
   const inTable = useContext(TableContext);
   return (
-    <main {...(round === undefined ? {} : { "data-round": round })} data-screen={id} className={`mx-auto flex ${inTable ? "w-full" : "min-h-dvh"} max-w-xl flex-col gap-4 p-4`}>
+    <main {...(round === undefined ? {} : { "data-round": round })} data-screen={id} className={`mx-auto flex ${inTable ? "w-full flex-1" : "min-h-dvh"} max-w-xl flex-col gap-4 p-4`}>
       {children}
     </main>
   );

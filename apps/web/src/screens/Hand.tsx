@@ -66,7 +66,7 @@ export function Hand() {
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
-      <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+      <div data-confirm-bar className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         {pitchOn && (
           <div className="flex flex-col gap-1">
             <label htmlFor={pitchId} className="text-sm font-medium">{t("round.pitchLabel")}</label>

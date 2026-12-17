@@ -16,9 +16,10 @@ import { playerName } from "./roundUi";
 export const RESULT_TOAST_MS = 3000;
 
 /**
- * `bottomInset` is the measured height of the confirm bar, passed by `GameBody` (0 when the screen has none).
+ * `bottomInset` is the measured height of the confirm bar, passed by `GameBody` (0 when the screen has none). `onShown` tells
+ * `GameBody` the toast is up, so the page keeps room to scroll what it covers clear of it.
  */
-export function ResultPanel({ bottomInset = 0 }: { bottomInset?: number }) {
+export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number; onShown?: () => void }) {
   const game = useGameSession();
   const services = useServices();
   const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
@@ -85,6 +86,10 @@ export function ResultPanel({ bottomInset = 0 }: { bottomInset?: number }) {
       if (remaining.current === entry) entry.ms = Math.max(0, left - (services.now() - start));
     };
   }, [active, resolved, held, services]);
+
+  useLayoutEffect(() => {
+    if (shown) onShown?.();
+  }, [shown, onShown]);
 
   if (!shown) return null;
 

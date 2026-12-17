@@ -61,7 +61,7 @@ export function TableScene({ header, table = true, playsFirst = false, children 
   // only the siblings around the screen come and go.
   return (
     <TableContext value={model !== null}>
-      <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : "mx-auto grid max-w-4xl landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem] landscape:pr-4"}>
+      <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : `mx-auto grid w-full flex-1 max-w-4xl landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem] landscape:grid-rows-[auto_auto_1fr] landscape:pr-4 ${playsFirst ? "content-start" : "grid-rows-[auto_auto_auto_1fr]"}`}>
         {model !== null && header !== undefined && <div data-scene-header className="col-start-1 row-start-1 px-4 landscape:col-span-2">{header}</div>}
         {model !== null && over && <ResultScene model={model} />}
         {model !== null && !over && (
@@ -82,7 +82,7 @@ export function TableScene({ header, table = true, playsFirst = false, children 
             </div>
           </div>
         )}
-        <div data-screen-wrap className={model === null ? "contents" : playsFirst ? "col-start-1 row-start-3" : "col-start-1 row-start-4 landscape:row-start-3"}>{children}</div>
+        <div data-screen-wrap className={model === null ? "contents" : playsFirst ? "col-start-1 row-start-3 flex flex-col" : "col-start-1 row-start-4 flex flex-col landscape:row-start-3"}>{children}</div>
         {model !== null && model.layers.includes("spectator") && (
           <p data-banner="spectating" className="col-start-1 row-start-2 px-4 text-center landscape:col-span-2 text-sm font-medium">{t("table.spectating")}</p>
         )}
