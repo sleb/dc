@@ -358,24 +358,29 @@ describe("geometry (V7, #179)", () => {
   });
   // #179 (owner's decision): at 390x844 the toast is fixed above the sticky bar, so the invariant is that the green copy can be
   // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the copy outgrew the room.
-  test("at 390x844 the green line sits under the table and, scrolled to the top, ends above the toast", () => {
-    const m = MEASURED_390x844;
+  // The C4 predicates as one function, so the negative control below runs exactly the same checks on a planted measurement.
+  type At390 = { header: number; lineTop: number; lineBottom: number; toastTop: number; toastBottom: number; toastInset: number; viewportH: number };
+  const c4At390 = (m: At390): string[] => {
     const lineH = m.lineBottom - m.lineTop;
+    const problems: string[] = [];
+    if (m.lineTop < m.header + TABLE_BOX_PX.phone.h) problems.push("under the table box");
+    if (!(lineH > 0 && lineH <= ONE_LINE_PX)) problems.push("one line");
+    if (lineH !== MEASURED_1280x720.lineH) problems.push("the same line at both viewports");
+    if (Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop) !== lineH) problems.push("the toast covers the whole line at scroll 0");
+    if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm bar");
+    if (!(lineH < m.toastTop)) problems.push("scrolled to the top, the line ends above the toast");
+    if (!(lineH < m.viewportH - m.toastInset)) problems.push("within the space above the bar");
+    return problems;
+  };
+  test("at 390x844 the green line sits under the table and, scrolled to the top, ends above the toast", () => {
     // The status row and the standings header (with the talk trigger, #204) sit above the 360 px table.
     expect<number>(TABLE_BOX_PX.phone.h).toBe(360);
-    expect(m.lineTop).toBeGreaterThanOrEqual(m.header + TABLE_BOX_PX.phone.h); // under the table box
-    expect(lineH).toBeGreaterThan(0);
-    expect(lineH).toBeLessThanOrEqual(ONE_LINE_PX);
-    expect(lineH).toBe(MEASURED_1280x720.lineH); // the same one line at both viewports
-    expect(Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop)).toBe(lineH); // at scroll 0 the toast covers the whole line
-    expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
-    expect(lineH).toBeLessThan(m.toastTop); // scrolled to the top (0 to lineH) the line ends above the toast
-    expect(lineH).toBeLessThan(m.viewportH - m.toastInset); // and so within the space above the bar
+    expect(c4At390(MEASURED_390x844)).toEqual([]);
   });
-  test("T1 negative control: the stale 88 px card (484 to 572) fails the one-line bound", () => {
-    expect(572 - 484).toBeGreaterThan(ONE_LINE_PX);
-    expect(MEASURED_390x844.lineTop).not.toBe(484);
-    expect(MEASURED_390x844.lineBottom).not.toBe(572);
+  test("T1 negative control: the same C4 checks reject a planted stale 88 px card (484 to 572)", () => {
+    const problems = c4At390({ ...MEASURED_390x844, lineTop: 484, lineBottom: 572 });
+    expect(problems).toContain("one line");
+    expect(problems).toContain("the same line at both viewports");
   });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
