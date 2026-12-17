@@ -1,6 +1,6 @@
 // The writing screen (LLD 7 sections 6.3, 7.1 and 7.2): local editor text, the draft store and its save state.
 import { TEXT_LIMITS } from "@dc/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { createDraftStore, draftStatus, type DraftRuntime, type DraftStore } from "../drafts/draftStore";
 import { realDraftRuntime } from "../drafts/live";
@@ -10,7 +10,9 @@ import { useStore } from "../lib/store";
 import { sessionStore } from "../session/sessionStore";
 import { Button, Screen, Title } from "../ui/kit";
 import { PauseReason, WritingList, stillWriting, type LivePlayer } from "./roundUi";
-import { WritingPrimer } from "./writingPrimer";
+
+// The primer and its copy ride the lazy Sheets chunk (LLD 7 section 10.1); its null fallback leaves the red list's layout.
+const WritingPrimer = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WritingPrimer })));
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -156,7 +158,7 @@ export function Write({ draft }: WriteProps = {}) {
       <p>{t("write.stillToGo", { red: left })}</p>
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-medium">{t("write.redCount", { n: written, max: target })}</h2>
-        <WritingPrimer />
+        <Suspense fallback={null}><WritingPrimer /></Suspense>
         <p className="text-sm text-muted">{t("write.redWhat")}</p>
         <p className="text-sm text-muted">{t("write.greenWhat")}</p>
         {written === 0 && <p className="text-sm text-muted">{t("write.empty")}</p>}

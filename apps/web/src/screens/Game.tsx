@@ -26,7 +26,6 @@ import { NeedsLink } from "./NeedsLink";
 import { Over } from "./Over";
 import { Paused } from "./Paused";
 import { Ready } from "./Ready";
-import { ResultPanel } from "./ResultPanel";
 import { SitOut } from "./SitOut";
 import { Submitted } from "./Submitted";
 import { CommandNotice } from "./commandUi";
@@ -187,7 +186,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
       <TableScene header={header} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
-      {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} onShown={onShown} />}
+      {key !== null && PANEL_KEYS.has(key) && <Suspense fallback={null}><ResultPanel bottomInset={barInset} onShown={onShown} /></Suspense>}
     </div>
   );
 }
@@ -228,9 +227,11 @@ export function Game({ gameId }: { gameId: string }) {
   );
 }
 
-// The Me screen is its own chunk, like History and the host screens: no first paint needs it (LLD 7 section 10.1).
+// The Me screen, its result toast (Me exports ResultPanel) and the game sheets are their own chunks, like History and the
+// host screens: no first paint needs them (LLD 7 section 10.1). The toast's null fallback matches its hidden-until-seen state.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const MeLive = lazy(() => import("./Me").then((m) => ({ default: m.MeLive })));
+const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 
 export function Me({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);

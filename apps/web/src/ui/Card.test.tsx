@@ -53,7 +53,6 @@ describe("Card", () => {
     const r = card(v) as HTMLButtonElement;
     expect(r.getAttribute("role")).toBe("radio");
     expect(r.getAttribute("aria-checked")).toBe("true");
-    expect(r.getAttribute("data-state")).toBe("selected");
     expect(r.className).toContain("outline");
     expect(r.textContent).toContain("✓");
     fireEvent.click(r);
@@ -65,7 +64,6 @@ describe("Card", () => {
     const r = card(v) as HTMLButtonElement;
     expect(r.textContent).toContain("Yours");
     expect(r.disabled).toBe(true);
-    expect(r.getAttribute("data-state")).toBe("disabled");
     expect(r.getAttribute("aria-checked")).toBe("false");
   });
 

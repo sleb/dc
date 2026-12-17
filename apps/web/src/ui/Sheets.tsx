@@ -60,3 +60,6 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
     </Dialog>
   );
 }
+
+/** The writing primer rides this lazy chunk like the sheets (LLD 7 section 10.1); Write mounts it through Suspense. */
+export { WritingPrimer } from "../screens/writingPrimer";

@@ -1,9 +1,9 @@
 // The writing primer (#150): static copy only. P5 source-read guard and P6 catalogue checks (LLD 7 section 7.2).
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { en } from "../i18n/en";
+import { LAZY_COPY } from "../i18n/lazyCopy";
 
-const primerKeys = Object.keys(en).filter((k) => k.startsWith("write.primer"));
+const primerKeys = Object.keys(LAZY_COPY).filter((k) => k.startsWith("write.primer"));
 
 // Imports and reads, not bare words: hooks, the two packages, `.view` / `.round` member access and `draft` as an identifier.
 const READS = /\b(?:useGame|useGameSession)\b|@dc\/(?:engine|contracts)|\.(?:view|round)\b|\bround\.green\b|\bdraft\b/u;
@@ -27,13 +27,13 @@ describe("primer copy (P6)", () => {
       "write.primerJudge", "write.primerPair1", "write.primerPair2", "write.primerPair3", "write.primerPick",
       "write.primerPlay", "write.primerSamples", "write.primerTitle",
     ]);
-    for (const k of primerKeys) expect([k, (en as Record<string, string>)[k]!.trim() !== ""]).toEqual([k, true]);
+    for (const k of primerKeys) expect([k, (LAZY_COPY as Record<string, string>)[k]!.trim() !== ""]).toEqual([k, true]);
   });
   test("no primer value mentions the pack, family, adult or deck", () => {
-    for (const k of primerKeys) expect([k, /pack|family|adult|deck/i.test((en as Record<string, string>)[k]!)]).toEqual([k, false]);
+    for (const k of primerKeys) expect([k, /pack|family|adult|deck/i.test((LAZY_COPY as Record<string, string>)[k]!)]).toEqual([k, false]);
   });
   test("the three pairs are the issue's", () => {
-    expect([en["write.primerPair1" as keyof typeof en], en["write.primerPair2" as keyof typeof en], en["write.primerPair3" as keyof typeof en]]).toEqual([
+    expect([LAZY_COPY["write.primerPair1" as keyof typeof LAZY_COPY], LAZY_COPY["write.primerPair2" as keyof typeof LAZY_COPY], LAZY_COPY["write.primerPair3" as keyof typeof LAZY_COPY]]).toEqual([
       "Sticky: A melted popsicle", "Overrated: The Mona Lisa", "Dangerous: A slip 'n slide",
     ]);
   });

@@ -34,10 +34,9 @@ const KIND_CLASS = {
 } as const;
 
 export function Card({ kind, text, interactive = false, selected = false, disabled = false, you = false, onSelect, submissionId, cardId, className = "", compact = false, pitch = null, tabIndex, onKeyDown, ref }: CardProps) {
-  const state = disabled ? "disabled" : selected ? "selected" : "default";
   const classes = [
     // The compact reveal row (#201) keeps the card's wrap rules with a 44 px floor and a tighter box.
-    `flex ${compact ? "min-h-11 gap-px px-3 py-1 text-lg leading-tight" : "min-h-[88px] gap-1 p-4 text-lg leading-snug"} w-full flex-col text-left whitespace-normal [overflow-wrap:anywhere]`,
+    `flex ${compact ? "min-h-11 gap-px px-3 py-1 text-lg leading-tight" : "min-h-[88px] gap-1 p-4 leading-snug"} w-full flex-col text-left whitespace-normal [overflow-wrap:anywhere]`,
     KIND_CLASS[kind],
     selected ? "-translate-y-1 outline outline-[3px] outline-offset-2 outline-focus" : "",
     disabled ? "opacity-50" : "",
@@ -56,7 +55,7 @@ export function Card({ kind, text, interactive = false, selected = false, disabl
       {compact ? pitch !== null && <span data-pitch className="text-sm">{pitch}</span> : <span data-card-text className="text-lg">{text}</span>}
     </>
   );
-  const attrs = { "data-card": true, "data-kind": kind, "data-shape": kind === "red" ? "rounded" : "pill", "data-state": state, ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }), ...(cardId === undefined ? {} : { "data-card-id": cardId }) };
+  const attrs = { "data-card": true, "data-kind": kind, "data-shape": kind === "red" ? "rounded" : "pill", ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }), ...(cardId === undefined ? {} : { "data-card-id": cardId }) };
   if (!interactive) return <div {...attrs} className={classes}>{body}</div>;
   return (
     <button ref={ref} type="button" role="radio" aria-checked={selected} disabled={disabled} tabIndex={tabIndex} onKeyDown={onKeyDown} onClick={onSelect} {...attrs} className={classes}>

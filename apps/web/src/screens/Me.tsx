@@ -119,3 +119,6 @@ function ReduceMotionControl() {
     </div>
   );
 }
+
+/** The result toast rides this lazy chunk like Me (LLD 7 section 10.1); GameBody mounts it through Suspense. */
+export { ResultPanel } from "./ResultPanel";

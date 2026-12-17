@@ -10,10 +10,12 @@ import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button } from "../ui/kit";
-import { playerName } from "./roundUi";
 
 /** A loaded result toast's auto-dismiss delay in milliseconds (LLD 7 section 7.1). */
 export const RESULT_TOAST_MS = 3000;
+
+type Player = { id: string; name: string };
+const playerName = (view: { players: readonly Player[] }, id: string | null): string | null => (id === null ? null : view.players.find((p) => p.id === id)?.name ?? null);
 
 /**
  * `bottomInset` is the measured height of the confirm bar, passed by `GameBody` (0 when the screen has none). `onShown` tells
