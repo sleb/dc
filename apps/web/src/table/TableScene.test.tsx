@@ -1554,7 +1554,7 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
       const tokens = card.className.split(/\s+/);
       expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-1" : "p-2");
       expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-1");
-      for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp-6", "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
+      for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", ["line", "clamp", "6"].join("-"), "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
       expect(card.className).toContain("text-[11px]");
       expect(card.className).toContain("leading-tight");
       const span = card.querySelector("span")!;

@@ -5,26 +5,31 @@
 // chunks and modulepreloaded them), and the entry is 299,961 B against 300 KB (LLD 7 section 10.1, #194/#196/#197). `Pool.tsx`
 // and `ResultScene.tsx` are the two allowlisted parts of `table/` that read the game store, and only for `rounds/{resolved}`.
 import { useGame } from "../game/GameSession";
+import { t } from "../i18n/t";
 import type { PoolCard } from "./selectTable";
+import type { Density } from "./slots";
 
 const CARD = "h-9 w-6 shrink-0 rounded-md border border-card-red-text bg-card-red";
 const FACE_UP = `${CARD} flex items-center justify-center`;
-const WINNER = "flex h-20 w-14 shrink-0 items-center justify-center overflow-hidden rounded-t-[14px] rounded-b-md border-2 border-card-red-text bg-card-red p-1 text-center text-[9px] leading-[10px] text-card-red-text";
+const WINNER = "flex shrink-0 items-center justify-center rounded-t-[14px] rounded-b-md border-2 border-card-red-text bg-card-red p-0.5 text-center text-[7px] leading-[7px] text-card-red-text [overflow-wrap:anywhere] break-all";
+const WINNER_SIZE: Record<Density, string> = { full: "h-9 w-40", compact: "h-16 w-28" };
 
 /**
  * `resolved` is the last resolved round; its doc gives the winning card (`winnerCardId` and its text), drawn only between rounds
  * when the pool is empty. It never carries a seat, so nothing pairs a pool card with a player; the result toast is the accessible copy.
  */
-export function Pool({ cards, faceDown, resolved }: { cards: PoolCard[]; faceDown: number; resolved: number }) {
+export function Pool({ cards, faceDown, resolved, density }: { cards: PoolCard[]; faceDown: number; resolved: number; density: Density }) {
   const roundDoc = useGame((s) => (resolved === 0 ? null : s.rounds.get(resolved) ?? null));
   const winner = roundDoc === null ? null : roundDoc.plays.find((p) => p.cardId === roundDoc.winnerCardId) ?? null;
-  const result = roundDoc !== null && winner?.text != null && cards.length === 0 && faceDown === 0 ? { submissionId: roundDoc.winnerCardId, text: winner.text } : null;
+  const result = roundDoc !== null && cards.length === 0 && faceDown === 0 ? { submissionId: roundDoc.winnerCardId, text: winner?.text ?? t("result.cardRemoved") } : null;
   return (
     <>
       <div data-layer="result" data-active={result !== null} hidden />
       {result !== null ? (
-        <div data-result-card={result.submissionId} className={WINNER}>
-          <span className="line-clamp-6">{result.text}</span>
+        <div className="flex items-center justify-center">
+          <div data-result-card={result.submissionId} className={`${WINNER} ${WINNER_SIZE[density]}`}>
+            <span>{result.text}</span>
+          </div>
         </div>
       ) : (
         <div className="flex items-center justify-center gap-1">

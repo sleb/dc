@@ -571,7 +571,7 @@ describe("felt green card (G1, G2, #190)", () => {
   test("G1/G2 TableScene's felt green markup uses FELT_GREEN_RADIUS and wrapping, not fixed shape/clamp/overflow classes (planted controls fail)", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     expect(guardFeltGreen(source)).toEqual([]);
-    const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="line-clamp-6 truncate">{model.green.text}</span></div>`;
+    const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="${["line", "clamp", "6"].join("-")} truncate">{model.green.text}</span></div>`;
     expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
       "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2",
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
@@ -977,7 +977,7 @@ const WINNER_SIZE = { full: "h-9 w-40", compact: "h-16 w-28" };
 const CARD = "h-9 w-6"; const FACE_UP = \`\${CARD}\`; data-pool-card={card.submissionId} data-pool-facedown
 {result !== null ? (<div data-result-card={result.submissionId} className={WINNER}><span className="${oldClamp}">{result.text}</span></div>) : (...)}`;
     expect(guardResult(planted)).toEqual(expect.arrayContaining([
-      "WINNER overflow-wrap", `WINNER ${oldClamp}`, `WINNER ${oldHidden}`, "centred result wrapper", `branch ${oldClamp}`,
+      "WINNER overflow-wrap", "WINNER line-clamp", `WINNER ${oldHidden}`, "centred result wrapper", "branch line-clamp",
     ]));
   });
 

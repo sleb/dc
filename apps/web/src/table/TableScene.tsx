@@ -72,7 +72,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
               )}
             </div>
             <div data-area="pool" style={{ top: `${POOL_TOP[density] * 100}%`, width: `${POOL_WIDTH[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
-              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={model.ended ? 0 : model.resolved} />
+              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={model.ended ? 0 : model.resolved} density={density} />
             </div>
           </div>
         )}
