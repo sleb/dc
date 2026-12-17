@@ -16,6 +16,10 @@ describe("Card", () => {
     expect(r.className).not.toContain("rounded-" + "none");
     expect(r.className).toContain("min-h-[88px]");
     expect(r.className).toContain("whitespace-normal");
+    expect(r.className).toContain("[overflow-wrap:anywhere]");
+    // #198 slice-gate fix: Tailwind emits `.break-words` after `.\[overflow-wrap\:anywhere\]`, so keeping both made the
+    // computed value break-word and let an 80-codepoint word widen the mobile layout viewport.
+    expect(r.className).not.toContain("break-words");
     expect(r.className).not.toContain("truncate");
 
     const green = render(<Card kind="green" text="Sticky" />);
