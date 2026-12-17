@@ -13,6 +13,8 @@ const ROW = '[data-screen="hand"] [role="radiogroup"]';
 const CARDS = `${ROW} [role="radio"]`;
 /** The selected card's raise (`-translate-y-1`, already in its box) leaves this much outline outside the box: 3 px plus a 2 px offset. */
 const OUTLINE = 5;
+/** A compact hand card's width (`w-36`). */
+const CARD_WIDTH = 144;
 
 type Box = { top: number; bottom: number; left: number; right: number };
 const clientBox = (row: Locator): Promise<Box> => row.evaluate((el) => {
@@ -49,12 +51,30 @@ test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls i
   for (const b of boxes) expect(b.height).toBeGreaterThanOrEqual(44);
   expect(await p.evaluate(() => document.scrollingElement!.scrollWidth), "page scroll width").toBeLessThanOrEqual(PHONE.width);
   expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth), "the row scrolls sideways inside itself").toBe(true);
+  // Compact cards are 144 px (`w-36`), so more than two show across the row, never one full-width card per row width.
+  const rowWidth = await row.evaluate((el) => el.clientWidth);
+  for (const w of await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
+    expect(w, "card width").toBeLessThanOrEqual(CARD_WIDTH + 0.5);
+    expect(w, "card width").toBeLessThan(rowWidth / 2);
+  }
 
-  // E4: one page scroll position puts the whole row above the bar, with the pitch field and Play in the viewport.
+  // E4: at one page scroll position the whole row is inside the viewport and above the bar, and the pitch field and Play
+  // are in the viewport below the row's bottom (so neither covers it), all at once.
   await scrollRowToBar(p);
   await expectAboveConfirmBar(p, row);
-  await expect(p.getByLabel(/^pitch/i)).toBeInViewport({ ratio: 1 });
-  await expect(p.getByRole("button", { name: /^Play/ })).toBeInViewport({ ratio: 1 });
+  const together = await p.evaluate(({ rowSel }) => {
+    const r = document.querySelector(rowSel)!.getBoundingClientRect();
+    const pitch = document.querySelector('[data-confirm-bar] input')!.getBoundingClientRect();
+    const play = Array.from(document.querySelectorAll("[data-confirm-bar] button")).find((b) => b.textContent!.startsWith("Play"))!.getBoundingClientRect();
+    return { rowTop: r.top, rowBottom: r.bottom, pitchTop: pitch.top, pitchBottom: pitch.bottom, playTop: play.top, playBottom: play.bottom, h: window.innerHeight };
+  }, { rowSel: ROW });
+  const at = JSON.stringify(Object.fromEntries(Object.entries(together).map(([k, v]) => [k, Math.round(v)])));
+  expect(together.rowTop, `row top in the viewport ${at}`).toBeGreaterThanOrEqual(0);
+  expect(together.rowBottom, `row bottom inside the viewport ${at}`).toBeLessThanOrEqual(together.h);
+  for (const [name, top, bottom] of [["pitch", together.pitchTop, together.pitchBottom], ["Play", together.playTop, together.playBottom]] as const) {
+    expect(top, `${name} below the row ${at}`).toBeGreaterThanOrEqual(together.rowBottom - 0.5);
+    expect(bottom, `${name} inside the viewport ${at}`).toBeLessThanOrEqual(together.h + 0.5);
+  }
 
   // E2: each card, brought into view inside the row, is fully above the bar and inside the row's client box.
   for (let i = 0; i < 7; i++) {
@@ -78,6 +98,18 @@ test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls i
   expect(card.top - OUTLINE, "selected card's outline top").toBeGreaterThanOrEqual(client.top - 0.5);
   expect(card.bottom + OUTLINE, "selected card's outline bottom").toBeLessThanOrEqual(client.bottom + 0.5);
   await expect(p.getByRole("button", { name: /^Play "/ })).toBeInViewport({ ratio: 1 });
+
+  // E3 at the row's ends: the first card's outline at scroll start and the last card's at scroll end are not clipped sideways.
+  for (const [i, edge] of [[0, "start"], [6, "end"]] as const) {
+    const end = cards.nth(i);
+    await end.click();
+    await expect(end).toHaveAttribute("aria-checked", "true");
+    await end.focus();
+    await row.evaluate((el, e) => { el.scrollLeft = e === "start" ? 0 : el.scrollWidth; }, edge);
+    const [box, inner] = await Promise.all([boxOf(end), clientBox(row)]);
+    if (edge === "start") expect(box.left - OUTLINE, "first card's outline left at scroll start").toBeGreaterThanOrEqual(inner.left - 0.5);
+    else expect(box.right + OUTLINE, "last card's outline right at scroll end").toBeLessThanOrEqual(inner.right + 0.5);
+  }
 
   await scan(p, "hand fold");
 });
