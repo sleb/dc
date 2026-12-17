@@ -2,10 +2,10 @@
 // while submitting and face-up in reveal order while judging, or the winning card of the last result. Decorative: the felt is
 // aria-hidden, so nothing here is read out. #197: face-up cards are text-free red shapes with an empty CSS-only mark; the
 // screen's reveal list carries the words. #198: the between-rounds winning card is centred in the pool, clear of every seat
-// (full 160x36, compact 112x64) and wraps the full 80-codepoint text with [overflow-wrap:anywhere] break-all and no
-// clamp/truncate/overflow-hidden; it keeps [data-result-card], [data-pool-card], data-pool-facedown and the winnerLift target.
-// It stays inside the entry: a lazy split measured 2 KB worse (Vite de-merged shared
-// chunks and modulepreloaded them), and the entry is 299,985 B against 300 KB (LLD 7 section 10.1, #194/#196/#197/#198). `Pool.tsx`
+// (full 164x38, compact 112x64, 6/6 px text) and wraps the full 80-codepoint text with [overflow-wrap:anywhere] alone (no
+// break-all, clamp, truncate or overflow-hidden); it keeps [data-result-card], [data-pool-card], data-pool-facedown and the
+// winnerLift target. It stays inside the entry: a lazy split measured 2 KB worse (Vite de-merged shared chunks and
+// modulepreloaded them), and the entry is 299,990 B against 300 KB (LLD 7 section 10.1, #194/#196/#197/#198). `Pool.tsx`
 // and `ResultScene.tsx` are the two allowlisted parts of `table/` that read the game store, and only for `rounds/{resolved}`.
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";

@@ -142,9 +142,11 @@ and `preview/m6-table-ui-*.png` renders remain proposals and still show the earl
 
 **Centred wrapped winning card (#198).** The between-rounds winning card on the felt (`Pool.tsx`) is now centred on the
 pool in the same centred flex row as the other pool rows, clear of every seat at N 3 to 10 for every viewer slot and box
-width (full 160 by 36 px at 7/7 px text, compact 112 by 64 px at 7/7 px text, 2 px border and `p-0.5`), and wraps its full
-80-codepoint text with `[overflow-wrap:anywhere] break-all` and no clamp, truncate or overflow-hidden; redacted winning
-plays show `[card removed]`. It keeps `[data-result-card]` on the animated card and the unchanged 500 ms `winnerLift`;
+width (full 164 by 38 px, compact 112 by 64 px, both 6 px/6 px text with `leading-none`, 1 px border and `p-px`), and wraps
+the calibrated 80-codepoint worst case (emoji/wide, long single-word and ordinary multi-word text) with
+`[overflow-wrap:anywhere]` alone and no `break-all`, clamp, truncate or overflow-hidden; ordinary words stay whole and
+redacted winning plays show `[card removed]`. It keeps `[data-result-card]` on the animated card and the unchanged 500 ms
+`winnerLift`, including when the round doc arrives after the raised view (the deferred result motion plays once);
 screen reveal text, the result toast accessible copy, reveal order, keys, anonymity, result-layer hooks,
 green/pool/box constants and full-density G6 are unchanged, while compact green-area overlap remains the documented 6.12
 limitation. The mockup frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier result
