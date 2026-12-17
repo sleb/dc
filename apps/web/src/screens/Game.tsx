@@ -70,11 +70,19 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const [barInset, setBarInset] = useState(0);
   const barAnchor = useRef<HTMLDivElement | null>(null);
   // LLD 7 section 7.1 (#179, #202 fix): once the result toast shows on a screen, the page keeps room for the toast's height
-  // until the screen or round changes, so anything the toast covers can be scrolled clear of it, even on a short page. The
-  // room stays after Dismiss, so dismissing never moves the screen.
+  // until the screen or round changes, so anything the toast covers can be scrolled clear of it, even on a short page. Once
+  // the toast goes, the room goes too unless the viewport is inside it (#216 review), so the room never moves the screen.
   const roomKey = `${key}:${view?.kind === "live" ? (view.round?.number ?? 0) : 0}`;
   const [roomFor, setRoomFor] = useState<string | null>(null);
   const room = roomFor === roomKey;
+  // The page's height without the room, read as the toast shows.
+  const plain = useRef(0);
+  const onShown = (shown: boolean) => {
+    if (shown && !room) {
+      plain.current = document.documentElement.scrollHeight;
+      setRoomFor(roomKey);
+    } else if (!shown && scrollY + innerHeight <= plain.current) setRoomFor(null);
+  };
 
   // LLD 7 section 9.2: an own action's screen change moves focus to the new heading; a remote change never does, and a
   // remote transition into a waited-on state or a new result is announced once.
@@ -180,7 +188,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <DepartureNotice gameId={gameId} />
       <div hidden ref={barAnchor} />
       <TableScene header={header} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
-      {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} onShown={() => setRoomFor(roomKey)} />}
+      {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} onShown={onShown} />}
     </div>
   );
 }

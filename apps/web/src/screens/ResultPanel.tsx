@@ -17,9 +17,9 @@ export const RESULT_TOAST_MS = 3000;
 
 /**
  * `bottomInset` is the measured height of the confirm bar, passed by `GameBody` (0 when the screen has none). `onShown` tells
- * `GameBody` the toast is up, so the page keeps room to scroll what it covers clear of it.
+ * `GameBody` whether the toast is up, so the page keeps room to scroll what it covers clear of it while it is.
  */
-export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number; onShown?: () => void }) {
+export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number; onShown?: (shown: boolean) => void }) {
   const game = useGameSession();
   const services = useServices();
   const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
@@ -88,7 +88,7 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
   }, [active, resolved, held, services]);
 
   useLayoutEffect(() => {
-    if (shown) onShown?.();
+    onShown?.(shown);
   }, [shown, onShown]);
 
   if (!shown) return null;
