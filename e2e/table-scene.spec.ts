@@ -638,8 +638,9 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
 // #207 V4 (LLD 7 sections 7.1a, 7.2 and 9.1): the tinted standings HUD band at 390x844 (Pixel) and 1280x800 (desktop)
 // on a live hand with a round. The visible HUD is visible and aria-hidden with three exact slots; the accessible line stays
 // present as its sr-only sibling; the band sits inside the px-4 header slot with its outer edge on the status row's 16 px
-// gutter, grows to the talk trigger on the same row, keeps the 44 px row and scrolls nowhere; axe passes both schemes and
-// viewport screenshots attach for the eye check (no pixel-diff gate).
+// gutter, grows to the talk trigger on the same row, keeps the 44 px row and scrolls nowhere; the three 11/13 px slots stay
+// on one line with no wrapping or overflow at both widths (height bounds, pinned against a planted narrow-band wrap);
+// axe passes both schemes and viewport screenshots attach for the eye check (no pixel-diff gate).
 test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry, screenshots and axe (#207)", async ({ page, device }, testInfo) => {
   test.slow();
   test.setTimeout(300_000);
@@ -661,27 +662,81 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
   await expect(strip).toHaveCount(1);
   expect(await strip.evaluate((el) => el.textContent)).toBe("You 0 of 2 · Round 1");
   await expect(p.locator("[data-talk-trigger]")).toBeVisible({ timeout: 30_000 });
-  const read = await p.evaluate(() => {
-    const box = (el: Element | null) => {
-      if (el === null) return null;
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
-    };
-    const slot = document.querySelector<HTMLElement>("[data-scene-header-slot]");
-    const status = document.querySelector<HTMLElement>("[data-game-status]");
-    return {
-      band: box(document.querySelector("[data-standings]")),
-      hud: box(document.querySelector("[data-standings-hud]")),
-      trigger: box(document.querySelector("[data-talk-trigger]")),
-      statusLeft: status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft),
-      slotLeft: slot === null ? null : slot.getBoundingClientRect().left,
-      slotPadding: slot === null ? null : parseFloat(getComputedStyle(slot).paddingLeft),
-      inSlot: slot !== null && document.querySelector("[data-standings]")?.closest("[data-scene-header-slot]") === slot,
-      slotPx4: slot?.className.split(/\s+/).includes("px-4") ?? false,
-      w: window.innerWidth,
-      scrollWidth: document.documentElement.scrollWidth,
-    };
-  });
+  type HudRead = {
+    band: { top: number; bottom: number; left: number; right: number; width: number; height: number } | null;
+    hud: { top: number; bottom: number; left: number; right: number; width: number; height: number } | null;
+    trigger: { top: number; bottom: number; left: number; right: number; width: number; height: number } | null;
+    statusLeft: number | null;
+    slotLeft: number | null;
+    slotPadding: number | null;
+    inSlot: boolean;
+    slotPx4: boolean;
+    slots: Array<{ key: string | null; width: number; height: number; scrollWidth: number; clientWidth: number; whiteSpace: string }>;
+    hudScrollWidth: number;
+    hudClientWidth: number;
+    bandScrollWidth: number;
+    bandClientWidth: number;
+    bandPaddingLeft: number;
+    bandPaddingRight: number;
+    hudGap: number;
+    w: number;
+    scrollWidth: number;
+  };
+  const measureHud = (): Promise<HudRead> =>
+    p.evaluate(() => {
+      const box = (el: Element | null) => {
+        if (el === null) return null;
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+      };
+      const slot = document.querySelector<HTMLElement>("[data-scene-header-slot]");
+      const status = document.querySelector<HTMLElement>("[data-game-status]");
+      const bandEl = document.querySelector<HTMLElement>("[data-standings]");
+      const hudEl = document.querySelector<HTMLElement>("[data-standings-hud]");
+      const bandStyle = bandEl === null ? null : getComputedStyle(bandEl);
+      const hudStyle = hudEl === null ? null : getComputedStyle(hudEl);
+      return {
+        band: box(bandEl),
+        hud: box(hudEl),
+        trigger: box(document.querySelector("[data-talk-trigger]")),
+        statusLeft: status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft),
+        slotLeft: slot === null ? null : slot.getBoundingClientRect().left,
+        slotPadding: slot === null ? null : parseFloat(getComputedStyle(slot).paddingLeft),
+        inSlot: slot !== null && bandEl?.closest("[data-scene-header-slot]") === slot,
+        slotPx4: slot?.className.split(/\s+/).includes("px-4") ?? false,
+        slots: [...document.querySelectorAll<HTMLElement>("[data-standings-slot]")].map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            key: el.getAttribute("data-standings-slot"),
+            width: r.width,
+            height: r.height,
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+            whiteSpace: getComputedStyle(el).whiteSpace,
+          };
+        }),
+        hudScrollWidth: hudEl?.scrollWidth ?? 0,
+        hudClientWidth: hudEl?.clientWidth ?? 0,
+        bandScrollWidth: bandEl?.scrollWidth ?? 0,
+        bandClientWidth: bandEl?.clientWidth ?? 0,
+        bandPaddingLeft: bandStyle === null ? 0 : parseFloat(bandStyle.paddingLeft),
+        bandPaddingRight: bandStyle === null ? 0 : parseFloat(bandStyle.paddingRight),
+        hudGap: hudStyle === null ? 0 : parseFloat(hudStyle.columnGap),
+        w: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+  /** One line means the band stays within the single-line height budget (27 px + 3 px) and no slot or HUD overflows or wraps. */
+  const singleLineHud = (r: HudRead): boolean =>
+    r.band !== null &&
+    r.hud !== null &&
+    r.band.height >= 24 &&
+    r.band.height <= 30 &&
+    r.slots.length === 3 &&
+    r.slots.every((s) => s.height <= 20 && s.scrollWidth <= s.clientWidth + 1) &&
+    r.hudScrollWidth <= r.hudClientWidth + 1 &&
+    r.bandScrollWidth <= r.bandClientWidth + 1;
+  const read = await measureHud();
   const at = JSON.stringify(read);
   expect(read.band, `band present ${at}`).not.toBeNull();
   expect(read.hud, `hud present ${at}`).not.toBeNull();
@@ -703,7 +758,21 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
   expect(read.trigger!.left - read.band!.right, `band grows up to the talk trigger ${at}`).toBeLessThanOrEqual(24);
   expect(read.band!.top < read.trigger!.bottom && read.band!.bottom > read.trigger!.top, `band and trigger share the row ${at}`).toBe(true);
   expect(read.band!.height, `band height within the 44 px row ${at}`).toBeLessThanOrEqual(44);
+  expect(singleLineHud(read), `three HUD slots on one line, band <= 30 px, no slot/HUD overflow ${at}`).toBe(true);
+  expect(read.slots.map((s) => s.whiteSpace), `HUD slots do not wrap ${at}`).toEqual(["nowrap", "nowrap", "nowrap"]);
   expect(read.scrollWidth, `no sideways scroll ${at}`).toBeLessThanOrEqual(read.w);
+  // Planted negative control: squeezing the band into 90 px must wrap the slots and fail the same single-line predicate.
+  await p.evaluate(() => {
+    const band = document.querySelector<HTMLElement>("[data-standings]");
+    if (band !== null) band.style.maxWidth = "90px";
+  });
+  const planted = await measureHud();
+  expect(singleLineHud(planted), `planted narrow band must fail the single-line bounds ${JSON.stringify(planted)}`).toBe(false);
+  await p.evaluate(() => {
+    const band = document.querySelector<HTMLElement>("[data-standings]");
+    if (band !== null) band.style.removeProperty("max-width");
+  });
+  expect(singleLineHud(await measureHud()), "real band restored after the planted control").toBe(true);
   await scan(p, `standings HUD at ${size.width}x${size.height}`);
   const shot = testInfo.outputPath(`standings-hud-${size.width}x${size.height}.png`);
   await p.screenshot({ path: shot });
