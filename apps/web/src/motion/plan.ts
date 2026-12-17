@@ -187,12 +187,12 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
 
 
 /** #198 review: the round doc can arrive after the raised view, as an equal-pair offer for the same resolved rise. Emits
- *  only the deferred result motions (lift, plus owner and burst on FINISHED), never the tick or the other diffed steps. */
+ *  the full deferred result step (lift, tick, plus owner and burst on FINISHED), never the other diffed steps. */
 export function lateResultMotion(prevView: GameViewLoose | null, nextView: GameViewLoose | null, roundDoc?: RoundDocLoose | null): Plan {
   const prev = liveOf(prevView);
   const next = liveOf(nextView);
   if (prev === null || next === null || roundDoc == null) return [];
   if (next.phase === "ENDED" || prev.phase === "FINISHED" || prev.phase === "ENDED") return [];
-  const motions = liftMotions(prev, next, roundDoc);
+  const motions = resultMotions(prev, next, roundDoc);
   return motions.length === 0 ? [] : [{ step: "result", motions }];
 }
