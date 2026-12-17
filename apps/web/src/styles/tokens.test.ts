@@ -83,6 +83,21 @@ describe("standings HUD band contrast (#207, V3)", () => {
   });
 });
 
+// PA1-V4 (#208): the pause banner paints its text `fg` on the `tile` band and the decorative pause glyph `danger` on it;
+// text meets 4.5:1 and the glyph 3:1 in both schemes, with no new token. A planted pale red proves the same helper fails
+// a low-contrast glyph on the light band.
+describe("pause banner contrast (#208, PA1-V4)", () => {
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${scheme}: banner text fg on tile meets 4.5:1 and glyph danger on tile meets 3:1`, () => {
+      expect(contrast(token(tokens, "fg"), token(tokens, "tile")), `${scheme} fg on tile`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(token(tokens, "danger"), token(tokens, "tile")), `${scheme} danger on tile`).toBeGreaterThanOrEqual(3);
+    });
+  }
+  test("planted low-contrast control: a pale glyph red on the light tile fails 3:1", () => {
+    expect(contrast("#e6c7c3", token(light, "tile"))).toBeLessThan(3);
+  });
+});
+
 describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
     for (const [fg, bg] of TEXT_PAIRS) {

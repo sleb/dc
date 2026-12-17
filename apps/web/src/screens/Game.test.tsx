@@ -574,7 +574,7 @@ describe("Game router", () => {
   // C9/§9.2: a route-level announcement while a dialog is open lands in the dialog's region, not the cleared route shell.
   test("C9 a remote announcement while a dialog is open lands in the dialog's region", async () => {
     const v = await renderGame(<Game gameId={G} />, "paused__judge");
-    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Share" })));
+    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Share invite" })));
     const dialog = v.getByRole("dialog");
     const dialogRegion = () => dialog.querySelector('[aria-live="polite"].sr-only');
     const routeRegion = () => [...v.container.querySelectorAll('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"));

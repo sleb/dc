@@ -12,6 +12,7 @@ import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "./Game";
 import { PauseReason } from "./roundUi";
+import { GameSheets } from "../ui/Sheets";
 
 beforeEach(resetSessions);
 
@@ -332,7 +333,7 @@ describe("waiting screens (R3, R4, R7)", () => {
     const paused = await render("paused__judge");
     expect(screen(paused)).toBe("paused");
     expect(paused.container.textContent).toContain("Game paused");
-    expect(paused.getByRole("button", { name: "Share" })).toBeDefined();
+    expect(paused.getByRole("button", { name: "Share invite" })).toBeDefined();
     expect(paused.getByRole("link", { name: "My seat" })).toBeDefined();
     expect(paused.queryByRole("button", { name: /end game/i })).toBeNull();
     paused.unmount();
@@ -710,7 +711,8 @@ describe("why the game is paused (#129)", () => {
     expect(screen(v)).toBe("paused");
     expect(v.getByText("Waiting for 1 more player")).toBeDefined();
     expect(v.getByText("The game picks up again once enough players have joined and finished writing. The host can also end it.")).toBeDefined();
-    expect(v.getByRole("button", { name: "Share" })).toBeDefined();
+    expect(v.getByRole("button", { name: "Share invite" })).toBeDefined();
+    expect(v.queryByRole("button", { name: "Share", exact: true })).toBeNull();
     expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
     await v.push(bump("paused__judge", (view) => ({ ...view, pause: { cause: "too_few_active", needed: 2 } })));
     expect(v.getByText("Waiting for 2 more players")).toBeDefined();
@@ -789,6 +791,150 @@ describe("why the game is paused (#129)", () => {
   });
 });
 
+// PA1 (#208): the pause reason is a tinted banner on Paused, Write, Ready and Board: a decorative aria-hidden pause glyph,
+// the #129 reason lines in order with the first bold, no live region, and on Paused only a "Share invite" action inside
+// the banner when the count line is rendered (not onlyYou/covered), opening the existing lazy ShareSheet.
+describe("the pause banner (#208 PA1)", () => {
+  type LivePlayerView = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+  const bump = (name: string, edit: (v: LivePlayerView) => LivePlayerView): ViewDocLoose => {
+    const doc = parsed(name);
+    return { ...doc, version: doc.version + 1, view: { ...edit(doc.view as LivePlayerView), version: doc.version + 1 } } as ViewDocLoose;
+  };
+  const writer = (view: LivePlayerView, name: string, n: number) => ({
+    ...view.players[0]!, id: `p_aaaaaaa${n}`, name, joinOrder: 9 + n, status: "writing", isHost: false, score: 0,
+    cardsLeft: { red: 3, green: 0 }, departure: null,
+  });
+  const FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+  const click = (el: Element) => act(async () => {
+    fireEvent.click(el);
+    await flush();
+  });
+
+  test("PA1-V1/V2 Paused: tinted banner below Game paused, bold first line, aria-hidden glyph, reading order, only Share invite opening ShareSheet", async () => {
+    // Paused opens the game route's existing lazy GameSheets share sheet (Game.tsx mounts it beside the body).
+    const v = await renderGame(<><GameBody gameId={G} /><GameSheets gameId={G} /></>, "paused__judge", { fake: fakeSeen() });
+    await v.settle();
+    expect(screen(v)).toBe("paused");
+    const main = v.container.querySelector('[data-screen="paused"]')!;
+    const pausedLine = [...main.querySelectorAll("p")].find((p) => p.textContent === "Game paused")!;
+    expect(pausedLine).toBeDefined();
+    expect(pausedLine.closest("[data-pause-banner]")).toBeNull();
+    const banner = main.querySelector<HTMLElement>("[data-pause-banner]")!;
+    expect(banner).not.toBeNull();
+    expect(Boolean(pausedLine.compareDocumentPosition(banner) & FOLLOWING)).toBe(true);
+    expect(banner.className).toContain("bg-tile");
+    expect(banner.className).toContain("border-muted");
+    const glyph = banner.querySelector<SVGElement>("[data-pause-glyph]")!;
+    expect(glyph.tagName.toLowerCase()).toBe("svg");
+    expect(glyph.getAttribute("aria-hidden")).toBe("true");
+    expect(glyph.getAttribute("focusable")).toBe("false");
+    expect(glyph.getAttribute("tabindex")).toBeNull();
+    expect(glyph.textContent).toBe("");
+    expect(glyph.getAttribute("class")).toContain("text-danger");
+    expect(banner.matches("[aria-live], [role='status'], [role='alert'], [role='log']")).toBe(false);
+    expect(banner.querySelector("[aria-live], [role='status'], [role='alert'], [role='log']")).toBeNull();
+    const lines = [...banner.querySelectorAll("p")];
+    expect(lines.map((p) => p.textContent)).toEqual([
+      "Waiting for 1 more player",
+      "The game picks up again once enough players have joined and finished writing. The host can also end it.",
+    ]);
+    expect(lines[0]!.firstElementChild?.tagName).toBe("STRONG");
+    expect(lines[0]!.querySelector("strong")!.textContent).toBe("Waiting for 1 more player");
+    expect(lines[0]!.textContent).toBe("Waiting for 1 more player");
+    const shares = v.queryAllByRole("button", { name: /share/i });
+    expect(shares).toHaveLength(1);
+    const share = shares[0]!;
+    expect(share.textContent).toBe("Share invite");
+    expect(share.closest("[data-pause-banner]")).toBe(banner);
+    expect(lines[1]!.compareDocumentPosition(share) & FOLLOWING).toBeTruthy();
+    // The header Share is gone: the banner action is the only share control on Paused.
+    expect(main.querySelector("header")!.querySelectorAll("button")).toHaveLength(0);
+    expect([...main.querySelectorAll("button")].filter((b) => /share/i.test(b.textContent ?? ""))).toEqual([share]);
+    await click(share);
+    await v.settle();
+    const dialog = v.getByRole("dialog", { name: "Your game is ready" });
+    expect(dialog.textContent).toContain("BCDF");
+    expect(dialog.textContent).toContain(`https://dc.test/g/${G}`);
+    const close = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Open the lobby")!;
+    expect(close).toBeDefined();
+    await click(close);
+    expect(v.queryByRole("dialog")).toBeNull();
+  });
+
+  test("PA1-V2 Share invite only with the count line: present beside a listed writer, absent for covered and onlyYou", async () => {
+    const listed = await render("paused__judge");
+    await listed.push(bump("paused__judge", (view) => ({ ...view, pause: { cause: "too_few_active", needed: 2 }, players: [...view.players, writer(view, "Sam", 2)] })));
+    expect(listed.getByText("Waiting for 2 more players")).toBeDefined();
+    expect(listed.getByText("Sam is still writing")).toBeDefined();
+    expect(listed.getByRole("button", { name: "Share invite" })).toBeDefined();
+    listed.unmount();
+
+    const covered = await render("paused__judge");
+    await covered.push(bump("paused__judge", (view) => ({ ...view, pause: { cause: "too_few_active", needed: 1 }, players: [...view.players, writer(view, "Sam", 2)] })));
+    const coveredBanner = covered.container.querySelector<HTMLElement>("[data-pause-banner]")!;
+    expect(coveredBanner.textContent).toContain("Waiting for Sam to finish writing");
+    expect(coveredBanner.querySelector("strong")!.textContent).toBe("Waiting for Sam to finish writing");
+    expect(coveredBanner.textContent).not.toContain("more player");
+    expect(covered.queryByRole("button", { name: /share/i })).toBeNull();
+    expect(covered.container.textContent).not.toContain("Share invite");
+    covered.unmount();
+
+    const only = await render("paused__judge");
+    await only.push(bump("paused__judge", (view) => ({
+      ...view, pause: { cause: "too_few_active", needed: 1 },
+      players: view.players.map((p) => (p.id === view.you.playerId ? { ...p, status: "writing" as const } : p)),
+    })));
+    const onlyBanner = only.container.querySelector<HTMLElement>("[data-pause-banner]")!;
+    expect(onlyBanner.textContent).toContain("Waiting for you to finish writing");
+    expect(onlyBanner.querySelector("strong")!.textContent).toBe("Waiting for you to finish writing");
+    expect(only.queryByRole("button", { name: /share/i })).toBeNull();
+    only.unmount();
+  });
+
+  test("PA1-V1/V2 banner on Write, Ready and Board has no Share invite and no live region; null pause renders nothing", async () => {
+    const write = await render("writing__player-writer");
+    await write.push(bump("writing__player-writer", (view) => ({
+      ...view, paused: true, pause: { cause: "too_few_seated", needed: 1 },
+      you: { ...view.you, writeTarget: { red: 10, green: 0 }, cardsLeft: { red: 10, green: 0 } },
+    })));
+    expect(screen(write)).toBe("write");
+    const wb = write.container.querySelector<HTMLElement>("[data-pause-banner]")!;
+    expect(wb).not.toBeNull();
+    expect(wb.className).toContain("bg-tile");
+    expect(wb.className).toContain("border-muted");
+    expect(wb.querySelector("strong")!.textContent).toBe("Waiting for 1 more player");
+    expect(wb.querySelector("[data-pause-glyph]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(wb.matches("[aria-live], [role='status'], [role='alert'], [role='log']")).toBe(false);
+    expect(write.queryByRole("button", { name: /share/i })).toBeNull();
+    write.unmount();
+
+    const ready = await render("writing__player-finished");
+    await ready.push(bump("writing__player-finished", (view) => ({ ...view, paused: true, pause: { cause: "too_few_seated", needed: 2 } })));
+    expect(screen(ready)).toBe("ready");
+    const rb = ready.container.querySelector<HTMLElement>("[data-pause-banner]")!;
+    expect(rb).not.toBeNull();
+    expect(rb.querySelector("strong")!.textContent).toBe("Waiting for 2 more players");
+    expect(rb.textContent).not.toContain("keep writing");
+    expect(ready.queryByRole("button", { name: /share/i })).toBeNull();
+    ready.unmount();
+
+    const board = await render("submitting__spectator");
+    await board.push(bump("submitting__spectator", (view) => ({ ...view, paused: true, pause: { cause: "too_few_active", needed: 1 } })));
+    expect(screen(board)).toBe("board");
+    const bb = board.container.querySelector<HTMLElement>("[data-pause-banner]")!;
+    expect(bb).not.toBeNull();
+    expect(bb.querySelector("strong")!.textContent).toBe("Waiting for 1 more player");
+    expect(bb.matches("[aria-live], [role='status'], [role='alert'], [role='log']")).toBe(false);
+    expect(board.queryByRole("button", { name: /share/i })).toBeNull();
+    board.unmount();
+
+    const none = renderUi(<PauseReason view={tableViewOf({ n: 3, phase: "PLAYING", roundPhase: "SUBMITTING" }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>} writer={false} />);
+    expect(none.container.querySelector("[data-pause-banner]")).toBeNull();
+    expect(none.container.innerHTML).toBe("");
+    none.unmount();
+  });
+});
+
 // V2 (#165; LLD 7 section 7.2, #129): every pause reason variant, from `pause` and players' public status alone.
 describe("the pause reason line at every variant (V2)", () => {
   const paused = (o: Parameters<typeof tableViewOf>[0], writer = false) => {
@@ -824,6 +970,28 @@ describe("the pause reason line at every variant (V2)", () => {
     const listed = paused({ n: 5, phase: "PLAYING", writers: [1], viewerIndex: 2, pause: { cause: "too_few_active", needed: 3 } });
     expect(listed).toContain("Waiting for 3 more players");
     expect(listed).toContain("Name1 is still writing");
+  });
+
+  test("PA1-V1 every pause variant is the same tinted banner with a bold first reason line and aria-hidden glyph", () => {
+    const cases: [Parameters<typeof tableViewOf>[0], boolean][] = [
+      [{ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" }, false],
+      [{ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", pause: { cause: "too_few_active", needed: 3 } }, false],
+      [{ n: 4, phase: "WRITING", pause: { cause: "too_few_seated", needed: 1 } }, true],
+      [{ n: 4, phase: "WRITING", pause: { cause: "too_few_seated", needed: 1 } }, false],
+      [{ n: 3, phase: "PLAYING", lateJoiner: true, viewerIndex: 2, pause: { cause: "too_few_active", needed: 1 } }, false],
+      [{ n: 5, phase: "PLAYING", writers: [1, 3], viewerIndex: 2, pause: { cause: "too_few_active", needed: 2 } }, false],
+      [{ n: 5, phase: "PLAYING", writers: [1], viewerIndex: 2, pause: { cause: "too_few_active", needed: 3 } }, false],
+    ];
+    for (const [o, writer] of cases) {
+      const { container, unmount } = renderUi(<PauseReason view={tableViewOf({ ...o, paused: true }) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>} writer={writer} />);
+      const banner = container.querySelector<HTMLElement>("[data-pause-banner]")!;
+      expect(banner).not.toBeNull();
+      expect(banner.className).toContain("bg-tile");
+      expect(banner.className).toContain("border-muted");
+      expect(banner.querySelector("[data-pause-glyph]")!.getAttribute("aria-hidden")).toBe("true");
+      expect(banner.querySelector("p")!.firstElementChild?.tagName).toBe("STRONG");
+      unmount();
+    }
   });
 });
 
