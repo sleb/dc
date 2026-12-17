@@ -110,10 +110,11 @@ describe("stage flights (MO13, MO10)", () => {
 
 // #199 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the face-down pool card's 24x36
 // back centred in the measured green area (or the existing above-card fallback), then grows transform-only to cover the
-// measured [data-card-id] hand-card box.
+// measured [data-card-id] hand-card box. Review amendment to Q2: the scaled node is borderless/radius-free with the solid
+// bg-card-red fill, so non-uniform end scale cannot distort a border or corner radius.
 describe("deal flights start as pool-card backs and grow to hand cards (#199)", () => {
   const DEAL_BACK = { w: 24, h: 36 };
-  const DEAL_CLASSES = ["rounded-md", "border", "border-card-red-text", "bg-card-red"];
+  const DEAL_CLASSES = ["bg-card-red"];
   const near = (a: number, b: number, tol = 0.05) => Math.abs(a - b) <= tol;
   type Transform = { dx: number; dy: number; sx: number; sy: number };
   const parseTransform = (value: unknown): Transform | null => {
@@ -145,7 +146,7 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     if (first === null) problems.push("first frame transform");
     if (last === null) problems.push("last frame transform");
     for (const token of DEAL_CLASSES) if (!node.classList.contains(token)) problems.push(`class ${token}`);
-    if (node.classList.contains("rounded-lg")) problems.push("old rounded-lg");
+    for (const token of [...node.classList]) if (/^(border|rounded)(-|$)/.test(token)) problems.push(`border/radius class ${token}`);
     if (node.textContent !== "") problems.push("text");
     if (node.getAttributeNames().some((name) => /seat|player|owner/i.test(name))) problems.push("seat identity");
     if (node.closest("[aria-hidden='true']") !== layer) problems.push("aria-hidden layer");
@@ -161,7 +162,7 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     return problems;
   };
 
-  test("D1.1 full (56x68) and compact (80x112) green areas: every deal starts as a 24x36 text-free pool-card back inside the green area with first-frame width <= 24 px, then grows transform-only to the 390 px hand card", () => {
+  test("D1.1 full (56x68) and compact (80x112) green areas: every deal starts as a 24x36 text-free borderless solid-red pool-card back inside the green area with first-frame width <= 24 px, then grows transform-only to the 390 px hand card", () => {
     const greenEl = root.querySelector("[data-area='green']")!;
     const handBox = (i: number): Box => ({ left: 0, top: 600 + 100 * i, width: 390, height: 88 });
     for (let i = 0; i < 3; i++) boxes.set(card(i), handBox(i));
@@ -219,10 +220,10 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     expect(dealProblems(dealNodes()[0]!, dealCalls()[0]!, { left: 150, top: 300, width: 80, height: 112 }, cardBox)).toEqual([]);
   });
 
-  test("D1.1 planted controls fail: the old full-hand-box scale(0.4) flight, a wider start, a layout keyframe and an uncovered end", () => {
+  test("D1.1 planted controls fail: the old full-hand-box scale(0.4) flight, a bordered/rounded node, missing bg-card-red, a wider start, a layout keyframe and an uncovered end", () => {
     const green = boxes.get(root.querySelector("[data-area='green']")!)!;
     const cardBox = boxes.get(card(0))!;
-    const placed = (box: Box, className = "absolute rounded-md border border-card-red-text bg-card-red") => {
+    const placed = (box: Box, className = "absolute bg-card-red") => {
       const node = document.createElement("div");
       node.className = className;
       Object.assign(node.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
@@ -235,7 +236,13 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     };
     const oldNode = placed(cardBox, "absolute rounded-lg border border-card-red-text bg-card-red");
     const oldCall = callOf(oldNode, [{ transform: "translate(-20px, 289px) scale(0.4)" }, { transform: "translate(0px, 0px) scale(1)" }]);
-    expect(dealProblems(oldNode, oldCall, green, cardBox)).toEqual(expect.arrayContaining(["start box 300x90", "class rounded-md", "old rounded-lg", "first-frame width 120"]));
+    expect(dealProblems(oldNode, oldCall, green, cardBox)).toEqual(expect.arrayContaining(["start box 300x90", "border/radius class rounded-lg", "border/radius class border", "first-frame width 120"]));
+    const borderedNode = placed({ left: 178, top: 338, width: 24, height: 36 }, "absolute rounded-md border border-card-red-text bg-card-red");
+    const borderedCall = callOf(borderedNode, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: "translate(-20px, 289px) scale(12.5, 2.444)" }]);
+    expect(dealProblems(borderedNode, borderedCall, green, cardBox)).toEqual(expect.arrayContaining(["border/radius class rounded-md", "border/radius class border", "border/radius class border-card-red-text"]));
+    const noFillNode = placed({ left: 178, top: 338, width: 24, height: 36 }, "absolute");
+    const noFillCall = callOf(noFillNode, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: "translate(-20px, 289px) scale(12.5, 2.444)" }]);
+    expect(dealProblems(noFillNode, noFillCall, green, cardBox)).toContain("class bg-card-red");
     const wideNode = placed({ left: green.left + 28, top: green.top + 38, width: 30, height: 36 });
     const wideCall = callOf(wideNode, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: "translate(0px, 0px) scale(10, 2.444)" }]);
     expect(dealProblems(wideNode, wideCall, green, cardBox)).toEqual(expect.arrayContaining(["start box 30x36", "first-frame width 30"]));
@@ -247,7 +254,7 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     expect(dealProblems(shortNode, shortCall, green, cardBox)).toEqual(expect.arrayContaining(["end width", "end height"]));
   });
 
-  test("D1.5 source guard pins the 24x36 pool-card back against Pool.tsx CARD and POOL_CARD_PX; planted old flight and changed dimensions fail", () => {
+  test("D1.5 source guard pins the 24x36 dimensions and solid bg-card-red fill against Pool.tsx CARD and POOL_CARD_PX, rejects border/rounded classes; planted old flight and changed dimensions/classes fail", () => {
     const dealBranch = (source: string): string => {
       const marker = '} else if (m.kind === "deal") {';
       const start = source.indexOf(marker);
@@ -271,8 +278,12 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
         if (Number(w) !== poolW) problems.push(`DEAL_BACK width ${w}`);
         if (Number(h) !== poolH) problems.push(`DEAL_BACK height ${h}`);
         const tokens = className.split(/\s+/).filter(Boolean);
-        for (const token of tokens) if (!cardTokens.includes(token)) problems.push(`new class ${token}`);
-        for (const token of ["rounded-md", "border", "border-card-red-text", "bg-card-red"]) if (!tokens.includes(token)) problems.push(`deal back lacks ${token}`);
+        for (const token of tokens) {
+          if (!cardTokens.includes(token)) problems.push(`new class ${token}`);
+          if (/^(border|rounded)(-|$)/.test(token)) problems.push(`border/radius class ${token}`);
+        }
+        if (!tokens.includes("bg-card-red")) problems.push("deal back lacks bg-card-red");
+        if (tokens.length !== 1 || tokens[0] !== "bg-card-red") problems.push("deal back is solid bg-card-red alone");
       }
       const branch = dealBranch(stage);
       if (branch === "") problems.push("no deal branch");
@@ -292,7 +303,9 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     const plantedOld = stage.replace(dealBranch(stage), oldBranch);
     expect(guardDealSource(plantedOld, pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["DEAL_BACK dims unused", "DEAL_BACK classes unused", "old scale(0.4)", "old rounded-lg"]));
     expect(guardDealSource(stage.replace("w: 24, h: 36", "w: 30, h: 36"), pool, POOL_CARD_PX)).toContain("DEAL_BACK width 30");
-    expect(guardDealSource(stage.replace('className: "rounded-md border border-card-red-text bg-card-red"', 'className: "rounded-md border border-card-red-text bg-card-red rounded-lg"'), pool, POOL_CARD_PX)).toContain("new class rounded-lg");
+    expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "rounded-md border border-card-red-text bg-card-red"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["border/radius class rounded-md", "border/radius class border", "deal back is solid bg-card-red alone"]));
+    expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "bg-card-red rounded-lg"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["new class rounded-lg", "border/radius class rounded-lg", "deal back is solid bg-card-red alone"]));
+    expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "absolute"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["new class absolute", "deal back lacks bg-card-red"]));
   });
 });
 
