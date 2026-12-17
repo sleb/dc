@@ -18,6 +18,7 @@ beforeEach(resetSessions);
 
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
 const live = (name: string) => parsed(name).view as Extract<GameViewLoose, { kind: "live" }>;
+const chips = (v: { container: HTMLElement }) => [...(v.container.querySelector("[data-settings-chips]")?.children ?? [])].map((el) => el.textContent);
 
 function fakeSeen(resolved = 99) {
   const fake = fakeServices();
@@ -497,6 +498,9 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
       expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
 
       const view = live(name);
+      // #209: only the lobby spectator Board shows the read-only chip row; later Board phases show neither chips nor a pack line.
+      expect(v.container.querySelectorAll("[data-settings-chips]")).toHaveLength(name === "lobby__spectator" ? 1 : 0);
+      expect(v.container.textContent).not.toContain("Content pack:");
       // #171/#192: the Board header is the strip alone; live plates carry each score, the over result scene its ranked list.
       expect(v.queryByRole("list", { name: "Scores" })).toBeNull();
       if (name.startsWith("finished")) {
@@ -516,14 +520,75 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
     });
   }
 
-  test("a lobby spectator sees the read-only pack line; later phases do not repeat it", async () => {
+  test("a lobby spectator sees the read-only chip row instead of a pack line; later phases do not repeat it", async () => {
     const lobby = await render("lobby__spectator");
     expect(screen(lobby)).toBe("board");
-    expect(lobby.getByText("Content pack: Family")).toBeDefined();
+    expect(chips(lobby)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
+    const row = lobby.container.querySelector<HTMLElement>("[data-settings-chips]")!;
+    expect(row.className).toContain("flex-wrap");
+    expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
+    for (const chip of [...row.children] as HTMLElement[]) {
+      expect(chip.tagName).toBe("SPAN");
+      expect(chip.tabIndex).toBeLessThan(0);
+      expect(chip.className).toContain("rounded-full");
+      expect(chip.className).toContain("bg-tile");
+      expect(chip.className).toContain("text-fg");
+    }
     expect(lobby.queryByRole("radio")).toBeNull();
+    expect(lobby.queryByRole("checkbox")).toBeNull();
+    expect(lobby.queryByText(/Content pack/)).toBeNull();
+    expect(lobby.getByRole("heading", { name: "Spectating" })).toBeDefined();
     lobby.unmount();
     const playing = await render("submitting__spectator");
-    expect(playing.queryByText(/Content pack/)).toBeNull();
+    expect(playing.container.querySelector("[data-settings-chips]")).toBeNull();
+    expect(playing.queryByText(/Content pack|Family pack/)).toBeNull();
+  });
+
+  test("LC1 a lobby spectator Board pins the exact chip text for every filter, pitch and pack state, from the resolved target, with no control or tab stop", async () => {
+    const v = await render("lobby__spectator");
+    type LiveV = Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    const packText = (pack: string): string => (pack === "family" ? "Family pack" : pack === "adult" ? "Adult pack" : "Unknown pack");
+    let version = 100;
+    let n = 0;
+    for (const filter of ["on", "off"] as const) {
+      for (const pitch of [false, true]) {
+        for (const pack of ["family", "adult", "mystery"]) {
+          const target = 5 + (n % 6);
+          const doc = parsed("lobby__spectator");
+          const view = doc.view as LiveV;
+          await v.push({
+            ...doc,
+            version: version++,
+            view: {
+              ...view,
+              version: version - 1,
+              target,
+              settings: { ...view.settings, targetOverride: target === 10 ? 9 : target + 1, profanity: filter, pack, variants: { ...view.settings.variants, pitch } },
+            },
+          } as ViewDocLoose);
+          expect(screen(v)).toBe("board");
+          expect(chips(v)).toEqual([`Target ${target}`, filter === "on" ? "Filter on" : "Filter off", pitch ? "Pitch on" : "Pitch off", packText(pack)]);
+          const row = v.container.querySelector<HTMLElement>("[data-settings-chips]")!;
+          expect(row.className).toContain("flex-wrap");
+          expect(row.className).toContain("gap-2");
+          expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
+          for (const chip of [...row.children] as HTMLElement[]) {
+            expect(chip.tagName).toBe("SPAN");
+            expect(chip.hasAttribute("tabindex")).toBe(false);
+            expect(chip.tabIndex).toBeLessThan(0);
+            expect(chip.className).toContain("rounded-full");
+            expect(chip.className).toContain("bg-tile");
+            expect(chip.className).toContain("text-fg");
+          }
+          expect(v.queryByRole("radio")).toBeNull();
+          expect(v.queryByRole("checkbox")).toBeNull();
+          expect(v.queryByRole("combobox")).toBeNull();
+          expect(v.queryByText(/Content pack/)).toBeNull();
+          expect(v.getByRole("heading", { name: "Spectating" })).toBeDefined();
+          n++;
+        }
+      }
+    }
   });
 
   test("a disabled spectator doc shows the unavailable copy, not a skeleton for ever", async () => {

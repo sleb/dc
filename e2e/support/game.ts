@@ -77,8 +77,16 @@ export async function joinByLink(page: Page, invite: string, name: string): Prom
   expect(Date.now() - started).toBeLessThan(JOIN_BUDGET_MS);
 }
 
+/**
+ * The seats-first players contract (#209): one `Seats at the table` list, its nameplates in join order, and the viewer's
+ * sr-only "(you)" marker stripped. A host's separate `Players` roster is not part of this contract.
+ */
 export async function expectPlayers(page: Page, names: string[]): Promise<void> {
-  await expect(page.getByRole("list", { name: "Players" }).locator("[data-name]")).toHaveText(names);
+  const seats = page.getByRole("list", { name: "Seats at the table" });
+  await expect(seats).toHaveCount(1);
+  await expect
+    .poll(() => seats.locator("[data-seat-name]").evaluateAll((els) => els.map((el) => (el.textContent ?? "").replace(/ \(you\)$/, ""))), { timeout: 30_000 })
+    .toEqual(names);
 }
 
 export async function personalLink(page: Page, screen = LOBBY): Promise<string> {

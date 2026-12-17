@@ -425,18 +425,38 @@ describe("TableScene (V4)", () => {
     expect(caption.className).toContain("bg-seat");
   });
 
-  // The e2e `expectPlayers` reads `getByRole("list", { name: "Players" })` then `[data-name]`: a table-mounted lobby must keep
-  // exactly one list of that name (the roster), and no two named lists may share a name (CI found it, unit tests did not).
-  test("a table-mounted lobby has one list named Players, and no two lists named alike", async () => {
+  // #209: the e2e `expectPlayers` reads the seats list's nameplates in join order (`[data-seat-name]`, stripping the viewer's
+  // sr-only "(you)"). A seated player has no Players roster; the seats list is the one named list and names everyone.
+  const namedLists = (c: HTMLElement) => [...c.querySelectorAll("ul[aria-label], ol[aria-label], [role='list'][aria-label]")].map((l) => l.getAttribute("aria-label"));
+  test("a table-mounted player lobby has no Players roster and one seats list naming everyone in join order", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
-    const named = [...v.container.querySelectorAll("ul[aria-label], ol[aria-label], [role='list'][aria-label]")].map((l) => l.getAttribute("aria-label"));
+    const named = namedLists(v.container);
     expect(new Set(named).size).toBe(named.length);
-    const roster = v.getAllByRole("list", { name: "Players" });
-    expect(roster.length).toBe(1);
-    expect(roster[0]!.closest("ol[aria-label='Seats at the table']")).toBeNull();
-    const people = parsed("lobby__player").view!;
-    expect(roster[0]!.querySelectorAll("[data-name]").length).toBe((people as { players: unknown[] }).players.length);
+    expect(v.queryAllByRole("list", { name: "Players" })).toHaveLength(0);
+    const seatsList = v.getAllByRole("list", { name: "Seats at the table" });
+    expect(seatsList).toHaveLength(1);
+    const names = [...seatsList[0]!.querySelectorAll("[data-seat-name]")].map((el) => el.textContent!.replace(/ \(you\)$/, ""));
+    const people = (parsed("lobby__player").view as { players: Array<{ name: string; joinOrder: number }> }).players.slice().sort((a, b) => a.joinOrder - b.joinOrder);
+    expect(names).toEqual(people.map((p) => p.name));
     expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] [data-name]").length).toBe(0);
+  });
+
+  // Host fixtures keep one compact Players roster outside the seats list (with its existing Remove controls), and no two
+  // named lists may share a name (CI found the duplicate-name shape once, unit tests did not).
+  test("host lobbies keep one compact Players roster outside the seats list, with no two lists named alike", async () => {
+    for (const [fixture, kind] of [["lobby__host", "seat"], ["lobby__unseatedHost", "host"]] as const) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture, { kind });
+      const named = namedLists(v.container);
+      expect([fixture, new Set(named).size]).toEqual([fixture, named.length]);
+      const roster = v.getAllByRole("list", { name: "Players" });
+      expect([fixture, roster.length]).toEqual([fixture, 1]);
+      expect([fixture, roster[0]!.closest("ol[aria-label='Seats at the table']")]).toEqual([fixture, null]);
+      const people = (parsed(fixture).view as { players: Array<{ name: string }> }).players;
+      expect([fixture, [...roster[0]!.querySelectorAll("[data-name]")].map((el) => el.textContent)]).toEqual([fixture, people.map((p) => p.name)]);
+      expect(v.getAllByRole("list", { name: "Seats at the table" })).toHaveLength(1);
+      expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(fixture === "lobby__unseatedHost" ? people.length : people.length - 1);
+      v.unmount();
+    }
   });
 
   test("no view yet or a departed view draws the children alone", async () => {
