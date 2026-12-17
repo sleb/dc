@@ -361,6 +361,31 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
   });
 
+  // C2 (#201, LLD 7 section 7.4): both judging screens draw compact rows in reveal order with each pitch inside its row (the
+  // judge's radio), and with Pitch off no pitch is drawn.
+  test("C2 judgeReveal and judgingWait draw compact rows in reveal order, each pitch inside its row", async () => {
+    for (const name of ["judging__judge", "judging__player-submitter"]) {
+      const v = await render(name);
+      const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+      const reveal = view.round!.reveal!;
+      expect([name, revealIds(v)]).toEqual([name, reveal.map((c) => c.submissionId)]);
+      const rows = revealCards(v);
+      expect([name, rows.every((r) => r.hasAttribute("data-compact"))]).toEqual([name, true]);
+      expect([name, rows.map((r) => r.querySelector("[data-pitch]")?.textContent ?? null)]).toEqual([name, reveal.map((c) => c.pitch)]);
+      expect([name, reveal.some((c) => c.pitch !== null)]).toEqual([name, true]);
+      // No pitch is drawn outside a row.
+      const loose = [...v.container.querySelectorAll("[data-pitch]")].filter((p) => p.closest("[data-card]") === null);
+      expect([name, loose.length]).toEqual([name, 0]);
+      if (name === "judging__judge") expect(rows.every((r) => r.getAttribute("role") === "radio")).toBe(true);
+
+      const off = { ...view, version: 10, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: false } } };
+      await v.push({ ...parsed(name), version: 10, view: off } as ViewDocLoose);
+      expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
+      for (const c of reveal) if (c.pitch !== null) expect([name, v.container.textContent!.includes(c.pitch)]).toEqual([name, false]);
+      v.unmount();
+    }
+  });
+
   test("V9 the reveal is a roving radio group: one tab stop; an arrow moves focus only; the pick survives a remote view", async () => {
     const v = await render("judging__judge");
     const radios = () => v.getAllByRole("radio") as HTMLButtonElement[];

@@ -174,6 +174,37 @@ describe("TableScene (V4)", () => {
     });
   }
 
+  // C3 (#201, LLD 7 section 7.1a): on the two judging screens the plays come first. The grid puts the screen wrapper in the
+  // row above the table box (the felt and the seat list) in portrait; landscape keeps the table column beside it; the DOM
+  // order is unchanged. Every other screen keeps the table above the screen.
+  test("C3 judgeReveal and judgingWait place the screen above the table; other screens keep the table first", async () => {
+    const cells = (c: HTMLElement) => ({
+      screen: c.querySelector("[data-screen-wrap]")!.className.split(" "),
+      felt: c.querySelector("[data-felt]")!.className.split(" "),
+      list: c.querySelector("[data-seat-list]")!.className.split(" "),
+    });
+    for (const [fixture, screenId] of [["judging__judge", "judgeReveal"], ["judging__player-submitter", "judgingWait"]] as const) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen")).toBe(screenId);
+      const c = cells(v.container);
+      expect([fixture, c.screen.includes("row-start-3"), c.screen.includes("row-start-4")]).toEqual([fixture, true, false]);
+      for (const box of [c.felt, c.list]) {
+        expect([fixture, box.includes("row-start-4"), box.includes("row-start-3")]).toEqual([fixture, true, false]);
+        expect([fixture, box.includes("landscape:row-start-3"), box.includes("landscape:col-start-2")]).toEqual([fixture, true, true]);
+      }
+      // Reading order is unchanged: the felt (aria-hidden) precedes the screen and the seats follow it.
+      const main = v.container.querySelector("main")!;
+      expect([fixture, before(main, v.container.querySelector("[data-seat-list]")!)]).toEqual([fixture, true]);
+      v.unmount();
+    }
+    for (const fixture of ["submitting__player-unsubmitted", "judging__spectator", "judging__unseatedHost", "paused__judge"]) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      const c = cells(v.container);
+      expect([fixture, c.screen.includes("row-start-4"), c.felt.includes("row-start-3"), c.list.includes("row-start-3")]).toEqual([fixture, true, true, true]);
+      v.unmount();
+    }
+  });
+
   test("reading order helper reads DOM order, not just truth (negative control)", async () => {
     const v = await scene({ n: 5, phase: "PLAYING", audience: "spectator" });
     const main = v.container.querySelector("main")!;
