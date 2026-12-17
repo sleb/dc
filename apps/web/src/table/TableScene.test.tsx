@@ -1673,9 +1673,11 @@ describe("winning result card on the felt (#198)", () => {
       setReduceMotion(false);
       const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
       await v.push(prev);
-      // Real arrival order (#198 review): the raised view arrives first with no round doc, then the doc arrives in a later
-      // task as an equal-pair offer; the deferred full result step (lift and tick) must still play once the card renders.
+      // Real arrival order (#198 review): the raised view arrives first with no round doc, an equal-pair listener snapshot
+      // can replace the view object at the same version/viewsRev (a store re-delivery, not a new view), then the doc arrives
+      // in a later task as an equal-pair offer; the deferred full result step (lift and tick) must still play once the card renders.
       await v.push(nextRose);
+      await v.push({ ...nextRose, view: { ...(nextRose.view as object) } } as ViewDocLoose);
       expect(v.container.querySelector("[data-result-card]"), "no result card before its round doc").toBeNull();
       const score = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(0)}'] [data-score]`)!;
       expect(score, "rising score element rendered before the doc").not.toBeNull();
@@ -1713,6 +1715,7 @@ describe("winning result card on the felt (#198)", () => {
       const r = await renderGame(<MotionDepsContext value={{ animate: reducedAnimate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
       await r.push(prev);
       await r.push(nextRose);
+      await r.push({ ...nextRose, view: { ...(nextRose.view as object) } } as ViewDocLoose);
       await act(async () => {
         r.f.listener("rounds").next(snap(doc));
         await flush();
