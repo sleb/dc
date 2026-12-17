@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
+import { TEXT_LIMITS } from "@dc/contracts";
+import { scan } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
 import {
-  createGame, gameKeys, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
+  HOST_CONSOLE, createGame, gameKeys, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
 } from "./support/game";
 
 test.slow();
@@ -186,4 +188,76 @@ test("the host turns Pitch off in the lobby and a seat's hand has no pitch field
   await seat.locator('[data-screen="hand"] [role="radio"]').first().click();
   await expect(seat.getByRole("button", { name: /^Play "/ })).toBeVisible();
   await expect(seat.getByLabel(/^pitch/i)).toHaveCount(0);
+});
+
+
+// E-6 (#200; LLD 7 section 7.5): at 390x844 each player name up to TEXT_LIMITS.name (a 24-code-point mixed-case Latin
+// name plus a short one) renders on one line with no mid-word break, its action buttons sit side by side in a row beneath
+// it with the short visible labels and full accessible names, every visible host-console button and link is at least
+// 44x44 px, and axe passes in light and dark. Written red at base; run at the slice gate.
+test("E-6 host console player rows stack names above 44 px side-by-side actions at 390x844", async ({ page, device }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const longName = "AlexandriaMontgomeryLeeX";
+  expect([...longName]).toHaveLength(TEXT_LIMITS.name);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya");
+  const ana = await device();
+  const long = await device();
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(long, game.code, longName);
+  await openHostConsole(page);
+  await expect(page.locator(HOST_CONSOLE)).toBeVisible();
+
+  const rows = page.locator(`${HOST_CONSOLE} ul[aria-label="Players"] > li`);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.locator("[data-name]")).toHaveText(["Maya", "Ana", longName]);
+  const layout = await rows.evaluateAll((items) => items.map((row) => {
+    const name = row.querySelector<HTMLElement>("[data-name]")!;
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const lineTops = [...new Set([...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map((r) => Math.round(r.top)))];
+    const box = name.getBoundingClientRect();
+    const style = getComputedStyle(name);
+    const buttons = [...row.querySelectorAll<HTMLButtonElement>("button")].map((b) => {
+      const rect = b.getBoundingClientRect();
+      return { text: (b.textContent ?? "").trim(), label: b.getAttribute("aria-label"), top: rect.top, left: rect.left, right: rect.right, width: rect.width, height: rect.height };
+    });
+    return { name: name.textContent ?? "", lineTops, wordBreak: style.wordBreak, overflowWrap: style.overflowWrap, nameBottom: box.bottom, buttons };
+  }));
+  expect(layout.map((row) => row.name)).toEqual(["Maya", "Ana", longName]);
+  for (const row of layout) {
+    expect(row.lineTops, `${row.name}: renders on one line`).toHaveLength(1);
+    expect(row.wordBreak, `${row.name}: no break-all`).not.toBe("break-all");
+    expect(row.overflowWrap, `${row.name}: overflow-wrap`).toBe("anywhere");
+  }
+  for (const row of layout.filter((r) => r.name !== "Maya")) {
+    expect(row.buttons.map((b) => b.text), `${row.name}: visible labels`).toEqual(["Reissue link", "Remove"]);
+    expect(row.buttons.map((b) => b.label), `${row.name}: accessible names`).toEqual([`Reissue link for ${row.name}`, `Remove ${row.name}`]);
+    const [first, second] = row.buttons as [typeof row.buttons[number], typeof row.buttons[number]];
+    expect(Math.abs(first.top - second.top), `${row.name}: buttons share a row`).toBeLessThanOrEqual(1);
+    expect(first.right, `${row.name}: buttons side by side`).toBeLessThanOrEqual(second.left + 1);
+    expect(first.top, `${row.name}: actions beneath name`).toBeGreaterThanOrEqual(row.nameBottom - 1);
+    expect(second.top, `${row.name}: actions beneath name`).toBeGreaterThanOrEqual(row.nameBottom - 1);
+    for (const button of row.buttons) {
+      expect(button.width, `${row.name} ${button.text} width`).toBeGreaterThanOrEqual(44);
+      expect(button.height, `${row.name} ${button.text} height`).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  const targets = await page.locator(`${HOST_CONSOLE} button, ${HOST_CONSOLE} a`).evaluateAll((els) =>
+    els.flatMap((el) => {
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      if (box.width === 0 || box.height === 0 || style.visibility === "hidden" || style.display === "none") return [];
+      return [{
+        tag: el.tagName.toLowerCase(),
+        name: (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      }];
+    }),
+  );
+  expect(targets.length, "host-console has visible targets").toBeGreaterThan(0);
+  expect(targets.filter((t) => t.width < 44 || t.height < 44), "host-console targets under 44x44").toEqual([]);
+  await scan(page, "host-console");
 });

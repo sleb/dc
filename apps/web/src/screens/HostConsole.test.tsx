@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
+import { readFileSync } from "node:fs";
+import { TEXT_LIMITS, type CommandResponseLoose, type ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, within } from "@testing-library/react";
 import { Route, Switch } from "wouter";
 import { rejection, renderGame } from "../../test/game";
@@ -409,5 +410,136 @@ describe("HostConsole pitch switch (P5)", () => {
   test("P5 outside LOBBY there is no Pitch control", async () => {
     const v = await host("judging__host");
     expect(v.queryByRole("checkbox", { name: "Pitch" })).toBeNull();
+  });
+});
+
+
+// #200 (LLD 7 section 7.5): player rows stack the name and badges above a side-by-side action row, with short visible
+// labels and the full accessible names via aria-label. Layout itself is E-6 in e2e/host-console.spec.ts; these tests
+// pin the DOM structure, the labels and the source guard (happy-dom does not compute layout).
+describe("HostConsole player rows (#200)", () => {
+  // Composed so the test's planted old-markup literals do not make Tailwind emit dead utility rules into the entry CSS.
+  const BREAK_ALL = ["break", "all"].join("-");
+  const OVERFLOW_HIDDEN = ["overflow", "hidden"].join("-");
+  const LINE_CLAMP = ["line", "clamp"].join("-");
+  const source = () => readFileSync(new URL("./HostConsole.tsx", import.meta.url), "utf8");
+  const playersBlock = (text: string): string => {
+    const start = text.indexOf('<ul aria-label={t("lobby.players")}');
+    const end = start < 0 ? -1 : text.indexOf("</ul>", start);
+    return start < 0 || end < 0 ? "" : text.slice(start, end + "</ul>".length);
+  };
+  const guardPlayerRows = (text: string): string[] => {
+    const problems: string[] = [];
+    const block = playersBlock(text);
+    if (block === "") return ["players list"];
+    const li = /<li\b[^>]*>/.exec(block)?.[0] ?? "";
+    if (!/\bflex-col\b/.test(li)) problems.push("stacked row flex-col");
+    if (block.includes(BREAK_ALL)) problems.push(BREAK_ALL);
+    if (block.includes("truncate") || block.includes(LINE_CLAMP) || block.includes(OVERFLOW_HIDDEN)) problems.push("name clipping");
+    const name = /<span\b[^>]*\bdata-name\b[^>]*>/.exec(block)?.[0] ?? "";
+    if (name === "") problems.push("data-name");
+    else {
+      if (!name.includes("[overflow-wrap:anywhere]")) problems.push("name overflow-wrap");
+      if (/\bgrow\b/.test(name)) problems.push("name grow");
+    }
+    if ((block.match(/<div\b/g) ?? []).length < 2) problems.push("stacked wrappers");
+    if (/>\{h\("host\.reissueLink", \{ name: p\.name \}\)\}</.test(block) || />\{t\("lobby\.removeName", \{ name: p\.name \}\)\}</.test(block)) problems.push("visible short labels");
+    for (const need of [
+      'aria-label={h("host.reissueLink", { name: p.name })}',
+      'aria-label={t("lobby.removeName", { name: p.name })}',
+      '{h("host.reissueAction")}',
+      '{t("lobby.remove")}',
+    ]) if (!block.includes(need)) problems.push(`missing ${need}`);
+    return problems;
+  };
+
+  test("U1 each player row stacks the name and badges over a side-by-side action row, without break-all or clipping; planted old markup fails the guard", async () => {
+    const v = await host("submitting__host");
+    const list = v.getByRole("list", { name: "Players" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector("[data-name]")?.textContent)).toEqual(["Name0", "Name1", "Name2", "Name3", "Name4"]);
+    for (const row of rows) {
+      expect(row.className.split(/\s+/)).toContain("flex-col");
+      expect(row.className).not.toContain(BREAK_ALL);
+      const top = row.children[0] as HTMLElement;
+      const name = top.querySelector<HTMLElement>("[data-name]")!;
+      expect(name).toBeDefined();
+      expect(name.className).toContain("[overflow-wrap:anywhere]");
+      for (const bad of [BREAK_ALL, "truncate", LINE_CLAMP, OVERFLOW_HIDDEN]) expect(name.className).not.toContain(bad);
+    }
+    const hostRow = rows[0]!;
+    expect(hostRow.children).toHaveLength(1);
+    expect(hostRow.children[0]!.textContent).toContain("Name0");
+    expect(hostRow.children[0]!.textContent).toContain("You");
+    expect(hostRow.children[0]!.textContent).toContain("Host");
+    for (const row of rows.slice(1)) {
+      expect(row.children).toHaveLength(2);
+      const [top, actions] = [...row.children] as HTMLElement[];
+      expect(top!.querySelector("[data-name]")).not.toBeNull();
+      expect(top!.querySelectorAll("button")).toHaveLength(0);
+      expect(actions!.querySelectorAll("button")).toHaveLength(2);
+    }
+
+    expect(guardPlayerRows(source())).toEqual([]);
+    const oldMarkup = `
+<ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
+  <li key={p.id} className="flex min-h-11 items-center gap-2">
+    <span data-name className="grow ${BREAK_ALL}">{p.name}</span>
+    {p.id === me && <span className="text-sm text-muted">{t("lobby.you")}</span>}
+    {p.isHost && <span className="text-sm text-muted">{t("lobby.host")}</span>}
+    {p.id !== me && (
+      <>
+        <Button look="ghost">{h("host.reissueLink", { name: p.name })}</Button>
+        <Button look="danger">{t("lobby.removeName", { name: p.name })}</Button>
+      </>
+    )}
+  </li>
+</ul>`;
+    expect(guardPlayerRows(oldMarkup)).toEqual(expect.arrayContaining([
+      "stacked row flex-col", BREAK_ALL, "name overflow-wrap", "name grow", "stacked wrappers", "visible short labels",
+    ]));
+  });
+
+  test("U2 every other player's actions use the existing short visible labels with the full accessible names via aria-label (label in name)", async () => {
+    const v = await host("submitting__host");
+    const list = v.getByRole("list", { name: "Players" });
+    for (const name of ["Name1", "Name2", "Name3", "Name4"]) {
+      const reissue = within(list).getByRole("button", { name: `Reissue link for ${name}` });
+      expect(reissue.textContent).toBe("Reissue link");
+      expect(reissue.getAttribute("aria-label")).toBe(`Reissue link for ${name}`);
+      expect(reissue.getAttribute("aria-label")).toContain(reissue.textContent!);
+      expect(reissue.querySelector(".sr-only")).toBeNull();
+      const remove = within(list).getByRole("button", { name: `Remove ${name}` });
+      expect(remove.textContent).toBe("Remove");
+      expect(remove.getAttribute("aria-label")).toBe(`Remove ${name}`);
+      expect(remove.getAttribute("aria-label")).toContain(remove.textContent!);
+      expect(remove.querySelector(".sr-only")).toBeNull();
+    }
+    expect(within(list).queryByRole("button", { name: "Reissue link for Name0" })).toBeNull();
+    expect(within(list).queryByRole("button", { name: "Remove Name0" })).toBeNull();
+  });
+
+  test("U3 a TEXT_LIMITS.name 24-code-point mixed-case Latin name and a short name render in full with no clipping/truncation classes or new keys", async () => {
+    const longName = "AlexandriaMontgomeryLeeX";
+    expect([...longName]).toHaveLength(TEXT_LIMITS.name);
+    expect(longName).toMatch(/^[A-Za-z]+$/);
+    expect(longName).not.toBe(longName.toLowerCase());
+    expect(longName).not.toBe(longName.toUpperCase());
+    const v = await host("submitting__host");
+    await v.push(withView("submitting__host", (view) => ({
+      ...view,
+      players: view.players.map((p, i) => i === 0 ? { ...p, name: "Maya" } : i === 1 ? { ...p, name: "Ana" } : i === 2 ? { ...p, name: longName } : p),
+    })));
+    const list = v.getByRole("list", { name: "Players" });
+    const names = within(list).getAllByRole("listitem").map((row) => row.querySelector<HTMLElement>("[data-name]")!);
+    const expected = ["Maya", "Ana", longName, "Name3", "Name4"];
+    expect(names.map((name) => name.textContent)).toEqual(expected);
+    for (const [i, name] of names.entries()) {
+      expect(name.textContent).toBe(expected[i]!);
+      expect(name.className).toContain("[overflow-wrap:anywhere]");
+      for (const bad of [BREAK_ALL, "truncate", LINE_CLAMP, OVERFLOW_HIDDEN]) expect(name.className).not.toContain(bad);
+    }
+    const block = playersBlock(source());
+    for (const key of ['h("host.reissueAction")', 'h("host.reissueLink", { name: p.name })', 't("lobby.remove")', 't("lobby.removeName", { name: p.name })']) expect(block).toContain(key);
   });
 });
