@@ -1608,9 +1608,9 @@ describe("winning result card on the felt (#198)", () => {
       expect(card.textContent, `N=${n} full winning text`).toBe(LONG_WINNING);
       expect(card.getAttribute("data-result-card"), `N=${n} hook`).toBe(winId);
       expect(card.className, `N=${n} overflow-wrap`).toContain("[overflow-wrap:anywhere]");
-      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-")]) expect(card.className, `N=${n} ${bad}`).not.toContain(bad);
+      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) expect(card.className, `N=${n} ${bad}`).not.toContain(bad);
       const classes = card.className.split(/\s+/);
-      expect(classes, `N=${n} size`).toEqual(expect.arrayContaining(density === "full" ? ["h-9", "w-40"] : ["h-16", "w-28"]));
+      expect(classes, `N=${n} size`).toEqual(expect.arrayContaining(density === "full" ? ["h-[38px]", "w-[164px]"] : ["h-16", "w-28"]));
       const wrapper = card.parentElement!;
       expect(wrapper.className.split(/\s+/), `N=${n} centred wrapper`).toEqual(expect.arrayContaining(["flex", "items-center", "justify-center"]));
       expect(wrapper.hasAttribute("data-result-card"), `N=${n} hook on the card, not the wrapper`).toBe(false);
@@ -1672,11 +1672,14 @@ describe("winning result card on the felt (#198)", () => {
       setReduceMotion(false);
       const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
       await v.push(prev);
+      // Real arrival order (#198 review): the raised view arrives first with no round doc, then the doc arrives in a later
+      // task as an equal-pair offer; the deferred winnerLift must still play on the result card once it renders.
+      await v.push(nextRose);
+      expect(v.container.querySelector("[data-result-card]"), "no result card before its round doc").toBeNull();
       await act(async () => {
         v.f.listener("rounds").next(snap(doc));
         await flush();
       });
-      await v.push(nextRose);
       await waitFor(() => expect(v.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
       const card = v.container.querySelector<HTMLElement>(`[data-result-card="${won.submissionId}"]`)!;
       await waitFor(() => expect(calls.some((c) => c.el === card)).toBe(true));
@@ -1698,11 +1701,11 @@ describe("winning result card on the felt (#198)", () => {
       };
       const r = await renderGame(<MotionDepsContext value={{ animate: reducedAnimate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
       await r.push(prev);
+      await r.push(nextRose);
       await act(async () => {
         r.f.listener("rounds").next(snap(doc));
         await flush();
       });
-      await r.push(nextRose);
       await waitFor(() => expect(r.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
       expect(reducedCalls).toHaveLength(0);
       expect(r.container.querySelector(`[data-result-card="${won.submissionId}"]`)!.textContent).toBe("Winning 2");

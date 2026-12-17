@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
+import { pid, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
+import { roundDoc } from "../../test/fixtures";
 import type { GameViewLoose } from "@dc/contracts";
 import { createMotionQueue, isBaseline, type Offer } from "./queue";
 import type { Plan } from "./plan";
@@ -118,5 +119,72 @@ describe("the pause through the queue (V2)", () => {
     expect(pause.flatMap((s) => s.motions).map((m) => m.kind)).toEqual(["dim"]);
     const resumed = queue.offer(live(at(tableViewOf({ ...playing, played: [0, 1, 3] }), 8)));
     expect(resumed.flatMap((s) => s.motions).map((m) => m.kind)).toEqual(["dim", "poolArrive"]);
+  });
+});
+
+
+// #198 review: after pickWinner the raised view arrives first and rounds/{resolved} arrives later as an equal-pair offer; the
+// queue must emit the deferred result motions once for that same resolved rise.
+describe("deferred result motions on late round doc (#198)", () => {
+  type LiveView = Extract<GameViewLoose, { kind: "live" }>;
+  const judging = (version: number) => at(tableViewOf({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3], viewerIndex: 2, scores: { 0: 0, 3: 3 } }), version);
+  const nextMid = (version: number) => ({ ...at(tableViewOf({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], viewerIndex: 2, scores: { 0: 1, 3: 0 } }), version), resolved: 2 }) as GameViewLoose;
+  const nextFinished = (version: number) => {
+    const base = tableViewOf({ n: 5, phase: "FINISHED", viewerIndex: 2, scores: { 0: 1, 3: 0 } });
+    return { ...at(base, version), resolved: 2 } as GameViewLoose;
+  };
+  const wonOf = (view: GameViewLoose) => (view as LiveView).round!.reveal![0]!;
+  const docFor = (won: ReturnType<typeof wonOf>) =>
+    roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] });
+
+  test("raised view then doc: the first plan has only the tick, the equal-pair doc offer plays the deferred lift once", () => {
+    const { queue, log } = harness();
+    const prev = judging(5);
+    const next = nextMid(6);
+    const won = wonOf(prev);
+    const doc = docFor(won);
+    expect(queue.offer(live(prev))).toEqual([]);
+    const first = queue.offer(live(next));
+    expect(first.flatMap((s) => s.motions).map((m) => m.kind)).toContain("scoreTick");
+    expect(first.flatMap((s) => s.motions).map((m) => m.kind)).not.toContain("winnerLift");
+    expect(log).toHaveLength(1);
+    const late = queue.offer(live(next, 1, { roundDoc: doc }));
+    expect(late.map((s) => s.step)).toEqual(["result"]);
+    expect(late.flatMap((s) => s.motions)).toEqual([{ kind: "winnerLift", submissionId: won.submissionId, delay: 0, duration: 500, easing: "ease-out" }]);
+    expect(log).toHaveLength(2);
+    expect(log[0]!.finished, "the late plan finishes the running first plan").toBe(true);
+    // The same doc offered again is an equal pair and does not replay the lift.
+    expect(queue.offer(live(next, 1, { roundDoc: doc }))).toEqual([]);
+    expect(log).toHaveLength(2);
+  });
+
+  test("FINISHED raised view then doc emits deferred lift, owner and burst with no second tick", () => {
+    const { queue, log } = harness();
+    const prev = judging(5);
+    const next = nextFinished(6);
+    const won = wonOf(prev);
+    const doc = docFor(won);
+    queue.offer(live(prev));
+    const first = queue.offer(live(next));
+    expect(first.flatMap((s) => s.motions).map((m) => m.kind)).toEqual(["scoreTick"]);
+    const late = queue.offer(live(next, 1, { roundDoc: doc }));
+    expect(late.map((s) => s.step)).toEqual(["result"]);
+    expect(late.flatMap((s) => s.motions)).toEqual([
+      { kind: "winnerLift", submissionId: won.submissionId, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
+      { kind: "winnerBurst", submissionId: won.submissionId, delay: 0, duration: 300, easing: "ease-out" },
+    ]);
+    expect(log).toHaveLength(2);
+  });
+
+  test("a baseline view whose doc arrives later plays no deferred motion", () => {
+    const { queue, log } = harness();
+    const prev = judging(5);
+    const next = nextMid(6);
+    const doc = docFor(wonOf(prev));
+    queue.offer(live(prev));
+    queue.offer(live(next, 1, { confirmed: false, conn: "saved" }));
+    expect(queue.offer(live(next, 1, { roundDoc: doc }))).toEqual([]);
+    expect(log).toHaveLength(0);
   });
 });

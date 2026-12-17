@@ -924,11 +924,14 @@ test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with f
 // #198 (LLD 7 sections 7.1a, 9.1 and 11.3): the winning result card at 390x844 after a real judge pick renders the full
 // 80-codepoint winning word wrapped inside its density-specific box, centred on the pool on both axes, clear of every seat
 // and inside the table box. A normal-motion run records the 500 ms translateY winnerLift WAAPI call on [data-result-card]
-// itself; then reduced motion settles the table for the geometry reads, light/dark 390x844 viewport and card close-up
+// itself (the round doc arrives after the raised view in this real flow); then reduced motion settles the table for the
+// geometry reads, the wide/emoji and ordinary multi-word text controls, light/dark 390x844 viewport and card close-up
 // screenshots for the slice-gate human eye check (no pixel-diff gate) and axe in both schemes. Written red at the base
 // (the old left-aligned 56x80 clamped card clips the text, sits off-centre and overlaps a seat); Chromium is the slice gate.
 const LONG_WINNER_WORD = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
 const LONG_WINNER_TOKENS = Array.from({ length: 10 }, () => LONG_WINNER_WORD);
+const WIDE_WINNER_WORD = "😀".repeat(80);
+const ORDINARY_WINNER_WORD = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
 
 async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
   expect(LONG_WINNER_WORD.length).toBe(80);
@@ -1025,6 +1028,7 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
         box: box(spanEl),
         clip: { scrollWidth: spanEl.scrollWidth, clientWidth: spanEl.clientWidth, scrollHeight: spanEl.scrollHeight, clientHeight: spanEl.clientHeight },
         wrap: ss.overflowWrap,
+        wordBreak: ss.wordBreak,
       },
       cardWrap: cs.overflowWrap,
       cardOverflow: cs.overflow,
@@ -1037,6 +1041,7 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
   const r = read!;
   expect(r.text, `N=${n} full winning text`).toBe(LONG_WINNER_WORD);
   expect(r.span.wrap, `N=${n} span overflow-wrap`).toBe("anywhere");
+  expect(r.span.wordBreak, `N=${n} span word-break normal`).toBe("normal");
   expect(r.cardWrap, `N=${n} card overflow-wrap`).toBe("anywhere");
   expect(r.cardOverflow, `N=${n} card overflow`).not.toBe("hidden");
   const centre = (b: { left: number; top: number; right: number; bottom: number }) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
@@ -1062,6 +1067,77 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
   expect(r.card.box.top, `N=${n} result card inside pool top`).toBeGreaterThanOrEqual(r.pool.top - 1);
   expect(r.card.box.right, `N=${n} result card inside pool right`).toBeLessThanOrEqual(r.pool.right + 1);
   expect(r.card.box.bottom, `N=${n} result card inside pool bottom`).toBeLessThanOrEqual(r.pool.bottom + 1);
+  // #198 review controls: swap only the span text to the allowed wide/emoji and ordinary multi-word cases and measure the
+  // real box. The emoji case must not clip/spill; ordinary words stay whole (word-break normal, no break-all) with
+  // overflow-wrap:anywhere kept. Restore the real winning text before screenshots and axe.
+  const control = (text: string) =>
+    judge!.evaluate((value) => {
+      const box = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      const cardEl = document.querySelector<HTMLElement>("[data-result-card]");
+      const spanEl = cardEl?.querySelector<HTMLElement>("span") ?? null;
+      if (cardEl === null || spanEl === null) return null;
+      spanEl.textContent = value;
+      const ss = getComputedStyle(spanEl);
+      const wordRects: number[] = [];
+      const node = spanEl.firstChild;
+      if (node !== null) {
+        for (const match of value.matchAll(/\S+/g)) {
+          const start = match.index ?? 0;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + match[0].length);
+          wordRects.push(range.getClientRects().length);
+        }
+      }
+      return {
+        text: spanEl.textContent ?? "",
+        wrap: ss.overflowWrap,
+        wordBreak: ss.wordBreak,
+        card: {
+          scrollWidth: cardEl.scrollWidth,
+          clientWidth: cardEl.clientWidth,
+          scrollHeight: cardEl.scrollHeight,
+          clientHeight: cardEl.clientHeight,
+        },
+        span: {
+          scrollWidth: spanEl.scrollWidth,
+          clientWidth: spanEl.clientWidth,
+          scrollHeight: spanEl.scrollHeight,
+          clientHeight: spanEl.clientHeight,
+        },
+        cardBox: box(cardEl),
+        spanBox: box(spanEl),
+        wordRects,
+      };
+    }, text);
+  const emoji = await control(WIDE_WINNER_WORD);
+  expect(emoji, `N=${n} emoji control present`).not.toBeNull();
+  expect(emoji!.text).toBe(WIDE_WINNER_WORD);
+  expect(emoji!.wrap, `N=${n} emoji overflow-wrap`).toBe("anywhere");
+  expect(emoji!.card.scrollWidth, `N=${n} emoji card width clip`).toBeLessThanOrEqual(emoji!.card.clientWidth);
+  expect(emoji!.card.scrollHeight, `N=${n} emoji card height clip`).toBeLessThanOrEqual(emoji!.card.clientHeight);
+  expect(emoji!.span.scrollWidth, `N=${n} emoji span width clip`).toBeLessThanOrEqual(emoji!.span.clientWidth);
+  expect(emoji!.spanBox.left, `N=${n} emoji span inside card left`).toBeGreaterThanOrEqual(emoji!.cardBox.left);
+  expect(emoji!.spanBox.right, `N=${n} emoji span inside card right`).toBeLessThanOrEqual(emoji!.cardBox.right);
+  expect(emoji!.spanBox.top, `N=${n} emoji span inside card top`).toBeGreaterThanOrEqual(emoji!.cardBox.top);
+  expect(emoji!.spanBox.bottom, `N=${n} emoji span inside card bottom`).toBeLessThanOrEqual(emoji!.cardBox.bottom);
+  const ordinary = await control(ORDINARY_WINNER_WORD);
+  expect(ordinary, `N=${n} ordinary control present`).not.toBeNull();
+  expect(ordinary!.text).toBe(ORDINARY_WINNER_WORD);
+  expect(ordinary!.wrap, `N=${n} ordinary overflow-wrap`).toBe("anywhere");
+  expect(ordinary!.wordBreak, `N=${n} ordinary word-break normal`).toBe("normal");
+  expect(ordinary!.wordRects.every((count) => count === 1), `N=${n} ordinary words stay whole`).toBe(true);
+  expect(ordinary!.card.scrollWidth, `N=${n} ordinary card width clip`).toBeLessThanOrEqual(ordinary!.card.clientWidth);
+  expect(ordinary!.card.scrollHeight, `N=${n} ordinary card height clip`).toBeLessThanOrEqual(ordinary!.card.clientHeight);
+  expect(ordinary!.span.scrollWidth, `N=${n} ordinary span width clip`).toBeLessThanOrEqual(ordinary!.span.clientWidth);
+  await judge!.evaluate((value) => {
+    const spanEl = document.querySelector<HTMLElement>("[data-result-card] span");
+    if (spanEl !== null) spanEl.textContent = value;
+  }, LONG_WINNER_WORD);
+  await expect(winner).toContainText(LONG_WINNER_WORD);
   for (const scheme of ["light", "dark"] as const) {
     await judge!.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
     const shot = testInfo.outputPath(`winning-card-${n}-${scheme}-390x844.png`);

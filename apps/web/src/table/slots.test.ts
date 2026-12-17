@@ -837,7 +837,8 @@ describe("winning result card geometry and wrap (#198)", () => {
     const block = WINNER_SIZE_BLOCK(source);
     const spec = (sizeToken: string): CardSpec => {
       const s: CardSpec = { w: 0, h: 0, fontPx: 0, leadingPx: 0, borderPx: 0, paddingPx: 0 };
-      for (const token of `${winner} ${sizeToken}`.split(/\s+/).filter(Boolean)) {
+      const tokens = `${winner} ${sizeToken}`.split(/\s+/).filter(Boolean);
+      for (const token of tokens) {
         const t = pxOfToken(token);
         if (t === null) continue;
         if (t.kind === "w") s.w = t.value;
@@ -847,6 +848,7 @@ describe("winning result card geometry and wrap (#198)", () => {
         else if (t.kind === "border") s.borderPx = t.value;
         else s.paddingPx = t.value;
       }
+      if (tokens.includes("leading-none")) s.leadingPx = s.fontPx;
       return s;
     };
     return {
@@ -928,7 +930,7 @@ describe("winning result card geometry and wrap (#198)", () => {
     expect(offCentre).toContain("off-centre");
   });
 
-  test("W1.2 Pool result markup is centred, wraps anywhere and drops clamp/overflow-hidden; planted old left-aligned clamped markup fails", () => {
+  test("W1.2 Pool result markup is centred, wraps anywhere without break-all and drops clamp/overflow-hidden; planted old left-aligned clamped markup fails", () => {
     const source = poolSource();
     const resultBranch = (s: string): string => {
       const start = s.indexOf("result !== null ? (");
@@ -940,7 +942,7 @@ describe("winning result card geometry and wrap (#198)", () => {
       const winner = /const WINNER = "([^"]*)";/.exec(s)?.[1] ?? "";
       if (winner === "") problems.push("no WINNER");
       if (!winner.includes("[overflow-wrap:anywhere]")) problems.push("WINNER overflow-wrap");
-      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-")]) if (winner.includes(bad)) problems.push(`WINNER ${bad}`);
+      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) if (winner.includes(bad)) problems.push(`WINNER ${bad}`);
       const sizes = WINNER_SIZE_BLOCK(s);
       for (const density of ["full", "compact"]) if (!new RegExp(`\\b${density}:\\s*"[^"]+"`).test(sizes)) problems.push(`WINNER_SIZE ${density}`);
       if (!s.includes("const CARD = ")) problems.push("CARD");
@@ -972,46 +974,89 @@ describe("winning result card geometry and wrap (#198)", () => {
     const oldH20 = ["h-", "20"].join("");
     const oldW14 = ["w-", "14"].join("");
     const oldBmd = ["rounded-b", "md"].join("-");
-    const planted = `const WINNER = "flex ${oldH20} ${oldW14} shrink-0 items-center justify-center ${oldHidden} ${oldBmd} border-2 p-1 text-center ${oldClamp}";
+    const breakAll = ["break", "all"].join("-");
+    const planted = `const WINNER = "flex ${oldH20} ${oldW14} shrink-0 items-center justify-center ${oldHidden} ${oldBmd} border-2 p-1 text-center ${oldClamp} ${breakAll}";
 const WINNER_SIZE = { full: "h-9 w-40", compact: "h-16 w-28" };
 const CARD = "h-9 w-6"; const FACE_UP = \`\${CARD}\`; data-pool-card={card.submissionId} data-pool-facedown
 {result !== null ? (<div data-result-card={result.submissionId} className={WINNER}><span className="${oldClamp}">{result.text}</span></div>) : (...)}`;
     expect(guardResult(planted)).toEqual(expect.arrayContaining([
-      "WINNER overflow-wrap", "WINNER line-clamp", `WINNER ${oldHidden}`, "centred result wrapper", "branch line-clamp",
+      "WINNER overflow-wrap", "WINNER line-clamp", `WINNER ${oldHidden}`, `WINNER ${breakAll}`, "centred result wrapper", "branch line-clamp",
     ]));
   });
 
-  test("W1.4 the density-specific result boxes fit the 80-codepoint card limit; 81 codepoints and the old 56x80 box fail the conservative wrap model", () => {
+  test("W1.4 the density-specific result boxes fit the calibrated 80-codepoint worst case (emoji/wide, long word and ordinary text); overlong and old boxes fail", () => {
     const specs = cardSpecs(poolSource());
-    expect(specs.full).toEqual({ w: 160, h: 36, fontPx: 7, leadingPx: 7, borderPx: 2, paddingPx: 2 });
-    expect(specs.compact).toEqual({ w: 112, h: 64, fontPx: 7, leadingPx: 7, borderPx: 2, paddingPx: 2 });
+    expect(specs.full).toEqual({ w: 164, h: 38, fontPx: 6, leadingPx: 6, borderPx: 1, paddingPx: 1 });
+    expect(specs.compact).toEqual({ w: 112, h: 64, fontPx: 6, leadingPx: 6, borderPx: 1, paddingPx: 1 });
     expect(TEXT_LIMITS.card).toBe(80);
-    // Uniform conservative model: word-break allows a boundary between any two codepoints; a codepoint is at most 1.08x the
-    // font size wide (the #196 Chromium calibration measured W at 1.0x at 10 px), and lines are floor(content height / leading).
+    // Conservative per-codepoint model: a codepoint advances at most 1.4x the font size. Headless Chromium at 6 px in the
+    // app font stack measures U+1F600 at 8 px (1.33x), full-width and CJK at 6 px (1.0x) and W at 6.05 px (1.01x), so 1.4x
+    // leaves margin over the measured worst allowed glyph; lines are floor(content height / leading).
+    const MAX_ADVANCE_EM = 1.4;
     const wrapModel = (s: CardSpec) => {
       const innerW = s.w - 2 * (s.borderPx + s.paddingPx);
       const innerH = s.h - 2 * (s.borderPx + s.paddingPx);
       const lines = Math.floor(innerH / s.leadingPx);
-      const perLine = Math.floor(innerW / (s.fontPx * 1.08));
-      return { innerW, innerH, lines, perLine, capacity: lines * perLine };
+      const advance = s.fontPx * MAX_ADVANCE_EM;
+      const perLine = Math.floor(innerW / advance);
+      return { innerW, innerH, lines, perLine, advance, capacity: lines * perLine };
     };
     const full = wrapModel(specs.full);
     const compact = wrapModel(specs.compact);
-    expect(full).toMatchObject({ innerW: 152, innerH: 28, lines: 4, perLine: 20, capacity: 80 });
-    expect(compact).toMatchObject({ innerW: 104, innerH: 56, lines: 8, perLine: 13, capacity: 104 });
+    expect(full).toMatchObject({ innerW: 160, innerH: 34, lines: 5, perLine: 19, capacity: 95 });
+    expect(compact).toMatchObject({ innerW: 108, innerH: 60, lines: 10, perLine: 12, capacity: 120 });
+    // Slack over the 80-codepoint limit, not a zero-slack fit.
+    expect(full.capacity - TEXT_LIMITS.card).toBeGreaterThanOrEqual(15);
+    expect(compact.capacity - TEXT_LIMITS.card).toBeGreaterThanOrEqual(40);
     const longWord = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
-    const worst = "W".repeat(TEXT_LIMITS.card);
+    const ordinary = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
+    const fixtures = ["😀".repeat(TEXT_LIMITS.card), "Ｗ".repeat(TEXT_LIMITS.card), "W".repeat(TEXT_LIMITS.card), longWord, ordinary, "[card removed]"];
     expect(longWord.length).toBe(80);
-    for (const text of [worst, longWord, "[card removed]"]) {
+    expect(ordinary.length).toBe(80);
+    for (const text of fixtures) {
       expect([...text].length, text).toBeLessThanOrEqual(TEXT_LIMITS.card);
       for (const [density, model] of [["full", full], ["compact", compact]] as const) {
         expect(model.capacity, `${density} ${text}`).toBeGreaterThanOrEqual([...text].length);
       }
     }
-    // Planted controls: 81 codepoints exceed the full box; the old 56x80 9/10 px box fits only 24.
-    expect(full.capacity).toBeLessThan("W".repeat(TEXT_LIMITS.card + 1).length);
-    const oldFull = wrapModel({ w: 56, h: 80, fontPx: 9, leadingPx: 10, borderPx: 2, paddingPx: 4 });
-    expect(oldFull).toMatchObject({ innerW: 44, innerH: 68, lines: 6, perLine: 4, capacity: 24 });
+    // Ordinary multi-word control: greedily wrapped at the conservative 1.4em advance including spaces, it fits the lines too.
+    const greedyLines = (text: string, width: number, advance: number): number => {
+      let lines = 1;
+      let used = 0;
+      for (const word of text.split(" ")) {
+        const wordW = [...word].length * advance;
+        if (used > 0 && used + advance + wordW <= width) {
+          used += advance + wordW;
+          continue;
+        }
+        if (used > 0) {
+          lines++;
+          used = 0;
+        }
+        if (wordW <= width) {
+          used = wordW;
+          continue;
+        }
+        for (let i = 0; i < [...word].length; i++) {
+          if (used > 0 && used + advance > width) {
+            lines++;
+            used = 0;
+          }
+          used += advance;
+        }
+      }
+      return lines;
+    };
+    expect(greedyLines(ordinary, full.innerW, full.advance)).toBeLessThanOrEqual(full.lines);
+    expect(greedyLines(ordinary, compact.innerW, compact.advance)).toBeLessThanOrEqual(compact.lines);
+    // Planted controls: 96 emoji exceed the full capacity; the old #198 160x36 7 px box (capacity 60) and the original
+    // 56x80 9/10 px box fail the 80-codepoint emoji/wide fixture under the calibrated 1.4em cap.
+    expect(full.capacity).toBeLessThan("😀".repeat(full.capacity + 1).length);
+    const oldFull = wrapModel({ w: 160, h: 36, fontPx: 7, leadingPx: 7, borderPx: 2, paddingPx: 2 });
+    expect(oldFull).toMatchObject({ innerW: 152, innerH: 28, lines: 4, perLine: 15, capacity: 60 });
     expect(oldFull.capacity).toBeLessThan(TEXT_LIMITS.card);
+    const original = wrapModel({ w: 56, h: 80, fontPx: 9, leadingPx: 10, borderPx: 2, paddingPx: 4 });
+    expect(original).toMatchObject({ innerW: 44, innerH: 68, lines: 6, perLine: 3, capacity: 18 });
+    expect(original.capacity).toBeLessThan(TEXT_LIMITS.card);
   });
 });
