@@ -208,7 +208,7 @@ export const en = {
   "standings.roundsMany": "{n} rounds played",
   "round.spectating": "Spectating",
   "round.spectatorOff": "Spectating isn't available",
-  "round.greenCard": "Green card",
+  "round.greenLine": "Green: {text}",
   "over.title": "Final results",
   "over.finished": "Finished",
   "over.ended": "Ended",
@@ -266,13 +266,5 @@ export const en = {
   "round.pitchLabel": "Pitch it (optional)",
   "round.pitchHint": "Don't say whose card it is",
   "round.pitchCount": "{n} of {max} characters",
-  "write.primerTitle": "How a round works",
-  "write.primerJudge": "The judge flips a green adjective.",
-  "write.primerPlay": "Everyone else plays the red noun that fits best.",
-  "write.primerPick": "The judge picks a winner.",
-  "write.primerSamples": "Examples of a green adjective and a red noun that could fit it",
-  "write.primerPair1": "Sticky: A melted popsicle",
-  "write.primerPair2": "Overrated: The Mona Lisa",
-  "write.primerPair3": "Dangerous: A slip 'n slide",
 } as const;
 export type MessageKey = keyof typeof en;

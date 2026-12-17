@@ -339,11 +339,11 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
 });
 
 // G2 and G3 (#190; LLD 7 sections 7.1a, 9.1, 10.1 and 11.3): the felt green card at 390x844 uses proportionate density
-// radii, wraps its text with nothing clipped in either density, and leaves the screen's accessible GreenCard banner
-// unchanged (#205 B keeps its compact one-line copy for later). Screenshots are attached for the slice-gate human eye
-// check; there is no pixel-diff gate. `scan()` runs axe in light and dark on the whole scene.
+// radii and wraps its text with nothing clipped in either density. The screen's accessible copy is the #205 green line, one
+// compact "Green: {text}" line in full contrast. Screenshots are attached for the slice-gate human eye check; there is no
+// pixel-diff gate. `scan()` runs axe in light and dark on the whole scene.
 const FELT_GREEN = "[data-felt-green]";
-const SCREEN_GREEN = "[data-screen] section[aria-label='Green card'] [data-card]";
+const SCREEN_GREEN = "[data-screen] [data-green-line]";
 
 async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density: "full" | "compact", label: string): Promise<void> {
   const felt = page.locator(FELT_GREEN);
@@ -355,7 +355,7 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
   const read = await page.evaluate(() => {
     const card = document.querySelector<HTMLElement>("[data-felt-green]");
     const span = card?.querySelector<HTMLElement>("span") ?? null;
-    const screen = document.querySelector<HTMLElement>("[data-screen] section[aria-label='Green card'] [data-card]");
+    const screen = document.querySelector<HTMLElement>("[data-screen] [data-green-line]");
     if (card === null || span === null || screen === null) return null;
     const style = getComputedStyle(card);
     const textStyle = getComputedStyle(span);
@@ -371,7 +371,11 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
         card: { scrollWidth: card.scrollWidth, clientWidth: card.clientWidth, scrollHeight: card.scrollHeight, clientHeight: card.clientHeight },
         span: { scrollWidth: span.scrollWidth, clientWidth: span.clientWidth, scrollHeight: span.scrollHeight, clientHeight: span.clientHeight },
       },
-      screen: { shape: screen.getAttribute("data-shape"), classes: screen.className, top: screenStyle.borderTopLeftRadius, width: screen.getBoundingClientRect().width },
+      screen: {
+        tag: screen.tagName, color: screenStyle.color, fg: getComputedStyle(document.documentElement).getPropertyValue("--color-fg").trim(),
+        height: screen.getBoundingClientRect().height, lineHeight: parseFloat(screenStyle.lineHeight), overflow: screenStyle.textOverflow, whiteSpace: screenStyle.whiteSpace,
+        banner: document.querySelectorAll("[data-screen] section[aria-label='Green card'], [data-screen] [data-card][data-kind='green']").length,
+      },
     };
   });
   expect(read, `${label} green card present`).not.toBeNull();
@@ -393,15 +397,23 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
   expect(r.clip.card.scrollHeight, `${label} card height clip`).toBeLessThanOrEqual(r.clip.card.clientHeight);
   expect(r.clip.span.scrollWidth, `${label} span width clip`).toBeLessThanOrEqual(r.clip.span.clientWidth);
   expect(r.clip.span.scrollHeight, `${label} span height clip`).toBeLessThanOrEqual(r.clip.span.clientHeight);
-  // The screen's accessible GreenCard banner is present, whole and the same pill shape (computed 26 px top).
+  // #205 B: the screen's accessible copy is one compact line, "Green: {text}", whole and in full contrast; no card banner.
   const phrase = r.text.trim();
-  expect(r.screenText, `${label} screen banner full text`).toContain(phrase);
-  expect(r.screenText.trim().length, `${label} screen banner includes its chip`).toBeGreaterThan(phrase.length);
-  expect(r.screen.shape, `${label} banner shape`).toBe("pill");
-  expect(r.screen.classes, `${label} banner top class`).toContain("rounded-t-[26px]");
-  expect(r.screen.classes, `${label} banner bottom class`).toContain("rounded-b-lg");
-  expect(r.screen.top, `${label} banner computed top radius`).toBe("26px");
-  expect(r.screen.width, `${label} banner wider than the mini card`).toBeGreaterThan(box.w);
+  expect(r.screen.tag, `${label} green line element`).toBe("P");
+  expect(r.screenText.trim(), `${label} green line full text`).toBe(`Green: ${phrase}`);
+  expect(r.screen.height, `${label} green line is one line for a short phrase`).toBeLessThanOrEqual(r.screen.lineHeight + 0.5);
+  expect(r.screen.overflow, `${label} green line has no ellipsis`).not.toBe("ellipsis");
+  expect(r.screen.whiteSpace, `${label} green line wraps`).not.toBe("nowrap");
+  expect(r.screen.banner, `${label} no green card banner`).toBe(0);
+  const fgProbe = await page.evaluate((fg) => {
+    const probe = document.createElement("p");
+    probe.style.color = fg;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, r.screen.fg);
+  expect(r.screen.color, `${label} green line in full contrast (text-fg)`).toBe(fgProbe);
   // Screenshots for the slice-gate human eye check (LLD 7 section 11.3, ruling Q4a): 390×844 viewport screenshot (not full page) and card close-up.
   const pageShot = testInfo.outputPath(`felt-green-${label}-390x844.png`);
   await page.screenshot({ path: pageShot });
@@ -412,7 +424,7 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
   await scan(page, `felt green card ${label}`);
 }
 
-test("G2/G3 felt green card at 390x844 N=4: radii, unclipped text, unchanged screen banner, screenshots and axe", async ({ page, device }, testInfo) => {
+test("G2/G3 felt green card at 390x844 N=4: radii, unclipped text, the one-line green copy, screenshots and axe", async ({ page, device }, testInfo) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee"];
@@ -481,7 +493,7 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   await testInfo.attach("over result scene at 390x844", { path: shot, contentType: "image/png" });
 });
 
-test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, unchanged screen banner, screenshots and axe", async ({ page, device }, testInfo) => {
+test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, the one-line green copy, screenshots and axe", async ({ page, device }, testInfo) => {
   test.slow();
   test.setTimeout(300_000);
   await signInAsHost(page);
@@ -859,7 +871,7 @@ async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>
         clip: { scrollWidth: c.scrollWidth, clientWidth: c.clientWidth, scrollHeight: c.scrollHeight, clientHeight: c.clientHeight },
         marks: [...c.children].map((m) => ({ text: m.textContent ?? "", box: box(m) })),
       })),
-      screen: [...document.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")].map((c) => [...c.querySelectorAll("span")].at(-1)?.textContent ?? ""),
+      screen: [...document.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")].map((c) => c.querySelector("[data-card-text]")?.textContent ?? ""),
     };
   });
   expect(read.cards).toHaveLength(n - 1);

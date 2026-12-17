@@ -33,7 +33,7 @@ export function DepartureNotice({ gameId }: { gameId: string }) {
     void services.registry.markSeenDeparture(gameId, id).catch(() => {});
   };
   return (
-    <div data-departure-notices className="mx-auto flex w-full max-w-xl flex-col gap-2 px-4">
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-2 px-4">
       {pending.map((d) => (
         <div key={d.id} data-departure-notice>
           <Toast announced onDismiss={() => dismiss(d.id)}>{d.line}</Toast>

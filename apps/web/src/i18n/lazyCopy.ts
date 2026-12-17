@@ -1,6 +1,7 @@
 // Copy read only by lazy routes (LLD 7 sections 7.5, 7.2 and 10.1, #165, #168): the host console, host home/finish, Past games,
-// History and Me own these strings, so they live in this module (shared by those lazy chunks) rather than in `en.ts`, and a
-// route no first paint needs does not spend the entry budget. Same keys and same words as `en.ts` otherwise carries.
+// History, Me and the writing primer (in the lazy Sheets chunk) own these strings, so they live in this module (shared by those
+// lazy chunks) rather than in `en.ts`, and a route no first paint needs does not spend the entry budget. Same keys and same
+// words as `en.ts` otherwise carries.
 import { format } from "./t";
 
 const COPY = {
@@ -99,7 +100,18 @@ const COPY = {
   "saveLink.title": "Save your personal link",
   "saveLink.body": "It brings you back to this seat if this browser forgets you. Keep it to yourself.",
   "saveLink.continue": "Continue",
+  "write.primerTitle": "How a round works",
+  "write.primerJudge": "The judge flips a green adjective.",
+  "write.primerPlay": "Everyone else plays the red noun that fits best.",
+  "write.primerPick": "The judge picks a winner.",
+  "write.primerSamples": "Examples of a green adjective and a red noun that could fit it",
+  "write.primerPair1": "Sticky: A melted popsicle",
+  "write.primerPair2": "Overrated: The Mona Lisa",
+  "write.primerPair3": "Dangerous: A slip 'n slide",
 } as const;
+
+/** The raw catalogue, for tests that check its keys outside `h()`'s type. */
+export { COPY as LAZY_COPY };
 
 /** Lazy routes' `t()`: same shape and format, their own catalogue. */
 export const h = (key: keyof typeof COPY, params?: Record<string, string | number>): string => format(COPY[key], params);

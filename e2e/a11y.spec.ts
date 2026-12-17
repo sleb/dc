@@ -129,7 +129,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await scan(resultPage!, "result panel");
 
   // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths, in both themes. It must
-  // not move the screen it covers, nor cover the confirm bar or the green card. Dismissing must leave the screen's box
+  // not move the screen it covers, nor cover the confirm bar or the green line. Dismissing must leave the screen's box
   // exactly as it was, which is what "no layout shift" means for a fixed overlay. `scan()` removes `data-theme`, so the
   // scheme is set again here.
   const result = resultPage!.locator("[data-result]");
@@ -144,30 +144,33 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       }, scheme);
       // The screen box is read at scroll 0: the dismiss check below compares it with the box after the toast is gone.
       await resultPage!.evaluate(() => window.scrollTo(0, 0));
-      const green = resultPage!.locator('[data-screen] [aria-label="Green card"]').first();
+      const green = resultPage!.locator("[data-screen] [data-green-line]").first();
       const before = await screenBox.boundingBox();
       expect(before, `screen box (${scheme})`).not.toBeNull();
-      // Owner's decision (#179), replacing the stricter "the toast never covers the green card at scroll 0": the round, shorter
-      // table (#195: the 360 px box with 15 px side gutters) puts the green card at 484 to 572 on a 390x844 phone, and the
-      // toast (fixed, 422 to 636) must sit above the sticky confirm bar, so at scroll 0 it covers the whole 88 px card and no
-      // position above the bar can avoid that. The invariant is now that the card can always be scrolled clear of the toast:
-      // with the card at the top of the viewport (0 to 88) it ends well above the toast's top. `MEASURED_390x844` in `slots.ts`
-      // pins that arithmetic.
+      // Owner's decision (#179), replacing the stricter "the toast never covers the green copy at scroll 0": on a 390x844 phone
+      // the screen's green line (#205, one 24 px line) sits at 556 to 580 under the 360 px table, and the toast (fixed, 422 to
+      // 636) must sit above the sticky confirm bar, so at scroll 0 it covers the line and no position above the bar can avoid
+      // that. The invariant is that the line can always be scrolled clear of the toast: at the top of the viewport (0 to 24) it
+      // ends well above the toast's top. `MEASURED_390x844` in `slots.ts` pins that arithmetic.
+      await expect(green, `the result screen has one green line (${scheme})`).toHaveCount(1);
       await green.evaluate((el) => el.scrollIntoView({ block: "start" }));
-      await expect(green, `the result screen shows its green card (${scheme})`).toBeInViewport();
+      await expect(green, `the result screen shows its green line (${scheme})`).toBeInViewport();
       const toastBox = await result.boundingBox();
       expect(toastBox, `toast (${scheme})`).not.toBeNull();
       expect((await dismiss.boundingBox())!.height, `Dismiss (${scheme})`).toBeGreaterThanOrEqual(44);
       const greenBox = await green.boundingBox();
-      expect(greenBox, `the green card box (${scheme})`).not.toBeNull();
-      expect(intersects(toastBox!, greenBox!), `the toast covers the green card scrolled to the top (${scheme})`).toBe(false);
+      expect(greenBox, `the green line box (${scheme})`).not.toBeNull();
+      expect(intersects(toastBox!, greenBox!), `the toast covers the green line scrolled to the top (${scheme})`).toBe(false);
       // The bar is sticky: scroll to the bottom so it sits on the viewport edge. That is where an assumed rather than a
       // measured inset let the toast cover the action (the defect this check caught).
       await resultPage!.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await expect(bar, `the confirm bar (${scheme})`).toBeInViewport();
-      const barBox = await bar.boundingBox();
-      expect(barBox, `the confirm bar box (${scheme})`).not.toBeNull();
-      expect(intersects(toastBox!, barBox!), `the toast covers the confirm bar (${scheme})`).toBe(false);
+      // The toast follows the bar's real top on scroll (#216 review), so both boxes are read at this scroll, once the scroll's
+      // re-measure has landed.
+      await expect.poll(async () => {
+        const [t, b] = await Promise.all([result.boundingBox(), bar.boundingBox()]);
+        return t !== null && b !== null && !intersects(t, b) ? "clear" : `toast ${JSON.stringify(t)} bar ${JSON.stringify(b)}`;
+      }, { message: `the toast covers the confirm bar (${scheme})` }).toBe("clear");
       if (scheme === "dark") {
         screenTop = before;
         await resultPage!.evaluate(() => window.scrollTo(0, 0));
@@ -176,7 +179,11 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
         await expect(dismiss).toBeInViewport();
         await dismiss.click();
         await expect(result).toHaveCount(0);
-        expect(await screenBox.boundingBox()).toEqual(screenTop);
+        // #216 review: the toast's room goes on Dismiss when the viewport ends inside the page without it, so the screen may
+        // get shorter below the viewport, but nothing in view moves: its top and width, and the bar, stay put.
+        const after = await screenBox.boundingBox();
+        expect({ ...after!, height: 0 }).toEqual({ ...screenTop!, height: 0 });
+        expect(after!.y + after!.height, "the screen still reaches the viewport's bottom edge").toBeGreaterThanOrEqual(Math.min(screenTop!.y + screenTop!.height, resultPage!.viewportSize()!.height) - 0.5);
       }
     }
   } finally {

@@ -9,8 +9,10 @@ import { SlotStatus, useLocked, useSend } from "./commandUi";
  * The table-talk picker (#168; LLD 7 sections 7.1a and 7.2): one 44 px trigger for a seated player in WRITING/PLAYING,
  * opening the existing Dialog sheet of the eight TALK_EMOTES buttons (plus Cancel). No text field; players[].talk is
  * the live state and disables the trigger after one emote. A paused game keeps the trigger visible but disabled and closes
- * the sheet, since the engine rejects setTableTalk with PAUSED. Mounted outside TableScene so the dialog owns the active
- * live region (section 9.2).
+ * the sheet, since the engine rejects setTableTalk with PAUSED. #204: a compact ghost control in the table header, after the
+ * standings strip (`GameBody` mounts it there), so it shares the strip's row and the header's motion exemption (pointer and key). The wrapper is
+ * `display: contents`: the trigger is a flex item of the header row, and the slot status and error take a full-width line
+ * under it. The modal dialog sits in the top layer and owns the active live region while open (section 9.2).
  */
 export function TalkPicker() {
   const view = useGame((s) => s.view);
@@ -32,12 +34,14 @@ export function TalkPicker() {
     void send("setTableTalk", { emote });
   };
   return (
-    <div data-talk-picker className="mx-auto flex w-full max-w-xl flex-col gap-2 px-4">
-      <Button data-talk-trigger disabled={!canOpen || locked} onClick={() => canOpen && setOpen(true)}>
+    <div data-talk-picker className="contents">
+      <Button data-talk-trigger look="ghost" disabled={!canOpen || locked} onClick={() => canOpen && setOpen(true)}>
         {own === null ? t("talk.trigger") : t("talk.said", { emote: own })}
       </Button>
-      <SlotStatus slot="talk" />
-      {error}
+      <div className="w-full">
+        <SlotStatus slot="talk" />
+        {error}
+      </div>
       {open && canOpen && (
         <Dialog title={t("talk.trigger")} onClose={() => setOpen(false)}>
           <div className="grid grid-cols-2 gap-2">

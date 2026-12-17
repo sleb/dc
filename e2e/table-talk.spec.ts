@@ -3,6 +3,7 @@ import { TALK_EMOTES } from "@dc/contracts";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
+import { PHONE, playAll, reachHand } from "./support/fold";
 
 // V7 (#168; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3): the table talk picker in a real browser at both projects. One 44 px
 // native "Say something" trigger for seated players on every live table screen, the existing Dialog sheet of eight
@@ -178,4 +179,43 @@ test("V7 compact plates carry talk text, title and pass axe in both themes", asy
   expect(await caption.evaluate((el) => el.classList.contains("sr-only"))).toBe(true);
   await expect(seat.locator("[data-talk]")).toHaveCount(1);
   await scan(page, "compact table talk");
+});
+
+// #204 E1 and S1 (LLD 7 sections 7.1a and 7.3): the trigger is a compact control beside the standings strip, above the felt,
+// at 390x844 (the phone project) and 1280x800 (the desktop project), on the write, hand and judgeReveal screens (judgeReveal
+// is plays-first: the strip row stays above the plays and the felt). The hand and judgeReveal screenshots at each size are
+// attached to the report for the slice gate's eye check. The round setup is `fold.ts`'s.
+test("E1 the talk trigger is a compact 44 px control on the strip row, above the felt", async ({ page, device }, testInfo) => {
+  const size = testInfo.project.name === "pixel" ? PHONE : { width: 1280, height: 800 };
+  const besideStrip = async (p: Page, label: string): Promise<void> => {
+    await p.setViewportSize(size);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await expect(p.locator("[data-talk-trigger]")).toBeVisible({ timeout: 30_000 });
+    const g = await p.evaluate(() => {
+      const box = (sel: string) => {
+        const b = document.querySelector(sel)!.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+      };
+      return { trigger: box("[data-talk-trigger]"), strip: box("[data-standings-strip]"), felt: box("[data-felt]"), vw: window.innerWidth };
+    });
+    const at = `${label} at ${size.width}: ${JSON.stringify(Object.fromEntries(Object.entries(g).map(([k, v]) => [k, typeof v === "number" ? v : Object.values(v).map(Math.round)])))}`;
+    expect(g.trigger.width, `${at} trigger width`).toBeGreaterThanOrEqual(44);
+    expect(g.trigger.height, `${at} trigger height`).toBeGreaterThanOrEqual(44);
+    expect(g.trigger.width, `${at} trigger narrower than half the viewport`).toBeLessThan(g.vw / 2);
+    expect(g.trigger.top < g.strip.bottom && g.trigger.bottom > g.strip.top, `${at} trigger on the strip row`).toBe(true);
+    expect(g.trigger.bottom, `${at} trigger above the felt`).toBeLessThanOrEqual(g.felt.top + 0.5);
+  };
+  const shot = async (p: Page, name: string): Promise<void> => {
+    await p.setViewportSize(size);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await testInfo.attach(`${name}-${size.width}`, { body: await p.screenshot(), contentType: "image/png" });
+  };
+
+  const { judge, players } = await reachHand(page, device, 3, size, (pages) => besideStrip(pages[1]!, "write"));
+  await besideStrip(players[0]!, "hand");
+  await shot(players[0]!, "hand");
+
+  await playAll(judge, players);
+  await besideStrip(judge, "judgeReveal");
+  await shot(judge, "judgeReveal");
 });

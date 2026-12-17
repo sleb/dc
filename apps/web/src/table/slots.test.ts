@@ -346,35 +346,41 @@ describe("geometry (V7, #179)", () => {
     expect(out.length).toBeGreaterThan(0);
     expect(out.some((r) => r.x0 < 0)).toBe(true);
   });
-  test("at 1280x720 the screen's green card ends above the result toast, and the table column fits under the header", () => {
+  // #205 ruling B: the screen's accessible green copy is one line ("Green: {text}"), no longer the 88 px card. One text-base line
+  // is 24 px (leading 1.5); 28 px leaves room for rounding, and a planted 88 px card fails it.
+  const ONE_LINE_PX = 28;
+  test("at 1280x720 the screen's green line is one line and ends above the result toast, and the table column fits under the header", () => {
     const m = MEASURED_1280x720;
-    expect(m.header + m.greenOffset + m.greenH).toBeLessThan(m.toastTop);
+    expect(m.lineH).toBeGreaterThan(0);
+    expect(m.lineH).toBeLessThanOrEqual(ONE_LINE_PX);
+    expect(m.header + m.lineOffset + m.lineH).toBeLessThan(m.toastTop);
     expect(m.header + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
   });
-  // #179 (owner's decision): at 390x844 the toast covers the whole green card at scroll 0, so the invariant is that the card can be
-  // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the card outgrew the room.
-  test("at 390x844 the green card is wholly under the toast at scroll 0, but scrolled to the top it ends above the toast", () => {
-    const m = MEASURED_390x844;
-    const cardH = m.greenBottom - m.greenTop;
-    // #195: the 360 px table ends at 380 px, so the card sits 104 px below it at 484 to 572; the toast stays 422 to 636.
-    expect<number>(m.header).toBe(20);
+  // #179 (owner's decision): at 390x844 the toast is fixed above the sticky bar, so the invariant is that the green copy can be
+  // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the copy outgrew the room.
+  // The C4 predicates as one function, so the negative control below runs exactly the same checks on a planted measurement.
+  type At390 = { header: number; lineTop: number; lineBottom: number; toastTop: number; toastBottom: number; toastInset: number; viewportH: number };
+  const c4At390 = (m: At390): string[] => {
+    const lineH = m.lineBottom - m.lineTop;
+    const problems: string[] = [];
+    if (m.lineTop < m.header + TABLE_BOX_PX.phone.h) problems.push("under the table box");
+    if (!(lineH > 0 && lineH <= ONE_LINE_PX)) problems.push("one line");
+    if (lineH !== MEASURED_1280x720.lineH) problems.push("the same line at both viewports");
+    if (Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop) !== lineH) problems.push("the toast covers the whole line at scroll 0");
+    if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm bar");
+    if (!(lineH < m.toastTop)) problems.push("scrolled to the top, the line ends above the toast");
+    if (!(lineH < m.viewportH - m.toastInset)) problems.push("within the space above the bar");
+    return problems;
+  };
+  test("at 390x844 the green line sits under the table and, scrolled to the top, ends above the toast", () => {
+    // The status row and the standings header (with the talk trigger, #204) sit above the 360 px table.
     expect<number>(TABLE_BOX_PX.phone.h).toBe(360);
-    expect<number>(m.header + TABLE_BOX_PX.phone.h).toBe(380);
-    expect<number>(m.greenTop).toBe(484);
-    expect<number>(m.greenBottom).toBe(572);
-    expect<number>(m.greenTop).toBe(m.header + TABLE_BOX_PX.phone.h + 104);
-    expect(cardH).toBe(MEASURED_1280x720.greenH);
-    expect(Math.min(m.toastBottom, m.greenBottom) - Math.max(m.toastTop, m.greenTop)).toBe(cardH); // at scroll 0 the toast covers the whole card
-    expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
-    expect(cardH).toBeLessThan(m.toastTop); // scrolled to the top (0 to cardH) the card ends above the toast
-    expect(cardH).toBeLessThan(m.viewportH - m.toastInset); // and so within the space above the bar
+    expect(c4At390(MEASURED_390x844)).toEqual([]);
   });
-  test("T1 negative control: the stale 514/602 green-card numbers disagree with the 360 px box", () => {
-    const m = MEASURED_390x844;
-    expect(514).not.toBe(m.greenTop);
-    expect(602).not.toBe(m.greenBottom);
-    expect(m.header + TABLE_BOX_PX.phone.h + 104).toBe(m.greenTop);
-    expect(514 - m.header - TABLE_BOX_PX.phone.h).not.toBe(104);
+  test("T1 negative control: the same C4 checks reject a planted stale 88 px card (484 to 572)", () => {
+    const problems = c4At390({ ...MEASURED_390x844, lineTop: 484, lineBottom: 572 });
+    expect(problems).toContain("one line");
+    expect(problems).toContain("the same line at both viewports");
   });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
@@ -576,7 +582,7 @@ describe("felt green card (G1, G2, #190)", () => {
       "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2",
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
     ]));
-    // The accessible Card keeps its arch: #190 does not touch Card.tsx or the screen's GreenCard banner (#205 B later).
+    // The accessible Card keeps its arch for ResultScene's winning green card (#190; the round screens use the #205 green line).
     const card = readFileSync(new URL("../ui/Card.tsx", import.meta.url), "utf8");
     expect(card).toContain('green: "rounded-t-[26px] rounded-b-lg bg-card-green text-card-green-text"');
   });

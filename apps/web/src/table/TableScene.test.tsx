@@ -174,6 +174,38 @@ describe("TableScene (V4)", () => {
     });
   }
 
+  // C3 (#201, LLD 7 section 7.1a): on the two judging screens the plays come first. The grid puts the screen wrapper in the
+  // row above the table box (the felt and the seat list) in portrait; landscape keeps the table column beside it; the DOM
+  // order is unchanged. Every other screen keeps the table above the screen.
+  test("C3 judgeReveal and judgingWait place the screen above the table; other screens keep the table first", async () => {
+    const cells = (c: HTMLElement) => ({
+      screen: c.querySelector("[data-screen-wrap]")!.className.split(" "),
+      felt: c.querySelector("[data-felt]")!.className.split(" "),
+      list: c.querySelector("[data-seat-list]")!.className.split(" "),
+    });
+    for (const [fixture, screenId] of [["judging__judge", "judgeReveal"], ["judging__player-submitter", "judgingWait"]] as const) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen")).toBe(screenId);
+      const c = cells(v.container);
+      expect([fixture, c.screen.includes("row-start-3"), c.screen.includes("row-start-4")]).toEqual([fixture, true, false]);
+      for (const box of [c.felt, c.list]) {
+        expect([fixture, box.includes("row-start-4"), box.includes("row-start-3")]).toEqual([fixture, true, false]);
+        expect([fixture, box.includes("landscape:row-start-3"), box.includes("landscape:col-start-2")]).toEqual([fixture, true, true]);
+      }
+      // Reading order is unchanged: the felt (aria-hidden) precedes the screen and the seats follow it.
+      const main = v.container.querySelector("main")!;
+      expect([fixture, before(v.container.querySelector("[data-felt]")!, main)]).toEqual([fixture, true]);
+      expect([fixture, before(main, v.container.querySelector("[data-seat-list]")!)]).toEqual([fixture, true]);
+      v.unmount();
+    }
+    for (const fixture of ["submitting__player-unsubmitted", "judging__spectator", "judging__unseatedHost", "paused__judge"]) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      const c = cells(v.container);
+      expect([fixture, c.screen.includes("row-start-4"), c.felt.includes("row-start-3"), c.list.includes("row-start-3")]).toEqual([fixture, true, true, true]);
+      v.unmount();
+    }
+  });
+
   test("reading order helper reads DOM order, not just truth (negative control)", async () => {
     const v = await scene({ n: 5, phase: "PLAYING", audience: "spectator" });
     const main = v.container.querySelector("main")!;
@@ -933,7 +965,7 @@ describe("face-up pool cards are text-free shapes (#197)", () => {
     await waitFor(() => expect(faceUp(v.container)).toHaveLength(texts.length));
     const revealCards = [...v.container.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")];
     expect(revealCards.map((c) => c.getAttribute("data-submission-id"))).toEqual(view.round!.reveal!.map((c) => c.submissionId));
-    expect(revealCards.map((c) => [...c.querySelectorAll("span")].at(-1)!.textContent!)).toEqual(texts);
+    expect(revealCards.map((c) => c.querySelector("[data-card-text]")!.textContent!)).toEqual(texts);
     expect(faceUp(v.container).map((c) => c.textContent)).toEqual(texts.map(() => ""));
     expect(faceUpProblems(faceUp(v.container))).toEqual([]);
     const feltText = v.container.querySelector("[data-felt]")!.textContent ?? "";
@@ -1003,6 +1035,26 @@ describe("motion in the scene (MO14 to MO16)", () => {
     expect(header).not.toBeNull();
     const before = running();
     await press(header, "pointerdown");
+    expect(running()).toBe(before);
+  });
+
+  // #204 T4: the talk trigger lives in the header slot, so tapping it or a key on it, and choosing an emote by pointer or key,
+  // do not skip the running plan.
+  test("MO14 pointerdown and keydown on the talk trigger and on an emote in its sheet do not finish the plan", async () => {
+    const v = await dealing();
+    const trigger = v.container.querySelector<HTMLButtonElement>("[data-talk-trigger]")!;
+    expect(trigger).not.toBeNull();
+    const before = running();
+    expect(before).toBeGreaterThan(0);
+    await press(trigger, "pointerdown");
+    for (const key of ["Enter", " ", "Tab"]) expect((await press(trigger, "keydown", { key })).defaultPrevented).toBe(false);
+    expect(running()).toBe(before);
+    await act(async () => void fireEvent.click(trigger));
+    expect(running()).toBe(before);
+    const emote = v.container.querySelector("dialog [data-talk-emote]")!;
+    expect(emote).not.toBeNull();
+    await press(emote, "pointerdown");
+    for (const key of ["ArrowDown", "Enter", "Escape"]) await press(emote, "keydown", { key });
     expect(running()).toBe(before);
   });
 
@@ -1079,14 +1131,17 @@ describe("motion in the scene (MO14 to MO16)", () => {
     setReduceMotion(false);
   });
 
-  test("MO16 the felt carries an aria-hidden mini green card with the screen's text; the screen's green card stays", async () => {
+  test("MO16 the felt carries an aria-hidden mini green card with the screen's text; the screen's accessible copy is the green line (#205)", async () => {
     const v = await dealing();
     const area = v.container.querySelector("[data-area='green']")!;
     const mini = area.querySelector("[data-felt-green]")!;
     expect(mini.getAttribute("aria-hidden")).toBe("true");
-    const screenGreen = v.container.querySelector("[data-screen] section[aria-label='Green card'] [data-card]")!;
+    const line = v.container.querySelector("[data-screen] [data-green-line]")!;
+    expect(line).not.toBeNull();
     expect(mini.textContent).toContain("the green card");
-    expect(screenGreen.textContent).toContain("the green card");
+    expect(line.textContent).toBe(`Green: ${mini.textContent}`);
+    expect(line.closest("[aria-hidden='true']")).toBeNull();
+    expect(v.container.querySelector("[data-screen] [data-card][data-kind='green']")).toBeNull();
     expect(v.container.querySelectorAll("[data-felt] [data-felt-green]")).toHaveLength(1);
   });
 
@@ -1538,7 +1593,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
 });
 
 // G1 and G2 (#190; LLD 7 section 7.1a): the felt green card uses proportionate density radii inline, wraps anywhere with
-// no clamp or ellipsis at either density, and leaves the screen's accessible GreenCard shape alone (#205 B later).
+// no clamp or ellipsis at either density; the screen's accessible copy is the one-line green line (#205).
 describe("felt green card shape and wrapping (G1, G2, #190)", () => {
   const playing = { phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
   const LONG = ["Dangerously affectionate", "Commitment-phobic", "Forbidden"];

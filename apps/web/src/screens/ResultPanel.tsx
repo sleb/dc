@@ -10,15 +10,18 @@ import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Button } from "../ui/kit";
-import { playerName } from "./roundUi";
 
 /** A loaded result toast's auto-dismiss delay in milliseconds (LLD 7 section 7.1). */
 export const RESULT_TOAST_MS = 3000;
 
+type Player = { id: string; name: string };
+const playerName = (view: { players: readonly Player[] }, id: string | null): string | null => (id === null ? null : view.players.find((p) => p.id === id)?.name ?? null);
+
 /**
- * `bottomInset` is the measured height of the confirm bar, passed by `GameBody` (0 when the screen has none).
+ * `bottomInset` is the measured height of the confirm bar, passed by `GameBody` (0 when the screen has none). `onShown` tells
+ * `GameBody` whether the toast is up, so the page keeps room to scroll what it covers clear of it while it is.
  */
-export function ResultPanel({ bottomInset = 0 }: { bottomInset?: number }) {
+export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number; onShown?: (shown: boolean) => void }) {
   const game = useGameSession();
   const services = useServices();
   const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
@@ -85,6 +88,10 @@ export function ResultPanel({ bottomInset = 0 }: { bottomInset?: number }) {
       if (remaining.current === entry) entry.ms = Math.max(0, left - (services.now() - start));
     };
   }, [active, resolved, held, services]);
+
+  useLayoutEffect(() => {
+    onShown?.(shown);
+  }, [shown, onShown]);
 
   if (!shown) return null;
 

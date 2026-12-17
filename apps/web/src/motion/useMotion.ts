@@ -118,14 +118,15 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
   }, []);
 
   // Skip (LLD 7 Skip): a tap or key finishes the plan and is never prevented or stopped, so the click still lands where the finger was.
-  // The header slot (standings) does not skip, and a keydown a hand card's roving already prevented is the hand's own.
+  // The header slot (the standings strip and the talk trigger with its sheet, #204) does not skip, by pointer or key, and a
+  // keydown a hand card's roving already prevented is the hand's own.
   const inHeader = (e: { target: EventTarget }) => e.target instanceof Element && e.target.closest("[data-scene-header]") !== null;
   return {
     onPointerDownCapture: (e: PointerEvent<HTMLElement>) => {
       if (!inHeader(e)) queue.current?.finish();
     },
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-      if (!e.defaultPrevented) queue.current?.finish();
+      if (!e.defaultPrevented && !inHeader(e)) queue.current?.finish();
     },
   };
 }

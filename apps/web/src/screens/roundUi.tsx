@@ -1,9 +1,8 @@
-// The shared pieces of the round screens (LLD 7 sections 7.2, 7.4 and 9): the green card and the judge line (who has played is on the seats).
+// The shared pieces of the round screens (LLD 7 sections 7.2, 7.4 and 9): the green line and the judge line (who has played is on the seats).
 // Owners only ever come from `players[]`; a round's cards never carry one.
 import type { GameViewLoose } from "@dc/contracts";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { Card } from "../ui/Card";
 
 export type LiveView = Extract<GameViewLoose, { kind: "live" }>;
 export type LivePlayer = Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
@@ -63,14 +62,14 @@ export function JudgeLine({ view }: { view: LiveView }) {
   return name === null ? null : <p data-judge={name}>{t("round.judge", { name })}</p>;
 }
 
+/**
+ * The screen's accessible green copy (#205 ruling B, LLD 7 section 7.1a): one compact line, "Green: {text}", in the screen's
+ * reading order and full contrast; a long phrase wraps. The felt's mini card is the decorative one (aria-hidden).
+ */
 export function GreenCard({ view }: { view: LiveView }) {
   const green = view.round?.green;
   if (!green) return null;
-  return (
-    <section aria-label={t("round.greenCard")}>
-      <Card kind="green" text={green.text} />
-    </section>
-  );
+  return <p data-green-line className="[overflow-wrap:anywhere]">{t("round.greenLine", { text: green.text })}</p>;
 }
 
 type Seat = LiveView["players"][number];

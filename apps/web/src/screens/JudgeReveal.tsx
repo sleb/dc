@@ -42,26 +42,27 @@ export function JudgeReveal() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.cardsIn", { n: reveal.length })}</p>
+      {/* Compact rows (#201): the pitch sits inside its radio, one 44 px target per play, so five plays fit above the bar. */}
       <div role="radiogroup" aria-label={t("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
         {reveal.map((card, i) => (
-          <div key={card.submissionId} className="flex flex-col gap-1">
-            <Card
-              kind="red"
-              text={card.text}
-              submissionId={card.submissionId}
-              interactive
-              selected={selection.selected === card.submissionId}
-              disabled={locked}
-              onSelect={() => selection.select(card.submissionId)}
-              {...roving.item(i)}
-            />
-            {player.settings.variants.pitch && card.pitch !== null && <p className="text-sm text-muted">{card.pitch}</p>}
-          </div>
+          <Card
+            key={card.submissionId}
+            kind="red"
+            compact
+            text={card.text}
+            pitch={player.settings.variants.pitch ? card.pitch : null}
+            submissionId={card.submissionId}
+            interactive
+            selected={selection.selected === card.submissionId}
+            disabled={locked}
+            onSelect={() => selection.select(card.submissionId)}
+            {...roving.item(i)}
+          />
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
-      <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+      <div data-confirm-bar className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         <Button className="[overflow-wrap:anywhere]" disabled={selected === null || locked} onClick={() => void pick()}>
           {selected ? t("round.confirmPick", { text: selected.text }) : t("round.pickPrompt")}
         </Button>

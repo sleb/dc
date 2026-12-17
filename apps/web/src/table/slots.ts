@@ -108,6 +108,8 @@ export const seatHeightCss = (density: Density = "full"): string => rem(density 
  * header (see `MEASURED_1280x720`).
  */
 export const TABLE_BOX_CELL = "tbl col-start-1 row-start-3 justify-self-center landscape:col-start-2";
+/** The same cell under the screen (#201): on the judging screens the plays come first in portrait; landscape keeps the table column. */
+export const TABLE_BOX_CELL_BELOW = "tbl col-start-1 row-start-4 justify-self-center landscape:col-start-2 landscape:row-start-3";
 export const TABLE_BOX_PX = { phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
 /**
  * The green card on the felt (#163): a mini card centred in the table box. At compact density (N 6 to 10) no seat of any viewer
@@ -119,7 +121,7 @@ export const GREEN_AREA_FULL_PX = { w: 56, h: 68 } as const;
 /**
  * The felt green card's corner radii (#190): one proportional rule from the card's own width, rounded to whole px (top 14%,
  * bottom 7%). Full 56 px -> 8/4 px; compact 80 px -> 11/6 px. `TableScene` applies it inline as a border-radius shorthand and the green-flip overlay in `motion/stage.ts` derives the same radii from the measured green box width, so the 400 ms flip never shows the old fixed 26 px top,
- * unlike the screen's accessible Card, which keeps its 26 px top and 12 px bottom arch (#205 B later).
+ * unlike the `Card` pill (26 px top, 12 px bottom), which ResultScene's winning green card keeps; the round screens' accessible copy is the one-line green line (#205).
  */
 export const feltGreenRadius = (width: number) => ({ top: Math.round(width * 0.14), bottom: Math.round(width * 0.07) });
 export const FELT_GREEN_RADIUS = {
@@ -134,16 +136,18 @@ export const POOL_WIDTH = { full: 0.46, compact: 0.72 } as const;
 /** A pool card's height (`h-9`), used by G6's arithmetic. */
 export const POOL_CARD_PX = 36;
 /**
- * Measured, not estimated (#179, re-measured on the final M6 branch after #171 cut the header to the standings strip alone): Chromium
- * through `e2e/a11y.spec.ts` on the real app at the result screen, reading `getBoundingClientRect` of the header, the table, the screen's
- * green card and the #115 result toast. Header 20 px; the green card sits 104 px below the screen's top and is 88 px tall (124 to
- * 212); the 360 px square table column ends at 380 px. The result toast (with a round doc) is 214 px tall and rides above the 192 px
- * confirm bar (inset 208 px), so its top is 298 px from the viewport top: the green card ends 86 px above it.
- * At 390x844 the table is 360 px square with 15 px gutters (#195; 20 to 380), so the green card is 104 px below the box at
- * 484 to 572 and the toast 422 to 636 (unchanged): at scroll 0 the toast covers the whole green card (the toast is fixed and
- * must stay above the sticky bar, so no position avoids this). The invariant is instead that the card can be scrolled clear:
- * scrolled to the top of the viewport it is 0 to 88 px, above the toast (#179).
+ * Measured, not estimated (#179; re-measured for #205 on the M6 branch with the talk trigger in the header, #204): Chromium
+ * through the real app at the result screen of a non-host seat, reading `getBoundingClientRect` of the scene header, the table,
+ * the screen's green line (`[data-green-line]`) and the #115 result toast. `header` is the table's top: the 36 px status row
+ * plus the 44 px standings header (strip and talk trigger), 80 px. At 1280x720 the green line sits 116 px below it (title,
+ * judge line and gaps first) and is one 24 px line (196 to 220); the 360 px square table column ends at 440 px. The result
+ * toast (with a round doc) is 214 px tall and rides above the 192 px confirm bar (inset 208 px), so its top is 298 px from
+ * the viewport top: the green line ends 78 px above it.
+ * At 390x844 the table is 360 px square with 15 px gutters (#195; 80 to 440), so the green line is at 556 to 580 and the
+ * toast 422 to 636: at scroll 0 the toast covers the whole line (the toast is fixed and must stay above the sticky bar, so no
+ * position avoids this). The invariant is instead that the line can be scrolled clear: scrolled to the top of the viewport it
+ * is 0 to 24 px, above the toast (#179).
  */
-export const MEASURED_1280x720 = { header: 20, greenOffset: 104, greenH: 88, toastTop: 298, viewportH: 720 } as const;
-/** The same 390x844 measurement (#179, re-measured for the 360 px box in #195): the screen's green card in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
-export const MEASURED_390x844 = { header: 20, greenTop: 484, greenBottom: 572, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;
+export const MEASURED_1280x720 = { header: 80, lineOffset: 116, lineH: 24, toastTop: 298, viewportH: 720 } as const;
+/** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
+export const MEASURED_390x844 = { header: 80, lineTop: 556, lineBottom: 580, toastTop: 422, toastBottom: 636, toastInset: 208, viewportH: 844 } as const;

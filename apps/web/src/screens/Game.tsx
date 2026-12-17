@@ -26,7 +26,6 @@ import { NeedsLink } from "./NeedsLink";
 import { Over } from "./Over";
 import { Paused } from "./Paused";
 import { Ready } from "./Ready";
-import { ResultPanel } from "./ResultPanel";
 import { SitOut } from "./SitOut";
 import { Submitted } from "./Submitted";
 import { CommandNotice } from "./commandUi";
@@ -43,7 +42,7 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   const game = useContext(GameContext);
   const host = view?.kind === "live" && (view.audience === "host" || (view.audience === "player" && view.you.isHost));
   return (
-    <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4">
+    <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
       {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
@@ -69,6 +68,20 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
   const [barInset, setBarInset] = useState(0);
   const barAnchor = useRef<HTMLDivElement | null>(null);
+  // LLD 7 section 7.1 (#179, #202 fix): once the result toast shows on a screen, the page keeps room for the toast's height
+  // until the screen or round changes, so anything the toast covers can be scrolled clear of it, even on a short page. Once
+  // the toast goes, the room goes too unless the viewport is inside it (#216 review), so the room never moves the screen.
+  const roomKey = `${key}:${view?.kind === "live" ? (view.round?.number ?? 0) : 0}`;
+  const [roomFor, setRoomFor] = useState<string | null>(null);
+  const room = roomFor === roomKey;
+  // The page's height without the room, read as the toast shows.
+  const plain = useRef(0);
+  const onShown = (shown: boolean) => {
+    if (shown && !room) {
+      plain.current = document.documentElement.scrollHeight;
+      setRoomFor(roomKey);
+    } else if (!shown && scrollY + innerHeight <= plain.current) setRoomFor(null);
+  };
 
   // LLD 7 section 9.2: an own action's screen change moves focus to the new heading; a remote change never does, and a
   // remote transition into a waited-on state or a new result is announced once.
@@ -84,8 +97,8 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
-  // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver so a wrapped confirm label or
-  // a slot status grows the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
+  // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver and on scroll so a wrapped
+  // confirm label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
   // is right before the new screen paints.
   useLayoutEffect(() => {
     const bar = barAnchor.current?.parentElement?.querySelector<HTMLElement>("[data-confirm-bar]") ?? null;
@@ -93,17 +106,22 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       setBarInset(0);
       return;
     }
-    // The bar sits inside the screen's bottom padding, so its top is `height + padding` above the viewport edge; measuring
-    // only the height leaves the toast exactly the padding too low (the p-4 on `Screen`).
+    // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): that covers the screen's
+    // bottom padding under a short screen's bar and the in-flow bar of a plays-first screen, which is not on the bottom edge
+    // and moves on scroll. A bar scrolled into the top half leaves the toast on the bottom edge (its cap is under half).
     const measure = () => {
-      const parent = bar.parentElement;
-      const padding = parent === null ? 0 : parseFloat(getComputedStyle(parent).paddingBottom) || 0;
-      setBarInset(Math.ceil(bar.getBoundingClientRect().height + padding));
+      const box = bar.getBoundingClientRect();
+      setBarInset(box.bottom < innerHeight / 2 ? 0 : Math.ceil(innerHeight - box.top));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
-    return () => observer.disconnect();
+    // No resize listener: a width change resizes the bar, and a height-only change leaves a sticky bar's inset as it was.
+    addEventListener("scroll", measure);
+    return () => {
+      observer.disconnect();
+      removeEventListener("scroll", measure);
+    };
   }, [key]);
 
   const loading = (
@@ -150,17 +168,26 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   );
   // The standings strip is the table's header (#159, #171, #192): one mount for every live scene (strip only; Over's
   // ranked list is in the table scene's ResultScene). A view with no live record (loading, departed, unknown) gets none.
-  const header = view?.kind === "live" ? <Standings view={view} /> : undefined;
+  // #204: the talk trigger shares the strip's row, after it in DOM and Tab order; TalkPicker renders nothing where talk is off.
+  const header = view?.kind === "live" ? (
+    <div className="flex flex-wrap items-center justify-between gap-x-2">
+      <Standings view={view} />
+      <TalkPicker key={`${key}:${talkKey}`} />
+    </div>
+  ) : undefined;
+  const table = mode === "table" || (mode === "board-if-view" && view !== null);
+  // With a table, the game body is at least the viewport tall and the scene fills it, so the screen's sticky confirm bar sits
+  // on the viewport's bottom edge even when the screen is short (#202 fix).
+  const fill = table && view?.kind === "live";
   return (
-    <>
+    <div className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
-      <TalkPicker key={`${key}:${talkKey}`} />
       <div hidden ref={barAnchor} />
-      <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)}>{body}</TableScene>
-      {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
-    </>
+      <TableScene header={header} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
+      {key !== null && PANEL_KEYS.has(key) && <Suspense fallback={null}><ResultPanel bottomInset={barInset} onShown={onShown} /></Suspense>}
+    </div>
   );
 }
 
@@ -200,9 +227,11 @@ export function Game({ gameId }: { gameId: string }) {
   );
 }
 
-// The Me screen is its own chunk, like History and the host screens: no first paint needs it (LLD 7 section 10.1).
+// The Me screen, its result toast (Me exports ResultPanel) and the game sheets are their own chunks, like History and the
+// host screens: no first paint needs them (LLD 7 section 10.1). The toast's null fallback matches its hidden-until-seen state.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const MeLive = lazy(() => import("./Me").then((m) => ({ default: m.MeLive })));
+const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 
 export function Me({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);

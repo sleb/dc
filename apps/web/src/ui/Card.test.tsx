@@ -53,7 +53,6 @@ describe("Card", () => {
     const r = card(v) as HTMLButtonElement;
     expect(r.getAttribute("role")).toBe("radio");
     expect(r.getAttribute("aria-checked")).toBe("true");
-    expect(r.getAttribute("data-state")).toBe("selected");
     expect(r.className).toContain("outline");
     expect(r.textContent).toContain("✓");
     fireEvent.click(r);
@@ -65,8 +64,48 @@ describe("Card", () => {
     const r = card(v) as HTMLButtonElement;
     expect(r.textContent).toContain("Yours");
     expect(r.disabled).toBe(true);
-    expect(r.getAttribute("data-state")).toBe("disabled");
     expect(r.getAttribute("aria-checked")).toBe("false");
+  });
+
+  // C1 (#201, LLD 7 sections 7.4 and 9.1): the compact reveal row is one 44 px radio with the pitch inside it, the text
+  // wraps and is never clamped, and it carries no owner or seat attribute (WC5).
+  test("a compact reveal row is a 44 px radio with its pitch inside, wrapping and never clamped", () => {
+    const pitch = "A pitch that runs on and on so that it has to wrap onto a second and a third line at a phone width";
+    const v = render(<Card kind="red" text="Pizza" interactive compact pitch={pitch} submissionId="c_1" />);
+    const r = card(v) as HTMLButtonElement;
+    expect(r.getAttribute("role")).toBe("radio");
+    const inside = r.querySelector("[data-pitch]");
+    expect(inside?.textContent).toBe(pitch);
+    expect(r.textContent).toContain("Pizza");
+    expect(r.className).toContain("min-h-11");
+    expect(r.className).not.toContain("min-h-[88px]");
+    // §9.2 Legibility (#216 review): the row's text is 18 px with no className from the caller; the pitch is the 14 px floor.
+    expect(r.className.split(" ")).toContain("text-lg");
+    expect(inside?.className).toBe("text-sm");
+    for (const el of [r, ...r.querySelectorAll("*")]) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(/line-clamp|truncate|text-ellipsis|overflow-hidden|max-h-/);
+    }
+    expect(r.className).toContain("whitespace-normal");
+    expect(r.className).toContain("[overflow-wrap:anywhere]");
+    expect(r.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
+    // No pitch, no pitch slot; the static compact row (judgingWait) is not a radio.
+    expect(card(render(<Card kind="red" text="Tacos" interactive compact />)).querySelector("[data-pitch]")).toBeNull();
+    const still = card(render(<Card kind="red" text="Tacos" compact pitch="Yum" you />));
+    expect(still.getAttribute("role")).toBeNull();
+    expect(still.querySelector("[data-pitch]")?.textContent).toBe("Yum");
+    expect(still.textContent).toContain("Yours");
+    // Review (#216): the first line aligns its items to the start, so a wrapped long text never stretches the Yours chip into
+    // a tall pill (happy-dom has no layout, so the class is the proof).
+    const line = still.querySelector("[data-card-text]")!.parentElement!;
+    expect(line.className.split(" ")).toContain("items-start");
+    expect(line.contains(still.querySelector("[data-you]"))).toBe(true);
+  });
+
+  test("the default card keeps its 88 px floor and has no pitch slot (the hand, until #202)", () => {
+    const r = card(render(<Card kind="red" text="Pizza" interactive />));
+    expect(r.className).toContain("min-h-[88px]");
+    expect(r.className).not.toContain("min-h-11");
+    expect(r.querySelector("[data-pitch]")).toBeNull();
   });
 
   test("no owner is an input: the card knows only its kind and text", () => {

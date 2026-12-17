@@ -35,6 +35,28 @@ describe("GameBody", () => {
     expect(scene(departed)).toBe(false);
   });
 
+  // #204 T1 (LLD 7 section 7.1a): the talk trigger sits in the table header after the standings strip, in DOM and so in Tab
+  // order, on every talk screen; never in the felt or the seat list, and no part of the picker comes before the scene.
+  test("T1 the talk trigger is in the table header after the standings strip on every talk screen", async () => {
+    const FOLLOWS = Node.DOCUMENT_POSITION_FOLLOWING;
+    for (const [fixture, key] of [["writing__player-writer", "write"], ["writing__player-finished", "ready"], ["submitting__player-unsubmitted", "hand"], ["submitting__player-submitted", "submitted"], ["submitting__judge", "judgeWait"], ["judging__judge", "judgeReveal"], ["judging__player-submitter", "judgingWait"], ["submitting__player-sitting-out", "sitOut"], ["paused__judge", "paused"]] as const) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      expect({ fixture, screen: screen(v) }).toEqual({ fixture, screen: key });
+      const c = v.container;
+      const trigger = c.querySelector("[data-talk-trigger]")!;
+      const scene = c.querySelector("[data-table-scene]")!;
+      const header = c.querySelector("[data-scene-header]");
+      const strip = c.querySelector("[data-standings]")!;
+      expect({ fixture, found: trigger !== null && scene !== null && strip !== null }).toEqual({ fixture, found: true });
+      expect({ fixture, inHeader: header !== null && header.contains(trigger) }).toEqual({ fixture, inHeader: true });
+      expect({ fixture, afterStrip: Boolean(strip.compareDocumentPosition(trigger) & FOLLOWS) }).toEqual({ fixture, afterStrip: true });
+      expect({ fixture, inTable: trigger.closest("[data-felt], [data-seat-list]") !== null }).toEqual({ fixture, inTable: false });
+      const ahead = [...c.querySelectorAll("[data-talk-picker]")].filter((el) => Boolean(el.compareDocumentPosition(scene) & FOLLOWS) && !el.contains(scene));
+      expect({ fixture, ahead: ahead.length }).toEqual({ fixture, ahead: 0 });
+      v.unmount();
+    }
+  });
+
   test("a skeleton until the first view, with a retry card after 10 s", async () => {
     const v = await renderGame(<GameBody gameId="g" slowAfterMs={20} />, null);
     expect(screen(v)).toBe("game");
@@ -181,9 +203,10 @@ describe("GameBody", () => {
     expect(region()?.textContent).toBe("");
   });
 
-  // V2 (#115 cross-step review): GameBody measures the live confirm bar with a ResizeObserver and feeds the toast's inset,
-  // so a wrapped label or the slot status cannot be covered. Re-queried on the screen key, 0 when there is no bar.
-  test("T7/V2 the toast inset follows the confirm bar's measured height and re-queries it", async () => {
+  // V2 (#115 cross-step review): GameBody measures the live confirm bar with a ResizeObserver and on scroll and feeds the
+  // toast's inset, so a wrapped label, the slot status or an in-flow bar cannot be covered. Re-queried on the screen key, 0
+  // when there is no bar.
+  test("T7/V2 the toast inset follows the confirm bar's measured top and re-queries it", async () => {
     const realResizeObserver = globalThis.ResizeObserver;
     class FakeResizeObserver {
       static all: FakeResizeObserver[] = [];
@@ -212,11 +235,21 @@ describe("GameBody", () => {
       const observer = FakeResizeObserver.all.find((o) => o.observed.includes(bar));
       expect(observer).toBeDefined();
 
-      bar.getBoundingClientRect = () => ({ height: 112 }) as DOMRect;
-      // The bar sits inside the screen's bottom padding, so the inset is the bar's height plus that padding.
-      bar.parentElement!.style.paddingBottom = "16px";
+      // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): a bar above the screen's
+      // bottom padding, or in flow above the bottom edge on a plays-first screen, holds the toast above it.
+      const h = window.innerHeight;
+      let at = { top: h - 128, bottom: h - 16 };
+      bar.getBoundingClientRect = () => at as DOMRect;
       await act(async () => observer!.fire());
       expect(layer.style.getPropertyValue("--result-inset")).toBe("128px");
+      // The bar moves on scroll without resizing, so a scroll re-measures it.
+      at = { top: h - 300, bottom: h - 232 };
+      await act(async () => void window.dispatchEvent(new Event("scroll")));
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("300px");
+      // A bar scrolled into the top half leaves the toast on the bottom edge, below it, rather than pushed off the top.
+      at = { top: 40, bottom: 108 };
+      await act(async () => void window.dispatchEvent(new Event("scroll")));
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("0px");
 
       // A screen with no bar re-queries to 0 rather than keeping the previous height.
       const submitted = parsed("submitting__player-submitted");

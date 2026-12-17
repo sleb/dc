@@ -361,6 +361,31 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
   });
 
+  // C2 (#201, LLD 7 section 7.4): both judging screens draw compact rows in reveal order with each pitch inside its row (the
+  // judge's radio), and with Pitch off no pitch is drawn.
+  test("C2 judgeReveal and judgingWait draw compact rows in reveal order, each pitch inside its row", async () => {
+    for (const name of ["judging__judge", "judging__player-submitter"]) {
+      const v = await render(name);
+      const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+      const reveal = view.round!.reveal!;
+      expect([name, revealIds(v)]).toEqual([name, reveal.map((c) => c.submissionId)]);
+      const rows = revealCards(v);
+      expect([name, rows.every((r) => r.className.split(" ").includes("min-h-11"))]).toEqual([name, true]);
+      expect([name, rows.map((r) => r.querySelector("[data-pitch]")?.textContent ?? null)]).toEqual([name, reveal.map((c) => c.pitch)]);
+      expect([name, reveal.some((c) => c.pitch !== null)]).toEqual([name, true]);
+      // No pitch is drawn outside a row.
+      const loose = [...v.container.querySelectorAll("[data-pitch]")].filter((p) => p.closest("[data-card]") === null);
+      expect([name, loose.length]).toEqual([name, 0]);
+      if (name === "judging__judge") expect(rows.every((r) => r.getAttribute("role") === "radio")).toBe(true);
+
+      const off = { ...view, version: 10, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: false } } };
+      await v.push({ ...parsed(name), version: 10, view: off } as ViewDocLoose);
+      expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
+      for (const c of reveal) if (c.pitch !== null) expect([name, v.container.textContent!.includes(c.pitch)]).toEqual([name, false]);
+      v.unmount();
+    }
+  });
+
   test("V9 the reveal is a roving radio group: one tab stop; an arrow moves focus only; the pick survives a remote view", async () => {
     const v = await render("judging__judge");
     const radios = () => v.getAllByRole("radio") as HTMLButtonElement[];
@@ -621,6 +646,54 @@ describe("no aggregate progress, seats carry the status (#172)", () => {
       expect([name, seats.length > 0, seats.every((s) => (s.getAttribute("data-density") ?? "full") === density)]).toEqual([name, true, true]);
       v.unmount();
     }
+  });
+});
+
+// #205 ruling B (LLD 7 section 7.1a): on the table screens the accessible green copy is one compact line, "Green: {text}", in
+// the screen's reading order (after the judge line, before the hand or the plays), in full contrast, never clamped. The felt's
+// mini card stays decorative; ResultScene keeps its green Card (C5: "the result for the last resolved round is in the scene" in Over).
+describe("the green line (#205 C1, C2)", () => {
+  const FIXTURES: [string, string][] = [
+    ["submitting__player-unsubmitted", "hand"], ["submitting__player-submitted", "submitted"], ["submitting__judge", "judgeWait"],
+    ["judging__judge", "judgeReveal"], ["judging__player-submitter", "judgingWait"], ["submitting__player-sitting-out", "sitOut"],
+    ["paused__judge", "paused"], ["submitting__spectator", "board"],
+  ];
+  const FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+
+  for (const [name, expected] of FIXTURES) {
+    test(`C1 ${name}: one <p data-green-line> reading "Green: {text}", whole, full contrast, with no card banner`, async () => {
+      const v = await render(name);
+      expect([name, screen(v)]).toEqual([name, expected]);
+      const main = v.container.querySelector("[data-screen]")!;
+      const lines = [...main.querySelectorAll<HTMLElement>("[data-green-line]")];
+      expect([name, lines.length]).toEqual([name, 1]);
+      const line = lines[0]!;
+      expect(line.tagName).toBe("P");
+      expect(line.textContent).toBe(`Green: ${live(name).round!.green.text}`);
+      expect(line.querySelector("[data-card]")).toBeNull();
+      const classes = [line, ...line.querySelectorAll("*")].map((el) => el.getAttribute("class") ?? "").join(" ");
+      for (const banned of ["truncate", "line-clamp", "text-ellipsis", "text-muted", "whitespace-nowrap"]) expect([name, banned, classes.includes(banned)]).toEqual([name, banned, false]);
+      expect([name, main.querySelectorAll("section[aria-label='Green card']").length]).toEqual([name, 0]);
+      expect([name, main.querySelectorAll("[data-card][data-kind='green']").length]).toEqual([name, 0]);
+      expect([name, v.container.querySelectorAll("[data-screen] [data-card] [data-green-line], [data-green-line] [data-card]").length]).toEqual([name, 0]);
+    });
+
+    test(`C2 ${name}: the line follows the judge line and precedes the hand or the plays`, async () => {
+      const v = await render(name);
+      const main = v.container.querySelector("[data-screen]")!;
+      const line = main.querySelector("[data-green-line]");
+      expect([name, line !== null]).toEqual([name, true]);
+      const judge = main.querySelector("[data-judge]");
+      if (judge !== null) expect([name, "after judge", Boolean(judge.compareDocumentPosition(line!) & FOLLOWING)]).toEqual([name, "after judge", true]);
+      const next = main.querySelector("[role='radiogroup'], [data-submission-id]");
+      if (expected === "hand" || expected === "judgeReveal" || expected === "judgingWait") expect([name, "has plays or hand", next !== null]).toEqual([name, "has plays or hand", true]);
+      if (next !== null) expect([name, "before plays", Boolean(line!.compareDocumentPosition(next) & FOLLOWING)]).toEqual([name, "before plays", true]);
+    });
+  }
+
+  test("C1 the line renders nothing without a round", async () => {
+    const v = await render("lobby__spectator");
+    expect(v.container.querySelector("[data-green-line]")).toBeNull();
   });
 });
 
