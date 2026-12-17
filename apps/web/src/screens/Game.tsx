@@ -150,13 +150,18 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   );
   // The standings strip is the table's header (#159, #171, #192): one mount for every live scene (strip only; Over's
   // ranked list is in the table scene's ResultScene). A view with no live record (loading, departed, unknown) gets none.
-  const header = view?.kind === "live" ? <Standings view={view} /> : undefined;
+  // #204: the talk trigger shares the strip's row, after it in DOM and Tab order; TalkPicker renders nothing where talk is off.
+  const header = view?.kind === "live" ? (
+    <div className="flex flex-wrap items-center justify-between gap-x-2">
+      <Standings view={view} />
+      <TalkPicker key={`${key}:${talkKey}`} />
+    </div>
+  ) : undefined;
   return (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
-      <TalkPicker key={`${key}:${talkKey}`} />
       <div hidden ref={barAnchor} />
       <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}

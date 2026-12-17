@@ -26,21 +26,30 @@ async function expectPlaysFirst(page: Page, rows: string, label: string): Promis
 /** E3: Tab from the top of the page reaches the first reveal row through nothing in the table, in visual order. */
 async function expectTabOrder(page: Page): Promise<void> {
   await top(page);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  const path: Array<{ inTable: boolean; y: number; radio: boolean }> = [];
+  // A screen change focuses its title, and a blur leaves Chromium's sequential-navigation start point there (after the
+  // header), so focus the body first: the next Tab is the page's first stop.
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute("tabindex");
+  });
+  const path: Array<{ inTable: boolean; y: number; radio: boolean; talk: boolean }> = [];
   for (let i = 0; i < 30; i++) {
     await page.keyboard.press("Tab");
     const at = await page.evaluate((table) => {
       const el = document.activeElement as HTMLElement | null;
       if (el === null || el === document.body) return null;
       const box = el.getBoundingClientRect();
-      return { inTable: el.closest(table) !== null, y: box.top + window.scrollY, radio: el.matches('[data-screen="judgeReveal"] [role="radio"]') };
+      return { inTable: el.closest(table) !== null, y: box.top + window.scrollY, radio: el.matches('[data-screen="judgeReveal"] [role="radio"]'), talk: el.matches("[data-talk-trigger]") };
     }, TABLE);
     if (at === null) continue;
     path.push(at);
     if (at.radio) break;
   }
   expect(path.at(-1)?.radio, "Tab reaches a reveal row").toBe(true);
+  // #204: the talk trigger is a real stop in the header, before the reveal rows.
+  expect(path.some((p) => p.talk), "Tab stops on the talk trigger before the reveal rows").toBe(true);
   expect(path.filter((p) => p.inTable), "no table stop before the reveal rows").toEqual([]);
   const ys = path.map((p) => Math.round(p.y));
   expect(ys, "Tab order follows the visual order").toEqual([...ys].sort((a, b) => a - b));

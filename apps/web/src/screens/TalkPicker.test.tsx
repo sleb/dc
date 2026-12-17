@@ -55,8 +55,14 @@ describe("table talk picker (#168 V6)", () => {
 
   // #204 T2: a compact ghost trigger (content width, bordered), still a native 44 px button with the same names.
   test("T2 the trigger is a compact ghost button: no bg-fg, no w-full, bordered, 44 px", async () => {
-    for (const [fixture, name] of [["writing__player-writer", "Say something"], ["submitting__player-unsubmitted", "You said: Nice"]] as const) {
-      const v = await renderGame(<GameBody gameId={G} />, fixture);
+    for (const [fixture, name] of [["writing__player-writer", "Say something"], ["writing__player-writer", "You said: Wow"]] as const) {
+      const v = await renderGame(<GameBody gameId={G} />, name === "Say something" ? fixture : null);
+      if (name !== "Say something") {
+        const doc = parsed(fixture);
+        const live = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+        const talked: typeof live = { ...live, version: live.version + 1, players: live.players.map((p) => (p.id === live.you.playerId ? { ...p, talk: "Wow" } : p)) };
+        await v.push({ ...doc, version: talked.version, view: talked } as ViewDocLoose);
+      }
       const trigger = triggerOf(v.container)!;
       const classes = trigger.className.split(/\s+/);
       expect({ fixture, bg: classes.includes("bg-fg"), wide: classes.includes("w-full") }).toEqual({ fixture, bg: false, wide: false });
