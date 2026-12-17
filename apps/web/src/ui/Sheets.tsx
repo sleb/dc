@@ -24,7 +24,7 @@ export function ShareSheet({ gameId, roomCode, onClose = closeSheet }: { gameId:
       <p>{h("share.link")} <span className="break-all">{url}</span></p>
       <Note>{h("share.linkLife")}</Note>
       <CopyButton text={url} label={h("share.copyLink")} />
-      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{h("share.share")}</Button>}
+      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{t("share.share")}</Button>}
       <Button look="ghost" onClick={onClose}>{h("share.close")}</Button>
     </Dialog>
   );

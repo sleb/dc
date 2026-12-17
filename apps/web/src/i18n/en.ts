@@ -109,6 +109,7 @@ export const en = {
   "players.one": "{n} player",
   "players.other": "{n} players",
   "share.code": "Room code",
+  "share.share": "Share invite",
   "home.code": "Room code",
   "home.join": "Join game",
   "home.games": "Your games",

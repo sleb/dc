@@ -1,5 +1,6 @@
 // The shared pieces of the round screens (LLD 7 sections 7.2, 7.4 and 9): the green line and the judge line (who has played is on the seats).
 // Owners only ever come from `players[]`; a round's cards never carry one.
+import type { ReactNode } from "react";
 import type { GameViewLoose } from "@dc/contracts";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
@@ -31,7 +32,7 @@ export function nameList(names: readonly string[]): string {
  * instead of the count (review 4867772748); otherwise the count stays and each is named. The viewer's own seat is never one of them (cross-step review
  * 4868049283): if the viewer is the only one writing and that covers `needed`, the line is "Waiting for you to finish writing".
  */
-export function PauseReason({ view, writer }: { view: LiveView; writer: boolean }) {
+export function PauseReason({ view, writer, action }: { view: LiveView; writer: boolean; action?: ReactNode }) {
   const pause = view.pause;
   if (pause === null) return null;
   const self = view.audience === "player" ? view.you.playerId : null;
@@ -40,20 +41,19 @@ export function PauseReason({ view, writer }: { view: LiveView; writer: boolean 
   const onlyYou = writers.length === 0 && writing.length > 0 && pause.needed <= 1;
   const covered = writers.length > 0 && writers.length >= pause.needed;
   const resume = pause.cause === "too_few_active" ? "pause.resumeActive" : pause.cause === "too_few_seated" ? (writer ? "pause.resumeSeated" : "pause.resumeSeatedWatch") : null;
+  const reason = onlyYou ? t("pause.waitingYou") : covered ? t("pause.waitingWriters", { names: nameList(writers) }) : pause.needed === 1 ? t("pause.needOne") : t("pause.needMany", { n: pause.needed });
   return (
-    <>
-      {onlyYou ? (
-        <p>{t("pause.waitingYou")}</p>
-      ) : covered ? (
-        <p>{t("pause.waitingWriters", { names: nameList(writers) })}</p>
-      ) : (
-        <>
-          <p>{pause.needed === 1 ? t("pause.needOne") : t("pause.needMany", { n: pause.needed })}</p>
-          {writers.map((name) => <p key={name}>{t("pause.writing", { name })}</p>)}
-        </>
-      )}
-      {resume !== null && <p>{t(resume)}</p>}
-    </>
+    <div data-pause-banner className="flex gap-3 rounded-lg border border-muted bg-tile p-3">
+      <svg data-pause-glyph aria-hidden="true" focusable="false" width="20" height="20" fill="currentColor" className="shrink-0 text-danger">
+        <path d="M5 3h3.5v14H5zM11.5 3H15v14h-3.5z" />
+      </svg>
+      <div className="flex flex-col gap-1">
+        <p><strong>{reason}</strong></p>
+        {!onlyYou && !covered && writers.map((name) => <p key={name}>{t("pause.writing", { name })}</p>)}
+        {resume && <p>{t(resume)}</p>}
+        {!onlyYou && !covered && action}
+      </div>
+    </div>
   );
 }
 

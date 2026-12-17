@@ -97,7 +97,6 @@ const COPY = {
   "share.link": "Invite link",
   "share.linkLife": "Never expires.",
   "share.copyLink": "Copy invite link",
-  "share.share": "Share invite",
   "share.close": "Open the lobby",
   "link.copy": "Copy personal link",
   "link.share": "Share personal link",
