@@ -7,7 +7,7 @@
 import { t } from "../i18n/t";
 import type { LiveView } from "./roundUi";
 
-/** The compact band: the viewer's points and the target, or the target alone without a seat; the round when there is one. */
+/** The compact band: the viewer's points and the target, or the target alone without a seat; the round when there is one. `className` lets Game grow it in the header row while Me keeps a plain block. */
 export function Standings({ view, className }: { view: LiveView; className?: string }) {
   const player = view.audience === "player";
   const mine = player ? view.players.find((p) => p.id === view.you.playerId) : undefined;

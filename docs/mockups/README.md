@@ -170,3 +170,9 @@ top line with a side-by-side action row beneath; buttons show the short visible 
 the full "Reissue link for {name}" and "Remove {name}" accessible names via `aria-label`, names wrap with
 `[overflow-wrap:anywhere]` and no `break-all`, and the back link is a 44 px target. The mockup frames remain proposals and
 still show the earlier rows; LLD 7 wins on any disagreement.
+**Standings HUD band (#207).** The live header standings band is implemented from the mockup's HUD: a tinted band
+(`--color-tile`, 6 by 14 px padding) with monospaced 11 px labels and 13 px emphasized values, three visible slots
+("Round {n}" only when a round exists, "First to {target}", and "You {score} of {target}" or "Watching") and a
+scheme-aware own-score accent (`#1B6B3A` light / `#8FD3A7` dark); the exact accessible one-line copy stays in the
+`sr-only` `<p data-standings-strip>`, and the visible HUD is `aria-hidden`. The existing mockup frames and
+`preview/m6-table-ui-*.png` renders predate the band; LLD 7 wins on any disagreement.
