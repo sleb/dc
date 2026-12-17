@@ -968,7 +968,7 @@ Gates and failures: `CLIENT_OUTDATED` "Update required" (reload); `unauthenticat
 | Service worker | 40 KB | same |
 | CSS | 20 KB | same |
 
-**Where the entry stands.** Measured on a clean build with `rm -rf apps/web/dist && bun run build:web && bun scripts/check-web-size.ts`, the entry is **300,203 B**, 203 B over the cap, so `check-web-size` fails: index script 282,202 B, `kit` 11,204 B, `storage` 416 B, CSS 5,907 B, `index.html` 474 B. How the overage is paid for, or whether the cap moves, is open. Clean runs agree, but the absolute figure moves by up to a few hundred bytes between build machines, so treat the headroom as approximate. Any web change that adds entry code has to pay for itself; the cap has never been raised.
+**Where the entry stands.** Measured on a clean build with `rm -rf apps/web/dist && bun run build:web && bun scripts/check-web-size.ts`, the entry is **300,230 B**, 230 B over the cap, so `check-web-size` fails: index script 282,207 B, `kit` 11,204 B, `storage` 416 B, CSS 5,926 B, `index.html` 477 B. How the overage is paid for, or whether the cap moves, is open. Clean runs agree, but the absolute figure moves by up to a few hundred bytes between build machines, so treat the headroom as approximate. Any web change that adds entry code has to pay for itself; the cap has never been raised.
 
 **How the entry is paid for.** In order of preference:
 
