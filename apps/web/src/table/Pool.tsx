@@ -2,7 +2,7 @@
 // while submitting and face-up in reveal order while judging, or the winning card of the last result. Decorative: the felt is
 // aria-hidden, so nothing here is read out. #197: face-up cards are text-free red shapes with an empty CSS-only mark; the
 // screen's reveal list carries the words. It stays inside the entry: a lazy split measured 2 KB worse (Vite de-merged shared
-// chunks and modulepreloaded them), and the entry is 299,978 B against 300 KB (LLD 7 section 10.1, #194/#196/#197). `Pool.tsx`
+// chunks and modulepreloaded them), and the entry is 299,961 B against 300 KB (LLD 7 section 10.1, #194/#196/#197). `Pool.tsx`
 // and `ResultScene.tsx` are the two allowlisted parts of `table/` that read the game store, and only for `rounds/{resolved}`.
 import { useGame } from "../game/GameSession";
 import type { PoolCard } from "./selectTable";

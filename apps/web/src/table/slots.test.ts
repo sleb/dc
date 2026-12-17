@@ -434,6 +434,15 @@ describe("geometry (V7, #179)", () => {
 
 // #197 (LLD 7 section 7.1a): face-up felt pool cards are text-free red shapes; the pool/green/box geometry stays pinned.
 describe("face-up pool cards source guard and geometry pin (#197)", () => {
+  // Composed rather than spelled literally so Tailwind's scanner does not emit dead utility rules into the entry CSS (#197 review).
+  const LINE_CLAMP = ["line", "clamp"].join("-");
+  const LINE_CLAMP_5 = `${LINE_CLAMP}-5`;
+  const TEXT_PREFIX = ["text-", "["].join("");
+  const LEADING_PREFIX = ["leading-", "["].join("");
+  const TEXT_7 = `${TEXT_PREFIX}7px]`;
+  const LEADING_8 = `${LEADING_PREFIX}8px]`;
+  const P_05 = ["p-", "0.5"].join("");
+  const P_ARB = ["p-", "["].join("");
   const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
   const faceUpConst = (source: string): string => /const FACE_UP = ([^;]+);/.exec(source)?.[1] ?? "";
   const faceUpBranch = (source: string): string => {
@@ -448,11 +457,11 @@ describe("face-up pool cards source guard and geometry pin (#197)", () => {
     if (faceUp === "") problems.push("no FACE_UP");
     if (branch === "") problems.push("no face-up branch");
     if (!faceUp.includes("CARD")) problems.push("FACE_UP lacks CARD");
-    for (const old of ["line-clamp", "overflow-hidden", "overflow-wrap", "truncate", "text-[", "leading-[", "p-0.5", "p-["]) if (faceUp.includes(old)) problems.push(old);
+    for (const old of [LINE_CLAMP, "overflow-hidden", "overflow-wrap", "truncate", TEXT_PREFIX, LEADING_PREFIX, P_05, P_ARB]) if (faceUp.includes(old)) problems.push(old);
     if (!branch.includes('data-pool-card={card.submissionId}')) problems.push("pool card hook");
     if (!branch.includes("className={FACE_UP}")) problems.push("FACE_UP class");
     if (/\{card\.(?!submissionId\})/.test(branch)) problems.push("card field in face-up branch");
-    if (branch.includes("line-clamp")) problems.push("line-clamp");
+    if (branch.includes(LINE_CLAMP)) problems.push(LINE_CLAMP);
     if (!/<span[^>]*aria-hidden="true"[^>]*className="[^"]*bg-card-red-text[^"]*"[^>]*\/>/.test(branch)) problems.push("empty mark");
     if (branch.includes("WINNER") || branch.includes("data-result-card")) problems.push("result branch mixed in");
     return problems;
@@ -463,9 +472,9 @@ describe("face-up pool cards source guard and geometry pin (#197)", () => {
     expect(guardFaceUp(source)).toEqual([]);
     expect(source).toContain("const WINNER = ");
     expect(source).toContain("data-result-card={result.submissionId}");
-    const oldMarkup = `{cards.length > 0 ? cards.map((card) => (<div key={card.submissionId} data-pool-card={card.submissionId} className={FACE_UP}><span className="line-clamp-5">{card.text}</span></div>)) : Array.from({ length: faceDown }, (_, i) => <div key={i} />)}`;
-    expect(guardFaceUp(`const FACE_UP = \`\${CARD} overflow-hidden p-0.5 text-[7px] leading-[8px] text-card-red-text\`;\n${oldMarkup}`)).toEqual(expect.arrayContaining([
-      "overflow-hidden", "p-0.5", "text-[", "leading-[", "card field in face-up branch", "line-clamp", "empty mark",
+    const oldMarkup = `{cards.length > 0 ? cards.map((card) => (<div key={card.submissionId} data-pool-card={card.submissionId} className={FACE_UP}><span className="${LINE_CLAMP_5}">{card.text}</span></div>)) : Array.from({ length: faceDown }, (_, i) => <div key={i} />)}`;
+    expect(guardFaceUp(`const FACE_UP = \`\${CARD} overflow-hidden ${P_05} ${TEXT_7} ${LEADING_8} text-card-red-text\`;\n${oldMarkup}`)).toEqual(expect.arrayContaining([
+      "overflow-hidden", P_05, TEXT_PREFIX, LEADING_PREFIX, "card field in face-up branch", LINE_CLAMP, "empty mark",
     ]));
   });
 

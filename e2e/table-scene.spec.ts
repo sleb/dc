@@ -784,7 +784,7 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
 // player writes ten long single-word cards so the old 24x36 px clipped-text case is exercised on every revealed card. The
 // screen's reveal list keeps every full text, N=4 clears the green area and every seat (G6), N=10 keeps the unchanged
 // compact pool box, axe passes in both schemes, and viewport plus pool close-up screenshots are attached for the slice-gate
-// human eye check (no pixel-diff gate). Written red at the base (the face-up pool card renders a line-clamp-5 text span);
+// human eye check (no pixel-diff gate). Written red at the base (the face-up pool card renders a clamped text span);
 // Chromium is the slice gate.
 const LONG_CARD_TOKENS = Array.from({ length: 10 }, (_, i) => `Supercalifragilisticexpialidocious${String.fromCharCode(97 + i)}`);
 
@@ -821,12 +821,15 @@ async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>
   for (const p of pages) await writeLongCards(p);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
   // Every non-judge plays their first long-word card; the last play moves the round to judging.
+  let plays = 0;
   for (const p of pages) {
     if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
     await p.locator('[data-screen="hand"] [role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
     await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    plays += 1;
   }
+  expect(plays, `N=${n} non-judge plays`).toBe(n - 1);
   let observer: Page | undefined;
   await expect
     .poll(async () => {
@@ -885,6 +888,7 @@ async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>
   expect((read.pool.top + read.pool.bottom) / 2, `N=${n} pool top centre`).toBeCloseTo(read.felt.top + POOL_TOP[density] * read.felt.height, 0);
   expect(read.pool.height, `N=${n} pool height`).toBeCloseTo(36, 0);
   if (n === 4) {
+    expect(read.seats, "N=4 seats measured for clearance").toHaveLength(n);
     const overlaps = (a: typeof read.pool, b: typeof read.pool) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
     expect(overlaps(read.pool, read.green), `N=4 pool clears the green area`).toBe(false);
     for (const [i, seat] of read.seats.entries()) expect(overlaps(read.pool, seat), `N=4 pool clears seat ${i}`).toBe(false);
