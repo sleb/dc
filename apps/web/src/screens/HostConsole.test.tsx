@@ -77,6 +77,14 @@ describe("HostConsole access and contents", () => {
     expect(v.container.textContent).not.toContain("150 red cards written");
   });
 
+  test("H2 an unknown pack id reads Unknown pack, never Family or Adult", async () => {
+    const lobby = await host("lobby__host");
+    await lobby.push(withView("lobby__host", (view) => ({ ...view, settings: { ...view.settings, pack: "mystery" } }), 60));
+    expect(lobby.getByText("Content pack: Unknown pack")).toBeDefined();
+    expect(lobby.container.textContent).not.toContain("Content pack: Family");
+    expect(lobby.container.textContent).not.toContain("Content pack: Adult");
+  });
+
   test("H2 turning the lobby filter on resets the pack to Family in the same patch", async () => {
     const lobby = await host("lobby__host");
     await lobby.push(withView("lobby__host", (view) => ({ ...view, settings: { ...view.settings, profanity: "off", pack: "adult" } }), 60));
