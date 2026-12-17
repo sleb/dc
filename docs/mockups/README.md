@@ -146,7 +146,7 @@ width (full 164 by 38 px, compact 112 by 64 px, both 6 px/6 px text with `leadin
 the calibrated 80-codepoint worst case (emoji/wide, long single-word and ordinary multi-word text) with
 `[overflow-wrap:anywhere]` alone and no `break-all`, clamp, truncate or overflow-hidden; ordinary words stay whole and
 redacted winning plays show `[card removed]`. It keeps `[data-result-card]` on the animated card and the unchanged 500 ms
-`winnerLift`, including when the round doc arrives after the raised view (the deferred result motion plays once);
+`winnerLift`, including when the round doc arrives after the raised view (the deferred full result step — lift and tick, plus owner/burst on FINISHED — plays once; a skip before the doc clears it);
 screen reveal text, the result toast accessible copy, reveal order, keys, anonymity, result-layer hooks,
 green/pool/box constants and full-density G6 are unchanged, while compact green-area overlap remains the documented 6.12
 limitation. The mockup frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier result
@@ -157,7 +157,8 @@ card; LLD 7 wins on any disagreement.
 transform-only to the viewer's hand card; the scaled node carries no border/rounded classes (Q2 amended in review) so the
 non-uniform end scale cannot distort a border or corner radius. The mockup's deal frame draws small card backs flying from
 the deck to the viewer's seat; that frame remains a proposal and LLD 7 wins. The 24×36 backs sitting over the green area
-during the 400 ms green flip (flights are created at plan start with `fill: "backwards"`) is accepted, and the existing
+through the ~650 ms from plan start (250 ms scene fade plus 400 ms green flip; visible from plan start, 250 ms before the
+flip starts; flights are created at plan start with `fill: "backwards"`) is accepted, and the existing
 80 ms stagger, 240 ms duration and skip/reduced-motion rules are unchanged. The mockup frames and
 `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier deal frame; LLD 7 wins on any disagreement.
 

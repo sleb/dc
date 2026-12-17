@@ -5,11 +5,12 @@
 // places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px borderless solid-red face-down back
 // centred in the measured green area (or the above-card fallback) and grow transform-only to cover the measured hand-card box;
 // the scaled node carries `bg-card-red` with no border/rounded classes (Q2 amended in review, so end-scale distortion is gone),
-// and because nodes are created at plan start with `fill: "backwards"`, they sit small over the preceding green flip (Q3
-// accepted). Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled
-// or finished animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected:
-// happy-dom has neither WAAPI nor layout. This file rides the lazy `stage` chunk (3,771 B gzip) and reuses existing class
-// tokens, so the measured clean entry (check-web-size.ts, two runs) is 299,986 B with unchanged CSS.
+// and because nodes are created at plan start with `fill: "backwards"`, they sit small over the green area through the ~650 ms
+// from plan start (250 ms scene fade + 400 ms green flip; visible from plan start, 250 ms before the flip starts; Q3 accepted).
+// Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
+// animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
+// has neither WAAPI nor layout. This file rides the lazy `stage` chunk (3,769 B gzip) and reuses existing class tokens, so the
+// measured clean entry (check-web-size.ts, two runs) is 299,979 B with unchanged CSS.
 import { feltGreenRadius } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
@@ -138,7 +139,8 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         if (box === null || !SHOWN(box)) continue;
         // #199: the node is the 24x36 face-down pool-card back centred in the measured green area (or just above the card when
         // the green area has no box), then grows transform-only to cover the measured hand-card box. It sits small over the
-        // preceding green flip during its backwards fill (Q3 accepted). No layout property is tweened (A5).
+        // green area through the ~650 ms before the deal step (250 ms scene fade + 400 ms green flip; visible from plan start)
+        // during its backwards fill (Q3 accepted). No layout property is tweened (A5).
         const from = greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 };
         const to = centre(box);
         const node = flight("flight", "deal", { left: from.x - DEAL_BACK.w / 2, top: from.y - DEAL_BACK.h / 2, width: DEAL_BACK.w, height: DEAL_BACK.h }, DEAL_BACK.className);
