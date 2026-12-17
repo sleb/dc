@@ -165,9 +165,12 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       // measured inset let the toast cover the action (the defect this check caught).
       await resultPage!.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await expect(bar, `the confirm bar (${scheme})`).toBeInViewport();
-      const barBox = await bar.boundingBox();
-      expect(barBox, `the confirm bar box (${scheme})`).not.toBeNull();
-      expect(intersects(toastBox!, barBox!), `the toast covers the confirm bar (${scheme})`).toBe(false);
+      // The toast follows the bar's real top on scroll (#216 review), so both boxes are read at this scroll, once the scroll's
+      // re-measure has landed.
+      await expect.poll(async () => {
+        const [t, b] = await Promise.all([result.boundingBox(), bar.boundingBox()]);
+        return t !== null && b !== null && !intersects(t, b) ? "clear" : `toast ${JSON.stringify(t)} bar ${JSON.stringify(b)}`;
+      }, { message: `the toast covers the confirm bar (${scheme})` }).toBe("clear");
       if (scheme === "dark") {
         screenTop = before;
         await resultPage!.evaluate(() => window.scrollTo(0, 0));
@@ -176,7 +179,11 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
         await expect(dismiss).toBeInViewport();
         await dismiss.click();
         await expect(result).toHaveCount(0);
-        expect(await screenBox.boundingBox()).toEqual(screenTop);
+        // #216 review: the toast's room goes on Dismiss when the viewport ends inside the page without it, so the screen may
+        // get shorter below the viewport, but nothing in view moves: its top and width, and the bar, stay put.
+        const after = await screenBox.boundingBox();
+        expect({ ...after!, height: 0 }).toEqual({ ...screenTop!, height: 0 });
+        expect(after!.y + after!.height, "the screen still reaches the viewport's bottom edge").toBeGreaterThanOrEqual(Math.min(screenTop!.y + screenTop!.height, resultPage!.viewportSize()!.height) - 0.5);
       }
     }
   } finally {
