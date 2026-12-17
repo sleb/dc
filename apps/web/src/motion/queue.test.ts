@@ -137,7 +137,7 @@ describe("deferred result motions on late round doc (#198)", () => {
   const docFor = (won: ReturnType<typeof wonOf>) =>
     roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] });
 
-  test("raised view then doc: the first plan has only the tick, the equal-pair doc offer plays the deferred lift once", () => {
+  test("raised view then doc: the equal-pair doc offer plays the full result step including the tick once", () => {
     const { queue, log } = harness();
     const prev = judging(5);
     const next = nextMid(6);
@@ -150,15 +150,18 @@ describe("deferred result motions on late round doc (#198)", () => {
     expect(log).toHaveLength(1);
     const late = queue.offer(live(next, 1, { roundDoc: doc }));
     expect(late.map((s) => s.step)).toEqual(["result"]);
-    expect(late.flatMap((s) => s.motions)).toEqual([{ kind: "winnerLift", submissionId: won.submissionId, delay: 0, duration: 500, easing: "ease-out" }]);
+    expect(late.flatMap((s) => s.motions)).toEqual([
+      { kind: "winnerLift", submissionId: won.submissionId, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
+    ]);
     expect(log).toHaveLength(2);
     expect(log[0]!.finished, "the late plan finishes the running first plan").toBe(true);
-    // The same doc offered again is an equal pair and does not replay the lift.
+    // The same doc offered again is an equal pair and does not replay the result step.
     expect(queue.offer(live(next, 1, { roundDoc: doc }))).toEqual([]);
     expect(log).toHaveLength(2);
   });
 
-  test("FINISHED raised view then doc emits deferred lift, owner and burst with no second tick", () => {
+  test("FINISHED raised view then doc emits the full result step (lift, owner, burst and tick)", () => {
     const { queue, log } = harness();
     const prev = judging(5);
     const next = nextFinished(6);
@@ -173,8 +176,36 @@ describe("deferred result motions on late round doc (#198)", () => {
       { kind: "winnerLift", submissionId: won.submissionId, delay: 0, duration: 500, easing: "ease-out" },
       { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
       { kind: "winnerBurst", submissionId: won.submissionId, delay: 0, duration: 300, easing: "ease-out" },
+      { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
     ]);
     expect(log).toHaveLength(2);
+  });
+
+  test("finish before the doc clears deferred so the doc offer plays no late result step; a later offer re-records it", () => {
+    const { queue, log } = harness();
+    const prev = judging(5);
+    const next = nextMid(6);
+    const doc = docFor(wonOf(prev));
+    queue.offer(live(prev));
+    queue.offer(live(next));
+    expect(log).toHaveLength(1);
+    queue.finish();
+    expect(log[0]!.finished).toBe(true);
+    expect(queue.offer(live(next, 1, { roundDoc: doc }))).toEqual([]);
+    expect(log).toHaveLength(1);
+    // Internal offer on a newer view after finish() re-records deferred for that new view's own late doc.
+    const next2 = {
+      ...nextMid(7),
+      resolved: 3,
+      players: (next as LiveView).players.map((p) => (p.id === pid(0) ? { ...p, score: 2 } : p)),
+    } as GameViewLoose;
+    const newer = queue.offer(live(next2));
+    expect(newer.flatMap((s) => s.motions).map((m) => m.kind)).toEqual(["scoreTick"]);
+    expect(log).toHaveLength(2);
+    const late = queue.offer(live(next2, 1, { roundDoc: doc }));
+    expect(late.map((s) => s.step)).toEqual(["result"]);
+    expect(late.flatMap((s) => s.motions)).toEqual([{ kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" }]);
+    expect(log).toHaveLength(3);
   });
 
   test("a baseline view whose doc arrives later plays no deferred motion", () => {

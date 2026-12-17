@@ -284,15 +284,20 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
   test("no round doc yet: the lift is skipped and the tick still plays", () => {
     expect(all(planMotion(prev, next)).filter((m) => m.kind === "scoreTick")).toEqual([{ kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" }]);
   });
-  test("lateResultMotion emits only the deferred mid-game lift, never a second tick, when the doc arrives after the view", () => {
+  test("lateResultMotion carries the full deferred mid-game result step (lift and the rising seat's tick) when the doc arrives after the view", () => {
     const plan = lateResultMotion(prev, next, doc(won));
     expect(plan.map((s) => s.step)).toEqual(["result"]);
-    expect(all(plan)).toEqual([{ kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" }]);
+    expect(all(plan)).toEqual([
+      { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
+    ]);
   });
-  test("lateResultMotion is empty without a doc, a resolved rise, a winning reveal card or with no live previous view", () => {
+  test("lateResultMotion is empty without a doc, a resolved rise or a live previous view; an unmatched winner still carries the tick", () => {
     expect(lateResultMotion(prev, next, null)).toEqual([]);
     expect(lateResultMotion(prev, prev, doc(won))).toEqual([]);
-    expect(lateResultMotion(prev, next, doc("c_zzzzzzzzzz"))).toEqual([]);
+    expect(lateResultMotion(prev, next, doc("c_zzzzzzzzzz"))).toEqual([
+      { step: "result", motions: [{ kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" }] },
+    ]);
     expect(lateResultMotion(null, next, doc(won))).toEqual([]);
   });
   test("a winner card that was not in the previous view's reveal is no lift, and no previous view is no plan", () => {
@@ -442,7 +447,7 @@ describe("the final result motion (V3, V6)", () => {
     const after = { ...(winning("FINISHED", 2) as Live), players: (before as Live).players.map((p) => (p.id === pid(0) ? { ...p, score: 1 } : p)) };
     expect(all(planMotion(before, after))).toEqual([{ kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" }]);
   });
-  test("lateResultMotion on FINISHED emits lift, owner and burst once the doc arrives, never a second tick", () => {
+  test("lateResultMotion on FINISHED carries the full result step (lift, owner, burst and tick) once the doc arrives", () => {
     const before = view({ ...JUDGING, played: [0, 2, 3], scores: { 0: 0, 3: 3 } }, { resolved: 1 });
     const after = { ...(winning("FINISHED", 2) as Live), players: (before as Live).players.map((p) => (p.id === pid(0) ? { ...p, score: 1 } : p)) };
     const won = revealIds(before)[0]!;
@@ -452,6 +457,7 @@ describe("the final result motion (V3, V6)", () => {
       { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
       { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
       { kind: "winnerBurst", submissionId: won, delay: 0, duration: 300, easing: "ease-out" },
+      { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
     ]);
   });
   test("a winner card not in the previous reveal gets no lift, owner or burst; the tick still plays", () => {

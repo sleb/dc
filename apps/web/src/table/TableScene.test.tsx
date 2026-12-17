@@ -1655,17 +1655,18 @@ describe("winning result card on the felt (#198)", () => {
     }
   });
 
-  test("W1.5 winnerLift stays a 500 ms translateY tween on the result card itself in the mid-game pool result; reduced motion plays none", async () => {
-    const calls: Array<{ el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = [];
+  test("W1.5 winnerLift and the rising seat's tick both run in the full late result step on the mid-game pool result; reduced motion plays none", async () => {
+    const calls: Array<{ el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean }> = [];
     const animate = (el: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
-      calls.push({ el, keyframes, options });
-      return { cancel() {}, onfinish: null };
+      const rec = { el, keyframes, options, cancelled: false };
+      calls.push(rec);
+      return { cancel: () => void (rec.cancelled = true), onfinish: null };
     };
     const rect = () => ({ left: 0, top: 0, width: 100, height: 60 });
     const prev = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3], viewerIndex: 2 });
     const won = (prev.view as Live).round!.reveal![0]!;
     const doc = roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] });
-    const next = tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] });
+    const next = tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], scores: { 0: 1 } });
     const nextLive = next.view as Live;
     const nextRose = pushed(next, 10, { resolved: 2, round: { ...nextLive.round!, number: 3 } });
     try {
@@ -1673,9 +1674,12 @@ describe("winning result card on the felt (#198)", () => {
       const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
       await v.push(prev);
       // Real arrival order (#198 review): the raised view arrives first with no round doc, then the doc arrives in a later
-      // task as an equal-pair offer; the deferred winnerLift must still play on the result card once it renders.
+      // task as an equal-pair offer; the deferred full result step (lift and tick) must still play once the card renders.
       await v.push(nextRose);
       expect(v.container.querySelector("[data-result-card]"), "no result card before its round doc").toBeNull();
+      const score = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(0)}'] [data-score]`)!;
+      expect(score, "rising score element rendered before the doc").not.toBeNull();
+      expect(calls.filter((c) => c.el === score).length, "the pre-doc plan scheduled the tick").toBeGreaterThan(0);
       await act(async () => {
         v.f.listener("rounds").next(snap(doc));
         await flush();
@@ -1683,13 +1687,20 @@ describe("winning result card on the felt (#198)", () => {
       await waitFor(() => expect(v.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
       const card = v.container.querySelector<HTMLElement>(`[data-result-card="${won.submissionId}"]`)!;
       await waitFor(() => expect(calls.some((c) => c.el === card)).toBe(true));
+      await waitFor(() => expect(calls.some((c) => c.el === score && !c.cancelled)).toBe(true));
       const lifts = calls.filter((c) => c.el === card);
       expect(lifts, "one lift on the card element").toHaveLength(1);
+      expect(lifts[0]!.cancelled).toBe(false);
       expect(card.hasAttribute("data-result-card"), "animated target carries the hook itself").toBe(true);
       expect(calls.some((c) => c.el === card.parentElement), "wrapper is not animated").toBe(false);
       expect(lifts[0]!.options.duration, "500 ms lift").toBe(500);
       expect(lifts[0]!.options.easing).toBe("cubic-bezier(.2,.7,.2,1)");
       expect(lifts[0]!.keyframes.map((k) => k.transform)).toEqual(["translateY(28px) scale(0.92)", "translateY(0) scale(1)"]);
+      const liveTicks = calls.filter((c) => c.el === score && !c.cancelled);
+      expect(liveTicks, "the late result step's tick actually runs").toHaveLength(1);
+      expect(liveTicks[0]!.options.delay, "tick starts at the 500 ms mark").toBe(500);
+      expect(liveTicks[0]!.options.duration, "tick lasts 250 ms").toBe(250);
+      expect(liveTicks[0]!.keyframes.map((k) => k.transform)).toEqual(["scale(1)", "scale(1.2)", "scale(1)"]);
       expect(card.textContent).toBe("Winning 2");
       v.unmount();
 
@@ -1710,6 +1721,49 @@ describe("winning result card on the felt (#198)", () => {
       expect(reducedCalls).toHaveLength(0);
       expect(r.container.querySelector(`[data-result-card="${won.submissionId}"]`)!.textContent).toBe("Winning 2");
       r.unmount();
+    } finally {
+      setReduceMotion(false);
+    }
+  });
+
+  test("W1.5b skip before the round doc clears the deferred result step, so the doc offer plays no lift or tick", async () => {
+    const calls: Array<{ el: Element; options: KeyframeAnimationOptions; cancelled: boolean }> = [];
+    const animate = (el: Element, _keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+      const rec = { el, options, cancelled: false };
+      calls.push(rec);
+      return { cancel: () => void (rec.cancelled = true), onfinish: null };
+    };
+    const rect = () => ({ left: 0, top: 0, width: 100, height: 60 });
+    const prev = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3], viewerIndex: 2 });
+    const won = (prev.view as Live).round!.reveal![0]!;
+    const doc = roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] });
+    const next = tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], scores: { 0: 1 } });
+    const nextLive = next.view as Live;
+    const nextRose = pushed(next, 10, { resolved: 2, round: { ...nextLive.round!, number: 3 } });
+    try {
+      setReduceMotion(false);
+      const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
+      await v.push(prev);
+      await v.push(nextRose);
+      const root = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
+      const skip = new Event("pointerdown", { bubbles: true, cancelable: true });
+      await act(async () => {
+        root.dispatchEvent(skip);
+        await flush();
+      });
+      expect(calls.every((c) => c.cancelled), "skip finishes the running pre-doc plan").toBe(true);
+      const beforeDoc = calls.length;
+      await act(async () => {
+        v.f.listener("rounds").next(snap(doc));
+        await flush();
+      });
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${won.submissionId}"]`)!;
+      expect(calls.length, "no deferred lift or tick after skip").toBe(beforeDoc);
+      expect(calls.some((c) => c.el === card), "no lift on the card after skip").toBe(false);
+      expect(calls.every((c) => c.cancelled)).toBe(true);
+      expect(card.textContent).toBe("Winning 2");
+      v.unmount();
     } finally {
       setReduceMotion(false);
     }
