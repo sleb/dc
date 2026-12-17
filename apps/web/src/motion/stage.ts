@@ -2,13 +2,14 @@
 // already rendered in its end state. In-place motions (fades, the writing meter, the seat glide, the winner lift, owner naming
 // and score tick) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the
 // winner pixel burst are faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final
-// places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px face-down pool-card back centred in
-// the measured green area (or the above-card fallback) and grow transform-only to cover the measured hand-card box; because
-// they are created at plan start with `fill: "backwards"`, they sit small over the preceding green flip (Q3 accepted). Every
-// tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
-// animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom has
-// neither WAAPI nor layout. This file rides the lazy `stage` chunk (3,773 B gzip) and reuses existing class tokens, so the
-// measured clean entry (check-web-size.ts, two runs) is 299,987 B with unchanged CSS.
+// places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px borderless solid-red face-down back
+// centred in the measured green area (or the above-card fallback) and grow transform-only to cover the measured hand-card box;
+// the scaled node carries `bg-card-red` with no border/rounded classes (Q2 amended in review, so end-scale distortion is gone),
+// and because nodes are created at plan start with `fill: "backwards"`, they sit small over the preceding green flip (Q3
+// accepted). Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled
+// or finished animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected:
+// happy-dom has neither WAAPI nor layout. This file rides the lazy `stage` chunk (3,771 B gzip) and reuses existing class
+// tokens, so the measured clean entry (check-web-size.ts, two runs) is 299,986 B with unchanged CSS.
 import { feltGreenRadius } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
@@ -34,8 +35,8 @@ const SHOWN = (b: Box) => b.width > 0 && b.height > 0;
 const centre = (b: Box) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
 const px = (n: number) => `${n}px`;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
-/** #199: the deal flight's first frame is the face-down pool card's back (Pool.tsx CARD: w-6 h-9 = 24x36 px), text-free. */
-const DEAL_BACK = { w: 24, h: 36, className: "rounded-md border border-card-red-text bg-card-red" } as const;
+/** #199: the deal flight's first frame is a 24x36 solid-red (`bg-card-red`, Pool.tsx CARD's fill and w-6 h-9 size) text-free back; no border/rounded classes sit on the scaled node (Q2 amended in review) so the non-uniform end scale cannot distort them. */
+const DEAL_BACK = { w: 24, h: 36, className: "bg-card-red" } as const;
 /** The one place an id reaches a selector; ids are `p_` and card ids `c_` plus base-32, so the attribute value needs no escaping beyond quotes. */
 const q = (attr: string, id: string) => `[${attr}="${id.replaceAll('"', "")}"]`;
 
