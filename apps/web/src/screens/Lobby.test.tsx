@@ -20,7 +20,7 @@ const press = (v: View, name: string | RegExp) => click(v.getByRole("button", { 
 /** The seats-first contract: the Seats at the table nameplates in join order, without the viewer's sr-only "(you)". */
 const names = (v: View) => [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] [data-seat-name]")].map((el) => el.textContent!.replace(/ \(you\)$/, ""));
 const rosterNames = (v: View) => within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.querySelector("[data-name]")!.textContent);
-const chipRow = (v: View) => v.container.querySelector<HTMLElement>("[data-settings-chips]");
+const chipRow = (v: View) => v.container.querySelector<HTMLElement>("[data-chips]");
 const chips = (v: View) => [...(chipRow(v)?.children ?? [])].map((el) => el.textContent);
 const start = (v: View) => v.getByRole("button", { name: "Start game" }) as HTMLButtonElement;
 const host = () => renderGame(<Lobby />, "lobby__host", { kind: "host" });
@@ -260,11 +260,13 @@ describe("Lobby settings chips (LC1)", () => {
     expect(player.queryByRole("list", { name: "Players" })).toBeNull();
   });
 
-  test("LC1 copy: chip labels are typed entry keys; lobby.target is gone; settings.packLine is lazy-only", () => {
-    for (const key of ["settings.chipTarget", "settings.filterOn", "settings.filterOff", "settings.pitchOn", "settings.pitchOff", "settings.packChip"]) expect(Object.keys(en)).toContain(key);
+  test("LC1 copy: chip labels are typed entry keys; lobby.target is gone; lazy-only pack copy lives in lazyCopy", () => {
+    for (const key of ["settings.chipTarget", "settings.filterOn", "settings.filterOff", "settings.pitchOn", "settings.pitchOff", "settings.chipFamily", "settings.chipAdult"]) expect(Object.keys(en)).toContain(key);
     expect(Object.keys(en)).not.toContain("lobby.target");
-    expect(Object.keys(en)).not.toContain("settings.packLine");
+    for (const key of ["settings.packLine", "settings.packFamily", "settings.packAdult"]) expect(Object.keys(en)).not.toContain(key);
+    expect(Object.keys(en)).toContain("settings.packUnknown");
     expect(LAZY_COPY["settings.packLine" as keyof typeof LAZY_COPY]).toBe("Content pack: {pack}");
+    expect(LAZY_COPY["settings.packFamily" as keyof typeof LAZY_COPY]).toBe("Family");
   });
 });
 

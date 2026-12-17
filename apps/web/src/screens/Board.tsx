@@ -6,7 +6,7 @@ import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, PauseReason, useLiveView } from "./roundUi";
-import { packLine } from "./gameLabels";
+import { SettingsChips } from "./SettingsChips";
 
 export function Board() {
   const view = useLiveView();
@@ -18,7 +18,7 @@ export function Board() {
       {unavailable && <p role="status">{t("round.spectatorOff")}</p>}
       {view && (
         <>
-          {view.phase === "LOBBY" && <p>{packLine(view.settings.pack)}</p>}
+          {view.phase === "LOBBY" && <SettingsChips view={view} />}
           {view.paused && <p>{t("round.paused")}</p>}
           <PauseReason view={view} writer={false} />
           {view.round && (

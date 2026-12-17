@@ -23,7 +23,7 @@ test("a host creates a game and three players with no account join by code and b
 // LC2 (#209; LLD 7 sections 7.2, 7.4, 9.1 and 11.3): the shared read-only chip row at 390x844, host-only roster,
 // seats-first players contract, no sideways scroll, and axe in light and dark.
 const PHONE = { width: 390, height: 844 };
-const CHIP_ROW = "[data-settings-chips]";
+const CHIP_ROW = "[data-chips]";
 async function expectChipRow(page: Page, expected: string[], label: string): Promise<void> {
   const row = page.locator(CHIP_ROW);
   await expect(row, `${label}: chip row`).toBeVisible();

@@ -18,7 +18,7 @@ beforeEach(resetSessions);
 
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");
 const live = (name: string) => parsed(name).view as Extract<GameViewLoose, { kind: "live" }>;
-const chips = (v: { container: HTMLElement }) => [...(v.container.querySelector("[data-settings-chips]")?.children ?? [])].map((el) => el.textContent);
+const chips = (v: { container: HTMLElement }) => [...(v.container.querySelector("[data-chips]")?.children ?? [])].map((el) => el.textContent);
 
 function fakeSeen(resolved = 99) {
   const fake = fakeServices();
@@ -499,7 +499,7 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
 
       const view = live(name);
       // #209: only the lobby spectator Board shows the read-only chip row; later Board phases show neither chips nor a pack line.
-      expect(v.container.querySelectorAll("[data-settings-chips]")).toHaveLength(name === "lobby__spectator" ? 1 : 0);
+      expect(v.container.querySelectorAll("[data-chips]")).toHaveLength(name === "lobby__spectator" ? 1 : 0);
       expect(v.container.textContent).not.toContain("Content pack:");
       // #171/#192: the Board header is the strip alone; live plates carry each score, the over result scene its ranked list.
       expect(v.queryByRole("list", { name: "Scores" })).toBeNull();
@@ -524,7 +524,7 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
     const lobby = await render("lobby__spectator");
     expect(screen(lobby)).toBe("board");
     expect(chips(lobby)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
-    const row = lobby.container.querySelector<HTMLElement>("[data-settings-chips]")!;
+    const row = lobby.container.querySelector<HTMLElement>("[data-chips]")!;
     expect(row.className).toContain("flex-wrap");
     expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     for (const chip of [...row.children] as HTMLElement[]) {
@@ -540,7 +540,7 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
     expect(lobby.getByRole("heading", { name: "Spectating" })).toBeDefined();
     lobby.unmount();
     const playing = await render("submitting__spectator");
-    expect(playing.container.querySelector("[data-settings-chips]")).toBeNull();
+    expect(playing.container.querySelector("[data-chips]")).toBeNull();
     expect(playing.queryByText(/Content pack|Family pack/)).toBeNull();
   });
 
@@ -568,7 +568,7 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
           } as ViewDocLoose);
           expect(screen(v)).toBe("board");
           expect(chips(v)).toEqual([`Target ${target}`, filter === "on" ? "Filter on" : "Filter off", pitch ? "Pitch on" : "Pitch off", packText(pack)]);
-          const row = v.container.querySelector<HTMLElement>("[data-settings-chips]")!;
+          const row = v.container.querySelector<HTMLElement>("[data-chips]")!;
           expect(row.className).toContain("flex-wrap");
           expect(row.className).toContain("gap-2");
           expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);

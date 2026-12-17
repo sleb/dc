@@ -31,6 +31,10 @@ const COPY = {
   "create.title": "Create a game",
   "create.submit": "Create game",
   "settings.pack": "Content pack",
+  "settings.packLine": "Content pack: {pack}",
+  "settings.packFamily": "Family",
+  "settings.packAdult": "Adult",
+  "settings.packUnknown": "Unknown pack",
   "settings.packAdultNeedsOff": "The adult pack needs the profanity filter off.",
   "settings.packHelp": "The pack supplies the green cards; you write the red ones. The pack is fixed when the game starts.",
   "screen.hostFinish": "Finishing sign-in",
@@ -128,3 +132,4 @@ export type LazyKey = keyof typeof COPY;
 
 /** Lazy routes' `t()`: same shape and format, their own catalogue. */
 export const h = (key: LazyKey, params?: Record<string, string | number>): string => format(COPY[key], params);
+export const packLabel = (pack: string): string => h(pack === "family" ? "settings.packFamily" : pack === "adult" ? "settings.packAdult" : "settings.packUnknown");

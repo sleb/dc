@@ -276,7 +276,7 @@ function CreateGame() {
               disabled={value === "adult" && filter}
               onChange={() => setPack(value)}
             />
-            <span>{t(value === "family" ? "settings.packFamily" : "settings.packAdult")}</span>
+            <span>{h(value === "family" ? "settings.packFamily" : "settings.packAdult")}</span>
           </label>
         ))}
         {filter && <p id="pack-reason" className="text-sm text-muted">{h("settings.packAdultNeedsOff")}</p>}

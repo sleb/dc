@@ -6,7 +6,8 @@ import { t } from "../i18n/t";
 import { Button, Confirm, Note, Screen, Title } from "../ui/kit";
 import { PitchSwitch } from "../ui/PitchSwitch";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { playerCount, packLine } from "./gameLabels";
+import { playerCount } from "./gameLabels";
+import { SettingsChips } from "./SettingsChips";
 
 const ShareSheet = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ShareSheet })));
 
@@ -38,22 +39,23 @@ export function Lobby() {
         <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       </header>
       <p>{t("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
-      <p>{t("lobby.target", { n: view.target })}</p>
-      <p>{packLine(view.settings.pack)}</p>
-      <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
-        {seated.map((p) => (
-          <li key={p.id} className="flex min-h-11 items-center gap-2">
-            <span data-name className="grow break-all">{p.name}</span>
-            {player && p.id === player.playerId && <span className="text-sm text-muted">{t("lobby.you")}</span>}
-            {p.isHost && <span className="text-sm text-muted">{t("lobby.host")}</span>}
-            {isHost && p.id !== player?.playerId && (
-              <Button look="danger" disabled={hostLocked} aria-label={t("lobby.removeName", { name: p.name })} onClick={() => setRemoving({ id: p.id, name: p.name })}>
-                {t("lobby.remove")}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
+      <SettingsChips view={view} />
+      {isHost && (
+        <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
+          {seated.map((p) => (
+            <li key={p.id} className="flex min-h-11 items-center gap-2">
+              <span data-name className="grow break-all">{p.name}</span>
+              {player && p.id === player.playerId && <span className="text-sm text-muted">{t("lobby.you")}</span>}
+              {p.isHost && <span className="text-sm text-muted">{t("lobby.host")}</span>}
+              {p.id !== player?.playerId && (
+                <Button look="danger" disabled={hostLocked} aria-label={t("lobby.removeName", { name: p.name })} onClick={() => setRemoving({ id: p.id, name: p.name })}>
+                  {t("lobby.remove")}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {short > 0 && <p>{t("lobby.needMore", { n: short })}</p>}
       {isHost ? (
         <>
