@@ -137,5 +137,15 @@ keeps `bg-seat` on each text surface because the outer box is transparent over t
 
 **Text-free face-up pool cards (#197).** The felt's face-up pool cards are now text-free red shapes with a small empty
 CSS-only mark (distinct from the face-down card); the screen's reveal list carries the reveal text. Reveal order, keys,
-anonymity, screen text, geometry/green/pool/box constants and the #198 result-card seam are unchanged. The mockup frames
+anonymity, screen text, geometry/green/pool/box constants and the #198 result-card seam were unchanged at #197. The mockup frames
 and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier pool; LLD 7 wins on any disagreement.
+
+**Centred wrapped winning card (#198).** The between-rounds winning card on the felt (`Pool.tsx`) is now centred on the
+pool in the same centred flex row as the other pool rows, clear of every seat at N 3 to 10 for every viewer slot and box
+width (full 160 by 36 px at 7/7 px text, compact 112 by 64 px at 7/7 px text, 2 px border and `p-0.5`), and wraps its full
+80-codepoint text with `[overflow-wrap:anywhere] break-all` and no clamp, truncate or overflow-hidden; redacted winning
+plays show `[card removed]`. It keeps `[data-result-card]` on the animated card and the unchanged 500 ms `winnerLift`;
+screen reveal text, the result toast accessible copy, reveal order, keys, anonymity, result-layer hooks,
+green/pool/box constants and full-density G6 are unchanged, while compact green-area overlap remains the documented 6.12
+limitation. The mockup frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier result
+card; LLD 7 wins on any disagreement.
