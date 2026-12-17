@@ -14,8 +14,8 @@ import type { Density } from "./slots";
 
 const CARD = "h-9 w-6 shrink-0 rounded-md border border-card-red-text bg-card-red";
 const FACE_UP = `${CARD} flex items-center justify-center`;
-const WINNER = "flex shrink-0 items-center justify-center rounded-t-[14px] rounded-b-md border-2 border-card-red-text bg-card-red p-0.5 text-center text-[7px] leading-[7px] text-card-red-text [overflow-wrap:anywhere] break-all";
-const WINNER_SIZE: Record<Density, string> = { full: "h-9 w-40", compact: "h-16 w-28" };
+const WINNER = "flex shrink-0 items-center justify-center rounded-t-[14px] rounded-b-md border border-card-red-text bg-card-red p-px text-center text-[6px] leading-none text-card-red-text [overflow-wrap:anywhere]";
+const WINNER_SIZE: Record<Density, string> = { full: "h-[38px] w-[164px]", compact: "h-16 w-28" };
 
 /**
  * `resolved` is the last resolved round; its doc gives the winning card (`winnerCardId` and its text), drawn only between rounds

@@ -829,6 +829,7 @@ describe("winning result card geometry and wrap (#198)", () => {
     if (m) return { kind: "border", value: Number(m[1] ?? 1) };
     m = /^p-(\d+(?:\.\d+)?)$/.exec(token);
     if (m) return { kind: "padding", value: Number(m[1]) * 4 };
+    if (token === "p-px") return { kind: "padding", value: 1 };
     return null;
   };
   type CardSpec = { w: number; h: number; fontPx: number; leadingPx: number; borderPx: number; paddingPx: number };

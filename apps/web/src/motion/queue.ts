@@ -1,9 +1,10 @@
 // The motion queue (LLD 7 section 7.1a, Timing; #163). Pure: it orders views by (`version`, `viewsRev`) lexicographically, keeps the
 // previous view, and asks `play` to start the plan for a newer one. One plan at a time and no backlog: a newer view finishes the
-// running plan first, a lower pair is dropped and an equal one plays nothing.
+// running plan first, a lower pair is dropped and an equal one plays nothing — except a round doc arriving later for the same
+// resolved rise, which emits the deferred result motions once (#198 review).
 import type { GameViewLoose, RoundDocLoose } from "@dc/contracts";
 import type { ConnState } from "../game/viewReducer";
-import { capPlan, planMotion, type Plan } from "./plan";
+import { capPlan, lateResultMotion, planMotion, type Plan } from "./plan";
 
 export type Offer = { view: GameViewLoose | null; viewsRev: number; confirmed: boolean; conn: ConnState; roundDoc?: RoundDocLoose | null };
 export type Handle = { finish(): void };
@@ -17,6 +18,8 @@ export const isBaseline = (prev: Offer | null, next: Offer): boolean => !next.co
 export function createMotionQueue(play: (plan: Plan) => Handle) {
   let last: Offer | null = null;
   let running: Handle | null = null;
+  // A raised view whose round doc has not arrived yet: kept so the doc's equal-pair offer can emit its deferred result motions.
+  let deferred: { prev: GameViewLoose; next: GameViewLoose } | null = null;
   const finish = () => {
     const current = running;
     running = null;
@@ -30,15 +33,30 @@ export function createMotionQueue(play: (plan: Plan) => Handle) {
       if (last?.view != null) {
         const [v, r, lv, lr] = [view.version, offer.viewsRev, last.view.version, last.viewsRev];
         if (v < lv || (v === lv && r < lr)) return [];
-        // An equal pair is the same content: it plays nothing, but a confirm or a connection change is remembered, so the next change is not a baseline.
         if (v === lv && r === lr) {
+          // Deferred result motions (#198 review): the raised view arrived first with roundDoc null; this equal-pair offer
+          // brings the doc. Emit only the lift/owner/burst for that same resolved rise, once.
+          if (offer.roundDoc != null && last.roundDoc == null && deferred !== null && deferred.next === last.view) {
+            const plan = capPlan(lateResultMotion(deferred.prev, deferred.next, offer.roundDoc));
+            last = { ...last, roundDoc: offer.roundDoc, confirmed: offer.confirmed, conn: offer.conn };
+            deferred = null;
+            if (plan.length > 0) {
+              finish();
+              running = play(plan);
+            }
+            return plan;
+          }
+          // An equal pair is the same content: it plays nothing, but a confirm or a connection change is remembered, so the next change is not a baseline.
           last = { ...last, confirmed: offer.confirmed, conn: offer.conn };
           return [];
         }
       }
       finish();
-      const plan = last === null || last.view === null || isBaseline(last, offer) ? [] : capPlan(planMotion(last.view, view, offer.roundDoc));
+      const prev = last;
+      const baseline = prev === null || prev.view === null || isBaseline(prev, offer);
+      const plan = baseline ? [] : capPlan(planMotion((prev as Offer & { view: GameViewLoose }).view, view, offer.roundDoc));
       last = offer;
+      deferred = !baseline && prev !== null && prev.view !== null && offer.roundDoc == null ? { prev: prev.view, next: view } : null;
       if (plan.length > 0) running = play(plan);
       return plan;
     },
