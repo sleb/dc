@@ -42,21 +42,22 @@ export function JudgeReveal() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.cardsIn", { n: reveal.length })}</p>
+      {/* Compact rows (#201): the pitch sits inside its radio, one 44 px target per play, so five plays fit above the bar. */}
       <div role="radiogroup" aria-label={t("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
         {reveal.map((card, i) => (
-          <div key={card.submissionId} className="flex flex-col gap-1">
-            <Card
-              kind="red"
-              text={card.text}
-              submissionId={card.submissionId}
-              interactive
-              selected={selection.selected === card.submissionId}
-              disabled={locked}
-              onSelect={() => selection.select(card.submissionId)}
-              {...roving.item(i)}
-            />
-            {player.settings.variants.pitch && card.pitch !== null && <p className="text-sm text-muted">{card.pitch}</p>}
-          </div>
+          <Card
+            key={card.submissionId}
+            kind="red"
+            compact
+            text={card.text}
+            pitch={player.settings.variants.pitch ? card.pitch : null}
+            submissionId={card.submissionId}
+            interactive
+            selected={selection.selected === card.submissionId}
+            disabled={locked}
+            onSelect={() => selection.select(card.submissionId)}
+            {...roving.item(i)}
+          />
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}

@@ -25,10 +25,7 @@ export function JudgingWait() {
       <GreenCard view={player} />
       <div role="group" className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>
         {reveal.map((card) => (
-          <div key={card.submissionId} className="flex flex-col gap-1">
-            <Card kind="red" text={card.text} submissionId={card.submissionId} you={own === card.submissionId} />
-            {player.settings.variants.pitch && card.pitch !== null && <p className="text-sm text-muted">{card.pitch}</p>}
-          </div>
+          <Card key={card.submissionId} kind="red" compact text={card.text} pitch={player.settings.variants.pitch ? card.pitch : null} submissionId={card.submissionId} you={own === card.submissionId} />
         ))}
       </div>
     </Screen>

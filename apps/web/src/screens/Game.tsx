@@ -158,7 +158,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <DepartureNotice gameId={gameId} />
       <TalkPicker key={`${key}:${talkKey}`} />
       <div hidden ref={barAnchor} />
-      <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)}>{body}</TableScene>
+      <TableScene header={header} table={mode === "table" || (mode === "board-if-view" && view !== null)} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <ResultPanel bottomInset={barInset} />}
     </>
   );

@@ -964,7 +964,7 @@ describe("face-up pool cards are text-free shapes (#197)", () => {
     await waitFor(() => expect(faceUp(v.container)).toHaveLength(texts.length));
     const revealCards = [...v.container.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")];
     expect(revealCards.map((c) => c.getAttribute("data-submission-id"))).toEqual(view.round!.reveal!.map((c) => c.submissionId));
-    expect(revealCards.map((c) => [...c.querySelectorAll("span")].at(-1)!.textContent!)).toEqual(texts);
+    expect(revealCards.map((c) => c.querySelector("[data-card-text]")!.textContent!)).toEqual(texts);
     expect(faceUp(v.container).map((c) => c.textContent)).toEqual(texts.map(() => ""));
     expect(faceUpProblems(faceUp(v.container))).toEqual([]);
     const feltText = v.container.querySelector("[data-felt]")!.textContent ?? "";

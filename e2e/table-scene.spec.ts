@@ -859,7 +859,7 @@ async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>
         clip: { scrollWidth: c.scrollWidth, clientWidth: c.clientWidth, scrollHeight: c.scrollHeight, clientHeight: c.clientHeight },
         marks: [...c.children].map((m) => ({ text: m.textContent ?? "", box: box(m) })),
       })),
-      screen: [...document.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")].map((c) => [...c.querySelectorAll("span")].at(-1)?.textContent ?? ""),
+      screen: [...document.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")].map((c) => c.querySelector("[data-card-text]")?.textContent ?? ""),
     };
   });
   expect(read.cards).toHaveLength(n - 1);

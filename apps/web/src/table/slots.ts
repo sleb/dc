@@ -108,6 +108,8 @@ export const seatHeightCss = (density: Density = "full"): string => rem(density 
  * header (see `MEASURED_1280x720`).
  */
 export const TABLE_BOX_CELL = "tbl col-start-1 row-start-3 justify-self-center landscape:col-start-2";
+/** The same cell under the screen (#201): on the judging screens the plays come first in portrait; landscape keeps the table column. */
+export const TABLE_BOX_CELL_BELOW = "tbl col-start-1 row-start-4 justify-self-center landscape:col-start-2 landscape:row-start-3";
 export const TABLE_BOX_PX = { phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
 /**
  * The green card on the felt (#163): a mini card centred in the table box. At compact density (N 6 to 10) no seat of any viewer

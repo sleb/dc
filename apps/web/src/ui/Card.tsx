@@ -18,6 +18,10 @@ export type CardProps = {
   /** The hand card's id, as a hook for the motion stage (6.6): an id only, never text. */
   cardId?: string;
   className?: string;
+  /** A judge-reveal row (#201): a 44 px floor, one line of chrome inline with the text, and the pitch inside the card. */
+  compact?: boolean;
+  /** The play's pitch, drawn inside a compact row (and so inside the radio); null or absent draws none. */
+  pitch?: string | null;
   /** Roving tabindex (`ui/roving.ts`): only meaningful on an interactive card. */
   tabIndex?: number;
   onKeyDown?: KeyboardEventHandler;
@@ -29,27 +33,30 @@ const KIND_CLASS = {
   green: "rounded-t-[26px] rounded-b-lg bg-card-green text-card-green-text",
 } as const;
 
-export function Card({ kind, text, interactive = false, selected = false, disabled = false, you = false, onSelect, submissionId, cardId, className = "", tabIndex, onKeyDown, ref }: CardProps) {
+export function Card({ kind, text, interactive = false, selected = false, disabled = false, you = false, onSelect, submissionId, cardId, className = "", compact = false, pitch = null, tabIndex, onKeyDown, ref }: CardProps) {
   const state = disabled ? "disabled" : selected ? "selected" : "default";
   const classes = [
-    "flex min-h-[88px] w-full flex-col gap-1 p-4 text-left text-lg leading-snug whitespace-normal [overflow-wrap:anywhere]",
+    // The compact reveal row (#201) keeps the card's wrap rules with a 44 px floor and a tighter box.
+    `flex ${compact ? "min-h-11 gap-px px-3 py-1 leading-tight" : "min-h-[88px] gap-1 p-4 text-lg leading-snug"} w-full flex-col text-left whitespace-normal [overflow-wrap:anywhere]`,
     KIND_CLASS[kind],
     selected ? "-translate-y-1 outline outline-[3px] outline-offset-2 outline-focus" : "",
     disabled ? "opacity-50" : "",
     className,
   ].filter(Boolean).join(" ");
+  // Compact: the text takes the chip label's place on the first line (every reveal row is red; the glyph marks the kind) and
+  // the pitch, if any, is the second line, inside the card and so inside the radio.
   const body = (
     <>
-      <span className="flex items-center gap-2 text-sm font-semibold tracking-wide">
+      <span className={compact ? "flex gap-2" : "flex items-center gap-2 text-sm font-semibold tracking-wide"}>
         <span data-glyph aria-hidden>{kind === "red" ? "■" : "●"}</span>
-        <span>{t(kind === "red" ? "card.red" : "card.green")}</span>
+        {compact ? <span data-card-text>{text}</span> : <span>{t(kind === "red" ? "card.red" : "card.green")}</span>}
         {you && <span data-you className="rounded-full bg-white/20 px-2 py-0.5">{t("card.yours")}</span>}
         {selected && <span aria-hidden className="ml-auto">✓</span>}
       </span>
-      <span className="text-lg">{text}</span>
+      {compact ? pitch !== null && <span data-pitch className="text-sm">{pitch}</span> : <span data-card-text className="text-lg">{text}</span>}
     </>
   );
-  const attrs = { "data-card": true, "data-kind": kind, "data-shape": kind === "red" ? "rounded" : "pill", "data-state": state, ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }), ...(cardId === undefined ? {} : { "data-card-id": cardId }) };
+  const attrs = { "data-card": true, ...(compact ? { "data-compact": "" } : {}), "data-kind": kind, "data-shape": kind === "red" ? "rounded" : "pill", "data-state": state, ...(submissionId === undefined ? {} : { "data-submission-id": submissionId }), ...(cardId === undefined ? {} : { "data-card-id": cardId }) };
   if (!interactive) return <div {...attrs} className={classes}>{body}</div>;
   return (
     <button ref={ref} type="button" role="radio" aria-checked={selected} disabled={disabled} tabIndex={tabIndex} onKeyDown={onKeyDown} onClick={onSelect} {...attrs} className={classes}>
