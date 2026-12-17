@@ -76,6 +76,26 @@ describe("Hand roving tabindex (HT1, HT2)", () => {
   });
 });
 
+describe("Hand as a compact row (H1, #202)", () => {
+  test("H1 the hand is one row that scrolls sideways, of compact cards with the full text at 18 px and never clamped", async () => {
+    const v = await open();
+    const group = v.container.querySelector("[role='radiogroup']")!;
+    const cls = ` ${group.className} `;
+    expect(cls).toContain(" flex ");
+    expect(cls).toContain(" overflow-x-auto ");
+    expect(cls).not.toContain(" flex-col ");
+    const view = parsed(FIXTURE).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    expect(radios(v).map((r) => r.querySelector("[data-card-text]")?.textContent)).toEqual(view.you.hand.map((c) => c.text));
+    const clamp = /(^|\s)(truncate|line-clamp-\S+|text-ellipsis|overflow-hidden)(\s|$)/;
+    for (const r of radios(v)) {
+      expect(r.hasAttribute("data-compact")).toBe(true);
+      expect(` ${r.className} `).toContain(" text-lg ");
+      expect(` ${r.className} `).toContain(" shrink-0 ");
+      for (const el of [r, ...r.querySelectorAll("*")]) expect(clamp.test(el.getAttribute("class") ?? "")).toBe(false);
+    }
+  });
+});
+
 describe("Hand play (HT3)", () => {
   test("HT3 a click selects; Play sends exactly one confirmSubmission", async () => {
     const v = await open();

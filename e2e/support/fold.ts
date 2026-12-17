@@ -1,5 +1,5 @@
 // The fold at a phone viewport (#201, LLD 7 sections 7.1a and 11.2): which rows sit fully above the sticky confirm bar, and
-// a round setup that brings N seats to the judging screens with Pitch on. #202 reuses the measures for the hand.
+// round setups that bring N seats to the hand (#202) or the judging screens with Pitch on.
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createGame, joinByCode, signInAsHost, writeCards } from "./game";
 
@@ -47,6 +47,26 @@ export type Judging = { judge: Page; others: Page[]; pages: Page[] };
  * 140-character pitch. Returns the judge (on judgeReveal) and the others (on judgingWait).
  */
 export async function reachJudging(page: Page, device: () => Promise<Page>, n: number): Promise<Judging> {
+  const { judge, players, pages } = await reachHand(page, device, n);
+  for (const [i, p] of players.entries()) {
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByLabel(/^pitch/i).fill(i === 0 ? LONG_PITCH : `Pitch ${i + 1}`);
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    if (i < players.length - 1) await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  }
+  await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
+  for (const p of players) await expect(p.locator('[data-screen="judgingWait"]')).toBeVisible({ timeout: 30_000 });
+  await expect(judge.locator('[data-screen="judgeReveal"] [role="radio"]')).toHaveCount(n - 1);
+  return { judge, others: players, pages };
+}
+
+export type Hands = { judge: Page; players: Page[]; pages: Page[] };
+
+/**
+ * A game of `n` seats (the host is seated) brought to round 1 at 390x844 with Pitch on (the default): everyone writes the
+ * ten `Red card N` texts. Returns the judge (on judgeWait) and the players (on the hand screen, seven cards each).
+ */
+export async function reachHand(page: Page, device: () => Promise<Page>, n: number): Promise<Hands> {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const joined: Page[] = [];
@@ -71,14 +91,5 @@ export async function reachJudging(page: Page, device: () => Promise<Page>, n: n
   }
   expect(judge, "one judge").toBeDefined();
   expect(players).toHaveLength(n - 1);
-  for (const [i, p] of players.entries()) {
-    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByLabel(/^pitch/i).fill(i === 0 ? LONG_PITCH : `Pitch ${i + 1}`);
-    await p.getByRole("button", { name: /^Play "/ }).click();
-    if (i < players.length - 1) await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
-  }
-  await expect(judge!.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
-  for (const p of players) await expect(p.locator('[data-screen="judgingWait"]')).toBeVisible({ timeout: 30_000 });
-  await expect(judge!.locator('[data-screen="judgeReveal"] [role="radio"]')).toHaveCount(n - 1);
-  return { judge: judge!, others: players, pages };
+  return { judge: judge!, players, pages };
 }
