@@ -1,11 +1,11 @@
-import { useState, useSyncExternalStore } from "react";
-import { Link, useLocation } from "wouter";
+import { useContext, useState, useSyncExternalStore } from "react";
+import { Link, Redirect, useLocation } from "wouter";
 import { useServices } from "../app/services";
-import { useGame, useGameSession } from "../game/GameSession";
+import { GameContext, useGame, useGameSession } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { readReduceMotion, setReduceMotion, subscribeReduceMotion } from "../lib/reduceMotion";
-import { applyTheme, readTheme, THEME_CHOICES, type ThemeChoice } from "../lib/theme";
+import { applyTheme, readTheme, type ThemeChoice } from "../lib/theme";
 import { AnnounceContext, ClearContext, useAnnouncer } from "../ui/announce";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
@@ -13,8 +13,16 @@ import { LiveRegion } from "../ui/LiveRegion";
 import { usePersonalLink } from "../ui/Sheets";
 import { Standings } from "./standings";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
+import { useOpenSession } from "./useOpenSession";
 
 /** `/g/:id/me` of an open game (LLD 7 section 7.2). Notifications and diagnostics come later (M7). */
+export function Me({ gameId }: { gameId: string }) {
+  const s = useOpenSession(gameId);
+  const game = useContext(GameContext);
+  if (!s || s.status === "resolving" || s.status === "redeeming" || (s.status === "live" && !game)) return <Screen id="me"><Loading /></Screen>;
+  return s.status === "live" ? <MeLive gameId={gameId} /> : <Redirect to={`/g/${gameId}`} replace />;
+}
+
 export function MeLive({ gameId }: { gameId: string }) {
   const view = useGame((s) => s.view);
   const game = useGameSession();
@@ -79,6 +87,8 @@ function PersonalLink({ gameId }: { gameId: string }) {
     </>
   );
 }
+
+const THEME_CHOICES: readonly ThemeChoice[] = ["system", "light", "dark"];
 
 /** T1 (LLD 7 sections 1 and 9.1): System / Light / Dark, stored in `dc.theme` and applied without a reload. */
 function ThemeControl() {

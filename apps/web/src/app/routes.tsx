@@ -3,7 +3,7 @@ import { lazy, Suspense, useContext, useEffect, useSyncExternalStore, type React
 import { Route, Switch } from "wouter";
 import { GameContext, GameHoldsContext } from "../game/GameSession";
 import { Home } from "../screens/Home";
-import { Game, Me } from "../screens/Game";
+import { Game } from "../screens/Game";
 import { Loading } from "../ui/kit";
 import { NotFound } from "./NotFound";
 
@@ -27,6 +27,7 @@ const HostFinish = lazy(() => import("../screens/HostFinish").then((m) => ({ def
 const HostConsole = lazy(() => import("../screens/HostConsole").then((m) => ({ default: m.HostConsole })));
 const PastGames = lazy(() => import("../screens/PastGames").then((m) => ({ default: m.PastGames })));
 const History = lazy(() => import("../screens/History").then((m) => ({ default: m.History })));
+const Me = lazy(() => import("../screens/Me").then((m) => ({ default: m.Me })));
 const Lazy = ({ children }: { children: ReactNode }) => <Suspense fallback={<Loading />}>{children}</Suspense>;
 
 const noHolds = () => () => {};
@@ -51,7 +52,7 @@ export function AppRoutes() {
       <Route path="/g/:gameId">{(p) => <WithGame gameId={p.gameId}>{(id) => <Game gameId={id} />}</WithGame>}</Route>
       <Route path="/g/:gameId/history">{(p) => <WithGame gameId={p.gameId}>{(id) => <Lazy><History gameId={id} /></Lazy>}</WithGame>}</Route>
       <Route path="/g/:gameId/host">{(p) => <WithGame gameId={p.gameId}>{(id) => <Lazy><HostConsole gameId={id} /></Lazy>}</WithGame>}</Route>
-      <Route path="/g/:gameId/me">{(p) => <WithGame gameId={p.gameId}>{(id) => <Me gameId={id} />}</WithGame>}</Route>
+      <Route path="/g/:gameId/me">{(p) => <WithGame gameId={p.gameId}>{(id) => <Lazy><Me gameId={id} /></Lazy>}</WithGame>}</Route>
       <Route><NotFound /></Route>
     </Switch>
   );

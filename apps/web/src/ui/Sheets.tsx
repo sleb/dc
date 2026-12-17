@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { useServices } from "../app/services";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
-import { closeSheet, useSheet } from "../lib/uiStore";
+import { useStore } from "../lib/store";
+import { uiStore } from "../lib/uiStore";
 import { CopyButton } from "./CopyButton";
 import { Button, Dialog, Note } from "./kit";
+
+const closeSheet = (): void => uiStore.set({ sheet: null });
+const useSheet = () => useStore(uiStore, (s) => s.sheet);
 
 /** The share and save-your-link sheets of one game (LLD 7 sections 6.1 and 7.4). */
 export function GameSheets({ gameId }: { gameId: string }) {

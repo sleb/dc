@@ -1,6 +1,6 @@
 // The `/g/:id*` routes' screens by session status, then by view (LLD 7 sections 3.2 and 7.1).
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, Redirect } from "wouter";
+import { Link } from "wouter";
 import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
 import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
@@ -264,17 +264,5 @@ export function Game({ gameId }: { gameId: string }) {
 // The Me screen, its result toast (Me exports ResultPanel) and the game sheets are their own chunks, like History and the
 // host screens: no first paint needs them (LLD 7 section 10.1). The toast's null fallback matches its hidden-until-seen state.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
-const MeLive = lazy(() => import("./Me").then((m) => ({ default: m.MeLive })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 
-export function Me({ gameId }: { gameId: string }) {
-  const s = useOpenSession(gameId);
-  const game = useContext(GameContext);
-  if (!s || s.status === "resolving" || s.status === "redeeming" || (s.status === "live" && !game))
-    return (
-      <Screen id="me">
-        <Loading />
-      </Screen>
-    );
-  return s.status === "live" ? <Suspense fallback={<Loading />}><MeLive gameId={gameId} /></Suspense> : <Redirect to={`/g/${gameId}`} replace />;
-}
