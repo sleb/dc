@@ -2,7 +2,8 @@ import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
 import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
-import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
+import { reachHand } from "./support/fold";
+import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -113,18 +114,24 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   await expect(keyboard.getByRole("radio", { checked: true })).toHaveCount(0);
   await keyboard.keyboard.press("Space");
   await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
-  await keyboard.keyboard.press("Tab"); // the hand is one tab stop: the next stop is the pitch field in the confirm bar
-  const pitch = keyboard.getByLabel(/^pitch/i);
+  await keyboard.keyboard.press("Tab"); // the hand is one tab stop: the next stop is the pitch field in the dock
+  const dock = keyboard.locator("[data-pitch-dock]");
+  const pitch = dock.getByLabel(/^pitch/i);
   await expect(pitch).toBeFocused();
+  await expect(dock.locator("[data-pitch-count]")).toBeVisible();
   await keyboard.keyboard.type("so smooth");
   await keyboard.keyboard.press("Tab");
   const play = keyboard.getByRole("button", { name: /^Play "/ });
   await expect(play).toBeFocused();
   const bar = keyboard.locator("[data-confirm-bar]");
-  await expect(bar.getByLabel(/^pitch/i)).toBeVisible();
+  await expect(bar.getByLabel(/^pitch/i)).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /^Play "/ })).toBeVisible();
+  const dockBox = (await dock.boundingBox())!;
   const box = (await bar.boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(563);
   expect(box.y + box.height).toBeLessThanOrEqual(844);
+  expect(dockBox.y).toBeGreaterThanOrEqual(0);
+  expect(dockBox.y + dockBox.height).toBeLessThanOrEqual(box.y + 0.5);
 
   // Seat A plays first, while the round is still open, so the Submitted screen is stable to assert on (the second play moves everyone to judging).
   await keyboard.keyboard.press("Enter");
@@ -587,7 +594,7 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
 
 // #195 (LLD 7 section 7.1a): at 844x390 landscape the N=4 table column keeps 16 px on the right (landscape:pr-4) and the strip,
 // felt, surface and every seat keep at least 8 px horizontal clearance from the left/right viewport edges with no sideways
-// scroll. Vertical scrolling is the known landscape-phone limit (#206/6.12), so vertical viewport-edge clearance is not asserted.
+// scroll. The short-landscape hand fold (vertical fit at scroll 0) is #206's L1 in hand-fold; this case keeps the gutter pin.
 test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 px clear (#195)", async ({ page, device }) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -638,6 +645,63 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
     expect(box.left, `seat ${i} left`).toBeGreaterThanOrEqual(8);
     expect(read.width - box.right, `seat ${i} right`).toBeGreaterThanOrEqual(8);
   });
+});
+
+// #206 E5 (LLD 7 section 7.1a): the short-landscape rule `(orientation: landscape) and (max-height: 500px)` must not
+// apply at 1280x720. The desktop layout stays untouched: the header spans both columns above the 360 px table column,
+// the table top remains the measured header position (80 px), and the bottom region remains the stacked 192 px bar with
+// pitch + Play. Runs on the desktop project; a loosened media rule (bare landscape) fails this control.
+test("E5 desktop negative control 1280x720: the short-landscape rule is inactive, header spans both columns and the stacked 192 px bar stays", async ({ page, device }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "the desktop negative control runs on the desktop project");
+  test.slow();
+  const { players } = await reachHand(page, device, 4, { width: 1280, height: 720 });
+  let player: Page | undefined;
+  for (const candidate of players) {
+    if ((await candidate.locator('a[href$="/host"]').count()) === 0) {
+      player = candidate;
+      break;
+    }
+  }
+  expect(player, "a non-host non-judge player on the hand").toBeDefined();
+  await player!.evaluate(() => window.scrollTo(0, 0));
+  const read = await player!.evaluate(() => {
+    const box = (el: Element | null) => {
+      if (el === null) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+    };
+    const scene = document.querySelector("[data-table-scene]")!;
+    const header = document.querySelector("[data-scene-header]")!;
+    const felt = document.querySelector("[data-felt]")!;
+    const bottom = document.querySelector("[data-confirm-region]") ?? document.querySelector("[data-confirm-bar]")!;
+    const input = bottom.querySelector("input")!;
+    const play = Array.from(bottom.querySelectorAll("button")).find((b) => b.textContent!.startsWith("Play"))!;
+    return {
+      scene: box(scene),
+      header: box(header),
+      felt: box(felt),
+      bottom: box(bottom),
+      input: box(input),
+      play: box(play),
+      columns: getComputedStyle(scene).gridTemplateColumns.split(" ").filter(Boolean),
+      bottomPosition: getComputedStyle(bottom).position,
+      headerRight: header.getBoundingClientRect().right,
+    };
+  });
+  const at = JSON.stringify(read);
+  expect(read.felt, `table column present ${at}`).not.toBeNull();
+  expect(Math.abs(read.felt!.width - 360), `desktop table column width ${at}`).toBeLessThanOrEqual(1);
+  expect(Math.abs(read.felt!.top - MEASURED_1280x720.header), `desktop table top at measured header ${at}`).toBeLessThanOrEqual(1);
+  expect(read.columns.length, `two landscape columns ${at}`).toBe(2);
+  expect(read.header!.left, `header starts at the scene left ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
+  expect(read.header!.right, `header spans both columns across the table ${at}`).toBeGreaterThanOrEqual(read.felt!.right - 0.5);
+  expect(read.header!.bottom, `header above the table ${at}`).toBeLessThanOrEqual(read.felt!.top + 0.5);
+  expect(Math.abs(read.bottom!.height - 192), `stacked 192 px confirm region ${at}`).toBeLessThanOrEqual(1);
+  expect(read.bottomPosition, `the stacked region is sticky ${at}`).toBe("sticky");
+  expect(read.input, `pitch field in the stacked bar ${at}`).not.toBeNull();
+  expect(read.play, `Play in the stacked bar ${at}`).not.toBeNull();
+  expect(read.input!.bottom, `pitch above Play ${at}`).toBeLessThanOrEqual(read.play!.top + 0.5);
+  expect(read.play!.bottom, `Play inside the viewport ${at}`).toBeLessThanOrEqual(720 + 0.5);
 });
 
 // #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a

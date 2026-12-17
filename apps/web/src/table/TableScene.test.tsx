@@ -225,6 +225,32 @@ describe("TableScene (V4)", () => {
     }
   });
 
+  // #206 C4 (LLD 7 section 7.1a): the top chrome slot renders inside the scene header cell above the header row, keeping
+  // the same reading order before the felt, screen and seats; the header cell keeps its desktop classes.
+  test("top chrome renders inside the scene header cell above the header, before the felt, screen and seats", async () => {
+    const v = await renderGame(
+      <TableScene chrome={<p data-testid="chrome">Status</p>} header={<p data-testid="header">Header</p>}>
+        <Screen id="probe"><h1>Probe</h1></Screen>
+      </TableScene>,
+      null,
+    );
+    await v.push(tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" }));
+    const c = v.container;
+    const cell = c.querySelector("[data-scene-header]")!;
+    const chrome = v.getByTestId("chrome");
+    const header = v.getByTestId("header");
+    expect(cell).not.toBeNull();
+    expect(cell.contains(chrome)).toBe(true);
+    expect(cell.contains(header)).toBe(true);
+    expect(before(chrome, header), "chrome above the header row").toBe(true);
+    const felt = c.querySelector("[data-felt]")!;
+    const main = c.querySelector("main")!;
+    const list = c.querySelector("ol[aria-label='Seats at the table']")!;
+    expect(before(chrome, felt) && before(felt, main) && before(main, list)).toBe(true);
+    expect(cell.className.split(/\s+/)).toEqual(expect.arrayContaining(["col-start-1", "row-start-1", "px-4", "landscape:col-span-2"]));
+    v.unmount();
+  });
+
   test("the felt and every sprite are aria-hidden; the lobby's green and pool areas are empty", async () => {
     const v = await scene({ n: 7, phase: "LOBBY" });
     const felt = v.container.querySelector("[data-felt]")!;

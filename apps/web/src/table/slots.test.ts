@@ -382,6 +382,23 @@ describe("geometry (V7, #179)", () => {
     expect(problems).toContain("one line");
     expect(problems).toContain("the same line at both viewports");
   });
+  // #206 C5: the compact Play-only bar replaces the 192 px stacked bar at 390x844, so the re-measured toast rides above it.
+  const COMPACT_TOAST_INSET = 84;
+  const compactInsetProblems = (m: At390): string[] => {
+    const problems: string[] = [];
+    if (m.toastInset !== COMPACT_TOAST_INSET) problems.push("compact Play-only bar inset");
+    if (m.toastBottom !== m.viewportH - COMPACT_TOAST_INSET) problems.push("compact toast bottom");
+    if (m.toastTop !== m.toastBottom - 214) problems.push("compact toast top");
+    return problems;
+  };
+  test("C5 at 390x844 the compact Play-only bar sets the re-measured toast inset; a planted old 208 px inset fails", () => {
+    expect(COMPACT_TOAST_INSET).toBeLessThan(208);
+    expect(compactInsetProblems(MEASURED_390x844)).toEqual([]);
+    expect(c4At390(MEASURED_390x844)).toEqual([]);
+    const old = { ...MEASURED_390x844, toastTop: 422, toastBottom: 636, toastInset: 208 };
+    expect(compactInsetProblems(old)).toEqual(expect.arrayContaining(["compact Play-only bar inset", "compact toast bottom"]));
+    expect(c4At390(old)).toEqual([]); // the copy predicates alone cannot tell the old stacked-bar inset from the compact one
+  });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     expect(source).toContain("landscape:grid-cols-[minmax(0,1fr)_22.5rem]");
@@ -1066,5 +1083,65 @@ const CARD = "h-9 w-6"; const FACE_UP = \`\${CARD}\`; data-pool-card={card.submi
     const original = wrapModel({ w: 56, h: 80, fontPx: 9, leadingPx: 10, borderPx: 2, paddingPx: 4 });
     expect(original).toMatchObject({ innerW: 44, innerH: 68, lines: 6, perLine: 3, capacity: 18 });
     expect(original.capacity).toBeLessThan(TEXT_LIMITS.card);
+  });
+});
+
+
+// #206 C3 (LLD 7 section 7.1a): the compact pitch dock / Play-only bar media rule and the short-landscape scene rule are
+// pinned by source guard with planted controls; the table width, box sizes, seat sizes and coordinate lists stay unchanged.
+describe("short-landscape and compact pitch dock source guard (#206)", () => {
+  const css = () => readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+  const COMPACT = "(max-width: 639px), (orientation: landscape) and (max-height: 500px)";
+  const SHORT = "(orientation: landscape) and (max-height: 500px)";
+  const blockAt = (source: string, query: string): string => {
+    const start = source.indexOf(`@media ${query} {`);
+    if (start < 0) return "";
+    const open = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = open; i < source.length; i++) {
+      if (source[i] === "{") depth++;
+      else if (source[i] === "}") {
+        depth--;
+        if (depth === 0) return source.slice(open + 1, i);
+      }
+    }
+    return "";
+  };
+  const problems = (source: string): string[] => {
+    const p: string[] = [];
+    const compact = blockAt(source, COMPACT);
+    if (compact === "") p.push("compact media rule");
+    else {
+      if (!/\[data-confirm-region\][^{]*\{[^}]*display:\s*contents/s.test(compact)) p.push("compact dock in flow");
+      if (!/\[data-confirm-bar\][^{]*\{[^}]*background-color:\s*var\(--color-bg\)/s.test(compact)) p.push("compact play bar background");
+      if (!/\[data-confirm-bar\][^{]*\{[^}]*padding-bottom:\s*max\(env\(safe-area-inset-bottom\),\s*12px\)/s.test(compact)) p.push("compact play bar safe area");
+    }
+    const short = blockAt(source, SHORT);
+    if (short === "") p.push("short-landscape media rule");
+    else {
+      if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+22\.5rem/s.test(short)) p.push("short-landscape scene columns");
+      if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-rows:\s*auto\s+1fr/s.test(short)) p.push("short-landscape scene rows");
+      if (!/\[data-scene-header\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*1/s.test(short)) p.push("short-landscape header cell");
+      if (!/\[data-screen-wrap\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*2/s.test(short)) p.push("short-landscape screen cell");
+      if (!/\[data-table-scene\]\s*>\s*\.tbl[^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1\s*\/\s*span\s*2/s.test(short)) p.push("short-landscape table top");
+      if (!/\[data-screen\][^{]*\{[^}]*padding:\s*0\.5rem[^}]*gap:\s*0\.5rem/s.test(short)) p.push("short-landscape screen spacing");
+      if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/s.test(short)) p.push("short-landscape pitch line");
+      if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(short)) p.push("short-landscape hint described");
+    }
+    if (!/\.tbl\s*\{[^}]*width:\s*min\(100%,\s*clamp\(22\.5rem,\s*100%\s*-\s*2rem,\s*30rem\)\)/s.test(source)) p.push(".tbl width");
+    if (TABLE_BOX_PX.phone.w !== 360 || TABLE_BOX_PX.phone.h !== 360 || TABLE_BOX_PX.narrow.w !== 360 || TABLE_BOX_PX.narrow.h !== 360 || TABLE_BOX_PX.tablet.w !== 480 || TABLE_BOX_PX.tablet.h !== 480 || TABLE_BOX_PX.column.w !== 360 || TABLE_BOX_PX.column.h !== 360) p.push("TABLE_BOX_PX");
+    if (SEAT_PX.w !== 80 || SEAT_PX.h !== 120) p.push("SEAT_PX");
+    if (SEAT_COMPACT_PX.w !== 56 || SEAT_COMPACT_PX.h !== 64) p.push("SEAT_COMPACT_PX");
+    const four = JSON.stringify(seatPositions(4));
+    if (four !== JSON.stringify([{ x: 50, y: 83 }, { x: 13, y: 50 }, { x: 50, y: 17 }, { x: 87, y: 50 }])) p.push("seatPositions");
+    return p;
+  };
+  test("C3 the exact media rules exist and geometry stays pinned; planted removed rule, loosened media and changed box width fail", () => {
+    const source = css();
+    expect(problems(source)).toEqual([]);
+    expect(problems(source.replace(`@media ${SHORT} {`, `@media ${SHORT}-removed {`))).toContain("short-landscape media rule");
+    const loosened = source.replaceAll(SHORT, "(orientation: landscape)");
+    expect(problems(loosened)).toEqual(expect.arrayContaining(["short-landscape media rule"]));
+    expect(problems(source.replace("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))", "width: min(100%, 22.5rem)"))).toContain(".tbl width");
   });
 });

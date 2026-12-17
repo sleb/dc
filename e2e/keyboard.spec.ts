@@ -66,8 +66,10 @@ async function playFromKeyboard(page: Page): Promise<string> {
   await page.keyboard.press("Space"); // select
   expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-checked")), "Space selects the focused card").toBe("true");
   await tabTo(page, page.getByLabel("Pitch it (optional)"));
+  await expect(page.locator("[data-pitch-dock]").getByLabel("Pitch it (optional)")).toBeFocused();
   await page.keyboard.type("Keyboard pitch");
   await tabTo(page, page.getByRole("button", { name: /^Play "/ }));
+  await expect(page.locator("[data-confirm-bar]").getByRole("button", { name: /^Play "/ })).toBeFocused();
   await page.keyboard.press("Enter");
   // Submitted, unless this play was the round's last: then the screen is the judge reveal or the judging wait.
   await expect
