@@ -21,7 +21,7 @@ export const ROUTES = {
   me: (id: string) => `/g/${id}/me`,
 };
 
-// The host's screens are their own chunks: players never load them (LLD 7 section 10.1).
+// The host's screens, Past games, History and Me are their own chunks: players never load the host ones (LLD 7 section 10.1).
 const HostHome = lazy(() => import("../screens/HostHome").then((m) => ({ default: m.HostHome })));
 const HostFinish = lazy(() => import("../screens/HostFinish").then((m) => ({ default: m.HostFinish })));
 const HostConsole = lazy(() => import("../screens/HostConsole").then((m) => ({ default: m.HostConsole })));

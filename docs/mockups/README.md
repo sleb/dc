@@ -176,3 +176,10 @@ still show the earlier rows; LLD 7 wins on any disagreement.
 scheme-aware own-score accent (`#1B6B3A` light / `#8FD3A7` dark); the exact accessible one-line copy stays in the
 `sr-only` `<p data-standings-strip>`, and the visible HUD is `aria-hidden`. The existing mockup frames and
 `preview/m6-table-ui-*.png` renders predate the band; LLD 7 wins on any disagreement.
+
+**Lobby settings chips (#209).** The host and seated-player Lobby and a lobby spectator Board now show the shared static
+settings chips (`Target {n}` from the resolved target, `Filter on`/`Filter off`, `Pitch on`/`Pitch off`,
+`Family pack`/`Adult pack`/neutral `Unknown pack`) as read-only text with no picker or tab stop; the `Players` roster
+is host-only (compact, with Remove) and seated players read the names from the `Seats at the table` list, which is also
+the e2e `expectPlayers` contract. The mockup explainer and Copy link bar are deferred. The existing mockup frames and
+`preview/m6-table-ui-*.png` renders predate this change; LLD 7 wins on any disagreement.

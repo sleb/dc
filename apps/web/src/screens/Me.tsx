@@ -15,7 +15,8 @@ import { Standings } from "./standings";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { useOpenSession } from "./useOpenSession";
 
-/** `/g/:id/me` of an open game (LLD 7 section 7.2). Notifications and diagnostics come later (M7). */
+/** The lazy `/g/:id/me` chunk's route gate: loading while the session resolves, then MeLive, or back to the game (LLD 7
+ * sections 2.2, 7.2 and 10.1). */
 export function Me({ gameId }: { gameId: string }) {
   const s = useOpenSession(gameId);
   const game = useContext(GameContext);

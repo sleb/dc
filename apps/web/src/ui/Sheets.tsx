@@ -7,6 +7,7 @@ import { uiStore } from "../lib/uiStore";
 import { CopyButton } from "./CopyButton";
 import { Button, Dialog, Note } from "./kit";
 
+// The close/read helpers live in this lazy chunk so the entry keeps only the shared store and openSheet (LLD 7 section 10.1).
 const closeSheet = (): void => uiStore.set({ sheet: null });
 const useSheet = () => useStore(uiStore, (s) => s.sheet);
 

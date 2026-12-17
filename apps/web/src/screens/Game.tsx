@@ -261,8 +261,9 @@ export function Game({ gameId }: { gameId: string }) {
   );
 }
 
-// The Me screen, its result toast (Me exports ResultPanel) and the game sheets are their own chunks, like History and the
-// host screens: no first paint needs them (LLD 7 section 10.1). The toast's null fallback matches its hidden-until-seen state.
+// The Me screen (its route wrapper is in `./Me` too), its result toast (Me exports ResultPanel) and the game sheets are
+// their own chunks, like History and the host screens: no first paint needs them (LLD 7 section 10.1). The toast's null
+// fallback matches its hidden-until-seen state.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 

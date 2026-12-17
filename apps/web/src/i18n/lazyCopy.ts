@@ -1,4 +1,5 @@
-// Copy read only by lazy routes (LLD 7 sections 7.5, 7.2, 9.3 and 10.1): the host console, host home/finish (and the sign-in
+// Copy read only by lazy routes (LLD 7 sections 7.5, 7.2, 9.3 and 10.1): the host console (including its pack line and pack
+// labels), host home/finish (and the sign-in
 // error copy), Past games, History, Me (and the result toast), and the writing primer (in the lazy Sheets chunk) own these
 // strings, so they live in this module (shared by those lazy chunks) rather than in `en.ts`, and a route no first paint needs
 // does not spend the entry budget. Same keys and words as `en.ts` otherwise carries.

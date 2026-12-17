@@ -1,6 +1,6 @@
 // The host console (LLD 7 sections 7.2, 7.4 and 7.5): players with reissue/remove, the live round's reveal/pass controls,
 // lobby settings, remove a table-visible card, End game and the typed Delete game. A seated host reaches it through the
-// lobby and round headers; everyone else is sent back to the game.
+// lobby and round headers; everyone else is sent back to the game. Its lobby pack line and pack labels come from lazyCopy.
 import type { GameViewLoose } from "@dc/contracts";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, Redirect } from "wouter";

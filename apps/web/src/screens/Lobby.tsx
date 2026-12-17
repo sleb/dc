@@ -16,7 +16,8 @@ const MIN_PLAYERS = 3;
 const TARGETS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 type LiveView = Extract<GameViewLoose, { kind: "live" }>;
 
-/** A player's lobby, or the host-audience lobby of a host who left their seat (LLD 7 sections 7.1 and 7.2). */
+/** A player's lobby, or the host-audience lobby of a host who left their seat (LLD 7 sections 7.1 and 7.2): shared read-only
+ * settings chips, and the compact Players roster with Remove only for the host (a seated player's names are on the seats). */
 export function Lobby() {
   const view = useGame((s) => s.view) as LiveView;
   const game = useGameSession();
