@@ -485,16 +485,10 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   expect(Math.abs(resultBox.width - 360), `over result cell width ${resultBox.width}`).toBeLessThanOrEqual(1);
   expect(resultBox.x, "over result left gutter").toBeGreaterThanOrEqual(8);
   expect(390 - (resultBox.x + resultBox.width), "over result right gutter").toBeGreaterThanOrEqual(8);
-  const stripLeft = await ana.evaluate(() => {
-    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
-    const text = strip === null ? null : document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
-    if (text === null) return null;
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    return range.getBoundingClientRect().left;
-  });
-  expect(stripLeft, "over strip text").not.toBeNull();
-  expect(stripLeft!, "over strip left gutter").toBeGreaterThanOrEqual(8);
+  await expect(ana.locator("[data-standings-hud]")).toBeVisible();
+  const bandLeft = await ana.evaluate(() => document.querySelector<HTMLElement>("[data-standings]")?.getBoundingClientRect().left ?? null);
+  expect(bandLeft, "over standings band").not.toBeNull();
+  expect(bandLeft!, "over standings band left gutter").toBeGreaterThanOrEqual(8);
   await scan(ana, "over result scene 390x844");
   const shot = testInfo.outputPath("over-result-390x844.png");
   await ana.screenshot({ path: shot });
@@ -545,17 +539,10 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
     }
     await expectPlayers(page, joined);
     await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
+    await expect(page.locator("[data-standings-hud]")).toBeVisible();
     const read = await page.evaluate(() => {
-      const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
-      let stripLeft: number | null = null;
-      if (strip !== null) {
-        const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
-        if (text !== null) {
-          const range = document.createRange();
-          range.selectNodeContents(text);
-          stripLeft = range.getBoundingClientRect().left;
-        }
-      }
+      const band = document.querySelector<HTMLElement>("[data-standings]");
+      const bandLeft = band === null ? null : band.getBoundingClientRect().left;
       const status = document.querySelector<HTMLElement>("[data-game-status]");
       const statusLeft = status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft);
       const boxOf = (el: Element) => {
@@ -567,7 +554,7 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
       return {
         width: window.innerWidth,
         scrollWidth: document.documentElement.scrollWidth,
-        stripLeft,
+        bandLeft,
         statusLeft,
         felt: felt === null ? null : boxOf(felt),
         surface: surface === null ? null : boxOf(surface),
@@ -575,11 +562,12 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
       };
     });
     expect(read.scrollWidth, `N=${count} no sideways scroll`).toBeLessThanOrEqual(read.width);
-    expect(read.stripLeft, `N=${count} strip text`).not.toBeNull();
-    expect(read.stripLeft!, `N=${count} strip left`).toBeGreaterThanOrEqual(8);
-    // #206 review: the status row's 16 px gutter is not doubled by the scene header cell (its content aligns with the strip).
+    expect(read.bandLeft, `N=${count} standings band`).not.toBeNull();
+    expect(read.bandLeft!, `N=${count} standings band left`).toBeGreaterThanOrEqual(8);
+    // #206 review / #207: the status row's 16 px gutter is not doubled by the scene header cell: its content aligns with
+    // the visible band's outer edge (the band's inner gutter is inside the tint).
     expect(read.statusLeft, `N=${count} status content`).not.toBeNull();
-    expect(Math.abs(read.statusLeft! - read.stripLeft!), `N=${count} status and strip share one 16 px gutter (status ${read.statusLeft}, strip ${read.stripLeft})`).toBeLessThanOrEqual(1);
+    expect(Math.abs(read.statusLeft! - read.bandLeft!), `N=${count} status and standings band share one 16 px gutter (status ${read.statusLeft}, band ${read.bandLeft})`).toBeLessThanOrEqual(1);
     expect(read.felt, `N=${count} felt`).not.toBeNull();
     expect(read.surface, `N=${count} surface`).not.toBeNull();
     for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
@@ -609,17 +597,10 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
   await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(4);
+  await expect(page.locator("[data-standings-hud]")).toBeVisible();
   const read = await page.evaluate(() => {
-    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
-    let stripLeft: number | null = null;
-    if (strip !== null) {
-      const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
-      if (text !== null) {
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        stripLeft = range.getBoundingClientRect().left;
-      }
-    }
+    const band = document.querySelector<HTMLElement>("[data-standings]");
+    const bandLeft = band === null ? null : band.getBoundingClientRect().left;
     const boxOf = (el: Element) => {
       const r = el.getBoundingClientRect();
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width };
@@ -630,15 +611,15 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
       width: window.innerWidth,
       height: window.innerHeight,
       scrollWidth: document.documentElement.scrollWidth,
-      stripLeft,
+      bandLeft,
       felt: felt === null ? null : boxOf(felt),
       surface: surface === null ? null : boxOf(surface),
       seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(boxOf),
     };
   });
   expect(read.scrollWidth).toBeLessThanOrEqual(read.width);
-  expect(read.stripLeft).not.toBeNull();
-  expect(read.stripLeft!).toBeGreaterThanOrEqual(8);
+  expect(read.bandLeft).not.toBeNull();
+  expect(read.bandLeft!).toBeGreaterThanOrEqual(8);
   expect(read.felt).not.toBeNull();
   expect(read.surface).not.toBeNull();
   expect(Math.abs(read.felt!.width - 360)).toBeLessThanOrEqual(1);
@@ -652,6 +633,73 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
     expect(box.left, `seat ${i} left`).toBeGreaterThanOrEqual(8);
     expect(read.width - box.right, `seat ${i} right`).toBeGreaterThanOrEqual(8);
   });
+});
+
+// #207 V4 (LLD 7 sections 7.1a, 7.2 and 9.1): the tinted standings HUD band at 390x844 (Pixel) and 1280x800 (desktop)
+// on a live hand with a round. The visible HUD is visible and aria-hidden with three exact slots; the accessible line stays
+// present as its sr-only sibling; the band sits inside the px-4 header slot with its outer edge on the status row's 16 px
+// gutter, grows to the talk trigger on the same row, keeps the 44 px row and scrolls nowhere; axe passes both schemes and
+// viewport screenshots attach for the eye check (no pixel-diff gate).
+test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry, screenshots and axe (#207)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+  const { players } = await reachHand(page, device, 3, size);
+  const p = players[0]!;
+  await p.setViewportSize(size);
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+  const block = p.locator("[data-standings]");
+  await expect(block).toHaveCount(1);
+  const hud = p.locator("[data-standings-hud]");
+  await expect(hud).toBeVisible();
+  await expect(hud).toHaveAttribute("aria-hidden", "true");
+  await expect(hud.locator('[data-standings-slot="round"]')).toHaveText("Round 1");
+  await expect(hud.locator('[data-standings-slot="target"]')).toHaveText("First to 2");
+  await expect(hud.locator('[data-standings-slot="you"]')).toHaveText("You 0 of 2");
+  const strip = block.locator("[data-standings-strip]");
+  await expect(strip).toHaveCount(1);
+  expect(await strip.evaluate((el) => el.textContent)).toBe("You 0 of 2 · Round 1");
+  await expect(p.locator("[data-talk-trigger]")).toBeVisible({ timeout: 30_000 });
+  const read = await p.evaluate(() => {
+    const box = (el: Element | null) => {
+      if (el === null) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+    };
+    const slot = document.querySelector<HTMLElement>("[data-scene-header-slot]");
+    const status = document.querySelector<HTMLElement>("[data-game-status]");
+    return {
+      band: box(document.querySelector("[data-standings]")),
+      hud: box(document.querySelector("[data-standings-hud]")),
+      trigger: box(document.querySelector("[data-talk-trigger]")),
+      statusLeft: status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft),
+      slotPadding: slot === null ? null : parseFloat(getComputedStyle(slot).paddingLeft),
+      inSlot: slot !== null && document.querySelector("[data-standings]")?.closest("[data-scene-header-slot]") === slot,
+      slotPx4: slot?.className.split(/\s+/).includes("px-4") ?? false,
+      w: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+  const at = JSON.stringify(read);
+  expect(read.band, `band present ${at}`).not.toBeNull();
+  expect(read.hud, `hud present ${at}`).not.toBeNull();
+  expect(read.trigger, `talk trigger present ${at}`).not.toBeNull();
+  expect(read.inSlot, `band inside the header slot ${at}`).toBe(true);
+  expect(read.slotPx4, `header slot keeps px-4 ${at}`).toBe(true);
+  expect(read.slotPadding, `16 px slot gutter ${at}`).toBe(16);
+  expect(read.statusLeft, `status content ${at}`).not.toBeNull();
+  expect(Math.abs(read.band!.left - 16), `band outer left on the 16 px gutter ${at}`).toBeLessThanOrEqual(1);
+  expect(Math.abs(read.band!.left - read.statusLeft!), `band outer edge and status content share one 16 px gutter ${at}`).toBeLessThanOrEqual(1);
+  expect(read.band!.right, `band left of the talk trigger ${at}`).toBeLessThanOrEqual(read.trigger!.left + 0.5);
+  expect(read.trigger!.left - read.band!.right, `band grows up to the talk trigger ${at}`).toBeLessThanOrEqual(24);
+  expect(read.band!.top < read.trigger!.bottom && read.band!.bottom > read.trigger!.top, `band and trigger share the row ${at}`).toBe(true);
+  expect(read.band!.height, `band height within the 44 px row ${at}`).toBeLessThanOrEqual(44);
+  expect(read.scrollWidth, `no sideways scroll ${at}`).toBeLessThanOrEqual(read.w);
+  await scan(p, `standings HUD at ${size.width}x${size.height}`);
+  const shot = testInfo.outputPath(`standings-hud-${size.width}x${size.height}.png`);
+  await p.screenshot({ path: shot });
+  await testInfo.attach(`standings HUD at ${size.width}x${size.height}`, { path: shot, contentType: "image/png" });
 });
 
 // #206 E5 (LLD 7 section 7.1a): the short-landscape rule `(orientation: landscape) and (max-height: 500px)` must not
@@ -729,6 +777,7 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
   await expect(page.locator('[data-screen="board"]')).toBeVisible({ timeout: 30_000 });
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator("[data-banner='spectating']")).toBeVisible();
+  await expect(page.locator("[data-standings-hud]")).toBeVisible();
   const read = await page.evaluate(() => {
     const box = (el: Element | null) => {
       if (el === null) return null;
@@ -736,16 +785,7 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
     };
     const status = document.querySelector<HTMLElement>("[data-game-status]");
-    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
-    let stripLeft: number | null = null;
-    if (strip !== null) {
-      const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
-      if (text !== null) {
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        stripLeft = range.getBoundingClientRect().left;
-      }
-    }
+    const band = document.querySelector<HTMLElement>("[data-standings]");
     return {
       banner: box(document.querySelector("[data-banner='spectating']")),
       screen: box(document.querySelector("[data-screen-wrap]")),
@@ -753,7 +793,7 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
       felt: box(document.querySelector("[data-felt]")),
       seats: box(document.querySelector("ol[aria-label='Seats at the table']")),
       statusLeft: status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft),
-      stripLeft,
+      bandLeft: band === null ? null : band.getBoundingClientRect().left,
       w: window.innerWidth,
       scrollWidth: document.documentElement.scrollWidth,
     };
@@ -773,7 +813,8 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
   expect(Math.abs(read.felt!.top - read.header!.top), `table top stays at the header row ${at}`).toBeLessThanOrEqual(1);
   expect(Math.abs(read.seats!.top - read.felt!.top), `seat list shares the table top ${at}`).toBeLessThanOrEqual(1);
   // The top chrome still shares the strip's 16 px gutter in short landscape (no double padding).
-  expect(Math.abs(read.statusLeft! - read.stripLeft!), `status and strip share one gutter ${at}`).toBeLessThanOrEqual(1);
+  expect(read.bandLeft, `standings band present ${at}`).not.toBeNull();
+  expect(Math.abs(read.statusLeft! - read.bandLeft!), `status and standings band share one gutter ${at}`).toBeLessThanOrEqual(1);
 });
 
 // #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a

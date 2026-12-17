@@ -80,11 +80,13 @@ async function waitForRoundScreen(page: Page): Promise<string> {
   return found!;
 }
 
-/** S9 (#142, #159, #171): the live header is the strip alone, before `main`: no Scores disclosure, no list, no tab stop. */
+/** S9 (#142, #159, #171; #207): the live header is the standings band before `main`, its visible HUD the only visible copy (the accessible line stays sr-only): no Scores disclosure, no list, no tab stop. */
 async function standingsStrip(page: Page): Promise<void> {
   const block = page.locator("[data-standings]");
   await expect(block).toHaveCount(1);
-  await expect(block.locator("[data-standings-strip]")).toBeVisible();
+  await expect(block.locator("[data-standings-hud]")).toBeVisible();
+  await expect(block.locator("[data-standings-hud] [data-standings-slot]")).toHaveCount(3);
+  await expect(block.locator("[data-standings-strip]")).toHaveCount(1);
   await expect(block.locator("summary, details, [data-scores], [data-standings-played]")).toHaveCount(0);
   const main = page.locator("main").first();
   expect(await main.evaluate((el, s) => Boolean(s!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), await block.elementHandle()), "the strip precedes main").toBe(true);

@@ -33,6 +33,8 @@ const noList = (v: { container: HTMLElement }) => {
   expect(b.querySelectorAll("a[href], button, input, summary, [tabindex]")).toHaveLength(0);
 };
 const leaders = (v: { container: HTMLElement }) => [...(block(v)?.querySelectorAll<HTMLElement>("[data-leader]") ?? [])].map((e) => e.textContent);
+const hud = (v: { container: HTMLElement }) => block(v)?.querySelector<HTMLElement>("[data-standings-hud]");
+const slot = (v: { container: HTMLElement }, key: "round" | "target" | "you") => hud(v)?.querySelector(`[data-standings-slot="${key}"]`)?.textContent ?? null;
 
 /** The property names the block reads off a view or player record, with comments ignored and method calls skipped. */
 function readFields(source: string): string[] {
@@ -261,6 +263,71 @@ describe("no disclosure, no tab stop in the live header (S7)", () => {
     await v.push(bump("submitting__player-unsubmitted", (s) => ({ ...s, players: s.players.map((p) => ({ ...p, score: 2 })) })));
     noList(v);
     expect(v.container.querySelectorAll("[data-standings] details")).toHaveLength(0);
+  });
+});
+
+// V1 (#207): the accessible line stays the exact sr-only <p data-standings-strip>; the visible band is an aria-hidden
+// sibling HUD with three slots (round only when there is a round, target, and own score or Watching).
+describe("the accessible strip and visible HUD band (#207, V1)", () => {
+  test("the nine player screens keep today's sr-only line and show the three aria-hidden HUD slots", async () => {
+    for (const [, name] of nine) {
+      const v = await render(name);
+      const view = live(name);
+      const mine = own(view)!;
+      const b = block(v)!;
+      const p = b.querySelectorAll<HTMLElement>("p[data-standings-strip]");
+      expect([name, p.length]).toEqual([name, 1]);
+      expect([name, p[0]!.className.split(/\s+/).includes("sr-only")]).toEqual([name, true]);
+      const tail = view.round === null ? "" : ` · Round ${view.round.number}`;
+      expect([name, p[0]!.textContent, p[0]!.getAttribute("aria-hidden")]).toEqual([name, `You ${mine.score} of ${view.target}${tail}`, null]);
+      const h = hud(v);
+      expect([name, h !== null, h!.getAttribute("aria-hidden")]).toEqual([name, true, "true"]);
+      expect([name, h!.closest("[data-standings-strip]") !== null, p[0]!.closest("[data-standings-hud]") !== null]).toEqual([name, false, false]);
+      expect([name, slot(v, "round"), slot(v, "target"), slot(v, "you")]).toEqual([name, view.round === null ? "" : `Round ${view.round.number}`, `First to ${view.target}`, `You ${mine.score} of ${view.target}`]);
+      expect([name, [...h!.querySelectorAll("[data-standings-slot]")].map((e) => e.getAttribute("data-standings-slot"))]).toEqual([name, ["round", "target", "you"]]);
+      v.unmount();
+    }
+  });
+
+  test("a view without a round has an empty round slot and still shows target and own score", async () => {
+    const v = await render("writing__player-writer");
+    expect(strip(v)).toBe("You 0 of 3");
+    expect([slot(v, "round"), slot(v, "target"), slot(v, "you")]).toEqual(["", "First to 3", "You 0 of 3"]);
+  });
+
+  test("a late joiner's Ready view in PLAYING shows the live round slot and the same accessible line", async () => {
+    const v = await render("submitting__player-late-joiner-writing");
+    await v.push(bump("submitting__player-late-joiner-writing", (s) =>
+      s.audience === "player" ? { ...s, you: { ...s.you, status: "ready", turn: "ready", cardsLeft: null, writeTarget: null } } : s,
+    ));
+    expect(strip(v)).toBe("You 0 of 8 · Round 1");
+    expect([slot(v, "round"), slot(v, "target"), slot(v, "you")]).toEqual(["Round 1", "First to 8", "You 0 of 8"]);
+  });
+
+  test("spectators and unseated hosts show Watching while the accessible line keeps the exact spectator copy", async () => {
+    for (const name of ["submitting__spectator", "submitting__unseatedHost", "lobby__spectator"] as const) {
+      const v = await render(name);
+      const view = live(name);
+      const tail = view.round === null ? "" : ` · Round ${view.round.number}`;
+      expect([name, strip(v), slot(v, "round"), slot(v, "target"), slot(v, "you")]).toEqual([name, `First to ${view.target} points${tail}`, view.round === null ? "" : `Round ${view.round.number}`, `First to ${view.target}`, "Watching"]);
+      expect([name, hud(v)!.getAttribute("aria-hidden")]).toEqual([name, "true"]);
+      v.unmount();
+    }
+  });
+
+  test("a score push updates both the accessible line and the visible HUD", async () => {
+    const v = await renderGame(<Game gameId={G} />, "submitting__player-unsubmitted", { fake: fakeServices() });
+    const doc = parsed("submitting__player-unsubmitted");
+    const view = doc.view as PlayerLive;
+    const push = (version: number, score: number): ViewDocLoose => ({
+      ...doc, version,
+      view: { ...view, version, players: view.players.map((p) => (p.id === view.you.playerId ? { ...p, score } : p)) },
+    } as ViewDocLoose);
+    expect([strip(v), slot(v, "you")]).toEqual(["You 0 of 8 · Round 2", "You 0 of 8"]);
+    await v.push(push(31, 4));
+    expect([strip(v), slot(v, "you")]).toEqual(["You 4 of 8 · Round 2", "You 4 of 8"]);
+    await v.push(push(32, 6));
+    expect([strip(v), slot(v, "you")]).toEqual(["You 6 of 8 · Round 2", "You 6 of 8"]);
   });
 });
 
