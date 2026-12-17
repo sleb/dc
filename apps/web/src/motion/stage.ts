@@ -29,6 +29,9 @@ const CURVE: Record<Easing, string> = { "ease-out": "cubic-bezier(.2,.7,.2,1)", 
 const SHOWN = (b: Box) => b.width > 0 && b.height > 0;
 const centre = (b: Box) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
 const px = (n: number) => `${n}px`;
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/** #199: the deal flight's first frame is the face-down pool card's back (Pool.tsx CARD: w-6 h-9 = 24x36 px), text-free. */
+const DEAL_BACK = { w: 24, h: 36, className: "rounded-md border border-card-red-text bg-card-red" } as const;
 /** The one place an id reaches a selector; ids are `p_` and card ids `c_` plus base-32, so the attribute value needs no escaping beyond quotes. */
 const q = (attr: string, id: string) => `[${attr}="${id.replaceAll('"', "")}"]`;
 
@@ -128,10 +131,14 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
       } else if (m.kind === "deal") {
         const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
-        // From the felt's green area when it has a box, else from just above the card.
-        const [from, to] = [greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 }, centre(box)];
-        const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red");
-        tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
+        // #199: the node is the 24x36 face-down pool-card back centred in the measured green area (or just above the card when
+        // the green area has no box), then grows transform-only to cover the measured hand-card box. It sits small over the
+        // preceding green flip during its backwards fill (Q3 accepted). No layout property is tweened (A5).
+        const from = greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 };
+        const to = centre(box);
+        const node = flight("flight", "deal", { left: from.x - DEAL_BACK.w / 2, top: from.y - DEAL_BACK.h / 2, width: DEAL_BACK.w, height: DEAL_BACK.h }, DEAL_BACK.className);
+        const grow = `translate(${round3(to.x - from.x)}px, ${round3(to.y - from.y)}px) scale(${round3(box.width / DEAL_BACK.w)}, ${round3(box.height / DEAL_BACK.h)})`;
+        tween(node, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: grow }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "poolArrive") {
         // Face down from the seat to its pool slot: the drawn node is over the slot and carries no seat attribute, and the seat is
         // only the flight's origin, read here and never written anywhere. The avatar's toss pose is the same flight's CSS class

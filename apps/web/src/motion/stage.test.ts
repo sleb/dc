@@ -249,10 +249,11 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
 
   test("D1.5 source guard pins the 24x36 pool-card back against Pool.tsx CARD and POOL_CARD_PX; planted old flight and changed dimensions fail", () => {
     const dealBranch = (source: string): string => {
-      const start = source.indexOf('m.kind === "deal"');
+      const marker = '} else if (m.kind === "deal") {';
+      const start = source.indexOf(marker);
       if (start < 0) return "";
-      const end = source.indexOf("} else if (", start);
-      return end < 0 ? "" : source.slice(start, end);
+      const end = source.indexOf("} else if (", start + marker.length);
+      return end < 0 ? "" : source.slice(start + marker.length, end);
     };
     const guardDealSource = (stage: string, pool: string, poolCardPx: number): string[] => {
       const problems: string[] = [];
@@ -287,7 +288,7 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     const stage = readFileSync(new URL("./stage.ts", import.meta.url), "utf8");
     const pool = readFileSync(new URL("../table/Pool.tsx", import.meta.url), "utf8");
     expect(guardDealSource(stage, pool, POOL_CARD_PX)).toEqual([]);
-    const oldBranch = 'm.kind === "deal") { const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red"); tween(node, [{ transform: "translate(0px, 0px) scale(0.4)" }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove(); ';
+    const oldBranch = 'const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red"); tween(node, [{ transform: "translate(0px, 0px) scale(0.4)" }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove(); ';
     const plantedOld = stage.replace(dealBranch(stage), oldBranch);
     expect(guardDealSource(plantedOld, pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["DEAL_BACK dims unused", "DEAL_BACK classes unused", "old scale(0.4)", "old rounded-lg"]));
     expect(guardDealSource(stage.replace("w: 24, h: 36", "w: 30, h: 36"), pool, POOL_CARD_PX)).toContain("DEAL_BACK width 30");
