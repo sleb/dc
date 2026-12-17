@@ -145,7 +145,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       <header className="flex items-start justify-between gap-2">
         <div className="flex flex-col gap-1">
           <Title>{t("screen.hostConsole")}</Title>
-          <Link href={`/g/${gameId}`} className="underline">{h("me.back")}</Link>
+          <Link href={`/g/${gameId}`} className="inline-flex min-h-11 items-center underline">{h("me.back")}</Link>
         </div>
         <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       </header>
@@ -154,19 +154,21 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
         <h2 className="font-medium">{t("lobby.players")}</h2>
         <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
           {players.map((p) => (
-            <li key={p.id} className="flex min-h-11 items-center gap-2">
-              <span data-name className="grow break-all">{p.name}</span>
-              {p.id === me && <span className="text-sm text-muted">{t("lobby.you")}</span>}
-              {p.isHost && <span className="text-sm text-muted">{t("lobby.host")}</span>}
+            <li key={p.id} className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span data-name className="[overflow-wrap:anywhere]">{p.name}</span>
+                {p.id === me && <span className="text-sm text-muted">{t("lobby.you")}</span>}
+                {p.isHost && <span className="text-sm text-muted">{t("lobby.host")}</span>}
+              </div>
               {p.id !== me && (
-                <>
-                  <Button look="ghost" disabled={hostLocked || reissuing !== null || reissueLimitedUntil > services.now()} onClick={() => (setReissueError(null), setConfirm({ kind: "reissue", player: p }))}>
-                    {h("host.reissueLink", { name: p.name })}
+                <div className="flex flex-wrap gap-2">
+                  <Button look="ghost" aria-label={h("host.reissueLink", { name: p.name })} disabled={hostLocked || reissuing !== null || reissueLimitedUntil > services.now()} onClick={() => (setReissueError(null), setConfirm({ kind: "reissue", player: p }))}>
+                    {h("host.reissueAction")}
                   </Button>
-                  <Button look="danger" disabled={hostLocked} onClick={() => setConfirm({ kind: "remove", player: p })}>
-                    {t("lobby.removeName", { name: p.name })}
+                  <Button look="danger" aria-label={t("lobby.removeName", { name: p.name })} disabled={hostLocked} onClick={() => setConfirm({ kind: "remove", player: p })}>
+                    {t("lobby.remove")}
                   </Button>
-                </>
+                </div>
               )}
             </li>
           ))}
