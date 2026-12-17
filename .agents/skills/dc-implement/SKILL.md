@@ -53,7 +53,7 @@ Do what the plan says: break the riskiest items on purpose (remove a grant, disa
 
 ## 4. Docs
 
-Reconcile the LLD sections, open questions, interface tables, and any README with what was actually built, in the same PR. Replace claims that proved false. Mark resolved open questions "Resolved (issue #N)" with the evidence (cite a source for facts you looked up). Say plainly what is unverified and which later step proves it. New scripts or packages get a README. Keep the public thread clean: no billing IDs, project numbers, tokens or personal emails in docs, commits, issue text or PR text.
+Reconcile the LLD sections, open questions, interface tables, and any README with what was actually built, in the same PR. Replace claims that proved false. Edit the spec text in place so it reads as current behaviour: no "As built in N.M (#issue)" blocks, no per-step deviation, size or "Not proven in N.M" lists in the LLD, and delete what your change supersedes. That history goes in the PR body. Mark resolved open questions "Resolved (issue #N)" with the evidence (cite a source for facts you looked up). Say plainly what is unverified and which later step proves it. New scripts or packages get a README. Keep the public thread clean: no billing IDs, project numbers, tokens or personal emails in docs, commits, issue text or PR text.
 
 ## 5. Review before the PR
 
