@@ -149,8 +149,11 @@ redacted winning plays show `[card removed]`. It keeps `[data-result-card]` on t
 `winnerLift`, including when the round doc arrives after the raised view (the deferred full result step — lift and tick, plus owner/burst on FINISHED — plays once; a skip before the doc clears it);
 screen reveal text, the result toast accessible copy, reveal order, keys, anonymity, result-layer hooks,
 green/pool/box constants and full-density G6 are unchanged, while compact green-area overlap remains the documented 6.12
-limitation. The mockup frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier result
-card; LLD 7 wins on any disagreement.
+limitation. Slice-gate #198: an 80-codepoint single-word card now wraps in `Card` (the legacy `break-`+`words` class that
+overrode `[overflow-wrap:anywhere]` is removed) and in the confirm-bar Play/Pick labels, so the mobile layout viewport
+stays 390 px and the sticky bar stays tappable; the equal-pair view echo keeps the deferred full result step. The mockup
+frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier result card; LLD 7 wins on any
+disagreement.
 
 **Card-sized deal flights (#199).** Deal flights now draw each card as a small 24 by 36 px borderless solid-red
 (`bg-card-red`) face-down back at the green area (or above the card when the green area has no box) that grows
