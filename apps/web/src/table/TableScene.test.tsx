@@ -1038,6 +1038,22 @@ describe("motion in the scene (MO14 to MO16)", () => {
     expect(running()).toBe(before);
   });
 
+  // #204 T4: the talk trigger lives in the header slot, so tapping it and choosing an emote do not skip the running plan.
+  test("MO14 pointerdown on the talk trigger and on an emote in its sheet does not finish the plan", async () => {
+    const v = await dealing();
+    const trigger = v.container.querySelector<HTMLButtonElement>("[data-talk-trigger]")!;
+    expect(trigger).not.toBeNull();
+    const before = running();
+    expect(before).toBeGreaterThan(0);
+    await press(trigger, "pointerdown");
+    await act(async () => void fireEvent.click(trigger));
+    expect(running()).toBe(before);
+    const emote = v.container.querySelector("dialog [data-talk-emote]")!;
+    expect(emote).not.toBeNull();
+    await press(emote, "pointerdown");
+    expect(running()).toBe(before);
+  });
+
   test("MO14 a keydown finishes in the bubble phase, but not one that is already defaultPrevented, and never prevents", async () => {
     const v = await dealing();
     const card = v.container.querySelector("[data-card-id]")!;

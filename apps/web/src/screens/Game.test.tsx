@@ -35,6 +35,28 @@ describe("GameBody", () => {
     expect(scene(departed)).toBe(false);
   });
 
+  // #204 T1 (LLD 7 section 7.1a): the talk trigger sits in the table header after the standings strip, in DOM and so in Tab
+  // order, on every talk screen; never in the felt or the seat list, and no part of the picker comes before the scene.
+  test("T1 the talk trigger is in the table header after the standings strip on every talk screen", async () => {
+    const FOLLOWS = Node.DOCUMENT_POSITION_FOLLOWING;
+    for (const [fixture, key] of [["writing__player-writer", "write"], ["writing__player-finished", "ready"], ["submitting__player-unsubmitted", "hand"], ["submitting__player-submitted", "submitted"], ["submitting__judge", "judgeWait"], ["judging__judge", "judgeReveal"], ["judging__player-submitter", "judgingWait"], ["submitting__player-sitting-out", "sitOut"], ["paused__judge", "paused"]] as const) {
+      const v = await renderGame(<GameBody gameId="g" />, fixture);
+      expect({ fixture, screen: screen(v) }).toEqual({ fixture, screen: key });
+      const c = v.container;
+      const trigger = c.querySelector("[data-talk-trigger]")!;
+      const scene = c.querySelector("[data-table-scene]")!;
+      const header = c.querySelector("[data-scene-header]");
+      const strip = c.querySelector("[data-standings]")!;
+      expect({ fixture, found: trigger !== null && scene !== null && strip !== null }).toEqual({ fixture, found: true });
+      expect({ fixture, inHeader: header !== null && header.contains(trigger) }).toEqual({ fixture, inHeader: true });
+      expect({ fixture, afterStrip: Boolean(strip.compareDocumentPosition(trigger) & FOLLOWS) }).toEqual({ fixture, afterStrip: true });
+      expect({ fixture, inTable: trigger.closest("[data-felt], [data-seat-list]") !== null }).toEqual({ fixture, inTable: false });
+      const ahead = [...c.querySelectorAll("[data-talk-picker]")].filter((el) => Boolean(el.compareDocumentPosition(scene) & FOLLOWS) && !el.contains(scene));
+      expect({ fixture, ahead: ahead.length }).toEqual({ fixture, ahead: 0 });
+      v.unmount();
+    }
+  });
+
   test("a skeleton until the first view, with a retry card after 10 s", async () => {
     const v = await renderGame(<GameBody gameId="g" slowAfterMs={20} />, null);
     expect(screen(v)).toBe("game");

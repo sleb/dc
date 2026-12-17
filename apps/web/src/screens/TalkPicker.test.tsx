@@ -53,6 +53,19 @@ describe("table talk picker (#168 V6)", () => {
     }
   });
 
+  // #204 T2: a compact ghost trigger (content width, bordered), still a native 44 px button with the same names.
+  test("T2 the trigger is a compact ghost button: no bg-fg, no w-full, bordered, 44 px", async () => {
+    for (const [fixture, name] of [["writing__player-writer", "Say something"], ["submitting__player-unsubmitted", "You said: Nice"]] as const) {
+      const v = await renderGame(<GameBody gameId={G} />, fixture);
+      const trigger = triggerOf(v.container)!;
+      const classes = trigger.className.split(/\s+/);
+      expect({ fixture, bg: classes.includes("bg-fg"), wide: classes.includes("w-full") }).toEqual({ fixture, bg: false, wide: false });
+      expect({ fixture, border: classes.includes("border"), tall: classes.includes("min-h-11") }).toEqual({ fixture, border: true, tall: true });
+      expect({ fixture, tag: trigger.tagName, name: trigger.textContent }).toEqual({ fixture, tag: "BUTTON", name });
+      v.unmount();
+    }
+  });
+
   test("spectators, an unseated host, a departed viewer and the lobby and over screens get no control", async () => {
     const cases: [string, string, "seat" | "host"][] = [
       ["lobby__player", "lobby", "seat"],
@@ -97,8 +110,9 @@ describe("table talk picker (#168 V6)", () => {
     expect(routeRegion()?.textContent).toBe("");
     expect(v.container.querySelectorAll('[aria-live="polite"].sr-only')).toHaveLength(2);
     // The table layer still adds no live region: the writing save chip is the one status inside the scene.
+    // #204: the picker sits in the scene header, so its own dialog region is inside the scene; nothing else is.
     const inside = [...v.container.querySelectorAll("[data-table-scene] [aria-live], [data-table-scene] [role='status'], [data-table-scene] [role='alert'], [data-table-scene] [role='log']")];
-    expect(inside.every((el) => el.hasAttribute("data-save"))).toBe(true);
+    expect(inside.every((el) => el.hasAttribute("data-save") || el.closest("[data-talk-picker]") !== null)).toBe(true);
     // Escape (the native dialog cancel) closes it and returns focus to the trigger.
     await act(async () => void fireEvent(dialog, new Event("cancel", { bubbles: true, cancelable: true })));
     expect(v.queryByRole("dialog")).toBeNull();
