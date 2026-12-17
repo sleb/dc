@@ -87,11 +87,14 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
 
   // After the commit (so the DOM is in its end state), before paint: offer the view, then remember where the seats are. A running glide
   // is finished first and the seats measured before the next plan starts, so `before` holds final boxes, never a glide's first keyframe.
-  const offered = useRef<unknown>(null);
+  // A listener snapshot can replace the view object at the same (version, viewsRev): that is an equal-pair re-delivery, not a new
+  // view, so it must not finish the running plan or clear a deferred late result step (the queue owns pair ordering).
+  const offered = useRef<string | null>(null);
   useLayoutEffect(() => {
     const rect = latest.current.injected?.rect ?? browserRect;
-    const changed = offered.current !== view;
-    offered.current = view;
+    const viewKey = view === null ? null : `${view.version}:${viewsRev}`;
+    const changed = offered.current !== viewKey;
+    offered.current = viewKey;
     if (changed) queue.current?.finish();
     const boxes = root.current !== null && changed ? seatBoxes(root.current, rect) : null;
     const offer: Offer = { view, viewsRev, confirmed, conn, roundDoc };
