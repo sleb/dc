@@ -2,7 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 import { TALK_EMOTES } from "@dc/contracts";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import { createGame, expectPlayers, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
+import { PHONE, playAll, reachHand } from "./support/fold";
 
 // V7 (#168; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3): the table talk picker in a real browser at both projects. One 44 px
 // native "Say something" trigger for seated players on every live table screen, the existing Dialog sheet of eight
@@ -181,10 +182,11 @@ test("V7 compact plates carry talk text, title and pass axe in both themes", asy
 });
 
 // #204 E1 and S1 (LLD 7 sections 7.1a and 7.3): the trigger is a compact control beside the standings strip, above the felt,
-// at 390x844 (the phone project) and 1280x800 (the desktop project), on the write and hand screens. The hand and judgeReveal
-// screenshots at each size are attached to the report for the slice gate's eye check.
+// at 390x844 (the phone project) and 1280x800 (the desktop project), on the write, hand and judgeReveal screens (judgeReveal
+// is plays-first: the strip row stays above the plays and the felt). The hand and judgeReveal screenshots at each size are
+// attached to the report for the slice gate's eye check. The round setup is `fold.ts`'s.
 test("E1 the talk trigger is a compact 44 px control on the strip row, above the felt", async ({ page, device }, testInfo) => {
-  const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+  const size = testInfo.project.name === "pixel" ? PHONE : { width: 1280, height: 800 };
   const besideStrip = async (p: Page, label: string): Promise<void> => {
     await p.setViewportSize(size);
     await p.evaluate(() => window.scrollTo(0, 0));
@@ -209,34 +211,11 @@ test("E1 the talk trigger is a compact 44 px control on the strip row, above the
     await testInfo.attach(`${name}-${size.width}`, { body: await p.screenshot(), contentType: "image/png" });
   };
 
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam] = [await device(), await device()];
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  const pages = [page, ana, sam];
-  for (const p of pages) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
-  await besideStrip(ana, "write");
-
-  for (const p of pages) await writeCards(p);
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  const players: Page[] = [];
-  let judge: Page | undefined;
-  for (const p of pages) {
-    if (await p.locator('[data-screen="judgeWait"]').isVisible()) judge = p;
-    else players.push(p);
-  }
-  expect(judge, "one judge").toBeDefined();
+  const { judge, players } = await reachHand(page, device, 3, size, (pages) => besideStrip(pages[1]!, "write"));
   await besideStrip(players[0]!, "hand");
   await shot(players[0]!, "hand");
 
-  for (const [i, p] of players.entries()) {
-    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByLabel(/^pitch/i).fill(`Pitch ${i + 1}`);
-    await p.getByRole("button", { name: /^Play "/ }).click();
-  }
-  await expect(judge!.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
-  await shot(judge!, "judgeReveal");
+  await playAll(judge, players);
+  await besideStrip(judge, "judgeReveal");
+  await shot(judge, "judgeReveal");
 });

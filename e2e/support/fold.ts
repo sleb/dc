@@ -5,6 +5,7 @@ import { createGame, joinByCode, signInAsHost, writeCards } from "./game";
 
 /** The phone the fold is measured on. */
 export const PHONE = { width: 390, height: 844 } as const;
+type Viewport = { width: number; height: number };
 export const CONFIRM_BAR = "[data-confirm-bar]";
 
 type Row = { top: number; bottom: number };
@@ -42,12 +43,21 @@ export const LONG_PITCH = "This one is the pick because it is the only card on t
 export type Judging = { judge: Page; others: Page[]; pages: Page[] };
 
 /**
- * A game of `n` seats (the host is seated) brought to the judging screens at 390x844 with Pitch on (the default): everyone
- * writes the ten `Red card N` texts, then each non-judge plays its first card with a short pitch, except one with the
- * 140-character pitch. Returns the judge (on judgeReveal) and the others (on judgingWait).
+ * A game of `n` seats (the host is seated) brought to the judging screens at `viewport` (390x844 by default) with Pitch on
+ * (the default): everyone writes the ten `Red card N` texts, then each non-judge plays (`playAll`). Returns the judge (on
+ * judgeReveal) and the others (on judgingWait).
  */
-export async function reachJudging(page: Page, device: () => Promise<Page>, n: number): Promise<Judging> {
-  const { judge, players, pages } = await reachHand(page, device, n);
+export async function reachJudging(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE): Promise<Judging> {
+  const { judge, players, pages } = await reachHand(page, device, n, viewport);
+  await playAll(judge, players);
+  return { judge, others: players, pages };
+}
+
+/**
+ * Each player on the hand screen plays its first card with a short pitch, except the first with the 140-character pitch, each
+ * waiting for its submitted screen; then the judge is on judgeReveal with one row per play and the players on judgingWait.
+ */
+export async function playAll(judge: Page, players: Page[]): Promise<void> {
   for (const [i, p] of players.entries()) {
     await p.locator('[data-screen="hand"] [role="radio"]').first().click();
     await p.getByLabel(/^pitch/i).fill(i === 0 ? LONG_PITCH : `Pitch ${i + 1}`);
@@ -56,17 +66,17 @@ export async function reachJudging(page: Page, device: () => Promise<Page>, n: n
   }
   await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
   for (const p of players) await expect(p.locator('[data-screen="judgingWait"]')).toBeVisible({ timeout: 30_000 });
-  await expect(judge.locator('[data-screen="judgeReveal"] [role="radio"]')).toHaveCount(n - 1);
-  return { judge, others: players, pages };
+  await expect(judge.locator('[data-screen="judgeReveal"] [role="radio"]')).toHaveCount(players.length);
 }
 
 export type Hands = { judge: Page; players: Page[]; pages: Page[] };
 
 /**
- * A game of `n` seats (the host is seated) brought to round 1 at 390x844 with Pitch on (the default): everyone writes the
- * ten `Red card N` texts. Returns the judge (on judgeWait) and the players (on the hand screen, seven cards each).
+ * A game of `n` seats (the host is seated) brought to round 1 at `viewport` (390x844 by default) with Pitch on (the
+ * default): everyone writes the ten `Red card N` texts. `onWrite`, if given, runs once every seat is on the write screen.
+ * Returns the judge (on judgeWait) and the players (on the hand screen, seven cards each).
  */
-export async function reachHand(page: Page, device: () => Promise<Page>, n: number): Promise<Hands> {
+export async function reachHand(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, onWrite?: (pages: Page[]) => Promise<void>): Promise<Hands> {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const joined: Page[] = [];
@@ -79,9 +89,13 @@ export async function reachHand(page: Page, device: () => Promise<Page>, n: numb
   const pages = [page, ...joined];
   for (const p of pages) await expect(p.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(n, { timeout: 30_000 });
   await page.getByRole("button", { name: "Start game" }).click();
+  if (onWrite !== undefined) {
+    for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+    await onWrite(pages);
+  }
   // One writer at a time: the seats share one IP, and the per-IP rate buckets with it.
   for (const p of pages) await writeCards(p);
-  for (const p of pages) await p.setViewportSize(PHONE);
+  for (const p of pages) await p.setViewportSize(viewport);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
   let judge: Page | undefined;
   const players: Page[] = [];
