@@ -117,12 +117,11 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
+    // No resize listener: a width change resizes the bar, and a height-only change leaves a sticky bar's inset as it was.
     addEventListener("scroll", measure);
-    addEventListener("resize", measure);
     return () => {
       observer.disconnect();
       removeEventListener("scroll", measure);
-      removeEventListener("resize", measure);
     };
   }, [key]);
 
