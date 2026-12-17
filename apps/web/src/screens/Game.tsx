@@ -266,4 +266,3 @@ export function Game({ gameId }: { gameId: string }) {
 // fallback matches its hidden-until-seen state.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
-
