@@ -24,7 +24,9 @@ const BOX_BELOW = `relative aspect-square ${TABLE_BOX_CELL_BELOW}`;
  * under it, or, in landscape, beside it (a 22.5 rem table column on the right), so a short wide viewport keeps the screen's
  * first block above the result toast (measured in `slots.ts`). #192: the over base is single-layer: `ResultScene` replaces the
  * felt and seat list in the table-box cell (reading order: header, result scene, screen). With no table (no live view, or
- * `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. The felt's
+ * `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. #206: the
+ * header cell holds the top chrome slot (status row and notices) above the header slot, and the short-landscape media rule
+ * moves the cell to column 1 row 1 with the screen below it and the 360 px table cell anchored at the top of column 2. The felt's
  * green area and the pool (6.7) are decorative; the pause and departure layers are inert here (6.8). `playsFirst` (#201, the
  * judgeReveal and judgingWait screens) swaps the two portrait rows only, so the plays sit above the table and the table
  * stays on the page under them; the DOM, and so the reading and Tab order, is unchanged (the felt is aria-hidden and the

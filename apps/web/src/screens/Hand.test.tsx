@@ -9,7 +9,7 @@ import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "./Game";
 
-// 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch field in the confirm bar,
+// 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch dock above the Play bar (#206),
 // NOT_IN_HAND, and the structural invariants the 6.6 skip handler and the card flights must keep.
 beforeEach(resetSessions);
 
@@ -130,7 +130,9 @@ describe("Hand pitch in the dock (HT4, HT10)", () => {
     expect(dock.textContent).toContain("Don't say whose card it is");
     const count = dock.querySelector("[data-pitch-count]")!;
     expect(count).not.toBeNull();
-    const described = field.getAttribute("aria-describedby")!.split(/\s+/).filter(Boolean);
+    const describedBy = field.getAttribute("aria-describedby");
+    expect(describedBy, "input named the hint and counter").not.toBeNull();
+    const described = describedBy!.split(/\s+/).filter(Boolean);
     expect(described).toHaveLength(2);
     expect(described).toContain(count.id);
     const hint = dock.querySelector(`#${described.find((id) => id !== count.id)}`);
@@ -165,6 +167,7 @@ describe("Hand pitch in the dock (HT4, HT10)", () => {
     const dock = c.querySelector("[data-pitch-dock]")!;
     const bar = c.querySelector("[data-confirm-bar]")!;
     const seats = c.querySelector("ol[aria-label='Seats at the table']")!;
+    expect(dock).not.toBeNull();
     const after = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(after(green, group) && after(group, dock) && after(dock, bar) && after(bar, seats)).toBe(true);
   });

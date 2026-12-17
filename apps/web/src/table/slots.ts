@@ -149,5 +149,5 @@ export const POOL_CARD_PX = 36;
  * the toast (#179, #206).
  */
 export const MEASURED_1280x720 = { header: 80, lineOffset: 116, lineH: 24, toastTop: 298, viewportH: 720 } as const;
-/** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the confirm bar plus a gap). */
+/** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the compact Play-only bar's 68 px, #206). */
 export const MEASURED_390x844 = { header: 80, lineTop: 556, lineBottom: 580, toastTop: 562, toastBottom: 776, toastInset: 68, viewportH: 844 } as const;

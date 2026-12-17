@@ -104,8 +104,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
-  // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver and on scroll so a wrapped
-  // confirm label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
+  // LLD 7 section 7.1 / 7.1a (#206): re-query on the screen key, then follow the active sticky bar (the desktop stacked
+  // confirm region or the compact Play-only bar) with a ResizeObserver and on scroll so a wrapped label, a slot status or
+  // a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the rest; layout effect so the inset
   // is right before the new screen paints.
   useLayoutEffect(() => {
     const anchor = barAnchor.current?.parentElement ?? null;
