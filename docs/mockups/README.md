@@ -160,3 +160,9 @@ the deck to the viewer's seat; that frame remains a proposal and LLD 7 wins. The
 during the 400 ms green flip (flights are created at plan start with `fill: "backwards"`) is accepted, and the existing
 80 ms stagger, 240 ms duration and skip/reduced-motion rules are unchanged. The mockup frames and
 `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier deal frame; LLD 7 wins on any disagreement.
+
+**Stacked host-console player rows (#200).** The host console's player rows now stack the name and You/Host badges on a
+top line with a side-by-side action row beneath; buttons show the short visible labels "Reissue link" and "Remove" with
+the full "Reissue link for {name}" and "Remove {name}" accessible names via `aria-label`, names wrap with
+`[overflow-wrap:anywhere]` and no `break-all`, and the back link is a 44 px target. The mockup frames remain proposals and
+still show the earlier rows; LLD 7 wins on any disagreement.
