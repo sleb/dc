@@ -61,7 +61,7 @@ export function Hand() {
           emits `w-full`, which the built CSS orders after `w-36`, so the width needs `!`. */}
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex gap-2 overflow-x-auto px-1.5 pt-3 pb-2 [contain:inline-size]">
         {player.you.hand.map((card, i) => (
-          <Card key={card.id} cardId={card.id} kind="red" text={card.text} compact className="!w-36 shrink-0 text-lg" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
+          <Card key={card.id} cardId={card.id} kind="red" text={card.text} compact className="!w-36 shrink-0" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}

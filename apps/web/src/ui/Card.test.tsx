@@ -82,6 +82,9 @@ describe("Card", () => {
     expect(r.textContent).toContain("Pizza");
     expect(r.className).toContain("min-h-11");
     expect(r.className).not.toContain("min-h-[88px]");
+    // §9.2 Legibility (#216 review): the row's text is 18 px with no className from the caller; the pitch is the 14 px floor.
+    expect(r.className.split(" ")).toContain("text-lg");
+    expect(inside?.className).toBe("text-sm");
     for (const el of [r, ...r.querySelectorAll("*")]) {
       expect(el.getAttribute("class") ?? "").not.toMatch(/line-clamp|truncate|text-ellipsis|overflow-hidden|max-h-/);
     }

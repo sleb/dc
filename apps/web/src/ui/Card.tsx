@@ -37,7 +37,7 @@ export function Card({ kind, text, interactive = false, selected = false, disabl
   const state = disabled ? "disabled" : selected ? "selected" : "default";
   const classes = [
     // The compact reveal row (#201) keeps the card's wrap rules with a 44 px floor and a tighter box.
-    `flex ${compact ? "min-h-11 gap-px px-3 py-1 leading-tight" : "min-h-[88px] gap-1 p-4 text-lg leading-snug"} w-full flex-col text-left whitespace-normal [overflow-wrap:anywhere]`,
+    `flex ${compact ? "min-h-11 gap-px px-3 py-1 text-lg leading-tight" : "min-h-[88px] gap-1 p-4 text-lg leading-snug"} w-full flex-col text-left whitespace-normal [overflow-wrap:anywhere]`,
     KIND_CLASS[kind],
     selected ? "-translate-y-1 outline outline-[3px] outline-offset-2 outline-focus" : "",
     disabled ? "opacity-50" : "",
