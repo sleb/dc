@@ -1,10 +1,16 @@
-// The stage (LLD 7 section 7.1a, Timing and Skip; #163, #192): turns a plan into Web Animations on the DOM that React has already
-// rendered in its end state. In-place motions (fades, the writing meter, the seat glide, the winner lift, owner naming and score
-// tick) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the winner pixel
-// burst are faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final places, so a
-// tap never lands on a moving target. Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's
-// own), so a cancelled or finished animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and
-// `rect` are injected: happy-dom has neither WAAPI nor layout.
+// The stage (LLD 7 section 7.1a, Timing and Skip; #163, #192, #199): turns a plan into Web Animations on the DOM that React has
+// already rendered in its end state. In-place motions (fades, the writing meter, the seat glide, the winner lift, owner naming
+// and score tick) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the
+// winner pixel burst are faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final
+// places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px borderless solid-red face-down back
+// centred in the measured green area (or the above-card fallback) and grow transform-only to cover the measured hand-card box;
+// the scaled node carries `bg-card-red` with no border/rounded classes (Q2 amended in review, so end-scale distortion is gone),
+// and because nodes are created at plan start with `fill: "backwards"`, they sit small over the green area through the ~650 ms
+// from plan start (250 ms scene fade + 400 ms green flip; visible from plan start, 250 ms before the flip starts; Q3 accepted).
+// Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
+// animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
+// has neither WAAPI nor layout. This file rides the lazy `stage` chunk (3,769 B gzip) and reuses existing class tokens, so the
+// measured clean entry (check-web-size.ts, two runs) is 299,993 B with unchanged CSS.
 import { feltGreenRadius } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
@@ -29,6 +35,9 @@ const CURVE: Record<Easing, string> = { "ease-out": "cubic-bezier(.2,.7,.2,1)", 
 const SHOWN = (b: Box) => b.width > 0 && b.height > 0;
 const centre = (b: Box) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
 const px = (n: number) => `${n}px`;
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/** #199: the deal flight's first frame is a 24x36 solid-red (`bg-card-red`, Pool.tsx CARD's fill and w-6 h-9 size) text-free back; no border/rounded classes sit on the scaled node (Q2 amended in review) so the non-uniform end scale cannot distort them. */
+const DEAL_BACK = { w: 24, h: 36, className: "bg-card-red" } as const;
 /** The one place an id reaches a selector; ids are `p_` and card ids `c_` plus base-32, so the attribute value needs no escaping beyond quotes. */
 const q = (attr: string, id: string) => `[${attr}="${id.replaceAll('"', "")}"]`;
 
@@ -84,7 +93,7 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
       if (m.kind === "fade") fadeIn(d.root.querySelector("[data-screen-wrap]"), offset, m);
       else if (m.kind === "dim") {
         // Opacity on the decorative felt surface, each present avatar and each played outline (Scene pause, ruling 1). The felt
-        // wrapper is skipped because it holds the green card and the pool's text; a departing avatar is skipped because the
+        // wrapper is skipped because it holds the green card (and the text-free pool shapes); a departing avatar is skipped because the
         // departure step already owns its opacity, and a dim with `fill: "backwards"` would hold it at 1 and suppress the fade.
         const [a, b] = m.on ? [1, 0.5] : [0.5, 1];
         const targets = [...d.root.querySelectorAll("[data-felt-surface], [data-avatar-fade], [data-outline]")]
@@ -128,10 +137,15 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
       } else if (m.kind === "deal") {
         const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
-        // From the felt's green area when it has a box, else from just above the card.
-        const [from, to] = [greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 }, centre(box)];
-        const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red");
-        tween(node, [{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(0.4)` }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove();
+        // #199: the node is the 24x36 face-down pool-card back centred in the measured green area (or just above the card when
+        // the green area has no box), then grows transform-only to cover the measured hand-card box. It sits small over the
+        // green area through the ~650 ms before the deal step (250 ms scene fade + 400 ms green flip; visible from plan start)
+        // during its backwards fill (Q3 accepted). No layout property is tweened (A5).
+        const from = greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 };
+        const to = centre(box);
+        const node = flight("flight", "deal", { left: from.x - DEAL_BACK.w / 2, top: from.y - DEAL_BACK.h / 2, width: DEAL_BACK.w, height: DEAL_BACK.h }, DEAL_BACK.className);
+        const grow = `translate(${round3(to.x - from.x)}px, ${round3(to.y - from.y)}px) scale(${round3(box.width / DEAL_BACK.w)}, ${round3(box.height / DEAL_BACK.h)})`;
+        tween(node, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: grow }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "poolArrive") {
         // Face down from the seat to its pool slot: the drawn node is over the slot and carries no seat attribute, and the seat is
         // only the flight's origin, read here and never written anywhere. The avatar's toss pose is the same flight's CSS class

@@ -2,7 +2,7 @@ import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
 import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
-import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX } from "../apps/web/src/table/slots";
+import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -778,4 +778,387 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
   await page.screenshot({ path: shot });
   await testInfo.attach("scored round N=3 at 390x844", { path: shot, contentType: "image/png" });
   await scan(page, "scored round N=3 at 390x844");
+});
+
+// #197 (LLD 7 sections 7.1a, 9.1 and 11.3): face-up felt pool cards are text-free red shapes while judging at 390x844; every
+// player writes ten long single-word cards so the old 24x36 px clipped-text case is exercised on every revealed card. The
+// screen's reveal list keeps every full text, N=4 clears the green area and every seat (G6), N=10 keeps the unchanged
+// compact pool box, axe passes in both schemes, and viewport plus pool close-up screenshots are attached for the slice-gate
+// human eye check (no pixel-diff gate). Written red at the base (the face-up pool card renders a clamped text span);
+// Chromium is the slice gate.
+const LONG_CARD_TOKENS = Array.from({ length: 10 }, (_, i) => `Supercalifragilisticexpialidocious${String.fromCharCode(97 + i)}`);
+
+async function writeLongCards(page: Page, tokens: readonly string[] = LONG_CARD_TOKENS): Promise<void> {
+  await expect(page.locator('[data-screen="write"]')).toBeVisible();
+  for (let i = 1; i <= 10; i++) {
+    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(tokens[i - 1]!);
+  }
+  await page.keyboard.press("Tab");
+  await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
+  const finish = page.getByRole("button", { name: "Finish writing" });
+  await expect(finish).toBeEnabled({ timeout: 30_000 });
+  await finish.click();
+}
+
+async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
+  const others: Page[] = [];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  const pages = [page, ...others];
+  for (const p of pages) {
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.emulateMedia({ reducedMotion: "reduce" });
+  }
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeLongCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  // Every non-judge plays their first long-word card; the last play moves the round to judging.
+  let plays = 0;
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    plays += 1;
+  }
+  expect(plays, `N=${n} non-judge plays`).toBe(n - 1);
+  let observer: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"], [data-screen="judgingWait"]').isVisible().catch(() => false)) { observer = p; return true; }
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const view = observer!;
+  await expect(view.locator("[data-area='pool'] [data-pool-card]:not([data-pool-facedown])")).toHaveCount(n - 1);
+  await expect(view.locator("[data-screen] [data-card][data-submission-id]")).toHaveCount(n - 1);
+  await settled(view);
+  await view.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const read = await view.evaluate(() => {
+    const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    const poolEl = document.querySelector<HTMLElement>("[data-area='pool']")!;
+    const feltEl = document.querySelector<HTMLElement>("[data-felt]")!;
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]:not([data-pool-facedown])")];
+    return {
+      pool: box(poolEl),
+      felt: box(feltEl),
+      green: box(document.querySelector("[data-area='green']")!),
+      seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
+      cards: cards.map((c) => ({
+        text: c.textContent ?? "",
+        classes: c.className,
+        box: box(c),
+        clip: { scrollWidth: c.scrollWidth, clientWidth: c.clientWidth, scrollHeight: c.scrollHeight, clientHeight: c.clientHeight },
+        marks: [...c.children].map((m) => ({ text: m.textContent ?? "", box: box(m) })),
+      })),
+      screen: [...document.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")].map((c) => [...c.querySelectorAll("span")].at(-1)?.textContent ?? ""),
+    };
+  });
+  expect(read.cards).toHaveLength(n - 1);
+  for (const card of read.cards) {
+    expect(card.text, `N=${n} face-up pool card text`).toBe("");
+    expect(card.clip.scrollWidth, `N=${n} face-up card width clip`).toBeLessThanOrEqual(card.clip.clientWidth);
+    expect(card.clip.scrollHeight, `N=${n} face-up card height clip`).toBeLessThanOrEqual(card.clip.clientHeight);
+    expect(card.box.left, `N=${n} face-up card inside pool left`).toBeGreaterThanOrEqual(read.pool.left - 1);
+    expect(card.box.top, `N=${n} face-up card inside pool top`).toBeGreaterThanOrEqual(read.pool.top - 1);
+    expect(card.box.right, `N=${n} face-up card inside pool right`).toBeLessThanOrEqual(read.pool.right + 1);
+    expect(card.box.bottom, `N=${n} face-up card inside pool bottom`).toBeLessThanOrEqual(read.pool.bottom + 1);
+    expect(card.box.left, `N=${n} face-up card inside box left`).toBeGreaterThanOrEqual(read.felt.left - 1);
+    expect(card.box.top, `N=${n} face-up card inside box top`).toBeGreaterThanOrEqual(read.felt.top - 1);
+    expect(card.box.right, `N=${n} face-up card inside box right`).toBeLessThanOrEqual(read.felt.right + 1);
+    expect(card.box.bottom, `N=${n} face-up card inside box bottom`).toBeLessThanOrEqual(read.felt.bottom + 1);
+    expect(card.box.width, `N=${n} face-up card width`).toBeCloseTo(24, 0);
+    expect(card.box.height, `N=${n} face-up card height`).toBeCloseTo(36, 0);
+    expect(card.marks, `N=${n} face-up card mark`).toHaveLength(1);
+    expect(card.marks[0]!.text, `N=${n} face-up mark text`).toBe("");
+    expect(card.marks[0]!.box.width * card.marks[0]!.box.height, `N=${n} face-up mark visible`).toBeGreaterThan(0);
+  }
+  // #197 geometry: the N=4 full-density pool clears the green area and every seat (G6); compact keeps the 72% / 68% box.
+  const density = n <= 5 ? "full" : "compact";
+  expect(read.pool.width, `N=${n} pool width`).toBeCloseTo(POOL_WIDTH[density] * read.felt.width, 0);
+  expect((read.pool.left + read.pool.right) / 2, `N=${n} pool centred x`).toBeCloseTo((read.felt.left + read.felt.right) / 2, 0);
+  expect((read.pool.top + read.pool.bottom) / 2, `N=${n} pool top centre`).toBeCloseTo(read.felt.top + POOL_TOP[density] * read.felt.height, 0);
+  expect(read.pool.height, `N=${n} pool height`).toBeCloseTo(36, 0);
+  if (n === 4) {
+    expect(read.seats, "N=4 seats measured for clearance").toHaveLength(n);
+    const overlaps = (a: typeof read.pool, b: typeof read.pool) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    expect(overlaps(read.pool, read.green), `N=4 pool clears the green area`).toBe(false);
+    for (const [i, seat] of read.seats.entries()) expect(overlaps(read.pool, seat), `N=4 pool clears seat ${i}`).toBe(false);
+  }
+  // The screen's reveal list keeps every long single-word text in full; the felt no longer duplicates words.
+  expect(read.screen).toHaveLength(n - 1);
+  for (const text of read.screen) expect(text, `N=${n} screen reveal full text`).toMatch(/^Supercalifragilisticexpialidocious[a-z]$/);
+  for (const scheme of ["light", "dark"] as const) {
+    await view.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const shot = testInfo.outputPath(`face-up-pool-${n}-${scheme}-390x844.png`);
+    await view.screenshot({ path: shot });
+    await testInfo.attach(`face-up pool ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+  }
+  await view.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  const closeup = testInfo.outputPath(`face-up-pool-${n}-closeup.png`);
+  await view.locator("[data-area='pool']").screenshot({ path: closeup });
+  await testInfo.attach(`face-up pool ${n} close-up`, { path: closeup, contentType: "image/png" });
+  await scan(view, `face-up pool N=${n} at 390x844`);
+}
+
+test("face-up pool cards are text-free shapes at 390x844 for N=4 with full screen reveal text, screenshots and axe (#197)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await assertFaceUpPoolAt390x844(page, device, 4, testInfo);
+});
+
+test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with full screen reveal text, screenshots and axe (#197)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await assertFaceUpPoolAt390x844(page, device, 10, testInfo);
+});
+
+// #198 (LLD 7 sections 7.1a, 9.1 and 11.3): the winning result card at 390x844 after a real judge pick renders the full
+// 80-codepoint winning word wrapped inside its density-specific box, centred on the pool on both axes, clear of every seat
+// and inside the table box. A normal-motion run records the 500 ms translateY winnerLift WAAPI call on [data-result-card]
+// itself (the round doc arrives after the raised view in this real flow); then reduced motion settles the table for the
+// geometry reads, the wide/emoji and ordinary multi-word text controls, light/dark 390x844 viewport and card close-up
+// screenshots for the slice-gate human eye check (no pixel-diff gate) and axe in both schemes. Written red at the base
+// (the old left-aligned 56x80 clamped card clips the text, sits off-centre and overlaps a seat); Chromium is the slice gate.
+const LONG_WINNER_WORD = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
+const LONG_WINNER_TOKENS = Array.from({ length: 10 }, () => LONG_WINNER_WORD);
+const WIDE_WINNER_WORD = "😀".repeat(80);
+const ORDINARY_WINNER_WORD = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
+
+async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+  expect(LONG_WINNER_WORD.length).toBe(80);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
+  const others: Page[] = [];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  const pages = [page, ...others];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeLongCards(p, LONG_WINNER_TOKENS);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  let plays = 0;
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    plays += 1;
+  }
+  expect(plays, `N=${n} non-judge plays`).toBe(n - 1);
+  let judge: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+  await expect(card).toBeEnabled({ timeout: 30_000 });
+  await card.click();
+  const pick = judge!.getByRole("button", { name: /^Pick "/ });
+  await expect(pick).toBeEnabled({ timeout: 30_000 });
+  // Record the normal-motion WAAPI calls whose target is the winning card; the lift is the 500 ms translateY tween.
+  await judge!.evaluate(() => {
+    const w = window as unknown as { __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }> };
+    w.__dcLifts = [];
+    const proto = Element.prototype as unknown as { animate: (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) => Animation };
+    const original = proto.animate;
+    proto.animate = function (this: Element, keyframes, options) {
+      if (this.hasAttribute("data-result-card")) {
+        const duration = typeof options === "number" ? options : options?.duration;
+        w.__dcLifts!.push({
+          attr: this.getAttribute("data-result-card"),
+          keyframes: (Array.isArray(keyframes) ? keyframes : []).map((f) => ({ ...(f as Record<string, unknown>) })),
+          duration: typeof duration === "number" ? duration : null,
+        });
+      }
+      return original.call(this, keyframes, options);
+    };
+  });
+  await pick.click();
+  const winner = judge!.locator("[data-result-card]");
+  await expect(winner).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => judge!.evaluate(() => (window as unknown as { __dcLifts?: Array<{ attr: string | null }> }).__dcLifts?.length ?? 0), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+  const lifts = await judge!.evaluate(() => (window as unknown as { __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }> }).__dcLifts ?? []);
+  expect(lifts, `N=${n} winnerLift calls`).toHaveLength(1);
+  const lift = lifts[0]!;
+  expect(lift.attr, `N=${n} winnerLift target`).toBe(await winner.getAttribute("data-result-card"));
+  expect(lift.duration, `N=${n} winnerLift duration`).toBe(500);
+  const transforms = lift.keyframes.map((frame) => String(frame["transform"] ?? ""));
+  expect(transforms[0], `N=${n} winnerLift translateY start`).toContain("translateY");
+  expect(transforms.at(-1), `N=${n} winnerLift translateY end`).toContain("translateY(0)");
+  await expect(winner).toContainText(LONG_WINNER_WORD);
+  for (const p of pages) await dismissResult(p);
+  await judge!.emulateMedia({ reducedMotion: "reduce" });
+  await settled(judge!);
+  await judge!.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const read = await judge!.evaluate(() => {
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const cardEl = document.querySelector<HTMLElement>("[data-result-card]");
+    const spanEl = cardEl?.querySelector<HTMLElement>("span") ?? null;
+    const poolEl = document.querySelector<HTMLElement>("[data-area='pool']");
+    const feltEl = document.querySelector<HTMLElement>("[data-felt]");
+    if (cardEl === null || spanEl === null || poolEl === null || feltEl === null) return null;
+    const cs = getComputedStyle(cardEl);
+    const ss = getComputedStyle(spanEl);
+    return {
+      text: spanEl.textContent ?? "",
+      card: {
+        box: box(cardEl),
+        clip: { scrollWidth: cardEl.scrollWidth, clientWidth: cardEl.clientWidth, scrollHeight: cardEl.scrollHeight, clientHeight: cardEl.clientHeight },
+      },
+      span: {
+        box: box(spanEl),
+        clip: { scrollWidth: spanEl.scrollWidth, clientWidth: spanEl.clientWidth, scrollHeight: spanEl.scrollHeight, clientHeight: spanEl.clientHeight },
+        wrap: ss.overflowWrap,
+        wordBreak: ss.wordBreak,
+      },
+      cardWrap: cs.overflowWrap,
+      cardOverflow: cs.overflow,
+      pool: box(poolEl),
+      felt: box(feltEl),
+      seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
+    };
+  });
+  expect(read, `N=${n} winning result card present`).not.toBeNull();
+  const r = read!;
+  expect(r.text, `N=${n} full winning text`).toBe(LONG_WINNER_WORD);
+  expect(r.span.wrap, `N=${n} span overflow-wrap`).toBe("anywhere");
+  expect(r.span.wordBreak, `N=${n} span word-break normal`).toBe("normal");
+  expect(r.cardWrap, `N=${n} card overflow-wrap`).toBe("anywhere");
+  expect(r.cardOverflow, `N=${n} card overflow`).not.toBe("hidden");
+  const centre = (b: { left: number; top: number; right: number; bottom: number }) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
+  const cc = centre(r.card.box);
+  const pc = centre(r.pool);
+  const fc = centre(r.felt);
+  expect(Math.abs(cc.x - pc.x), `N=${n} result card centred on pool x`).toBeLessThanOrEqual(1);
+  expect(Math.abs(cc.y - pc.y), `N=${n} result card centred on pool y`).toBeLessThanOrEqual(1);
+  expect(Math.abs(cc.x - fc.x), `N=${n} result card centred on table x`).toBeLessThanOrEqual(1);
+  expect(r.card.clip.scrollWidth, `N=${n} card width clip`).toBeLessThanOrEqual(r.card.clip.clientWidth);
+  expect(r.card.clip.scrollHeight, `N=${n} card height clip`).toBeLessThanOrEqual(r.card.clip.clientHeight);
+  expect(r.span.clip.scrollWidth, `N=${n} span width clip`).toBeLessThanOrEqual(r.span.clip.clientWidth);
+  expect(r.span.clip.scrollHeight, `N=${n} span height clip`).toBeLessThanOrEqual(r.span.clip.clientHeight);
+  expect(r.seats, `N=${n} seats measured`).toHaveLength(n);
+  const overlaps = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) =>
+    a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  for (const [i, seat] of r.seats.entries()) expect(overlaps(r.card.box, seat), `N=${n} result card clears seat ${i}`).toBe(false);
+  expect(r.card.box.left, `N=${n} result card inside table box left`).toBeGreaterThanOrEqual(r.felt.left - 1);
+  expect(r.card.box.top, `N=${n} result card inside table box top`).toBeGreaterThanOrEqual(r.felt.top - 1);
+  expect(r.card.box.right, `N=${n} result card inside table box right`).toBeLessThanOrEqual(r.felt.right + 1);
+  expect(r.card.box.bottom, `N=${n} result card inside table box bottom`).toBeLessThanOrEqual(r.felt.bottom + 1);
+  expect(r.card.box.left, `N=${n} result card inside pool left`).toBeGreaterThanOrEqual(r.pool.left - 1);
+  expect(r.card.box.top, `N=${n} result card inside pool top`).toBeGreaterThanOrEqual(r.pool.top - 1);
+  expect(r.card.box.right, `N=${n} result card inside pool right`).toBeLessThanOrEqual(r.pool.right + 1);
+  expect(r.card.box.bottom, `N=${n} result card inside pool bottom`).toBeLessThanOrEqual(r.pool.bottom + 1);
+  // #198 review controls: swap only the span text to the allowed wide/emoji and ordinary multi-word cases and measure the
+  // real box. The emoji case must not clip/spill; ordinary words stay whole (word-break normal, no break-all) with
+  // overflow-wrap:anywhere kept. Restore the real winning text before screenshots and axe.
+  const control = (text: string) =>
+    judge!.evaluate((value) => {
+      const box = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      const cardEl = document.querySelector<HTMLElement>("[data-result-card]");
+      const spanEl = cardEl?.querySelector<HTMLElement>("span") ?? null;
+      if (cardEl === null || spanEl === null) return null;
+      spanEl.textContent = value;
+      const ss = getComputedStyle(spanEl);
+      const wordRects: number[] = [];
+      const node = spanEl.firstChild;
+      if (node !== null) {
+        for (const match of value.matchAll(/\S+/g)) {
+          const start = match.index ?? 0;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + match[0].length);
+          wordRects.push(range.getClientRects().length);
+        }
+      }
+      return {
+        text: spanEl.textContent ?? "",
+        wrap: ss.overflowWrap,
+        wordBreak: ss.wordBreak,
+        card: {
+          scrollWidth: cardEl.scrollWidth,
+          clientWidth: cardEl.clientWidth,
+          scrollHeight: cardEl.scrollHeight,
+          clientHeight: cardEl.clientHeight,
+        },
+        span: {
+          scrollWidth: spanEl.scrollWidth,
+          clientWidth: spanEl.clientWidth,
+          scrollHeight: spanEl.scrollHeight,
+          clientHeight: spanEl.clientHeight,
+        },
+        cardBox: box(cardEl),
+        spanBox: box(spanEl),
+        wordRects,
+      };
+    }, text);
+  const emoji = await control(WIDE_WINNER_WORD);
+  expect(emoji, `N=${n} emoji control present`).not.toBeNull();
+  expect(emoji!.text).toBe(WIDE_WINNER_WORD);
+  expect(emoji!.wrap, `N=${n} emoji overflow-wrap`).toBe("anywhere");
+  expect(emoji!.card.scrollWidth, `N=${n} emoji card width clip`).toBeLessThanOrEqual(emoji!.card.clientWidth);
+  expect(emoji!.card.scrollHeight, `N=${n} emoji card height clip`).toBeLessThanOrEqual(emoji!.card.clientHeight);
+  expect(emoji!.span.scrollWidth, `N=${n} emoji span width clip`).toBeLessThanOrEqual(emoji!.span.clientWidth);
+  expect(emoji!.spanBox.left, `N=${n} emoji span inside card left`).toBeGreaterThanOrEqual(emoji!.cardBox.left);
+  expect(emoji!.spanBox.right, `N=${n} emoji span inside card right`).toBeLessThanOrEqual(emoji!.cardBox.right);
+  expect(emoji!.spanBox.top, `N=${n} emoji span inside card top`).toBeGreaterThanOrEqual(emoji!.cardBox.top);
+  expect(emoji!.spanBox.bottom, `N=${n} emoji span inside card bottom`).toBeLessThanOrEqual(emoji!.cardBox.bottom);
+  const ordinary = await control(ORDINARY_WINNER_WORD);
+  expect(ordinary, `N=${n} ordinary control present`).not.toBeNull();
+  expect(ordinary!.text).toBe(ORDINARY_WINNER_WORD);
+  expect(ordinary!.wrap, `N=${n} ordinary overflow-wrap`).toBe("anywhere");
+  expect(ordinary!.wordBreak, `N=${n} ordinary word-break normal`).toBe("normal");
+  expect(ordinary!.wordRects.every((count) => count === 1), `N=${n} ordinary words stay whole`).toBe(true);
+  expect(ordinary!.card.scrollWidth, `N=${n} ordinary card width clip`).toBeLessThanOrEqual(ordinary!.card.clientWidth);
+  expect(ordinary!.card.scrollHeight, `N=${n} ordinary card height clip`).toBeLessThanOrEqual(ordinary!.card.clientHeight);
+  expect(ordinary!.span.scrollWidth, `N=${n} ordinary span width clip`).toBeLessThanOrEqual(ordinary!.span.clientWidth);
+  await judge!.evaluate((value) => {
+    const spanEl = document.querySelector<HTMLElement>("[data-result-card] span");
+    if (spanEl !== null) spanEl.textContent = value;
+  }, LONG_WINNER_WORD);
+  await expect(winner).toContainText(LONG_WINNER_WORD);
+  for (const scheme of ["light", "dark"] as const) {
+    await judge!.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const shot = testInfo.outputPath(`winning-card-${n}-${scheme}-390x844.png`);
+    await judge!.screenshot({ path: shot });
+    await testInfo.attach(`winning result card ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+    const closeup = testInfo.outputPath(`winning-card-${n}-${scheme}-closeup.png`);
+    await winner.screenshot({ path: closeup });
+    await testInfo.attach(`winning result card ${n} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
+  }
+  await judge!.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(judge!, `winning result card N=${n} at 390x844`);
+}
+
+test("winning result card is centred, wrapped and clear of seats at 390x844 for N=4 full with lift, screenshots and axe (#198)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await assertWinningCardAt390x844(page, device, 4, testInfo);
+});
+
+test("winning result card is centred, wrapped and clear of seats at 390x844 for N=6 compact with lift, screenshots and axe (#198)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await assertWinningCardAt390x844(page, device, 6, testInfo);
 });

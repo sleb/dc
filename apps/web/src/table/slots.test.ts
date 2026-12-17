@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { TALK_EMOTES } from "@dc/contracts";
+import { TALK_EMOTES, TEXT_LIMITS } from "@dc/contracts";
 import fc from "fast-check";
 import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
@@ -432,6 +432,104 @@ describe("geometry (V7, #179)", () => {
   });
 });
 
+// #197 (LLD 7 section 7.1a): face-up felt pool cards are text-free red shapes; the pool/green/box geometry stays pinned.
+describe("face-up pool cards source guard and geometry pin (#197)", () => {
+  // Composed rather than spelled literally so Tailwind's scanner does not emit dead utility rules into the entry CSS (#197 review).
+  const LINE_CLAMP = ["line", "clamp"].join("-");
+  const LINE_CLAMP_5 = `${LINE_CLAMP}-5`;
+  const TEXT_PREFIX = ["text-", "["].join("");
+  const LEADING_PREFIX = ["leading-", "["].join("");
+  const TEXT_7 = `${TEXT_PREFIX}7px]`;
+  const LEADING_8 = `${LEADING_PREFIX}8px]`;
+  const P_05 = ["p-", "0.5"].join("");
+  const P_ARB = ["p-", "["].join("");
+  const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
+  const faceUpConst = (source: string): string => /const FACE_UP = ([^;]+);/.exec(source)?.[1] ?? "";
+  const faceUpBranch = (source: string): string => {
+    const start = source.indexOf("cards.length > 0");
+    const end = source.indexOf(": Array.from", start);
+    return start < 0 || end < 0 ? "" : source.slice(start, end);
+  };
+  const guardFaceUp = (source: string): string[] => {
+    const problems: string[] = [];
+    const faceUp = faceUpConst(source);
+    const branch = faceUpBranch(source);
+    if (faceUp === "") problems.push("no FACE_UP");
+    if (branch === "") problems.push("no face-up branch");
+    if (!faceUp.includes("CARD")) problems.push("FACE_UP lacks CARD");
+    for (const old of [LINE_CLAMP, "overflow-hidden", "overflow-wrap", "truncate", TEXT_PREFIX, LEADING_PREFIX, P_05, P_ARB]) if (faceUp.includes(old)) problems.push(old);
+    if (!branch.includes('data-pool-card={card.submissionId}')) problems.push("pool card hook");
+    if (!branch.includes("className={FACE_UP}")) problems.push("FACE_UP class");
+    if (/\{card\.(?!submissionId\})/.test(branch)) problems.push("card field in face-up branch");
+    if (branch.includes(LINE_CLAMP)) problems.push(LINE_CLAMP);
+    if (!/<span[^>]*aria-hidden="true"[^>]*className="[^"]*bg-card-red-text[^"]*"[^>]*\/>/.test(branch)) problems.push("empty mark");
+    if (branch.includes("WINNER") || branch.includes("data-result-card")) problems.push("result branch mixed in");
+    return problems;
+  };
+
+  test("P1.3 Pool.tsx draws face-up cards without text or clamp classes; planted old markup fails", () => {
+    const source = poolSource();
+    expect(guardFaceUp(source)).toEqual([]);
+    expect(source).toContain("const WINNER = ");
+    expect(source).toContain("data-result-card={result.submissionId}");
+    const oldMarkup = `{cards.length > 0 ? cards.map((card) => (<div key={card.submissionId} data-pool-card={card.submissionId} className={FACE_UP}><span className="${LINE_CLAMP_5}">{card.text}</span></div>)) : Array.from({ length: faceDown }, (_, i) => <div key={i} />)}`;
+    expect(guardFaceUp(`const FACE_UP = \`\${CARD} overflow-hidden ${P_05} ${TEXT_7} ${LEADING_8} text-card-red-text\`;\n${oldMarkup}`)).toEqual(expect.arrayContaining([
+      "overflow-hidden", P_05, TEXT_PREFIX, LEADING_PREFIX, "card field in face-up branch", LINE_CLAMP, "empty mark",
+    ]));
+  });
+
+  const poolGeometryProblems = (c: {
+    greenAreaCompact: { w: number; h: number };
+    greenAreaFull: { w: number; h: number };
+    greenTop: { full: number; compact: number };
+    poolTop: { full: number; compact: number };
+    poolWidth: { full: number; compact: number };
+    poolCardPx: number;
+    tableBox: Record<string, { w: number; h: number }>;
+  }): string[] => {
+    const problems: string[] = [];
+    if (c.greenAreaCompact.w !== 80 || c.greenAreaCompact.h !== 112) problems.push("GREEN_AREA_PX");
+    if (c.greenAreaFull.w !== 56 || c.greenAreaFull.h !== 68) problems.push("GREEN_AREA_FULL_PX");
+    if (c.greenTop.full !== 0.44 || c.greenTop.compact !== 0.5) problems.push("GREEN_TOP");
+    if (c.poolTop.full !== 0.59 || c.poolTop.compact !== 0.68) problems.push("POOL_TOP");
+    if (c.poolWidth.full !== 0.46 || c.poolWidth.compact !== 0.72) problems.push("POOL_WIDTH");
+    if (c.poolCardPx !== 36) problems.push("POOL_CARD_PX");
+    const wantBox = { phone: [360, 360], narrow: [360, 360], tablet: [480, 480], column: [360, 360] } as const;
+    for (const [key, [w, h]] of Object.entries(wantBox)) {
+      const box = c.tableBox[key];
+      if (box?.w !== w || box?.h !== h) problems.push(`TABLE_BOX_PX.${key}`);
+    }
+    return problems;
+  };
+  const guardPoolAreaSource = (source: string): string[] => {
+    const at = source.indexOf('data-area="pool"');
+    const start = at < 0 ? -1 : source.lastIndexOf("<div", at);
+    const end = start < 0 ? -1 : source.indexOf(">", at);
+    if (start < 0 || end < 0) return ["no pool area markup"];
+    const block = source.slice(start, end + 1);
+    const problems: string[] = [];
+    if (!block.includes("POOL_TOP[density]")) problems.push("POOL_TOP");
+    if (!block.includes("POOL_WIDTH[density]")) problems.push("POOL_WIDTH");
+    if (!block.includes("style={{") || !block.includes("top:") || !block.includes("width:")) problems.push("inline style");
+    return problems;
+  };
+
+  test("P1.5 geometry is unchanged: full-density G6 and compact constants stay pinned; planted changed constant or old markup fails", () => {
+    const real = { greenAreaCompact: GREEN_AREA_PX, greenAreaFull: GREEN_AREA_FULL_PX, greenTop: GREEN_TOP, poolTop: POOL_TOP, poolWidth: POOL_WIDTH, poolCardPx: POOL_CARD_PX, tableBox: TABLE_BOX_PX };
+    expect(poolGeometryProblems(real)).toEqual([]);
+    // Planted changed-constant controls: a moved pool, card or table box constant is caught.
+    expect(poolGeometryProblems({ ...real, poolTop: { ...POOL_TOP, compact: 0.5 } })).toContain("POOL_TOP");
+    expect(poolGeometryProblems({ ...real, poolWidth: { ...POOL_WIDTH, full: 0.72 } })).toContain("POOL_WIDTH");
+    expect(poolGeometryProblems({ ...real, poolCardPx: 40 })).toContain("POOL_CARD_PX");
+    expect(poolGeometryProblems({ ...real, tableBox: { ...TABLE_BOX_PX, phone: { w: 390, h: 390 } } })).toContain("TABLE_BOX_PX.phone");
+    const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
+    expect(guardPoolAreaSource(source)).toEqual([]);
+    // Planted old-markup control: a pool box styled with the old fixed 68% top fails the source guard.
+    const planted = source.replace("top: `${POOL_TOP[density] * 100}%`", 'top: "68%"');
+    expect(guardPoolAreaSource(planted)).toContain("POOL_TOP");
+  });
+});
+
 // G1 and G2 (#190; LLD 7 section 7.1a, felt green card): proportionate density radii, wrapping with no clamp, and a
 // conservative geometry proof over every shipped pack's green phrases.
 describe("felt green card (G1, G2, #190)", () => {
@@ -473,7 +571,7 @@ describe("felt green card (G1, G2, #190)", () => {
   test("G1/G2 TableScene's felt green markup uses FELT_GREEN_RADIUS and wrapping, not fixed shape/clamp/overflow classes (planted controls fail)", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     expect(guardFeltGreen(source)).toEqual([]);
-    const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="line-clamp-6 truncate">{model.green.text}</span></div>`;
+    const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="${["line", "clamp", "6"].join("-")} truncate">{model.green.text}</span></div>`;
     expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
       "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2",
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
@@ -710,5 +808,257 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
     for (const subset of [[chips[0]!], [chips[1]!], [chips[2]!], [chips[0]!, chips[1]!], [chips[1]!, chips[2]!], [chips[0]!, chips[2]!], [chips[2]!, chips[0]!]]) {
       expect(rows(subset)).toBeLessThanOrEqual(2);
     }
+  });
+});
+
+// #198 (LLD 7 section 7.1a, Scene result and The pool's text): the winning result card is centred on the pool, clears every
+// seat at N 3 to 10 and (at full density) the green area, and its density-specific shape wraps the full 80-codepoint card limit.
+describe("winning result card geometry and wrap (#198)", () => {
+  const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
+  const WINNER_SIZE_BLOCK = (source: string): string => /const WINNER_SIZE[^=]*=\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
+  const pxOfToken = (token: string): { kind: "w" | "h" | "font" | "leading" | "border" | "padding"; value: number } | null => {
+    let m = /^([wh])-(\d+(?:\.\d+)?)$/.exec(token);
+    if (m) return { kind: m[1] as "w" | "h", value: Number(m[2]) * 4 };
+    m = /^([wh])-\[(\d+(?:\.\d+)?)px\]$/.exec(token);
+    if (m) return { kind: m[1] as "w" | "h", value: Number(m[2]) };
+    m = /^text-\[(\d+(?:\.\d+)?)px\]$/.exec(token);
+    if (m) return { kind: "font", value: Number(m[1]) };
+    m = /^leading-\[(\d+(?:\.\d+)?)px\]$/.exec(token);
+    if (m) return { kind: "leading", value: Number(m[1]) };
+    m = /^border(?:-(\d+(?:\.\d+)?))?$/.exec(token);
+    if (m) return { kind: "border", value: Number(m[1] ?? 1) };
+    m = /^p-(\d+(?:\.\d+)?)$/.exec(token);
+    if (m) return { kind: "padding", value: Number(m[1]) * 4 };
+    if (token === "p-px") return { kind: "padding", value: 1 };
+    return null;
+  };
+  type CardSpec = { w: number; h: number; fontPx: number; leadingPx: number; borderPx: number; paddingPx: number };
+  const cardSpecs = (source: string): { full: CardSpec; compact: CardSpec } => {
+    const winner = /const WINNER = "([^"]*)";/.exec(source)?.[1] ?? "";
+    const block = WINNER_SIZE_BLOCK(source);
+    const spec = (sizeToken: string): CardSpec => {
+      const s: CardSpec = { w: 0, h: 0, fontPx: 0, leadingPx: 0, borderPx: 0, paddingPx: 0 };
+      const tokens = `${winner} ${sizeToken}`.split(/\s+/).filter(Boolean);
+      for (const token of tokens) {
+        const t = pxOfToken(token);
+        if (t === null) continue;
+        if (t.kind === "w") s.w = t.value;
+        else if (t.kind === "h") s.h = t.value;
+        else if (t.kind === "font") s.fontPx = t.value;
+        else if (t.kind === "leading") s.leadingPx = t.value;
+        else if (t.kind === "border") s.borderPx = t.value;
+        else s.paddingPx = t.value;
+      }
+      if (tokens.includes("leading-none")) s.leadingPx = s.fontPx;
+      return s;
+    };
+    return {
+      full: spec(/full:\s*"([^"]*)"/.exec(block)?.[1] ?? ""),
+      compact: spec(/compact:\s*"([^"]*)"/.exec(block)?.[1] ?? ""),
+    };
+  };
+
+  type Rect = { x0: number; y0: number; x1: number; y1: number };
+  const hits = (a: Rect, b: Rect): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const seatRects = (box: { w: number; h: number }, n: number, viewer: number): Rect[] => {
+    const density = densityFor(n);
+    const w = density === "compact" ? SEAT_COMPACT_PX.w : Math.min(SEAT_PX.w, SEAT_FRACTION * box.w);
+    const h = density === "compact" ? SEAT_COMPACT_PX.h : SEAT_PX.h;
+    return layoutFor(n, viewer).map((p) => {
+      const cx = (p.x / 100) * box.w;
+      const cy = (p.y / 100) * box.h;
+      return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
+    });
+  };
+  const resultRect = (box: { w: number; h: number }, density: Density, size: { w: number; h: number }, offset = { x: 0, y: 0 }): Rect => {
+    const cx = box.w / 2 + offset.x;
+    const cy = POOL_TOP[density] * box.h + offset.y;
+    return { x0: cx - size.w / 2, y0: cy - size.h / 2, x1: cx + size.w / 2, y1: cy + size.h / 2 };
+  };
+  const resultPoolRect = (box: { w: number; h: number }, density: Density, size: { w: number; h: number }): Rect => {
+    const w = POOL_WIDTH[density] * box.w;
+    const cx = box.w / 2;
+    const cy = POOL_TOP[density] * box.h;
+    return { x0: cx - w / 2, y0: cy - size.h / 2, x1: cx + w / 2, y1: cy + size.h / 2 };
+  };
+  const resultProblems = (box: { w: number; h: number }, n: number, size: { w: number; h: number }, offset = { x: 0, y: 0 }): string[] => {
+    const density = densityFor(n);
+    const problems: string[] = [];
+    const card = resultRect(box, density, size, offset);
+    const pool = resultPoolRect(box, density, size);
+    const cardCentre = { x: (card.x0 + card.x1) / 2, y: (card.y0 + card.y1) / 2 };
+    const poolCentre = { x: (pool.x0 + pool.x1) / 2, y: (pool.y0 + pool.y1) / 2 };
+    if (Math.abs(cardCentre.x - poolCentre.x) > 0.01 || Math.abs(cardCentre.y - poolCentre.y) > 0.01) problems.push("off-centre");
+    if (card.x0 < -0.01 || card.y0 < -0.01 || card.x1 > box.w + 0.01 || card.y1 > box.h + 0.01) problems.push("outside box");
+    for (let viewer = 0; viewer < n; viewer++) for (const seat of seatRects(box, n, viewer)) if (hits(card, seat)) problems.push("seat overlap");
+    if (density === "full") {
+      const g = GREEN_AREA_FULL_PX;
+      const cy = GREEN_TOP.full * box.h;
+      const green = { x0: box.w / 2 - g.w / 2, x1: box.w / 2 + g.w / 2, y0: cy - g.h / 2, y1: cy + g.h / 2 };
+      if (hits(card, green)) problems.push("green overlap");
+    }
+    return problems;
+  };
+
+  test("W1.1 for N 3 to 10, every viewer slot and every box width the result card is centred on the pool, inside the box and clears every seat; planted old and off-centre cards fail", () => {
+    const specs = cardSpecs(poolSource());
+    expect(specs.full.w, "shipped full card width").toBeGreaterThan(0);
+    expect(specs.full.h, "shipped full card height").toBeGreaterThan(0);
+    expect(specs.compact.w, "shipped compact card width").toBeGreaterThan(0);
+    expect(specs.compact.h, "shipped compact card height").toBeGreaterThan(0);
+    const boxes: Array<[string, { w: number; h: number }]> = [
+      ...Object.entries(TABLE_BOX_PX),
+      ["square360", { w: 360, h: 360 }],
+      ["square390", { w: 390, h: 390 }],
+      ["square480", { w: 480, h: 480 }],
+    ];
+    for (const [label, box] of boxes) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const density = densityFor(n);
+      const size = density === "full" ? specs.full : specs.compact;
+      const problems = resultProblems(box, n, size);
+      expect(problems, `${label} N=${n} viewer ${viewer}`).toEqual([]);
+      // Centring is checked against the pool area's own centre on both axes (the wrapper is a flex row centred in the pool).
+      const card = resultRect(box, density, size);
+      const pool = resultPoolRect(box, density, size);
+      expect((card.x0 + card.x1) / 2, `${label} N=${n} viewer ${viewer} x centre`).toBeCloseTo((pool.x0 + pool.x1) / 2, 5);
+      expect((card.y0 + card.y1) / 2, `${label} N=${n} viewer ${viewer} y centre`).toBeCloseTo((pool.y0 + pool.y1) / 2, 5);
+    }
+    // Planted old full 56x80 card at 59% overlaps a seat and the green area; a planted left-shifted card is off-centre.
+    const oldFull = resultProblems({ w: 360, h: 360 }, 4, { w: 56, h: 80 });
+    expect(oldFull).toContain("seat overlap");
+    expect(oldFull).toContain("green overlap");
+    const offCentre = resultProblems({ w: 360, h: 360 }, 4, specs.full, { x: -100, y: 0 });
+    expect(offCentre).toContain("off-centre");
+  });
+
+  test("W1.2 Pool result markup is centred, wraps anywhere without break-all and drops clamp/overflow-hidden; planted old left-aligned clamped markup fails", () => {
+    const source = poolSource();
+    const resultBranch = (s: string): string => {
+      const start = s.indexOf("result !== null ? (");
+      const end = s.indexOf(") : (", start);
+      return start < 0 || end < 0 ? "" : s.slice(start, end);
+    };
+    const guardResult = (s: string): string[] => {
+      const problems: string[] = [];
+      const winner = /const WINNER = "([^"]*)";/.exec(s)?.[1] ?? "";
+      if (winner === "") problems.push("no WINNER");
+      if (!winner.includes("[overflow-wrap:anywhere]")) problems.push("WINNER overflow-wrap");
+      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) if (winner.includes(bad)) problems.push(`WINNER ${bad}`);
+      const sizes = WINNER_SIZE_BLOCK(s);
+      for (const density of ["full", "compact"]) if (!new RegExp(`\\b${density}:\\s*"[^"]+"`).test(sizes)) problems.push(`WINNER_SIZE ${density}`);
+      if (!s.includes("const CARD = ")) problems.push("CARD");
+      if (!s.includes("const FACE_UP = ")) problems.push("FACE_UP");
+      for (const marker of ["data-pool-card={card.submissionId}", "data-pool-facedown"]) if (!s.includes(marker)) problems.push(marker);
+      if ((s.match(/data-result-card=/g) ?? []).length !== 1) problems.push("one result card hook");
+      const branch = resultBranch(s);
+      if (branch === "") problems.push("no result branch");
+      else {
+        const wrapAt = branch.indexOf('<div className="flex items-center justify-center">');
+        const cardAt = branch.indexOf("data-result-card={result.submissionId}");
+        if (wrapAt < 0 || cardAt < 0 || cardAt < wrapAt || branch.slice(wrapAt, cardAt).includes("</div>")) problems.push("centred result wrapper");
+        if (cardAt >= 0) {
+          const tagStart = branch.lastIndexOf("<div", cardAt);
+          const tagEnd = branch.indexOf(">", cardAt);
+          const tag = tagStart < 0 || tagEnd < 0 ? "" : branch.slice(tagStart, tagEnd + 1);
+          if (!tag.includes("WINNER") || !tag.includes("WINNER_SIZE[density]")) problems.push("result card class");
+          const rest = branch.slice(tagEnd + 1);
+          if (!/<span[^>]*>\{result\.text\}<\/span>/.test(rest)) problems.push("result text span");
+        }
+        for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-")]) if (branch.includes(bad)) problems.push(`branch ${bad}`);
+      }
+      return problems;
+    };
+    expect(guardResult(source)).toEqual([]);
+    expect(source).toContain("data-result-card={result.submissionId}");
+    const oldClamp = ["line", "clamp", "6"].join("-");
+    const oldHidden = ["overflow", "hidden"].join("-");
+    const oldH20 = ["h-", "20"].join("");
+    const oldW14 = ["w-", "14"].join("");
+    const oldBmd = ["rounded-b", "md"].join("-");
+    const breakAll = ["break", "all"].join("-");
+    const oldW40 = ["w-", "40"].join("");
+    const planted = `const WINNER = "flex ${oldH20} ${oldW14} shrink-0 items-center justify-center ${oldHidden} ${oldBmd} border-2 p-1 text-center ${oldClamp} ${breakAll}";
+const WINNER_SIZE = { full: "h-9 ${oldW40}", compact: "h-16 w-28" };
+const CARD = "h-9 w-6"; const FACE_UP = \`\${CARD}\`; data-pool-card={card.submissionId} data-pool-facedown
+{result !== null ? (<div data-result-card={result.submissionId} className={WINNER}><span className="${oldClamp}">{result.text}</span></div>) : (...)}`;
+    expect(guardResult(planted)).toEqual(expect.arrayContaining([
+      "WINNER overflow-wrap", "WINNER line-clamp", `WINNER ${oldHidden}`, `WINNER ${breakAll}`, "centred result wrapper", "branch line-clamp",
+    ]));
+  });
+
+  test("W1.4 the density-specific result boxes fit the calibrated 80-codepoint worst case (emoji/wide, long word and ordinary text); overlong and old boxes fail", () => {
+    const specs = cardSpecs(poolSource());
+    expect(specs.full).toEqual({ w: 164, h: 38, fontPx: 6, leadingPx: 6, borderPx: 1, paddingPx: 1 });
+    expect(specs.compact).toEqual({ w: 112, h: 64, fontPx: 6, leadingPx: 6, borderPx: 1, paddingPx: 1 });
+    expect(TEXT_LIMITS.card).toBe(80);
+    // Conservative per-codepoint model: a codepoint advances at most 1.4x the font size. Headless Chromium at 6 px in the
+    // app font stack measures U+1F600 at 8 px (1.33x), full-width and CJK at 6 px (1.0x) and W at 6.05 px (1.01x), so 1.4x
+    // leaves margin over the measured worst allowed glyph; lines are floor(content height / leading).
+    const MAX_ADVANCE_EM = 1.4;
+    const wrapModel = (s: CardSpec) => {
+      const innerW = s.w - 2 * (s.borderPx + s.paddingPx);
+      const innerH = s.h - 2 * (s.borderPx + s.paddingPx);
+      const lines = Math.floor(innerH / s.leadingPx);
+      const advance = s.fontPx * MAX_ADVANCE_EM;
+      const perLine = Math.floor(innerW / advance);
+      return { innerW, innerH, lines, perLine, advance, capacity: lines * perLine };
+    };
+    const full = wrapModel(specs.full);
+    const compact = wrapModel(specs.compact);
+    expect(full).toMatchObject({ innerW: 160, innerH: 34, lines: 5, perLine: 19, capacity: 95 });
+    expect(compact).toMatchObject({ innerW: 108, innerH: 60, lines: 10, perLine: 12, capacity: 120 });
+    // Slack over the 80-codepoint limit, not a zero-slack fit.
+    expect(full.capacity - TEXT_LIMITS.card).toBeGreaterThanOrEqual(15);
+    expect(compact.capacity - TEXT_LIMITS.card).toBeGreaterThanOrEqual(40);
+    const longWord = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
+    const ordinary = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
+    const fixtures = ["😀".repeat(TEXT_LIMITS.card), "Ｗ".repeat(TEXT_LIMITS.card), "W".repeat(TEXT_LIMITS.card), longWord, ordinary, "[card removed]"];
+    expect(longWord.length).toBe(80);
+    expect(ordinary.length).toBe(80);
+    for (const text of fixtures) {
+      expect([...text].length, text).toBeLessThanOrEqual(TEXT_LIMITS.card);
+      for (const [density, model] of [["full", full], ["compact", compact]] as const) {
+        expect(model.capacity, `${density} ${text}`).toBeGreaterThanOrEqual([...text].length);
+      }
+    }
+    // Ordinary multi-word control: greedily wrapped at the conservative 1.4em advance including spaces, it fits the lines too.
+    const greedyLines = (text: string, width: number, advance: number): number => {
+      let lines = 1;
+      let used = 0;
+      for (const word of text.split(" ")) {
+        const wordW = [...word].length * advance;
+        if (used > 0 && used + advance + wordW <= width) {
+          used += advance + wordW;
+          continue;
+        }
+        if (used > 0) {
+          lines++;
+          used = 0;
+        }
+        if (wordW <= width) {
+          used = wordW;
+          continue;
+        }
+        for (let i = 0; i < [...word].length; i++) {
+          if (used > 0 && used + advance > width) {
+            lines++;
+            used = 0;
+          }
+          used += advance;
+        }
+      }
+      return lines;
+    };
+    expect(greedyLines(ordinary, full.innerW, full.advance)).toBeLessThanOrEqual(full.lines);
+    expect(greedyLines(ordinary, compact.innerW, compact.advance)).toBeLessThanOrEqual(compact.lines);
+    // Planted controls: 96 emoji exceed the full capacity; the old #198 160x36 7 px box (capacity 60) and the original
+    // 56x80 9/10 px box fail the 80-codepoint emoji/wide fixture under the calibrated 1.4em cap.
+    expect(full.capacity).toBeLessThan("😀".repeat(full.capacity + 1).length);
+    const oldFull = wrapModel({ w: 160, h: 36, fontPx: 7, leadingPx: 7, borderPx: 2, paddingPx: 2 });
+    expect(oldFull).toMatchObject({ innerW: 152, innerH: 28, lines: 4, perLine: 15, capacity: 60 });
+    expect(oldFull.capacity).toBeLessThan(TEXT_LIMITS.card);
+    const original = wrapModel({ w: 56, h: 80, fontPx: 9, leadingPx: 10, borderPx: 2, paddingPx: 4 });
+    expect(original).toMatchObject({ innerW: 44, innerH: 68, lines: 6, perLine: 3, capacity: 18 });
+    expect(original.capacity).toBeLessThan(TEXT_LIMITS.card);
   });
 });

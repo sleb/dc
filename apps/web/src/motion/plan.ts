@@ -59,13 +59,11 @@ type Live = Extract<GameViewLoose, { kind: "live" }>;
 const liveOf = (v: GameViewLoose | null): Live | null => (v !== null && v.kind === "live" ? v : null);
 const handIds = (v: Live): string[] => (v.audience === "player" ? v.you.hand.map((c) => c.id) : []);
 
-/** The result step (LLD 7 Timing, Scenes result and over): the lift, owner and pixel burst need the round doc and the
- *  previous reveal; the tick needs only the scores. Owner naming and the burst are the final FINISHED result only. */
-function resultMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): Motion[] {
+/** The doc-dependent part of the result step: the winner lift, plus owner naming and pixel burst on FINISHED, read from the
+ *  winning card in the previous view's reveal. A missing doc (or no matching reveal card) emits nothing here. */
+function liftMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): Motion[] {
   if (next.resolved <= prev.resolved) return [];
   const motions: Motion[] = [];
-  // The winning card is the one whose submissionId is the round doc's winnerCardId, taken from the previous view's reveal; before
-  // the doc loads (or after a reconnect with no previous reveal) the lift is skipped and the tick still plays.
   const won = roundDoc === null ? null : (prev.round?.reveal ?? []).find((c) => c.submissionId === roundDoc.winnerCardId) ?? null;
   if (won !== null) {
     motions.push({ kind: "winnerLift", submissionId: won.submissionId, ...out(0, RESULT.lift) });
@@ -74,6 +72,14 @@ function resultMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): 
       motions.push({ kind: "winnerBurst", submissionId: won.submissionId, ...out(0, RESULT.burst) });
     }
   }
+  return motions;
+}
+
+/** The result step (LLD 7 Timing, Scenes result and over): the lift, owner and pixel burst need the round doc and the
+ *  previous reveal; the tick needs only the scores. Owner naming and the burst are the final FINISHED result only. */
+function resultMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): Motion[] {
+  if (next.resolved <= prev.resolved) return [];
+  const motions = liftMotions(prev, next, roundDoc);
   // The winner is the seat whose score rose (scores can fall when a leaver's points leave with them: a fall is never a win).
   for (const p of next.players) {
     const was = prev.players.find((q) => q.id === p.id)?.score;
@@ -113,7 +119,7 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   if (!over && (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null))) scene.push({ kind: "fade", ...out(0, FADE_MS) });
 
   // Pause dims the decorative felt surface, each present avatar and each played outline by opacity only (LLD 7 section 7.1a,
-  // Scene pause); the felt wrapper (which holds the green card and pool text), the seat list and text never dim.
+  // Scene pause); the felt wrapper (which holds the green card and the text-free pool shapes), the seat list and text never dim.
   if (prev.paused !== next.paused) scene.push({ kind: "dim", on: next.paused, ...out(0, FADE_MS) });
 
   const before = new Set(prev.players.map((p) => p.id));
@@ -177,4 +183,16 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
     { step: "reveal", motions: reveal },
   ];
   return steps.filter((s) => s.motions.length > 0);
+}
+
+
+/** #198 review: the round doc can arrive after the raised view, as an equal-pair offer for the same resolved rise. Emits
+ *  the full deferred result step (lift, tick, plus owner and burst on FINISHED), never the other diffed steps. */
+export function lateResultMotion(prevView: GameViewLoose | null, nextView: GameViewLoose | null, roundDoc?: RoundDocLoose | null): Plan {
+  const prev = liveOf(prevView);
+  const next = liveOf(nextView);
+  if (prev === null || next === null || roundDoc == null) return [];
+  if (next.phase === "ENDED" || prev.phase === "FINISHED" || prev.phase === "ENDED") return [];
+  const motions = resultMotions(prev, next, roundDoc);
+  return motions.length === 0 ? [] : [{ step: "result", motions }];
 }

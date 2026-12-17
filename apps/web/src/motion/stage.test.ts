@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { POOL_CARD_PX } from "../table/slots";
 import { playPlan, type Anim, type Box } from "./stage";
 import type { Motion, Plan } from "./plan";
 
@@ -52,17 +54,18 @@ describe("stage flights (MO13, MO10)", () => {
     expect(layer.className).toContain("pointer-events-none");
     const dealCalls = calls.filter((c) => (c.el as HTMLElement).dataset["flight"] === "deal");
     expect(dealCalls.map((c) => c.options.delay)).toEqual([650, 730, 810]);
-    expect(dealCalls.every((c) => c.options.duration === 240 && c.options.fill === "backwards")).toBe(true);
+    expect(dealCalls.every((c) => c.options.duration === 240 && c.options.fill === "backwards" && c.options.easing === "cubic-bezier(.2,.7,.2,1)")).toBe(true);
     expect(calls.find((c) => c.el === root.querySelector("[data-screen-wrap]"))!.options.delay).toBe(0);
     expect(layer.querySelectorAll("[data-motion='green-flip']")).toHaveLength(1);
     expect(calls.find((c) => (c.el as HTMLElement).dataset["motion"] === "green-flip")!.options.delay).toBe(250);
   });
 
-  test("MO10 flights sit on the viewer's card boxes, carry no text or seat id, and live outside any seat", () => {
+  test("MO10 flights start as the 24x36 back centred in the green area (not as the hand box), carry no text or seat id, and live outside any seat", () => {
     el(`<li data-seat data-seat-id="p_x"></li>`);
     playPlan([{ step: "deal", motions: [deal(0), deal(2)] }], deps());
     const nodes = flights() as HTMLElement[];
-    expect(nodes.map((n) => [n.style.left, n.style.top, n.style.width, n.style.height])).toEqual([["20px", "600px", "300px", "90px"], ["20px", "800px", "300px", "90px"]]);
+    // Green box {150, 300, 80x112} centre (190, 356): both backs start at 178, 338 and grow to their own hand cards.
+    expect(nodes.map((n) => [n.style.left, n.style.top, n.style.width, n.style.height])).toEqual([["178px", "338px", "24px", "36px"], ["178px", "338px", "24px", "36px"]]);
     for (const n of nodes) {
       expect(n.textContent).toBe("");
       expect(n.querySelector("[data-seat-id], [data-seat]")).toBeNull();
@@ -102,6 +105,207 @@ describe("stage flights (MO13, MO10)", () => {
     expect(calls).toHaveLength(0);
     expect(layer.children).toHaveLength(0);
     handle.finish();
+  });
+});
+
+// #199 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the face-down pool card's 24x36
+// back centred in the measured green area (or the existing above-card fallback), then grows transform-only to cover the
+// measured [data-card-id] hand-card box. Review amendment to Q2: the scaled node is borderless/radius-free with the solid
+// bg-card-red fill, so non-uniform end scale cannot distort a border or corner radius.
+describe("deal flights start as pool-card backs and grow to hand cards (#199)", () => {
+  const DEAL_BACK = { w: 24, h: 36 };
+  const DEAL_CLASSES = ["bg-card-red"];
+  const near = (a: number, b: number, tol = 0.05) => Math.abs(a - b) <= tol;
+  type Transform = { dx: number; dy: number; sx: number; sy: number };
+  const parseTransform = (value: unknown): Transform | null => {
+    const text = typeof value === "string" ? value : "";
+    const t = /translate\((-?[\d.eE+-]+)px,\s*(-?[\d.eE+-]+)px\)/.exec(text);
+    const s = /scale\((-?[\d.eE+-]+)(?:,\s*(-?[\d.eE+-]+))?\)/.exec(text);
+    if (t === null || s === null) return null;
+    const [dx, dy, sx, sy] = [Number(t[1]), Number(t[2]), Number(s[1]), s[2] === undefined ? Number(s[1]) : Number(s[2])];
+    return [dx, dy, sx, sy].every(Number.isFinite) ? { dx, dy, sx, sy } : null;
+  };
+  /** Effective visual box of a laid-out node under a keyframe transform (transform-origin is the node's centre). */
+  const frameBox = (node: HTMLElement, transform: unknown): Box | null => {
+    const tr = parseTransform(transform);
+    if (tr === null) return null;
+    const [left, top, width, height] = [parseFloat(node.style.left), parseFloat(node.style.top), parseFloat(node.style.width), parseFloat(node.style.height)];
+    const [w, h] = [width * tr.sx, height * tr.sy];
+    const [cx, cy] = [left + width / 2 + tr.dx, top + height / 2 + tr.dy];
+    return { left: cx - w / 2, top: cy - h / 2, width: w, height: h };
+  };
+  const dealNodes = () => [...layer.querySelectorAll<HTMLElement>('[data-flight="deal"]')];
+  const dealCalls = () => calls.filter((c) => (c.el as HTMLElement).dataset["flight"] === "deal");
+  const dealProblems = (node: HTMLElement, call: Call, green: Box | null, cardBox: Box): string[] => {
+    const problems: string[] = [];
+    const [width, height] = [parseFloat(node.style.width), parseFloat(node.style.height)];
+    const first = frameBox(node, call.keyframes[0]?.["transform"]);
+    const last = frameBox(node, call.keyframes.at(-1)?.["transform"]);
+    if (!(near(width, DEAL_BACK.w) && near(height, DEAL_BACK.h))) problems.push(`start box ${width}x${height}`);
+    if (!call.keyframes.every((frame) => Object.keys(frame).every((key) => key === "transform"))) problems.push("layout property in keyframes");
+    if (first === null) problems.push("first frame transform");
+    if (last === null) problems.push("last frame transform");
+    for (const token of DEAL_CLASSES) if (!node.classList.contains(token)) problems.push(`class ${token}`);
+    for (const token of [...node.classList]) if (/^(border|rounded)(-|$)/.test(token)) problems.push(`border/radius class ${token}`);
+    if (node.textContent !== "") problems.push("text");
+    if (node.getAttributeNames().some((name) => /seat|player|owner/i.test(name))) problems.push("seat identity");
+    if (node.closest("[aria-hidden='true']") !== layer) problems.push("aria-hidden layer");
+    if (first !== null) {
+      if (first.width > DEAL_BACK.w + 0.01) problems.push(`first-frame width ${first.width}`);
+      if (!near(first.width, DEAL_BACK.w, 0.01) || !near(first.height, DEAL_BACK.h, 0.01)) problems.push(`first-frame ${first.width}x${first.height}`);
+      if (green !== null && !(first.left >= green.left - 0.01 && first.top >= green.top - 0.01 && first.left + first.width <= green.left + green.width + 0.01 && first.top + first.height <= green.top + green.height + 0.01)) problems.push("start outside green");
+    }
+    if (last !== null) {
+      const pairs = [["left", cardBox.left], ["top", cardBox.top], ["width", cardBox.width], ["height", cardBox.height]] as const;
+      for (const [key, want] of pairs) if (!near(last[key], want, 0.1)) problems.push(`end ${key}`);
+    }
+    return problems;
+  };
+
+  test("D1.1 full (56x68) and compact (80x112) green areas: every deal starts as a 24x36 text-free borderless solid-red pool-card back inside the green area with first-frame width <= 24 px, then grows transform-only to the 390 px hand card", () => {
+    const greenEl = root.querySelector("[data-area='green']")!;
+    const handBox = (i: number): Box => ({ left: 0, top: 600 + 100 * i, width: 390, height: 88 });
+    for (let i = 0; i < 3; i++) boxes.set(card(i), handBox(i));
+    const greens: Box[] = [
+      { left: 152, top: 310, width: 56, height: 68 },
+      { left: 150, top: 300, width: 80, height: 112 },
+    ];
+    for (const green of greens) {
+      boxes.set(greenEl, green);
+      calls = [];
+      layer.innerHTML = "";
+      playPlan([{ step: "deal", motions: [deal(0), deal(1), deal(2)] }], deps());
+      const nodes = dealNodes();
+      const flightCalls = dealCalls();
+      expect(nodes).toHaveLength(3);
+      expect(flightCalls).toHaveLength(3);
+      for (let i = 0; i < 3; i++) {
+        expect(dealProblems(nodes[i]!, flightCalls[i]!, green, handBox(i)), `green ${green.width}x${green.height} deal ${i}`).toEqual([]);
+        const start = frameBox(nodes[i]!, flightCalls[i]!.keyframes[0]!["transform"])!;
+        expect(start.left + start.width / 2, `green ${green.width} deal ${i} centre x`).toBeCloseTo(green.left + green.width / 2, 3);
+        expect(start.top + start.height / 2, `green ${green.width} deal ${i} centre y`).toBeCloseTo(green.top + green.height / 2, 3);
+        expect(flightCalls[i]!.keyframes[0]!["transform"]).toBe("translate(0px, 0px) scale(1)");
+        expect(flightCalls[i]!.keyframes.at(-1)!["transform"]).toContain("scale(");
+      }
+    }
+  });
+
+  test("D1.2 growth is transform-only, the missing/zero green area falls back above the card, and a 358x88 hand card at 390 px is covered", () => {
+    const checkFallback = (label: string) => {
+      calls = [];
+      layer.innerHTML = "";
+      playPlan([{ step: "deal", motions: [deal(0)] }], deps());
+      const node = dealNodes()[0]!;
+      const call = dealCalls()[0]!;
+      const cardBox = boxes.get(card(0))!;
+      expect(dealProblems(node, call, null, cardBox), `fallback ${label}`).toEqual([]);
+      const start = frameBox(node, call.keyframes[0]!["transform"])!;
+      expect(start.left + start.width / 2, `fallback ${label} centre x`).toBeCloseTo(cardBox.left + cardBox.width / 2, 3);
+      expect(start.top + start.height / 2, `fallback ${label} centre y`).toBeCloseTo(cardBox.top - 80, 3);
+      expect(call.keyframes.map((frame) => Object.keys(frame))).toEqual([["transform"], ["transform"]]);
+    };
+    const greenEl = root.querySelector("[data-area='green']")!;
+    greenEl.remove();
+    checkFallback("missing");
+    const zeroGreen = el(`<div data-area="green"></div>`);
+    boxes.set(zeroGreen, { left: 0, top: 0, width: 0, height: 0 });
+    checkFallback("zero");
+    // The realistic 390 px viewport hand card (358x88 inside 16 px gutters) ends covered too.
+    const cardBox: Box = { left: 16, top: 600, width: 358, height: 88 };
+    boxes.set(card(0), cardBox);
+    boxes.set(zeroGreen, { left: 150, top: 300, width: 80, height: 112 });
+    calls = [];
+    layer.innerHTML = "";
+    playPlan([{ step: "deal", motions: [deal(0)] }], deps());
+    expect(dealProblems(dealNodes()[0]!, dealCalls()[0]!, { left: 150, top: 300, width: 80, height: 112 }, cardBox)).toEqual([]);
+  });
+
+  test("D1.1 planted controls fail: the old full-hand-box scale(0.4) flight, a bordered/rounded node, missing bg-card-red, a wider start, a layout keyframe and an uncovered end", () => {
+    const green = boxes.get(root.querySelector("[data-area='green']")!)!;
+    const cardBox = boxes.get(card(0))!;
+    const placed = (box: Box, className = "absolute bg-card-red") => {
+      const node = document.createElement("div");
+      node.className = className;
+      Object.assign(node.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+      layer.append(node);
+      return node;
+    };
+    const callOf = (el2: Element, keyframes: Keyframe[]): Call => {
+      const anim = { cancelled: false, onfinish: null as (() => void) | null, cancel() { this.cancelled = true; } };
+      return { el: el2, keyframes, options: { duration: 240, delay: 0, fill: "backwards" }, anim };
+    };
+    const oldNode = placed(cardBox, "absolute rounded-lg border border-card-red-text bg-card-red");
+    const oldCall = callOf(oldNode, [{ transform: "translate(-20px, 289px) scale(0.4)" }, { transform: "translate(0px, 0px) scale(1)" }]);
+    expect(dealProblems(oldNode, oldCall, green, cardBox)).toEqual(expect.arrayContaining(["start box 300x90", "border/radius class rounded-lg", "border/radius class border", "first-frame width 120"]));
+    const borderedNode = placed({ left: 178, top: 338, width: 24, height: 36 }, "absolute rounded-md border border-card-red-text bg-card-red");
+    const borderedCall = callOf(borderedNode, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: "translate(-20px, 289px) scale(12.5, 2.444)" }]);
+    expect(dealProblems(borderedNode, borderedCall, green, cardBox)).toEqual(expect.arrayContaining(["border/radius class rounded-md", "border/radius class border", "border/radius class border-card-red-text"]));
+    const noFillNode = placed({ left: 178, top: 338, width: 24, height: 36 }, "absolute");
+    const noFillCall = callOf(noFillNode, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: "translate(-20px, 289px) scale(12.5, 2.444)" }]);
+    expect(dealProblems(noFillNode, noFillCall, green, cardBox)).toContain("class bg-card-red");
+    const wideNode = placed({ left: green.left + 28, top: green.top + 38, width: 30, height: 36 });
+    const wideCall = callOf(wideNode, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: "translate(0px, 0px) scale(10, 2.444)" }]);
+    expect(dealProblems(wideNode, wideCall, green, cardBox)).toEqual(expect.arrayContaining(["start box 30x36", "first-frame width 30"]));
+    const layoutNode = placed({ left: 178, top: 338, width: 24, height: 36 });
+    const layoutCall = callOf(layoutNode, [{ transform: "translate(0px, 0px) scale(1)", width: "300px" } as Keyframe, { transform: "translate(-20px, 289px) scale(12.5, 2.444)" }]);
+    expect(dealProblems(layoutNode, layoutCall, green, cardBox)).toContain("layout property in keyframes");
+    const shortNode = placed({ left: 178, top: 338, width: 24, height: 36 });
+    const shortCall = callOf(shortNode, [{ transform: "translate(0px, 0px) scale(1)" }, { transform: "translate(0px, 0px) scale(5, 5)" }]);
+    expect(dealProblems(shortNode, shortCall, green, cardBox)).toEqual(expect.arrayContaining(["end width", "end height"]));
+  });
+
+  test("D1.5 source guard pins the 24x36 dimensions and solid bg-card-red fill against Pool.tsx CARD and POOL_CARD_PX, rejects border/rounded classes; planted old flight and changed dimensions/classes fail", () => {
+    const dealBranch = (source: string): string => {
+      const marker = '} else if (m.kind === "deal") {';
+      const start = source.indexOf(marker);
+      if (start < 0) return "";
+      const end = source.indexOf("} else if (", start + marker.length);
+      return end < 0 ? "" : source.slice(start + marker.length, end);
+    };
+    const guardDealSource = (stage: string, pool: string, poolCardPx: number): string[] => {
+      const problems: string[] = [];
+      const card = /const CARD = "([^"]*)";/.exec(pool)?.[1] ?? "";
+      const cardTokens = card.split(/\s+/).filter(Boolean);
+      for (const token of ["w-6", "h-9", "rounded-md", "border", "border-card-red-text", "bg-card-red"]) if (!cardTokens.includes(token)) problems.push(`Pool CARD lacks ${token}`);
+      // Tailwind spacing at the 16 px root: 1 unit = 4 px; w-6 = 24 px, h-9 = 36 px = POOL_CARD_PX.
+      const [poolW, poolH] = [cardTokens.includes("w-6") ? 24 : 0, cardTokens.includes("h-9") ? 36 : 0];
+      if (poolCardPx !== 36 || poolH !== poolCardPx) problems.push("POOL_CARD_PX");
+      if (poolW !== 24) problems.push("pool card width");
+      const back = /const DEAL_BACK = \{ w: (\d+), h: (\d+), className: "([^"]*)" \}/.exec(stage);
+      if (back === null) problems.push("no DEAL_BACK");
+      else {
+        const [, w, h, className = ""] = back;
+        if (Number(w) !== poolW) problems.push(`DEAL_BACK width ${w}`);
+        if (Number(h) !== poolH) problems.push(`DEAL_BACK height ${h}`);
+        const tokens = className.split(/\s+/).filter(Boolean);
+        for (const token of tokens) {
+          if (!cardTokens.includes(token)) problems.push(`new class ${token}`);
+          if (/^(border|rounded)(-|$)/.test(token)) problems.push(`border/radius class ${token}`);
+        }
+        if (!tokens.includes("bg-card-red")) problems.push("deal back lacks bg-card-red");
+        if (tokens.length !== 1 || tokens[0] !== "bg-card-red") problems.push("deal back is solid bg-card-red alone");
+      }
+      const branch = dealBranch(stage);
+      if (branch === "") problems.push("no deal branch");
+      else {
+        if (!branch.includes("DEAL_BACK.w") || !branch.includes("DEAL_BACK.h")) problems.push("DEAL_BACK dims unused");
+        if (!branch.includes("DEAL_BACK.className")) problems.push("DEAL_BACK classes unused");
+        if (!branch.includes('flight("flight", "deal"')) problems.push("deal flight node");
+        if (branch.includes("scale(0.4)")) problems.push("old scale(0.4)");
+        if (branch.includes("rounded-lg")) problems.push("old rounded-lg");
+      }
+      return problems;
+    };
+    const stage = readFileSync(new URL("./stage.ts", import.meta.url), "utf8");
+    const pool = readFileSync(new URL("../table/Pool.tsx", import.meta.url), "utf8");
+    expect(guardDealSource(stage, pool, POOL_CARD_PX)).toEqual([]);
+    const oldBranch = 'const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red"); tween(node, [{ transform: "translate(0px, 0px) scale(0.4)" }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove(); ';
+    const plantedOld = stage.replace(dealBranch(stage), oldBranch);
+    expect(guardDealSource(plantedOld, pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["DEAL_BACK dims unused", "DEAL_BACK classes unused", "old scale(0.4)", "old rounded-lg"]));
+    expect(guardDealSource(stage.replace("w: 24, h: 36", "w: 30, h: 36"), pool, POOL_CARD_PX)).toContain("DEAL_BACK width 30");
+    expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "rounded-md border border-card-red-text bg-card-red"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["border/radius class rounded-md", "border/radius class border", "deal back is solid bg-card-red alone"]));
+    expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "bg-card-red rounded-lg"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["new class rounded-lg", "border/radius class rounded-lg", "deal back is solid bg-card-red alone"]));
+    expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "absolute"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["new class absolute", "deal back lacks bg-card-red"]));
   });
 });
 
@@ -275,7 +479,7 @@ describe("stage motion properties and read/write order (A5)", () => {
     playPlan([{ step: "scene", motions: [{ kind: "dim", on: true, ...t }] }], deps());
     const targets = calls.map((call) => call.el);
     for (const el2 of [surface, a.querySelector("[data-avatar-fade]"), b.querySelector("[data-avatar-fade]"), c.querySelector("[data-avatar-fade]"), a.querySelector("[data-outline]")]) expect(targets).toContain(el2!);
-    // The felt wrapper holds the green card and the pool's text: it is not a dim target. A departing avatar owns its own
+    // The felt wrapper holds the green card and the text-free pool shapes (#197): it is not a dim target. A departing avatar owns its own
     // committed fade, so the dim skips it rather than suppressing the departure tween.
     expect(targets).not.toContain(felt);
     expect(targets).not.toContain(gone.querySelector("[data-avatar-fade]"));

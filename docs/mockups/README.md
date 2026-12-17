@@ -134,3 +134,39 @@ wrapped in at most two 12 px rows plus a 1 px gap (25 px), with three 1 px gaps 
 coordinates, green/pool constants, the 360 px box contract and the compact 56 by 64 plate are unchanged; the full seat
 keeps `bg-seat` on each text surface because the outer box is transparent over the felt. The mockup frames and
 `preview/m6-table-ui-*.png` renders predate #196 and still show the earlier seats/proposals; LLD 7 wins on any disagreement.
+
+**Text-free face-up pool cards (#197).** The felt's face-up pool cards are now text-free red shapes with a small empty
+CSS-only mark (distinct from the face-down card); the screen's reveal list carries the reveal text. Reveal order, keys,
+anonymity, screen text, geometry/green/pool/box constants and the #198 result-card seam were unchanged at #197. The mockup frames
+and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier pool; LLD 7 wins on any disagreement.
+
+**Centred wrapped winning card (#198).** The between-rounds winning card on the felt (`Pool.tsx`) is now centred on the
+pool in the same centred flex row as the other pool rows, clear of every seat at N 3 to 10 for every viewer slot and box
+width (full 164 by 38 px, compact 112 by 64 px, both 6 px/6 px text with `leading-none`, 1 px border and `p-px`), and wraps
+the calibrated 80-codepoint worst case (emoji/wide, long single-word and ordinary multi-word text) with
+`[overflow-wrap:anywhere]` alone and no `break-all`, clamp, truncate or overflow-hidden; ordinary words stay whole and
+redacted winning plays show `[card removed]`. It keeps `[data-result-card]` on the animated card and the unchanged 500 ms
+`winnerLift`, including when the round doc arrives after the raised view (the deferred full result step — lift and tick, plus owner/burst on FINISHED — plays once; a skip before the doc clears it);
+screen reveal text, the result toast accessible copy, reveal order, keys, anonymity, result-layer hooks,
+green/pool/box constants and full-density G6 are unchanged, while compact green-area overlap remains the documented 6.12
+limitation. Slice-gate #198: an 80-codepoint single-word card now wraps in `Card` (the legacy `break-`+`words` class that
+overrode `[overflow-wrap:anywhere]` is removed) and in the confirm-bar Play/Pick labels, so the mobile layout viewport
+stays 390 px and the sticky bar stays tappable; the equal-pair view echo keeps the deferred full result step. The mockup
+frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier result card; LLD 7 wins on any
+disagreement.
+
+**Card-sized deal flights (#199).** Deal flights now draw each card as a small 24 by 36 px borderless solid-red
+(`bg-card-red`) face-down back at the green area (or above the card when the green area has no box) that grows
+transform-only to the viewer's hand card; the scaled node carries no border/rounded classes (Q2 amended in review) so the
+non-uniform end scale cannot distort a border or corner radius. The mockup's deal frame draws small card backs flying from
+the deck to the viewer's seat; that frame remains a proposal and LLD 7 wins. The 24×36 backs sitting over the green area
+through the ~650 ms from plan start (250 ms scene fade plus 400 ms green flip; visible from plan start, 250 ms before the
+flip starts; flights are created at plan start with `fill: "backwards"`) is accepted, and the existing
+80 ms stagger, 240 ms duration and skip/reduced-motion rules are unchanged. The mockup frames and
+`preview/m6-table-ui-*.png` renders remain proposals and still show the earlier deal frame; LLD 7 wins on any disagreement.
+
+**Stacked host-console player rows (#200).** The host console's player rows now stack the name and You/Host badges on a
+top line with a side-by-side action row beneath; buttons show the short visible labels "Reissue link" and "Remove" with
+the full "Reissue link for {name}" and "Remove {name}" accessible names via `aria-label`, names wrap with
+`[overflow-wrap:anywhere]` and no `break-all`, and the back link is a 44 px target. The mockup frames remain proposals and
+still show the earlier rows; LLD 7 wins on any disagreement.

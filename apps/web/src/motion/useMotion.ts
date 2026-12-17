@@ -53,8 +53,8 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
   const viewsRev = useGame((s) => s.viewsRev);
   const confirmed = useGame((s) => s.confirmed);
   const conn = useGame((s) => s.conn);
-  // The resolved round doc, for the winner lift (LLD 7 section 7.1a, Scene result); it arrives after the view, so a faster view
-  // skips the lift and the next offer is the same pair, which plays nothing.
+  // The resolved round doc, for the winner lift (LLD 7 section 7.1a, Scene result); it arrives after the view in the real flow,
+  // so the queue keeps the raised view's transition and plays the deferred lift/owner/burst when the doc's equal-pair offer comes.
   const resolved = useGame((s) => (s.view !== null && s.view.kind === "live" ? s.view.resolved : 0));
   const roundDoc = useGame((s): RoundDocLoose | null => (resolved === 0 ? null : s.rounds.get(resolved) ?? null));
   const reduced = useReducedMotion();
@@ -87,11 +87,14 @@ export function useMotion(root: RefObject<HTMLElement | null>, layer: RefObject<
 
   // After the commit (so the DOM is in its end state), before paint: offer the view, then remember where the seats are. A running glide
   // is finished first and the seats measured before the next plan starts, so `before` holds final boxes, never a glide's first keyframe.
-  const offered = useRef<unknown>(null);
+  // A listener snapshot can replace the view object at the same (version, viewsRev): that is an equal-pair re-delivery, not a new
+  // view, so it must not finish the running plan or clear a deferred late result step (the queue owns pair ordering).
+  const offered = useRef<string | null>(null);
   useLayoutEffect(() => {
     const rect = latest.current.injected?.rect ?? browserRect;
-    const changed = offered.current !== view;
-    offered.current = view;
+    const viewKey = view === null ? null : `${view.version}:${viewsRev}`;
+    const changed = offered.current !== viewKey;
+    offered.current = viewKey;
     if (changed) queue.current?.finish();
     const boxes = root.current !== null && changed ? seatBoxes(root.current, rect) : null;
     const offer: Offer = { view, viewsRev, confirmed, conn, roundDoc };

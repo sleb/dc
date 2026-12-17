@@ -403,6 +403,8 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect((prompt as HTMLButtonElement).disabled).toBe(true);
     await act(async () => v.getAllByRole("radio")[1]!.click());
     const button = v.getByRole("button", { name: 'Pick "card c_000000005q" as the winner' });
+    // #198 slice-gate fix: the confirm label wraps a long single-word card name inside the sticky bar on mobile.
+    expect(button.className).toContain("[overflow-wrap:anywhere]");
     await act(async () => button.click());
     expect(v.sent()).toEqual([["pickWinner", { submissionId: "c_000000005q" }]]);
     // #115 cross-step review: the sticky bar keeps its sending status.

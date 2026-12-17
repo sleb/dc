@@ -47,6 +47,8 @@ export type TableViewOptions = {
   talk?: Record<number, string | null>;
   /** Replaces the generated green card text (#190), e.g. a shipped pack's longest phrase. */
   green?: string;
+  /** Replaces the generated reveal card texts in `submittedBy` order (#197), e.g. long single-word tokens. */
+  revealTexts?: string[];
 };
 
 const card = (id: string) => `c_${id.padEnd(10, "0")}`.slice(0, 12);
@@ -74,7 +76,7 @@ export function tableView(o: TableViewOptions): ViewDocLoose {
   const playedIdx = o.played ?? [submitter, ...(o.viewerSubmitted === true && viewer !== judge ? [viewer] : [])];
   // `submittedBy` is sorted by joinOrder (LLD 1, PJ6), so seat index order is join order here.
   const submitted = playing ? [...new Set(playedIdx.map((i) => Math.min(i, n - 1)))].sort((a, b) => a - b).map(pid) : [];
-  const reveal = submitted.map((_, i) => ({ submissionId: card(`s${i}`), text: `a played card ${i}`, pitch: null }));
+  const reveal = submitted.map((_, i) => ({ submissionId: card(`s${i}`), text: o.revealTexts?.[i] ?? `a played card ${i}`, pitch: null }));
   const revealed = (o.revealOrder ?? reveal.map((_, i) => i)).flatMap((i) => (reveal[i] === undefined ? [] : [reveal[i]!]));
   const round = playing
     ? {

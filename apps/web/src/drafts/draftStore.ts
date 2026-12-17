@@ -289,8 +289,9 @@ export function createDraftStore(deps: DraftStoreDeps, boot: DraftRegion) {
     cancelDebounce();
     if (disposed || finished) return;
     if (sent !== null) {
+      // One save in flight (WC9): while a count-changing response holds `sent` for its echo, a flush queues too.
       resave = true;
-      if (responding) return; // the flight's own completion runs the queued save
+      return;
     }
     if (sameDraft(local, base)) {
       publish();

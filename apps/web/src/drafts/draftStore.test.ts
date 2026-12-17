@@ -158,6 +158,30 @@ describe("own echo (D3)", () => {
     await h.advance(5000);
     expect(h.calls).toHaveLength(1);
   });
+
+  test("a flush while a count-changing save waits for its echo queues instead of overlapping it, and the echo never merges back", async () => {
+    const h = harness();
+    h.add("red", "A");
+    await h.advance(1500);
+    await h.reply(applied()); // count-changing save: no draftSeq, sent [A] is held until its echo
+    h.store.edit("red", 0, "B");
+    h.store.flush(); // an input-leave flush before the echo: one in flight, so this must only queue the next save
+    await flush();
+    expect(h.calls).toHaveLength(1);
+    h.store.edit("red", 0, "C");
+    h.store.applyRegion({ seq: 1, draft: { red: ["A"], green: [] } }); // the own echo of [A]
+    await flush();
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls[1]).toEqual({ type: "saveDraft", payload: { red: ["C"], green: [] } });
+    expect(h.store.get().base).toEqual({ red: ["A"], green: [] });
+    expect(h.store.get().local.red).toEqual(["C"]);
+    expect(h.merges).toHaveLength(0); // an echo is never treated as a remote edit
+    await h.reply(applied(2));
+    await h.advance(5000);
+    expect(h.calls).toHaveLength(2);
+    expect(h.store.get().local.red).toEqual(["C"]);
+    expect(h.merges).toHaveLength(0);
+  });
 });
 
 // D4 (LLD 7 section 6.3): a remote edit that arrives during a flight, above or below the own save's `s`.

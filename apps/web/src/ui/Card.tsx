@@ -32,7 +32,7 @@ const KIND_CLASS = {
 export function Card({ kind, text, interactive = false, selected = false, disabled = false, you = false, onSelect, submissionId, cardId, className = "", tabIndex, onKeyDown, ref }: CardProps) {
   const state = disabled ? "disabled" : selected ? "selected" : "default";
   const classes = [
-    "flex min-h-[88px] w-full flex-col gap-1 p-4 text-left text-lg leading-snug whitespace-normal break-words [overflow-wrap:anywhere]",
+    "flex min-h-[88px] w-full flex-col gap-1 p-4 text-left text-lg leading-snug whitespace-normal [overflow-wrap:anywhere]",
     KIND_CLASS[kind],
     selected ? "-translate-y-1 outline outline-[3px] outline-offset-2 outline-focus" : "",
     disabled ? "opacity-50" : "",

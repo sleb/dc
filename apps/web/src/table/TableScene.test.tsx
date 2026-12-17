@@ -7,7 +7,7 @@ import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
 import { Screen } from "../ui/kit";
-import { ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
+import { TEXT_LIMITS, ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
 import { parsed, roundDoc } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
 import { setReduceMotion } from "../lib/reduceMotion";
@@ -774,7 +774,7 @@ describe("the felt pool (V2, V7, V8)", () => {
     expect(leaks(planted)).toEqual(["data-seat-id"]);
   });
 
-  test("SUBMITTING to JUDGING rebuilds the pool: no arrival node or slot survives, the cards are in reveal order with their text", async () => {
+  test("SUBMITTING to JUDGING rebuilds the pool: no arrival node or slot survives, the cards are in reveal order with no text", async () => {
     const v = await game({ ...submitting, played: [0, 1, 3] });
     await waitFor(() => expect(poolCards(v.container)).toHaveLength(3));
     const arrived = poolCards(v.container);
@@ -787,7 +787,7 @@ describe("the felt pool (V2, V7, V8)", () => {
     // Rebuilt, not reused: every node is new, so nothing of the arrival order or position carries over.
     expect(rebuilt.some((c) => arrived.includes(c))).toBe(false);
     expect(rebuilt.map((c) => c.getAttribute("data-pool-card"))).toEqual(reveal.map((c) => c.submissionId));
-    expect(rebuilt.map((c) => c.textContent)).toEqual(reveal.map((c) => c.text));
+    expect(rebuilt.map((c) => c.textContent)).toEqual(reveal.map(() => ""));
     for (const c of rebuilt) expect(leaks(c)).toEqual([]);
     // The arrival slots and the reveal slots are different orders: the reveal permutation is a derangement here.
     expect(rebuilt.map((c) => c.getAttribute("data-pool-card"))).not.toEqual(["", "", ""]);
@@ -849,6 +849,96 @@ describe("the felt pool (V2, V7, V8)", () => {
       expect(w.container.querySelector("[data-spotlight='judge']")).toBeNull();
       w.unmount();
     }
+  });
+});
+
+// P1 (#197; LLD 7 section 7.1a): face-up pool cards are text-free red shapes; the screen's reveal list carries the words.
+describe("face-up pool cards are text-free shapes (#197)", () => {
+  const LONG_WORD = "Supercalifragilisticexpialidocious";
+  const poolCards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+  const faceUp = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]:not([data-pool-facedown])")];
+  const leaks = (el: Element): string[] => el.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a));
+  const bumped = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+
+  /** P1.1/P1.3: problems with face-up felt cards: text, text treatment, missing empty CSS-only mark, aria-hidden, seat links. */
+  const faceUpProblems = (cards: HTMLElement[]): string[] => {
+    const problems: string[] = [];
+    for (const card of cards) {
+      if (card.textContent !== "") problems.push(`text:${card.textContent}`);
+      const classes = card.className;
+      for (const bad of ["line-clamp", "overflow-hidden", "overflow-wrap", "truncate", "text-[", "leading-["]) if (classes.includes(bad)) problems.push(`class:${bad}`);
+      for (const bad of ["line-clamp", "overflow-hidden", "overflow-wrap", "truncate"]) if (card.innerHTML.includes(bad)) problems.push(`markup:${bad}`);
+      if (card.closest("[aria-hidden='true']") === null) problems.push("not inside aria-hidden");
+      if (leaks(card).length > 0) problems.push(`leak:${leaks(card).join(",")}`);
+      // The mark: one empty CSS-only child (distinct from a bare face-down card).
+      if (card.children.length !== 1) problems.push(`mark:${card.children.length}`);
+      else {
+        const mark = card.firstElementChild as HTMLElement;
+        if (mark.tagName !== "SPAN") problems.push(`mark-tag:${mark.tagName}`);
+        if (mark.textContent !== "") problems.push(`mark-text:${mark.textContent}`);
+        if (!mark.className.includes("bg-card-red-text")) problems.push("mark-token");
+        if (mark.className.includes("line-clamp") || mark.className.includes("overflow")) problems.push("mark-text-treatment");
+      }
+    }
+    return problems;
+  };
+
+  test("face-up pool cards render no text at N=4 and N=10 with long single-word reveal text; face-down cards stay text-free; order is preserved (planted control fails)", async () => {
+    for (const [n, played] of [[4, [0, 2, 3]], [10, [0, 2, 3, 4, 5, 6, 7, 8, 9]]] as const) {
+      // Long single-word tokens (a 35-letter token each) exercise the old 24x36 px clipped text case.
+      const texts = Array.from({ length: played.length }, (_, i) => `${LONG_WORD}${String.fromCharCode(97 + i)}`);
+      const v = await renderGame(<GameBody gameId="g" />, null);
+      // While submitting: one text-free face-down card per play, with data-pool-facedown and data-pose="card".
+      await v.push(tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [...played] }));
+      await waitFor(() => expect(poolCards(v.container)).toHaveLength(played.length));
+      const down = poolCards(v.container);
+      expect(down).toHaveLength(n - 1);
+      for (const c of down) {
+        expect(c.textContent).toBe("");
+        expect(c.hasAttribute("data-pool-facedown")).toBe(true);
+        expect(c.getAttribute("data-pose")).toBe("card");
+        expect(c.closest("[aria-hidden='true']")).not.toBeNull();
+        expect(leaks(c)).toEqual([]);
+      }
+      const downClass = down[0]!.className;
+      // Judging: the pool is rebuilt face up in reveal order, text-free, with no text span or clamp.
+      const revealOrder = played.map((_, i) => (i + 1) % played.length);
+      const judging = tableView({ n, phase: "PLAYING", roundPhase: "JUDGING", played: [...played], revealOrder, revealTexts: texts });
+      const reveal = (judging.view as Extract<GameViewLoose, { kind: "live" }>).round!.reveal!;
+      await v.push(bumped(judging, 10));
+      await waitFor(() => expect(faceUp(v.container)).toHaveLength(reveal.length));
+      const up = faceUp(v.container);
+      expect(up).toHaveLength(n - 1);
+      expect(up.map((c) => c.getAttribute("data-pool-card"))).toEqual(reveal.map((c) => c.submissionId));
+      expect(faceUpProblems(up)).toEqual([]);
+      for (const c of up) expect(c.className).not.toBe(downClass);
+      expect(reveal.map((c) => c.text)).toEqual(revealOrder.map((i) => texts[i]!));
+      const feltText = v.container.querySelector("[data-felt]")!.textContent ?? "";
+      for (const c of reveal) expect(feltText).not.toContain(c.text);
+      // Planted negative control: a face-up card bearing text fails the same helper check.
+      const planted = up[0]!.cloneNode(true) as HTMLElement;
+      planted.append(LONG_WORD);
+      expect(faceUpProblems([planted])).toContain(`text:${LONG_WORD}`);
+      v.unmount();
+    }
+  });
+
+  test("P1.2 the screen's reveal still renders every full long text in reveal order; the felt carries no words", async () => {
+    const doc = parsed("judging__player-submitter");
+    const view = doc.view as Extract<GameViewLoose, { kind: "live" }>;
+    const texts = view.round!.reveal!.map((_, i) => `${LONG_WORD}${String.fromCharCode(97 + i)}`);
+    const next = { ...view, version: view.version + 1, round: { ...view.round!, reveal: view.round!.reveal!.map((c, i) => ({ ...c, text: texts[i]! })) } };
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push({ ...doc, version: doc.version + 1, view: next } as ViewDocLoose);
+    await waitFor(() => expect(faceUp(v.container)).toHaveLength(texts.length));
+    const revealCards = [...v.container.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")];
+    expect(revealCards.map((c) => c.getAttribute("data-submission-id"))).toEqual(view.round!.reveal!.map((c) => c.submissionId));
+    expect(revealCards.map((c) => [...c.querySelectorAll("span")].at(-1)!.textContent!)).toEqual(texts);
+    expect(faceUp(v.container).map((c) => c.textContent)).toEqual(texts.map(() => ""));
+    expect(faceUpProblems(faceUp(v.container))).toEqual([]);
+    const feltText = v.container.querySelector("[data-felt]")!.textContent ?? "";
+    for (const text of texts) expect(feltText).not.toContain(text);
+    v.unmount();
   });
 });
 
@@ -945,7 +1035,10 @@ describe("motion in the scene (MO14 to MO16)", () => {
     await waitFor(() => expect(v.container.querySelectorAll("[data-pool-card]").length).toBe(2));
     expect(recs).toHaveLength(0);
     expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
-    for (const card of v.container.querySelectorAll("[data-pool-card]")) expect(card.textContent).not.toBe("");
+    for (const card of v.container.querySelectorAll("[data-pool-card]")) {
+      expect(card.hasAttribute("data-pool-facedown")).toBe(false);
+      expect(card.textContent).toBe("");
+    }
     v.unmount();
     setReduceMotion(false);
   });
@@ -1067,11 +1160,11 @@ describe("pause scene (V2)", () => {
     }
     return null;
   };
-  const textNodes = (root: ParentNode) => [...root.querySelectorAll("[data-seat-name], [data-score], [data-caption], [data-badge], [data-glyph], [role='meter'], [data-felt-green], [data-felt-green] span, [data-area='pool'] span")];
+  const textNodes = (root: ParentNode) => [...root.querySelectorAll("[data-seat-name], [data-score], [data-caption], [data-badge], [data-glyph], [role='meter'], [data-felt-green], [data-felt-green] span")];
 
   // A7, ruling 1 (#166; LLD 7 section 7.1a, Scene pause and WCAG 1.4.3): the pause dims the decorative felt surface, each
-  // avatar and the played outline. No text dims anywhere in the scene — the seat list, the felt's green card and the pool's
-  // reveal text included — so a paused caption stays 4.5:1 and the felt's text does not composite at 3.3:1.
+  // avatar and the played outline. No text dims anywhere in the scene — the seat list and the felt's green card included —
+  // so a paused caption stays 4.5:1 and the felt's text does not composite at 3.3:1.
   test("a pause dims the felt surface, the avatars and the played outlines, and no text anywhere in the scene", async () => {
     const v = await scene(playing);
     const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
@@ -1098,14 +1191,14 @@ describe("pause scene (V2)", () => {
     expect(dimIn(greenText, sceneRoot)).toBeNull();
   });
 
-  test("a paused judging table leaves the felt's green card and the pool's reveal text at full opacity", async () => {
+  test("a paused judging table leaves the felt's green card and the pool's face-up cards at full opacity", async () => {
     const judging: TableViewOptions = { n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3] };
     const v = await scene({ ...judging, paused: true });
     const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
     const cards = [...v.container.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
     expect(cards.length).toBe(3);
     for (const card of cards) {
-      expect(card.textContent).not.toBe("");
+      expect(card.textContent).toBe("");
       expect(dimmed(card)).toBeNull();
       expect(dimIn(card, sceneRoot)).toBeNull();
     }
@@ -1461,7 +1554,7 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
       const tokens = card.className.split(/\s+/);
       expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-1" : "p-2");
       expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-1");
-      for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp-6", "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
+      for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", ["line", "clamp", "6"].join("-"), "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
       expect(card.className).toContain("text-[11px]");
       expect(card.className).toContain("leading-tight");
       const span = card.querySelector("span")!;
@@ -1482,6 +1575,200 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
       expect(span.className, `N=${n} ${phrase}`).toContain("[overflow-wrap:anywhere]");
       expect(span.className, `N=${n} ${phrase}`).not.toMatch(/line-clamp|truncate|overflow-hidden/);
       v.unmount();
+    }
+  });
+});
+
+// #198 (LLD 7 section 7.1a, Scene result and The pool's text): the winning result card is centred on the pool, keeps its
+// result hook and density-specific wrap classes, renders long single-word and redacted winning text whole, and keeps the
+// unchanged 500 ms winnerLift targeting the card itself.
+describe("winning result card on the felt (#198)", () => {
+  const LONG_WINNING = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
+  const pushed = (doc: ViewDocLoose, version: number, viewOver: Record<string, unknown> = {}): ViewDocLoose => ({
+    ...doc,
+    version,
+    view: { ...doc.view!, ...viewOver, version } as ViewDocLoose["view"],
+  });
+  const leaks = (el: Element): string[] => el.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a));
+
+  test("W1.3 full and compact result cards render the full 80-codepoint winning word, keep the result hook and layers, and the first play replaces the card", async () => {
+    expect(LONG_WINNING.length).toBe(TEXT_LIMITS.card);
+    for (const [n, density] of [[4, "full"], [6, "compact"], [10, "compact"]] as const) {
+      const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen(0) });
+      await v.push(tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] }));
+      const winId = "c_0000000w01";
+      const doc = roundDoc(1, { winnerCardId: winId, plays: [{ playerId: pid(2), cardId: winId, text: LONG_WINNING, pitch: null }] });
+      await act(async () => {
+        v.f.listener("rounds").next(snap(doc));
+        await flush();
+      });
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${winId}"]`)!;
+      expect(card, `N=${n}`).not.toBeNull();
+      expect(card.textContent, `N=${n} full winning text`).toBe(LONG_WINNING);
+      expect(card.getAttribute("data-result-card"), `N=${n} hook`).toBe(winId);
+      expect(card.className, `N=${n} overflow-wrap`).toContain("[overflow-wrap:anywhere]");
+      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) expect(card.className, `N=${n} ${bad}`).not.toContain(bad);
+      const classes = card.className.split(/\s+/);
+      expect(classes, `N=${n} size`).toEqual(expect.arrayContaining(density === "full" ? ["h-[38px]", "w-[164px]"] : ["h-16", "w-28"]));
+      const wrapper = card.parentElement!;
+      expect(wrapper.className.split(/\s+/), `N=${n} centred wrapper`).toEqual(expect.arrayContaining(["flex", "items-center", "justify-center"]));
+      expect(wrapper.hasAttribute("data-result-card"), `N=${n} hook on the card, not the wrapper`).toBe(false);
+      expect(leaks(card), `N=${n} no seat fields`).toEqual([]);
+      expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("true");
+      expect(v.container.querySelector("[data-felt]")!.getAttribute("aria-hidden")).toBe("true");
+      expect(v.container.querySelector("[data-area='pool']")!.contains(card), `N=${n} card inside pool`).toBe(true);
+      // The result toast remains the accessible copy naming the owner and the winning text.
+      await waitFor(() => expect(v.container.querySelector("[data-result]")?.textContent ?? "").toContain("Name2"));
+      expect(v.container.querySelector("[data-result]")!.textContent).toContain(LONG_WINNING);
+      // The first play of the next round replaces the result card with the face-down pool and marks the layer inactive.
+      const next = tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0] });
+      await v.push(pushed(next, 10));
+      await waitFor(() => expect(v.container.querySelector("[data-result-card]")).toBeNull());
+      const pool = [...v.container.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+      expect(pool, `N=${n} face-down pool after play`).toHaveLength(1);
+      expect(pool[0]!.hasAttribute("data-pool-facedown")).toBe(true);
+      expect(pool[0]!.textContent).toBe("");
+      expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+      v.unmount();
+    }
+  });
+
+  test("W1.3 a redacted winning play renders [card removed] at full and compact density with the same hook and wrapping", async () => {
+    for (const n of [4, 6]) {
+      const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen(0) });
+      await v.push(tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] }));
+      const winId = "c_0000000w01";
+      const doc = roundDoc(1, { winnerCardId: winId, plays: [{ playerId: pid(2), cardId: winId, text: null, pitch: null }] });
+      await act(async () => {
+        v.f.listener("rounds").next(snap(doc));
+        await flush();
+      });
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${winId}"]`)!;
+      expect(card.textContent, `N=${n} removed text`).toBe("[card removed]");
+      expect(card.className).toContain("[overflow-wrap:anywhere]");
+      expect(card.getAttribute("data-result-card")).toBe(winId);
+      expect(leaks(card)).toEqual([]);
+      await waitFor(() => expect(v.container.querySelector("[data-result]")?.textContent ?? "").toContain("[card removed]"));
+      v.unmount();
+    }
+  });
+
+  test("W1.5 winnerLift and the rising seat's tick both run in the full late result step on the mid-game pool result; reduced motion plays none", async () => {
+    const calls: Array<{ el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean }> = [];
+    const animate = (el: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+      const rec = { el, keyframes, options, cancelled: false };
+      calls.push(rec);
+      return { cancel: () => void (rec.cancelled = true), onfinish: null };
+    };
+    const rect = () => ({ left: 0, top: 0, width: 100, height: 60 });
+    const prev = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3], viewerIndex: 2 });
+    const won = (prev.view as Live).round!.reveal![0]!;
+    const doc = roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] });
+    const next = tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], scores: { 0: 1 } });
+    const nextLive = next.view as Live;
+    const nextRose = pushed(next, 10, { resolved: 2, round: { ...nextLive.round!, number: 3 } });
+    try {
+      setReduceMotion(false);
+      const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
+      await v.push(prev);
+      // Real arrival order (#198 review): the raised view arrives first with no round doc, an equal-pair listener snapshot
+      // can replace the view object at the same version/viewsRev (a store re-delivery, not a new view), then the doc arrives
+      // in a later task as an equal-pair offer; the deferred full result step (lift and tick) must still play once the card renders.
+      await v.push(nextRose);
+      await v.push({ ...nextRose, view: { ...(nextRose.view as object) } } as ViewDocLoose);
+      expect(v.container.querySelector("[data-result-card]"), "no result card before its round doc").toBeNull();
+      const score = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(0)}'] [data-score]`)!;
+      expect(score, "rising score element rendered before the doc").not.toBeNull();
+      expect(calls.filter((c) => c.el === score).length, "the pre-doc plan scheduled the tick").toBeGreaterThan(0);
+      await act(async () => {
+        v.f.listener("rounds").next(snap(doc));
+        await flush();
+      });
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${won.submissionId}"]`)!;
+      await waitFor(() => expect(calls.some((c) => c.el === card)).toBe(true));
+      await waitFor(() => expect(calls.some((c) => c.el === score && !c.cancelled)).toBe(true));
+      const lifts = calls.filter((c) => c.el === card);
+      expect(lifts, "one lift on the card element").toHaveLength(1);
+      expect(lifts[0]!.cancelled).toBe(false);
+      expect(card.hasAttribute("data-result-card"), "animated target carries the hook itself").toBe(true);
+      expect(calls.some((c) => c.el === card.parentElement), "wrapper is not animated").toBe(false);
+      expect(lifts[0]!.options.duration, "500 ms lift").toBe(500);
+      expect(lifts[0]!.options.easing).toBe("cubic-bezier(.2,.7,.2,1)");
+      expect(lifts[0]!.keyframes.map((k) => k.transform)).toEqual(["translateY(28px) scale(0.92)", "translateY(0) scale(1)"]);
+      const liveTicks = calls.filter((c) => c.el === score && !c.cancelled);
+      expect(liveTicks, "the late result step's tick actually runs").toHaveLength(1);
+      expect(liveTicks[0]!.options.delay, "tick starts at the 500 ms mark").toBe(500);
+      expect(liveTicks[0]!.options.duration, "tick lasts 250 ms").toBe(250);
+      expect(liveTicks[0]!.keyframes.map((k) => k.transform)).toEqual(["scale(1)", "scale(1.2)", "scale(1)"]);
+      expect(card.textContent).toBe("Winning 2");
+      v.unmount();
+
+      setReduceMotion(true);
+      const reducedCalls: Element[] = [];
+      const reducedAnimate = (el: Element) => {
+        reducedCalls.push(el);
+        return { cancel() {}, onfinish: null };
+      };
+      const r = await renderGame(<MotionDepsContext value={{ animate: reducedAnimate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
+      await r.push(prev);
+      await r.push(nextRose);
+      await r.push({ ...nextRose, view: { ...(nextRose.view as object) } } as ViewDocLoose);
+      await act(async () => {
+        r.f.listener("rounds").next(snap(doc));
+        await flush();
+      });
+      await waitFor(() => expect(r.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
+      expect(reducedCalls).toHaveLength(0);
+      expect(r.container.querySelector(`[data-result-card="${won.submissionId}"]`)!.textContent).toBe("Winning 2");
+      r.unmount();
+    } finally {
+      setReduceMotion(false);
+    }
+  });
+
+  test("W1.5b skip before the round doc clears the deferred result step, so the doc offer plays no lift or tick", async () => {
+    const calls: Array<{ el: Element; options: KeyframeAnimationOptions; cancelled: boolean }> = [];
+    const animate = (el: Element, _keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+      const rec = { el, options, cancelled: false };
+      calls.push(rec);
+      return { cancel: () => void (rec.cancelled = true), onfinish: null };
+    };
+    const rect = () => ({ left: 0, top: 0, width: 100, height: 60 });
+    const prev = tableView({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3], viewerIndex: 2 });
+    const won = (prev.view as Live).round!.reveal![0]!;
+    const doc = roundDoc(2, { winnerCardId: won.submissionId, winnerId: pid(0), plays: [{ playerId: pid(0), cardId: won.submissionId, text: "Winning 2", pitch: null }] });
+    const next = tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], scores: { 0: 1 } });
+    const nextLive = next.view as Live;
+    const nextRose = pushed(next, 10, { resolved: 2, round: { ...nextLive.round!, number: 3 } });
+    try {
+      setReduceMotion(false);
+      const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId={G} /></MotionDepsContext>, null);
+      await v.push(prev);
+      await v.push(nextRose);
+      const root = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
+      const skip = new Event("pointerdown", { bubbles: true, cancelable: true });
+      await act(async () => {
+        root.dispatchEvent(skip);
+        await flush();
+      });
+      expect(calls.every((c) => c.cancelled), "skip finishes the running pre-doc plan").toBe(true);
+      const beforeDoc = calls.length;
+      await act(async () => {
+        v.f.listener("rounds").next(snap(doc));
+        await flush();
+      });
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${won.submissionId}"]`)!;
+      expect(calls.length, "no deferred lift or tick after skip").toBe(beforeDoc);
+      expect(calls.some((c) => c.el === card), "no lift on the card after skip").toBe(false);
+      expect(calls.every((c) => c.cancelled)).toBe(true);
+      expect(card.textContent).toBe("Winning 2");
+      v.unmount();
+    } finally {
+      setReduceMotion(false);
     }
   });
 });

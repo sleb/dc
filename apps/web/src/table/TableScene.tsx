@@ -61,7 +61,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
         {model !== null && !over && (
           <div data-felt aria-hidden="true" className={BOX}>
             {/* The felt's surface and edge are the decorative part, so the pause dims only this layer (6.9 ruling 1); the green
-                card and the pool below keep full opacity, because their text must not composite below 4.5:1. */}
+                card (its text must not composite below 4.5:1) and the pool below keep full opacity (#197: pool cards are text-free). */}
             <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt ${paused ? "opacity-50" : ""}`} />
             {/* The green card, small and decorative: the screen's own GreenCard is the accessible one (6.9 and 6.12 decide the rest). */}
             <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
@@ -72,7 +72,7 @@ export function TableScene({ header, table = true, children }: { header?: ReactN
               )}
             </div>
             <div data-area="pool" style={{ top: `${POOL_TOP[density] * 100}%`, width: `${POOL_WIDTH[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
-              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={model.ended ? 0 : model.resolved} />
+              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} resolved={model.ended ? 0 : model.resolved} density={density} />
             </div>
           </div>
         )}
