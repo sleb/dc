@@ -82,7 +82,11 @@ describe("Hand play (HT3)", () => {
     await act(async () => radios(v)[1]!.click());
     expect(radios(v)[1]!.getAttribute("aria-checked")).toBe("true");
     expect(v.sent()).toEqual([]);
-    await act(async () => v.getByRole("button", { name: /^Play "/ }).click());
+    const play = v.getByRole("button", { name: /^Play "/ });
+    // #198 slice-gate fix: an 80-codepoint single-word card name must wrap inside the confirm bar instead of widening
+    // the mobile layout viewport and pushing the Play button out from the hand card's hit target.
+    expect(play.className).toContain("[overflow-wrap:anywhere]");
+    await act(async () => play.click());
     expect(v.sent()).toHaveLength(1);
     expect(v.sent()[0]![0]).toBe("confirmSubmission");
   });
