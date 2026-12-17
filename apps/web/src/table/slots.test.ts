@@ -1138,7 +1138,8 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
       if (!/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*2/s.test(short)) p.push("short-landscape spectator banner row");
       if (!/\[data-screen-wrap\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*3/s.test(short)) p.push("short-landscape screen cell");
       if (!/\[data-table-scene\]\s*>\s*\.tbl[^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1\s*\/\s*span\s*3/s.test(short)) p.push("short-landscape table top");
-      if (!/\[data-screen\][^{]*\{[^}]*padding:\s*0\.25rem[^}]*gap:\s*0\.25rem/s.test(short)) p.push("short-landscape screen spacing");
+      if (/\[data-screen\]\s*\{[^}]*padding:\s*0\.25rem/s.test(short.replace(/\[data-table-scene\]\s*\[data-screen\]/g, ""))) p.push("unscoped short-landscape screen spacing");
+      if (!/\[data-table-scene\]\s+\[data-screen\][^{]*\{[^}]*padding:\s*0\.25rem[^}]*gap:\s*0\.25rem/s.test(short)) p.push("short-landscape screen spacing");
       if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/s.test(short)) p.push("short-landscape pitch line");
       if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(short)) p.push("short-landscape hint described");
       if (!/\[data-update-banner\][^{]*\{[^}]*padding-top:\s*2px/s.test(short)) p.push("short-landscape banner compact");
@@ -1158,6 +1159,7 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     const loosened = source.replaceAll(SHORT, "(orientation: landscape)");
     expect(problems(loosened)).toEqual(expect.arrayContaining(["short-landscape media rule"]));
     expect(problems(source.replace("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))", "width: min(100%, 22.5rem)"))).toContain(".tbl width");
+    expect(problems(source.replace("[data-table-scene] [data-screen]", "[data-screen]"))).toEqual(expect.arrayContaining(["short-landscape screen spacing", "unscoped short-landscape screen spacing"]));
     // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
     const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
     expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");

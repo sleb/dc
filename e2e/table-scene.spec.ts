@@ -894,6 +894,35 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
   expect(Math.abs(read.statusLeft! - read.bandLeft!), `status and standings band share one gutter ${at}`).toBeLessThanOrEqual(1);
 });
 
+// #206 review (LLD 7 section 7.1a): the short-landscape 4 px screen spacing is scoped to the table scene. At 844x390 the
+// lobby screen inside [data-table-scene] keeps 4 px padding and gap, while a non-table screen (Host console) stays 16 px.
+test("#206 short landscape 844x390 scopes the 4 px screen spacing to the table scene: Host console stays 16 px", async ({ page, device }, testInfo) => {
+  test.skip(testInfo.project.name !== "pixel", "the short-landscape phone check runs on the pixel project");
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  await expectPlayers(page, ["Maya"]);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const spacing = (selector: string) => page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el === null) return null;
+    const style = getComputedStyle(el);
+    return { paddingTop: parseFloat(style.paddingTop), paddingLeft: parseFloat(style.paddingLeft), rowGap: parseFloat(style.rowGap), inScene: el.closest("[data-table-scene]") !== null };
+  }, selector);
+  const lobby = await spacing('[data-screen="lobby"]');
+  expect(lobby, "lobby screen present").not.toBeNull();
+  expect(lobby!.inScene, "lobby screen inside the table scene").toBe(true);
+  expect(lobby!.paddingLeft, "table scene screen padding").toBe(4);
+  expect(lobby!.paddingTop, "table scene screen padding").toBe(4);
+  expect(lobby!.rowGap, "table scene screen gap").toBe(4);
+  await openHostConsole(page);
+  const consoleScreen = await spacing('[data-screen="host-console"]');
+  expect(consoleScreen, "host console screen present").not.toBeNull();
+  expect(consoleScreen!.inScene, "host console outside the table scene").toBe(false);
+  expect(consoleScreen!.paddingLeft, "non-table screen keeps 16 px padding").toBe(16);
+  expect(consoleScreen!.paddingTop, "non-table screen keeps 16 px padding").toBe(16);
+  expect(consoleScreen!.rowGap, "non-table screen keeps 16 px gap").toBe(16);
+});
+
 // #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a
 // transparent 80x120 stack with a 40 px framed avatar tile, leaves the felt clear at the midpoints between adjacent seat
 // centres, shows the Joined caption and Host badge as visible text, attaches six viewport screenshots for the slice-gate

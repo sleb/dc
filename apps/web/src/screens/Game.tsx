@@ -31,7 +31,6 @@ import { Submitted } from "./Submitted";
 import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
 import { Standings } from "./standings";
-import { TalkPicker } from "./TalkPicker";
 import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
@@ -199,7 +198,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const header = view?.kind === "live" ? (
     <div className="flex flex-wrap items-center justify-between gap-x-2">
       <Standings view={view} className="flex-1 min-w-0" />
-      <TalkPicker key={`${key}:${talkKey}`} />
+      <Suspense fallback={null}><TalkPicker key={`${key}:${talkKey}`} /></Suspense>
     </div>
   ) : undefined;
   const table = mode === "table" || (mode === "board-if-view" && view !== null);
@@ -261,8 +260,11 @@ export function Game({ gameId }: { gameId: string }) {
   );
 }
 
-// The Me screen (its route wrapper is in `./Me` too), its result toast (Me exports ResultPanel) and the game sheets are
-// their own chunks, like History and the host screens: no first paint needs them (LLD 7 section 10.1). The toast's null
-// fallback matches its hidden-until-seen state.
+// The Me screen (its route wrapper is in `./Me` too), its result toast (Me exports ResultPanel), the game sheets and the
+// table-talk picker (Sheets exports both) are their own chunks, like History and the host screens: no first paint needs them
+// (LLD 7 section 10.1). The toast's and picker's null fallbacks hold their layout slots until the chunk resolves.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
+// The table-talk trigger rides the existing lazy Sheets chunk (no new dynamic entry), mounted with a null fallback like the
+// result toast: the header holds its place and the trigger appears once the chunk resolves.
+const TalkPicker = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkPicker })));
