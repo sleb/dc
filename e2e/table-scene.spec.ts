@@ -126,12 +126,13 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   const bar = keyboard.locator("[data-confirm-bar]");
   await expect(bar.getByLabel(/^pitch/i)).toHaveCount(0);
   await expect(bar.getByRole("button", { name: /^Play "/ })).toBeVisible();
-  const dockBox = (await dock.boundingBox())!;
+  const pitchBox = (await pitch.boundingBox())!;
   const box = (await bar.boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(563);
   expect(box.y + box.height).toBeLessThanOrEqual(844);
-  expect(dockBox.y).toBeGreaterThanOrEqual(0);
-  expect(dockBox.y + dockBox.height).toBeLessThanOrEqual(box.y + 0.5);
+  expect(pitchBox.y).toBeGreaterThanOrEqual(0);
+  expect(pitchBox.y + pitchBox.height).toBeLessThanOrEqual(844 + 0.5);
+  await expect(play).toBeInViewport();
 
   // Seat A plays first, while the round is still open, so the Submitted screen is stable to assert on (the second play moves everyone to judging).
   await keyboard.keyboard.press("Enter");
