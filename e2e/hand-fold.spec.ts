@@ -114,12 +114,16 @@ test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls i
   await scan(p, "hand fold");
 });
 
-// E5, the strict fold: at scroll 0 the whole row sits above the bar. Phase 0 of #202 measured the row's top at 732 px and
-// the bar's at 652 px at 390x844 with 4 seats and Pitch on, so it does not fit until #204 and #205 free the space above it.
-test.fixme("E5 #205 turns this on: at 390x844 with Pitch on, the whole hand row sits above the confirm bar at scroll 0", async ({ page, device }) => {
+// E5, the strict fold: at scroll 0 the whole row sits above the bar, for every non-judge seat (so the host too, with its
+// "Host console" row, whenever the host is not the judge; the first judge is random). #204 and #205 freed the space above the
+// table and the screen, but the row still ends below the 192 px confirm bar's top at 390x844 with 4 seats and Pitch on, so
+// #206 turns this on once it compacts the bar as in the mockup's hand frame (the pitch field in the dock, Play alone in the bar).
+test.fixme("E5 #206 turns this on (compact confirm bar): at 390x844 with Pitch on, every non-judge seat's whole hand row sits above the bar at scroll 0", async ({ page, device }) => {
   const { players } = await reachHand(page, device, 4);
-  const p = players[0]!;
-  await p.evaluate(() => window.scrollTo(0, 0));
-  await expect(p.locator(CARDS)).toHaveCount(7);
-  await expectAboveConfirmBar(p, p.locator(ROW));
+  expect(players).toHaveLength(3);
+  for (const p of players) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await expect(p.locator(CARDS)).toHaveCount(7);
+    await expectAboveConfirmBar(p, p.locator(ROW));
+  }
 });

@@ -1131,14 +1131,17 @@ describe("motion in the scene (MO14 to MO16)", () => {
     setReduceMotion(false);
   });
 
-  test("MO16 the felt carries an aria-hidden mini green card with the screen's text; the screen's green card stays", async () => {
+  test("MO16 the felt carries an aria-hidden mini green card with the screen's text; the screen's accessible copy is the green line (#205)", async () => {
     const v = await dealing();
     const area = v.container.querySelector("[data-area='green']")!;
     const mini = area.querySelector("[data-felt-green]")!;
     expect(mini.getAttribute("aria-hidden")).toBe("true");
-    const screenGreen = v.container.querySelector("[data-screen] section[aria-label='Green card'] [data-card]")!;
+    const line = v.container.querySelector("[data-screen] [data-green-line]")!;
+    expect(line).not.toBeNull();
     expect(mini.textContent).toContain("the green card");
-    expect(screenGreen.textContent).toContain("the green card");
+    expect(line.textContent).toBe(`Green: ${mini.textContent}`);
+    expect(line.closest("[aria-hidden='true']")).toBeNull();
+    expect(v.container.querySelector("[data-screen] [data-card][data-kind='green']")).toBeNull();
     expect(v.container.querySelectorAll("[data-felt] [data-felt-green]")).toHaveLength(1);
   });
 
@@ -1590,7 +1593,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
 });
 
 // G1 and G2 (#190; LLD 7 section 7.1a): the felt green card uses proportionate density radii inline, wraps anywhere with
-// no clamp or ellipsis at either density, and leaves the screen's accessible GreenCard shape alone (#205 B later).
+// no clamp or ellipsis at either density; the screen's accessible copy is the one-line green line (#205).
 describe("felt green card shape and wrapping (G1, G2, #190)", () => {
   const playing = { phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
   const LONG = ["Dangerously affectionate", "Commitment-phobic", "Forbidden"];

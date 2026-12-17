@@ -144,7 +144,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       }, scheme);
       // The screen box is read at scroll 0: the dismiss check below compares it with the box after the toast is gone.
       await resultPage!.evaluate(() => window.scrollTo(0, 0));
-      const green = resultPage!.locator('[data-screen] [aria-label="Green card"]').first();
+      const green = resultPage!.locator("[data-screen] [data-green-line]").first();
       const before = await screenBox.boundingBox();
       expect(before, `screen box (${scheme})`).not.toBeNull();
       // Owner's decision (#179), replacing the stricter "the toast never covers the green card at scroll 0": the round, shorter
@@ -153,6 +153,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       // position above the bar can avoid that. The invariant is now that the card can always be scrolled clear of the toast:
       // with the card at the top of the viewport (0 to 88) it ends well above the toast's top. `MEASURED_390x844` in `slots.ts`
       // pins that arithmetic.
+      await expect(green, `the result screen has one green line (${scheme})`).toHaveCount(1);
       await green.evaluate((el) => el.scrollIntoView({ block: "start" }));
       await expect(green, `the result screen shows its green card (${scheme})`).toBeInViewport();
       const toastBox = await result.boundingBox();
