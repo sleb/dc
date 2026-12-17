@@ -712,7 +712,7 @@ describe("why the game is paused (#129)", () => {
     expect(v.getByText("Waiting for 1 more player")).toBeDefined();
     expect(v.getByText("The game picks up again once enough players have joined and finished writing. The host can also end it.")).toBeDefined();
     expect(v.getByRole("button", { name: "Share invite" })).toBeDefined();
-    expect(v.queryByRole("button", { name: "Share", exact: true })).toBeNull();
+    expect(v.queryByRole("button", { name: /^Share$/ })).toBeNull();
     expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
     await v.push(bump("paused__judge", (view) => ({ ...view, pause: { cause: "too_few_active", needed: 2 } })));
     expect(v.getByText("Waiting for 2 more players")).toBeDefined();
@@ -849,7 +849,7 @@ describe("the pause banner (#208 PA1)", () => {
     expect(lines[1]!.compareDocumentPosition(share) & FOLLOWING).toBeTruthy();
     // The header Share is gone: the banner action is the only share control on Paused.
     expect(main.querySelector("header")!.querySelectorAll("button")).toHaveLength(0);
-    expect([...main.querySelectorAll("button")].filter((b) => /share/i.test(b.textContent ?? ""))).toEqual([share]);
+    expect([...main.querySelectorAll<HTMLElement>("button")].filter((b) => /share/i.test(b.textContent ?? ""))).toEqual([share]);
     await click(share);
     await v.settle();
     const dialog = v.getByRole("dialog", { name: "Your game is ready" });
