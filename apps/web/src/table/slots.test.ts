@@ -976,8 +976,9 @@ describe("winning result card geometry and wrap (#198)", () => {
     const oldW14 = ["w-", "14"].join("");
     const oldBmd = ["rounded-b", "md"].join("-");
     const breakAll = ["break", "all"].join("-");
+    const oldW40 = ["w-", "40"].join("");
     const planted = `const WINNER = "flex ${oldH20} ${oldW14} shrink-0 items-center justify-center ${oldHidden} ${oldBmd} border-2 p-1 text-center ${oldClamp} ${breakAll}";
-const WINNER_SIZE = { full: "h-9 w-40", compact: "h-16 w-28" };
+const WINNER_SIZE = { full: "h-9 ${oldW40}", compact: "h-16 w-28" };
 const CARD = "h-9 w-6"; const FACE_UP = \`\${CARD}\`; data-pool-card={card.submissionId} data-pool-facedown
 {result !== null ? (<div data-result-card={result.submissionId} className={WINNER}><span className="${oldClamp}">{result.text}</span></div>) : (...)}`;
     expect(guardResult(planted)).toEqual(expect.arrayContaining([
