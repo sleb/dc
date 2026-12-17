@@ -54,8 +54,7 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
 const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
 /** #206: on compact phone/landscape layouts the Play-only bar is the sticky bottom region; desktop keeps the stacked region. */
 const COMPACT_BAR_QUERY = "(max-width: 639px), (orientation: landscape) and (max-height: 500px)";
-const activeConfirmBar = (root: HTMLElement): HTMLElement | null => {
-  const compact = typeof window.matchMedia === "function" && window.matchMedia(COMPACT_BAR_QUERY).matches;
+const activeConfirmBar = (root: HTMLElement, compact: boolean): HTMLElement | null => {
   if (compact) return root.querySelector<HTMLElement>("[data-confirm-bar]");
   return root.querySelector<HTMLElement>("[data-confirm-region]") ?? root.querySelector<HTMLElement>("[data-confirm-bar]");
 };
@@ -104,31 +103,50 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
-  // LLD 7 section 7.1 / 7.1a (#206): re-query on the screen key, then follow the active sticky bar (the desktop stacked
-  // confirm region or the compact Play-only bar) with a ResizeObserver and on scroll so a wrapped label, a slot status or
-  // a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the rest; layout effect so the inset
-  // is right before the new screen paints.
+  // LLD 7 section 7.1 / 7.1a (#206): re-query on the screen key and when the compact media query changes, then follow the
+  // active sticky bar (the desktop stacked confirm region or the compact Play-only bar) with a ResizeObserver and on scroll
+  // so a wrapped label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the
+  // rest; layout effect so the inset is right before the new screen paints.
   useLayoutEffect(() => {
     const anchor = barAnchor.current?.parentElement ?? null;
-    const bar = anchor === null ? null : activeConfirmBar(anchor);
-    if (bar === null) {
+    if (anchor === null) {
       setBarInset(0);
       return;
     }
-    // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): that covers the screen's
-    // bottom padding under a short screen's bar and the in-flow bar of a plays-first screen, which is not on the bottom edge
-    // and moves on scroll. A bar scrolled into the top half leaves the toast on the bottom edge (its cap is under half).
-    const measure = () => {
-      const box = bar.getBoundingClientRect();
-      setBarInset(box.bottom < innerHeight / 2 ? 0 : Math.ceil(innerHeight - box.top));
+    const media = typeof window.matchMedia === "function" ? window.matchMedia(COMPACT_BAR_QUERY) : null;
+    let observer: ResizeObserver | null = null;
+    let measure = () => {};
+    const bind = () => {
+      observer?.disconnect();
+      observer = null;
+      removeEventListener("scroll", measure);
+      measure = () => {};
+      const bar = activeConfirmBar(anchor, media?.matches ?? false);
+      if (bar === null) {
+        setBarInset(0);
+        return;
+      }
+      // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): that covers the
+      // screen's bottom padding under a short screen's bar and the in-flow bar of a plays-first screen, which is not on the
+      // bottom edge and moves on scroll. A bar scrolled into the top half leaves the toast on the bottom edge (its cap is
+      // under half).
+      measure = () => {
+        const box = bar.getBoundingClientRect();
+        setBarInset(box.bottom < innerHeight / 2 ? 0 : Math.ceil(innerHeight - box.top));
+      };
+      measure();
+      observer = new ResizeObserver(measure);
+      observer.observe(bar);
+      // No resize listener: a width change resizes the bar, and a height-only change leaves a sticky bar's inset as it was.
+      // Crossing the compact breakpoint swaps which element is active, so that media query's change event re-binds.
+      addEventListener("scroll", measure);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(bar);
-    // No resize listener: a width change resizes the bar, and a height-only change leaves a sticky bar's inset as it was.
-    addEventListener("scroll", measure);
+    bind();
+    const onMediaChange = () => bind();
+    media?.addEventListener("change", onMediaChange);
     return () => {
-      observer.disconnect();
+      media?.removeEventListener("change", onMediaChange);
+      observer?.disconnect();
       removeEventListener("scroll", measure);
     };
   }, [key]);
