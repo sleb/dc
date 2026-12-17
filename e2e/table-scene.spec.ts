@@ -556,6 +556,8 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
           stripLeft = range.getBoundingClientRect().left;
         }
       }
+      const status = document.querySelector<HTMLElement>("[data-game-status]");
+      const statusLeft = status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft);
       const boxOf = (el: Element) => {
         const r = el.getBoundingClientRect();
         return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
@@ -566,6 +568,7 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
         width: window.innerWidth,
         scrollWidth: document.documentElement.scrollWidth,
         stripLeft,
+        statusLeft,
         felt: felt === null ? null : boxOf(felt),
         surface: surface === null ? null : boxOf(surface),
         seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(boxOf),
@@ -574,6 +577,9 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
     expect(read.scrollWidth, `N=${count} no sideways scroll`).toBeLessThanOrEqual(read.width);
     expect(read.stripLeft, `N=${count} strip text`).not.toBeNull();
     expect(read.stripLeft!, `N=${count} strip left`).toBeGreaterThanOrEqual(8);
+    // #206 review: the status row's 16 px gutter is not doubled by the scene header cell (its content aligns with the strip).
+    expect(read.statusLeft, `N=${count} status content`).not.toBeNull();
+    expect(Math.abs(read.statusLeft! - read.stripLeft!), `N=${count} status and strip share one 16 px gutter (status ${read.statusLeft}, strip ${read.stripLeft})`).toBeLessThanOrEqual(1);
     expect(read.felt, `N=${count} felt`).not.toBeNull();
     expect(read.surface, `N=${count} surface`).not.toBeNull();
     for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
@@ -703,6 +709,71 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
   expect(read.play, `Play in the stacked bar ${at}`).not.toBeNull();
   expect(read.input!.bottom, `pitch above Play ${at}`).toBeLessThanOrEqual(read.play!.top + 0.5);
   expect(read.play!.bottom, `Play inside the viewport ${at}`).toBeLessThanOrEqual(720 + 0.5);
+});
+
+// #206 review (LLD 7 section 7.1a): at 844x390 the Spectating banner sits in its own row in column 1 between the header cell
+// and the screen, clear of both the screen and the table column, and the table top stays at the header cell's top (row 1).
+test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top keeps row 1", async ({ page, device }, testInfo) => {
+  test.skip(testInfo.project.name !== "pixel", "the short-landscape phone check runs on the pixel project");
+  test.slow();
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const [ana, sam, lee] = [await device(), await device(), await device()];
+  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"], [lee, "Lee"]] as const) await joinByCode(p, game.code, name);
+  for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
+  // The unseated host is the spectator scene: leave the seat before starting.
+  await page.getByRole("link", { name: "My seat" }).click();
+  await page.getByRole("button", { name: "Leave game" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(page.locator('[data-screen="board"]')).toBeVisible({ timeout: 30_000 });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator("[data-banner='spectating']")).toBeVisible();
+  const read = await page.evaluate(() => {
+    const box = (el: Element | null) => {
+      if (el === null) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    const status = document.querySelector<HTMLElement>("[data-game-status]");
+    const strip = document.querySelector<HTMLElement>("[data-standings-strip]");
+    let stripLeft: number | null = null;
+    if (strip !== null) {
+      const text = document.createTreeWalker(strip, NodeFilter.SHOW_TEXT).nextNode();
+      if (text !== null) {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        stripLeft = range.getBoundingClientRect().left;
+      }
+    }
+    return {
+      banner: box(document.querySelector("[data-banner='spectating']")),
+      screen: box(document.querySelector("[data-screen-wrap]")),
+      header: box(document.querySelector("[data-scene-header]")),
+      felt: box(document.querySelector("[data-felt]")),
+      seats: box(document.querySelector("ol[aria-label='Seats at the table']")),
+      statusLeft: status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft),
+      stripLeft,
+      w: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+  const at = JSON.stringify(read);
+  expect(read.banner, `banner present ${at}`).not.toBeNull();
+  expect(read.screen, `screen present ${at}`).not.toBeNull();
+  expect(read.felt, `table present ${at}`).not.toBeNull();
+  expect(read.seats, `seat list present ${at}`).not.toBeNull();
+  expect(read.scrollWidth, `no sideways scroll ${at}`).toBeLessThanOrEqual(read.w);
+  // Clear of the header above, the screen below, and the table column to the right.
+  expect(read.banner!.top, `banner below the header ${at}`).toBeGreaterThanOrEqual(read.header!.bottom - 0.5);
+  expect(read.banner!.bottom, `banner above the screen ${at}`).toBeLessThanOrEqual(read.screen!.top + 0.5);
+  expect(read.banner!.right, `banner clear of the table column ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
+  expect(read.banner!.right, `banner clear of the seat list ${at}`).toBeLessThanOrEqual(read.seats!.left + 0.5);
+  // The dedicated banner row does not move the table column off the top of the grid.
+  expect(Math.abs(read.felt!.top - read.header!.top), `table top stays at the header row ${at}`).toBeLessThanOrEqual(1);
+  expect(Math.abs(read.seats!.top - read.felt!.top), `seat list shares the table top ${at}`).toBeLessThanOrEqual(1);
+  // The top chrome still shares the strip's 16 px gutter in short landscape (no double padding).
+  expect(Math.abs(read.statusLeft! - read.stripLeft!), `status and strip share one gutter ${at}`).toBeLessThanOrEqual(1);
 });
 
 // #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a
