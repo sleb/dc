@@ -84,7 +84,7 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
       if (m.kind === "fade") fadeIn(d.root.querySelector("[data-screen-wrap]"), offset, m);
       else if (m.kind === "dim") {
         // Opacity on the decorative felt surface, each present avatar and each played outline (Scene pause, ruling 1). The felt
-        // wrapper is skipped because it holds the green card and the pool's text; a departing avatar is skipped because the
+        // wrapper is skipped because it holds the green card (and the text-free pool shapes); a departing avatar is skipped because the
         // departure step already owns its opacity, and a dim with `fill: "backwards"` would hold it at 1 and suppress the fade.
         const [a, b] = m.on ? [1, 0.5] : [0.5, 1];
         const targets = [...d.root.querySelectorAll("[data-felt-surface], [data-avatar-fade], [data-outline]")]

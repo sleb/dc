@@ -275,7 +275,7 @@ describe("stage motion properties and read/write order (A5)", () => {
     playPlan([{ step: "scene", motions: [{ kind: "dim", on: true, ...t }] }], deps());
     const targets = calls.map((call) => call.el);
     for (const el2 of [surface, a.querySelector("[data-avatar-fade]"), b.querySelector("[data-avatar-fade]"), c.querySelector("[data-avatar-fade]"), a.querySelector("[data-outline]")]) expect(targets).toContain(el2!);
-    // The felt wrapper holds the green card and the pool's text: it is not a dim target. A departing avatar owns its own
+    // The felt wrapper holds the green card and the text-free pool shapes (#197): it is not a dim target. A departing avatar owns its own
     // committed fade, so the dim skips it rather than suppressing the departure tween.
     expect(targets).not.toContain(felt);
     expect(targets).not.toContain(gone.querySelector("[data-avatar-fade]"));

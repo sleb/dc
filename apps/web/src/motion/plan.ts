@@ -113,7 +113,7 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
   if (!over && (prev.phase !== next.phase || (prev.round?.phase ?? null) !== (next.round?.phase ?? null))) scene.push({ kind: "fade", ...out(0, FADE_MS) });
 
   // Pause dims the decorative felt surface, each present avatar and each played outline by opacity only (LLD 7 section 7.1a,
-  // Scene pause); the felt wrapper (which holds the green card and pool text), the seat list and text never dim.
+  // Scene pause); the felt wrapper (which holds the green card and the text-free pool shapes), the seat list and text never dim.
   if (prev.paused !== next.paused) scene.push({ kind: "dim", on: next.paused, ...out(0, FADE_MS) });
 
   const before = new Set(prev.players.map((p) => p.id));

@@ -134,3 +134,8 @@ wrapped in at most two 12 px rows plus a 1 px gap (25 px), with three 1 px gaps 
 coordinates, green/pool constants, the 360 px box contract and the compact 56 by 64 plate are unchanged; the full seat
 keeps `bg-seat` on each text surface because the outer box is transparent over the felt. The mockup frames and
 `preview/m6-table-ui-*.png` renders predate #196 and still show the earlier seats/proposals; LLD 7 wins on any disagreement.
+
+**Text-free face-up pool cards (#197).** The felt's face-up pool cards are now text-free red shapes with a small empty
+CSS-only mark (distinct from the face-down card); the screen's reveal list carries the reveal text. Reveal order, keys,
+anonymity, screen text, geometry/green/pool/box constants and the #198 result-card seam are unchanged. The mockup frames
+and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier pool; LLD 7 wins on any disagreement.
