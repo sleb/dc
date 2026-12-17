@@ -94,6 +94,11 @@ describe("Card", () => {
     expect(still.getAttribute("role")).toBeNull();
     expect(still.querySelector("[data-pitch]")?.textContent).toBe("Yum");
     expect(still.textContent).toContain("Yours");
+    // Review (#216): the first line aligns its items to the start, so a wrapped long text never stretches the Yours chip into
+    // a tall pill (happy-dom has no layout, so the class is the proof).
+    const line = still.querySelector("[data-card-text]")!.parentElement!;
+    expect(line.className.split(" ")).toContain("items-start");
+    expect(line.contains(still.querySelector("[data-you]"))).toBe(true);
   });
 
   test("the default card keeps its 88 px floor and has no pitch slot (the hand, until #202)", () => {

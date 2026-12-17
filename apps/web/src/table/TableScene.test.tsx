@@ -194,6 +194,7 @@ describe("TableScene (V4)", () => {
       }
       // Reading order is unchanged: the felt (aria-hidden) precedes the screen and the seats follow it.
       const main = v.container.querySelector("main")!;
+      expect([fixture, before(v.container.querySelector("[data-felt]")!, main)]).toEqual([fixture, true]);
       expect([fixture, before(main, v.container.querySelector("[data-seat-list]")!)]).toEqual([fixture, true]);
       v.unmount();
     }
