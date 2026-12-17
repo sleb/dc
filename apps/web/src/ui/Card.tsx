@@ -47,7 +47,7 @@ export function Card({ kind, text, interactive = false, selected = false, disabl
   // the pitch, if any, is the second line, inside the card and so inside the radio.
   const body = (
     <>
-      <span className={compact ? "flex gap-2" : "flex items-center gap-2 text-sm font-semibold tracking-wide"}>
+      <span className={compact ? "flex items-start gap-2" : "flex items-center gap-2 text-sm font-semibold tracking-wide"}>
         <span data-glyph aria-hidden>{kind === "red" ? "■" : "●"}</span>
         {compact ? <span data-card-text>{text}</span> : <span>{t(kind === "red" ? "card.red" : "card.green")}</span>}
         {you && <span data-you className="rounded-full bg-white/20 px-2 py-0.5">{t("card.yours")}</span>}
