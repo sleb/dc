@@ -198,7 +198,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // #204: the talk trigger shares the strip's row, after it in DOM and Tab order; TalkPicker renders nothing where talk is off.
   const header = view?.kind === "live" ? (
     <div className="flex flex-wrap items-center justify-between gap-x-2">
-      <Standings view={view} />
+      <Standings view={view} className="flex-1 min-w-0" />
       <TalkPicker key={`${key}:${talkKey}`} />
     </div>
   ) : undefined;

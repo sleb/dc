@@ -674,6 +674,7 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
       hud: box(document.querySelector("[data-standings-hud]")),
       trigger: box(document.querySelector("[data-talk-trigger]")),
       statusLeft: status === null ? null : status.getBoundingClientRect().left + parseFloat(getComputedStyle(status).paddingLeft),
+      slotLeft: slot === null ? null : slot.getBoundingClientRect().left,
       slotPadding: slot === null ? null : parseFloat(getComputedStyle(slot).paddingLeft),
       inSlot: slot !== null && document.querySelector("[data-standings]")?.closest("[data-scene-header-slot]") === slot,
       slotPx4: slot?.className.split(/\s+/).includes("px-4") ?? false,
@@ -689,8 +690,15 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
   expect(read.slotPx4, `header slot keeps px-4 ${at}`).toBe(true);
   expect(read.slotPadding, `16 px slot gutter ${at}`).toBe(16);
   expect(read.statusLeft, `status content ${at}`).not.toBeNull();
-  expect(Math.abs(read.band!.left - 16), `band outer left on the 16 px gutter ${at}`).toBeLessThanOrEqual(1);
-  expect(Math.abs(read.band!.left - read.statusLeft!), `band outer edge and status content share one 16 px gutter ${at}`).toBeLessThanOrEqual(1);
+  expect(read.slotLeft, `header slot present ${at}`).not.toBeNull();
+  expect(Math.abs(read.band!.left - (read.slotLeft! + read.slotPadding!)), `band outer edge on the header slot's 16 px gutter ${at}`).toBeLessThanOrEqual(1);
+  if (read.w <= 640) {
+    // At phone width the status row also fills the viewport-width header cell (#206), so its content shares the 16 px gutter.
+    expect(Math.abs(read.band!.left - read.statusLeft!), `band outer edge and status content share one 16 px gutter ${at}`).toBeLessThanOrEqual(1);
+  } else {
+    // Desktop keeps the pre-existing #206 widths: the status row is a centered max-w-xl row, the header row spans the scene width.
+    expect(read.statusLeft!, `desktop status row stays centered on its own max width ${at}`).toBeGreaterThan(read.band!.left);
+  }
   expect(read.band!.right, `band left of the talk trigger ${at}`).toBeLessThanOrEqual(read.trigger!.left + 0.5);
   expect(read.trigger!.left - read.band!.right, `band grows up to the talk trigger ${at}`).toBeLessThanOrEqual(24);
   expect(read.band!.top < read.trigger!.bottom && read.band!.bottom > read.trigger!.top, `band and trigger share the row ${at}`).toBe(true);
