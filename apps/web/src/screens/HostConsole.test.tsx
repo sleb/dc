@@ -418,8 +418,9 @@ describe("HostConsole pitch switch (P5)", () => {
 // labels and the full accessible names via aria-label. Layout itself is E-6 in e2e/host-console.spec.ts; these tests
 // pin the DOM structure, the labels and the source guard (happy-dom does not compute layout).
 describe("HostConsole player rows (#200)", () => {
-  // Composed so the test's planted old-markup literals do not make Tailwind emit dead utility rules into the entry CSS.
+  // Old/bad class tokens are composed from pieces so Tailwind's scanner does not see dead utility candidates in tests.
   const BREAK_ALL = ["break", "all"].join("-");
+  const TRUNCATE = ["trunc", "ate"].join("");
   const OVERFLOW_HIDDEN = ["overflow", "hidden"].join("-");
   const LINE_CLAMP = ["line", "clamp"].join("-");
   const source = () => readFileSync(new URL("./HostConsole.tsx", import.meta.url), "utf8");
@@ -428,6 +429,7 @@ describe("HostConsole player rows (#200)", () => {
     const end = start < 0 ? -1 : text.indexOf("</ul>", start);
     return start < 0 || end < 0 ? "" : text.slice(start, end + "</ul>".length);
   };
+  const classTokens = (tag: string): string[] => (/className="([^"]*)"/.exec(tag)?.[1] ?? "").split(/\s+/).filter(Boolean);
   const guardPlayerRows = (text: string): string[] => {
     const problems: string[] = [];
     const block = playersBlock(text);
@@ -435,14 +437,21 @@ describe("HostConsole player rows (#200)", () => {
     const li = /<li\b[^>]*>/.exec(block)?.[0] ?? "";
     if (!/\bflex-col\b/.test(li)) problems.push("stacked row flex-col");
     if (block.includes(BREAK_ALL)) problems.push(BREAK_ALL);
-    if (block.includes("truncate") || block.includes(LINE_CLAMP) || block.includes(OVERFLOW_HIDDEN)) problems.push("name clipping");
+    if (block.includes(TRUNCATE) || block.includes(LINE_CLAMP) || block.includes(OVERFLOW_HIDDEN)) problems.push("name clipping");
     const name = /<span\b[^>]*\bdata-name\b[^>]*>/.exec(block)?.[0] ?? "";
     if (name === "") problems.push("data-name");
     else {
       if (!name.includes("[overflow-wrap:anywhere]")) problems.push("name overflow-wrap");
       if (/\bgrow\b/.test(name)) problems.push("name grow");
     }
-    if ((block.match(/<div\b/g) ?? []).length < 2) problems.push("stacked wrappers");
+    const wrappers = [...block.matchAll(/<div\b[^>]*>/g)].map((m) => m[0]);
+    if (wrappers.length < 2) problems.push("stacked wrappers");
+    else {
+      const topClasses = classTokens(wrappers[0]!);
+      const actionClasses = classTokens(wrappers[1]!);
+      if (!topClasses.includes("flex") || !topClasses.includes("flex-wrap") || topClasses.includes("flex-col")) problems.push("top line flex-wrap");
+      if (!actionClasses.includes("flex") || !actionClasses.includes("flex-wrap") || actionClasses.includes("flex-col")) problems.push("action row flex-wrap");
+    }
     if (/>\{h\("host\.reissueLink", \{ name: p\.name \}\)\}</.test(block) || />\{t\("lobby\.removeName", \{ name: p\.name \}\)\}</.test(block)) problems.push("visible short labels");
     for (const need of [
       'aria-label={h("host.reissueLink", { name: p.name })}',
@@ -453,7 +462,7 @@ describe("HostConsole player rows (#200)", () => {
     return problems;
   };
 
-  test("U1 each player row stacks the name and badges over a side-by-side action row, without break-all or clipping; planted old markup fails the guard", async () => {
+  test("U1 each player row stacks the name and badges over a side-by-side action row, without mid-word breaks or clipping; planted markup fails the guard", async () => {
     const v = await host("submitting__host");
     const list = v.getByRole("list", { name: "Players" });
     const rows = within(list).getAllByRole("listitem");
@@ -462,10 +471,15 @@ describe("HostConsole player rows (#200)", () => {
       expect(row.className.split(/\s+/)).toContain("flex-col");
       expect(row.className).not.toContain(BREAK_ALL);
       const top = row.children[0] as HTMLElement;
+      const topClasses = top.className.split(/\s+/);
+      expect(topClasses).toContain("flex");
+      expect(topClasses).toContain("flex-wrap");
+      expect(topClasses).toContain("items-center");
+      expect(topClasses).not.toContain("flex-col");
       const name = top.querySelector<HTMLElement>("[data-name]")!;
       expect(name).toBeDefined();
       expect(name.className).toContain("[overflow-wrap:anywhere]");
-      for (const bad of [BREAK_ALL, "truncate", LINE_CLAMP, OVERFLOW_HIDDEN]) expect(name.className).not.toContain(bad);
+      for (const bad of [BREAK_ALL, TRUNCATE, LINE_CLAMP, OVERFLOW_HIDDEN]) expect(name.className).not.toContain(bad);
     }
     const hostRow = rows[0]!;
     expect(hostRow.children).toHaveLength(1);
@@ -475,6 +489,10 @@ describe("HostConsole player rows (#200)", () => {
     for (const row of rows.slice(1)) {
       expect(row.children).toHaveLength(2);
       const [top, actions] = [...row.children] as HTMLElement[];
+      const actionClasses = actions!.className.split(/\s+/);
+      expect(actionClasses).toContain("flex");
+      expect(actionClasses).toContain("flex-wrap");
+      expect(actionClasses).not.toContain("flex-col");
       expect(top!.querySelector("[data-name]")).not.toBeNull();
       expect(top!.querySelectorAll("button")).toHaveLength(0);
       expect(actions!.querySelectorAll("button")).toHaveLength(2);
@@ -498,6 +516,22 @@ describe("HostConsole player rows (#200)", () => {
     expect(guardPlayerRows(oldMarkup)).toEqual(expect.arrayContaining([
       "stacked row flex-col", BREAK_ALL, "name overflow-wrap", "name grow", "stacked wrappers", "visible short labels",
     ]));
+    const stacked = (topClasses: string, actionClasses: string) => `
+<ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
+  <li key={p.id} className="flex flex-col gap-2">
+    <div className="${topClasses}">
+      <span data-name className="[overflow-wrap:anywhere]">{p.name}</span>
+    </div>
+    {p.id !== me && (
+      <div className="${actionClasses}">
+        <Button look="ghost" aria-label={h("host.reissueLink", { name: p.name })}>{h("host.reissueAction")}</Button>
+        <Button look="danger" aria-label={t("lobby.removeName", { name: p.name })}>{t("lobby.remove")}</Button>
+      </div>
+    )}
+  </li>
+</ul>`;
+    expect(guardPlayerRows(stacked("flex flex-wrap items-center gap-2", "flex flex-col gap-2"))).toContain("action row flex-wrap");
+    expect(guardPlayerRows(stacked("flex-col gap-2", "flex flex-wrap gap-2"))).toContain("top line flex-wrap");
   });
 
   test("U2 every other player's actions use the existing short visible labels with the full accessible names via aria-label (label in name)", async () => {
@@ -519,7 +553,7 @@ describe("HostConsole player rows (#200)", () => {
     expect(within(list).queryByRole("button", { name: "Remove Name0" })).toBeNull();
   });
 
-  test("U3 a TEXT_LIMITS.name 24-code-point mixed-case Latin name and a short name render in full with no clipping/truncation classes or new keys", async () => {
+  test("U3 a TEXT_LIMITS.name 24-code-point mixed-case Latin name and a short name render in full with no clipping/truncation classes and existing copy-key call sites", async () => {
     const longName = "AlexandriaMontgomeryLeeX";
     expect([...longName]).toHaveLength(TEXT_LIMITS.name);
     expect(longName).toMatch(/^[A-Za-z]+$/);
@@ -537,7 +571,7 @@ describe("HostConsole player rows (#200)", () => {
     for (const [i, name] of names.entries()) {
       expect(name.textContent).toBe(expected[i]!);
       expect(name.className).toContain("[overflow-wrap:anywhere]");
-      for (const bad of [BREAK_ALL, "truncate", LINE_CLAMP, OVERFLOW_HIDDEN]) expect(name.className).not.toContain(bad);
+      for (const bad of [BREAK_ALL, TRUNCATE, LINE_CLAMP, OVERFLOW_HIDDEN]) expect(name.className).not.toContain(bad);
     }
     const block = playersBlock(source());
     for (const key of ['h("host.reissueAction")', 'h("host.reissueLink", { name: p.name })', 't("lobby.remove")', 't("lobby.removeName", { name: p.name })']) expect(block).toContain(key);
