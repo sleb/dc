@@ -152,10 +152,11 @@ green/pool/box constants and full-density G6 are unchanged, while compact green-
 limitation. The mockup frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier result
 card; LLD 7 wins on any disagreement.
 
-**Card-sized deal flights (#199).** Deal flights now draw each card as a small 24 by 36 px pool-card-shaped back at the
-green area (or above the card when the green area has no box) that grows transform-only to the viewer's hand card. The
-mockup's deal frame draws small card backs flying from the deck to the viewer's seat; that frame remains a proposal and LLD 7
-wins. The 24×36 backs sitting over the green area during the 400 ms green flip (flights are created at plan start with
-`fill: "backwards"`) is accepted, and the existing 80 ms stagger, 240 ms duration and skip/reduced-motion rules are
-unchanged. The mockup frames and `preview/m6-table-ui-*.png` renders remain proposals and still show the earlier deal frame;
-LLD 7 wins on any disagreement.
+**Card-sized deal flights (#199).** Deal flights now draw each card as a small 24 by 36 px borderless solid-red
+(`bg-card-red`) face-down back at the green area (or above the card when the green area has no box) that grows
+transform-only to the viewer's hand card; the scaled node carries no border/rounded classes (Q2 amended in review) so the
+non-uniform end scale cannot distort a border or corner radius. The mockup's deal frame draws small card backs flying from
+the deck to the viewer's seat; that frame remains a proposal and LLD 7 wins. The 24×36 backs sitting over the green area
+during the 400 ms green flip (flights are created at plan start with `fill: "backwards"`) is accepted, and the existing
+80 ms stagger, 240 ms duration and skip/reduced-motion rules are unchanged. The mockup frames and
+`preview/m6-table-ui-*.png` renders remain proposals and still show the earlier deal frame; LLD 7 wins on any disagreement.
