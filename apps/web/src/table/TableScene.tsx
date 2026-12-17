@@ -65,9 +65,9 @@ export function TableScene({ header, chrome, table = true, playsFirst = false, c
     <TableContext value={model !== null}>
       <div ref={root} {...skip} {...(model !== null && { "data-table-scene": "", "data-base": model.base })} className={model === null ? "contents" : `mx-auto grid w-full flex-1 max-w-4xl landscape:max-w-6xl landscape:grid-cols-[minmax(0,1fr)_22.5rem] landscape:grid-rows-[auto_auto_1fr] landscape:pr-4 ${playsFirst ? "content-start" : "grid-rows-[auto_auto_auto_1fr]"}`}>
         {model !== null && (chrome !== undefined || header !== undefined) && (
-          <div data-scene-header className="col-start-1 row-start-1 px-4 landscape:col-span-2">
+          <div data-scene-header className="col-start-1 row-start-1 landscape:col-span-2">
             {chrome}
-            {header}
+            {header !== undefined && <div data-scene-header-slot className="px-4">{header}</div>}
           </div>
         )}
         {model !== null && over && <ResultScene model={model} />}
