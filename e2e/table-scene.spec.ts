@@ -151,9 +151,14 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   const card = pointer.getByRole("radio").nth(2);
   await card.hover(); // scrolls the card into view first: the box is viewport-relative, so measure after the scroll
   const before = await card.boundingBox();
-  const outcome = pointer.evaluate(() => new Promise<boolean>((resolve) => document.addEventListener("pointerdown", (e) => queueMicrotask(() => resolve(e.defaultPrevented)), { once: true })));
+  // Install the listener before pressing: starting evaluate and pressing without waiting lets the press beat the listener, and its promise then never settles.
+  await pointer.evaluate(() => {
+    Object.assign(window, {
+      __dcPointerPrevented: new Promise<boolean>((resolve) => document.addEventListener("pointerdown", (e) => queueMicrotask(() => resolve(e.defaultPrevented)), { once: true })),
+    });
+  });
   await pointer.mouse.down();
-  expect(await outcome).toBe(false);
+  expect(await pointer.evaluate(() => (window as unknown as { __dcPointerPrevented: Promise<boolean> }).__dcPointerPrevented)).toBe(false);
   expect(await card.boundingBox()).toEqual(before);
   await pointer.mouse.up();
   await expect(card).toHaveAttribute("aria-checked", "true");
