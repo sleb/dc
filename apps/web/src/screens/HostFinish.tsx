@@ -2,11 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useServices } from "../app/services";
 import { isSafeNext } from "../app/safeNext";
-import type { MessageKey } from "../i18n/en";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { keys } from "../lib/storage";
-import { authErrorKey } from "../session/emailLink";
+import { authErrorKey, type AuthErrorKey } from "../session/emailLink";
 import { Button, ErrorText, Field, Screen, Title } from "../ui/kit";
 
 /** `/host/finish`: completes an email-link sign-in, then goes to `next` (LLD 7 section 2.2). */
@@ -17,7 +16,7 @@ export function HostFinish() {
   const [isLink] = useState(() => services.auth.isSignInLink(url));
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<MessageKey | null>(null);
+  const [error, setError] = useState<AuthErrorKey | null>(null);
 
   const signIn = useCallback(
     async (address: string) => {
@@ -50,7 +49,7 @@ export function HostFinish() {
     <Screen id="host-finish">
       <Title>{h(busy ? "host.signingIn" : "screen.hostFinish")}</Title>
       {!isLink && <p>{h("host.notThisPage")}</p>}
-      {error && <ErrorText>{t(error)}</ErrorText>}
+      {error && <ErrorText>{error === "error.generic" ? t("error.generic") : h(error)}</ErrorText>}
       {isLink && !busy && (
         <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void signIn(email.trim()))}>
           <p>{h("host.confirmEmail")}</p>

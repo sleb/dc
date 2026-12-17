@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { memoryStorage } from "../../test/fakes/fakeStorage";
 import { en } from "../i18n/en";
+import { LAZY_COPY } from "../i18n/lazyCopy";
 import { authErrorKey, recordSend, sendWaitSec } from "./emailLink";
 
 const NOW = 10_000_000_000;
@@ -27,7 +28,10 @@ test("T5 an unreadable record does not lock anyone out", () => {
 });
 
 test("T5 each sign-in error has its copy; anything else is generic", () => {
-  const text = (code: unknown) => en[authErrorKey({ code })];
+  const text = (code: unknown) => {
+    const key = authErrorKey({ code });
+    return key === "error.generic" ? en[key] : LAZY_COPY[key];
+  };
   expect(text("auth/invalid-email")).toBe("That email address doesn't look right.");
   for (const code of ["auth/expired-action-code", "auth/invalid-action-code"]) expect(text(code)).toBe("This link has expired or was already used. Send a new one.");
   expect(text("auth/too-many-requests")).toContain("Too many");

@@ -8,6 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Button } from "../ui/kit";
 
@@ -115,8 +116,8 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
 
   if (!round) {
     return frame(
-      <section data-result-skeleton aria-label={t("result.loading")} className={`${skeletonClass} flex flex-col gap-2 rounded-lg border border-muted p-4`}>
-        <span className="sr-only">{t("result.loading")}</span>
+      <section data-result-skeleton aria-label={h("result.loading")} className={`${skeletonClass} flex flex-col gap-2 rounded-lg border border-muted p-4`}>
+        <span className="sr-only">{h("result.loading")}</span>
         <div className="h-5 w-2/3 rounded bg-muted/20 motion-safe:animate-pulse" />
         <div className="h-11 rounded-lg bg-muted/20 motion-safe:animate-pulse" />
         <div className="h-4 w-1/2 rounded bg-muted/20 motion-safe:animate-pulse" />
@@ -143,18 +144,18 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
     <>
       {also.length > 0 && (
         <>
-          <h3 className="font-medium">{t("result.alsoPlayed")}</h3>
+          <h3 className="font-medium">{h("result.alsoPlayed")}</h3>
           <ul className="flex flex-col gap-1">
             {also.flatMap((play) => {
               const owner = name(play.playerId);
               return owner === null ? [] : [
-                <li key={play.cardId}>{t("result.play", { name: owner, text: play.text ?? t("result.cardRemoved") })}</li>,
+                <li key={play.cardId}>{h("result.play", { name: owner, text: play.text ?? t("result.cardRemoved") })}</li>,
               ];
             })}
           </ul>
         </>
       )}
-      {absent.length > 0 && <p>{t("result.satOut")}: {absent.join(", ")}</p>}
+      {absent.length > 0 && <p>{h("result.satOut")}: {absent.join(", ")}</p>}
     </>
   );
 
@@ -163,7 +164,7 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
       data-result
       role="region"
       // Neutral: card text and ids never appear in an aria-label (section 7.4). The visible heading carries the text.
-      aria-label={t("result.label")}
+      aria-label={h("result.label")}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -172,11 +173,11 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
       }}
       className={`${panelClass} flex max-h-[min(45dvh,22rem)] flex-col gap-2 overflow-y-auto rounded-lg border border-muted p-4 shadow-lg`}
     >
-      <h2 className="text-xl font-semibold">{t("result.title", { n: round.round, text: greenText })}</h2>
-      <p>{t("result.winner", { name: winner ?? "", card: winningText })}</p>
+      <h2 className="text-xl font-semibold">{h("result.title", { n: round.round, text: greenText })}</h2>
+      <p>{h("result.winner", { name: winner ?? "", card: winningText })}</p>
       {!more ? null : (
         <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)} className="flex flex-col gap-1">
-          <summary className="min-h-11 cursor-pointer py-3 font-medium">{t("result.more")}</summary>
+          <summary className="min-h-11 cursor-pointer py-3 font-medium">{h("result.more")}</summary>
           <div data-result-more className="flex max-h-[min(30dvh,14rem)] flex-col gap-1 overflow-y-auto">{extra}</div>
         </details>
       )}

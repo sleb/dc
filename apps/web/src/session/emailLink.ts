@@ -1,5 +1,5 @@
 // The host's email-link courtesy limits and error copy (LLD 7 section 3.3). The server has its own limits.
-import type { MessageKey } from "../i18n/en";
+import type { LazyKey } from "../i18n/lazyCopy";
 import { keys, type SafeStorage } from "../lib/storage";
 
 const GAP_MS = 60_000;
@@ -25,14 +25,15 @@ export function sendWaitSec(local: SafeStorage, now: number): number {
 
 export const recordSend = (local: SafeStorage, now: number): void => local.set(keys.hostSends, JSON.stringify([...sends(local, now), now]));
 
-const COPY: Record<string, MessageKey> = {
+const COPY: Record<string, LazyKey> = {
   "auth/invalid-email": "auth.invalidEmail",
   "auth/expired-action-code": "auth.badLink",
   "auth/invalid-action-code": "auth.badLink",
   "auth/too-many-requests": "auth.tooMany",
   "auth/network-request-failed": "auth.network",
 };
-export function authErrorKey(error: unknown): MessageKey {
+export type AuthErrorKey = LazyKey | "error.generic";
+export function authErrorKey(error: unknown): AuthErrorKey {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && Object.hasOwn(COPY, code) ? COPY[code]! : "error.generic";
 }
