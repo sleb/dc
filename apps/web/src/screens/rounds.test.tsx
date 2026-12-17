@@ -370,7 +370,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
       const reveal = view.round!.reveal!;
       expect([name, revealIds(v)]).toEqual([name, reveal.map((c) => c.submissionId)]);
       const rows = revealCards(v);
-      expect([name, rows.every((r) => r.hasAttribute("data-compact"))]).toEqual([name, true]);
+      expect([name, rows.every((r) => r.className.split(" ").includes("min-h-11"))]).toEqual([name, true]);
       expect([name, rows.map((r) => r.querySelector("[data-pitch]")?.textContent ?? null)]).toEqual([name, reveal.map((c) => c.pitch)]);
       expect([name, reveal.some((c) => c.pitch !== null)]).toEqual([name, true]);
       // No pitch is drawn outside a row.

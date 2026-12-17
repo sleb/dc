@@ -76,7 +76,6 @@ describe("Card", () => {
     const v = render(<Card kind="red" text="Pizza" interactive compact pitch={pitch} submissionId="c_1" />);
     const r = card(v) as HTMLButtonElement;
     expect(r.getAttribute("role")).toBe("radio");
-    expect(r.getAttribute("data-compact")).toBe("");
     const inside = r.querySelector("[data-pitch]");
     expect(inside?.textContent).toBe(pitch);
     expect(r.textContent).toContain("Pizza");
@@ -107,7 +106,7 @@ describe("Card", () => {
   test("the default card keeps its 88 px floor and has no pitch slot (the hand, until #202)", () => {
     const r = card(render(<Card kind="red" text="Pizza" interactive />));
     expect(r.className).toContain("min-h-[88px]");
-    expect(r.hasAttribute("data-compact")).toBe(false);
+    expect(r.className).not.toContain("min-h-11");
     expect(r.querySelector("[data-pitch]")).toBeNull();
   });
 

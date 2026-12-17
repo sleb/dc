@@ -69,7 +69,7 @@ export function JudgeLine({ view }: { view: LiveView }) {
 export function GreenCard({ view }: { view: LiveView }) {
   const green = view.round?.green;
   if (!green) return null;
-  return <p data-green-line className="text-fg [overflow-wrap:anywhere]">{t("round.greenLine", { text: green.text })}</p>;
+  return <p data-green-line className="[overflow-wrap:anywhere]">{t("round.greenLine", { text: green.text })}</p>;
 }
 
 type Seat = LiveView["players"][number];

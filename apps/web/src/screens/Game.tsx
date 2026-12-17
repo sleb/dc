@@ -181,7 +181,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // on the viewport's bottom edge even when the screen is short (#202 fix).
   const fill = table && view?.kind === "live";
   return (
-    <div data-game-body className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
+    <div className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />

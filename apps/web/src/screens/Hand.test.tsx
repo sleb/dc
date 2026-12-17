@@ -88,7 +88,7 @@ describe("Hand as a compact row (H1, #202)", () => {
     expect(radios(v).map((r) => r.querySelector("[data-card-text]")?.textContent)).toEqual(view.you.hand.map((c) => c.text));
     const clamp = /(^|\s)(truncate|line-clamp-\S+|text-ellipsis|overflow-hidden)(\s|$)/;
     for (const r of radios(v)) {
-      expect(r.hasAttribute("data-compact")).toBe(true);
+      expect(` ${r.className} `).toContain(" min-h-11 ");
       expect(` ${r.className} `).toContain(" text-lg ");
       expect(` ${r.className} `).toContain(" shrink-0 ");
       for (const el of [r, ...r.querySelectorAll("*")]) expect(clamp.test(el.getAttribute("class") ?? "")).toBe(false);
