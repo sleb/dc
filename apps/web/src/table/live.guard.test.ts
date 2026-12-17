@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { createElement, Fragment } from "react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { act, fireEvent } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { tableView } from "../../test/tableFixtures";
 import { resetSessions } from "../session/sessionStore";
@@ -9,9 +10,10 @@ import { LiveRegion } from "../ui/LiveRegion";
 import { GameBody } from "../screens/Game";
 
 // A2 (#166; LLD 7 sections 7.1a and 9.2): the game route owns the one polite live region; the table layer adds no copy. The
-// screens inside the scene keep their own status lines, though: `ConnectionChip` in the header and the writing screen's 5.4
-// save chip (`[data-save]`, `role="status"`). The source guard has a planted-region control; the DOM test is scene-scoped and
-// permits exactly the save chip.
+// screens and the header inside the scene keep their own status lines, though: `ConnectionChip` in the header, the writing
+// screen's 5.4 save chip (`[data-save]`, `role="status"`) and, since #204, the talk picker in the header (`[data-talk-picker]`:
+// its slot status, its error alert and its open Dialog's region). The source guard has a planted-region control; the DOM
+// tests are scene-scoped and permit exactly those two.
 const DIR = new URL(".", import.meta.url).pathname;
 const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -70,5 +72,26 @@ describe("table live-copy guard (A2)", () => {
     expect(statuses[0]!.hasAttribute("data-save")).toBe(true);
     expect(statuses[0]!.closest("[data-screen='write']")).not.toBeNull();
     write.unmount();
+  });
+
+  // #204: with a talk command in flight, the scene's only status is the picker's own slot line, inside [data-talk-picker]
+  // in the header; with the sheet open, the Dialog's region is inside the picker too. Nothing else in the table speaks.
+  test("a pending talk command and an open talk sheet are the picker's own regions, inside [data-talk-picker]", async () => {
+    const v = await renderGame(createElement(Fragment, null, createElement(LiveRegion, null, "It's your turn."), createElement(GameBody, { gameId: "g" })), null);
+    await v.push(tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" }));
+    const scene = () => v.container.querySelector("[data-table-scene]")!;
+    const regions = () => [...scene().querySelectorAll<HTMLElement>("[aria-live], [role='status'], [role='alert'], [role='log']")];
+    const trigger = v.container.querySelector<HTMLButtonElement>("[data-talk-trigger]")!;
+    await act(async () => void fireEvent.click(trigger));
+    const open = regions();
+    expect(open.length).toBe(1);
+    expect(open[0]!.closest("dialog")?.closest("[data-talk-picker]")).not.toBeNull();
+    await act(async () => void fireEvent.click(v.container.querySelector("dialog [data-talk-emote]")!));
+    expect(v.sent().map(([name]) => name)).toEqual(["setTableTalk"]);
+    const pending = regions();
+    expect(pending.map((el) => [el.getAttribute("role"), el.textContent])).toEqual([["status", "Sending..."]]);
+    expect(pending[0]!.closest("[data-scene-header] [data-talk-picker]")).not.toBeNull();
+    const route = [...v.container.querySelectorAll("[aria-live='polite'].sr-only")].filter((el) => !scene().contains(el));
+    expect(route.length).toBe(1);
   });
 });
