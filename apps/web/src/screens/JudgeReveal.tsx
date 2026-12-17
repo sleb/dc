@@ -62,7 +62,7 @@ export function JudgeReveal() {
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
       <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
-        <Button disabled={selected === null || locked} onClick={() => void pick()}>
+        <Button className="[overflow-wrap:anywhere]" disabled={selected === null || locked} onClick={() => void pick()}>
           {selected ? t("round.confirmPick", { text: selected.text }) : t("round.pickPrompt")}
         </Button>
         <SlotStatus slot="pick" />
