@@ -774,7 +774,7 @@ describe("the felt pool (V2, V7, V8)", () => {
     expect(leaks(planted)).toEqual(["data-seat-id"]);
   });
 
-  test("SUBMITTING to JUDGING rebuilds the pool: no arrival node or slot survives, the cards are in reveal order with their text", async () => {
+  test("SUBMITTING to JUDGING rebuilds the pool: no arrival node or slot survives, the cards are in reveal order with no text", async () => {
     const v = await game({ ...submitting, played: [0, 1, 3] });
     await waitFor(() => expect(poolCards(v.container)).toHaveLength(3));
     const arrived = poolCards(v.container);
@@ -787,7 +787,7 @@ describe("the felt pool (V2, V7, V8)", () => {
     // Rebuilt, not reused: every node is new, so nothing of the arrival order or position carries over.
     expect(rebuilt.some((c) => arrived.includes(c))).toBe(false);
     expect(rebuilt.map((c) => c.getAttribute("data-pool-card"))).toEqual(reveal.map((c) => c.submissionId));
-    expect(rebuilt.map((c) => c.textContent)).toEqual(reveal.map((c) => c.text));
+    expect(rebuilt.map((c) => c.textContent)).toEqual(reveal.map(() => ""));
     for (const c of rebuilt) expect(leaks(c)).toEqual([]);
     // The arrival slots and the reveal slots are different orders: the reveal permutation is a derangement here.
     expect(rebuilt.map((c) => c.getAttribute("data-pool-card"))).not.toEqual(["", "", ""]);
@@ -849,6 +849,96 @@ describe("the felt pool (V2, V7, V8)", () => {
       expect(w.container.querySelector("[data-spotlight='judge']")).toBeNull();
       w.unmount();
     }
+  });
+});
+
+// P1 (#197; LLD 7 section 7.1a): face-up pool cards are text-free red shapes; the screen's reveal list carries the words.
+describe("face-up pool cards are text-free shapes (#197)", () => {
+  const LONG_WORD = "Supercalifragilisticexpialidocious";
+  const poolCards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+  const faceUp = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]:not([data-pool-facedown])")];
+  const leaks = (el: Element): string[] => el.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a));
+  const bumped = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+
+  /** P1.1/P1.3: problems with face-up felt cards: text, text treatment, missing empty CSS-only mark, aria-hidden, seat links. */
+  const faceUpProblems = (cards: HTMLElement[]): string[] => {
+    const problems: string[] = [];
+    for (const card of cards) {
+      if (card.textContent !== "") problems.push(`text:${card.textContent}`);
+      const classes = card.className;
+      for (const bad of ["line-clamp", "overflow-hidden", "overflow-wrap", "truncate", "text-[", "leading-["]) if (classes.includes(bad)) problems.push(`class:${bad}`);
+      for (const bad of ["line-clamp", "overflow-hidden", "overflow-wrap", "truncate"]) if (card.innerHTML.includes(bad)) problems.push(`markup:${bad}`);
+      if (card.closest("[aria-hidden='true']") === null) problems.push("not inside aria-hidden");
+      if (leaks(card).length > 0) problems.push(`leak:${leaks(card).join(",")}`);
+      // The mark: one empty CSS-only child (distinct from a bare face-down card).
+      if (card.children.length !== 1) problems.push(`mark:${card.children.length}`);
+      else {
+        const mark = card.firstElementChild as HTMLElement;
+        if (mark.tagName !== "SPAN") problems.push(`mark-tag:${mark.tagName}`);
+        if (mark.textContent !== "") problems.push(`mark-text:${mark.textContent}`);
+        if (!mark.className.includes("bg-card-red-text")) problems.push("mark-token");
+        if (mark.className.includes("line-clamp") || mark.className.includes("overflow")) problems.push("mark-text-treatment");
+      }
+    }
+    return problems;
+  };
+
+  test("face-up pool cards render no text at N=4 and N=10 with long single-word reveal text; face-down cards stay text-free; order is preserved (planted control fails)", async () => {
+    for (const [n, played] of [[4, [0, 2, 3]], [10, [0, 2, 3, 4, 5, 6, 7, 8, 9]]] as const) {
+      // Long single-word tokens (a 35-letter token each) exercise the old 24x36 px clipped text case.
+      const texts = Array.from({ length: played.length }, (_, i) => `${LONG_WORD}${String.fromCharCode(97 + i)}`);
+      const v = await renderGame(<GameBody gameId="g" />, null);
+      // While submitting: one text-free face-down card per play, with data-pool-facedown and data-pose="card".
+      await v.push(tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [...played] }));
+      await waitFor(() => expect(poolCards(v.container)).toHaveLength(played.length));
+      const down = poolCards(v.container);
+      expect(down).toHaveLength(n - 1);
+      for (const c of down) {
+        expect(c.textContent).toBe("");
+        expect(c.hasAttribute("data-pool-facedown")).toBe(true);
+        expect(c.getAttribute("data-pose")).toBe("card");
+        expect(c.closest("[aria-hidden='true']")).not.toBeNull();
+        expect(leaks(c)).toEqual([]);
+      }
+      const downClass = down[0]!.className;
+      // Judging: the pool is rebuilt face up in reveal order, text-free, with no text span or clamp.
+      const revealOrder = played.map((_, i) => (i + 1) % played.length);
+      const judging = tableView({ n, phase: "PLAYING", roundPhase: "JUDGING", played: [...played], revealOrder, revealTexts: texts });
+      const reveal = (judging.view as Extract<GameViewLoose, { kind: "live" }>).round!.reveal!;
+      await v.push(bumped(judging, 10));
+      await waitFor(() => expect(faceUp(v.container)).toHaveLength(reveal.length));
+      const up = faceUp(v.container);
+      expect(up).toHaveLength(n - 1);
+      expect(up.map((c) => c.getAttribute("data-pool-card"))).toEqual(reveal.map((c) => c.submissionId));
+      expect(faceUpProblems(up)).toEqual([]);
+      for (const c of up) expect(c.className).not.toBe(downClass);
+      expect(reveal.map((c) => c.text)).toEqual(revealOrder.map((i) => texts[i]!));
+      const feltText = v.container.querySelector("[data-felt]")!.textContent ?? "";
+      for (const c of reveal) expect(feltText).not.toContain(c.text);
+      // Planted negative control: a face-up card bearing text fails the same helper check.
+      const planted = up[0]!.cloneNode(true) as HTMLElement;
+      planted.append(LONG_WORD);
+      expect(faceUpProblems([planted])).toContain(`text:${LONG_WORD}`);
+      v.unmount();
+    }
+  });
+
+  test("P1.2 the screen's reveal still renders every full long text in reveal order; the felt carries no words", async () => {
+    const doc = parsed("judging__player-submitter");
+    const view = doc.view as Extract<GameViewLoose, { kind: "live" }>;
+    const texts = view.round!.reveal!.map((_, i) => `${LONG_WORD}${String.fromCharCode(97 + i)}`);
+    const next = { ...view, version: view.version + 1, round: { ...view.round!, reveal: view.round!.reveal!.map((c, i) => ({ ...c, text: texts[i]! })) } };
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push({ ...doc, version: doc.version + 1, view: next } as ViewDocLoose);
+    await waitFor(() => expect(faceUp(v.container)).toHaveLength(texts.length));
+    const revealCards = [...v.container.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")];
+    expect(revealCards.map((c) => c.getAttribute("data-submission-id"))).toEqual(view.round!.reveal!.map((c) => c.submissionId));
+    expect(revealCards.map((c) => [...c.querySelectorAll("span")].at(-1)!.textContent!)).toEqual(texts);
+    expect(faceUp(v.container).map((c) => c.textContent)).toEqual(texts.map(() => ""));
+    expect(faceUpProblems(faceUp(v.container))).toEqual([]);
+    const feltText = v.container.querySelector("[data-felt]")!.textContent ?? "";
+    for (const text of texts) expect(feltText).not.toContain(text);
+    v.unmount();
   });
 });
 
@@ -945,7 +1035,10 @@ describe("motion in the scene (MO14 to MO16)", () => {
     await waitFor(() => expect(v.container.querySelectorAll("[data-pool-card]").length).toBe(2));
     expect(recs).toHaveLength(0);
     expect(v.container.querySelectorAll("[data-flight], [data-motion]")).toHaveLength(0);
-    for (const card of v.container.querySelectorAll("[data-pool-card]")) expect(card.textContent).not.toBe("");
+    for (const card of v.container.querySelectorAll("[data-pool-card]")) {
+      expect(card.hasAttribute("data-pool-facedown")).toBe(false);
+      expect(card.textContent).toBe("");
+    }
     v.unmount();
     setReduceMotion(false);
   });
@@ -1067,11 +1160,11 @@ describe("pause scene (V2)", () => {
     }
     return null;
   };
-  const textNodes = (root: ParentNode) => [...root.querySelectorAll("[data-seat-name], [data-score], [data-caption], [data-badge], [data-glyph], [role='meter'], [data-felt-green], [data-felt-green] span, [data-area='pool'] span")];
+  const textNodes = (root: ParentNode) => [...root.querySelectorAll("[data-seat-name], [data-score], [data-caption], [data-badge], [data-glyph], [role='meter'], [data-felt-green], [data-felt-green] span")];
 
   // A7, ruling 1 (#166; LLD 7 section 7.1a, Scene pause and WCAG 1.4.3): the pause dims the decorative felt surface, each
-  // avatar and the played outline. No text dims anywhere in the scene — the seat list, the felt's green card and the pool's
-  // reveal text included — so a paused caption stays 4.5:1 and the felt's text does not composite at 3.3:1.
+  // avatar and the played outline. No text dims anywhere in the scene — the seat list and the felt's green card included —
+  // so a paused caption stays 4.5:1 and the felt's text does not composite at 3.3:1.
   test("a pause dims the felt surface, the avatars and the played outlines, and no text anywhere in the scene", async () => {
     const v = await scene(playing);
     const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
@@ -1098,14 +1191,14 @@ describe("pause scene (V2)", () => {
     expect(dimIn(greenText, sceneRoot)).toBeNull();
   });
 
-  test("a paused judging table leaves the felt's green card and the pool's reveal text at full opacity", async () => {
+  test("a paused judging table leaves the felt's green card and the pool's face-up cards at full opacity", async () => {
     const judging: TableViewOptions = { n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3] };
     const v = await scene({ ...judging, paused: true });
     const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
     const cards = [...v.container.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
     expect(cards.length).toBe(3);
     for (const card of cards) {
-      expect(card.textContent).not.toBe("");
+      expect(card.textContent).toBe("");
       expect(dimmed(card)).toBeNull();
       expect(dimIn(card, sceneRoot)).toBeNull();
     }

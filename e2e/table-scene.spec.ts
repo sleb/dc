@@ -2,7 +2,7 @@ import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
 import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
-import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX } from "../apps/web/src/table/slots";
+import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -778,4 +778,141 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
   await page.screenshot({ path: shot });
   await testInfo.attach("scored round N=3 at 390x844", { path: shot, contentType: "image/png" });
   await scan(page, "scored round N=3 at 390x844");
+});
+
+// #197 (LLD 7 sections 7.1a, 9.1 and 11.3): face-up felt pool cards are text-free red shapes while judging at 390x844; every
+// player writes ten long single-word cards so the old 24x36 px clipped-text case is exercised on every revealed card. The
+// screen's reveal list keeps every full text, N=4 clears the green area and every seat (G6), N=10 keeps the unchanged
+// compact pool box, axe passes in both schemes, and viewport plus pool close-up screenshots are attached for the slice-gate
+// human eye check (no pixel-diff gate). Written red at the base (the face-up pool card renders a line-clamp-5 text span);
+// Chromium is the slice gate.
+const LONG_CARD_TOKENS = Array.from({ length: 10 }, (_, i) => `Supercalifragilisticexpialidocious${String.fromCharCode(97 + i)}`);
+
+async function writeLongCards(page: Page): Promise<void> {
+  await expect(page.locator('[data-screen="write"]')).toBeVisible();
+  for (let i = 1; i <= 10; i++) {
+    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(LONG_CARD_TOKENS[i - 1]!);
+  }
+  await page.keyboard.press("Tab");
+  await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
+  const finish = page.getByRole("button", { name: "Finish writing" });
+  await expect(finish).toBeEnabled({ timeout: 30_000 });
+  await finish.click();
+}
+
+async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
+  const others: Page[] = [];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  const pages = [page, ...others];
+  for (const p of pages) {
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.emulateMedia({ reducedMotion: "reduce" });
+  }
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeLongCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  // Every non-judge plays their first long-word card; the last play moves the round to judging.
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+  }
+  let observer: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"], [data-screen="judgingWait"]').isVisible().catch(() => false)) { observer = p; return true; }
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const view = observer!;
+  await expect(view.locator("[data-area='pool'] [data-pool-card]:not([data-pool-facedown])")).toHaveCount(n - 1);
+  await expect(view.locator("[data-screen] [data-card][data-submission-id]")).toHaveCount(n - 1);
+  await settled(view);
+  await view.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const read = await view.evaluate(() => {
+    const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    const poolEl = document.querySelector<HTMLElement>("[data-area='pool']")!;
+    const feltEl = document.querySelector<HTMLElement>("[data-felt]")!;
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]:not([data-pool-facedown])")];
+    return {
+      pool: box(poolEl),
+      felt: box(feltEl),
+      green: box(document.querySelector("[data-area='green']")!),
+      seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
+      cards: cards.map((c) => ({
+        text: c.textContent ?? "",
+        classes: c.className,
+        box: box(c),
+        clip: { scrollWidth: c.scrollWidth, clientWidth: c.clientWidth, scrollHeight: c.scrollHeight, clientHeight: c.clientHeight },
+        marks: [...c.children].map((m) => ({ text: m.textContent ?? "", box: box(m) })),
+      })),
+      screen: [...document.querySelectorAll<HTMLElement>("[data-screen] [data-card][data-submission-id]")].map((c) => [...c.querySelectorAll("span")].at(-1)?.textContent ?? ""),
+    };
+  });
+  expect(read.cards).toHaveLength(n - 1);
+  for (const card of read.cards) {
+    expect(card.text, `N=${n} face-up pool card text`).toBe("");
+    expect(card.clip.scrollWidth, `N=${n} face-up card width clip`).toBeLessThanOrEqual(card.clip.clientWidth);
+    expect(card.clip.scrollHeight, `N=${n} face-up card height clip`).toBeLessThanOrEqual(card.clip.clientHeight);
+    expect(card.box.left, `N=${n} face-up card inside pool left`).toBeGreaterThanOrEqual(read.pool.left - 1);
+    expect(card.box.top, `N=${n} face-up card inside pool top`).toBeGreaterThanOrEqual(read.pool.top - 1);
+    expect(card.box.right, `N=${n} face-up card inside pool right`).toBeLessThanOrEqual(read.pool.right + 1);
+    expect(card.box.bottom, `N=${n} face-up card inside pool bottom`).toBeLessThanOrEqual(read.pool.bottom + 1);
+    expect(card.box.left, `N=${n} face-up card inside box left`).toBeGreaterThanOrEqual(read.felt.left - 1);
+    expect(card.box.top, `N=${n} face-up card inside box top`).toBeGreaterThanOrEqual(read.felt.top - 1);
+    expect(card.box.right, `N=${n} face-up card inside box right`).toBeLessThanOrEqual(read.felt.right + 1);
+    expect(card.box.bottom, `N=${n} face-up card inside box bottom`).toBeLessThanOrEqual(read.felt.bottom + 1);
+    expect(card.box.width, `N=${n} face-up card width`).toBeCloseTo(24, 0);
+    expect(card.box.height, `N=${n} face-up card height`).toBeCloseTo(36, 0);
+    expect(card.marks, `N=${n} face-up card mark`).toHaveLength(1);
+    expect(card.marks[0]!.text, `N=${n} face-up mark text`).toBe("");
+    expect(card.marks[0]!.box.width * card.marks[0]!.box.height, `N=${n} face-up mark visible`).toBeGreaterThan(0);
+  }
+  // #197 geometry: the N=4 full-density pool clears the green area and every seat (G6); compact keeps the 72% / 68% box.
+  const density = n <= 5 ? "full" : "compact";
+  expect(read.pool.width, `N=${n} pool width`).toBeCloseTo(POOL_WIDTH[density] * read.felt.width, 0);
+  expect((read.pool.left + read.pool.right) / 2, `N=${n} pool centred x`).toBeCloseTo((read.felt.left + read.felt.right) / 2, 0);
+  expect((read.pool.top + read.pool.bottom) / 2, `N=${n} pool top centre`).toBeCloseTo(read.felt.top + POOL_TOP[density] * read.felt.height, 0);
+  expect(read.pool.height, `N=${n} pool height`).toBeCloseTo(36, 0);
+  if (n === 4) {
+    const overlaps = (a: typeof read.pool, b: typeof read.pool) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    expect(overlaps(read.pool, read.green), `N=4 pool clears the green area`).toBe(false);
+    for (const [i, seat] of read.seats.entries()) expect(overlaps(read.pool, seat), `N=4 pool clears seat ${i}`).toBe(false);
+  }
+  // The screen's reveal list keeps every long single-word text in full; the felt no longer duplicates words.
+  expect(read.screen).toHaveLength(n - 1);
+  for (const text of read.screen) expect(text, `N=${n} screen reveal full text`).toMatch(/^Supercalifragilisticexpialidocious[a-z]$/);
+  for (const scheme of ["light", "dark"] as const) {
+    await view.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const shot = testInfo.outputPath(`face-up-pool-${n}-${scheme}-390x844.png`);
+    await view.screenshot({ path: shot });
+    await testInfo.attach(`face-up pool ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+  }
+  await view.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  const closeup = testInfo.outputPath(`face-up-pool-${n}-closeup.png`);
+  await view.locator("[data-area='pool']").screenshot({ path: closeup });
+  await testInfo.attach(`face-up pool ${n} close-up`, { path: closeup, contentType: "image/png" });
+  await scan(view, `face-up pool N=${n} at 390x844`);
+}
+
+test("face-up pool cards are text-free shapes at 390x844 for N=4 with full screen reveal text, screenshots and axe (#197)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await assertFaceUpPoolAt390x844(page, device, 4, testInfo);
+});
+
+test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with full screen reveal text, screenshots and axe (#197)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await assertFaceUpPoolAt390x844(page, device, 10, testInfo);
 });

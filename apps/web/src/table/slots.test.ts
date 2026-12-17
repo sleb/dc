@@ -432,6 +432,95 @@ describe("geometry (V7, #179)", () => {
   });
 });
 
+// #197 (LLD 7 section 7.1a): face-up felt pool cards are text-free red shapes; the pool/green/box geometry stays pinned.
+describe("face-up pool cards source guard and geometry pin (#197)", () => {
+  const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
+  const faceUpConst = (source: string): string => /const FACE_UP = ([^;]+);/.exec(source)?.[1] ?? "";
+  const faceUpBranch = (source: string): string => {
+    const start = source.indexOf("cards.length > 0");
+    const end = source.indexOf(": Array.from", start);
+    return start < 0 || end < 0 ? "" : source.slice(start, end);
+  };
+  const guardFaceUp = (source: string): string[] => {
+    const problems: string[] = [];
+    const faceUp = faceUpConst(source);
+    const branch = faceUpBranch(source);
+    if (faceUp === "") problems.push("no FACE_UP");
+    if (branch === "") problems.push("no face-up branch");
+    if (!faceUp.includes("CARD")) problems.push("FACE_UP lacks CARD");
+    for (const old of ["line-clamp", "overflow-hidden", "overflow-wrap", "truncate", "text-[", "leading-[", "p-0.5", "p-["]) if (faceUp.includes(old)) problems.push(old);
+    if (!branch.includes('data-pool-card={card.submissionId}')) problems.push("pool card hook");
+    if (!branch.includes("className={FACE_UP}")) problems.push("FACE_UP class");
+    if (/\{card\.(?!submissionId\})/.test(branch)) problems.push("card field in face-up branch");
+    if (branch.includes("line-clamp")) problems.push("line-clamp");
+    if (!/<span[^>]*aria-hidden="true"[^>]*className="[^"]*bg-card-red-text[^"]*"[^>]*\/>/.test(branch)) problems.push("empty mark");
+    if (branch.includes("WINNER") || branch.includes("data-result-card")) problems.push("result branch mixed in");
+    return problems;
+  };
+
+  test("P1.3 Pool.tsx draws face-up cards without text or clamp classes; planted old markup fails", () => {
+    const source = poolSource();
+    expect(guardFaceUp(source)).toEqual([]);
+    expect(source).toContain("const WINNER = ");
+    expect(source).toContain("data-result-card={result.submissionId}");
+    const oldMarkup = `{cards.length > 0 ? cards.map((card) => (<div key={card.submissionId} data-pool-card={card.submissionId} className={FACE_UP}><span className="line-clamp-5">{card.text}</span></div>)) : Array.from({ length: faceDown }, (_, i) => <div key={i} />)}`;
+    expect(guardFaceUp(`const FACE_UP = \`\${CARD} overflow-hidden p-0.5 text-[7px] leading-[8px] text-card-red-text\`;\n${oldMarkup}`)).toEqual(expect.arrayContaining([
+      "overflow-hidden", "p-0.5", "text-[", "leading-[", "card field in face-up branch", "line-clamp", "empty mark",
+    ]));
+  });
+
+  const poolGeometryProblems = (c: {
+    greenAreaCompact: { w: number; h: number };
+    greenAreaFull: { w: number; h: number };
+    greenTop: { full: number; compact: number };
+    poolTop: { full: number; compact: number };
+    poolWidth: { full: number; compact: number };
+    poolCardPx: number;
+    tableBox: Record<string, { w: number; h: number }>;
+  }): string[] => {
+    const problems: string[] = [];
+    if (c.greenAreaCompact.w !== 80 || c.greenAreaCompact.h !== 112) problems.push("GREEN_AREA_PX");
+    if (c.greenAreaFull.w !== 56 || c.greenAreaFull.h !== 68) problems.push("GREEN_AREA_FULL_PX");
+    if (c.greenTop.full !== 0.44 || c.greenTop.compact !== 0.5) problems.push("GREEN_TOP");
+    if (c.poolTop.full !== 0.59 || c.poolTop.compact !== 0.68) problems.push("POOL_TOP");
+    if (c.poolWidth.full !== 0.46 || c.poolWidth.compact !== 0.72) problems.push("POOL_WIDTH");
+    if (c.poolCardPx !== 36) problems.push("POOL_CARD_PX");
+    const wantBox = { phone: [360, 360], narrow: [360, 360], tablet: [480, 480], column: [360, 360] } as const;
+    for (const [key, [w, h]] of Object.entries(wantBox)) {
+      const box = c.tableBox[key];
+      if (box?.w !== w || box?.h !== h) problems.push(`TABLE_BOX_PX.${key}`);
+    }
+    return problems;
+  };
+  const guardPoolAreaSource = (source: string): string[] => {
+    const at = source.indexOf('data-area="pool"');
+    const start = at < 0 ? -1 : source.lastIndexOf("<div", at);
+    const end = start < 0 ? -1 : source.indexOf(">", at);
+    if (start < 0 || end < 0) return ["no pool area markup"];
+    const block = source.slice(start, end + 1);
+    const problems: string[] = [];
+    if (!block.includes("POOL_TOP[density]")) problems.push("POOL_TOP");
+    if (!block.includes("POOL_WIDTH[density]")) problems.push("POOL_WIDTH");
+    if (!block.includes("style={{") || !block.includes("top:") || !block.includes("width:")) problems.push("inline style");
+    return problems;
+  };
+
+  test("P1.5 geometry is unchanged: full-density G6 and compact constants stay pinned; planted changed constant or old markup fails", () => {
+    const real = { greenAreaCompact: GREEN_AREA_PX, greenAreaFull: GREEN_AREA_FULL_PX, greenTop: GREEN_TOP, poolTop: POOL_TOP, poolWidth: POOL_WIDTH, poolCardPx: POOL_CARD_PX, tableBox: TABLE_BOX_PX };
+    expect(poolGeometryProblems(real)).toEqual([]);
+    // Planted changed-constant controls: a moved pool, card or table box constant is caught.
+    expect(poolGeometryProblems({ ...real, poolTop: { ...POOL_TOP, compact: 0.5 } })).toContain("POOL_TOP");
+    expect(poolGeometryProblems({ ...real, poolWidth: { ...POOL_WIDTH, full: 0.72 } })).toContain("POOL_WIDTH");
+    expect(poolGeometryProblems({ ...real, poolCardPx: 40 })).toContain("POOL_CARD_PX");
+    expect(poolGeometryProblems({ ...real, tableBox: { ...TABLE_BOX_PX, phone: { w: 390, h: 390 } } })).toContain("TABLE_BOX_PX.phone");
+    const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
+    expect(guardPoolAreaSource(source)).toEqual([]);
+    // Planted old-markup control: a pool box styled with the old fixed 68% top fails the source guard.
+    const planted = source.replace("top: `${POOL_TOP[density] * 100}%`", 'top: "68%"');
+    expect(guardPoolAreaSource(planted)).toContain("POOL_TOP");
+  });
+});
+
 // G1 and G2 (#190; LLD 7 section 7.1a, felt green card): proportionate density radii, wrapping with no clamp, and a
 // conservative geometry proof over every shipped pack's green phrases.
 describe("felt green card (G1, G2, #190)", () => {
