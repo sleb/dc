@@ -213,19 +213,23 @@
 @media (orientation: landscape) and (max-height: 500px) {
   [data-table-scene] {
     grid-template-columns: minmax(0, 1fr) 22.5rem;
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto 1fr;
   }
   [data-table-scene] > [data-scene-header] {
     grid-column: 1;
     grid-row: 1;
   }
-  [data-table-scene] > [data-screen-wrap] {
+  [data-table-scene] > [data-banner="spectating"] {
     grid-column: 1;
     grid-row: 2;
   }
+  [data-table-scene] > [data-screen-wrap] {
+    grid-column: 1;
+    grid-row: 3;
+  }
   [data-table-scene] > .tbl {
     grid-column: 2;
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
     align-self: start;
   }
   [data-update-banner] {
