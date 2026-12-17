@@ -128,13 +128,13 @@ describe("Hand pitch in the confirm bar (HT4, HT10)", () => {
     expect(v.queryByLabelText(/pitch/i)).toBeNull();
   });
 
-  test("HT10 DOM order: green card, hand, confirm bar, then the seats last; one main inside the scene", async () => {
+  test("HT10 DOM order: the green line (#205), hand, confirm bar, then the seats last; one main inside the scene", async () => {
     const v = await open();
     const c = v.container;
     const scene = c.querySelector("[data-table-scene]")!;
     expect(scene.querySelectorAll("main")).toHaveLength(1);
     expect(c.querySelectorAll("main")).toHaveLength(1);
-    const green = c.querySelector("[data-card][data-kind='green']")!;
+    const green = c.querySelector("[data-screen] [data-green-line]")!;
     const group = c.querySelector("[role='radiogroup']")!;
     const bar = c.querySelector("[data-confirm-bar]")!;
     const seats = c.querySelector("ol[aria-label='Seats at the table']")!;

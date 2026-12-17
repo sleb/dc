@@ -367,6 +367,7 @@ describe("geometry (V7, #179)", () => {
     expect(lineH).toBeGreaterThan(0);
     expect(lineH).toBeLessThanOrEqual(ONE_LINE_PX);
     expect(lineH).toBe(MEASURED_1280x720.lineH); // the same one line at both viewports
+    expect(Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop)).toBe(lineH); // at scroll 0 the toast covers the whole line
     expect<number>(m.toastBottom).toBe(m.viewportH - m.toastInset); // the toast rides above the confirm bar
     expect(lineH).toBeLessThan(m.toastTop); // scrolled to the top (0 to lineH) the line ends above the toast
     expect(lineH).toBeLessThan(m.viewportH - m.toastInset); // and so within the space above the bar

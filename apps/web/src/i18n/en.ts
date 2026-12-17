@@ -208,7 +208,7 @@ export const en = {
   "standings.roundsMany": "{n} rounds played",
   "round.spectating": "Spectating",
   "round.spectatorOff": "Spectating isn't available",
-  "round.greenCard": "Green card",
+  "round.greenLine": "Green: {text}",
   "over.title": "Final results",
   "over.finished": "Finished",
   "over.ended": "Ended",
