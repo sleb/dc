@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
+import { holdResult } from "./support/game";
 import { CONFIRM_BAR, expectAboveConfirmBar, reachJudging, visibleAboveBar } from "./support/fold";
 
 // #201 (LLD 7 sections 7.1a, 7.4 and 11.2): on the judging screens the plays come first, as compact rows, and the table stays
@@ -91,4 +92,63 @@ test("E2 at 390x844 with 10 seats, at least 4 of 9 plays sit above the bar at sc
   await top(judge);
   await expectPlaysFirst(judge, REVEAL_ROWS, "judgeReveal N=10");
   await scan(judge, "judge fold N=10");
+});
+
+type Box = { top: number; bottom: number };
+const box = (page: Page, sel: string): Promise<Box | null> => page.evaluate((s) => {
+  const r = document.querySelector(s)?.getBoundingClientRect();
+  return r === undefined ? null : { top: r.top, bottom: r.bottom };
+}, sel);
+const HAND_ROW = '[data-screen="hand"] [role="radiogroup"]';
+const TOAST = "[data-result]";
+
+// #216 review (LLD 7 section 7.1): round 2 at 6 seats, with the round-1 result toast up. E5: Dismissed with the hand row
+// scrolled clear of the bar, the toast's room goes without moving the row and leaves no blank band above the bar. E6: held up
+// from judgeWait into judgeReveal (focus inside), the toast never covers the plays-first screen's in-flow Pick bar, at the
+// top of the page or scrolled to its end.
+test("E5/E6 round 2 at 6 seats: Dismiss leaves no blank band on the hand, and the held toast never covers Pick", async ({ page, device }) => {
+  const { judge, pages } = await reachJudging(page, device, 6);
+  await judge.locator(REVEAL_ROWS).first().click();
+  await judge.getByRole("button", { name: /^Pick "/ }).click();
+  let next: Page | undefined;
+  await expect.poll(async () => {
+    for (const p of pages) if (await p.locator('[data-screen="judgeWait"]').isVisible()) return (next = p), true;
+    return false;
+  }, { timeout: 30_000 }).toBe(true);
+  const hands = pages.filter((p) => p !== next);
+  // A non-host seat (the host has the Host console row), on its hand with the toast held up.
+  const viewer = hands.find((p) => p !== page)!;
+  await Promise.all([holdResult(next!), holdResult(viewer)]);
+  await expect(viewer.locator(HAND_ROW)).toBeVisible();
+
+  // E5: scroll the row's bottom to the bar's top, then Dismiss.
+  await viewer.evaluate(({ row, bar }) => {
+    window.scrollTo(0, 0);
+    const delta = document.querySelector(row)!.getBoundingClientRect().bottom - document.querySelector(bar)!.getBoundingClientRect().top;
+    if (delta > 0) window.scrollBy(0, delta);
+  }, { row: HAND_ROW, bar: CONFIRM_BAR });
+  const before = await box(viewer, HAND_ROW);
+  await viewer.locator(TOAST).getByRole("button", { name: "Dismiss" }).click();
+  await expect(viewer.locator(TOAST)).toHaveCount(0);
+  expect(await box(viewer, HAND_ROW), "Dismiss moves nothing in view").toEqual(before);
+  await viewer.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const [row, bar, fits] = await Promise.all([box(viewer, HAND_ROW), box(viewer, CONFIRM_BAR), viewer.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)]);
+  expect(fits || bar!.top - row!.bottom <= 32, `blank band above the bar after Dismiss: ${Math.round(bar!.top - row!.bottom)} px`).toBe(true);
+
+  // E6: every hand plays, so the new judge reaches judgeReveal with the toast still held.
+  for (const [i, p] of hands.entries()) {
+    await p.locator(`${HAND_ROW} [role="radio"]`).first().click();
+    await p.getByLabel(/^pitch/i).fill(`Pitch ${i + 1}`);
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    if (i < hands.length - 1) await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  }
+  await expect(next!.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
+  await expect(next!.locator(TOAST)).toBeVisible();
+  for (const at of ["top", "end"] as const) {
+    await next!.evaluate((end) => window.scrollTo(0, end ? document.documentElement.scrollHeight : 0), at === "end");
+    const [toast, pick] = await Promise.all([box(next!, TOAST), box(next!, CONFIRM_BAR)]);
+    const clear = toast!.bottom <= pick!.top + 0.5 || toast!.top >= pick!.bottom - 0.5;
+    expect(clear, `toast ${Math.round(toast!.top)}..${Math.round(toast!.bottom)} vs Pick bar ${Math.round(pick!.top)}..${Math.round(pick!.bottom)} (${at})`).toBe(true);
+    await expect(next!.locator(TOAST), `the toast stays on screen (${at})`).toBeInViewport();
+  }
 });

@@ -90,8 +90,8 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
-  // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver so a wrapped confirm label or
-  // a slot status grows the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
+  // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver and on scroll so a wrapped
+  // confirm label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
   // is right before the new screen paints.
   useLayoutEffect(() => {
     const bar = barAnchor.current?.parentElement?.querySelector<HTMLElement>("[data-confirm-bar]") ?? null;
@@ -99,17 +99,23 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       setBarInset(0);
       return;
     }
-    // The bar sits inside the screen's bottom padding, so its top is `height + padding` above the viewport edge; measuring
-    // only the height leaves the toast exactly the padding too low (the p-4 on `Screen`).
+    // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): that covers the screen's
+    // bottom padding under a short screen's bar and the in-flow bar of a plays-first screen, which is not on the bottom edge
+    // and moves on scroll. A bar scrolled into the top half leaves the toast on the bottom edge (its cap is under half).
     const measure = () => {
-      const parent = bar.parentElement;
-      const padding = parent === null ? 0 : parseFloat(getComputedStyle(parent).paddingBottom) || 0;
-      setBarInset(Math.ceil(bar.getBoundingClientRect().height + padding));
+      const box = bar.getBoundingClientRect();
+      setBarInset(box.bottom < innerHeight / 2 ? 0 : Math.ceil(innerHeight - box.top));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
-    return () => observer.disconnect();
+    addEventListener("scroll", measure);
+    addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      removeEventListener("scroll", measure);
+      removeEventListener("resize", measure);
+    };
   }, [key]);
 
   const loading = (
@@ -165,7 +171,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   ) : undefined;
   const table = mode === "table" || (mode === "board-if-view" && view !== null);
   // With a table, the game body is at least the viewport tall and the scene fills it, so the screen's sticky confirm bar sits
-  // on the viewport's bottom edge even when the screen is short (#202 fix): the result toast's inset assumes it does.
+  // on the viewport's bottom edge even when the screen is short (#202 fix).
   const fill = table && view?.kind === "live";
   return (
     <div data-game-body className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
