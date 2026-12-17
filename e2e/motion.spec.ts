@@ -103,6 +103,111 @@ test("MO20 reduced motion shows the same end state with no flight and no flip", 
   await roundStart(page, ana, sam, true);
 });
 
+// #199 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the 24x36 face-down pool-card
+// back at the measured green area and grows transform-only to the viewer's hand card. This normal-motion 390x844 run records
+// the seven deal WAAPI calls on a hand page (first-frame effective width <= 24 px, 240 ms, 80 ms stagger, no text or seat
+// identity) and attaches viewport screenshots 150 ms and 500 ms into the deal step for the slice-gate human eye check (no
+// pixel-diff gate). Written red at base (the old full-hand-box flight starts about 143 px wide); Chromium is the slice gate.
+const DEAL_RECORDER = `(() => {
+  const w = window;
+  w.__dcDeals = [];
+  const proto = Element.prototype;
+  const original = proto.animate;
+  proto.animate = function (keyframes, options) {
+    if (this instanceof Element && this.getAttribute("data-flight") === "deal") {
+      const rect = this.getBoundingClientRect();
+      const frames = Array.isArray(keyframes) ? keyframes : [];
+      const opts = typeof options === "number" ? { duration: options } : (options || {});
+      const first = frames[0] && typeof frames[0] === "object" ? frames[0] : {};
+      w.__dcDeals.push({
+        at: performance.now(),
+        delay: typeof opts.delay === "number" ? opts.delay : 0,
+        duration: typeof opts.duration === "number" ? opts.duration : null,
+        firstTransform: String(first.transform === undefined ? "" : first.transform),
+        node: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        text: this.textContent,
+        attrs: this.getAttributeNames(),
+        inSeat: this.closest("[data-seat]") !== null,
+      });
+    }
+    return original.call(this, keyframes, options);
+  };
+})();`;
+
+type DealRecord = {
+  at: number;
+  delay: number;
+  duration: number | null;
+  firstTransform: string;
+  node: { left: number; top: number; width: number; height: number };
+  text: string | null;
+  attrs: string[];
+  inSeat: boolean;
+};
+const dealRecords = (page: Page): Promise<DealRecord[]> => page.evaluate(() => (window as unknown as { __dcDeals?: DealRecord[] }).__dcDeals ?? []);
+const effectiveFirstWidth = (record: DealRecord): number => {
+  const scale = /scale\((-?[\d.eE+-]+)(?:,\s*(-?[\d.eE+-]+))?\)/.exec(record.firstTransform);
+  const sx = scale === null ? 1 : Number(scale[1]);
+  return record.node.width * Math.abs(sx);
+};
+
+test("#199 deal flights start as 24x36 pool-card backs and grow to the hand card at 390x844", async ({ page, device }, testInfo) => {
+  const [ana, sam] = [await device(), await device()];
+  const pages = [page, ana, sam];
+  for (const p of pages) {
+    await p.setViewportSize(PHONE);
+    await p.addInitScript(DEAL_RECORDER);
+    await arm(p, false);
+  }
+  const [host, a, s] = pages as [Page, Page, Page];
+  await signInAsHost(host);
+  const game = await createGame(host, "Maya", { target: 2 });
+  await joinByCode(a, game.code, "Ana");
+  await joinByCode(s, game.code, "Sam");
+  await host.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  const landing = '[data-screen="hand"], [data-screen="judgeWait"]';
+  await Promise.all(pages.map((p) => expect(p.locator(landing)).toBeVisible({ timeout: 30_000 })));
+  let hand: Page | undefined;
+  let calls: DealRecord[] = [];
+  await expect.poll(async () => {
+    for (const p of pages) {
+      if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+      const got = await dealRecords(p);
+      if (got.length === 7) {
+        hand = p;
+        calls = got;
+        return 7;
+      }
+    }
+    return 0;
+  }, { timeout: 30_000 }).toBe(7);
+  expect(hand, "a hand page dealt seven cards").toBeDefined();
+  // The deal step starts at the first deal call's schedule time plus its delay (after the scene and green steps).
+  const dealStart = calls[0]!.at + calls[0]!.delay;
+  await hand!.waitForFunction((target: number) => performance.now() >= target, dealStart + 150, { polling: 5 });
+  const shot150 = testInfo.outputPath("deal-150ms-390x844.png");
+  await hand!.screenshot({ path: shot150 });
+  await testInfo.attach("deal 150 ms into the deal step at 390x844", { path: shot150, contentType: "image/png" });
+  await hand!.waitForFunction((target: number) => performance.now() >= target, dealStart + 500, { polling: 5 });
+  const shot500 = testInfo.outputPath("deal-500ms-390x844.png");
+  await hand!.screenshot({ path: shot500 });
+  await testInfo.attach("deal 500 ms into the deal step at 390x844", { path: shot500, contentType: "image/png" });
+  calls = await dealRecords(hand!);
+  expect(calls, "seven deal WAAPI calls on the hand page").toHaveLength(7);
+  for (const [i, call] of calls.entries()) {
+    expect(call.duration, `deal ${i} duration`).toBe(240);
+    expect(effectiveFirstWidth(call), `deal ${i} first-frame width`).toBeLessThanOrEqual(24.01);
+    expect(effectiveFirstWidth(call), `deal ${i} first-frame width is positive`).toBeGreaterThan(0);
+    expect(call.text, `deal ${i} is text-free`).toBe("");
+    expect(call.inSeat, `deal ${i} is outside any seat`).toBe(false);
+    expect(call.attrs.filter((name) => /seat|player|owner/i.test(name)), `deal ${i} has no seat identity`).toEqual([]);
+    if (i > 0) expect(call.delay - calls[i - 1]!.delay, `deal ${i} stagger`).toBeCloseTo(80, 5);
+  }
+  expect(calls.map((c) => c.duration), "deal durations unchanged").toEqual(Array(7).fill(240));
+  await expectQuiet(hand!, false);
+});
+
 // MO21 and MO22 (#164; LLD 7 section 7.1a, Scenes submitting, judging and result; Anonymity): one judged round at 390x844,
 // from the first play to the result. A play flies to the seat-less pool and the judge's reveal flips face-up in reveal order with
 // no author on any card. Reduced motion shows the same end state with no flight or flip. Three phones are needed: a judged
