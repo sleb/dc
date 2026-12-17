@@ -17,7 +17,7 @@ export function Standings({ view, className }: { view: LiveView; className?: str
   return (
     <section data-standings className={`hud bg-tile text-muted ${className ?? ""}`}>
       <p data-standings-strip className="sr-only">{line}{round !== null && ` ${t("standings.round", { n: round })}`}</p>
-      <div data-standings-hud aria-hidden="true" className="flex items-center justify-between gap-2">
+      <div data-standings-hud aria-hidden="true" className="flex items-center justify-between gap-1">
         <span data-standings-slot="round">{round !== null && <>{`${t("standings.hudRound")} `}<b>{round}</b></>}</span>
         <span data-standings-slot="target">{`${t("standings.hudTarget")} `}<b>{view.target}</b></span>
         <span data-standings-slot="you">{player ? <>{`${t("standings.hudYou")} `}<b>{score}</b>{` ${t("standings.hudOf", { target: view.target })}`}</> : t("standings.hudWatching")}</span>

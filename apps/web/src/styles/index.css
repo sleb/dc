@@ -74,11 +74,13 @@
 }
 
 @layer components {
-  /* Standings HUD band (#207, LLD 7 sections 7.1a and 9.1): tinted band with the three visible slots; Game grows it
-     beside the talk trigger, Me keeps it a plain block. 11 px labels / 13 px values are the explicit HUD exception. */
+  /* Standings HUD band (#207, LLD 7 sections 7.1a and 9.1): tinted band with the three visible one-line slots (6 by 4 px
+     padding, nowrap); Game grows it beside the talk trigger, Me keeps it a plain block. 11 px labels / 13 px values are the
+     explicit HUD exception. */
   .hud {
-    padding: 6px 14px;
+    padding: 6px 4px;
     font: 700 11px ui-monospace, Menlo, monospace;
+    white-space: nowrap;
   }
   .hud b {
     font-size: 13px;
