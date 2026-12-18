@@ -91,7 +91,7 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
 /**
  * The compact plate (#179, 56 by 64 px): a glyph tile, the name and the score pill. The text signal for every state is neither colour
  * nor motion: a crown (judge) or check (played, finished) glyph where there is one, the badges and the caption as screen-reader text,
- * and a `title` that says it all. A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
+ * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203: this box clips its overflow). A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
  */
 function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
