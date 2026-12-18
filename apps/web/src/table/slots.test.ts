@@ -1238,10 +1238,19 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     }
   });
 
-  test("B1 pin: no slot of any N 6 to 10 or viewer needs a nudge (the LLD lists every nudged slot, and there are none)", () => {
-    const nudged: string[] = [];
-    for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) bubblePlacement(n, viewer).forEach((s, slot) => s.kind === "nudged" && nudged.push(`N=${n} viewer ${viewer} slot ${slot}`));
-    expect(nudged).toEqual([]);
+  test("B1 pin: the nudged slots are the same list positions for every viewer, and N 8 and 10 need none", () => {
+    const nudged: Record<number, string[]> = {};
+    for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) bubblePlacement(n, viewer).forEach((s, slot) => {
+      if (s.kind !== "nudged") return;
+      const entry = `list position ${(((slot - viewer) % n) + n) % n} at (${s.dx}, ${s.dy})`;
+      (nudged[n] ??= []).includes(entry) || nudged[n]!.push(entry);
+    });
+    for (const list of Object.values(nudged)) list.sort();
+    expect(nudged).toEqual({
+      6: ["list position 1 at (0, -45)", "list position 2 at (0, -45)", "list position 4 at (0, -45)", "list position 5 at (0, -45)"],
+      7: ["list position 1 at (0, 45)", "list position 6 at (0, 45)"],
+      9: ["list position 3 at (0, -45)", "list position 6 at (0, -45)"],
+    });
   });
 
   test("B2 negative control: a bubble planted on its own plate, outside the box, or on a neighbour is caught", () => {

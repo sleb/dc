@@ -101,7 +101,7 @@ export function TableScene({ header, chrome, table = true, playsFirst = false, c
             ))}
           </ol>
         )}
-        {model !== null && !over && density === "compact" && <TalkBubbles seats={model.seats} layout={layout} n={model.n} viewerSlot={model.viewerSlot} box={box} />}
+        {model !== null && !over && density === "compact" && <TalkBubbles seats={model.seats} layout={layout} n={model.n} viewerSlot={model.viewerSlot} box={box} dimmed={paused} />}
         {model !== null && <div ref={layer} data-motion-layer aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />}
         {model !== null && (["pause", "departure"] as const).map((name) => (
           <div key={name} data-layer={name} data-active={model.layers.includes(name)} hidden />

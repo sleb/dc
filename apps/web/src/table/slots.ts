@@ -121,10 +121,16 @@ export function bubblePlacement(n: number, viewerSlot: number): readonly BubbleS
   const cached = bubbleCache.get(key);
   if (cached !== undefined) return cached;
   const centres = layoutFor(n, viewerSlot).map((p) => ({ x: (p.x / 100) * BUBBLE_SIDE, y: (p.y / 100) * BUBBLE_SIDE }));
-  const obstacles: Rect[] = centres.flatMap((c) => [
+  // The felt's green card and the pool strip (#203 review): the bubble keeps clear of them too. The pool is a row of `POOL_CARD_PX` cards
+  // `POOL_WIDTH` wide, and its width grows with the box, so it is taken at the 360 px box and checked wider by `slots.test.ts` B1.
+  const felt: Rect[] = [
+    aroundPoint(BUBBLE_SIDE / 2, GREEN_TOP.compact * BUBBLE_SIDE, GREEN_AREA_PX.w, GREEN_AREA_PX.h),
+    aroundPoint(BUBBLE_SIDE / 2, POOL_TOP.compact * BUBBLE_SIDE, POOL_WIDTH.compact * BUBBLE_SIDE, POOL_CARD_PX),
+  ];
+  const obstacles: Rect[] = [...felt, ...centres.flatMap((c) => [
     aroundPoint(c.x, c.y, SEAT_COMPACT_PX.w, SEAT_COMPACT_PX.h),
     ...[MARKER_ZONE.tile, MARKER_ZONE.bottom].map((z) => ({ x0: z.x0 + c.x, y0: z.y0 + c.y, x1: z.x1 + c.x, y1: z.y1 + c.y })),
-  ]);
+  ])];
   const spots: BubbleSpot[] = [];
   for (const c of centres) {
     const clear = (dx: number, dy: number): boolean => {
