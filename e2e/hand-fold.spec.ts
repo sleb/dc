@@ -278,9 +278,15 @@ async function dockVisibleClearOfPlay(page: Page, label: string): Promise<void> 
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return { name, top: r.top, bottom: r.bottom, w: r.width, h: r.height, painted: !!hit && (el === hit || el.contains(hit)) };
     });
-    return { h: window.innerHeight, barTop: bar.top, parts: out };
+    const input = dock.querySelector("input")!;
+    const hint = dock.querySelector("[data-pitch-hint]")!;
+    const region = document.querySelector("[data-confirm-region]")!.getBoundingClientRect();
+    // The hint stays a real element the input is described by, and is also the placeholder where the line is hidden.
+    const hintWired = !!hint.id && (input.getAttribute("aria-describedby") ?? "").split(/\s+/).includes(hint.id) && input.placeholder === hint.textContent;
+    return { h: window.innerHeight, barTop: bar.top, parts: out, regionH: region.height, hintWired };
   }, { dockSel: DOCK, barSel: CONFIRM_BAR });
-  const at = `${label} ${JSON.stringify({ h: read.h, barTop: Math.round(read.barTop), parts: read.parts.map((p) => `${p.name} ${Math.round(p.top)}..${Math.round(p.bottom)} painted=${p.painted}`) })}`;
+  const at = `${label} ${JSON.stringify({ h: read.h, regionH: Math.round(read.regionH), barTop: Math.round(read.barTop), parts: read.parts.map((p) => `${p.name} ${Math.round(p.top)}..${Math.round(p.bottom)} painted=${p.painted}`) })}`;
+  expect(read.hintWired, `the hint element is described and is the placeholder ${at}`).toBe(true);
   for (const p of read.parts) {
     if (p.w <= 1 || p.h <= 1) continue; // the hint is visually hidden in short landscape (still described)
     expect(p.top, `${p.name} top in the viewport ${at}`).toBeGreaterThanOrEqual(0);
@@ -297,4 +303,26 @@ test("H1 at 390x844 with Pitch on, the pitch label, input and counter (the hint 
 test("H2 at 844x390 with Pitch on, the pitch label, input and counter sit above the Play bar at scroll 0", async ({ page, device }) => {
   const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
   for (const p of players) await dockVisibleClearOfPlay(p, "844x390");
+});
+
+// #237 F1: keyboard focus on the last hand card never leaves it under the sticky confirm region: `scroll-padding-bottom`
+// follows the measured region, so the browser scrolls the page just far enough, and the card's centre is what is painted there.
+test("F1 at 390x844 focusing the last hand card leaves it painted above the confirm region", async ({ page, device }) => {
+  const { players } = await reachHand(page, device, 4);
+  for (const p of players) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    const cards = p.locator(CARDS);
+    await expect(cards).toHaveCount(7);
+    await cards.nth(6).focus();
+    await expect.poll(() => p.evaluate(({ cardSel, regionSel }) => {
+      const cards = document.querySelectorAll(cardSel);
+      const last = cards[cards.length - 1]!;
+      const r = last.getBoundingClientRect();
+      const region = document.querySelector(regionSel)!.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const padding = parseFloat(document.documentElement.style.scrollPaddingBottom || "0");
+      // The padding is the measured region height (the inset from the viewport's bottom edge to the region's top, within a pixel).
+      return { ok: !!hit && last.contains(hit) && r.bottom <= region.top + 0.5 && Math.abs(padding - (window.innerHeight - region.top)) <= 1, bottom: Math.round(r.bottom), regionTop: Math.round(region.top), padding: document.documentElement.style.scrollPaddingBottom };
+    }, { cardSel: CARDS, regionSel: "[data-confirm-region]" }), { message: "last card clear of the confirm region after focus" }).toMatchObject({ ok: true });
+  }
 });

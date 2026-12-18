@@ -99,6 +99,13 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
+  // #237: the sticky confirm region covers the page's bottom edge, so keyboard focus (and any scroll-into-view) must leave
+  // room for it: the root's scroll padding is the measured inset, so a focused hand card is never scrolled under it.
+  useEffect(() => {
+    document.documentElement.style.scrollPaddingBottom = `${barInset}px`;
+    return () => void document.documentElement.style.removeProperty("scroll-padding-bottom");
+  }, [barInset]);
+
   // LLD 7 section 7.1 / 7.1a (#206): re-query on the screen key, then follow the
   // active sticky bar (the confirm region: dock plus Play, at every width) with a ResizeObserver and on scroll
   // so a wrapped label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the

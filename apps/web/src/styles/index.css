@@ -272,6 +272,14 @@
   }
 }
 
+/* #237: the hint is the input's placeholder where the dock hides the hint line (phones); desktop shows the hint line, so the
+   placeholder is transparent there rather than a duplicate. */
+@media (min-width: 640px) and (not ((orientation: landscape) and (max-height: 500px))) {
+  [data-pitch-dock] > input::placeholder {
+    color: transparent;
+  }
+}
+
 /* #206: short landscape (Chromium 844x390): the header cell with its top chrome moves into column 1 row 1, the screen
    into column 1 row 2, and the 360 px table column into column 2 spanning both rows anchored at the top. Screen padding
    and gaps shrink so a hand card sits above the compact Play bar at scroll 0; the dock lays label/input/counter on one

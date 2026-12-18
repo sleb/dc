@@ -372,10 +372,11 @@ describe("geometry (V7, #179)", () => {
     if (m.lineTop < m.header + TABLE_BOX_PX.phone.h) problems.push("under the table box");
     if (!(lineH > 0 && lineH <= ONE_LINE_PX)) problems.push("one line");
     if (lineH !== MEASURED_1280x720.lineH) problems.push("the same line at both viewports");
-    const overlap = Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop);
-    if (!(m.toastTop > m.lineTop && m.toastTop < m.lineBottom && m.toastBottom >= m.lineBottom && overlap > 0 && overlap < lineH))
-      problems.push("the toast overlaps only the lower part of the line at scroll 0");
-    if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm bar");
+    // #237: the toast is fixed above the 136 px sticky region, so at scroll 0 it covers the whole line (#179: the line is
+    // scrolled clear of it instead); a toast clear of the line or only partly over it is a different layout.
+    if (!(m.toastTop <= m.lineTop && m.toastBottom >= m.lineBottom))
+      problems.push("the toast covers the line at scroll 0");
+    if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm region");
     if (!(lineH < m.toastTop)) problems.push("scrolled to the top, the line ends above the toast");
     if (!(lineH < m.viewportH - m.toastInset)) problems.push("within the space above the bar");
     return problems;
@@ -390,27 +391,30 @@ describe("geometry (V7, #179)", () => {
     expect(problems).toContain("one line");
     expect(problems).toContain("the same line at both viewports");
   });
-  // #206 C5: the compact Play-only bar replaces the 192 px stacked bar at 390x844, so the re-measured toast rides above it.
-  const COMPACT_TOAST_INSET = 68;
+  // #206, #237 C5: the 136 px sticky confirm region (dock plus Play) replaces the 192 px stacked bar at 390x844, so the re-measured toast rides above it.
+  const COMPACT_TOAST_INSET = 136;
   const compactInsetProblems = (m: At390): string[] => {
     const problems: string[] = [];
-    if (m.toastInset !== COMPACT_TOAST_INSET) problems.push("compact Play-only bar inset");
+    if (m.toastInset !== COMPACT_TOAST_INSET) problems.push("compact confirm region inset");
     if (m.toastBottom !== m.viewportH - COMPACT_TOAST_INSET) problems.push("compact toast bottom");
     if (m.toastTop !== m.toastBottom - 214) problems.push("compact toast top");
     return problems;
   };
-  test("C5 at 390x844 the compact Play-only bar sets the re-measured toast inset; a planted old 208 px inset fails", () => {
+  test("C5 at 390x844 the sticky confirm region sets the re-measured toast inset; planted old 208 px and 68 px insets fail", () => {
     expect(COMPACT_TOAST_INSET).toBeLessThan(208);
     expect(compactInsetProblems(MEASURED_390x844)).toEqual([]);
     expect(c4At390(MEASURED_390x844)).toEqual([]);
     const old = { ...MEASURED_390x844, toastTop: 422, toastBottom: 636, toastInset: 208 };
-    expect(compactInsetProblems(old)).toEqual(expect.arrayContaining(["compact Play-only bar inset", "compact toast bottom"]));
-    // The old stacked-bar toast covered the whole 556-580 line, so the lower-part overlap predicate rejects it too.
-    expect(c4At390(old)).toEqual(["the toast overlaps only the lower part of the line at scroll 0"]);
+    expect(compactInsetProblems(old)).toEqual(expect.arrayContaining(["compact confirm region inset", "compact toast bottom"]));
+    // The old stacked-bar toast also covered the whole 556-580 line, so only the inset checks reject it.
+    expect(c4At390(old)).toEqual([]);
+    const playOnly = { ...MEASURED_390x844, toastTop: 562, toastBottom: 776, toastInset: 68 };
+    expect(compactInsetProblems(playOnly)).toEqual(expect.arrayContaining(["compact confirm region inset", "compact toast bottom"]));
+    expect(c4At390(playOnly)).toContain("the toast covers the line at scroll 0");
   });
-  test("C4 negative control: a planted toast clear of the line or covering the whole line fails the scroll-0 overlap predicate", () => {
-    expect(c4At390({ ...MEASURED_390x844, toastTop: 600, toastBottom: 814 })).toContain("the toast overlaps only the lower part of the line at scroll 0");
-    expect(c4At390({ ...MEASURED_390x844, toastTop: 484, toastBottom: 698 })).toContain("the toast overlaps only the lower part of the line at scroll 0");
+  test("C4 negative control: a planted toast clear of the line or only partly over it fails the scroll-0 cover predicate", () => {
+    expect(c4At390({ ...MEASURED_390x844, toastTop: 600, toastBottom: 814 })).toContain("the toast covers the line at scroll 0");
+    expect(c4At390({ ...MEASURED_390x844, toastTop: 562, toastBottom: 776 })).toContain("the toast covers the line at scroll 0");
   });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");

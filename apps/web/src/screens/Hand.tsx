@@ -76,10 +76,11 @@ export function Hand() {
               value={pitch}
               disabled={locked}
               autoComplete="off"
+              placeholder={t("round.pitchHint")}
               aria-invalid={pitchOver ? true : undefined}
               aria-describedby={`${pitchId}-hint ${pitchId}-count`}
               onChange={(e) => setPitch(e.target.value)}
-              className="min-h-11 rounded-lg border border-muted bg-bg px-3"
+              className="min-h-11 rounded-lg border border-muted bg-bg px-3 placeholder:text-muted"
             />
             <span id={`${pitchId}-hint`} data-pitch-hint className="text-sm text-muted">{t("round.pitchHint")}</span>
             <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>

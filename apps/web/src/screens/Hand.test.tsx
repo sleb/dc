@@ -144,6 +144,11 @@ describe("Hand pitch in the dock (HT4, HT10)", () => {
     const play = bar.querySelector("button")!;
     expect(play.textContent).toMatch(/^Play/);
     expect(bar.querySelectorAll("button")).toHaveLength(1);
+    // #237: the hint stays a real element the input is described by, and also shows as the placeholder where the dock hides the line.
+    const hintEl = dock.querySelector("[data-pitch-hint]")!;
+    expect(hintEl.textContent).toBe("Don't say whose card it is");
+    expect(field.getAttribute("aria-describedby")!.split(" ")).toContain(hintEl.id);
+    expect(field.placeholder).toBe(hintEl.textContent);
     // Over-limit pitch in the dock disables Play.
     await act(async () => radios(v)[0]!.click());
     await act(async () => void fireEvent.change(v.getByLabelText(/^pitch/i), { target: { value: "x".repeat(TEXT_LIMITS.pitch + 1) } }));

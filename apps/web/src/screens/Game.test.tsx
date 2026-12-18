@@ -387,6 +387,8 @@ describe("GameBody", () => {
       bar.getBoundingClientRect = () => ({ top: h - 68, bottom: h, height: 68 }) as DOMRect;
       await act(async () => observer!.fire());
       expect(layer.style.getPropertyValue("--result-inset")).toBe("188px");
+      // #237: the root's scroll padding follows the measured region so a focused card is never scrolled under it.
+      expect(document.documentElement.style.scrollPaddingBottom).toBe("188px");
     } finally {
       globalThis.ResizeObserver = realResizeObserver;
       restoreMedia();
