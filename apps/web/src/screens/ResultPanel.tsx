@@ -10,10 +10,10 @@ import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
+import { RESULT_TOAST_MS } from "../lib/resultToast";
 import { Button } from "../ui/kit";
 
-/** A loaded result toast's auto-dismiss delay in milliseconds (LLD 7 section 7.1). */
-export const RESULT_TOAST_MS = 3000;
+export { RESULT_TOAST_MS };
 
 type Player = { id: string; name: string };
 const playerName = (view: { players: readonly Player[] }, id: string | null): string | null => (id === null ? null : view.players.find((p) => p.id === id)?.name ?? null);
