@@ -39,6 +39,7 @@ describe("table live-copy guard (A2)", () => {
     expect(sources()).toContain("TableScene.tsx");
     expect(sources()).toContain("Pool.tsx");
     expect(sources()).toContain("ResultScene.tsx");
+    expect(sources()).toContain("TalkBubbles.tsx"); // #203: the visible bubble layer adds no live region
     expect(sources().length).toBeGreaterThan(8);
   });
 

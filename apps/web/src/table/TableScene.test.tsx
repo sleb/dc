@@ -364,6 +364,44 @@ describe("TableScene (V4)", () => {
     compact.unmount();
   });
 
+  // #203 B3: a compact plate's talk is a visible, aria-hidden one-line bubble in a layer beside the seat list (the plate clips its own overflow).
+  test("a compact table draws a visible aria-hidden bubble with the raw emote text beside the seat list, and none when talk is null, the seat is gone or the plates are full", async () => {
+    const bubbles = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-talk-bubble]")];
+    const talking = await scene({ n: 6, phase: "WRITING", talk: { 1: "Hurry up", 4: "GG" } });
+    const found = bubbles(talking.container);
+    expect(found.map((b) => [b.dataset["seatId"], b.textContent])).toEqual([[pid(1), "Hurry up"], [pid(4), "GG"]]);
+    for (const b of found) {
+      expect(b.closest("[aria-hidden='true']")).not.toBeNull();
+      expect(b.closest("ol, li")).toBeNull();
+      expect(b.closest("[data-table-scene]")).not.toBeNull();
+      expect(b.className).toContain("bg-seat");
+      expect(b.style.left).toContain("%");
+    }
+    expect(seats(talking.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Writing", "Hurry up", "Writing", "Writing", "GG", "Writing"]);
+    expect(seats(talking.container).every((li) => li.querySelector("[data-talk-bubble]") === null)).toBe(true);
+    talking.unmount();
+
+    const quiet = await scene({ n: 6, phase: "WRITING" });
+    expect(bubbles(quiet.container)).toEqual([]);
+    quiet.unmount();
+    const gone = await scene({ n: 6, phase: "PLAYING", roundPhase: "JUDGING", departed: [1], talk: { 1: "Nice" } });
+    expect(bubbles(gone.container)).toEqual([]);
+    gone.unmount();
+    const full = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", talk: { 1: "Nice" } });
+    expect(bubbles(full.container)).toEqual([]);
+    full.unmount();
+  });
+
+  test("the bubble layer leaves the seat list, its order and the one announcement alone", async () => {
+    const v = await scene({ n: 10, phase: "WRITING", talk: { 2: "Wow" } });
+    expect(seats(v.container).length).toBe(10);
+    expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] > *").length).toBe(10);
+    const layer = v.container.querySelector("[data-talk-layer]")!;
+    expect(layer.getAttribute("aria-hidden")).toBe("true");
+    expect(layer.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']").length).toBe(0);
+    v.unmount();
+  });
+
   test("the pause, departure and result layers are inert elements", async () => {
     const v = await scene({ n: 4, phase: "PLAYING", paused: true });
     const layers = [...v.container.querySelectorAll<HTMLElement>("[data-layer]")];

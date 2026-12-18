@@ -283,6 +283,9 @@ describe("talk bubble on a seat (#168)", () => {
     expect(talking.querySelector("[data-caption]")!.className).toContain("sr-only");
     expect(talking.getAttribute("title")).toContain("Hurry up");
     expect(talking.querySelector("[data-talk]")).not.toBeNull();
+    // #203 B4: the visible bubble is the table's layer, not the plate's: the plate adds no bubble, live region or role.
+    expect(talking.querySelector("[data-talk-bubble]")).toBeNull();
+    expect(talking.querySelector("[aria-live], [role='status'], [role='alert'], [role='log']")).toBeNull();
     const gone = compact(model({ status: "removed", departure: { round: 2, withdrawn: false }, talk: "Hurry up" }), "judging");
     expect(gone.querySelector("[data-caption]")!.textContent).toBe("Removed");
     expect(gone.getAttribute("title")).toContain("Removed");
