@@ -1,4 +1,4 @@
-// The red and green card of LLD 7 section 9.1. Structural only: colours, shapes, chip, glyph and states. It takes plain
+// The red and green card of LLD 7 section 9.1. Structural only: colours, shapes, chip and states (selection is the outline, the lift and `aria-checked`, never a mark). It takes plain
 // strings and knows nothing about ownership. 5.8 owns the contrast, focus and motion audit.
 import type { KeyboardEventHandler, Ref } from "react";
 import { t } from "../i18n/t";
@@ -42,15 +42,13 @@ export function Card({ kind, text, interactive = false, selected = false, disabl
     disabled ? "opacity-50" : "",
     className,
   ].filter(Boolean).join(" ");
-  // Compact: the text takes the chip label's place on the first line (every reveal row is red; the glyph marks the kind) and
+  // Compact: the text takes the chip label's place on the first line (every reveal row is red) and
   // the pitch, if any, is the second line, inside the card and so inside the radio.
   const body = (
     <>
       <span className={compact ? "flex items-start gap-2" : "flex items-center gap-2 text-sm font-semibold tracking-wide"}>
-        <span data-glyph aria-hidden>{kind === "red" ? "■" : "●"}</span>
         {compact ? <span data-card-text>{text}</span> : <span>{t(kind === "red" ? "card.red" : "card.green")}</span>}
         {you && <span data-you className="rounded-full bg-white/20 px-2 py-0.5">{t("card.yours")}</span>}
-        {selected && <span aria-hidden className="ml-auto">✓</span>}
       </span>
       {compact ? pitch !== null && <span data-pitch className="text-sm">{pitch}</span> : <span data-card-text className="text-lg">{text}</span>}
     </>
