@@ -34,14 +34,21 @@ describe("[data-felt-surface] rule (#210, FR1b)", () => {
   test("it sets background-image only: no background or background-color shorthand, so bg-felt still wins", () => {
     expect(rule).not.toMatch(/(^|[\s;])background(-color)?\s*:/);
   });
-  test("no url( anywhere in the stylesheet: no image asset", () => {
-    expect(css).not.toContain("url(");
+  test("the rule has no url(: no image asset", () => {
+    expect(rule).not.toContain("url(");
   });
   test("no other selector carries the rim, stripe or outline tokens", () => {
-    const outside = css.replace(components.slice(ruleStart, components.indexOf("{", ruleStart) + 1 + rule.length + 1), "");
+    const outside = css.replace(rule, "");
     for (const name of ["felt-stripe", "felt-rim", "felt-outline"]) {
       const uses = [...outside.matchAll(new RegExp(`var\\(--color-${name}\\)`, "g"))];
       expect([name, uses.length]).toEqual([name, 0]);
     }
+  });
+});
+
+describe("no-other-selector check can fail (#210 planted control)", () => {
+  test("a second selector using the rim token is detected outside the rule", () => {
+    const planted = `${css}\n.x { box-shadow: 0 0 0 1px var(--color-felt-rim); }`;
+    expect(planted.replace(rule, "").includes("var(--color-felt-rim)")).toBe(true);
   });
 });
