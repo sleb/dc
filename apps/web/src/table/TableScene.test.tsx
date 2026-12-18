@@ -273,6 +273,18 @@ describe("TableScene (V4)", () => {
     for (const svg of sprites) expect(svg.closest("[aria-hidden='true']")).not.toBeNull();
   });
 
+  test("the felt surface is empty decoration: no element children and no text, in the lobby and a full table (#210, FR1c)", async () => {
+    for (const o of [{ n: 7, phase: "LOBBY" }, { n: 4, phase: "PLAYING" }] as const) {
+      const v = await scene(o);
+      const felt = v.container.querySelector("[data-felt]")!;
+      expect(felt.getAttribute("aria-hidden")).toBe("true");
+      const surface = felt.querySelector("[data-felt-surface]")!;
+      expect([o.phase, surface.children.length, surface.textContent]).toEqual([o.phase, 0, ""]);
+      expect([o.phase, surface.className.includes("bg-felt"), surface.className.includes("border-felt-edge")]).toEqual([o.phase, true, true]);
+      v.unmount();
+    }
+  });
+
   test("one main landmark: the scene root is not a landmark, and the screen keeps its main", async () => {
     const v = await scene({ n: 4, phase: "PLAYING" });
     expect(v.container.querySelectorAll("main").length).toBe(1);

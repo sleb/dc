@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 
 // A4 (#166; WC12, LLD 7 section 9.1 and 7.1a): every pair the table draws meets WCAG 2.1 contrast, in both schemes: the
 // seat, its badges, the compact plate's text, glyphs, outline and ring, the green and pool cards, and the paused outline.
-// The values come from the real stylesheet, so a token changed without rechecking its pairs fails here. The felt and its
-// edge are decorative (`aria-hidden`, pinned by TableScene tests) so 1.4.11 does not apply to them (recorded deviation);
+// The values come from the real stylesheet, so a token changed without rechecking its pairs fails here. The felt, its
+// edge, rim, stripe and outline are decorative (`aria-hidden`, pinned by TableScene tests) so 1.4.11 does not apply to them (recorded deviation);
 // `sprite.test.ts` keeps the system-dark-equals-explicit-dark equality.
 const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
 
@@ -61,6 +61,8 @@ const UI_PAIRS = [
   // #196 review: the full-seat viewer/judge ring sits over the green felt, so its scheme-aware tokens meet 3:1 against
   // both the felt backdrop and the tile surface in light and dark.
   ["ring-v", "felt"], ["ring-j", "felt"], ["ring-v", "tile"], ["ring-j", "tile"],
+  // #210: the rings also sit over the lighter felt stripe band.
+  ["ring-v", "felt-stripe"], ["ring-j", "felt-stripe"],
 ] as const;
 
 // V3 (#207): the standings HUD band paints on --color-tile; its text, muted labels and score accent meet 4.5:1 in both
@@ -95,6 +97,30 @@ describe("pause banner contrast (#208, PA1-V4)", () => {
   }
   test("planted low-contrast control: a pale glyph red on the light tile fails 3:1", () => {
     expect(contrast("#e6c7c3", token(light, "tile"))).toBeLessThan(3);
+  });
+});
+
+// FR1a (#210): the felt rim, stripe and outline tokens. The stripe is a subtle band over the felt (under 1.3:1) and the
+// rim is a wood tone distinct from the felt edge and the page. A planted control proves the mockup's darker stripe fails.
+describe("felt rim, stripe and outline tokens (#210, FR1a)", () => {
+  const PINNED = {
+    light: { "felt-stripe": "#357552", "felt-rim": "#8a5a2b", "felt-outline": "#3b2712" },
+    dark: { "felt-stripe": "#2a5c40", "felt-rim": "#5c3d1e", "felt-outline": "#000000" },
+  } as const;
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${scheme}: the three tokens exist with their pinned values`, () => {
+      for (const [name, hex] of Object.entries(PINNED[scheme])) expect(tokens.get(name), `${scheme} ${name}`).toBe(hex);
+    });
+    test(`${scheme}: the stripe is under 1.3:1 against the felt`, () => {
+      expect(contrast(token(tokens, "felt-stripe"), token(tokens, "felt"))).toBeLessThan(1.3);
+    });
+    test(`${scheme}: the rim differs from the felt edge and is at least 1.2:1 against bg`, () => {
+      expect(token(tokens, "felt-rim")).not.toBe(token(tokens, "felt-edge"));
+      expect(contrast(token(tokens, "felt-rim"), token(tokens, "bg"))).toBeGreaterThanOrEqual(1.2);
+    });
+  }
+  test("planted control: the mockup's dark stripe #285C3F against the light ring-v fails 3:1", () => {
+    expect(contrast("#285c3f", token(light, "ring-v"))).toBeLessThan(3);
   });
 });
 

@@ -242,6 +242,32 @@ test("felt surface renders the felt tokens at 390x844 for N=3, 6 and 10 in light
   await check(10);
 });
 
+// #210 (LLD 7 sections 7.1a, 9.1, 11.3): the felt's rim, stripe and shadow at 390x844 in light, dark and paused. The shots are
+// attached for the human eye check (no pixel diff, ruling Q4a); the test asserts the surface draws a stripe and a shadow, and
+// that nothing overflows horizontally. The pause is the surface's `opacity-50` (the real pause is walked by table-a11y).
+test("felt rim, stripe and shadow at 390x844 in light, dark and paused with no horizontal overflow (#210)", async ({ page }, testInfo) => {
+  await signInAsHost(page);
+  await createGame(page, "Maya", { target: 2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const surface = page.locator("[data-felt-surface]");
+  await expect(surface).toBeVisible();
+  const shot = async (name: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflow`).toBe(true);
+    const path = testInfo.outputPath(`felt-rim-${name}-390x844.png`);
+    await page.screenshot({ path });
+    await testInfo.attach(`felt rim ${name} at 390x844`, { path, contentType: "image/png" });
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const read = await surface.evaluate((el) => { const s = getComputedStyle(el); return { image: s.backgroundImage, shadow: s.boxShadow }; });
+    expect(read.image, `${scheme} stripe`).toContain("repeating-linear-gradient");
+    expect(read.shadow, `${scheme} shadow`).not.toBe("none");
+    await shot(scheme);
+  }
+  await surface.evaluate((el) => el.classList.add("opacity-50"));
+  await shot("paused");
+});
+
 // A4 (#180): with reduced motion every avatar is one still frame: no animation class, no one-shot and no running animation.
 test("reduced motion draws every avatar as one still frame and runs no animation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
