@@ -243,3 +243,44 @@ test("E4 short landscape 844x390: the pitch label, input and counter sit on one 
     expect(read.barInputs, "no pitch input in the play bar").toBe(0);
   }
 });
+
+// #237 H1/H2 (LLD 7 section 7.3): the whole confirm region is the one sticky bottom bar, so at scroll 0 the dock's label,
+// input, counter and (when visible) hint are inside the viewport, none overlaps Play, and each is what the browser paints at
+// its own centre (not covered by the bar). Before the fix only the inner Play bar stuck, and it covered the dock.
+async function dockVisibleClearOfPlay(page: Page, label: string): Promise<void> {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.locator(CARDS)).toHaveCount(7);
+  const read = await page.evaluate(({ dockSel, barSel }) => {
+    const dock = document.querySelector(dockSel)!;
+    const bar = document.querySelector(barSel)!.getBoundingClientRect();
+    const parts = {
+      label: dock.querySelector("label")!,
+      input: dock.querySelector("input")!,
+      counter: dock.querySelector("[data-pitch-count]")!,
+      hint: dock.querySelector("[data-pitch-hint]")!,
+    };
+    const out = Object.entries(parts).map(([name, el]) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { name, top: r.top, bottom: r.bottom, w: r.width, h: r.height, painted: !!hit && (el === hit || el.contains(hit)) };
+    });
+    return { h: window.innerHeight, barTop: bar.top, parts: out };
+  }, { dockSel: DOCK, barSel: CONFIRM_BAR });
+  const at = `${label} ${JSON.stringify({ h: read.h, barTop: Math.round(read.barTop), parts: read.parts.map((p) => `${p.name} ${Math.round(p.top)}..${Math.round(p.bottom)} painted=${p.painted}`) })}`;
+  for (const p of read.parts) {
+    if (p.w <= 1 || p.h <= 1) continue; // the hint is visually hidden in short landscape (still described)
+    expect(p.top, `${p.name} top in the viewport ${at}`).toBeGreaterThanOrEqual(0);
+    expect(p.bottom, `${p.name} above the Play bar ${at}`).toBeLessThanOrEqual(read.barTop + 0.5);
+    expect(p.painted, `${p.name} painted, not behind the bar ${at}`).toBe(true);
+  }
+}
+
+test("H1 at 390x844 with Pitch on, the pitch label, input, counter and hint sit above the Play bar at scroll 0", async ({ page, device }) => {
+  const { players } = await reachHand(page, device, 4);
+  for (const p of players) await dockVisibleClearOfPlay(p, "390x844");
+});
+
+test("H2 at 844x390 with Pitch on, the pitch label, input and counter sit above the Play bar at scroll 0", async ({ page, device }) => {
+  const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
+  for (const p of players) await dockVisibleClearOfPlay(p, "844x390");
+});
