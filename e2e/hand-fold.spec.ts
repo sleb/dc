@@ -10,6 +10,7 @@ test.slow();
 test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the fold is measured on the phone project"));
 
 const ROW = '[data-screen="hand"] [role="radiogroup"]';
+const DOCK = "[data-pitch-dock]";
 const CARDS = `${ROW} [role="radio"]`;
 /** The selected card's raise (`-translate-y-1`, already in its box) leaves this much outline outside the box: 3 px plus a 2 px offset. */
 const OUTLINE = 5;
@@ -26,13 +27,22 @@ const boxOf = (el: Locator): Promise<Box> => el.evaluate((e) => {
   return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
 });
 
-/** E4: scroll the page so the row's bottom meets the confirm bar's top (or the page top, if the row is already above it). */
+/** E2/E3: scroll the page so the row's bottom meets the confirm bar's top (or the page top, if the row is already above it). */
 async function scrollRowToBar(page: Page): Promise<void> {
   await page.evaluate(({ row, bar }) => {
     window.scrollTo(0, 0);
     const delta = document.querySelector(row)!.getBoundingClientRect().bottom - document.querySelector(bar)!.getBoundingClientRect().top;
     if (delta > 0) window.scrollBy(0, delta);
   }, { row: ROW, bar: CONFIRM_BAR });
+}
+
+/** E4: scroll the page so the pitch dock's bottom sits clear above the Play-only bar's top. */
+async function scrollDockToBar(page: Page): Promise<void> {
+  await page.evaluate(({ dock, bar }) => {
+    window.scrollTo(0, 0);
+    const delta = document.querySelector(dock)!.getBoundingClientRect().bottom - document.querySelector(bar)!.getBoundingClientRect().top;
+    if (delta > 0) window.scrollBy(0, delta);
+  }, { dock: DOCK, bar: CONFIRM_BAR });
 }
 
 test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls inside itself, each reachable above the bar", async ({ page, device }) => {
@@ -58,21 +68,34 @@ test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls i
     expect(w, "card width").toBeLessThan(rowWidth / 2);
   }
 
-  // E4: at one page scroll position the whole row is inside the viewport and above the bar, and the pitch field and Play
-  // are in the viewport below the row's bottom (so neither covers it), all at once.
-  await scrollRowToBar(p);
+  // E4: the pitch field, hint and counter live in the dock after the hand row; the Play-only bar holds Play and the slot
+  // status. Scrolled so the dock sits clear above the Play bar, the whole row is inside the viewport and above the bar,
+  // the row is clear of the pitch dock, and the pitch, counter and Play are all in the viewport at once.
+  await expect(p.locator(DOCK), "pitch dock present").toHaveCount(1);
+  await scrollDockToBar(p);
   await expectAboveConfirmBar(p, row);
-  const together = await p.evaluate(({ rowSel }) => {
+  expect(await p.locator(`${DOCK} input, ${DOCK} [data-pitch-count], ${DOCK} label`).count(), "pitch dock contents").toBe(3);
+  expect(await p.locator(`${CONFIRM_BAR} input, ${CONFIRM_BAR} [data-pitch-count], ${CONFIRM_BAR} label`).count(), "Play bar is Play-only").toBe(0);
+  const together = await p.evaluate(({ rowSel, dockSel, barSel }) => {
     const r = document.querySelector(rowSel)!.getBoundingClientRect();
-    const pitch = document.querySelector('[data-confirm-bar] input')!.getBoundingClientRect();
-    const play = Array.from(document.querySelectorAll("[data-confirm-bar] button")).find((b) => b.textContent!.startsWith("Play"))!.getBoundingClientRect();
-    return { rowTop: r.top, rowBottom: r.bottom, pitchTop: pitch.top, pitchBottom: pitch.bottom, playTop: play.top, playBottom: play.bottom, h: window.innerHeight };
-  }, { rowSel: ROW });
+    const dock = document.querySelector(dockSel)!.getBoundingClientRect();
+    const pitch = document.querySelector(`${dockSel} input`)!.getBoundingClientRect();
+    const counter = document.querySelector(`${dockSel} [data-pitch-count]`)!.getBoundingClientRect();
+    const bar = document.querySelector(barSel)!.getBoundingClientRect();
+    const play = Array.from(document.querySelectorAll(`${barSel} button`)).find((b) => b.textContent!.startsWith("Play"))!.getBoundingClientRect();
+    return {
+      rowTop: r.top, rowBottom: r.bottom, dockTop: dock.top, dockBottom: dock.bottom,
+      pitchTop: pitch.top, pitchBottom: pitch.bottom, counterTop: counter.top, counterBottom: counter.bottom,
+      barTop: bar.top, playTop: play.top, playBottom: play.bottom, h: window.innerHeight,
+    };
+  }, { rowSel: ROW, dockSel: DOCK, barSel: CONFIRM_BAR });
   const at = JSON.stringify(Object.fromEntries(Object.entries(together).map(([k, v]) => [k, Math.round(v)])));
   expect(together.rowTop, `row top in the viewport ${at}`).toBeGreaterThanOrEqual(0);
-  expect(together.rowBottom, `row bottom inside the viewport ${at}`).toBeLessThanOrEqual(together.h);
-  for (const [name, top, bottom] of [["pitch", together.pitchTop, together.pitchBottom], ["Play", together.playTop, together.playBottom]] as const) {
-    expect(top, `${name} below the row ${at}`).toBeGreaterThanOrEqual(together.rowBottom - 0.5);
+  expect(together.rowBottom, `row bottom above the bar ${at}`).toBeLessThanOrEqual(together.barTop + 0.5);
+  expect(together.dockTop, `row clear of the pitch dock ${at}`).toBeGreaterThanOrEqual(together.rowBottom - 0.5);
+  expect(together.dockBottom, `dock clear above the Play bar ${at}`).toBeLessThanOrEqual(together.barTop + 0.5);
+  for (const [name, top, bottom] of [["pitch", together.pitchTop, together.pitchBottom], ["counter", together.counterTop, together.counterBottom], ["Play", together.playTop, together.playBottom]] as const) {
+    expect(top, `${name} inside the viewport ${at}`).toBeGreaterThanOrEqual(-0.5);
     expect(bottom, `${name} inside the viewport ${at}`).toBeLessThanOrEqual(together.h + 0.5);
   }
 
@@ -114,16 +137,109 @@ test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls i
   await scan(p, "hand fold");
 });
 
-// E5, the strict fold: at scroll 0 the whole row sits above the bar, for every non-judge seat (so the host too, with its
-// "Host console" row, whenever the host is not the judge; the first judge is random). #204 and #205 freed the space above the
-// table and the screen, but the row still ends below the 192 px confirm bar's top at 390x844 with 4 seats and Pitch on, so
-// #206 turns this on once it compacts the bar as in the mockup's hand frame (the pitch field in the dock, Play alone in the bar).
-test.fixme("E5 #206 turns this on (compact confirm bar): at 390x844 with Pitch on, every non-judge seat's whole hand row sits above the bar at scroll 0", async ({ page, device }) => {
+// E5, the strict fold: at scroll 0 the whole row sits above the Play-only bar, for every non-judge seat (so the host too,
+// with its "Host console" row, whenever the host is not the judge; the first judge is random). The compact bar puts the
+// pitch in the dock and Play alone in the sticky bar.
+test("E5 at 390x844 with Pitch on, every non-judge seat's whole hand row sits above the Play-only bar at scroll 0", async ({ page, device }) => {
   const { players } = await reachHand(page, device, 4);
   expect(players).toHaveLength(3);
   for (const p of players) {
     await p.evaluate(() => window.scrollTo(0, 0));
     await expect(p.locator(CARDS)).toHaveCount(7);
     await expectAboveConfirmBar(p, p.locator(ROW));
+    const boxes = await p.evaluate((rowSel) => {
+      const r = document.querySelector(rowSel)!.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, h: window.innerHeight };
+    }, ROW);
+    expect(boxes.top, "row top in the viewport").toBeGreaterThanOrEqual(0);
+    expect(boxes.bottom, "row bottom inside the viewport").toBeLessThanOrEqual(boxes.h + 0.5);
+  }
+});
+
+// #206 L1 (LLD 7 section 7.1a): at 844x390 with Pitch on, every non-judge seat (the host too when not the judge) has its
+// own seat box fully inside the viewport and at least one hand card fully inside the viewport and above the Play-only bar
+// at scroll 0, the page has no sideways scroll, the table holds no focusable element, and axe is green.
+test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand card fit above the Play-only bar, with axe green", async ({ page, device }) => {
+  const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
+  expect(players).toHaveLength(3);
+  for (const p of players) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await expect(p.locator(CARDS)).toHaveCount(7);
+    const read = await p.evaluate(({ rowSel, barSel }) => {
+      const rect = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+      };
+      const viewer = document.querySelector("ol[aria-label='Seats at the table'] [data-viewer]")!;
+      const cards = [...document.querySelectorAll(`${rowSel} [role="radio"]`)].map(rect);
+      const bar = document.querySelector(barSel)!;
+      const table = document.querySelector("ol[aria-label='Seats at the table']")!;
+      const felt = document.querySelector("[data-felt]")!;
+      const focusableSel = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+      return {
+        w: window.innerWidth,
+        h: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        viewer: rect(viewer),
+        cards,
+        bar: rect(bar),
+        focusable: [...table.querySelectorAll(focusableSel), ...felt.querySelectorAll(focusableSel)].length,
+      };
+    }, { rowSel: ROW, barSel: CONFIRM_BAR });
+    const at = JSON.stringify(Object.fromEntries(Object.entries(read).map(([k, v]) => [k, typeof v === "number" ? Math.round(v) : v])));
+    expect(read.viewer.top, `viewer seat top ${at}`).toBeGreaterThanOrEqual(0);
+    expect(read.viewer.left, `viewer seat left ${at}`).toBeGreaterThanOrEqual(0);
+    expect(read.viewer.right, `viewer seat right ${at}`).toBeLessThanOrEqual(read.w + 0.5);
+    expect(read.viewer.bottom, `viewer seat bottom ${at}`).toBeLessThanOrEqual(read.h + 0.5);
+    expect(read.cards.some((c) => c.top >= 0 && c.left >= 0 && c.right <= read.w + 0.5 && c.bottom <= read.h + 0.5 && c.bottom <= read.bar.top + 0.5), `a hand card fully inside the viewport above the Play bar ${at}`).toBe(true);
+    expect(read.scrollWidth, "no sideways scroll").toBeLessThanOrEqual(read.w);
+    expect(read.focusable, "no focusable element in the table").toBe(0);
+    await scan(p, "short landscape hand");
+  }
+});
+
+// #206 E4 short-landscape pitch line (LLD 7 section 7.1a): at 844x390 with Pitch on, the dock's label, input and counter
+// sit on one line, the input is still described by the hint and the counter, and Play is the only button in the sticky bar.
+test("E4 short landscape 844x390: the pitch label, input and counter sit on one line, hint and counter stay described, and Play is alone in the bar", async ({ page, device }) => {
+  const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
+  expect(players).toHaveLength(3);
+  for (const p of players) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await expect(p.locator(CARDS)).toHaveCount(7);
+    await expect(p.locator(DOCK), "pitch dock present").toHaveCount(1);
+    const read = await p.evaluate(({ dockSel, barSel }) => {
+      const rect = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+      };
+      const bar = document.querySelector(barSel)!;
+      const dock = document.querySelector(dockSel)!;
+      const label = dock.querySelector("label")!;
+      const input = dock.querySelector("input")!;
+      const counter = dock.querySelector("[data-pitch-count]")!;
+      const described = (input.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id));
+      const text = (el: Element | null) => el?.textContent ?? "";
+      return {
+        label: rect(label),
+        input: rect(input),
+        counter: rect(counter),
+        describedIds: described.map((el) => el?.id ?? null),
+        describedText: described.map(text),
+        barButtons: [...bar.querySelectorAll("button")].map((b) => b.textContent ?? ""),
+        barInputs: bar.querySelectorAll("input").length,
+      };
+    }, { dockSel: DOCK, barSel: CONFIRM_BAR });
+    const at = JSON.stringify(read);
+    const cy = (b: { top: number; bottom: number }) => (b.top + b.bottom) / 2;
+    expect(Math.abs(cy(read.label) - cy(read.input)), `label centred on the input line ${at}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(cy(read.counter) - cy(read.input)), `counter centred on the input line ${at}`).toBeLessThanOrEqual(1);
+    expect(read.label.right, `label before input ${at}`).toBeLessThanOrEqual(read.input.left + 0.5);
+    expect(read.input.right, `input before counter ${at}`).toBeLessThanOrEqual(read.counter.left + 0.5);
+    expect(read.describedIds, `described elements ${at}`).toHaveLength(2);
+    expect(read.describedText.some((t) => t.includes("Don't say whose card it is")), `described by the hint ${at}`).toBe(true);
+    expect(read.describedText.some((t) => /\d+ of \d+ characters/.test(t)), `described by the counter ${at}`).toBe(true);
+    expect(read.barButtons.length, `one button in the play bar ${at}`).toBe(1);
+    expect(read.barButtons[0], `Play alone in the play bar ${at}`).toMatch(/^Play/);
+    expect(read.barInputs, "no pitch input in the play bar").toBe(0);
   }
 });

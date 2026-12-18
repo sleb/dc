@@ -64,14 +64,17 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     expect(c.loc.history.at(-1)).toBe(ROUTES.hostConsole(G));
   });
 
-  test("T16 /g/:id/me shows the seat of a live game, and goes back to the game otherwise", () => {
+  test("T16 /g/:id/me shows the seat of a live game, and goes back to the game otherwise", async () => {
     seed({ status: "invite", gameId: G });
     const a = at(ROUTES.me(G));
-    expect(a.loc.history.at(-1)).toBe(ROUTES.game(G));
+    // Me is a lazy chunk like the host screens; wait for its resolve.
+    await waitFor(() => expect(a.loc.history.at(-1)).toBe(ROUTES.game(G)));
     expect(a.screen()).toBe("invite");
     a.unmount();
     seed({ status: "live", kind: "seat", gameId: G, appName: `game-${G}` });
-    expect(at(ROUTES.me(G)).screen()).toBe("me");
+    const b = at(ROUTES.me(G));
+    await waitFor(() => expect(b.screen()).toBe("me"));
+    b.unmount();
   });
 
   test("T16 the game route renders by session status; needsLink is real", () => {

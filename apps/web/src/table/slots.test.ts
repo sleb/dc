@@ -223,8 +223,9 @@ describe("geometry (V7, #179)", () => {
     expect<Record<string, { w: number; h: number }>>(TABLE_BOX_PX).toEqual({ phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } });
   });
   // #195 (LLD 7 section 7.1a): the fluid box width min(100%, clamp(22.5rem, 100% - 2rem, 30rem)) floors at 360, caps at 480
-  // and leaves a side gutter below 392 px; it is one shared static token, the header is padded 16 px and landscape pads right.
-  test("G1/K1/K2 the scene box uses one fluid width token, the header has px-4 and the landscape root right padding (planted control fails)", () => {
+  // and leaves a side gutter below 392 px; it is one shared static token, the header slot is padded 16 px (the cell itself
+  // has no px-4, #206 fix), and landscape pads right.
+  test("G1/K1/K2 the scene box uses one fluid width token, the header slot has px-4 and the landscape root right padding (planted control fails)", () => {
     const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
     const slots = read("./slots.ts");
     const scene = read("./TableScene.tsx");
@@ -237,16 +238,21 @@ describe("geometry (V7, #179)", () => {
     expect(scene).not.toContain(oldCap);
     expect(result).toContain("TABLE_BOX_CELL");
     expect(result).not.toContain(oldCap);
-    const headerLine = scene.split("\n").find((line) => line.includes("data-scene-header")) ?? "";
-    expect(headerLine).toContain("px-4");
+    const headerLine = scene.split("\n").find((line) => line.includes("data-scene-header ")) ?? "";
+    expect(headerLine).not.toContain("px-4");
+    const slotLine = scene.split("\n").find((line) => line.includes("data-scene-header-slot")) ?? "";
+    expect(slotLine).toContain("px-4");
     const rootLine = scene.split("\n").find((line) => line.includes('"data-table-scene"')) ?? "";
     expect(rootLine).toContain("landscape:pr-4");
-    // Planted control: the old fixed cap trips both the token and header pins.
-    const plantedScene = scene.replaceAll("TABLE_BOX_CELL", oldCap).replace(" px-4", "");
+    // Planted controls: the old fixed cap trips the token pin; a padded cell or an unpadded slot trips the header pins.
+    const plantedScene = scene.replaceAll("TABLE_BOX_CELL", oldCap);
     expect(plantedScene.includes("TABLE_BOX_CELL")).toBe(false);
     expect(plantedScene).toContain(oldCap);
-    const plantedHeader = plantedScene.split("\n").find((line) => line.includes("data-scene-header")) ?? "";
-    expect(plantedHeader).not.toContain("px-4");
+    expect(plantedScene.split("\n").find((line) => line.includes("data-scene-header-slot"))).toContain("px-4");
+    const paddedCell = scene.replace("row-start-1 landscape:col-span-2", "row-start-1 px-4 landscape:col-span-2");
+    expect(paddedCell.split("\n").find((line) => line.includes("data-scene-header "))).toContain("px-4");
+    const unpaddedSlot = scene.replace('data-scene-header-slot className="px-4"', 'data-scene-header-slot className=""');
+    expect(unpaddedSlot.split("\n").find((line) => line.includes("data-scene-header-slot"))).not.toContain("px-4");
   });
   // G8 (#195; LLD 7 section 7.1a): at 390x844 the 360 px box gives a 15 px side gutter (>= 8 px) and every seat box of N 3 to 10
   // and every viewer slot stays at least 8 px from both viewport edges after offsetting by the gutter.
@@ -366,7 +372,9 @@ describe("geometry (V7, #179)", () => {
     if (m.lineTop < m.header + TABLE_BOX_PX.phone.h) problems.push("under the table box");
     if (!(lineH > 0 && lineH <= ONE_LINE_PX)) problems.push("one line");
     if (lineH !== MEASURED_1280x720.lineH) problems.push("the same line at both viewports");
-    if (Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop) !== lineH) problems.push("the toast covers the whole line at scroll 0");
+    const overlap = Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop);
+    if (!(m.toastTop > m.lineTop && m.toastTop < m.lineBottom && m.toastBottom >= m.lineBottom && overlap > 0 && overlap < lineH))
+      problems.push("the toast overlaps only the lower part of the line at scroll 0");
     if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm bar");
     if (!(lineH < m.toastTop)) problems.push("scrolled to the top, the line ends above the toast");
     if (!(lineH < m.viewportH - m.toastInset)) problems.push("within the space above the bar");
@@ -381,6 +389,28 @@ describe("geometry (V7, #179)", () => {
     const problems = c4At390({ ...MEASURED_390x844, lineTop: 484, lineBottom: 572 });
     expect(problems).toContain("one line");
     expect(problems).toContain("the same line at both viewports");
+  });
+  // #206 C5: the compact Play-only bar replaces the 192 px stacked bar at 390x844, so the re-measured toast rides above it.
+  const COMPACT_TOAST_INSET = 68;
+  const compactInsetProblems = (m: At390): string[] => {
+    const problems: string[] = [];
+    if (m.toastInset !== COMPACT_TOAST_INSET) problems.push("compact Play-only bar inset");
+    if (m.toastBottom !== m.viewportH - COMPACT_TOAST_INSET) problems.push("compact toast bottom");
+    if (m.toastTop !== m.toastBottom - 214) problems.push("compact toast top");
+    return problems;
+  };
+  test("C5 at 390x844 the compact Play-only bar sets the re-measured toast inset; a planted old 208 px inset fails", () => {
+    expect(COMPACT_TOAST_INSET).toBeLessThan(208);
+    expect(compactInsetProblems(MEASURED_390x844)).toEqual([]);
+    expect(c4At390(MEASURED_390x844)).toEqual([]);
+    const old = { ...MEASURED_390x844, toastTop: 422, toastBottom: 636, toastInset: 208 };
+    expect(compactInsetProblems(old)).toEqual(expect.arrayContaining(["compact Play-only bar inset", "compact toast bottom"]));
+    // The old stacked-bar toast covered the whole 556-580 line, so the lower-part overlap predicate rejects it too.
+    expect(c4At390(old)).toEqual(["the toast overlaps only the lower part of the line at scroll 0"]);
+  });
+  test("C4 negative control: a planted toast clear of the line or covering the whole line fails the scroll-0 overlap predicate", () => {
+    expect(c4At390({ ...MEASURED_390x844, toastTop: 600, toastBottom: 814 })).toContain("the toast overlaps only the lower part of the line at scroll 0");
+    expect(c4At390({ ...MEASURED_390x844, toastTop: 484, toastBottom: 698 })).toContain("the toast overlaps only the lower part of the line at scroll 0");
   });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
@@ -1066,5 +1096,72 @@ const CARD = "h-9 w-6"; const FACE_UP = \`\${CARD}\`; data-pool-card={card.submi
     const original = wrapModel({ w: 56, h: 80, fontPx: 9, leadingPx: 10, borderPx: 2, paddingPx: 4 });
     expect(original).toMatchObject({ innerW: 44, innerH: 68, lines: 6, perLine: 3, capacity: 18 });
     expect(original.capacity).toBeLessThan(TEXT_LIMITS.card);
+  });
+});
+
+
+// #206 C3 (LLD 7 section 7.1a): the compact pitch dock / Play-only bar media rule and the short-landscape scene rule are
+// pinned by source guard with planted controls; the table width, box sizes, seat sizes and coordinate lists stay unchanged.
+describe("short-landscape and compact pitch dock source guard (#206)", () => {
+  const css = () => readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+  const COMPACT = "(max-width: 639px), (orientation: landscape) and (max-height: 500px)";
+  const SHORT = "(orientation: landscape) and (max-height: 500px)";
+  const blockAt = (source: string, query: string): string => {
+    const start = source.indexOf(`@media ${query} {`);
+    if (start < 0) return "";
+    const open = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = open; i < source.length; i++) {
+      if (source[i] === "{") depth++;
+      else if (source[i] === "}") {
+        depth--;
+        if (depth === 0) return source.slice(open + 1, i);
+      }
+    }
+    return "";
+  };
+  const problems = (source: string): string[] => {
+    const p: string[] = [];
+    const compact = blockAt(source, COMPACT);
+    if (compact === "") p.push("compact media rule");
+    else {
+      if (!/\[data-confirm-region\][^{]*\{[^}]*display:\s*contents/s.test(compact)) p.push("compact dock in flow");
+      if (!/\[data-confirm-bar\][^{]*\{[^}]*background-color:\s*var\(--color-bg\)/s.test(compact)) p.push("compact play bar background");
+      if (!/\[data-confirm-bar\][^{]*\{[^}]*padding-bottom:\s*max\(env\(safe-area-inset-bottom\),\s*12px\)/s.test(compact)) p.push("compact play bar safe area");
+    }
+    const short = blockAt(source, SHORT);
+    if (short === "") p.push("short-landscape media rule");
+    else {
+      if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+22\.5rem/s.test(short)) p.push("short-landscape scene columns");
+      if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-rows:\s*auto\s+auto\s+1fr/s.test(short)) p.push("short-landscape scene rows");
+      if (!/\[data-scene-header\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*1/s.test(short)) p.push("short-landscape header cell");
+      if (!/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*2/s.test(short)) p.push("short-landscape spectator banner row");
+      if (!/\[data-screen-wrap\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*3/s.test(short)) p.push("short-landscape screen cell");
+      if (!/\[data-table-scene\]\s*>\s*\.tbl[^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1\s*\/\s*span\s*3/s.test(short)) p.push("short-landscape table top");
+      if (/\[data-screen\]\s*\{[^}]*padding:\s*0\.25rem/s.test(short.replace(/\[data-table-scene\]\s*\[data-screen\]/g, ""))) p.push("unscoped short-landscape screen spacing");
+      if (!/\[data-table-scene\]\s+\[data-screen\][^{]*\{[^}]*padding:\s*0\.25rem[^}]*gap:\s*0\.25rem/s.test(short)) p.push("short-landscape screen spacing");
+      if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/s.test(short)) p.push("short-landscape pitch line");
+      if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(short)) p.push("short-landscape hint described");
+      if (!/\[data-update-banner\][^{]*\{[^}]*padding-top:\s*2px/s.test(short)) p.push("short-landscape banner compact");
+    }
+    if (!/\.tbl\s*\{[^}]*width:\s*min\(100%,\s*clamp\(22\.5rem,\s*100%\s*-\s*2rem,\s*30rem\)\)/s.test(source)) p.push(".tbl width");
+    if (TABLE_BOX_PX.phone.w !== 360 || TABLE_BOX_PX.phone.h !== 360 || TABLE_BOX_PX.narrow.w !== 360 || TABLE_BOX_PX.narrow.h !== 360 || TABLE_BOX_PX.tablet.w !== 480 || TABLE_BOX_PX.tablet.h !== 480 || TABLE_BOX_PX.column.w !== 360 || TABLE_BOX_PX.column.h !== 360) p.push("TABLE_BOX_PX");
+    if (SEAT_PX.w !== 80 || SEAT_PX.h !== 120) p.push("SEAT_PX");
+    if (SEAT_COMPACT_PX.w !== 56 || SEAT_COMPACT_PX.h !== 64) p.push("SEAT_COMPACT_PX");
+    const four = JSON.stringify(seatPositions(4));
+    if (four !== JSON.stringify([{ x: 50, y: 83 }, { x: 13, y: 50 }, { x: 50, y: 17 }, { x: 87, y: 50 }])) p.push("seatPositions");
+    return p;
+  };
+  test("C3 the exact media rules exist and geometry stays pinned; planted removed rule, loosened media and changed box width fail", () => {
+    const source = css();
+    expect(problems(source)).toEqual([]);
+    expect(problems(source.replace(`@media ${SHORT} {`, `@media ${SHORT}-removed {`))).toContain("short-landscape media rule");
+    const loosened = source.replaceAll(SHORT, "(orientation: landscape)");
+    expect(problems(loosened)).toEqual(expect.arrayContaining(["short-landscape media rule"]));
+    expect(problems(source.replace("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))", "width: min(100%, 22.5rem)"))).toContain(".tbl width");
+    expect(problems(source.replace("[data-table-scene] [data-screen]", "[data-screen]"))).toEqual(expect.arrayContaining(["short-landscape screen spacing", "unscoped short-landscape screen spacing"]));
+    // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
+    const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
+    expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");
   });
 });

@@ -3,7 +3,6 @@
 import { keys, safeLocal, type SafeStorage } from "./storage";
 
 export type ThemeChoice = "system" | "light" | "dark";
-export const THEME_CHOICES: readonly ThemeChoice[] = ["system", "light", "dark"];
 
 const isChoice = (value: string | null): value is ThemeChoice => value === "system" || value === "light" || value === "dark";
 

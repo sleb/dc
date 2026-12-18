@@ -32,7 +32,7 @@ export function UpdateBanner({
   if (soft === null && !needRefresh && !offlineReady) return null;
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+    <div data-update-banner className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
       {needRefresh ? (
         <>
           <p role="status">{t("update.available")}</p>

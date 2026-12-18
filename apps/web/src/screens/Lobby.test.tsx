@@ -5,15 +5,23 @@ import { rejection, renderGame } from "../../test/game";
 import { G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import { CallError } from "../firebase/callable";
+import { en } from "../i18n/en";
+import { LAZY_COPY } from "../i18n/lazyCopy";
 import { resetSessions } from "../session/sessionStore";
+import { GameBody } from "./Game";
 import { Lobby } from "./Lobby";
 
 beforeEach(resetSessions);
 
 type View = Awaited<ReturnType<typeof renderGame>>;
+type LiveV = Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
 const click = (el: Element) => act(async () => void fireEvent.click(el));
 const press = (v: View, name: string | RegExp) => click(v.getByRole("button", { name }));
-const names = (v: View) => within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.querySelector("[data-name]")!.textContent);
+/** The seats-first contract: the Seats at the table nameplates in join order, without the viewer's sr-only "(you)". */
+const names = (v: View) => [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] [data-seat-name]")].map((el) => el.textContent!.replace(/ \(you\)$/, ""));
+const rosterNames = (v: View) => within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.querySelector("[data-name]")!.textContent);
+const chipRow = (v: View) => v.container.querySelector<HTMLElement>("[data-chips]");
+const chips = (v: View) => [...(chipRow(v)?.children ?? [])].map((el) => el.textContent);
 const start = (v: View) => v.getByRole("button", { name: "Start game" }) as HTMLButtonElement;
 const host = () => renderGame(<Lobby />, "lobby__host", { kind: "host" });
 /** A lobby with the first `n` players only. */
@@ -25,15 +33,21 @@ const withPlayers = (name: string, n: number, version: number): ViewDocLoose => 
 
 // T8 (LLD 7 section 7.2).
 describe("Lobby", () => {
-  test("T8 a player sees the players, who is the host and who they are, the target and the room code, and no host controls", async () => {
-    const v = await renderGame(<Lobby />, "lobby__player");
+  test("T8 a seated player sees the seats, chips, room code and waiting line, with no Players roster or host controls", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
     expect(names(v)).toEqual(["Name0", "Name1", "Name2"]);
-    const rows = within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows[0]).toContain("Host");
-    expect(rows[1]).toContain("You");
-    expect(v.container.textContent).toContain("First to 8 points");
-    expect(v.container.textContent).toContain("BCDF");
-    expect(v.container.textContent).toContain("Waiting for the host to start");
+    const seats = [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] > li")];
+    expect(seats).toHaveLength(3);
+    expect(seats[0]!.textContent).toContain("Host");
+    expect(seats[1]!.hasAttribute("data-viewer")).toBe(true);
+    expect(seats[1]!.querySelector("[data-seat-name]")!.textContent).toBe("Name1 (you)");
+    expect(v.queryByRole("list", { name: "Players" })).toBeNull();
+    expect(chips(v)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
+    const lobby = v.container.querySelector("[data-screen='lobby']")!;
+    expect(lobby.textContent).toContain("BCDF");
+    expect(lobby.textContent).toContain("Waiting for the host to start");
+    expect(lobby.textContent).not.toContain("First to 8 points");
+    expect(lobby.textContent).not.toContain("Content pack:");
     for (const gone of ["Start game", /Remove/]) expect(v.queryByRole("button", { name: gone })).toBeNull();
     expect(v.queryByRole("checkbox")).toBeNull();
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe(`/g/${G}/me`);
@@ -45,15 +59,16 @@ describe("Lobby", () => {
     expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
   });
 
-  test("T8 the pack is one read-only line for every audience, with no picker", async () => {
+  test("T8 the pack is a read-only chip, with no picker", async () => {
     const player = await renderGame(<Lobby />, "lobby__player");
-    expect(player.getByText("Content pack: Family")).toBeDefined();
+    expect(chips(player)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
+    expect(chipRow(player)!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     expect(player.queryByRole("radiogroup")).toBeNull();
     expect(player.queryByRole("radio")).toBeNull();
     expect(player.queryByLabelText("Content pack")).toBeNull();
     player.unmount();
     const hostView = await host();
-    expect(hostView.getByText("Content pack: Family")).toBeDefined();
+    expect(chips(hostView)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
     expect(hostView.queryByRole("radio")).toBeNull();
     expect(hostView.queryByRole("combobox", { name: /pack/i })).toBeNull();
   });
@@ -61,10 +76,11 @@ describe("Lobby", () => {
   test("T8 an unknown pack id reads as a neutral label, never as Family", async () => {
     const v = await renderGame(<Lobby />, "lobby__player");
     const doc = parsed("lobby__player");
-    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    const view = doc.view as LiveV;
     await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, settings: { ...view.settings, pack: "mystery" } } });
-    expect(v.getByText("Content pack: Unknown pack")).toBeDefined();
-    expect(v.queryByText("Content pack: Family")).toBeNull();
+    expect(chips(v)).toEqual(["Target 8", "Filter on", "Pitch off", "Unknown pack"]);
+    expect(chips(v)).not.toContain("Family pack");
+    expect(chips(v)).not.toContain("Adult pack");
   });
 
   test("T8 fewer than three players: how many more are needed, and Start is off", async () => {
@@ -98,15 +114,16 @@ describe("Lobby", () => {
   test("T8 turning the filter on also resets an Adult pack to Family in one patch", async () => {
     const v = await host();
     const doc = parsed("lobby__host");
-    const view = doc.view as Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
+    const view = doc.view as LiveV;
     await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, settings: { ...view.settings, profanity: "off", pack: "adult" } } });
-    expect(v.getByText("Content pack: Adult")).toBeDefined();
+    expect(chips(v)).toEqual(["Target 8", "Filter off", "Pitch off", "Adult pack"]);
     await click(v.getByRole("checkbox", { name: "Profanity filter" }));
     expect(v.sent()).toEqual([["updateSettings", { patch: { profanity: "on", pack: "family" } }]]);
   });
 
   test("T8 remove asks first, then sends removePlayer; the host has no Remove for themselves", async () => {
     const v = await host();
+    expect(rosterNames(v)).toEqual(["Name0", "Name1", "Name2"]);
     expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
     await press(v, "Remove Name1");
     expect(v.sent()).toEqual([]);
@@ -150,9 +167,111 @@ describe("Lobby", () => {
   });
 });
 
+// LC1 (#209; LLD 7 sections 7.2, 7.4 and 9.1): the shared read-only chip row, its exact copy and the host-only roster.
+describe("Lobby settings chips (LC1)", () => {
+  const packText = (pack: string): string => (pack === "family" ? "Family pack" : pack === "adult" ? "Adult pack" : "Unknown pack");
+  const stateDoc = (fixture: string, version: number, state: { target: number; targetOverride: number | null; filter: "on" | "off"; pitch: boolean; pack: string }): ViewDocLoose => {
+    const doc = parsed(fixture);
+    const view = doc.view as LiveV;
+    return {
+      ...doc,
+      version,
+      view: {
+        ...view,
+        version,
+        target: state.target,
+        settings: { ...view.settings, targetOverride: state.targetOverride, profanity: state.filter, pack: state.pack, variants: { ...view.settings.variants, pitch: state.pitch } },
+      },
+    } as ViewDocLoose;
+  };
+  const assertStaticChipRow = (v: View, expected: string[]) => {
+    expect(chips(v)).toEqual(expected);
+    const row = chipRow(v);
+    expect(row).not.toBeNull();
+    expect(row!.className).toContain("flex-wrap");
+    expect(row!.className).toContain("gap-2");
+    expect(row!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
+    for (const chip of [...row!.children] as HTMLElement[]) {
+      expect(chip.tagName).toBe("SPAN");
+      expect(chip.hasAttribute("tabindex")).toBe(false);
+      expect(chip.tabIndex).toBeLessThan(0);
+      expect(chip.getAttribute("role")).toBeNull();
+      expect(chip.className).toContain("rounded-full");
+      expect(chip.className).toContain("bg-tile");
+      expect(chip.className).toContain("text-fg");
+    }
+    expect(v.queryByRole("radio")).toBeNull();
+    expect(v.queryByLabelText("Content pack")).toBeNull();
+  };
+
+  test("LC1 host Lobby pins the exact chip text for every filter, pitch and pack state, from the resolved target, with no control or tab stop", async () => {
+    const v = await host();
+    let version = 100;
+    let n = 0;
+    for (const filter of ["on", "off"] as const) {
+      for (const pitch of [false, true]) {
+        for (const pack of ["family", "adult", "mystery"]) {
+          const target = 5 + (n % 6);
+          const state = { target, targetOverride: target === 10 ? 9 : target + 1, filter, pitch, pack };
+          await v.push(stateDoc("lobby__host", version++, state));
+          assertStaticChipRow(v, [`Target ${target}`, filter === "on" ? "Filter on" : "Filter off", pitch ? "Pitch on" : "Pitch off", packText(pack)]);
+          expect(v.queryByRole("combobox", { name: /pack/i })).toBeNull();
+          expect(v.getByLabelText("Score target")).toBeDefined();
+          expect(v.getAllByRole("checkbox")).toHaveLength(2);
+          expect(v.getByRole("button", { name: "Start game" })).toBeDefined();
+          expect(rosterNames(v)).toEqual(["Name0", "Name1", "Name2"]);
+          expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
+          n++;
+        }
+      }
+    }
+  });
+
+  test("LC1 seated-player Lobby pins the exact chip text for every filter, pitch and pack state, with no roster and no controls", async () => {
+    const v = await renderGame(<Lobby />, "lobby__player");
+    let version = 100;
+    let n = 0;
+    for (const filter of ["on", "off"] as const) {
+      for (const pitch of [false, true]) {
+        for (const pack of ["family", "adult", "mystery"]) {
+          const target = 5 + (n % 6);
+          await v.push(stateDoc("lobby__player", version++, { target, targetOverride: target === 10 ? 9 : target + 1, filter, pitch, pack }));
+          assertStaticChipRow(v, [`Target ${target}`, filter === "on" ? "Filter on" : "Filter off", pitch ? "Pitch on" : "Pitch off", packText(pack)]);
+          expect(v.queryByRole("list", { name: "Players" })).toBeNull();
+          expect(v.queryByRole("checkbox")).toBeNull();
+          expect(v.queryByRole("combobox")).toBeNull();
+          n++;
+        }
+      }
+    }
+  });
+
+  test("LC1 the host-only roster stays compact and keeps its Remove controls; a seated player has no Players list", async () => {
+    const seatedHost = await host();
+    expect(rosterNames(seatedHost)).toEqual(["Name0", "Name1", "Name2"]);
+    expect(within(seatedHost.getByRole("list", { name: "Players" })).getByText("Name0").closest("li")!.textContent).toContain("You");
+    expect(within(seatedHost.getByRole("list", { name: "Players" })).getByText("Name0").closest("li")!.textContent).toContain("Host");
+    seatedHost.unmount();
+    const unseated = await renderGame(<Lobby />, "lobby__unseatedHost", { kind: "host" });
+    expect(rosterNames(unseated)).toEqual(["Name1", "Name2"]);
+    expect(unseated.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
+    unseated.unmount();
+    const player = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    expect(player.queryByRole("list", { name: "Players" })).toBeNull();
+  });
+
+  test("LC1 copy: chip labels are typed entry keys; lobby.target is gone; lazy-only pack copy lives in lazyCopy", () => {
+    for (const key of ["settings.chipTarget", "settings.filterOn", "settings.filterOff", "settings.pitchOn", "settings.pitchOff", "settings.chipFamily", "settings.chipAdult"]) expect(Object.keys(en)).toContain(key);
+    expect(Object.keys(en)).not.toContain("lobby.target");
+    for (const key of ["settings.packLine", "settings.packFamily", "settings.packAdult"]) expect(Object.keys(en)).not.toContain(key);
+    expect(Object.keys(en)).toContain("settings.packUnknown");
+    expect(LAZY_COPY["settings.packLine" as keyof typeof LAZY_COPY]).toBe("Content pack: {pack}");
+    expect(LAZY_COPY["settings.packFamily" as keyof typeof LAZY_COPY]).toBe("Family");
+  });
+});
+
 // 6.5a (#162; LLD 7 sections 7.2, 7.5; LLD 5 section 2.4): the host's pitch switch. `variants` is replaced wholesale, so the
 // patch carries the current object with only `pitch` flipped.
-type LiveV = Extract<NonNullable<ViewDocLoose["view"]>, { kind: "live" }>;
 const withPitch = (fixture: string, pitch: boolean, version: number): ViewDocLoose => {
   const doc = parsed(fixture);
   const view = doc.view as LiveV;

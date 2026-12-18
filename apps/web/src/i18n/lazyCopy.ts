@@ -1,7 +1,8 @@
-// Copy read only by lazy routes (LLD 7 sections 7.5, 7.2 and 10.1, #165, #168): the host console, host home/finish, Past games,
-// History, Me and the writing primer (in the lazy Sheets chunk) own these strings, so they live in this module (shared by those
-// lazy chunks) rather than in `en.ts`, and a route no first paint needs does not spend the entry budget. Same keys and same
-// words as `en.ts` otherwise carries.
+// Copy read only by lazy routes (LLD 7 sections 7.5, 7.2, 9.3 and 10.1): the host console (including its pack line and pack
+// labels), host home/finish (and the sign-in
+// error copy), Past games, History, Me (and the result toast), the table-talk picker and the writing primer (both in the lazy Sheets chunk) own these
+// strings, so they live in this module (shared by those lazy chunks) rather than in `en.ts`, and a route no first paint needs
+// does not spend the entry budget. Same keys and words as `en.ts` otherwise carries.
 import { format } from "./t";
 
 const COPY = {
@@ -31,6 +32,10 @@ const COPY = {
   "create.title": "Create a game",
   "create.submit": "Create game",
   "settings.pack": "Content pack",
+  "settings.packLine": "Content pack: {pack}",
+  "settings.packFamily": "Family",
+  "settings.packAdult": "Adult",
+  "settings.packUnknown": "Unknown pack",
   "settings.packAdultNeedsOff": "The adult pack needs the profanity filter off.",
   "settings.packHelp": "The pack supplies the green cards; you write the red ones. The pack is fixed when the game starts.",
   "screen.hostFinish": "Finishing sign-in",
@@ -57,6 +62,10 @@ const COPY = {
   "motion.label": "Reduce motion",
   "motion.hint": "Turns off animations on the table. Your device's own setting always applies too.",
   "host.waiting": "Waiting on: {names}",
+  "auth.invalidEmail": "That email address doesn't look right.",
+  "auth.badLink": "This link has expired or was already used. Send a new one.",
+  "auth.tooMany": "Too many sign-in tries. Wait a while and try again.",
+  "auth.network": "No connection. Check it and try again.",
   "host.playability": "{n} players. {red} red cards in play. {green} green cards from the pack. Target {target}.",
   "host.targetFixed": "Score target {n} is fixed for this game.",
   "host.cardsOnTable": "Cards on the table",
@@ -80,6 +89,8 @@ const COPY = {
   "host.reissueRetry": "Couldn't confirm. Reissue again.",
   "host.reissueNew": "New link for {name}",
   "host.copyLink": "Copy link",
+  "talk.trigger": "Say something",
+  "talk.said": "You said: {emote}",
   "copy.copied": "Copied",
   "copy.failed": "Couldn't copy",
   "copy.failedAnnounce": "Try again.",
@@ -93,13 +104,20 @@ const COPY = {
   "share.link": "Invite link",
   "share.linkLife": "Never expires.",
   "share.copyLink": "Copy invite link",
-  "share.share": "Share invite",
   "share.close": "Open the lobby",
   "link.copy": "Copy personal link",
   "link.share": "Share personal link",
   "saveLink.title": "Save your personal link",
   "saveLink.body": "It brings you back to this seat if this browser forgets you. Keep it to yourself.",
   "saveLink.continue": "Continue",
+  "result.title": "Round {n}: \"{text}\"",
+  "result.winner": "Winner: {name} with \"{card}\"",
+  "result.alsoPlayed": "Also played",
+  "result.satOut": "Sat out",
+  "result.label": "Round result",
+  "result.more": "More from this round",
+  "result.loading": "Loading the round result",
+  "result.play": "{name}: {text}",
   "write.primerTitle": "How a round works",
   "write.primerJudge": "The judge flips a green adjective.",
   "write.primerPlay": "Everyone else plays the red noun that fits best.",
@@ -113,5 +131,8 @@ const COPY = {
 /** The raw catalogue, for tests that check its keys outside `h()`'s type. */
 export { COPY as LAZY_COPY };
 
+export type LazyKey = keyof typeof COPY;
+
 /** Lazy routes' `t()`: same shape and format, their own catalogue. */
-export const h = (key: keyof typeof COPY, params?: Record<string, string | number>): string => format(COPY[key], params);
+export const h = (key: LazyKey, params?: Record<string, string | number>): string => format(COPY[key], params);
+export const packLabel = (pack: string): string => h(pack === "family" ? "settings.packFamily" : pack === "adult" ? "settings.packAdult" : "settings.packUnknown");

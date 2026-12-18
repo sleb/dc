@@ -1,6 +1,6 @@
 // The `/g/:id*` routes' screens by session status, then by view (LLD 7 sections 3.2 and 7.1).
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, Redirect } from "wouter";
+import { Link } from "wouter";
 import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
 import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
@@ -31,7 +31,6 @@ import { Submitted } from "./Submitted";
 import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
 import { Standings } from "./standings";
-import { TalkPicker } from "./TalkPicker";
 import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
@@ -42,7 +41,7 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
   const game = useContext(GameContext);
   const host = view?.kind === "live" && (view.audience === "host" || (view.audience === "player" && view.you.isHost));
   return (
-    <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4">
+    <div data-game-status className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
       {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
@@ -52,6 +51,12 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
 
 /** The screens that also mount the result panel (LLD 7 section 7.1); the table is `SCREEN_MAP`'s decision (6.8). */
 const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
+/** #206: on compact phone/landscape layouts the Play-only bar is the sticky bottom region; desktop keeps the stacked region. */
+const COMPACT_BAR_QUERY = "(max-width: 639px), (orientation: landscape) and (max-height: 500px)";
+const activeConfirmBar = (root: HTMLElement, compact: boolean): HTMLElement | null => {
+  if (compact) return root.querySelector<HTMLElement>("[data-confirm-bar]");
+  return root.querySelector<HTMLElement>("[data-confirm-region]") ?? root.querySelector<HTMLElement>("[data-confirm-bar]");
+};
 
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
@@ -97,29 +102,50 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
-  // LLD 7 section 7.1: re-query on the screen key, then follow the bar with a ResizeObserver and on scroll so a wrapped
-  // confirm label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the rest. Layout effect so the inset
-  // is right before the new screen paints.
+  // LLD 7 section 7.1 / 7.1a (#206): re-query on the screen key and when the compact media query changes, then follow the
+  // active sticky bar (the desktop stacked confirm region or the compact Play-only bar) with a ResizeObserver and on scroll
+  // so a wrapped label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the
+  // rest; layout effect so the inset is right before the new screen paints.
   useLayoutEffect(() => {
-    const bar = barAnchor.current?.parentElement?.querySelector<HTMLElement>("[data-confirm-bar]") ?? null;
-    if (bar === null) {
+    const anchor = barAnchor.current?.parentElement ?? null;
+    if (anchor === null) {
       setBarInset(0);
       return;
     }
-    // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): that covers the screen's
-    // bottom padding under a short screen's bar and the in-flow bar of a plays-first screen, which is not on the bottom edge
-    // and moves on scroll. A bar scrolled into the top half leaves the toast on the bottom edge (its cap is under half).
-    const measure = () => {
-      const box = bar.getBoundingClientRect();
-      setBarInset(box.bottom < innerHeight / 2 ? 0 : Math.ceil(innerHeight - box.top));
+    const media = typeof window.matchMedia === "function" ? window.matchMedia(COMPACT_BAR_QUERY) : null;
+    let observer: ResizeObserver | null = null;
+    let measure = () => {};
+    const bind = () => {
+      observer?.disconnect();
+      observer = null;
+      removeEventListener("scroll", measure);
+      measure = () => {};
+      const bar = activeConfirmBar(anchor, media?.matches ?? false);
+      if (bar === null) {
+        setBarInset(0);
+        return;
+      }
+      // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): that covers the
+      // screen's bottom padding under a short screen's bar and the in-flow bar of a plays-first screen, which is not on the
+      // bottom edge and moves on scroll. A bar scrolled into the top half leaves the toast on the bottom edge (its cap is
+      // under half).
+      measure = () => {
+        const box = bar.getBoundingClientRect();
+        setBarInset(box.bottom < innerHeight / 2 ? 0 : Math.ceil(innerHeight - box.top));
+      };
+      measure();
+      observer = new ResizeObserver(measure);
+      observer.observe(bar);
+      // No resize listener: a width change resizes the bar, and a height-only change leaves a sticky bar's inset as it was.
+      // Crossing the compact breakpoint swaps which element is active, so that media query's change event re-binds.
+      addEventListener("scroll", measure);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(bar);
-    // No resize listener: a width change resizes the bar, and a height-only change leaves a sticky bar's inset as it was.
-    addEventListener("scroll", measure);
+    bind();
+    const onMediaChange = () => bind();
+    media?.addEventListener("change", onMediaChange);
     return () => {
-      observer.disconnect();
+      media?.removeEventListener("change", onMediaChange);
+      observer?.disconnect();
       removeEventListener("scroll", measure);
     };
   }, [key]);
@@ -171,21 +197,28 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // #204: the talk trigger shares the strip's row, after it in DOM and Tab order; TalkPicker renders nothing where talk is off.
   const header = view?.kind === "live" ? (
     <div className="flex flex-wrap items-center justify-between gap-x-2">
-      <Standings view={view} />
-      <TalkPicker key={`${key}:${talkKey}`} />
+      <Standings view={view} className="flex-1 min-w-0" />
+      <Suspense fallback={null}><TalkPicker key={`${key}:${talkKey}`} /></Suspense>
     </div>
   ) : undefined;
   const table = mode === "table" || (mode === "board-if-view" && view !== null);
   // With a table, the game body is at least the viewport tall and the scene fills it, so the screen's sticky confirm bar sits
   // on the viewport's bottom edge even when the screen is short (#202 fix).
   const fill = table && view?.kind === "live";
-  return (
-    <div className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
+  // #206: on table live screens the status row and notices ride the scene's top-chrome slot (inside the header cell);
+  // non-table screens keep them standalone before the scene wrapper.
+  const chrome = (
+    <>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
       <DepartureNotice gameId={gameId} />
+    </>
+  );
+  return (
+    <div className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
+      {!table && chrome}
       <div hidden ref={barAnchor} />
-      <TableScene header={header} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
+      <TableScene header={header} chrome={table ? chrome : undefined} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <Suspense fallback={null}><ResultPanel bottomInset={barInset} onShown={onShown} /></Suspense>}
     </div>
   );
@@ -227,20 +260,11 @@ export function Game({ gameId }: { gameId: string }) {
   );
 }
 
-// The Me screen, its result toast (Me exports ResultPanel) and the game sheets are their own chunks, like History and the
-// host screens: no first paint needs them (LLD 7 section 10.1). The toast's null fallback matches its hidden-until-seen state.
+// The Me screen (its route wrapper is in `./Me` too), its result toast (Me exports ResultPanel), the game sheets and the
+// table-talk picker (Sheets exports both) are their own chunks, like History and the host screens: no first paint needs them
+// (LLD 7 section 10.1). The toast's and picker's null fallbacks hold their layout slots until the chunk resolves.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
-const MeLive = lazy(() => import("./Me").then((m) => ({ default: m.MeLive })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
-
-export function Me({ gameId }: { gameId: string }) {
-  const s = useOpenSession(gameId);
-  const game = useContext(GameContext);
-  if (!s || s.status === "resolving" || s.status === "redeeming" || (s.status === "live" && !game))
-    return (
-      <Screen id="me">
-        <Loading />
-      </Screen>
-    );
-  return s.status === "live" ? <Suspense fallback={<Loading />}><MeLive gameId={gameId} /></Suspense> : <Redirect to={`/g/${gameId}`} replace />;
-}
+// The table-talk trigger rides the existing lazy Sheets chunk (no new dynamic entry), mounted with a null fallback like the
+// result toast: the header holds its place and the trigger appears once the chunk resolves.
+const TalkPicker = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkPicker })));

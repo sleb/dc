@@ -16,6 +16,7 @@
   --color-felt: #2f6b4a;
   --color-felt-edge: #143626;
   --color-tile: #f5f1e6;
+  --color-hud-score: #1b6b3a;
   --color-tile-frame: #1a1a1a;
   --color-ring-v: #000000;
   --color-ring-j: #110033;
@@ -41,6 +42,7 @@
     --color-tile-frame: #f2f2ee;
     --color-ring-v: #ffffff;
     --color-ring-j: #ffcc66;
+    --color-hud-score: #8fd3a7;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -57,6 +59,7 @@
       --color-tile-frame: #f2f2ee;
       --color-ring-v: #ffffff;
       --color-ring-j: #ffcc66;
+      --color-hud-score: #8fd3a7;
       color-scheme: dark;
     }
   }
@@ -71,6 +74,21 @@
 }
 
 @layer components {
+  /* Standings HUD band (#207, LLD 7 sections 7.1a and 9.1): tinted band with the three visible one-line slots (6 by 4 px
+     padding, nowrap); Game grows it beside the talk trigger, Me keeps it a plain block. 11 px labels / 13 px values are the
+     explicit HUD exception. */
+  .hud {
+    padding: 6px 4px;
+    font: 700 11px ui-monospace, Menlo, monospace;
+    white-space: nowrap;
+  }
+  .hud b {
+    font-size: 13px;
+    color: var(--color-fg);
+  }
+  [data-standings-slot="you"] b {
+    color: var(--color-hud-score);
+  }
   /* The square table box width (#195, LLD 7 section 7.1a): floor 360 px, cap 480 px, 16 px preferred side gutters. */
   .tbl {
     width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem));
@@ -187,5 +205,90 @@
     .avatar-toss {
       animation: none !important;
     }
+  }
+}
+
+
+/* #206: compact pitch dock and Play-only sticky bar on phones (portrait 390 px and short landscape). The region stops
+   being a sticky box (display: contents) so the dock sits in normal flow after the hand row while the Play-only bar is
+   the sticky bottom bar, keeping the safe-area padding. Desktop keeps the stacked 192 px region. */
+@media (max-width: 639px), (orientation: landscape) and (max-height: 500px) {
+  [data-confirm-region] {
+    display: contents;
+  }
+  [data-confirm-region] [data-confirm-bar] {
+    margin-top: auto;
+    background-color: var(--color-bg);
+    padding-top: 12px;
+    padding-bottom: max(env(safe-area-inset-bottom), 12px);
+  }
+}
+
+/* #206: short landscape (Chromium 844x390): the header cell with its top chrome moves into column 1 row 1, the screen
+   into column 1 row 2, and the 360 px table column into column 2 spanning both rows anchored at the top. Screen padding
+   and gaps shrink so a hand card sits above the compact Play bar at scroll 0; the dock lays label/input/counter on one
+   line with the hint still described (visually hidden). */
+@media (orientation: landscape) and (max-height: 500px) {
+  [data-table-scene] {
+    grid-template-columns: minmax(0, 1fr) 22.5rem;
+    grid-template-rows: auto auto 1fr;
+  }
+  [data-table-scene] > [data-scene-header] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  [data-table-scene] > [data-banner="spectating"] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  [data-table-scene] > [data-screen-wrap] {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  [data-table-scene] > .tbl {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: start;
+  }
+  [data-update-banner] {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  [data-table-scene] [data-screen] {
+    padding: 0.25rem;
+    gap: 0.25rem;
+  }
+  [data-pitch-dock] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.5rem;
+    row-gap: 0;
+  }
+  [data-pitch-dock] > label {
+    grid-column: 1;
+    grid-row: 1;
+    white-space: nowrap;
+  }
+  [data-pitch-dock] > input {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+  [data-pitch-dock] > [data-pitch-count] {
+    grid-column: 3;
+    grid-row: 1;
+    white-space: nowrap;
+  }
+  [data-pitch-dock] > [data-pitch-hint] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 }

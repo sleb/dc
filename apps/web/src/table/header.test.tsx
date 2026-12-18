@@ -31,6 +31,9 @@ async function render(name: string | null, doc?: ViewDocLoose) {
 const renderTable = (o: TableViewOptions) => render(null, tableView(o));
 const blocks = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-standings]")];
 const strip = (c: HTMLElement) => c.querySelector("[data-standings-strip]")?.textContent ?? "";
+const hud = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-standings-hud]");
+const slot = (c: HTMLElement, key: "round" | "target" | "you") => hud(c)?.querySelector(`[data-standings-slot="${key}"]`)?.textContent ?? null;
+const tokens = (el: Element | null) => el?.className.split(/\s+/).filter(Boolean) ?? [];
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 const SCENES: Array<[string, string]> = [
@@ -105,6 +108,47 @@ describe("one standings mount in the header (H1)", () => {
     loading.unmount();
     const departed = await render("departed__left");
     expect(blocks(departed.container)).toHaveLength(0);
+  });
+});
+
+// V2 (#207): the HUD band sits inside the px-4 header slot, grows in Game's header row beside the talk trigger, and stays
+// a plain block on Me (no vertical stretch in Me's flex-col).
+describe("the HUD band extent in the header (#207, V2)", () => {
+  test("the band is inside the px-4 header slot with an aria-hidden three-slot HUD beside the accessible strip", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    const c = v.container;
+    const block = blocks(c)[0]!;
+    const slotEl = block.closest<HTMLElement>("[data-scene-header-slot]");
+    expect(slotEl).not.toBeNull();
+    expect(tokens(slotEl)).toContain("px-4");
+    expect(block.closest("[data-scene-header]")).not.toBeNull();
+    expect(block.querySelector("p[data-standings-strip]")!.className.split(/\s+/)).toContain("sr-only");
+    expect(hud(c)!.getAttribute("aria-hidden")).toBe("true");
+    expect([slot(c, "round"), slot(c, "target"), slot(c, "you")]).toEqual(["Round 2", "First to 8", "You 0 of 8"]);
+  });
+
+  test("on Game the band grows (flex-1 min-w-0) in the flex header row before the talk trigger", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    const c = v.container;
+    const block = blocks(c)[0]!;
+    const talk = c.querySelector("[data-talk-trigger]")!;
+    const row = block.parentElement!;
+    expect(row.contains(talk)).toBe(true);
+    expect(tokens(row)).toContain("flex");
+    expect(tokens(row)).toContain("items-center");
+    expect(tokens(block)).toContain("flex-1");
+    expect(tokens(block)).toContain("min-w-0");
+    expect(before(block, talk)).toBe(true);
+    expect(block.closest("[data-talk-picker]")).toBeNull();
+  });
+
+  test("on Me the band is a plain block: no flex-growing class", async () => {
+    const v = await renderGame(<MeLive gameId={G} />, "lobby__player", { fake: fakeServices(), path: `/g/${G}/me` });
+    const block = blocks(v.container)[0]!;
+    expect(tokens(block)).not.toContain("flex-1");
+    expect(tokens(block)).not.toContain("grow");
+    expect(tokens(block)).not.toContain("min-w-0");
+    expect([slot(v.container, "round"), slot(v.container, "target"), slot(v.container, "you")]).toEqual(["", "First to 8", "You 0 of 8"]);
   });
 });
 

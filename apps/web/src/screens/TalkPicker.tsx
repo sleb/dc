@@ -1,6 +1,7 @@
 import { TALK_EMOTES, type TalkEmoteId } from "@dc/contracts";
 import { useEffect, useState } from "react";
 import { useGame } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Button, Dialog } from "../ui/kit";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -36,14 +37,14 @@ export function TalkPicker() {
   return (
     <div data-talk-picker className="contents">
       <Button data-talk-trigger look="ghost" disabled={!canOpen || locked} onClick={() => canOpen && setOpen(true)}>
-        {own === null ? t("talk.trigger") : t("talk.said", { emote: own })}
+        {own === null ? h("talk.trigger") : h("talk.said", { emote: own })}
       </Button>
       <div className="w-full">
         <SlotStatus slot="talk" />
         {error}
       </div>
       {open && canOpen && (
-        <Dialog title={t("talk.trigger")} onClose={() => setOpen(false)}>
+        <Dialog title={h("talk.trigger")} onClose={() => setOpen(false)}>
           <div className="grid grid-cols-2 gap-2">
             {TALK_EMOTES.map((emote) => (
               <Button key={emote} data-talk-emote={emote} onClick={() => choose(emote)}>{emote}</Button>

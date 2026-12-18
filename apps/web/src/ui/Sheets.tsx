@@ -2,9 +2,14 @@ import { useEffect, useState } from "react";
 import { useServices } from "../app/services";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
-import { closeSheet, useSheet } from "../lib/uiStore";
+import { useStore } from "../lib/store";
+import { uiStore } from "../lib/uiStore";
 import { CopyButton } from "./CopyButton";
 import { Button, Dialog, Note } from "./kit";
+
+// The close/read helpers live in this lazy chunk so the entry keeps only the shared store and openSheet (LLD 7 section 10.1).
+const closeSheet = (): void => uiStore.set({ sheet: null });
+const useSheet = () => useStore(uiStore, (s) => s.sheet);
 
 /** The share and save-your-link sheets of one game (LLD 7 sections 6.1 and 7.4). */
 export function GameSheets({ gameId }: { gameId: string }) {
@@ -24,7 +29,7 @@ export function ShareSheet({ gameId, roomCode, onClose = closeSheet }: { gameId:
       <p>{h("share.link")} <span className="break-all">{url}</span></p>
       <Note>{h("share.linkLife")}</Note>
       <CopyButton text={url} label={h("share.copyLink")} />
-      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{h("share.share")}</Button>}
+      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{t("share.share")}</Button>}
       <Button look="ghost" onClick={onClose}>{h("share.close")}</Button>
     </Dialog>
   );
@@ -61,5 +66,7 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
   );
 }
 
-/** The writing primer rides this lazy chunk like the sheets (LLD 7 section 10.1); Write mounts it through Suspense. */
+/** The writing primer and the table-talk picker ride this lazy chunk like the sheets (LLD 7 section 10.1); Write and
+ * GameBody mount them through null Suspense fallbacks. */
 export { WritingPrimer } from "../screens/writingPrimer";
+export { TalkPicker } from "../screens/TalkPicker";

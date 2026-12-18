@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { GameViewLoose, ViewDocLoose } from "@dc/contracts";
+import { TEXT_LIMITS, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
@@ -9,7 +9,7 @@ import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "./Game";
 
-// 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch field in the confirm bar,
+// 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch dock above the Play bar (#206),
 // NOT_IN_HAND, and the structural invariants the 6.6 skip handler and the card flights must keep.
 beforeEach(resetSessions);
 
@@ -112,23 +112,51 @@ describe("Hand play (HT3)", () => {
   });
 });
 
-describe("Hand pitch in the confirm bar (HT4, HT10)", () => {
-  test("HT4 the pitch field, hint and counter sit in the bar before Play; pitch off: none", async () => {
+describe("Hand pitch in the dock (HT4, HT10)", () => {
+  test("HT4 the pitch dock sits after the hand and before the Play-only bar; over-limit blocks Play from the dock; pitch off: none", async () => {
     const v = await open();
-    const bar = v.container.querySelector("[data-confirm-bar]")!;
-    const field = v.getByLabelText(/^pitch/i);
-    expect(bar.contains(field)).toBe(true);
-    expect(bar.textContent).toContain("Don't say whose card it is");
-    expect(bar.querySelector("[data-pitch-count]")).not.toBeNull();
+    const c = v.container;
+    const after = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const group = c.querySelector("[role='radiogroup']")!;
+    const dock = c.querySelector("[data-pitch-dock]")!;
+    const bar = c.querySelector("[data-confirm-bar]")!;
+    expect(dock).not.toBeNull();
+    expect(bar).not.toBeNull();
+    expect(after(group, dock), "dock after the hand row").toBe(true);
+    expect(after(dock, bar), "dock before the Play bar").toBe(true);
+    const field = v.getByLabelText(/^pitch/i) as HTMLInputElement;
+    expect(dock.contains(field), "field inside the dock").toBe(true);
+    expect(dock.querySelector(`label[for="${field.id}"]`), "label in the dock for the field").not.toBeNull();
+    expect(dock.textContent).toContain("Don't say whose card it is");
+    const count = dock.querySelector("[data-pitch-count]")!;
+    expect(count).not.toBeNull();
+    const describedBy = field.getAttribute("aria-describedby");
+    expect(describedBy, "input named the hint and counter").not.toBeNull();
+    const described = describedBy!.split(/\s+/).filter(Boolean);
+    expect(described).toHaveLength(2);
+    expect(described).toContain(count.id);
+    const hint = dock.querySelector(`#${described.find((id) => id !== count.id)}`);
+    expect(hint?.textContent).toContain("Don't say whose card it is");
+    // The Play bar is Play + slot status only: no pitch input, hint or counter.
+    expect(bar.querySelector("input")).toBeNull();
+    expect(bar.querySelector("[data-pitch-count]")).toBeNull();
+    expect(bar.textContent).not.toContain("Don't say whose card it is");
     const play = bar.querySelector("button")!;
-    expect(Boolean(field.compareDocumentPosition(play) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(play.textContent).toMatch(/^Play/);
+    expect(bar.querySelectorAll("button")).toHaveLength(1);
+    // Over-limit pitch in the dock disables Play.
+    await act(async () => radios(v)[0]!.click());
+    await act(async () => void fireEvent.change(v.getByLabelText(/^pitch/i), { target: { value: "x".repeat(TEXT_LIMITS.pitch + 1) } }));
+    expect((v.getByRole("button", { name: /^Play "/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(dock.querySelector("[data-pitch-count]")!.className).toContain("text-danger");
     const view = parsed(FIXTURE).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     await v.push({ ...parsed(FIXTURE), view: { ...view, version: view.version + 1, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: false } } } } as ViewDocLoose);
-    expect(v.container.querySelector("[data-confirm-bar] input")).toBeNull();
+    expect(c.querySelector("[data-pitch-dock]")).toBeNull();
+    expect(c.querySelector("[data-confirm-bar] input")).toBeNull();
     expect(v.queryByLabelText(/pitch/i)).toBeNull();
   });
 
-  test("HT10 DOM order: the green line (#205), hand, confirm bar, then the seats last; one main inside the scene", async () => {
+  test("HT10 DOM order: the green line (#205), hand radiogroup, pitch dock, Play confirm bar, then the seats last; one main inside the scene", async () => {
     const v = await open();
     const c = v.container;
     const scene = c.querySelector("[data-table-scene]")!;
@@ -136,10 +164,12 @@ describe("Hand pitch in the confirm bar (HT4, HT10)", () => {
     expect(c.querySelectorAll("main")).toHaveLength(1);
     const green = c.querySelector("[data-screen] [data-green-line]")!;
     const group = c.querySelector("[role='radiogroup']")!;
+    const dock = c.querySelector("[data-pitch-dock]")!;
     const bar = c.querySelector("[data-confirm-bar]")!;
     const seats = c.querySelector("ol[aria-label='Seats at the table']")!;
+    expect(dock).not.toBeNull();
     const after = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(after(green, group) && after(group, bar) && after(bar, seats)).toBe(true);
+    expect(after(green, group) && after(group, dock) && after(dock, bar) && after(bar, seats)).toBe(true);
   });
 });
 

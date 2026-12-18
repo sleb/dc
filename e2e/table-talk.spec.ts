@@ -181,10 +181,11 @@ test("V7 compact plates carry talk text, title and pass axe in both themes", asy
   await scan(page, "compact table talk");
 });
 
-// #204 E1 and S1 (LLD 7 sections 7.1a and 7.3): the trigger is a compact control beside the standings strip, above the felt,
-// at 390x844 (the phone project) and 1280x800 (the desktop project), on the write, hand and judgeReveal screens (judgeReveal
-// is plays-first: the strip row stays above the plays and the felt). The hand and judgeReveal screenshots at each size are
-// attached to the report for the slice gate's eye check. The round setup is `fold.ts`'s.
+// #204 E1 and S1 (LLD 7 sections 7.1a and 7.3): the trigger is a compact control beside the standings HUD band, above the
+// felt, at 390x844 (the phone project) and 1280x800 (the desktop project), on the write, hand and judgeReveal screens
+// (judgeReveal is plays-first: the band row stays above the plays and the felt; #207 the geometry reads the visible band, never
+// the clipped sr-only line). The hand and judgeReveal screenshots at each size are attached to the report for the slice
+// gate's eye check. The round setup is `fold.ts`'s.
 test("E1 the talk trigger is a compact 44 px control on the strip row, above the felt", async ({ page, device }, testInfo) => {
   const size = testInfo.project.name === "pixel" ? PHONE : { width: 1280, height: 800 };
   const besideStrip = async (p: Page, label: string): Promise<void> => {
@@ -196,7 +197,7 @@ test("E1 the talk trigger is a compact 44 px control on the strip row, above the
         const b = document.querySelector(sel)!.getBoundingClientRect();
         return { top: b.top, bottom: b.bottom, width: b.width, height: b.height };
       };
-      return { trigger: box("[data-talk-trigger]"), strip: box("[data-standings-strip]"), felt: box("[data-felt]"), vw: window.innerWidth };
+      return { trigger: box("[data-talk-trigger]"), strip: box("[data-standings-hud]"), felt: box("[data-felt]"), vw: window.innerWidth };
     });
     const at = `${label} at ${size.width}: ${JSON.stringify(Object.fromEntries(Object.entries(g).map(([k, v]) => [k, typeof v === "number" ? v : Object.values(v).map(Math.round)])))}`;
     expect(g.trigger.width, `${at} trigger width`).toBeGreaterThanOrEqual(44);

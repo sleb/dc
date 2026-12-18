@@ -100,16 +100,16 @@ describe("web build", () => {
     expect(manifest["start_url"]).toBe("/");
   }, SLOW);
 
-  // LLD 7 section 10.1, WC16 (B1, V6/V7): the prompts, primer copy and result toast are lazy chunks, absent from the entry
-  // and under 60 KB gzip.
-  test("V6/V7 the prompts, primer copy and result toast are lazy chunks, absent from the entry and under 60 KB gzip", async () => {
+  // LLD 7 section 10.1, WC16 (B1, V6/V7): the prompts, primer copy, table-talk picker/copy and result toast are lazy
+  // chunks, absent from the entry and under 60 KB gzip.
+  test("V6/V7 the prompts, primer copy, table-talk picker/copy and result toast are lazy chunks, absent from the entry and under 60 KB gzip", async () => {
     const b = await build("staging");
     expect({ code: b.code, log: b.code === 0 ? "" : b.log }).toEqual({ code: 0, log: "" });
     const html = await readFile(join(b.out, "index.html"), "utf8");
     const files = await readdir(b.out, { recursive: true, withFileTypes: true });
     const js = files.filter((f) => f.isFile() && f.name.endsWith(".js")).map((f) => join(f.parentPath, f.name));
     const chunks = await Promise.all(js.map(async (file) => ({ file, text: await readFile(file, "utf8") })));
-    for (const marker of ["A surprisingly aggressive pigeon", "How a round works", "data-result-more"]) {
+    for (const marker of ["A surprisingly aggressive pigeon", "How a round works", "Say something", "data-talk-picker", "data-result-more"]) {
       const chunk = chunks.find((c) => c.text.includes(marker));
       expect(chunk, marker).toBeDefined();
       // The entry is what `index.html` references; none of these lazy chunks may be one of those files.

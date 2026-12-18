@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { scan } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
 import { createGame, dismissResult, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 
@@ -210,4 +211,123 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
     await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
     await expect(ended).toContainText(/\d+ rounds? played/);
   }
+});
+
+// PB1 (#208; LLD 7 sections 7.1, 7.1a, 7.2, 9.1, 9.2 and 11.2): the pause reason is a tinted banner with a decorative
+// aria-hidden pause glyph in the danger colour, the #129 reason lines in order with the first bold, and on Paused only a
+// "Share invite" action inside the banner when the count line applies, opening the existing ShareSheet. When a writing late
+// joiner covers `needed` the count line and Share invite go; no live region, no sideways scroll, axe in light and dark, and
+// viewport screenshots at 390x844 and 1280x800.
+test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share threshold, axe and screenshots (#208)", async ({ page, device }, testInfo) => {
+  test.setTimeout(300_000);
+  const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+  const [ana, sam] = [await device(), await device()];
+  const { gameId, code } = await playingRound([page, ana, sam]);
+  await page.setViewportSize(size);
+  await leaveGame(sam);
+  const paused = page.locator('[data-screen="paused"]');
+  await expect(paused).toBeVisible({ timeout: 30_000 });
+  const banner = paused.locator("[data-pause-banner]");
+  await expect(banner).toBeVisible({ timeout: 10_000 });
+  await expect(banner).toHaveClass(/bg-tile/);
+  await expect(banner).toHaveClass(/border-muted/);
+
+  // The banner paints the tile surface, muted border and danger glyph in both schemes.
+  for (const [scheme, colors] of [
+    ["light", { bg: "rgb(245, 241, 230)", border: "rgb(92, 92, 87)", glyph: "rgb(179, 38, 30)" }],
+    ["dark", { bg: "rgb(27, 27, 24)", border: "rgb(180, 180, 174)", glyph: "rgb(255, 180, 171)" }],
+  ] as const) {
+    await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const actual = await banner.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const glyph = el.querySelector("[data-pause-glyph]");
+      return { bg: style.backgroundColor, border: style.borderTopColor, glyph: glyph === null ? null : getComputedStyle(glyph).color };
+    });
+    expect(actual, `pause banner colours (${scheme})`).toEqual(colors);
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+
+  const structure = await paused.evaluate((main) => {
+    const line = [...main.querySelectorAll("p")].find((p) => p.textContent === "Game paused") ?? null;
+    const banner = main.querySelector<HTMLElement>("[data-pause-banner]");
+    const glyph = banner?.querySelector("[data-pause-glyph]") ?? null;
+    const first = banner?.querySelector("p") ?? null;
+    const strong = first?.querySelector("strong") ?? null;
+    return {
+      pausedBefore: line !== null && banner !== null && Boolean(line.compareDocumentPosition(banner) & 4) && line.getBoundingClientRect().bottom <= banner.getBoundingClientRect().top + 1,
+      pausedOutsideBanner: line !== null && banner !== null && !banner.contains(line),
+      glyphTag: glyph?.tagName.toLowerCase() ?? null,
+      glyphHidden: glyph?.getAttribute("aria-hidden") ?? null,
+      glyphFocusable: glyph?.getAttribute("focusable") ?? null,
+      glyphText: glyph?.textContent ?? null,
+      glyphTabindex: glyph?.getAttribute("tabindex") ?? null,
+      paragraphs: banner === null ? [] : [...banner.querySelectorAll("p")].map((p) => p.textContent),
+      firstBold: first?.firstElementChild?.tagName === "STRONG" && strong?.textContent === first.textContent,
+      noLive: banner !== null && !banner.matches("[aria-live], [role='status'], [role='alert'], [role='log']") && banner.querySelector("[aria-live], [role='status'], [role='alert'], [role='log']") === null,
+    };
+  });
+  expect(structure.pausedBefore, "Game paused sits above the banner").toBe(true);
+  expect(structure.pausedOutsideBanner, "Game paused is outside the banner").toBe(true);
+  expect(structure.glyphTag, "pause glyph is an svg").toBe("svg");
+  expect(structure.glyphHidden, "pause glyph is aria-hidden").toBe("true");
+  expect(structure.glyphFocusable, "pause glyph is not focusable").toBe("false");
+  expect(structure.glyphTabindex, "pause glyph has no tab stop").toBeNull();
+  expect(structure.glyphText, "pause glyph contributes no text").toBe("");
+  expect(structure.paragraphs.slice(0, 2), "reason order").toEqual([
+    "Waiting for 1 more player",
+    "The game picks up again once enough players have joined and finished writing. The host can also end it.",
+  ]);
+  expect(structure.firstBold, "first reason line is bold").toBe(true);
+  expect(structure.noLive, "banner adds no live region").toBe(true);
+
+  // With the count line rendered, Share invite is inside the banner, after the resume line, and is the only share control.
+  const share = banner.getByRole("button", { name: "Share invite" });
+  await expect(share).toBeVisible();
+  await expect(paused.getByRole("button", { name: /share/i })).toHaveCount(1);
+  await expect(paused.locator("header").getByRole("button", { name: /share/i })).toHaveCount(0);
+  expect(await paused.evaluate((main) => {
+    const banner = main.querySelector<HTMLElement>("[data-pause-banner]")!;
+    const button = [...banner.querySelectorAll("button")].find((b) => b.textContent === "Share invite") ?? null;
+    const lines = [...banner.querySelectorAll("p")];
+    const last = lines[lines.length - 1] ?? null;
+    return button !== null && last !== null && Boolean(last.compareDocumentPosition(button) & 4) && main.querySelectorAll("button").length === banner.querySelectorAll("button").length;
+  }), "Share invite is the banner's last control and Paused's only button").toBe(true);
+
+  // It opens the existing lazy ShareSheet for this game.
+  await share.click();
+  const sheet = page.getByRole("dialog", { name: "Your game is ready" });
+  await expect(sheet).toBeVisible({ timeout: 10_000 });
+  await expect(sheet).toContainText(code);
+  await expect(sheet).toContainText(`/g/${gameId}`);
+  await sheet.getByRole("button", { name: "Open the lobby" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  await scan(page, `pause banner at ${size.width}x${size.height}`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll on Paused").toBe(true);
+  const countShot = testInfo.outputPath(`pause-banner-${size.width}x${size.height}.png`);
+  await page.screenshot({ path: countShot });
+  await testInfo.attach(`pause banner at ${size.width}x${size.height}`, { path: countShot, contentType: "image/png" });
+
+  // A late joiner writing covers `needed`: the banner waits for them by name, drops the count line and has no Share invite.
+  const noa = await device();
+  await noa.setViewportSize(PHONE);
+  await noa.goto("/");
+  await noa.getByLabel("Room code").fill(code);
+  await noa.getByLabel("Your name").fill("Noa");
+  await noa.getByRole("button", { name: "Join game" }).click();
+  await noa.getByRole("dialog", { name: "Save your personal link" }).getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
+  await expect(noa.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  await expect(banner).toContainText("Waiting for Noa to finish writing", { timeout: 30_000 });
+  await expect(banner.locator("p strong")).toHaveText("Waiting for Noa to finish writing");
+  await expect(banner).not.toContainText("Waiting for 1 more player");
+  await expect(paused.getByRole("button", { name: /share/i })).toHaveCount(0);
+  expect(await paused.evaluate((main) => {
+    const banner = main.querySelector("[data-pause-banner]");
+    return banner !== null && banner.matches("[aria-live], [role='status'], [role='alert'], [role='log']") === false;
+  }), "covered banner is not a live region").toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll when covered").toBe(true);
+  await scan(page, `pause banner covered at ${size.width}x${size.height}`);
+  const coveredShot = testInfo.outputPath(`pause-banner-covered-${size.width}x${size.height}.png`);
+  await page.screenshot({ path: coveredShot });
+  await testInfo.attach(`pause banner covered at ${size.width}x${size.height}`, { path: coveredShot, contentType: "image/png" });
 });

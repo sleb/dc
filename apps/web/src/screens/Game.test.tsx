@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { CommandResponseLoose, GameViewLoose, ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent } from "@testing-library/react";
-import { renderGame } from "../../test/game";
+import { rejection, renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { renderWith } from "../../test/render";
@@ -55,6 +55,83 @@ describe("GameBody", () => {
       expect({ fixture, ahead: ahead.length }).toEqual({ fixture, ahead: 0 });
       v.unmount();
     }
+  });
+
+  // #206 C4 (LLD 7 section 7.1a): on table live screens the status row (with the host's Host console link) and the
+  // command/departure notices sit in the scene header cell above the header row; non-table screens keep standalone chrome.
+  test("C4 table live screens put the status row and notices in the scene header cell above the header, before the felt, screen and seats", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "submitting__host");
+    const c = v.container;
+    const cell = c.querySelector("[data-scene-header]")!;
+    const status = c.querySelector("[data-game-status]")!;
+    const hostLink = v.getByRole("link", { name: "Host console" });
+    const strip = c.querySelector("[data-standings]")!;
+    const talk = c.querySelector("[data-talk-trigger]")!;
+    expect(cell).not.toBeNull();
+    expect(status).not.toBeNull();
+    expect(cell.contains(status)).toBe(true);
+    expect(status.contains(hostLink)).toBe(true);
+    expect(cell.contains(strip)).toBe(true);
+    expect(cell.contains(talk)).toBe(true);
+    // #206 fix: the header cell adds no horizontal padding; the chrome rows keep their own px-4 and the header slot
+    // wrapper supplies the standings/talk px-4, so phone widths get one 16 px gutter, not two.
+    expect(cell.className.split(/\s+/)).not.toContain("px-4");
+    expect(status.className.split(/\s+/)).toContain("px-4");
+    const slot = strip.closest<HTMLElement>("[data-scene-header-slot]");
+    expect(slot).not.toBeNull();
+    expect(slot!.className.split(/\s+/)).toContain("px-4");
+    const after = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(status, strip) && after(strip, talk), "status row before the standings strip and talk trigger").toBe(true);
+    const felt = c.querySelector("[data-felt]")!;
+    const main = c.querySelector("main")!;
+    const seats = c.querySelector("ol[aria-label='Seats at the table']")!;
+    expect(after(talk, felt) && after(felt, main) && after(main, seats)).toBe(true);
+    v.unmount();
+
+    // A departure notice on a live screen is in the same header cell.
+    const fake = fakeServices();
+    fake.remembered.push({ gameId: G, role: "seat", name: "Me", lastOpenedAt: 1, lastSeenResolved: 99, lastWaitingOnMe: false, lastSeenAt: 1 });
+    const dep = await renderGame(<GameBody gameId="g" />, "judging__player-submitter", { fake });
+    await dep.settle();
+    const doc = parsed("judging__player-submitter");
+    const view = doc.view as Extract<GameViewLoose, { kind: "live" }>;
+    const leaver = "p_aaaaaaae";
+    const next = view.players.map((pl) => (pl.id === leaver ? { ...pl, status: "left" as const, departure: { round: 1, withdrawn: true } } : pl));
+    await dep.push({ ...doc, version: 50, view: { ...view, version: 50, players: next } } as ViewDocLoose);
+    await dep.settle();
+    const notice = dep.container.querySelector("[data-departure-notice]")!;
+    expect(notice).not.toBeNull();
+    const depCell = notice.closest("[data-scene-header]")!;
+    expect(depCell).not.toBeNull();
+    expect(depCell.className.split(/\s+/)).not.toContain("px-4");
+    expect(notice.parentElement!.className.split(/\s+/)).toContain("px-4");
+    dep.unmount();
+  });
+
+  test("C4 a command notice on the hand is in the scene header cell", async () => {
+    const hand = await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted", { fake: fakeServices() });
+    await hand.settle();
+    await act(async () => hand.getAllByRole("radio")[0]!.click());
+    await act(async () => hand.getByRole("button", { name: /^Play "/ }).click());
+    await hand.reply(rejection("ALREADY_SUBMITTED"));
+    const commandNotice = hand.container.querySelector("[data-command-notice]")!;
+    expect(commandNotice).not.toBeNull();
+    const handCell = commandNotice.closest("[data-scene-header]")!;
+    expect(handCell).not.toBeNull();
+    expect(handCell.className.split(/\s+/)).not.toContain("px-4");
+    expect(commandNotice.className.split(/\s+/)).toContain("px-4");
+    hand.unmount();
+  });
+
+  test("C4 non-table screens keep the status row standalone, outside any scene header", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "departed__left");
+    expect(v.container.querySelector("[data-table-scene]")).toBeNull();
+    expect(v.container.querySelector("[data-scene-header]")).toBeNull();
+    const status = v.container.querySelector("[data-game-status]")!;
+    expect(status).not.toBeNull();
+    expect(status.closest("[data-screen]")).toBeNull();
+    const main = v.container.querySelector("main")!;
+    expect(Boolean(status.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   test("a skeleton until the first view, with a retry card after 10 s", async () => {
@@ -203,51 +280,103 @@ describe("GameBody", () => {
     expect(region()?.textContent).toBe("");
   });
 
-  // V2 (#115 cross-step review): GameBody measures the live confirm bar with a ResizeObserver and on scroll and feeds the
-  // toast's inset, so a wrapped label, the slot status or an in-flow bar cannot be covered. Re-queried on the screen key, 0
-  // when there is no bar.
-  test("T7/V2 the toast inset follows the confirm bar's measured top and re-queries it", async () => {
-    const realResizeObserver = globalThis.ResizeObserver;
-    class FakeResizeObserver {
-      static all: FakeResizeObserver[] = [];
-      observed: Element[] = [];
-      constructor(readonly cb: ResizeObserverCallback) {
-        FakeResizeObserver.all.push(this);
-      }
-      observe(el: Element) {
-        this.observed.push(el);
-      }
-      unobserve() {}
-      disconnect() {}
-      fire() {
-        this.cb([], this as unknown as ResizeObserver);
-      }
+  // V2 (#115 cross-step review; #206 compact bar): GameBody measures the active sticky bar with a ResizeObserver and on
+  // scroll and feeds the toast's inset: the stacked confirm region on desktop, the Play-only bar under the compact media
+  // rule; re-queried on the screen key, 0 when there is no bar.
+  class FakeResizeObserver {
+    static all: FakeResizeObserver[] = [];
+    observed: Element[] = [];
+    disconnected = false;
+    constructor(readonly cb: ResizeObserverCallback) {
+      FakeResizeObserver.all.push(this);
     }
+    observe(el: Element) {
+      this.observed.push(el);
+    }
+    unobserve() {}
+    disconnect() {
+      this.disconnected = true;
+    }
+    fire() {
+      this.cb([], this as unknown as ResizeObserver);
+    }
+  }
+  const COMPACT_QUERY = "(max-width: 639px), (orientation: landscape) and (max-height: 500px)";
+  const stubCompact = (compact: boolean) => {
+    const real = window.matchMedia;
+    (window as unknown as { matchMedia: typeof window.matchMedia }).matchMedia = ((query: string) => ({
+      matches: compact && query === COMPACT_QUERY,
+      media: query,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent() { return false; },
+    })) as unknown as typeof window.matchMedia;
+    return () => { window.matchMedia = real; };
+  };
+  /** A matchMedia stub whose compact breakpoint can be crossed, firing `change` on its MediaQueryList like the browser. */
+  const controllableCompact = (initial: boolean) => {
+    const real = window.matchMedia;
+    let compact = initial;
+    const lists: Array<{ query: string; cbs: Set<() => void> }> = [];
+    (window as unknown as { matchMedia: typeof window.matchMedia }).matchMedia = ((query: string) => {
+      const entry = { query, cbs: new Set<() => void>() };
+      lists.push(entry);
+      return {
+        get matches() { return query === COMPACT_QUERY ? compact : false; },
+        media: query,
+        onchange: null,
+        addEventListener(type: string, cb: () => void) { if (type === "change") entry.cbs.add(cb); },
+        removeEventListener(type: string, cb: () => void) { if (type === "change") entry.cbs.delete(cb); },
+        addListener() {},
+        removeListener() {},
+        dispatchEvent() { return false; },
+      };
+    }) as unknown as typeof window.matchMedia;
+    return {
+      set(next: boolean) {
+        compact = next;
+        for (const entry of lists) if (entry.query === COMPACT_QUERY) for (const cb of [...entry.cbs]) cb();
+      },
+      listeners: () => lists.reduce((n, entry) => n + (entry.query === COMPACT_QUERY ? entry.cbs.size : 0), 0),
+      restore: () => { window.matchMedia = real; },
+    };
+  };
+
+  test("T7/V2 desktop measures the stacked confirm region's top and re-queries it", async () => {
+    const realResizeObserver = globalThis.ResizeObserver;
+    const restoreMedia = stubCompact(false);
     globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    FakeResizeObserver.all = [];
     try {
       const v = await renderGame(<GameBody gameId="g" />, "submitting__player-unsubmitted", { fake: fakeServices() });
       await v.settle();
       await act(async () => (v.f.listener("rounds").next(snap(roundDoc(1))), flush()));
+      const region = v.container.querySelector<HTMLElement>("[data-confirm-region]")!;
       const bar = v.container.querySelector<HTMLElement>("[data-confirm-bar]")!;
       const layer = v.container.querySelector<HTMLElement>("[data-result-layer]")!;
+      expect(region).not.toBeNull();
       expect(bar).not.toBeNull();
-      expect(layer).not.toBeNull();
-      const observer = FakeResizeObserver.all.find((o) => o.observed.includes(bar));
+      expect(region.contains(bar)).toBe(true);
+      const observer = FakeResizeObserver.all.find((o) => o.observed.includes(region));
       expect(observer).toBeDefined();
+      expect(FakeResizeObserver.all.some((o) => o.observed.includes(bar))).toBe(false);
 
-      // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): a bar above the screen's
-      // bottom padding, or in flow above the bottom edge on a plays-first screen, holds the toast above it.
+      // The inset is the distance from the viewport's bottom edge to the active bar's real top (#216 review): a bar above
+      // the screen's bottom padding, or in flow above the bottom edge on a plays-first screen, holds the toast above it.
       const h = window.innerHeight;
-      let at = { top: h - 128, bottom: h - 16 };
-      bar.getBoundingClientRect = () => at as DOMRect;
+      let at = { top: h - 128, bottom: h - 16, height: 192 };
+      region.getBoundingClientRect = () => at as DOMRect;
       await act(async () => observer!.fire());
       expect(layer.style.getPropertyValue("--result-inset")).toBe("128px");
       // The bar moves on scroll without resizing, so a scroll re-measures it.
-      at = { top: h - 300, bottom: h - 232 };
+      at = { top: h - 300, bottom: h - 232, height: 192 };
       await act(async () => void window.dispatchEvent(new Event("scroll")));
       expect(layer.style.getPropertyValue("--result-inset")).toBe("300px");
       // A bar scrolled into the top half leaves the toast on the bottom edge, below it, rather than pushed off the top.
-      at = { top: 40, bottom: 108 };
+      at = { top: 40, bottom: 108, height: 192 };
       await act(async () => void window.dispatchEvent(new Event("scroll")));
       expect(layer.style.getPropertyValue("--result-inset")).toBe("0px");
 
@@ -258,6 +387,91 @@ describe("GameBody", () => {
       expect(layer.style.getPropertyValue("--result-inset")).toBe("0px");
     } finally {
       globalThis.ResizeObserver = realResizeObserver;
+      restoreMedia();
+    }
+  });
+
+  test("T7/V2 compact measures the Play-only bar's top, not the wrapped dock region", async () => {
+    const realResizeObserver = globalThis.ResizeObserver;
+    const restoreMedia = stubCompact(true);
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    FakeResizeObserver.all = [];
+    try {
+      const v = await renderGame(<GameBody gameId="g" />, "submitting__player-unsubmitted", { fake: fakeServices() });
+      await v.settle();
+      await act(async () => (v.f.listener("rounds").next(snap(roundDoc(1))), flush()));
+      const region = v.container.querySelector<HTMLElement>("[data-confirm-region]")!;
+      const bar = v.container.querySelector<HTMLElement>("[data-confirm-bar]")!;
+      const layer = v.container.querySelector<HTMLElement>("[data-result-layer]")!;
+      expect(region).not.toBeNull();
+      expect(bar).not.toBeNull();
+      const observer = FakeResizeObserver.all.find((o) => o.observed.includes(bar));
+      expect(observer).toBeDefined();
+      expect(FakeResizeObserver.all.some((o) => o.observed.includes(region))).toBe(false);
+
+      const h = window.innerHeight;
+      let at = { top: h - 84, bottom: h, height: 68 };
+      bar.getBoundingClientRect = () => at as DOMRect;
+      await act(async () => observer!.fire());
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("84px");
+      at = { top: h - 68, bottom: h, height: 68 };
+      await act(async () => void window.dispatchEvent(new Event("scroll")));
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("68px");
+      // The dock above the Play bar sits higher up; measuring it instead would give a much larger inset.
+      region.getBoundingClientRect = () => ({ top: h - 260, bottom: h, height: 0 }) as DOMRect;
+      await act(async () => void window.dispatchEvent(new Event("scroll")));
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("68px");
+    } finally {
+      globalThis.ResizeObserver = realResizeObserver;
+      restoreMedia();
+    }
+  });
+
+  // #206 review: crossing the compact breakpoint swaps which element is the active sticky bar. The layout effect must
+  // re-query when the media query changes (a `change` listener, not a generic resize listener) so desktop -> compact
+  // moves the observer and inset to the Play bar and compact -> desktop returns to the stacked confirm region.
+  test("T7/V2 crossing the compact breakpoint rebinds the observer and re-measures the active bar", async () => {
+    const realResizeObserver = globalThis.ResizeObserver;
+    const media = controllableCompact(false);
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    FakeResizeObserver.all = [];
+    try {
+      const v = await renderGame(<GameBody gameId="g" />, "submitting__player-unsubmitted", { fake: fakeServices() });
+      await v.settle();
+      await act(async () => (v.f.listener("rounds").next(snap(roundDoc(1))), flush()));
+      const region = v.container.querySelector<HTMLElement>("[data-confirm-region]")!;
+      const bar = v.container.querySelector<HTMLElement>("[data-confirm-bar]")!;
+      const layer = v.container.querySelector<HTMLElement>("[data-result-layer]")!;
+      const h = window.innerHeight;
+      region.getBoundingClientRect = () => ({ top: h - 192, bottom: h, height: 192 }) as DOMRect;
+      bar.getBoundingClientRect = () => ({ top: h - 68, bottom: h, height: 68 }) as DOMRect;
+      const desktop = FakeResizeObserver.all.find((o) => o.observed.includes(region));
+      expect(desktop).toBeDefined();
+      await act(async () => desktop!.fire());
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("192px");
+      expect(media.listeners()).toBe(1);
+
+      // Desktop -> compact: the region becomes display: contents, so the observer and measure move to the Play bar.
+      await act(async () => media.set(true));
+      const compact = FakeResizeObserver.all.find((o) => o.observed.includes(bar));
+      expect(compact).toBeDefined();
+      expect(desktop!.disconnected).toBe(true);
+      expect(FakeResizeObserver.all.filter((o) => !o.disconnected).map((o) => o.observed)).toEqual([[bar]]);
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("68px");
+
+      // Compact -> desktop: the measure returns to the stacked region (pitch dock included), not the inner Play bar.
+      await act(async () => media.set(false));
+      expect(compact!.disconnected).toBe(true);
+      expect(FakeResizeObserver.all.filter((o) => !o.disconnected).map((o) => o.observed)).toEqual([[region]]);
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("192px");
+
+      expect(media.listeners()).toBe(1);
+      v.unmount();
+      expect(media.listeners()).toBe(0);
+      expect(FakeResizeObserver.all.filter((o) => !o.disconnected)).toEqual([]);
+    } finally {
+      globalThis.ResizeObserver = realResizeObserver;
+      media.restore();
     }
   });
 
@@ -360,7 +574,7 @@ describe("Game router", () => {
   // C9/§9.2: a route-level announcement while a dialog is open lands in the dialog's region, not the cleared route shell.
   test("C9 a remote announcement while a dialog is open lands in the dialog's region", async () => {
     const v = await renderGame(<Game gameId={G} />, "paused__judge");
-    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Share" })));
+    await act(async () => void fireEvent.click(v.getByRole("button", { name: "Share invite" })));
     const dialog = v.getByRole("dialog");
     const dialogRegion = () => dialog.querySelector('[aria-live="polite"].sr-only');
     const routeRegion = () => [...v.container.querySelectorAll('[aria-live="polite"].sr-only')].find((el) => !el.closest("dialog"));

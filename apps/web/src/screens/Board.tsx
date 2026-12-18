@@ -1,12 +1,13 @@
 // The read-only Board (LLD 7 sections 7.1, 7.2): a spectator or an unseated host after the lobby. No hand, no reveal,
-// no vote and no host controls; the result panel is the same one seated players get. The over base's ResultScene carries
+// no vote and no host controls; in LOBBY it shows the shared static settings chips, and later phases show neither chips
+// nor a pack line. The result panel is the same one seated players get. The over base's ResultScene carries
 // the winner line and final standings, so the Board has no duplicate Winner line (#192).
 import { Link } from "wouter";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, PauseReason, useLiveView } from "./roundUi";
-import { packLine } from "./gameLabels";
+import { SettingsChips } from "./SettingsChips";
 
 export function Board() {
   const view = useLiveView();
@@ -18,7 +19,7 @@ export function Board() {
       {unavailable && <p role="status">{t("round.spectatorOff")}</p>}
       {view && (
         <>
-          {view.phase === "LOBBY" && <p>{packLine(view.settings.pack)}</p>}
+          {view.phase === "LOBBY" && <SettingsChips view={view} />}
           {view.paused && <p>{t("round.paused")}</p>}
           <PauseReason view={view} writer={false} />
           {view.round && (

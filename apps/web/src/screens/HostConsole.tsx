@@ -1,6 +1,6 @@
 // The host console (LLD 7 sections 7.2, 7.4 and 7.5): players with reissue/remove, the live round's reveal/pass controls,
 // lobby settings, remove a table-visible card, End game and the typed Delete game. A seated host reaches it through the
-// lobby and round headers; everyone else is sent back to the game.
+// lobby and round headers; everyone else is sent back to the game. Its lobby pack line and pack labels come from lazyCopy.
 import type { GameViewLoose } from "@dc/contracts";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, Redirect } from "wouter";
@@ -9,14 +9,13 @@ import type { Message } from "../commands/client";
 import { deleteGame, reissueLink, type HostDeps, type HostMessage } from "../commands/host";
 import type { Phase } from "../commands/retry";
 import { GameContext, useGame } from "../game/GameSession";
-import { h } from "../i18n/lazyCopy";
+import { h, packLabel } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
 import { PitchSwitch } from "../ui/PitchSwitch";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { packLine } from "./gameLabels";
 import { useOpenSession } from "./useOpenSession";
 
 type LiveView = Extract<GameViewLoose, { kind: "live" }>;
@@ -181,7 +180,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
       )}
       {live.phase === "LOBBY" ? (
         <section className="flex flex-col gap-2">
-          <p>{packLine(live.settings.pack)}</p>
+          <p>{h("settings.packLine", { pack: packLabel(live.settings.pack) })}</p>
           <label className="flex min-h-11 items-center justify-between gap-3">
             <span>{t("settings.target")}</span>
             <select

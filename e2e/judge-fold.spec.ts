@@ -100,6 +100,7 @@ const box = (page: Page, sel: string): Promise<Box | null> => page.evaluate((s) 
   return r === undefined ? null : { top: r.top, bottom: r.bottom };
 }, sel);
 const HAND_ROW = '[data-screen="hand"] [role="radiogroup"]';
+const PITCH_DOCK = "[data-pitch-dock]";
 const TOAST = "[data-result]";
 
 // #216 review (LLD 7 section 7.1): round 2 at 6 seats, with the round-1 result toast up. E5: Dismissed with the hand row
@@ -132,8 +133,9 @@ test("E5/E6 round 2 at 6 seats: Dismiss leaves no blank band on the hand, and th
   await expect(viewer.locator(TOAST)).toHaveCount(0);
   expect(await box(viewer, HAND_ROW), "Dismiss moves nothing in view").toEqual(before);
   await viewer.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const [row, bar, fits] = await Promise.all([box(viewer, HAND_ROW), box(viewer, CONFIRM_BAR), viewer.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)]);
-  expect(fits || bar!.top - row!.bottom <= 32, `blank band above the bar after Dismiss: ${Math.round(bar!.top - row!.bottom)} px`).toBe(true);
+  const [row, dock, bar, fits] = await Promise.all([box(viewer, HAND_ROW), box(viewer, PITCH_DOCK), box(viewer, CONFIRM_BAR), viewer.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)]);
+  const last = dock ?? row;
+  expect(fits || bar!.top - last!.bottom <= 32, `blank band above the bar after Dismiss: ${Math.round(bar!.top - last!.bottom)} px`).toBe(true);
 
   // E6: every hand plays, so the new judge reaches judgeReveal with the toast still held.
   for (const [i, p] of hands.entries()) {
