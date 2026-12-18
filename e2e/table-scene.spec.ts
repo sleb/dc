@@ -1542,3 +1542,48 @@ test("the six avatar shapes read at both tile sizes in light and dark, with scre
   }
   await scan(page, "avatar shapes at both tile sizes");
 });
+
+// #241 (LLD 7 section 7.1a): round 1's winning card clears RESULT_TOAST_MS after it is first drawn, so the round 2 hand screen at
+// 390x844 shows the new green card over an empty pool. Written red at the base (the card stayed until the first play).
+test("round 2 at 390x844 shows only the new green card over an empty pool (#241)", async ({ page, device }) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const ana = await device();
+  const sam = await device();
+  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
+  const pages = [page, ana, sam];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+  }
+  let judge: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+  await expect(card).toBeEnabled({ timeout: 30_000 });
+  await card.click();
+  const pick = judge!.getByRole("button", { name: /^Pick "/ });
+  await expect(pick).toBeEnabled({ timeout: 30_000 });
+  await pick.click();
+  await expect(judge!.locator("[data-result-card]")).toBeVisible({ timeout: 30_000 });
+  // Round 2 begins: every seat shows the new green card and, once the 3 s window has passed, no winning card and no pool card.
+  for (const p of pages) {
+    await expect(p.locator("[data-felt-green]")).toBeVisible({ timeout: 30_000 });
+    await expect(p.locator("[data-result-card]")).toHaveCount(0, { timeout: 15_000 });
+    await expect(p.locator("[data-layer='result']")).toHaveAttribute("data-active", "false");
+    await expect(p.locator("[data-pool-card]")).toHaveCount(0);
+  }
+});

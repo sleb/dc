@@ -10,6 +10,7 @@ import { Screen } from "../ui/kit";
 import { TEXT_LIMITS, ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
 import { parsed, roundDoc } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
+import { RESULT_TOAST_MS } from "../screens/ResultPanel";
 import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
@@ -932,6 +933,30 @@ describe("the felt pool (V2, V7, V8)", () => {
     expect(v.container.querySelector("[data-result-card]")).toBeNull();
     expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
   });
+
+  // #241 (LLD 7 section 7.1a): the winning card lives RESULT_TOAST_MS after it is first drawn, with or without reduced motion.
+  for (const reduced of [false, true]) {
+    test(`the winning card clears ${RESULT_TOAST_MS} ms after it is first drawn and stays gone until the next resolve (#241${reduced ? ", reduced motion" : ""})`, async () => {
+      setReduceMotion(reduced);
+      const clock = fakeClock();
+      try {
+        const v = await renderGame(<GameBody gameId="g" />, null);
+        await v.push(tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] }));
+        await act(async () => {
+          v.f.listener("rounds").next(snap(roundDoc(1, { winnerCardId: "c_0000000w01" })));
+          await flush();
+        });
+        await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+        await act(async () => clock.advance(RESULT_TOAST_MS - 1));
+        expect(v.container.querySelector("[data-result-card]")).not.toBeNull();
+        await act(async () => clock.advance(1));
+        expect(v.container.querySelector("[data-result-card]")).toBeNull();
+        expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+        expect(poolCards(v.container)).toHaveLength(0);
+        v.unmount();
+      } finally { clock.restore(); setReduceMotion(false); }
+    });
+  }
 
   test("the judge is spotlit by judgeId alone: one seat, and it moves with the id (V9)", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
