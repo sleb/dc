@@ -814,11 +814,11 @@ describe("score marker on the rising seat (#211)", () => {
     }
     for (const c of calls.filter((x) => nodes.includes(x.el as HTMLElement))) c.anim.onfinish!();
     expect(layer.children).toHaveLength(0);
-    play();
+    const second = play();
     expect(layer.children).toHaveLength(2);
-    handle.finish();
-    play().finish();
+    second.finish();
     expect(layer.children).toHaveLength(0);
+    handle.finish();
   });
 
   test("V6 the +1 tweens transform and opacity only with the step offset plus the motion delay, and fill backwards", () => {

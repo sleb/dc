@@ -83,6 +83,7 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     else if (m.kind === "poolArrive") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id))), boxOf(poolCards[m.index] ?? null)]);
     else if (m.kind === "revealFlip") measured.set(m, [boxOf(d.root.querySelector(q("data-pool-card", m.submissionId)))]);
     else if (m.kind === "winnerBurst") measured.set(m, [boxOf(d.root.querySelector(q("data-result-card", m.submissionId)))]);
+    else if (m.kind === "scoreTick") measured.set(m, [boxOf(d.root.querySelector(`${q("data-seat-id", m.id)} [data-score]`))]);
   }
 
   const boxAt = (m: Motion, i = 0): Box | null => measured.get(m)?.[i] ?? null;
@@ -205,6 +206,15 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         // The live seat plate's score, or the over result row's score (#192): never both on one screen.
         const score = d.root.querySelector(`${q("data-seat-id", m.id)} [data-score], ${q("data-result-row", m.id)} [data-score]`);
         if (score !== null) tween(score, [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], offset, m);
+        // #211: a decorative `+1` and a faint highlight over the rising live seat's measured score (a result row has no box here,
+        // so it keeps the scale tick only). Both ride the tick's own timing, so `capPlan` rescales them with it.
+        const scoreBox = boxAt(m);
+        if (scoreBox === null || !SHOWN(scoreBox)) continue;
+        const glow = flight("motion", "score-glow", scoreBox, "rounded-[2px] bg-fg");
+        tween(glow, [{ opacity: 0.3 }, { opacity: 0 }], offset, m).onfinish = () => glow.remove();
+        const plus = flight("motion", "score-plus", scoreBox, "flex items-center justify-center text-[10px] font-bold text-fg");
+        plus.textContent = "+1";
+        tween(plus, [{ opacity: 1, transform: "translateY(0px)" }, { opacity: 0, transform: "translateY(-14px)" }], offset, m).onfinish = () => plus.remove();
       }
     }
     offset += stepMs(step);
