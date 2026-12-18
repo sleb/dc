@@ -9,8 +9,7 @@
 // from plan start (250 ms scene fade + 400 ms green flip; visible from plan start, 250 ms before the flip starts; Q3 accepted).
 // Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
 // animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
-// has neither WAAPI nor layout. This file rides the lazy `stage` chunk (3,918 B gzip) and reuses existing class tokens, so the
-// measured clean entry (check-web-size.ts, two runs) is 299,867 B with unchanged CSS.
+// has neither WAAPI nor layout. This file rides the lazy `stage` chunk and reuses existing class tokens, so it adds nothing to the entry.
 import { feltGreenRadius } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
