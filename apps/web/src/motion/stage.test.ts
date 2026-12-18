@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { POOL_CARD_PX } from "../table/slots";
 import { playPlan, type Anim, type Box } from "./stage";
-import type { Motion, Plan } from "./plan";
+import { capPlan, type Motion, type Plan } from "./plan";
 
 // MO13, MO10 (LLD 7 section 7.1a, #163): the stage turns a plan into WAAPI tweens on an injected `animate`, with injected rects
 // (happy-dom has no layout; the real browser is the e2e).
@@ -757,5 +757,130 @@ describe("avatar toss coordinated with pool arrival (#181)", () => {
     // No arrival motion (a coalesced view plans no poolArrive): a fade-only plan never touches the avatar.
     playPlan([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }], deps());
     expect(avatar.classList.contains("avatar-toss")).toBe(false);
+  });
+});
+
+// #211 (LLD 7 section 7.1a, Result layer): a score rise draws a decorative `+1` over the rising live seat's score and a faint
+// highlight behind it, both on the aria-hidden layer, inside the existing scoreTick window. Over result rows keep the scale tick.
+describe("score marker on the rising seat (#211)", () => {
+  const tick: Motion = { kind: "scoreTick", id: "p_a", delay: 500, duration: 250, easing: "ease-out" };
+  const SCORE_BOX: Box = { left: 40, top: 700, width: 30, height: 14 };
+  const liveSeat = (id: string, box: Box | null) => {
+    const seat = el(`<li data-seat data-seat-id="${id}"><span data-score>Score 3</span></li>`);
+    const score = seat.querySelector("[data-score]")!;
+    if (box !== null) boxes.set(score, box);
+    return { seat, score };
+  };
+  const plus = () => [...layer.querySelectorAll<HTMLElement>("[data-motion='score-plus']")];
+  const glow = () => [...layer.querySelectorAll<HTMLElement>("[data-motion='score-glow']")];
+  const play = (plan: Plan = [{ step: "result", motions: [tick] }], extra: Partial<Parameters<typeof playPlan>[1]> = {}) => playPlan(plan, deps(extra));
+
+  test("V1 a scoreTick draws one +1 node over the measured score box", () => {
+    liveSeat("p_a", SCORE_BOX);
+    play();
+    expect(plus()).toHaveLength(1);
+    expect(plus()[0]!.textContent).toBe("+1");
+    expect([plus()[0]!.style.left, plus()[0]!.style.top, plus()[0]!.style.width, plus()[0]!.style.height]).toEqual(["40px", "700px", "30px", "14px"]);
+    expect(glow()).toHaveLength(1);
+    expect(glow()[0]!.textContent).toBe("");
+  });
+
+  test("V2 only the ticked seat gets a marker", () => {
+    liveSeat("p_a", SCORE_BOX);
+    liveSeat("p_b", { left: 140, top: 700, width: 30, height: 14 });
+    play();
+    expect(plus()).toHaveLength(1);
+    expect(plus()[0]!.style.left).toBe("40px");
+  });
+
+  test("V4 reduced motion never calls animate and draws no marker", () => {
+    liveSeat("p_a", SCORE_BOX);
+    const handle = play(undefined, { reduced: true });
+    expect(calls).toHaveLength(0);
+    expect(plus()).toHaveLength(0);
+    expect(glow()).toHaveLength(0);
+    handle.finish();
+  });
+
+  test("V5 the nodes sit on the aria-hidden layer with no seat or score attributes, and are removed on finish and on finish()", () => {
+    liveSeat("p_a", SCORE_BOX);
+    const handle = play();
+    const nodes = [...plus(), ...glow()];
+    expect(nodes).toHaveLength(2);
+    for (const n of nodes) {
+      expect(n.parentElement).toBe(layer);
+      expect(n.closest("[data-seat]")).toBeNull();
+      expect(n.getAttributeNames().filter((a) => /seat|player|owner|score$/.test(a.replace("data-motion", "")))).toEqual([]);
+    }
+    for (const c of calls.filter((x) => nodes.includes(x.el as HTMLElement))) c.anim.onfinish!();
+    expect(layer.children).toHaveLength(0);
+    play();
+    expect(layer.children).toHaveLength(2);
+    handle.finish();
+    play().finish();
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("V6 the +1 tweens transform and opacity only with the step offset plus the motion delay, and fill backwards", () => {
+    liveSeat("p_a", SCORE_BOX);
+    play([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }, { step: "result", motions: [tick] }]);
+    expect(plus()).toHaveLength(1);
+    const mark = calls.find((c) => c.el === plus()[0])!;
+    expect([mark.options.delay, mark.options.duration, mark.options.fill]).toEqual([750, 250, "backwards"]);
+    expect(mark.keyframes.some((f) => String(f["transform"] ?? "").includes("translateY(-14px)"))).toBe(true);
+    for (const f of [...mark.keyframes, ...calls.find((c) => c.el === glow()[0])!.keyframes]) {
+      expect(Object.keys(f).filter((k) => k !== "offset" && k !== "easing" && k !== "transform" && k !== "opacity")).toEqual([]);
+    }
+    const hl = calls.find((c) => c.el === glow()[0])!;
+    expect(hl.keyframes.every((f) => !("transform" in f))).toBe(true);
+    expect([hl.options.delay, hl.options.duration, hl.options.fill]).toEqual([750, 250, "backwards"]);
+  });
+
+  test("V7 the position follows the injected rect (compact plate), and a missing or zero box draws nothing", () => {
+    liveSeat("p_a", { left: 12, top: 33, width: 20, height: 10 });
+    play();
+    expect([plus()[0]!.style.left, plus()[0]!.style.top]).toEqual(["12px", "33px"]);
+    layer.innerHTML = "";
+    document.querySelectorAll("[data-seat-id='p_a'] [data-score]").forEach((n) => boxes.set(n, { left: 0, top: 0, width: 0, height: 0 }));
+    play();
+    expect(plus()).toHaveLength(0);
+    expect(glow()).toHaveLength(0);
+    play([{ step: "result", motions: [{ ...tick, id: "p_gone" }] }]);
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("V7 the score rect is read before the first animation is scheduled", () => {
+    const { score } = liveSeat("p_a", SCORE_BOX);
+    const log: string[] = [];
+    play([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }, { step: "result", motions: [tick] }], {
+      rect: (n) => { if (n === score) log.push("rect-score"); return rect(n); },
+      animate: (n, k, o) => { log.push("animate"); return animate(n, k, o); },
+    });
+    expect(log.indexOf("rect-score")).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf("rect-score")).toBeLessThan(log.indexOf("animate"));
+  });
+
+  test("V8 an over result row keeps the scale tick and gets no marker", () => {
+    const row = el(`<div data-result-row="p_a"><span data-score>Score 1</span></div>`);
+    boxes.set(row.querySelector("[data-score]")!, SCORE_BOX);
+    play();
+    expect(calls.find((c) => c.el === row.querySelector("[data-score]"))).toBeDefined();
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("V9 a capped plan rescales the marker with the tick", () => {
+    const { score } = liveSeat("p_a", SCORE_BOX);
+    const raw: Plan = [
+      { step: "scene", motions: [{ kind: "fade", delay: 0, duration: 800, easing: "ease-out" }] },
+      { step: "result", motions: [{ ...tick, delay: 900, duration: 600 }] },
+      { step: "green", motions: [{ kind: "greenFlip", delay: 0, duration: 900, easing: "ease-in-out" }] },
+    ];
+    const capped = capPlan(raw);
+    expect(capped).not.toEqual(raw);
+    play(capped);
+    const scoreTween = calls.find((c) => c.el === score)!;
+    expect(plus()).toHaveLength(1);
+    const mark = calls.find((c) => c.el === plus()[0])!;
+    expect([mark.options.delay, mark.options.duration]).toEqual([scoreTween.options.delay, scoreTween.options.duration]);
   });
 });
