@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { act, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
 import { snap } from "../../test/fakes/fakeGameDeps";
@@ -58,6 +58,50 @@ describe("pixel avatar tile (A5, #180)", () => {
       expect(new Set(rects.map((r) => r.getAttribute("fill"))).size).toBeGreaterThanOrEqual(3);
     }
     v.unmount();
+  });
+
+  // #212 AV1-h: the three painted regions reach the DOM as three distinct fills (plus the background and the ink).
+  test("a tile paints distinct background, skin, hair, shirt and ink fills from its palette", () => {
+    const ids = Array.from({ length: 24 }, (_, i) => pid(i));
+    const { container } = render(<>{ids.map((id) => <Avatar key={id} id={id} />)}</>);
+    const tiles = avatars(container);
+    expect(tiles.length).toBe(24);
+    tiles.forEach((tile, i) => {
+      const { pair } = spriteModule.spriteFor(ids[i]!);
+      const fills = [...tile.querySelectorAll("svg > rect")].map((r) => r.getAttribute("fill"));
+      for (const colour of [pair.bg, pair.skin, pair.hair, pair.shirt, spriteModule.INK]) expect(fills, `${ids[i]} ${colour}`).toContain(colour);
+      expect(new Set(fills).size).toBe(5);
+    });
+  });
+
+  // #212 AV1-h, AV1-i: pose accents keep their names and cell counts, stay on the 8x8 and never cover an eye or mouth cell or
+  // repeat the colour they sit on (an accent that matches what is under it is invisible).
+  test("pose accents keep their cell counts, stay in the grid, spare the eyes and differ from the cell under them", () => {
+    const counts: Record<string, number> = { pencil: 3, chin: 3, arms: 4 };
+    const poses = [["writing", "pencil"], ["thinking", "chin"], ["waiting", "arms"]] as const;
+    const ids = Array.from({ length: 60 }, (_, i) => pid(i));
+    const shapesSeen = new Set<string>();
+    for (const id of ids) {
+      const { shape, pair } = spriteModule.spriteFor(id);
+      shapesSeen.add(shape);
+      const grid = spriteModule.GRIDS[shape];
+      const colours: Record<string, string> = { ".": pair.bg, S: pair.skin, H: pair.hair, T: pair.shirt, E: spriteModule.INK };
+      for (const [pose, name] of poses) {
+        const { container } = render(<Avatar id={id} state={{ expression: "neutral", oneShot: null, loop: "still", pose }} />);
+        const group = container.querySelector(`[data-pose-accent="${name}"]`)!;
+        const cells = [...group.querySelectorAll("rect")];
+        expect(cells.length, `${shape} ${name}`).toBe(counts[name]!);
+        for (const cell of cells) {
+          const [x, y] = [Number(cell.getAttribute("x")), Number(cell.getAttribute("y"))];
+          expect(x >= 0 && x < 8 && y >= 0 && y < 8, `${shape} ${name} (${x},${y}) in grid`).toBe(true);
+          const under = grid[y * 8 + x]!;
+          expect(under, `${shape} ${name} (${x},${y}) hides an eye`).not.toBe("E");
+          expect(cell.getAttribute("fill"), `${shape} ${name} (${x},${y}) matches what is under it`).not.toBe(colours[under]!);
+        }
+        cleanup();
+      }
+    }
+    expect(shapesSeen.size).toBe(spriteModule.SHAPES.length);
   });
 
   test("normal motion plays one generic idle loop with a per-id phase offset; a transition plays a one-shot and an equal view clears it", async () => {

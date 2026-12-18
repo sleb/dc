@@ -1,7 +1,7 @@
 // The stage (LLD 7 section 7.1a, Timing and Skip; #163, #192, #199): turns a plan into Web Animations on the DOM that React has
 // already rendered in its end state. In-place motions (fades, the writing meter, the seat glide, the winner lift, owner naming
-// and score tick) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the
-// winner pixel burst are faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final
+// and the score tick's scale) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the
+// winner pixel burst are faceless, text-free shapes on the `aria-hidden` layer (the one text node is the decorative `+1` the score tick draws over a rising live seat, #211, with a faint highlight behind it), drawn above boxes that are already in their final
 // places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px borderless solid-red face-down back
 // centred in the measured green area (or the above-card fallback) and grow transform-only to cover the measured hand-card box;
 // the scaled node carries `bg-card-red` with no border/rounded classes (Q2 amended in review, so end-scale distortion is gone),
@@ -9,8 +9,7 @@
 // from plan start (250 ms scene fade + 400 ms green flip; visible from plan start, 250 ms before the flip starts; Q3 accepted).
 // Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
 // animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
-// has neither WAAPI nor layout. This file rides the lazy `stage` chunk (3,769 B gzip) and reuses existing class tokens, so the
-// measured clean entry (check-web-size.ts, two runs) is 299,993 B with unchanged CSS.
+// has neither WAAPI nor layout. This file rides the lazy `stage` chunk and reuses existing class tokens, so it adds nothing to the entry.
 import { feltGreenRadius } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
@@ -83,6 +82,7 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     else if (m.kind === "poolArrive") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id))), boxOf(poolCards[m.index] ?? null)]);
     else if (m.kind === "revealFlip") measured.set(m, [boxOf(d.root.querySelector(q("data-pool-card", m.submissionId)))]);
     else if (m.kind === "winnerBurst") measured.set(m, [boxOf(d.root.querySelector(q("data-result-card", m.submissionId)))]);
+    else if (m.kind === "scoreTick") measured.set(m, [boxOf(d.root.querySelector(`${q("data-seat-id", m.id)} [data-score]`))]);
   }
 
   const boxAt = (m: Motion, i = 0): Box | null => measured.get(m)?.[i] ?? null;
@@ -205,6 +205,18 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         // The live seat plate's score, or the over result row's score (#192): never both on one screen.
         const score = d.root.querySelector(`${q("data-seat-id", m.id)} [data-score], ${q("data-result-row", m.id)} [data-score]`);
         if (score !== null) tween(score, [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], offset, m);
+        // #211: a decorative `+1` and a faint highlight over the rising live seat's measured score (a result row has no box here,
+        // so it keeps the scale tick only). Both ride the tick's own timing, so `capPlan` rescales them with it.
+        const scoreBox = boxAt(m);
+        if (scoreBox !== null && SHOWN(scoreBox)) {
+          // Both start invisible: `fill: "backwards"` holds the first keyframe through the delay, so a visible first frame
+          // would show the `+1` before the score ticks.
+          const glow = flight("motion", "score-glow", scoreBox, "rounded-[2px] bg-fg");
+          tween(glow, [{ opacity: 0 }, { opacity: 0.3, offset: 0.2 }, { opacity: 0 }], offset, m).onfinish = () => glow.remove();
+          const plus = flight("motion", "score-plus", scoreBox, "flex items-center justify-center text-[10px] font-bold text-fg");
+          plus.textContent = "+1";
+          tween(plus, [{ opacity: 0, transform: "translateY(0px)" }, { opacity: 1, offset: 0.2 }, { opacity: 0, transform: "translateY(-14px)" }], offset, m).onfinish = () => plus.remove();
+        }
       }
     }
     offset += stepMs(step);

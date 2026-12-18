@@ -1,6 +1,9 @@
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
+import { createRequire } from "node:module";
+import { Avatar } from "../apps/web/src/table/Avatar";
+import { SHAPES, spriteFor, type Shape } from "../apps/web/src/table/sprite";
 import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 import { reachHand } from "./support/fold";
 import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
@@ -240,6 +243,32 @@ test("felt surface renders the felt tokens at 390x844 for N=3, 6 and 10 in light
     joined.push(name);
   }
   await check(10);
+});
+
+// #210 (LLD 7 sections 7.1a, 9.1, 11.3): the felt's rim, stripe and shadow at 390x844 in light, dark and paused. The shots are
+// attached for the human eye check (no pixel diff, ruling Q4a); the test asserts the surface draws a stripe and a shadow, and
+// that nothing overflows horizontally. The pause is the surface's `opacity-50` (the real pause is walked by table-a11y).
+test("felt rim, stripe and shadow at 390x844 in light, dark and paused with no horizontal overflow (#210)", async ({ page }, testInfo) => {
+  await signInAsHost(page);
+  await createGame(page, "Maya", { target: 2 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const surface = page.locator("[data-felt-surface]");
+  await expect(surface).toBeVisible();
+  const shot = async (name: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflow`).toBe(true);
+    const path = testInfo.outputPath(`felt-rim-${name}-390x844.png`);
+    await page.screenshot({ path });
+    await testInfo.attach(`felt rim ${name} at 390x844`, { path, contentType: "image/png" });
+  };
+  for (const scheme of ["light", "dark"] as const) {
+    await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const read = await surface.evaluate((el) => { const s = getComputedStyle(el); return { image: s.backgroundImage, shadow: s.boxShadow }; });
+    expect(read.image, `${scheme} stripe`).toContain("repeating-linear-gradient");
+    expect(read.shadow, `${scheme} shadow`).not.toBe("none");
+    await shot(scheme);
+  }
+  await surface.evaluate((el) => el.classList.add("opacity-50"));
+  await shot("paused");
 });
 
 // A4 (#180): with reduced motion every avatar is one still frame: no animation class, no one-shot and no running animation.
@@ -1461,4 +1490,55 @@ test("winning result card is centred, wrapped and clear of seats at 390x844 for 
   test.slow();
   test.setTimeout(300_000);
   await assertWinningCardAt390x844(page, device, 6, testInfo);
+});
+
+// #212 AV2 (LLD 7 section 7.1a): the six avatar shapes, rendered by the real `Avatar` into the running app page at both tile
+// sizes (40 px full seat, 32 px compact seat) in light and dark, attached as PNGs for the human eye (no pixel diff), plus axe.
+// Needs no game: the markup comes from the component itself, so the shapes and palettes are the shipped ones.
+test("the six avatar shapes read at both tile sizes in light and dark, with screenshots and axe (#212)", async ({ page }, testInfo) => {
+  const web = createRequire(new URL("../apps/web/package.json", import.meta.url));
+  const react = web("react") as { createElement: (type: unknown, props: object) => unknown };
+  const server = web("react-dom/server") as { renderToStaticMarkup: (el: unknown) => string };
+  // One id per shape, found by scanning the real `spriteFor`, so the page shows each of the six silhouettes.
+  const ids = new Map<Shape, string>();
+  for (let i = 0; ids.size < SHAPES.length && i < 10_000; i++) {
+    const id = `p_${i.toString(36).padStart(8, "a")}`;
+    const { shape } = spriteFor(id);
+    if (!ids.has(shape)) ids.set(shape, id);
+  }
+  expect(ids.size).toBe(SHAPES.length);
+  const rowOf = (size: number) => SHAPES.map((shape) => server.renderToStaticMarkup(react.createElement(Avatar, { id: ids.get(shape)!, size, state: { expression: "neutral", oneShot: null, loop: "still", pose: "idle" } }))).join("");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.evaluate(({ full, compact }) => {
+    const host = document.createElement("div");
+    host.id = "av2";
+    host.className = "bg-seat";
+    host.style.cssText = "position:fixed;top:0;left:0;z-index:9999;padding:8px;display:flex;flex-direction:column;gap:8px";
+    for (const html of [full, compact]) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;align-items:flex-end";
+      row.innerHTML = html;
+      host.append(row);
+    }
+    document.body.append(host);
+  }, { full: rowOf(40), compact: rowOf(32) });
+  const host = page.locator("#av2");
+  await expect(host.locator("[data-avatar]")).toHaveCount(SHAPES.length * 2);
+  for (const shape of SHAPES) await expect(host.locator(`[data-avatar="${shape}"]`)).toHaveCount(2);
+  for (const size of [40, 32]) expect(await host.locator("[data-avatar]").evaluateAll((els, s) => els.filter((e) => e.getBoundingClientRect().width === s).length, size), `tiles at ${size} px`).toBe(SHAPES.length);
+  // Hair, skin and shirt are three separate fills on every tile (plus the background and the ink).
+  expect(await host.locator("[data-avatar]").evaluateAll((els) => els.map((e) => new Set([...e.querySelectorAll("svg > rect")].map((r) => r.getAttribute("fill"))).size)), "distinct fills per tile").toEqual(Array(SHAPES.length * 2).fill(5));
+  for (const scheme of ["light", "dark"] as const) {
+    await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const shot = testInfo.outputPath(`avatars-${scheme}.png`);
+    await host.screenshot({ path: shot });
+    await testInfo.attach(`six avatar shapes at 40 px and 32 px, ${scheme}`, { path: shot, contentType: "image/png" });
+    await host.evaluate((el) => { el.style.zoom = "4"; });
+    const big = testInfo.outputPath(`avatars-${scheme}-4x.png`);
+    await host.screenshot({ path: big });
+    await testInfo.attach(`six avatar shapes at 40 px and 32 px, ${scheme}, magnified 4x`, { path: big, contentType: "image/png" });
+    await host.evaluate((el) => { el.style.zoom = ""; });
+  }
+  await scan(page, "avatar shapes at both tile sizes");
 });
