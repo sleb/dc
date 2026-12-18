@@ -810,7 +810,7 @@ describe("score marker on the rising seat (#211)", () => {
     for (const n of nodes) {
       expect(n.parentElement).toBe(layer);
       expect(n.closest("[data-seat]")).toBeNull();
-      expect(n.getAttributeNames().filter((a) => /seat|player|owner|score$/.test(a.replace("data-motion", "")))).toEqual([]);
+      expect(n.getAttributeNames().sort()).toEqual(["class", "data-motion", "style"]);
     }
     for (const c of calls.filter((x) => nodes.includes(x.el as HTMLElement))) c.anim.onfinish!();
     expect(layer.children).toHaveLength(0);
@@ -834,6 +834,11 @@ describe("score marker on the rising seat (#211)", () => {
     const hl = calls.find((c) => c.el === glow()[0])!;
     expect(hl.keyframes.every((f) => !("transform" in f))).toBe(true);
     expect([hl.options.delay, hl.options.duration, hl.options.fill]).toEqual([750, 250, "backwards"]);
+    // fill: "backwards" holds the first keyframe through the delay, so both must start invisible (review finding, #211).
+    expect(mark.keyframes[0]!["opacity"]).toBe(0);
+    expect(hl.keyframes[0]!["opacity"]).toBe(0);
+    expect(mark.keyframes.at(-1)!["opacity"]).toBe(0);
+    expect(hl.keyframes.at(-1)!["opacity"]).toBe(0);
   });
 
   test("V7 the position follows the injected rect (compact plate), and a missing or zero box draws nothing", () => {

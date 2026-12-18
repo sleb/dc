@@ -209,12 +209,15 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         // #211: a decorative `+1` and a faint highlight over the rising live seat's measured score (a result row has no box here,
         // so it keeps the scale tick only). Both ride the tick's own timing, so `capPlan` rescales them with it.
         const scoreBox = boxAt(m);
-        if (scoreBox === null || !SHOWN(scoreBox)) continue;
-        const glow = flight("motion", "score-glow", scoreBox, "rounded-[2px] bg-fg");
-        tween(glow, [{ opacity: 0.3 }, { opacity: 0 }], offset, m).onfinish = () => glow.remove();
-        const plus = flight("motion", "score-plus", scoreBox, "flex items-center justify-center text-[10px] font-bold text-fg");
-        plus.textContent = "+1";
-        tween(plus, [{ opacity: 1, transform: "translateY(0px)" }, { opacity: 0, transform: "translateY(-14px)" }], offset, m).onfinish = () => plus.remove();
+        if (scoreBox !== null && SHOWN(scoreBox)) {
+          // Both start invisible: `fill: "backwards"` holds the first keyframe through the delay, so a visible first frame
+          // would show the `+1` before the score ticks.
+          const glow = flight("motion", "score-glow", scoreBox, "rounded-[2px] bg-fg");
+          tween(glow, [{ opacity: 0 }, { opacity: 0.3, offset: 0.2 }, { opacity: 0 }], offset, m).onfinish = () => glow.remove();
+          const plus = flight("motion", "score-plus", scoreBox, "flex items-center justify-center text-[10px] font-bold text-fg");
+          plus.textContent = "+1";
+          tween(plus, [{ opacity: 0, transform: "translateY(0px)" }, { opacity: 1, offset: 0.2 }, { opacity: 0, transform: "translateY(-14px)" }], offset, m).onfinish = () => plus.remove();
+        }
       }
     }
     offset += stepMs(step);
