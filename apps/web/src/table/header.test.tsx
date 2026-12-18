@@ -224,7 +224,7 @@ describe("the leader on the seat plates (H3)", () => {
     expect(li).toBeDefined();
     expect(li.className).not.toContain("overflow-hidden");
     expect(li.querySelector("[data-badge='leader']")!.className).toContain("sr-only");
-    expect(li.querySelector("[data-chips] [data-glyph='leader']")!.getAttribute("aria-hidden")).toBe("true");
+    expect(li.querySelector("[data-marks] [data-glyph='leader']")!.getAttribute("aria-hidden")).toBe("true");
     expect(li.getAttribute("title")).toContain("Leader");
     expect(li.querySelector("[data-seat-name]")!.className).toContain("truncate");
     expect(li.querySelector("[data-seat-name]")!.className).toContain("w-full");

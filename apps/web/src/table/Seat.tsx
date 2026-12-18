@@ -129,7 +129,7 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
       <span data-badges><Badges seat={seat} className="sr-only" /></span>
       <span data-caption {...(talking && { "data-talk": "" })} className="sr-only">{caption}</span>
       {(marks.leader || marks.host || marks.late) && (
-        <span data-chips className="absolute left-1/2 flex -translate-x-1/2" style={{ bottom: -5, columnGap: 2 }}>
+        <span data-marks className="absolute left-1/2 flex -translate-x-1/2" style={{ bottom: -5, columnGap: 2 }}>
           {GLYPHS.map(([kind, char, chip]) => chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className="flex items-center justify-center rounded-sm bg-fg text-[9px] font-bold leading-none text-bg" style={{ width: 12, height: 10 }}>{char}</span>)}
         </span>
       )}

@@ -25,7 +25,7 @@ const px = (v: string): number => Number.parseFloat(v);
 /** The chip row of a full three-chip plate (leader, host, late), in px from the plate's centre, read from the rendered styles. */
 function chipRow(): Rect {
   const { container } = render(<ol><Seat seat={model()} base="submitting" at={{ x: 50, y: 50 }} density="compact" /></ol>);
-  const row = container.querySelector<HTMLElement>("li [data-chips]")!;
+  const row = container.querySelector<HTMLElement>("li [data-marks]")!;
   const chips = [...row.querySelectorAll<HTMLElement>("[data-glyph]")];
   expect(chips.length).toBe(3);
   const [w, h] = [px(chips[0]!.style.width), px(chips[0]!.style.height)];

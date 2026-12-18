@@ -269,14 +269,14 @@ describe("compact seat markers (C2, C3, C4)", () => {
 // #219 M2: the leader, host and late-joiner chips on the compact plate. Visible, aria-hidden, one row in the bottom marker zone;
 // the screen-reader badges, the caption and the title are unchanged, and the full seat has no chips.
 describe("compact seat leader, host and late-joiner chips (#219, M2)", () => {
-  const chips = (li: HTMLElement) => [...li.querySelectorAll("[data-chips] [data-glyph]")];
+  const chips = (li: HTMLElement) => [...li.querySelectorAll("[data-marks] [data-glyph]")];
   test("a leader, a host and a late joiner each show one aria-hidden chip, in that order, beside the unchanged text", () => {
     const li = compact(model({ leader: true, isHost: true, status: "writing" }), "submitting");
     expect(chips(li).map((c) => [c.getAttribute("data-glyph"), c.getAttribute("aria-hidden"), c.textContent])).toEqual([
       ["leader", "true", "\u2605"], ["host", "true", "\u2302"], ["late", "true", "+"],
     ]);
-    expect(li.querySelector("[data-chips]")!.getAttribute("aria-live")).toBeNull();
-    expect(li.querySelector("[data-chips] [role]")).toBeNull();
+    expect(li.querySelector("[data-marks]")!.getAttribute("aria-live")).toBeNull();
+    expect(li.querySelector("[data-marks] [role]")).toBeNull();
     expect([...li.querySelectorAll("[data-badge]")].map((b) => [b.textContent, b.className.includes("sr-only")])).toEqual([["Leader", true], ["Host", true]]);
     expect(li.querySelector("[data-caption]")!.textContent).toBe("Dealt in next round");
     expect(li.getAttribute("title")).toBe("Quinn, Leader, Host, Dealt in next round");
@@ -285,7 +285,7 @@ describe("compact seat leader, host and late-joiner chips (#219, M2)", () => {
     expect(chips(compact(model({ leader: true }), "lobby")).map((c) => c.getAttribute("data-glyph"))).toEqual(["leader"]);
     expect(chips(compact(model({ isHost: true }), "lobby")).map((c) => c.getAttribute("data-glyph"))).toEqual(["host"]);
     expect(chips(compact(model({ sittingOut: true }), "writing")).map((c) => c.getAttribute("data-glyph"))).toEqual(["late"]);
-    expect(compact(model(), "lobby").querySelector("[data-chips]")).toBeNull();
+    expect(compact(model(), "lobby").querySelector("[data-marks]")).toBeNull();
   });
   test("a late joiner who is talking keeps the chip; the caption and title say the emote", () => {
     const li = compact(model({ status: "writing", talk: "Hello" }), "submitting");
@@ -294,21 +294,21 @@ describe("compact seat leader, host and late-joiner chips (#219, M2)", () => {
   });
   test("a departed seat has no chips, and the crown, check and cross stay on the tile corner", () => {
     const gone = compact(model({ leader: true, isHost: true, status: "left", departure: { round: 1, withdrawn: false } }), "judging");
-    expect(gone.querySelector("[data-chips]")).toBeNull();
+    expect(gone.querySelector("[data-marks]")).toBeNull();
     const judge = compact(model({ isJudge: true, leader: true }), "judging");
     expect(judge.querySelector("[data-seat-tile] [data-glyph='crown']")).not.toBeNull();
-    expect(judge.querySelector("[data-seat-tile] [data-chips]")).toBeNull();
+    expect(judge.querySelector("[data-seat-tile] [data-marks]")).toBeNull();
     expect(chips(judge).map((c) => c.getAttribute("data-glyph"))).toEqual(["leader"]);
   });
   test("the full seat draws no chips, and the compact plate no longer clips its overflow", () => {
     const { container } = render(<ol><Seat seat={model({ leader: true, isHost: true })} base="lobby" at={{ x: 14, y: 88 }} density="full" /></ol>);
-    expect(container.querySelector("[data-chips]")).toBeNull();
+    expect(container.querySelector("[data-marks]")).toBeNull();
     expect(compact(model({ leader: true }), "lobby").className).not.toContain("overflow-hidden");
   });
   test("a writing seat's meter sits under the tile, clear of the chip row at the plate's bottom edge", () => {
     const progress = { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } as unknown as SeatModel["progress"];
     const li = compact(model({ status: "writing", progress, isHost: true }), "writing");
-    const order = [...li.children].map((c) => c.getAttribute("data-seat-tile") !== null ? "tile" : c.getAttribute("role") === "meter" ? "meter" : c.hasAttribute("data-chips") ? "chips" : c.hasAttribute("data-seat-name") ? "name" : "");
+    const order = [...li.children].map((c) => c.getAttribute("data-seat-tile") !== null ? "tile" : c.getAttribute("role") === "meter" ? "meter" : c.hasAttribute("data-marks") ? "chips" : c.hasAttribute("data-seat-name") ? "name" : "");
     expect(order.indexOf("meter")).toBe(order.indexOf("tile") + 1);
     expect(chips(li).length).toBe(1);
   });

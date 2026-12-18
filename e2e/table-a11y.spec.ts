@@ -229,7 +229,7 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
 // recorded in LLD 7 sections 7.1a and 11.3.
 /** M7 (#219): at ten plates the host's chip is on screen, straddles the plate's bottom edge and touches no other plate. */
 async function expectHostChipClear(page: Page): Promise<void> {
-  const chip = page.locator(`${SEATS} [data-chips] [data-glyph='host']`);
+  const chip = page.locator(`${SEATS} [data-marks] [data-glyph='host']`);
   await expect(chip, "exactly one visible host chip").toHaveCount(1);
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute("aria-hidden", "true");
