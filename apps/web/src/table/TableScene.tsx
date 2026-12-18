@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useMotion } from "../motion/useMotion";
@@ -6,12 +6,14 @@ import { TableContext } from "../ui/TableContext";
 import { avatarStatesFor } from "./avatarState";
 import { Pool } from "./Pool";
 import { Seat } from "./Seat";
-import { TalkBubbles } from "./TalkBubbles";
 import { ResultScene } from "./ResultScene";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
 import { densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
+
+// The compact talk bubbles ride the existing lazy Sheets chunk (no new dynamic entry) behind a null fallback, like the talk picker (#203, LLD 7 section 10.1).
+const TalkBubbles = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkBubbles })));
 
 /** The square table box (#179, #195): fluid 360 to 480 px (the shared `.tbl` cell), so 390 px leaves 15 px side gutters; the felt and the seat list share it. */
 const BOX = `relative aspect-square ${TABLE_BOX_CELL}`;
@@ -101,7 +103,7 @@ export function TableScene({ header, chrome, table = true, playsFirst = false, c
             ))}
           </ol>
         )}
-        {model !== null && !over && density === "compact" && <TalkBubbles seats={model.seats} layout={layout} n={model.n} viewerSlot={model.viewerSlot} box={box} dimmed={paused} />}
+        {model !== null && !over && density === "compact" && <Suspense fallback={null}><TalkBubbles seats={model.seats} layout={layout} n={model.n} viewerSlot={model.viewerSlot} box={box} dimmed={paused} /></Suspense>}
         {model !== null && <div ref={layer} data-motion-layer aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />}
         {model !== null && (["pause", "departure"] as const).map((name) => (
           <div key={name} data-layer={name} data-active={model.layers.includes(name)} hidden />

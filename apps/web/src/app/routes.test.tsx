@@ -77,10 +77,11 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     b.unmount();
   });
 
-  test("T16 the game route renders by session status; needsLink is real", () => {
+  test("T16 the game route renders by session status; needsLink is real", async () => {
     markNeedsLink(G, "revoked");
     const v = at(ROUTES.game(G));
-    expect(v.screen()).toBe("needs-link");
+    // NeedsLink rides the lazy Sheets chunk (entry budget, #203); wait for its import to settle.
+    await waitFor(() => expect(v.screen()).toBe("needs-link"));
   });
 
   test("T16 isSafeNext: starts with / and not //", () => {

@@ -14,7 +14,6 @@ import { Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
 import { Board } from "./Board";
 import { Departed } from "./Departed";
-import { DepartureNotice } from "./DepartureNotice";
 import { Gone } from "./Gone";
 import { Hand } from "./Hand";
 import { Join } from "./Join";
@@ -22,7 +21,6 @@ import { JudgeReveal } from "./JudgeReveal";
 import { JudgeWait } from "./JudgeWait";
 import { JudgingWait } from "./JudgingWait";
 import { Lobby } from "./Lobby";
-import { NeedsLink } from "./NeedsLink";
 import { Over } from "./Over";
 import { Paused } from "./Paused";
 import { Ready } from "./Ready";
@@ -211,7 +209,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
       <CommandNotice gameId={gameId} />
-      <DepartureNotice gameId={gameId} />
+      <Suspense fallback={null}><DepartureNotice gameId={gameId} /></Suspense>
     </>
   );
   return (
@@ -236,7 +234,7 @@ export function Game({ gameId }: { gameId: string }) {
         </Screen>
       );
     if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-    if (s.status === "needsLink") return <NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} />;
+    if (s.status === "needsLink") return <Suspense fallback={null}><NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} /></Suspense>;
     if (s.status === "invite") return <Join gameId={gameId} />;
     if (s.status === "gone") return <Gone />;
     if (s.status === "departed") return <Departed reason={s.reason} />;
@@ -267,4 +265,7 @@ const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.G
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 // The table-talk trigger rides the existing lazy Sheets chunk (no new dynamic entry), mounted with a null fallback like the
 // result toast: the header holds its place and the trigger appears once the chunk resolves.
+// The leave toast and the needs-link screen (rare, after first paint) ride the same chunk behind a null fallback (#203, entry budget).
+const DepartureNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.DepartureNotice })));
+const NeedsLink = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.NeedsLink })));
 const TalkPicker = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkPicker })));

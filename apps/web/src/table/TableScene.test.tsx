@@ -368,6 +368,7 @@ describe("TableScene (V4)", () => {
   test("a compact table draws a visible aria-hidden bubble with the raw emote text beside the seat list, and none when talk is null, the seat is gone or the plates are full", async () => {
     const bubbles = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-talk-bubble]")];
     const talking = await scene({ n: 6, phase: "WRITING", talk: { 1: "Hurry up", 4: "GG" } });
+    await waitFor(() => expect(bubbles(talking.container).length).toBe(2)); // the layer rides the lazy Sheets chunk
     const found = bubbles(talking.container);
     expect(found.map((b) => [b.dataset["seatId"], b.textContent])).toEqual([[pid(1), "Hurry up"], [pid(4), "GG"]]);
     for (const b of found) {
@@ -395,9 +396,11 @@ describe("TableScene (V4)", () => {
   test("a paused table dims the bubble's frame like the plates' avatars and keeps its text at full opacity", async () => {
     const playing = { n: 6, phase: "PLAYING", roundPhase: "SUBMITTING", talk: { 1: "Nice" } } as const;
     const live = await scene(playing);
+    await waitFor(() => expect(live.container.querySelector("[data-talk-bubble]")).not.toBeNull());
     expect(live.container.querySelector("[data-talk-bubble]")!.hasAttribute("data-dimmed")).toBe(false);
     live.unmount();
     const paused = await scene({ ...playing, paused: true });
+    await waitFor(() => expect(paused.container.querySelector("[data-talk-bubble]")).not.toBeNull());
     const bubble = paused.container.querySelector<HTMLElement>("[data-talk-bubble]")!;
     expect(bubble.hasAttribute("data-dimmed")).toBe(true);
     expect(bubble.className).toContain("border-muted/50");
@@ -408,6 +411,7 @@ describe("TableScene (V4)", () => {
 
   test("the bubble layer leaves the seat list, its order and the one announcement alone", async () => {
     const v = await scene({ n: 10, phase: "WRITING", talk: { 2: "Wow" } });
+    await waitFor(() => expect(v.container.querySelector("[data-talk-bubble]")).not.toBeNull());
     expect(seats(v.container).length).toBe(10);
     expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] > *").length).toBe(10);
     const layer = v.container.querySelector("[data-talk-layer]")!;

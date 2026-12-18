@@ -1,4 +1,5 @@
-import { BUBBLE_PX, bubblePlacement, type Point } from "./slots";
+import { BUBBLE_PX, bubblePlacement } from "./bubbles";
+import type { Point } from "./slots";
 import type { SeatModel } from "./selectTable";
 
 /**

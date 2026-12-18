@@ -70,3 +70,7 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
  * GameBody mount them through null Suspense fallbacks. */
 export { WritingPrimer } from "../screens/writingPrimer";
 export { TalkPicker } from "../screens/TalkPicker";
+export { DepartureNotice } from "../screens/DepartureNotice";
+export { NeedsLink } from "../screens/NeedsLink";
+export { PasteLink } from "../screens/PasteLink";
+export { TalkBubbles } from "../table/TalkBubbles";
