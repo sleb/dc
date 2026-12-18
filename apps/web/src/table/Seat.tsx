@@ -31,7 +31,8 @@ const NameLine = ({ seat, nameClass, scoreClass }: { seat: SeatModel; nameClass:
     <span data-score className={scoreClass}>{t("table.points", { n: seat.score })}</span>
   </>
 );
-const GLYPHS = [["crown", "\u265B"], ["gone", "\u2715"], ["check", "\u2713"]] as const;
+/** The compact glyphs: the crown, cross and check on the tile's corner, and (`true`) the leader, host and late-joiner chips in the bottom marker row (#219). */
+const GLYPHS = [["crown", "\u265B", false], ["gone", "\u2715", false], ["check", "\u2713", false], ["leader", "\u2605", true], ["host", "\u2302", true], ["late", "+", true]] as const;
 const FADE = "opacity-60 grayscale";
 
 /** One seat at the density `slots.ts` chose for the table (`densityFor`): the full seat for N 1 to 5, the compact plate above. */
@@ -90,8 +91,8 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
 
 /**
  * The compact plate (#179, 56 by 64 px): a glyph tile, the name and the score pill. The text signal for every state is neither colour
- * nor motion: a crown (judge) or check (played, finished) glyph where there is one, the badges and the caption as screen-reader text,
- * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203: this box clips its overflow). A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
+ * nor motion: a crown (judge) or check (played, finished) glyph where there is one, a leader, host or late-joiner chip, the badges and the caption as screen-reader text,
+ * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203). The leader, host and late-joiner chips straddle the plate's bottom edge in `MARKER_ZONE.bottom` (#219), so the box does not clip. A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
  */
 function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
@@ -116,17 +117,22 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
       {...(spotlight && { "data-spotlight": "judge" })}
       title={title}
       style={{ width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` }}
-      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center overflow-hidden rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
+      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg ${dim ? "opacity-50" : ""}`} />}
-        {GLYPHS.map(([kind, char]) => marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
+        {GLYPHS.map(([kind, char, chip]) => !chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>
+      {meter !== null && <Meter name={seat.name} meter={meter} h={4} />}
       <NameLine seat={seat} nameClass="w-full truncate text-center font-medium" scoreClass="w-full truncate text-center" />
       <span data-badges><Badges seat={seat} className="sr-only" /></span>
       <span data-caption {...(talking && { "data-talk": "" })} className="sr-only">{caption}</span>
-      {meter !== null && <Meter name={seat.name} meter={meter} h={4} />}
+      {(marks.leader || marks.host || marks.late) && (
+        <span data-chips className="absolute left-1/2 flex -translate-x-1/2" style={{ bottom: -5, columnGap: 2 }}>
+          {GLYPHS.map(([kind, char, chip]) => chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className="flex items-center justify-center rounded-sm bg-fg text-[9px] font-bold leading-none text-bg" style={{ width: 12, height: 10 }}>{char}</span>)}
+        </span>
+      )}
     </li>
   );
 }

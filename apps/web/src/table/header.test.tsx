@@ -218,14 +218,17 @@ describe("the leader on the seat plates (H3)", () => {
     expect(v.container.querySelectorAll("ol[aria-label='Seats at the table'] > li").length).toBeGreaterThan(0);
   });
 
-  test("N=10 with a long name keeps the leader as text on the compact plate (sr-only, in the title), inside the clipped plate", async () => {
+  test("N=10 with a long name keeps the leader as text on the compact plate (sr-only, in the title) and a visible chip, with the name truncated to the plate (#219)", async () => {
     const v = await renderTable({ n: 10, phase: "PLAYING", viewerIndex: 3, names: { 3: "Bartholomew-Maximilian-Featherstonehaugh" } });
     const li = plates(v.container).find((p) => p.querySelector("[data-badge='leader']"))!;
     expect(li).toBeDefined();
-    expect(li.className).toContain("overflow-hidden");
+    expect(li.className).not.toContain("overflow-hidden");
     expect(li.querySelector("[data-badge='leader']")!.className).toContain("sr-only");
+    expect(li.querySelector("[data-chips] [data-glyph='leader']")!.getAttribute("aria-hidden")).toBe("true");
     expect(li.getAttribute("title")).toContain("Leader");
     expect(li.querySelector("[data-seat-name]")!.className).toContain("truncate");
+    expect(li.querySelector("[data-seat-name]")!.className).toContain("w-full");
+    expect(li.style.width).toBe("3.5rem");
   });
 });
 

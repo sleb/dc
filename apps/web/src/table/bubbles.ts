@@ -6,8 +6,8 @@ import { GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_CARD_PX, POOL_TOP, POOL_WIDTH
 export const BUBBLE_PX = { w: 64, h: 16 } as const;
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 /**
- * Rects in px from a compact plate's centre that the bubble must keep clear of, reserved for #219's visible leader, host and
- * late-joiner markers: the tile's top-right corner and the plate's bottom edge, each reaching 4 px past the plate.
+ * Rects in px from a compact plate's centre that the bubble must keep clear of, kept for the visible markers: the tile's top-right corner (the crown, cross and check) and the plate's bottom edge (the leader, host and
+ * late-joiner chip row, #219), each reaching 4 px past the plate.
  */
 export const MARKER_ZONE = { tile: { x0: 12, y0: -36, x1: 30, y1: -20 }, bottom: { x0: -28, y0: 26, x1: 28, y1: 36 } } as const satisfies Record<string, Rect>;
 /** `outward` is radially away from the table centre, `inward` the flip where outward would leave the box, `nudged` a nearest clear spot where neither fits. */

@@ -78,6 +78,6 @@ describe("compact marker chip row geometry (#219, M3 and M4)", () => {
     expect(violations({ ...real, y1: real.y1 + 4, y0: real.y0 + 4 }, 10, 0, 360)).toContain("row outside MARKER_ZONE.bottom");
     expect(violations({ ...real, y0: real.y0 + 20, y1: real.y1 + 20 }, 10, 0, 360).some((v) => v.includes("overlaps plate") || v.includes("overlaps row") || v.includes("outside"))).toBe(true);
     const spot = bubblePlacement(10, 0)[0]!;
-    expect(violations(shift(real, spot.dx, spot.dy), 10, 0, 360).some((v) => v.includes("overlaps bubble"))).toBe(true);
+    expect(violations(shift(real, spot.dx, spot.dy - (real.y0 + real.y1) / 2), 10, 0, 360).some((v) => v.includes("overlaps bubble"))).toBe(true);
   });
 });
