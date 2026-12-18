@@ -2,7 +2,7 @@
 // hair, face and shirt regions, chosen from the player id alone, never from the name or any private value. Hand-authored in
 // code, so there are no image assets and no bytes beyond this module.
 
-/** A palette for the framed tile: background, skin (the face), hair (the top two rows) and shirt (the bottom two rows). */
+/** A palette for the framed tile: background, skin (the face), hair (the top rows and down the sides) and shirt (the bottom two rows). */
 export type Pair = { bg: string; skin: string; hair: string; shirt: string };
 
 /**
@@ -25,7 +25,7 @@ export const PALETTE: readonly Pair[] = [
 export const INK = "#121212";
 
 /**
- * Each shape is an 8x8 grid in reading order: `.` background, `H` hair (rows 0 and 1), `S` skin (the face, rows 2 to 5),
+ * Each shape is an 8x8 grid in reading order: `.` background, `H` hair (the top rows, and down the sides of the face), `S` skin (the face, rows 2 to 5),
  * `T` shirt (rows 6 and 7, joined to the face) and `E` eyes and mouth. The six outlines differ.
  */
 export const SHAPES = ["cat", "bear", "owl", "robot", "frog", "ghost"] as const;
