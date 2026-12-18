@@ -129,13 +129,15 @@ export const FELT_GREEN_RADIUS = {
   compact: feltGreenRadius(GREEN_AREA_PX.w),
 } as const;
 /**
- * The felt green phrase's font size in px (#225): 11, shrunk to an 8 px floor so the longest unbreakable segment (a word, or a
+ * The shared shrink-to-longest-word rule (#225): `max` px, shrunk to an 8 px floor so the longest unbreakable segment (a word, or a
+ * hyphenated half counting its hyphen) fits, where `k` is the content width over the glyph advance in em (the hand card's 120 px at
+ * 0.6 em is 200). The felt green phrase's size in px: 11, shrunk to an 8 px floor so the longest unbreakable segment (a word, or a
  * hyphenated half counting its hyphen) fits the card's padded content width of 48 or 64 px at 0.5 em a glyph. `hyphens:auto`
  * and `overflow-wrap:anywhere` only act below the floor.
  */
-export const fitFontPx = (_text: string, _k: number, max: number): number => max;
-export const feltGreenFontPx = (text: string, density: Density): number =>
-  Math.max(8, Math.min(11, ((density === "full" ? 96 : 128) / Math.max(...text.split(/[ -]/).map((w) => w.length + 1))) | 0));
+export const fitFontPx = (text: string, k: number, max: number): number =>
+  Math.max(8, Math.min(max, (k / Math.max(...text.split(/[ -]/).map((w) => w.length + 1))) | 0));
+export const feltGreenFontPx = (text: string, density: Density): number => fitFontPx(text, density === "full" ? 96 : 128, 11);
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
 export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
 export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;
