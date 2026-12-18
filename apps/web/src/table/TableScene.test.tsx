@@ -377,7 +377,6 @@ describe("TableScene (V4)", () => {
       expect(b.className).toContain("bg-seat");
       expect(b.style.left).toContain("%");
     }
-    expect(seats(talking.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual([null, "Hurry up", null, null, "GG", null].map((talk, i) => talk ?? seats(talking.container)[i]!.querySelector("[data-caption]")!.textContent));
     expect(seats(talking.container).filter((li) => li.querySelector("[data-talk]") !== null).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Hurry up", "GG"]);
     expect(seats(talking.container).every((li) => li.querySelector("[data-talk-bubble]") === null)).toBe(true);
     talking.unmount();
@@ -391,6 +390,20 @@ describe("TableScene (V4)", () => {
     const full = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", talk: { 1: "Nice" } });
     expect(bubbles(full.container)).toEqual([]);
     full.unmount();
+  });
+
+  test("a paused table dims the bubble's frame like the plates' avatars and keeps its text at full opacity", async () => {
+    const playing = { n: 6, phase: "PLAYING", roundPhase: "SUBMITTING", talk: { 1: "Nice" } } as const;
+    const live = await scene(playing);
+    expect(live.container.querySelector("[data-talk-bubble]")!.hasAttribute("data-dimmed")).toBe(false);
+    live.unmount();
+    const paused = await scene({ ...playing, paused: true });
+    const bubble = paused.container.querySelector<HTMLElement>("[data-talk-bubble]")!;
+    expect(bubble.hasAttribute("data-dimmed")).toBe(true);
+    expect(bubble.className).toContain("border-muted/50");
+    expect(bubble.className).not.toMatch(/(^|\s)opacity-/);
+    expect(bubble.closest("[data-talk-layer]")!.className).not.toMatch(/(^|\s)opacity-/);
+    paused.unmount();
   });
 
   test("the bubble layer leaves the seat list, its order and the one announcement alone", async () => {

@@ -1181,12 +1181,17 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     const centres = layoutFor(n, viewer).map((p) => ({ x: (p.x / 100) * side, y: (p.y / 100) * side }));
     const plates = centres.map((c) => around(c.x, c.y, SEAT_COMPACT_PX.w, SEAT_COMPACT_PX.h));
     const zones = centres.flatMap((c) => [shift(MARKER_ZONE.tile, c.x, c.y), shift(MARKER_ZONE.bottom, c.x, c.y)]);
+    const felt: Rect[] = [
+      around(side / 2, GREEN_TOP.compact * side, GREEN_AREA_PX.w, GREEN_AREA_PX.h),
+      around(side / 2, POOL_TOP.compact * side, POOL_WIDTH.compact * side, POOL_CARD_PX),
+    ];
     const bubbles = centres.map((c, s) => around(c.x + spots[s]!.dx, c.y + spots[s]!.dy, BUBBLE_PX.w, BUBBLE_PX.h));
     const out: string[] = [];
     bubbles.forEach((b, s) => {
       if (b.x0 < 0 || b.y0 < 0 || b.x1 > side || b.y1 > side) out.push(`slot ${s} outside the box`);
       plates.forEach((p, q) => hit(b, p) && out.push(`slot ${s} bubble overlaps plate ${q}`));
       zones.forEach((z, q) => hit(b, z) && out.push(`slot ${s} bubble overlaps marker zone ${q}`));
+      felt.forEach((f, q) => hit(b, f) && out.push(`slot ${s} bubble overlaps the ${q === 0 ? "green card" : "pool"}`));
       bubbles.slice(s + 1).forEach((o, q) => hit(b, o) && out.push(`slot ${s} bubble overlaps bubble ${s + 1 + q}`));
     });
     return out;
@@ -1249,6 +1254,12 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     const [c0, c1] = layoutFor(10, 0).slice(0, 2).map((p) => ({ x: (p.x / 100) * 360, y: (p.y / 100) * 360 }));
     const stacked = real.map((s, i) => (i === 1 ? { dx: c0!.x + real[0]!.dx - c1!.x, dy: c0!.y + real[0]!.dy - c1!.y, kind: "outward" } : s));
     expect(violations(10, 0, 360, stacked).some((v) => v.includes("overlaps bubble"))).toBe(true);
+    const centre = (p: { x: number; y: number }) => ({ x: (p.x / 100) * 360, y: (p.y / 100) * 360 });
+    const c0b = centre(layoutFor(10, 0)[0]!);
+    const onGreen = real.map((s, i) => (i === 0 ? { ...s, dx: 180 - c0b.x, dy: GREEN_TOP.compact * 360 - c0b.y } : s));
+    expect(violations(10, 0, 360, onGreen).some((v) => v.includes("green card"))).toBe(true);
+    const onPool = real.map((s, i) => (i === 0 ? { ...s, dx: 180 - c0b.x, dy: POOL_TOP.compact * 360 - c0b.y } : s));
+    expect(violations(10, 0, 360, onPool).some((v) => v.includes("pool"))).toBe(true);
     const intoZone = real.map((s, i) => (i === 0 ? { ...s, dx: 12 + 4, dy: -(SEAT_COMPACT_PX.h / 2) } : s));
     expect(violations(10, 0, 360, intoZone).some((v) => v.includes("marker zone"))).toBe(true);
   });
