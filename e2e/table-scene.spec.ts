@@ -349,7 +349,29 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
     const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
     const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
     for (const seat of await seats.all()) {
-      expect(await seat.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), "plate content is clipped").toBe(true);
+      // The plate does not clip (#219: the leader, host and late-joiner chip row straddles its bottom edge by at most the 4 px
+      // MARKER_ZONE.bottom overhang, so scroll metrics no longer apply). Instead: every in-flow or absolute child except the chip row
+      // and the sr-only text sits inside the plate, name and score are not truncated mid-glyph by width, and the chip row stays within
+      // its sides and 5 px (overhang plus the 1 px tolerance) below the plate.
+      const clipped = await seat.evaluate((el) => {
+        const plate = el.getBoundingClientRect();
+        const problems: string[] = [];
+        for (const child of [...el.children] as HTMLElement[]) {
+          const r = child.getBoundingClientRect();
+          if (child.hasAttribute("data-marks")) {
+            if (r.left < plate.left - 1 || r.right > plate.right + 1 || r.bottom > plate.bottom + 5 || r.top < plate.top) problems.push("chip row outside its zone");
+            continue;
+          }
+          if (child.classList.contains("sr-only")) continue;
+          if (r.left < plate.left - 1 || r.right > plate.right + 1 || r.top < plate.top - 1 || r.bottom > plate.bottom + 1) problems.push(`${child.tagName.toLowerCase()} outside the plate`);
+        }
+        for (const text of el.querySelectorAll<HTMLElement>("[data-seat-name], [data-score]")) {
+          const r = text.getBoundingClientRect();
+          if (r.left < plate.left - 1 || r.right > plate.right + 1 || r.bottom > plate.bottom + 1) problems.push("name or score outside the plate");
+        }
+        return problems;
+      });
+      expect(clipped, "plate content is clipped").toEqual([]);
       const b = (await seat.boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(box.x - 1);
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
