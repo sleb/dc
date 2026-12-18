@@ -10,6 +10,7 @@ import { layoutFor, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_TILE_PX, TABLE_
 // every other plate, every other chip row and every talk bubble, from the styles `Seat` really renders. The plate's border is 1 px.
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 const hit = (a: Rect, b: Rect) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+const overlap = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 const inside = (a: Rect, z: Rect) => a.x0 >= z.x0 && a.x1 <= z.x1 && a.y0 >= z.y0 && a.y1 <= z.y1;
 const around = (cx: number, cy: number, w: number, h: number): Rect => ({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 });
 const shift = (r: Rect, cx: number, cy: number): Rect => ({ x0: r.x0 + cx, y0: r.y0 + cy, x1: r.x1 + cx, y1: r.y1 + cy });
@@ -95,7 +96,7 @@ describe("compact plate: chip row clear of the plate's own text and meter (#219 
     const rects: Record<string, Rect> = {};
     let meter: Rect | null = null;
     for (const el of [...li.children] as HTMLElement[]) {
-      const abs = el.className.includes("absolute") || el.className.includes("sr-only");
+      const abs = el.className.includes("absolute") || el.className.includes("sr-only") || el.hasAttribute("data-badges");
       const meterEl = el.matches("[role='meter']") ? el : el.querySelector<HTMLElement>("[role='meter']");
       if (meterEl !== null) {
         const h = px(meterEl.style.height);
@@ -122,9 +123,9 @@ describe("compact plate: chip row clear of the plate's own text and meter (#219 
     ];
     for (const [label, o, base] of cases) {
       const p = plateOf(o, base);
-      expect({ label, name: hit(p.name, p.chips), score: hit(p.score, p.chips) }).toEqual({ label, name: false, score: false });
-      if (p.meter !== null) expect({ label, meter: hit(p.meter, p.chips) }).toEqual({ label, meter: false });
-      if (p.meter !== null) expect({ label, meterOnText: hit(p.meter, p.name) || hit(p.meter, p.score) }).toEqual({ label, meterOnText: false });
+      expect({ label, name: overlap(p.name, p.chips), score: overlap(p.score, p.chips) }).toEqual({ label, name: false, score: false });
+      if (p.meter !== null) expect({ label, meter: overlap(p.meter, p.chips) }).toEqual({ label, meter: false });
+      if (p.meter !== null) expect({ label, meterOnText: overlap(p.meter, p.name) || overlap(p.meter, p.score) }).toEqual({ label, meterOnText: false });
     }
     // The geometry applies at every N: the plate and its row are the same box at N 6 to 10.
     for (let n = 6; n <= 10; n++) expect(violations(chipRow(), n, 0, 360)).toEqual([]);

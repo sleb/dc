@@ -124,10 +124,11 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char, chip]) => !chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>
-      {meter !== null && <Meter name={seat.name} meter={meter} h={4} />}
       <NameLine seat={seat} nameClass="w-full truncate text-center font-medium" scoreClass="w-full truncate text-center" />
       <span data-badges><Badges seat={seat} className="sr-only" /></span>
       <span data-caption {...(talking && { "data-talk": "" })} className="sr-only">{caption}</span>
+      {/* Drawn over the tile's foot (the 4 px meter slot under the score is the chip row's); last in the DOM, as before. */}
+      {meter !== null && <span className="absolute inset-x-px rounded-full bg-seat" style={{ top: 29 }}><Meter name={seat.name} meter={meter} h={4} /></span>}
       {(marks.leader || marks.host || marks.late) && (
         <span data-marks className="absolute left-1/2 flex -translate-x-1/2" style={{ bottom: -5, columnGap: 2 }}>
           {GLYPHS.map(([kind, char, chip]) => chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className="flex items-center justify-center rounded-sm bg-fg text-[9px] font-bold leading-none text-bg" style={{ width: 12, height: 10 }}>{char}</span>)}
