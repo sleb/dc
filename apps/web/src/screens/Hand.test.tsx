@@ -1,3 +1,4 @@
+import { fitFontPx } from "../table/slots";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { TEXT_LIMITS, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent } from "@testing-library/react";
@@ -90,6 +91,9 @@ describe("Hand as a compact row (H1, #202)", () => {
     for (const r of radios(v)) {
       expect(` ${r.className} `).toContain(" min-h-11 ");
       expect(` ${r.className} `).toContain(" text-lg ");
+      expect(r.className, "hand card hyphenates before it breaks anywhere").toContain("[hyphens:auto]");
+      const text = r.querySelector("[data-card-text]")!.textContent ?? "";
+      expect(r.style.fontSize, "hand card text shrinks to its longest word").toBe(`${fitFontPx(text, 200, 18)}px`);
       expect(` ${r.className} `).toContain(" shrink-0 ");
       for (const el of [r, ...r.querySelectorAll("*")]) expect(clamp.test(el.getAttribute("class") ?? "")).toBe(false);
     }

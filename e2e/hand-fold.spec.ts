@@ -1,6 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
+import { ADULT_RED } from "../packages/engine/src/content/adult";
+import { FAMILY_RED } from "../packages/engine/src/content/family";
+import { fitFontPx } from "../apps/web/src/table/slots";
 import { CONFIRM_BAR, expectAboveConfirmBar, PHONE, reachHand } from "./support/fold";
 
 // #202 (LLD 7 sections 7.1a, 7.3 and 11.2): the hand is one compact row of cards that scrolls sideways inside itself, under
@@ -324,5 +327,57 @@ test("F1 at 390x844 focusing the last hand card leaves it painted above the conf
       // The padding is the measured region height (the inset from the viewport's bottom edge to the region's top, within a pixel).
       return { ok: !!hit && last.contains(hit) && r.bottom <= region.top + 0.5 && Math.abs(padding - (window.innerHeight - region.top)) <= 1, bottom: Math.round(r.bottom), regionTop: Math.round(region.top), padding: document.documentElement.style.scrollPaddingBottom };
     }, { cardSel: CARDS, regionSel: "[data-confirm-region]" }), { message: "last card clear of the confirm region after focus" }).toMatchObject({ ok: true });
+  }
+});
+
+// #225 (hand): no hand card text breaks inside a word at 390x844. The live cards are read as rendered; the first card then takes
+// each sample (the longest-word red card of each pack and the owner's "A suspiciously friendly goose"), sized by the same helper.
+const longestRed = (pack: readonly string[]): string => [...pack].sort((a, b) => Math.max(...b.split(/[ -]/).map((w) => w.length)) - Math.max(...a.split(/[ -]/).map((w) => w.length)))[0]!;
+const HAND_SAMPLES = ["A suspiciously friendly goose", longestRed(FAMILY_RED), longestRed(ADULT_RED), "Extraordinarily-unreasonable behaviour"];
+
+test("W6 at 390x844 no hand card text breaks inside a word, live or for the longest-word red cards of both packs (#225)", async ({ page, device }) => {
+  const { players } = await reachHand(page, device, 4);
+  const p = players[0]!;
+  await expect(p.locator(CARDS)).toHaveCount(7);
+  const rows = await p.evaluate(({ sel, samples, sizes }) => {
+    const cards = [...document.querySelectorAll<HTMLElement>(sel)];
+    const walk = (card: HTMLElement) => {
+      const node = card.querySelector<HTMLElement>("[data-card-text]")!.firstChild as Text;
+      const range = document.createRange();
+      const lines: string[] = [];
+      let line = "";
+      let top: number | null = null;
+      for (let i = 0; i < node.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getClientRects()[0];
+        if (rect === undefined) { line += node.data[i]; continue; }
+        if (top !== null && Math.abs(rect.top - top) > 2) { lines.push(line); line = ""; }
+        top = rect.top;
+        line += node.data[i];
+      }
+      lines.push(line);
+      const text = card.querySelector<HTMLElement>("[data-card-text]")!;
+      return { phrase: node.data, lines, fits: text.scrollWidth <= text.clientWidth && card.scrollWidth <= card.clientWidth, hyphens: getComputedStyle(card).hyphens };
+    };
+    const out = cards.map(walk);
+    const first = cards[0]!;
+    const span = first.querySelector<HTMLElement>("[data-card-text]")!;
+    const original = span.textContent ?? "";
+    const originalSize = first.style.fontSize;
+    samples.forEach((phrase, i) => {
+      span.textContent = phrase;
+      first.style.fontSize = `${sizes[i]}px`;
+      out.push(walk(first));
+    });
+    span.textContent = original;
+    first.style.fontSize = originalSize;
+    return out;
+  }, { sel: CARDS, samples: HAND_SAMPLES, sizes: HAND_SAMPLES.map((t) => fitFontPx(t, 200, 18)) });
+  for (const row of rows) {
+    const whole = row.lines.every((line, i) => i === row.lines.length - 1 || /[\s-]$/.test(line) || row.phrase[row.lines.slice(0, i + 1).join("").length] === " ");
+    expect(whole, `"${row.phrase}" breaks only at whitespace or a hyphen: ${JSON.stringify(row.lines)}`).toBe(true);
+    expect(row.fits, `"${row.phrase}" unclipped`).toBe(true);
+    expect(row.hyphens).toBe("auto");
   }
 });

@@ -5,7 +5,7 @@ import fc from "fast-check";
 import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
 import * as slotsModule from "./slots";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -603,6 +603,14 @@ describe("felt green card (G1, G2, #190)", () => {
     }
     expect(feltGreenFontPx("Commitment-phobic", "compact")).toBeGreaterThan(feltGreenFontPx("Commitmentphobic", "compact"));
     expect(feltGreenFontPx("Surprisingly", "compact")).toBeGreaterThan(feltGreenFontPx("Surprisingly", "full"));
+  });
+
+  test("W5 fitFontPx(text, k, max) is the shared shrink-to-longest-word rule: between 8 and max, monotone in the word (#225 hand)", () => {
+    expect(fitFontPx("A bad day", 200, 18)).toBe(18);
+    expect(fitFontPx("suspiciously friendly", 200, 18)).toBeLessThan(18);
+    expect(fitFontPx("suspiciously friendly", 200, 18)).toBeGreaterThanOrEqual(fitFontPx("extraordinarily friendly", 200, 18));
+    expect(fitFontPx("x".repeat(80), 200, 18)).toBe(8);
+    expect(fitFontPx("Commitment-phobic", 200, 18)).toBeGreaterThan(fitFontPx("Commitmentphobic", 200, 18));
   });
 
   const feltGreenMarkup = (source: string): string => {

@@ -133,6 +133,7 @@ export const FELT_GREEN_RADIUS = {
  * hyphenated half counting its hyphen) fits the card's padded content width of 48 or 64 px at 0.5 em a glyph. `hyphens:auto`
  * and `overflow-wrap:anywhere` only act below the floor.
  */
+export const fitFontPx = (_text: string, _k: number, max: number): number => max;
 export const feltGreenFontPx = (text: string, density: Density): number =>
   Math.max(8, Math.min(11, ((density === "full" ? 96 : 128) / Math.max(...text.split(/[ -]/).map((w) => w.length + 1))) | 0));
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
