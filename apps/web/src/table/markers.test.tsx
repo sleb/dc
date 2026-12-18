@@ -4,7 +4,7 @@ import { pid } from "../../test/tableFixtures";
 import { MARKER_ZONE, bubblePlacement, BUBBLE_PX } from "./bubbles";
 import { Seat } from "./Seat";
 import type { SeatModel } from "./selectTable";
-import { layoutFor, SEAT_COMPACT_PX, TABLE_BOX_PX } from "./slots";
+import { layoutFor, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_TILE_PX, TABLE_BOX_PX } from "./slots";
 
 // #219 M3 and M4 (B1 style): the compact plate's leader, host and late-joiner chip row sits inside `MARKER_ZONE.bottom`, clear of
 // every other plate, every other chip row and every talk bubble, from the styles `Seat` really renders. The plate's border is 1 px.
@@ -79,5 +79,59 @@ describe("compact marker chip row geometry (#219, M3 and M4)", () => {
     expect(violations({ ...real, y0: real.y0 + 20, y1: real.y1 + 20 }, 10, 0, 360).some((v) => v.includes("overlaps plate") || v.includes("overlaps row") || v.includes("outside"))).toBe(true);
     const spot = bubblePlacement(10, 0)[0]!;
     expect(violations(shift(real, spot.dx, spot.dy - (real.y0 + real.y1) / 2), 10, 0, 360).some((v) => v.includes("overlaps bubble"))).toBe(true);
+  });
+});
+
+// #219 review round 1: the chip row (y 26 to 36 from the plate's centre) must not cover the plate's own name or score line, nor the
+// writing meter. Rects come from the rendered DOM: flow children stack in order from the content box's top (the 1 px border and
+// padding), each at its known height; an `absolute` child sits at its inline `top`, `left` and `right`.
+describe("compact plate: chip row clear of the plate's own text and meter (#219 review)", () => {
+  const progress = { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } as unknown as SeatModel["progress"];
+  const plateOf = (o: Partial<SeatModel>, base: "writing" | "submitting" | "lobby"): { name: Rect; score: Rect; meter: Rect | null; chips: Rect } => {
+    const { container } = render(<ol><Seat seat={model(o)} base={base} at={{ x: 50, y: 50 }} density="compact" /></ol>);
+    const li = container.querySelector<HTMLElement>("li")!;
+    const top = -SEAT_COMPACT_PX.h / 2 + 2; // border 1 + padding 1
+    let y = top;
+    const rects: Record<string, Rect> = {};
+    let meter: Rect | null = null;
+    for (const el of [...li.children] as HTMLElement[]) {
+      const abs = el.className.includes("absolute") || el.className.includes("sr-only");
+      const meterEl = el.matches("[role='meter']") ? el : el.querySelector<HTMLElement>("[role='meter']");
+      if (meterEl !== null) {
+        const h = px(meterEl.style.height);
+        if (!el.className.includes("absolute")) { meter = { x0: -26, y0: y, x1: 26, y1: y + h }; y += h; }
+        else { const t = px(el.style.top) - SEAT_COMPACT_PX.h / 2 + 1; meter = { x0: -26, y0: t, x1: 26, y1: t + h }; }
+        continue;
+      }
+      if (abs) continue;
+      const h = el.hasAttribute("data-seat-tile") ? SEAT_TILE_PX.compact : SEAT_COMPACT_LINES_PX.name;
+      const key = el.hasAttribute("data-seat-tile") ? "tile" : (rects["name"] === undefined ? "name" : "score");
+      rects[key] = { x0: -26, y0: y, x1: 26, y1: y + h };
+      y += h;
+    }
+    const chips = chipRow();
+    return { name: rects["name"]!, score: rects["score"]!, meter, chips };
+  };
+
+  test("a writing leader, host or late seat (meter present) and a non-writing one keep the chip row off the name, score and meter", () => {
+    const cases: Array<[string, Partial<SeatModel>, "writing" | "submitting" | "lobby"]> = [
+      ["writing host", { status: "writing", progress, isHost: true, leader: false }, "writing"],
+      ["writing leader and host", { status: "writing", progress, isHost: true, leader: true }, "writing"],
+      ["non-writing host", { status: "active", isHost: true, leader: true }, "lobby"],
+      ["late joiner", { status: "writing", progress, sittingOut: true }, "writing"],
+    ];
+    for (const [label, o, base] of cases) {
+      const p = plateOf(o, base);
+      expect({ label, name: hit(p.name, p.chips), score: hit(p.score, p.chips) }).toEqual({ label, name: false, score: false });
+      if (p.meter !== null) expect({ label, meter: hit(p.meter, p.chips) }).toEqual({ label, meter: false });
+      if (p.meter !== null) expect({ label, meterOnText: hit(p.meter, p.name) || hit(p.meter, p.score) }).toEqual({ label, meterOnText: false });
+    }
+    // The geometry applies at every N: the plate and its row are the same box at N 6 to 10.
+    for (let n = 6; n <= 10; n++) expect(violations(chipRow(), n, 0, 360)).toEqual([]);
+  });
+
+  test("negative control: a meter left in the flow above the name pushes the score under the chip row", () => {
+    const flowScoreBottom = -SEAT_COMPACT_PX.h / 2 + 2 + SEAT_TILE_PX.compact + 4 + 2 * SEAT_COMPACT_LINES_PX.name;
+    expect(flowScoreBottom).toBeGreaterThan(chipRow().y0);
   });
 });

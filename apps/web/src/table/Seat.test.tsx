@@ -305,11 +305,12 @@ describe("compact seat leader, host and late-joiner chips (#219, M2)", () => {
     expect(container.querySelector("[data-marks]")).toBeNull();
     expect(compact(model({ leader: true }), "lobby").className).not.toContain("overflow-hidden");
   });
-  test("a writing seat's meter sits under the tile, clear of the chip row at the plate's bottom edge", () => {
+  test("a writing seat keeps the DOM order tile, name, score, badges, caption, meter, with the meter placed visually over the tile's foot", () => {
     const progress = { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } as unknown as SeatModel["progress"];
     const li = compact(model({ status: "writing", progress, isHost: true }), "writing");
-    const order = [...li.children].map((c) => c.getAttribute("data-seat-tile") !== null ? "tile" : c.getAttribute("role") === "meter" ? "meter" : c.hasAttribute("data-marks") ? "chips" : c.hasAttribute("data-seat-name") ? "name" : "");
-    expect(order.indexOf("meter")).toBe(order.indexOf("tile") + 1);
+    const order = [...li.children].map((c) => c.hasAttribute("data-seat-tile") ? "tile" : c.querySelector("[role='meter']") !== null ? "meter" : c.hasAttribute("data-marks") ? "marks" : c.hasAttribute("data-badges") ? "badges" : c.hasAttribute("data-caption") ? "caption" : "text");
+    expect(order).toEqual(["tile", "text", "text", "badges", "caption", "meter", "marks"]);
+    expect(li.querySelector("[role='meter']")!.parentElement!.className).toContain("absolute");
     expect(chips(li).length).toBe(1);
   });
 });
