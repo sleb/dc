@@ -15,6 +15,9 @@
   --color-seat: #ffffff;
   --color-felt: #2f6b4a;
   --color-felt-edge: #143626;
+  --color-felt-stripe: #357552;
+  --color-felt-rim: #8a5a2b;
+  --color-felt-outline: #3b2712;
   --color-tile: #f5f1e6;
   --color-hud-score: #1b6b3a;
   --color-tile-frame: #1a1a1a;
@@ -38,6 +41,9 @@
     --color-seat: #1e1e1e;
     --color-felt: #235238;
     --color-felt-edge: #0b2016;
+    --color-felt-stripe: #2a5c40;
+    --color-felt-rim: #5c3d1e;
+    --color-felt-outline: #000000;
     --color-tile: #1b1b18;
     --color-tile-frame: #f2f2ee;
     --color-ring-v: #ffffff;
@@ -55,6 +61,9 @@
       --color-seat: #1e1e1e;
       --color-felt: #235238;
       --color-felt-edge: #0b2016;
+      --color-felt-stripe: #2a5c40;
+      --color-felt-rim: #5c3d1e;
+      --color-felt-outline: #000000;
       --color-tile: #1b1b18;
       --color-tile-frame: #f2f2ee;
       --color-ring-v: #ffffff;
@@ -92,6 +101,16 @@
   /* The square table box width (#195, LLD 7 section 7.1a): floor 360 px, cap 480 px, 16 px preferred side gutters. */
   .tbl {
     width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem));
+  }
+  /* Felt surface (#210, LLD 7 sections 7.1a and 9.1): decorative only. Subtle 6 px diagonal stripe bands drawn as a
+     background-image (never `background`, so the bg-felt fill still wins), a wood rim and a thin outline ring outside the
+     border, and a soft table shadow. One element, so the pause opacity dims all of it together. */
+  [data-felt-surface] {
+    background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--color-felt-stripe) 6px 12px);
+    box-shadow:
+      0 0 0 5px var(--color-felt-rim),
+      0 0 0 6px var(--color-felt-outline),
+      0 8px 16px 6px rgba(0, 0, 0, .22);
   }
   /* Full-seat viewer/judge ring (#196): a 2 px inset pseudo-element inside the 40 px tile (no geometry extension) whose
      scheme-aware tokens contrast the green felt and the tile in light and dark. */
