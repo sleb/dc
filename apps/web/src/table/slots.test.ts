@@ -5,7 +5,7 @@ import fc from "fast-check";
 import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
 import * as slotsModule from "./slots";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -589,6 +589,22 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(FELT_GREEN_RADIUS.compact.bottom).toBeGreaterThan(FELT_GREEN_RADIUS.full.bottom);
   });
 
+  test("W3 feltGreenFontPx shrinks with the longest word between 8 and 11 px and breaks at hyphens (#225)", () => {
+    for (const density of ["full", "compact"] as const) {
+      expect(feltGreenFontPx("A bad day", density)).toBe(11);
+      const sizes = ["Surprisingly", "Scientifically", "Pneumonoultramicroscopic"].map((w) => feltGreenFontPx(`${w} kinky`, density));
+      expect(sizes[0]!).toBeLessThanOrEqual(11);
+      expect(sizes[0]!).toBeGreaterThanOrEqual(sizes[1]!);
+      expect(sizes[1]!).toBeGreaterThanOrEqual(sizes[2]!);
+      expect(sizes[2]!).toBe(8);
+      for (const size of sizes) expect(Number.isInteger(size) && size >= 8 && size <= 11).toBe(true);
+      // The word counts, not the phrase: many short words keep 11 px; a hyphen splits a compound into two shorter segments.
+      expect(feltGreenFontPx("an ox is a big cat in the sun", density)).toBe(11);
+      expect(feltGreenFontPx("Commitment-phobic", density)).toBeGreaterThan(feltGreenFontPx("Commitmentphobic", density));
+    }
+    expect(feltGreenFontPx("Surprisingly", "compact")).toBeGreaterThan(feltGreenFontPx("Surprisingly", "full"));
+  });
+
   const feltGreenMarkup = (source: string): string => {
     const at = source.indexOf("data-felt-green");
     if (at < 0) return "";
@@ -603,6 +619,9 @@ describe("felt green card (G1, G2, #190)", () => {
     if (!block.includes("FELT_GREEN_RADIUS")) problems.push("FELT_GREEN_RADIUS");
     if (!block.includes("borderRadius")) problems.push("inline borderRadius");
     if (!block.includes("[overflow-wrap:anywhere]")) problems.push("[overflow-wrap:anywhere]");
+    if (!block.includes("feltGreenFontPx")) problems.push("feltGreenFontPx");
+    if (!block.includes('lang="en"')) problems.push('lang="en"');
+    if (!block.includes("[hyphens:auto]")) problems.push("[hyphens:auto]");
     if (!block.includes("p-1") || !block.includes("p-2")) problems.push("density padding p-1/p-2");
     for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate"]) if (block.includes(old)) problems.push(old);
     return problems;
@@ -613,7 +632,7 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(guardFeltGreen(source)).toEqual([]);
     const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="${["line", "clamp", "6"].join("-")} truncate">{model.green.text}</span></div>`;
     expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
-      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2",
+      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2", "feltGreenFontPx", 'lang="en"', "[hyphens:auto]",
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
     ]));
     // The accessible Card keeps its arch for ResultScene's winning green card (#190; the round screens use the #205 green line).

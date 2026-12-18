@@ -128,6 +128,7 @@ export const FELT_GREEN_RADIUS = {
   full: feltGreenRadius(GREEN_AREA_FULL_PX.w),
   compact: feltGreenRadius(GREEN_AREA_PX.w),
 } as const;
+export const feltGreenFontPx = (_text: string, _density: Density): number => 11;
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
 export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
 export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;
