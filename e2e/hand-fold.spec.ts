@@ -373,7 +373,7 @@ test("W6 at 390x844 no hand card text breaks inside a word, live or for the long
     span.textContent = original;
     first.style.fontSize = originalSize;
     return out;
-  }, { sel: CARDS, samples: HAND_SAMPLES, sizes: HAND_SAMPLES.map((t) => fitFontPx(t, 200, 18)) });
+  }, { sel: CARDS, samples: HAND_SAMPLES, sizes: HAND_SAMPLES.map((t) => fitFontPx(t, 200, 18, 11)) });
   for (const row of rows) {
     const whole = row.lines.every((line, i) => i === row.lines.length - 1 || /[\s-]$/.test(line) || row.phrase[row.lines.slice(0, i + 1).join("").length] === " ");
     expect(whole, `"${row.phrase}" breaks only at whitespace or a hyphen: ${JSON.stringify(row.lines)}`).toBe(true);

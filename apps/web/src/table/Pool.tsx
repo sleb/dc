@@ -5,7 +5,7 @@
 // (full 164x38, compact 112x64, 6/6 px text) and wraps the full 80-codepoint text with [overflow-wrap:anywhere] alone (no
 // break-all, clamp, truncate or overflow-hidden); it keeps [data-result-card], [data-pool-card], data-pool-facedown and the
 // winnerLift target. It stays inside the entry: a lazy split measured 2 KB worse (Vite de-merged shared chunks and
-// modulepreloaded them), and the entry is 299,990 B against 300 KB (LLD 7 section 10.1, #194/#196/#197/#198/#199/#200). `Pool.tsx`
+// modulepreloaded them), and the entry sits under the 300 KB cap (LLD 7 section 10.1, #194/#196/#197/#198/#199/#200). `Pool.tsx`
 // and `ResultScene.tsx` are the two allowlisted parts of `table/` that read the game store, and only for `rounds/{resolved}`.
 import { useEffect, useState } from "react";
 import { useGame } from "../game/GameSession";

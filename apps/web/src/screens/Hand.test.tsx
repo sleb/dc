@@ -1,4 +1,3 @@
-import { fitFontPx } from "../table/slots";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { TEXT_LIMITS, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent } from "@testing-library/react";
@@ -8,6 +7,7 @@ import { flush } from "../../test/fakes/fakeGameDeps";
 import { parsed } from "../../test/fixtures";
 import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
+import { fitFontPx } from "../table/slots";
 import { GameBody } from "./Game";
 
 // 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch dock above the Play bar (#206),
@@ -93,7 +93,7 @@ describe("Hand as a compact row (H1, #202)", () => {
       expect(` ${r.className} `).toContain(" text-lg ");
       expect(r.className, "hand card hyphenates before it breaks anywhere").toContain("[hyphens:auto]");
       const text = r.querySelector("[data-card-text]")!.textContent ?? "";
-      expect(r.style.fontSize, "hand card text shrinks to its longest word").toBe(`${fitFontPx(text, 200, 18)}px`);
+      expect(r.style.fontSize, "hand card text shrinks to its longest word").toBe(`${fitFontPx(text, 200, 18, 11)}px`);
       expect(` ${r.className} `).toContain(" shrink-0 ");
       for (const el of [r, ...r.querySelectorAll("*")]) expect(clamp.test(el.getAttribute("class") ?? "")).toBe(false);
     }

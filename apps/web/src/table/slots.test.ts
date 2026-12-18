@@ -605,12 +605,14 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(feltGreenFontPx("Surprisingly", "compact")).toBeGreaterThan(feltGreenFontPx("Surprisingly", "full"));
   });
 
-  test("W5 fitFontPx(text, k, max) is the shared shrink-to-longest-word rule: between 8 and max, monotone in the word (#225 hand)", () => {
-    expect(fitFontPx("A bad day", 200, 18)).toBe(18);
-    expect(fitFontPx("suspiciously friendly", 200, 18)).toBeLessThan(18);
-    expect(fitFontPx("suspiciously friendly", 200, 18)).toBeGreaterThanOrEqual(fitFontPx("extraordinarily friendly", 200, 18));
-    expect(fitFontPx("x".repeat(80), 200, 18)).toBe(8);
-    expect(fitFontPx("Commitment-phobic", 200, 18)).toBeGreaterThan(fitFontPx("Commitmentphobic", 200, 18));
+  test("W5 fitFontPx(text, k, max, min) is the shared shrink-to-longest-word rule: between min and max, monotone in the word (#225 hand)", () => {
+    expect(fitFontPx("A bad day", 200, 18, 11)).toBe(18);
+    expect(fitFontPx("suspiciously friendly", 200, 18, 11)).toBeLessThan(18);
+    expect(fitFontPx("suspiciously friendly", 200, 18, 11)).toBeGreaterThanOrEqual(11);
+    expect(fitFontPx("suspiciously friendly", 200, 18, 11)).toBeGreaterThanOrEqual(fitFontPx("extraordinarily friendly", 200, 18, 11));
+    expect(fitFontPx("x".repeat(80), 200, 18, 11)).toBe(11);
+    expect(fitFontPx("x".repeat(80), 200, 18, 8)).toBe(8);
+    expect(fitFontPx("Commitment-phobic", 200, 18, 8)).toBeGreaterThan(fitFontPx("Commitmentphobic", 200, 18, 8));
   });
 
   const feltGreenMarkup = (source: string): string => {
