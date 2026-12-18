@@ -2,7 +2,6 @@ import { GameIdSchema } from "@dc/contracts";
 import { lazy, Suspense, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { Route, Switch } from "wouter";
 import { GameContext, GameHoldsContext } from "../game/GameSession";
-import { Home } from "../screens/Home";
 import { Game } from "../screens/Game";
 import { Loading } from "../ui/kit";
 import { NotFound } from "./NotFound";
@@ -22,6 +21,7 @@ export const ROUTES = {
 };
 
 // The host's screens, Past games, History and Me are their own chunks: players never load the host ones (LLD 7 section 10.1).
+const Home = lazy(() => import("../screens/Home").then((m) => ({ default: m.Home })));
 const HostHome = lazy(() => import("../screens/HostHome").then((m) => ({ default: m.HostHome })));
 const HostFinish = lazy(() => import("../screens/HostFinish").then((m) => ({ default: m.HostFinish })));
 const HostConsole = lazy(() => import("../screens/HostConsole").then((m) => ({ default: m.HostConsole })));
@@ -45,7 +45,7 @@ const WithGame = ({ gameId, children }: { gameId: string | undefined; children: 
 export function AppRoutes() {
   return (
     <Switch>
-      <Route path={ROUTES.home}><Home /></Route>
+      <Route path={ROUTES.home}><Lazy><Home /></Lazy></Route>
       <Route path={ROUTES.host}><Lazy><HostHome /></Lazy></Route>
       <Route path={ROUTES.hostFinish}><Lazy><HostFinish /></Lazy></Route>
       <Route path={ROUTES.games}><Lazy><PastGames /></Lazy></Route>

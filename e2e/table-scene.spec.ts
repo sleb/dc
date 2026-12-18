@@ -417,12 +417,12 @@ async function assertNoMidWordBreaks(page: Page, density: "full" | "compact", la
       out.push(line);
       return { lines: out, fits: span.scrollWidth <= span.clientWidth && card.scrollHeight <= card.clientHeight && card.scrollWidth <= card.clientWidth, font: parseFloat(getComputedStyle(span).fontSize) };
     };
-    const result = [{ phrase: span.textContent ?? "", ...lines(), lang: span.lang, hyphens: getComputedStyle(span).hyphens }];
+    const result = [{ phrase: span.textContent ?? "", ...lines(), lang: span.closest<HTMLElement>("[lang]")?.lang ?? "", hyphens: getComputedStyle(span).hyphens }];
     const original = span.textContent ?? "";
     for (const [i, phrase] of samples.entries()) {
       span.textContent = phrase;
       span.style.fontSize = `${sizes[i]}px`;
-      result.push({ phrase, ...lines(), lang: span.lang, hyphens: getComputedStyle(span).hyphens });
+      result.push({ phrase, ...lines(), lang: span.closest<HTMLElement>("[lang]")?.lang ?? "", hyphens: getComputedStyle(span).hyphens });
     }
     span.textContent = original;
     return result;

@@ -128,7 +128,13 @@ export const FELT_GREEN_RADIUS = {
   full: feltGreenRadius(GREEN_AREA_FULL_PX.w),
   compact: feltGreenRadius(GREEN_AREA_PX.w),
 } as const;
-export const feltGreenFontPx = (_text: string, _density: Density): number => 11;
+/**
+ * The felt green phrase's font size in px (#225): 11, shrunk to an 8 px floor so the longest unbreakable segment (a word, or a
+ * hyphenated half counting its hyphen) fits the card's padded content width of 48 or 64 px at 0.5 em a glyph. `hyphens:auto`
+ * and `overflow-wrap:anywhere` only act below the floor.
+ */
+export const feltGreenFontPx = (text: string, density: Density): number =>
+  Math.max(8, Math.min(11, ((density === "full" ? 96 : 128) / Math.max(...text.split(/[ -]/).map((w) => w.length + 1))) | 0));
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
 export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
 export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;

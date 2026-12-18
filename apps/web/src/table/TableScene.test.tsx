@@ -15,7 +15,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
-import { FELT_GREEN_RADIUS, SEAT_LINES_PX } from "./slots";
+import { FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -1703,7 +1703,10 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
       expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-1" : "p-2");
       expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-1");
       for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", ["line", "clamp", "6"].join("-"), "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
-      expect(card.className).toContain("text-[11px]");
+      expect(card.className).not.toContain("text-[11px]");
+      const phrase = card.querySelector("span")!;
+      expect(phrase.style.fontSize, `N=${n} font`).toBe(`${feltGreenFontPx(phrase.textContent ?? "", density)}px`);
+      expect(phrase.closest("[lang]")?.getAttribute("lang") ?? "en", `N=${n} lang`).toBe("en");
       expect(card.className).toContain("leading-tight");
       const span = card.querySelector("span")!;
       expect(span.className).toContain("[overflow-wrap:anywhere]");
