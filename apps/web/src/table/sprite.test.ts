@@ -63,31 +63,81 @@ describe("sprite (A1, #180)", () => {
     for (const shape of SHAPES) {
       const grid = shapes![shape]!;
       expect(grid.length, shape).toBe(64);
-      expect([...grid].every((c) => ".SHE".includes(c)), shape).toBe(true);
-      expect(new Set(grid).size, shape).toBeGreaterThanOrEqual(3);
+      expect([...grid].every((c) => ".SHTE".includes(c)), shape).toBe(true);
+      expect(new Set(grid).size, shape).toBeGreaterThanOrEqual(5);
     }
     const source = readFileSync(new URL("./sprite.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/^\s*import\s/m);
     expect(source).not.toMatch(/\.(?:png|jpe?g|webp|gif)\b|data:image/i);
   });
 
-  test("hair variants never paint over a skin cell", () => {
+  test("hair variants never paint over a skin, shirt or eye cell", () => {
     for (const shape of SHAPES) {
       const grid = shapes![shape]!;
       for (const [vi, variant] of variants!.entries()) {
         for (const [x, y] of variant) {
-          expect(grid[y! * 8 + x!], `${shape} variant ${vi} (${x},${y})`).not.toBe("S");
+          expect("STE".includes(grid[y! * 8 + x!]!), `${shape} variant ${vi} (${x},${y})`).toBe(false);
         }
       }
     }
+  });
+
+  // #212 AV1-a to AV1-c: three painted regions (hair H, skin S, shirt T) plus eyes and mouth E, so the avatar reads as a
+  // character, not a face-coloured blob. Hair sits above the face, the shirt on the two bottom rows, joined to the face.
+  test("every grid has hair, skin, shirt and eye cells, at least three of each colour region", () => {
+    for (const shape of SHAPES) {
+      const grid = shapes![shape]!;
+      const count = (ch: string) => [...grid].filter((c) => c === ch).length;
+      for (const ch of "HST") expect(count(ch), `${shape} ${ch}`).toBeGreaterThanOrEqual(3);
+      expect(count("E"), `${shape} E`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  test("the shirt is on rows 6 and 7 only, in one piece joined to the skin; hair never reaches the shirt rows", () => {
+    for (const shape of SHAPES) {
+      const grid = shapes![shape]!;
+      const at = (x: number, y: number) => (x < 0 || x > 7 || y < 0 || y > 7 ? "." : grid[y * 8 + x]!);
+      const shirt: Array<[number, number]> = [];
+      for (let i = 0; i < 64; i++) {
+        const [x, y] = [i % 8, Math.floor(i / 8)] as const;
+        if (grid[i] === "T") {
+          expect(y, `${shape} shirt (${x},${y})`).toBeGreaterThanOrEqual(6);
+          shirt.push([x, y]);
+        }
+        if (grid[i] === "H") expect(y, `${shape} hair (${x},${y})`).toBeLessThan(6);
+      }
+      const seen = new Set<string>();
+      const stack = shirt.slice(0, 1);
+      while (stack.length > 0) {
+        const [x, y] = stack.pop()!;
+        if (seen.has(`${x},${y}`) || at(x, y) !== "T") continue;
+        seen.add(`${x},${y}`);
+        stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+      }
+      expect(seen.size, `${shape} shirt is one piece`).toBe(shirt.length);
+      expect(shirt.some(([x, y]) => at(x, y - 1) === "S"), `${shape} shirt touches the skin above`).toBe(true);
+    }
+  });
+
+  test("the six silhouettes are unique", () => {
+    const outline = (shape: (typeof SHAPES)[number]) => [...shapes![shape]!].map((c) => (c === "." ? "." : "#")).join("");
+    expect(new Set(SHAPES.map(outline)).size).toBe(SHAPES.length);
   });
 
   test("the palette is eight distinct multi-tone palettes", () => {
     expect(PALETTE.length).toBeGreaterThanOrEqual(8);
     expect(new Set(PALETTE.map((p) => p.bg)).size).toBe(PALETTE.length);
     for (const pair of PALETTE) {
-      expect(pair.fg).toMatch(/^#[0-9a-f]{6}$/i);
-      expect(pair.hair).toMatch(/^#[0-9a-f]{6}$/i);
+      for (const colour of [pair.bg, pair.skin, pair.hair, pair.shirt]) expect(colour).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
+
+  // #212 AV1-e: hair, skin and shirt are three different colours inside every palette, apart by 1.3:1 as well as by hex.
+  test("every palette's skin, hair and shirt are distinct hex values and at least 1.3:1 apart", () => {
+    for (const pair of PALETTE) {
+      const regions = [pair.skin, pair.hair, pair.shirt];
+      expect(new Set(regions.map((c) => c.toLowerCase())).size, pair.bg).toBe(3);
+      for (const [a, b] of [[0, 1], [0, 2], [1, 2]] as const) expect(contrast(regions[a]!, regions[b]!), `${pair.bg} ${a}/${b}`).toBeGreaterThanOrEqual(1.3);
     }
   });
 
@@ -112,11 +162,12 @@ describe("sprite (A1, #180)", () => {
       expect(contrast(frame, tile)).toBeGreaterThanOrEqual(3);
       expect(contrast(frame, seat)).toBeGreaterThanOrEqual(3);
       for (const pair of PALETTE) {
-        expect(contrast(pair.fg, pair.bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(pair.skin, pair.bg), `${pair.bg} skin`).toBeGreaterThanOrEqual(3);
+        expect(contrast(pair.shirt, pair.bg), `${pair.bg} shirt`).toBeGreaterThanOrEqual(3);
+        expect(contrast(pair.hair, pair.bg), `${pair.bg} hair`).toBeGreaterThanOrEqual(3);
+        expect(contrast(ink!, pair.skin), `${pair.bg} ink on skin`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(pair.bg, seat)).toBeGreaterThanOrEqual(3);
         expect(contrast(pair.bg, tile)).toBeGreaterThanOrEqual(3);
-        expect(contrast(pair.hair, pair.bg)).toBeGreaterThanOrEqual(3);
-        expect(contrast(ink!, pair.fg)).toBeGreaterThanOrEqual(3);
         expect(contrast(ink!, pair.bg)).toBeGreaterThanOrEqual(3);
       }
       // #181: the toss card-back accent uses fg on tile (the frame token), which must read at 3:1 in both schemes.
