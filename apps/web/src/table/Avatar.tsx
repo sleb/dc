@@ -5,8 +5,8 @@ import type { AvatarState } from "./avatarState";
 const NEUTRAL: AvatarState = { expression: "neutral", oneShot: null, loop: "idle", pose: "idle" };
 const ACCENTS: Record<string, { name: string; cells: Array<[number, number, string]> }> = {
   writing: { name: "pencil", cells: [[6, 2, "H"], [7, 3, "I"], [6, 3, "H"]] },
-  thinking: { name: "chin", cells: [[3, 6, "I"], [4, 6, "I"], [4, 7, "I"]] },
-  waiting: { name: "arms", cells: [[1, 5, "H"], [2, 6, "I"], [5, 5, "H"], [6, 6, "I"]] },
+  thinking: { name: "chin", cells: [[3, 6, "S"], [4, 6, "S"], [4, 7, "S"]] },
+  waiting: { name: "arms", cells: [[1, 6, "S"], [2, 7, "S"], [6, 6, "S"], [5, 7, "S"]] },
 };
 
 /** The framed avatar tile: an 8x8 pixel sprite in a cream matte with an ink border and hard shadow, decoration only. */
@@ -23,7 +23,7 @@ export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: 
     : state.loop === "toss" ? " avatar-toss"
     : "";
   const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5 ${loopClass}${state.oneShot !== null ? " avatar-shot" : ""}`;
-  const fill = (ch: string): string => (ch === "S" ? pair.fg : ch === "H" ? pair.hair : INK);
+  const fill = (ch: string): string => (ch === "S" ? pair.skin : ch === "H" ? pair.hair : ch === "T" ? pair.shirt : INK);
   const accent = ACCENTS[state.pose];
   const pose = bored !== null ? `bored-${bored}` : state.loop === "still" ? state.pose : state.loop;
   return (

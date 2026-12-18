@@ -1,39 +1,43 @@
-// The seat sprite (LLD 7 section 7.1a, Seat model; sections 9.1 and 10.1, #180): a deterministic 8x8 multi-tone pixel
-// character chosen from the player id alone, never from the name or any private value. Hand-authored in code, so there are
-// no image assets and no bytes beyond this module.
+// The seat sprite (LLD 7 section 7.1a, Seat model; sections 9.1 and 10.1, #180, #212): a deterministic 8x8 pixel character with
+// hair, face and shirt regions, chosen from the player id alone, never from the name or any private value. Hand-authored in
+// code, so there are no image assets and no bytes beyond this module.
 
-/** A palette for the framed tile: background, face/skin (foreground), hair/accent and ink for the eyes and mouth. */
-export type Pair = { bg: string; fg: string; hair: string };
+/** A palette for the framed tile: background, skin (the face), hair (the top two rows) and shirt (the bottom two rows). */
+export type Pair = { bg: string; skin: string; hair: string; shirt: string };
 
 /**
- * Eight palettes. Each foreground is 4.5:1 on its background, each hair accent and ink is 3:1 on its background, and each
- * background is 3:1 on the seat and tile surfaces in light and dark, checked against the stylesheet by `sprite.test.ts`.
+ * Eight palettes. Skin, hair and shirt are each 3:1 on the background and pairwise at least 1.3:1 apart, the ink is 4.5:1 on
+ * the skin and 3:1 on the background, and each background is 3:1 on the seat and tile surfaces in light and dark, checked
+ * against the stylesheet by `sprite.test.ts`. Palettes pair dark hair with a light shirt or light hair with a dark shirt.
  */
 export const PALETTE: readonly Pair[] = [
-  { bg: "#2f6fb5", fg: "#ffffff", hair: "#ffd166" },
-  { bg: "#1f7a74", fg: "#ffffff", hair: "#9be7b0" },
-  { bg: "#b04a7a", fg: "#ffffff", hair: "#ffb4d1" },
-  { bg: "#b4552a", fg: "#ffffff", hair: "#ffe08a" },
-  { bg: "#6f7d1f", fg: "#ffffff", hair: "#a0e8ff" },
-  { bg: "#586a82", fg: "#ffffff", hair: "#d9c2ff" },
-  { bg: "#8a5cc0", fg: "#ffffff", hair: "#ffe08a" },
-  { bg: "#b23f7e", fg: "#ffffff", hair: "#ffd166" },
+  { bg: "#2f6fb5", skin: "#f2c9a0", hair: "#1a1008", shirt: "#fff6c8" },
+  { bg: "#1f7a74", skin: "#f0c8a0", hair: "#fff2a8", shirt: "#0a121c" },
+  { bg: "#b04a7a", skin: "#f0c4a0", hair: "#1c1020", shirt: "#e2ffe8" },
+  { bg: "#b4552a", skin: "#f3cfa8", hair: "#fffbe8", shirt: "#0c1320" },
+  { bg: "#6f7d1f", skin: "#f6d2a8", hair: "#1c1208", shirt: "#fff0ff" },
+  { bg: "#586a82", skin: "#f8d6b8", hair: "#ffffff", shirt: "#0a0c14" },
+  { bg: "#8a5cc0", skin: "#f5d0b0", hair: "#1a0f24", shirt: "#ffffff" },
+  { bg: "#b23f7e", skin: "#f3cfae", hair: "#fffde8", shirt: "#0c1424" },
 ];
 
-/** The eye and mouth ink; 3:1 on every palette foreground and background. */
+/** The eye and mouth ink; 4.5:1 on every palette skin and 3:1 on every palette background. */
 export const INK = "#121212";
 
-/** Each shape is an 8x8 grid in reading order: `.` background, `S` face/skin, `H` hair, `E` eyes and mouth. */
+/**
+ * Each shape is an 8x8 grid in reading order: `.` background, `H` hair (rows 0 and 1), `S` skin (the face, rows 2 to 5),
+ * `T` shirt (rows 6 and 7, joined to the face) and `E` eyes and mouth. The six outlines differ.
+ */
 export const SHAPES = ["cat", "bear", "owl", "robot", "frog", "ghost"] as const;
 export type Shape = (typeof SHAPES)[number];
 
 export const GRIDS: Record<Shape, string> = {
-  cat: ".H....H." + "HHSSSSHH" + ".HSSSSH." + ".SESSES." + ".SSSSSS." + "..SEES.." + "..SSSS.." + "...SS...",
-  bear: ".H....H." + "HHHHHHHH" + ".HSSSSH." + ".SSSSSS." + ".SESSES." + ".SSSSSS." + "..SEES.." + "...SS...",
-  owl: ".H....H." + ".HSSSSH." + ".SESSES." + ".SSSSSS." + ".HHHHHH." + ".HSSSSH." + "..SEES.." + "...SS...",
-  robot: "...HH..." + "..SSSS.." + ".SSSSSS." + ".SESSES." + ".SSSSSS." + ".SEEEES." + ".SSSSSS." + "..S..S..",
-  frog: ".HH..HH." + "HSSSSSSH" + ".SSSSSS." + ".SESSES." + ".SSSSSS." + "..SEES.." + ".SSSSSS." + ".S....S.",
-  ghost: "..HHHH.." + ".HSSSSH." + ".SSSSSS." + ".SESSES." + ".SSSSSS." + ".SSSSSS." + ".SSSSSS." + ".S.S.S.S",
+  cat: ".H....H." + ".HH..HH." + ".SSSSSS." + ".SESSES." + ".SSSSSS." + "..SEES.." + "..TTTT.." + ".TTTTTT.",
+  bear: "HH....HH" + "HHHHHHHH" + ".SSSSSS." + ".SESSES." + ".SSEESS." + ".SSSSSS." + "..TTTT.." + ".TTTTTT.",
+  owl: "H......H" + "HHHHHHHH" + ".SSSSSS." + "SSESSESS" + ".SSEESS." + ".SSSSSS." + ".TTTTTT." + "TTTTTTTT",
+  robot: "...HH..." + ".HHHHHH." + ".SSSSSS." + ".SESSES." + ".SSSSSS." + ".SEEEES." + "TTTTTTTT" + "TT....TT",
+  frog: ".HH..HH." + ".HHHHHH." + ".SESSES." + "SSSSSSSS" + "SSEEEESS" + ".SSSSSS." + ".TTTTTT." + ".T....T.",
+  ghost: "..HHHH.." + ".HHHHHH." + ".SSSSSS." + ".SESSES." + ".SSSSSS." + ".SSEESS." + "TTTTTTTT" + "T.TT.TT.",
 };
 
 /** Four hair/accessory variants, as extra hair pixels over the grid: none, left tuft, right tuft, both tufts. */
