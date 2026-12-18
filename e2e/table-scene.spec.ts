@@ -874,6 +874,8 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
       columns: getComputedStyle(scene).gridTemplateColumns.split(" ").filter(Boolean),
       bottomPosition: getComputedStyle(bottom).position,
       headerRight: header.getBoundingClientRect().right,
+      // Diagnostic: what the header cell holds at read time (children with their heights), so a missing status row is visible in the failure.
+      headerChildren: Array.from(header.querySelectorAll("*")).slice(0, 12).map((el) => `${el.tagName.toLowerCase()}${el.getAttribute("data-game-status") !== null ? "[status]" : ""}:${Math.round(el.getBoundingClientRect().height)}:${(el.textContent ?? "").trim().slice(0, 24)}`),
     };
   });
   const at = JSON.stringify(read);
