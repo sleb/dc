@@ -281,8 +281,8 @@ describe("GameBody", () => {
   });
 
   // V2 (#115 cross-step review; #206 compact bar): GameBody measures the active sticky bar with a ResizeObserver and on
-  // scroll and feeds the toast's inset: the stacked confirm region on desktop, the Play-only bar under the compact media
-  // rule; re-queried on the screen key, 0 when there is no bar.
+  // scroll and feeds the toast's inset: the confirm region (dock plus Play) at every width (#237); re-queried on the screen
+  // key, 0 when there is no bar.
   class FakeResizeObserver {
     static all: FakeResizeObserver[] = [];
     observed: Element[] = [];
@@ -316,35 +316,6 @@ describe("GameBody", () => {
     })) as unknown as typeof window.matchMedia;
     return () => { window.matchMedia = real; };
   };
-  /** A matchMedia stub whose compact breakpoint can be crossed, firing `change` on its MediaQueryList like the browser. */
-  const controllableCompact = (initial: boolean) => {
-    const real = window.matchMedia;
-    let compact = initial;
-    const lists: Array<{ query: string; cbs: Set<() => void> }> = [];
-    (window as unknown as { matchMedia: typeof window.matchMedia }).matchMedia = ((query: string) => {
-      const entry = { query, cbs: new Set<() => void>() };
-      lists.push(entry);
-      return {
-        get matches() { return query === COMPACT_QUERY ? compact : false; },
-        media: query,
-        onchange: null,
-        addEventListener(type: string, cb: () => void) { if (type === "change") entry.cbs.add(cb); },
-        removeEventListener(type: string, cb: () => void) { if (type === "change") entry.cbs.delete(cb); },
-        addListener() {},
-        removeListener() {},
-        dispatchEvent() { return false; },
-      };
-    }) as unknown as typeof window.matchMedia;
-    return {
-      set(next: boolean) {
-        compact = next;
-        for (const entry of lists) if (entry.query === COMPACT_QUERY) for (const cb of [...entry.cbs]) cb();
-      },
-      listeners: () => lists.reduce((n, entry) => n + (entry.query === COMPACT_QUERY ? entry.cbs.size : 0), 0),
-      restore: () => { window.matchMedia = real; },
-    };
-  };
-
   test("T7/V2 desktop measures the stacked confirm region's top and re-queries it", async () => {
     const realResizeObserver = globalThis.ResizeObserver;
     const restoreMedia = stubCompact(false);
@@ -391,7 +362,9 @@ describe("GameBody", () => {
     }
   });
 
-  test("T7/V2 compact measures the Play-only bar's top, not the wrapped dock region", async () => {
+  // #237: the whole confirm region is the sticky bar under the compact rule too, so the toast's inset is the region's top
+  // (dock included), never the inner Play bar's, and no media query decides it.
+  test("T7/V2 compact measures the whole confirm region, dock included, not the inner Play bar", async () => {
     const realResizeObserver = globalThis.ResizeObserver;
     const restoreMedia = stubCompact(true);
     globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
@@ -405,73 +378,18 @@ describe("GameBody", () => {
       const layer = v.container.querySelector<HTMLElement>("[data-result-layer]")!;
       expect(region).not.toBeNull();
       expect(bar).not.toBeNull();
-      const observer = FakeResizeObserver.all.find((o) => o.observed.includes(bar));
+      const observer = FakeResizeObserver.all.find((o) => o.observed.includes(region));
       expect(observer).toBeDefined();
-      expect(FakeResizeObserver.all.some((o) => o.observed.includes(region))).toBe(false);
+      expect(FakeResizeObserver.all.some((o) => o.observed.includes(bar))).toBe(false);
 
       const h = window.innerHeight;
-      let at = { top: h - 84, bottom: h, height: 68 };
-      bar.getBoundingClientRect = () => at as DOMRect;
+      region.getBoundingClientRect = () => ({ top: h - 188, bottom: h, height: 188 }) as DOMRect;
+      bar.getBoundingClientRect = () => ({ top: h - 68, bottom: h, height: 68 }) as DOMRect;
       await act(async () => observer!.fire());
-      expect(layer.style.getPropertyValue("--result-inset")).toBe("84px");
-      at = { top: h - 68, bottom: h, height: 68 };
-      await act(async () => void window.dispatchEvent(new Event("scroll")));
-      expect(layer.style.getPropertyValue("--result-inset")).toBe("68px");
-      // The dock above the Play bar sits higher up; measuring it instead would give a much larger inset.
-      region.getBoundingClientRect = () => ({ top: h - 260, bottom: h, height: 0 }) as DOMRect;
-      await act(async () => void window.dispatchEvent(new Event("scroll")));
-      expect(layer.style.getPropertyValue("--result-inset")).toBe("68px");
+      expect(layer.style.getPropertyValue("--result-inset")).toBe("188px");
     } finally {
       globalThis.ResizeObserver = realResizeObserver;
       restoreMedia();
-    }
-  });
-
-  // #206 review: crossing the compact breakpoint swaps which element is the active sticky bar. The layout effect must
-  // re-query when the media query changes (a `change` listener, not a generic resize listener) so desktop -> compact
-  // moves the observer and inset to the Play bar and compact -> desktop returns to the stacked confirm region.
-  test("T7/V2 crossing the compact breakpoint rebinds the observer and re-measures the active bar", async () => {
-    const realResizeObserver = globalThis.ResizeObserver;
-    const media = controllableCompact(false);
-    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
-    FakeResizeObserver.all = [];
-    try {
-      const v = await renderGame(<GameBody gameId="g" />, "submitting__player-unsubmitted", { fake: fakeServices() });
-      await v.settle();
-      await act(async () => (v.f.listener("rounds").next(snap(roundDoc(1))), flush()));
-      const region = v.container.querySelector<HTMLElement>("[data-confirm-region]")!;
-      const bar = v.container.querySelector<HTMLElement>("[data-confirm-bar]")!;
-      const layer = v.container.querySelector<HTMLElement>("[data-result-layer]")!;
-      const h = window.innerHeight;
-      region.getBoundingClientRect = () => ({ top: h - 192, bottom: h, height: 192 }) as DOMRect;
-      bar.getBoundingClientRect = () => ({ top: h - 68, bottom: h, height: 68 }) as DOMRect;
-      const desktop = FakeResizeObserver.all.find((o) => o.observed.includes(region));
-      expect(desktop).toBeDefined();
-      await act(async () => desktop!.fire());
-      expect(layer.style.getPropertyValue("--result-inset")).toBe("192px");
-      expect(media.listeners()).toBe(1);
-
-      // Desktop -> compact: the region becomes display: contents, so the observer and measure move to the Play bar.
-      await act(async () => media.set(true));
-      const compact = FakeResizeObserver.all.find((o) => o.observed.includes(bar));
-      expect(compact).toBeDefined();
-      expect(desktop!.disconnected).toBe(true);
-      expect(FakeResizeObserver.all.filter((o) => !o.disconnected).map((o) => o.observed)).toEqual([[bar]]);
-      expect(layer.style.getPropertyValue("--result-inset")).toBe("68px");
-
-      // Compact -> desktop: the measure returns to the stacked region (pitch dock included), not the inner Play bar.
-      await act(async () => media.set(false));
-      expect(compact!.disconnected).toBe(true);
-      expect(FakeResizeObserver.all.filter((o) => !o.disconnected).map((o) => o.observed)).toEqual([[region]]);
-      expect(layer.style.getPropertyValue("--result-inset")).toBe("192px");
-
-      expect(media.listeners()).toBe(1);
-      v.unmount();
-      expect(media.listeners()).toBe(0);
-      expect(FakeResizeObserver.all.filter((o) => !o.disconnected)).toEqual([]);
-    } finally {
-      globalThis.ResizeObserver = realResizeObserver;
-      media.restore();
     }
   });
 

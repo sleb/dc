@@ -36,13 +36,13 @@ async function scrollRowToBar(page: Page): Promise<void> {
   }, { row: ROW, bar: CONFIRM_BAR });
 }
 
-/** E4: scroll the page so the pitch dock's bottom sits clear above the Play-only bar's top. */
-async function scrollDockToBar(page: Page): Promise<void> {
-  await page.evaluate(({ dock, bar }) => {
+/** E4: scroll the page so the hand row's bottom sits clear above the sticky confirm region (dock plus Play), #237. */
+async function scrollRowClearOfRegion(page: Page): Promise<void> {
+  await page.evaluate(({ row, region }) => {
     window.scrollTo(0, 0);
-    const delta = document.querySelector(dock)!.getBoundingClientRect().bottom - document.querySelector(bar)!.getBoundingClientRect().top;
+    const delta = document.querySelector(row)!.getBoundingClientRect().bottom - document.querySelector(region)!.getBoundingClientRect().top;
     if (delta > 0) window.scrollBy(0, delta);
-  }, { dock: DOCK, bar: CONFIRM_BAR });
+  }, { row: ROW, region: "[data-confirm-region]" });
 }
 
 test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls inside itself, each reachable above the bar", async ({ page, device }) => {
@@ -69,10 +69,10 @@ test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls i
   }
 
   // E4: the pitch field, hint and counter live in the dock after the hand row; the Play-only bar holds Play and the slot
-  // status. Scrolled so the dock sits clear above the Play bar, the whole row is inside the viewport and above the bar,
+  // status. Scrolled so the row sits clear above the sticky region, the whole row is inside the viewport and above the bar,
   // the row is clear of the pitch dock, and the pitch, counter and Play are all in the viewport at once.
   await expect(p.locator(DOCK), "pitch dock present").toHaveCount(1);
-  await scrollDockToBar(p);
+  await scrollRowClearOfRegion(p);
   await expectAboveConfirmBar(p, row);
   expect(await p.locator(`${DOCK} input, ${DOCK} [data-pitch-count], ${DOCK} label`).count(), "pitch dock contents").toBe(3);
   expect(await p.locator(`${CONFIRM_BAR} input, ${CONFIRM_BAR} [data-pitch-count], ${CONFIRM_BAR} label`).count(), "Play bar is Play-only").toBe(0);
@@ -147,6 +147,20 @@ test("E5 at 390x844 with Pitch on, every non-judge seat's whole hand row sits ab
     await p.evaluate(() => window.scrollTo(0, 0));
     await expect(p.locator(CARDS)).toHaveCount(7);
     await expectAboveConfirmBar(p, p.locator(ROW));
+    // #237: the whole confirm region (dock plus Play) is the sticky bar and the hand row's bottom reaches under its top at
+    // scroll 0 (the 360 px table above it is fixed): the row's top stays above the region, and one short scroll (at most
+    // the dock's height) brings the whole row clear of it, then back.
+    const region = await p.evaluate((rowSel) => {
+      const row = document.querySelector(rowSel)!.getBoundingClientRect();
+      const top = document.querySelector("[data-confirm-region]")!.getBoundingClientRect().top;
+      return { rowTop: row.top, rowBottom: row.bottom, regionTop: top, overlap: Math.max(0, row.bottom - top) };
+    }, ROW);
+    expect(region.rowTop, `row top above the confirm region top ${JSON.stringify(region)}`).toBeLessThan(region.regionTop);
+    expect(region.overlap, `row under the region at scroll 0 ${JSON.stringify(region)}`).toBeLessThanOrEqual(64);
+    await scrollRowClearOfRegion(p);
+    const cleared = await p.evaluate((rowSel) => ({ bottom: document.querySelector(rowSel)!.getBoundingClientRect().bottom, top: document.querySelector("[data-confirm-region]")!.getBoundingClientRect().top }), ROW);
+    expect(cleared.bottom, `row clear of the region after scrolling ${JSON.stringify(cleared)}`).toBeLessThanOrEqual(cleared.top + 0.5);
+    await p.evaluate(() => window.scrollTo(0, 0));
     const boxes = await p.evaluate((rowSel) => {
       const r = document.querySelector(rowSel)!.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom, h: window.innerHeight };
@@ -275,7 +289,7 @@ async function dockVisibleClearOfPlay(page: Page, label: string): Promise<void> 
   }
 }
 
-test("H1 at 390x844 with Pitch on, the pitch label, input, counter and hint sit above the Play bar at scroll 0", async ({ page, device }) => {
+test("H1 at 390x844 with Pitch on, the pitch label, input and counter (the hint is described, visually hidden) sit above the Play bar at scroll 0", async ({ page, device }) => {
   const { players } = await reachHand(page, device, 4);
   for (const p of players) await dockVisibleClearOfPlay(p, "390x844");
 });

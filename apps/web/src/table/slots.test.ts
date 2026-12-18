@@ -1122,12 +1122,17 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
   };
   const problems = (source: string): string[] => {
     const p: string[] = [];
+    // #237: the confirm region is the one sticky bottom bar at every width, so no rule may make it `display: contents` (the
+    // dock would sit in flow behind the sticky Play bar); the compact rule keeps the region short (trimmed padding and gap,
+    // label and counter on one line above the input, the hint described but visually hidden).
+    if (/\[data-confirm-region\][^{]*\{[^}]*display:\s*contents/s.test(source)) p.push("confirm region display: contents");
     const compact = blockAt(source, COMPACT);
     if (compact === "") p.push("compact media rule");
     else {
-      if (!/\[data-confirm-region\][^{]*\{[^}]*display:\s*contents/s.test(compact)) p.push("compact dock in flow");
-      if (!/\[data-confirm-bar\][^{]*\{[^}]*background-color:\s*var\(--color-bg\)/s.test(compact)) p.push("compact play bar background");
-      if (!/\[data-confirm-bar\][^{]*\{[^}]*padding-bottom:\s*max\(env\(safe-area-inset-bottom\),\s*12px\)/s.test(compact)) p.push("compact play bar safe area");
+      if (!/\[data-confirm-region\][^{]*\{[^}]*padding-top:\s*8px[^}]*gap:\s*4px/s.test(compact)) p.push("compact confirm region trim");
+      if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/s.test(compact)) p.push("compact pitch dock grid");
+      if (!/\[data-pitch-dock\]\s*>\s*\[data-pitch-count\][^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1/s.test(compact)) p.push("compact counter beside label");
+      if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(compact)) p.push("compact hint described");
     }
     const short = blockAt(source, SHORT);
     if (short === "") p.push("short-landscape media rule");
@@ -1141,7 +1146,6 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
       if (/\[data-screen\]\s*\{[^}]*padding:\s*0\.25rem/s.test(short.replace(/\[data-table-scene\]\s*\[data-screen\]/g, ""))) p.push("unscoped short-landscape screen spacing");
       if (!/\[data-table-scene\]\s+\[data-screen\][^{]*\{[^}]*padding:\s*0\.25rem[^}]*gap:\s*0\.25rem/s.test(short)) p.push("short-landscape screen spacing");
       if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/s.test(short)) p.push("short-landscape pitch line");
-      if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(short)) p.push("short-landscape hint described");
       if (!/\[data-update-banner\][^{]*\{[^}]*padding-top:\s*2px/s.test(short)) p.push("short-landscape banner compact");
     }
     if (!/\.tbl\s*\{[^}]*width:\s*min\(100%,\s*clamp\(22\.5rem,\s*100%\s*-\s*2rem,\s*30rem\)\)/s.test(source)) p.push(".tbl width");
@@ -1160,6 +1164,11 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     expect(problems(loosened)).toEqual(expect.arrayContaining(["short-landscape media rule"]));
     expect(problems(source.replace("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))", "width: min(100%, 22.5rem)"))).toContain(".tbl width");
     expect(problems(source.replace("[data-table-scene] [data-screen]", "[data-screen]"))).toEqual(expect.arrayContaining(["short-landscape screen spacing", "unscoped short-landscape screen spacing"]));
+    // Planted control (#237): the old compact rule, which put the dock in flow behind the sticky Play bar, fails.
+    const oldRule = `${source}\n@media ${COMPACT} {\n  [data-confirm-region] {\n    display: contents;\n  }\n}\n`;
+    expect(problems(oldRule)).toEqual(expect.arrayContaining(["confirm region display: contents"]));
+    expect(problems(source.replace(`@media ${COMPACT} {`, `@media ${COMPACT}-removed {`))).toContain("compact media rule");
+    expect(problems(source.replace("padding-top: 8px;\n    gap: 4px;", "padding-top: 12px;"))).toContain("compact confirm region trim");
     // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
     const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
     expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");

@@ -85,7 +85,7 @@ export function Hand() {
             <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
           </div>
         )}
-        <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2">
+        <div data-confirm-bar className="flex flex-col gap-2">
           <Button className="[overflow-wrap:anywhere]" disabled={selected === null || locked || pitchOver} onClick={() => void play()}>
             {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
           </Button>
