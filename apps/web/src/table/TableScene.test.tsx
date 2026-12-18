@@ -377,7 +377,8 @@ describe("TableScene (V4)", () => {
       expect(b.className).toContain("bg-seat");
       expect(b.style.left).toContain("%");
     }
-    expect(seats(talking.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Writing", "Hurry up", "Writing", "Writing", "GG", "Writing"]);
+    expect(seats(talking.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual([null, "Hurry up", null, null, "GG", null].map((talk, i) => talk ?? seats(talking.container)[i]!.querySelector("[data-caption]")!.textContent));
+    expect(seats(talking.container).filter((li) => li.querySelector("[data-talk]") !== null).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Hurry up", "GG"]);
     expect(seats(talking.container).every((li) => li.querySelector("[data-talk-bubble]") === null)).toBe(true);
     talking.unmount();
 

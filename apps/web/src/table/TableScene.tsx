@@ -6,6 +6,7 @@ import { TableContext } from "../ui/TableContext";
 import { avatarStatesFor } from "./avatarState";
 import { Pool } from "./Pool";
 import { Seat } from "./Seat";
+import { TalkBubbles } from "./TalkBubbles";
 import { ResultScene } from "./ResultScene";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
@@ -100,6 +101,7 @@ export function TableScene({ header, chrome, table = true, playsFirst = false, c
             ))}
           </ol>
         )}
+        {model !== null && !over && density === "compact" && <TalkBubbles seats={model.seats} layout={layout} n={model.n} viewerSlot={model.viewerSlot} box={box} />}
         {model !== null && <div ref={layer} data-motion-layer aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden" />}
         {model !== null && (["pause", "departure"] as const).map((name) => (
           <div key={name} data-layer={name} data-active={model.layers.includes(name)} hidden />

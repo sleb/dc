@@ -1233,6 +1233,12 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     }
   });
 
+  test("B1 pin: no slot of any N 6 to 10 or viewer needs a nudge (the LLD lists every nudged slot, and there are none)", () => {
+    const nudged: string[] = [];
+    for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) bubblePlacement(n, viewer).forEach((s, slot) => s.kind === "nudged" && nudged.push(`N=${n} viewer ${viewer} slot ${slot}`));
+    expect(nudged).toEqual([]);
+  });
+
   test("B2 negative control: a bubble planted on its own plate, outside the box, or on a neighbour is caught", () => {
     const real = bubblePlacement(10, 0);
     expect(violations(10, 0, 360, real)).toEqual([]);
@@ -1240,8 +1246,9 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     expect(violations(10, 0, 360, onPlate).some((v) => v.includes("overlaps plate"))).toBe(true);
     const offBox = real.map((s) => ({ ...s, dy: s.dy + 400 }));
     expect(violations(10, 0, 360, offBox).some((v) => v.includes("outside the box"))).toBe(true);
-    const stacked = real.map((s, i) => (i === 1 ? { dx: real[0]!.dx + 40, dy: real[0]!.dy, kind: "outward" } : s));
-    expect(violations(10, 0, 360, stacked).length).toBeGreaterThan(0);
+    const [c0, c1] = layoutFor(10, 0).slice(0, 2).map((p) => ({ x: (p.x / 100) * 360, y: (p.y / 100) * 360 }));
+    const stacked = real.map((s, i) => (i === 1 ? { dx: c0!.x + real[0]!.dx - c1!.x, dy: c0!.y + real[0]!.dy - c1!.y, kind: "outward" } : s));
+    expect(violations(10, 0, 360, stacked).some((v) => v.includes("overlaps bubble"))).toBe(true);
     const intoZone = real.map((s, i) => (i === 0 ? { ...s, dx: 12 + 4, dy: -(SEAT_COMPACT_PX.h / 2) } : s));
     expect(violations(10, 0, 360, intoZone).some((v) => v.includes("marker zone"))).toBe(true);
   });
