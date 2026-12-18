@@ -234,7 +234,7 @@ export function Game({ gameId }: { gameId: string }) {
         </Screen>
       );
     if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-    if (s.status === "needsLink") return <Suspense fallback={null}><NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} /></Suspense>;
+    if (s.status === "needsLink") return <Suspense fallback={<Screen id="loading"><Loading /></Screen>}><NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} /></Suspense>;
     if (s.status === "invite") return <Join gameId={gameId} />;
     if (s.status === "gone") return <Gone />;
     if (s.status === "departed") return <Departed reason={s.reason} />;
@@ -263,9 +263,9 @@ export function Game({ gameId }: { gameId: string }) {
 // (LLD 7 section 10.1). The toast's and picker's null fallbacks hold their layout slots until the chunk resolves.
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
-// The table-talk trigger rides the existing lazy Sheets chunk (no new dynamic entry), mounted with a null fallback like the
-// result toast: the header holds its place and the trigger appears once the chunk resolves.
-// The leave toast and the needs-link screen (rare, after first paint) ride the same chunk behind a null fallback (#203, entry budget).
+// The leave toast (null fallback) and the needs-link screen (the Loading screen as fallback) are rare and after first paint, so they ride the same chunk (#203, entry budget).
 const DepartureNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.DepartureNotice })));
 const NeedsLink = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.NeedsLink })));
+// The table-talk trigger rides the existing lazy Sheets chunk (no new dynamic entry), mounted with a null fallback like the
+// result toast: the header holds its place and the trigger appears once the chunk resolves.
 const TalkPicker = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkPicker })));

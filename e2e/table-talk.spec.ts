@@ -190,15 +190,18 @@ for (const seats of [6, 10]) {
     const geometry = await page.evaluate((selector) => {
       const rect = (el: Element) => el.getBoundingClientRect();
       const box = rect(document.querySelector("[data-seat-list]")!);
-      const b = rect(document.querySelector("[data-talk-bubble]")!);
+      const bubble = document.querySelector<HTMLElement>("[data-talk-bubble]")!;
+      const b = rect(bubble);
+      const chips = [...document.querySelectorAll("[data-marks] [data-glyph]")].map(rect);
       const plates = [...document.querySelectorAll(selector)].map(rect);
       return {
         inside: b.left >= box.left - 0.5 && b.right <= box.right + 0.5 && b.top >= box.top - 0.5 && b.bottom <= box.bottom + 0.5,
         overlaps: plates.filter((p) => b.left < p.right && p.left < b.right && b.top < p.bottom && p.top < b.bottom).length,
-        oneLine: b.height <= 16.5,
+        chipOverlaps: chips.filter((p) => b.left < p.right && p.left < b.right && b.top < p.bottom && p.top < b.bottom).length,
+        untruncated: bubble.scrollWidth <= bubble.clientWidth,
       };
     }, SEATS);
-    expect(geometry).toEqual({ inside: true, overlaps: 0, oneLine: true });
+    expect(geometry).toEqual({ inside: true, overlaps: 0, chipOverlaps: 0, untruncated: true });
     await expect(page.locator('div[aria-live="polite"].sr-only')).toHaveCount(1);
     await scan(page, `compact table talk at ${seats} seats`);
   });

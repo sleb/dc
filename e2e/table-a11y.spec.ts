@@ -223,10 +223,6 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await checkScene(over, "table over");
 });
 
-// X1 at N=10 is a sample, not the full walk: the ten-seat lobby and the paused ten-seat table after eight seats leave.
-// Writing, submitting, judging, result, departure and over at ten plates are not walked here (ten players writing is the cost
-// the plan's risk note names); the nine-scene walk above is N=4, and 6.12 judges the ten-plate feel by eye. The narrowing is
-// recorded in LLD 7 sections 7.1a and 11.3.
 /** M7 (#219): at ten plates the host's chip is on screen, straddles the plate's bottom edge and touches no other plate. */
 async function expectHostChipClear(page: Page): Promise<void> {
   const chip = page.locator(`${SEATS} [data-marks] [data-glyph='host']`);
@@ -249,6 +245,10 @@ async function expectHostChipClear(page: Page): Promise<void> {
   expect(found, "the host chip straddles its plate's bottom edge and clears every other plate").toEqual({ straddles: true, hits: 0 });
 }
 
+// X1 at N=10 is a sample, not the full walk: the ten-seat lobby and the paused ten-seat table after eight seats leave.
+// Writing, submitting, judging, result, departure and over at ten plates are not walked here (ten players writing is the cost
+// the plan's risk note names); the nine-scene walk above is N=4, and 6.12 judges the ten-plate feel by eye. The narrowing is
+// recorded in LLD 7 sections 7.1a and 11.3.
 test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks", async ({ page, device }) => {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });

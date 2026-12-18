@@ -9,7 +9,7 @@ export type Rect = { x0: number; y0: number; x1: number; y1: number };
  * Rects in px from a compact plate's centre that the bubble must keep clear of, kept for the visible markers: the tile's top-right corner (the crown, cross and check) and the plate's bottom edge (the leader, host and
  * late-joiner chip row, #219), each reaching 4 px past the plate.
  */
-export const MARKER_ZONE = { tile: { x0: 12, y0: -36, x1: 30, y1: -20 }, bottom: { x0: -28, y0: 26, x1: 28, y1: 36 } } as const satisfies Record<string, Rect>;
+export const MARKER_ZONE = { tile: { x0: 12, y0: -36, x1: 30, y1: -18 }, bottom: { x0: -28, y0: 26, x1: 28, y1: 36 } } as const satisfies Record<string, Rect>;
 /** `outward` is radially away from the table centre, `inward` the flip where outward would leave the box, `nudged` a nearest clear spot where neither fits. */
 export type BubbleKind = "outward" | "inward" | "nudged";
 export type BubbleSpot = { dx: number; dy: number; kind: BubbleKind };
@@ -30,7 +30,7 @@ export function bubblePlacement(n: number, viewerSlot: number): readonly BubbleS
   const cached = bubbleCache.get(key);
   if (cached !== undefined) return cached;
   const centres = layoutFor(n, viewerSlot).map((p) => ({ x: (p.x / 100) * BUBBLE_SIDE, y: (p.y / 100) * BUBBLE_SIDE }));
-  // The felt's green card and the pool strip (#203 review): the bubble keeps clear of them too. The pool is a row of `POOL_CARD_PX` cards
+  // The felt's green card and the pool strip: the bubble keeps clear of them too. The pool is a row of `POOL_CARD_PX` cards
   // `POOL_WIDTH` wide, and its width grows with the box, so it is taken at the 360 px box and checked wider by `slots.test.ts` B1.
   const felt: Rect[] = [
     aroundPoint(BUBBLE_SIDE / 2, GREEN_TOP.compact * BUBBLE_SIDE, GREEN_AREA_PX.w, GREEN_AREA_PX.h),

@@ -83,10 +83,10 @@ describe("compact marker chip row geometry (#219, M3 and M4)", () => {
   });
 });
 
-// #219 review round 1: the chip row (y 26 to 36 from the plate's centre) must not cover the plate's own name or score line, nor the
+// The chip row (y 26 to 36 from the plate's centre) must not cover the plate's own name or score line, nor the
 // writing meter. Rects come from the rendered DOM: flow children stack in order from the content box's top (the 1 px border and
 // padding), each at its known height; an `absolute` child sits at its inline `top`, `left` and `right`.
-describe("compact plate: chip row clear of the plate's own text and meter (#219 review)", () => {
+describe("compact plate: chip row clear of the plate's own text and meter (#219)", () => {
   const progress = { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } as unknown as SeatModel["progress"];
   const plateOf = (o: Partial<SeatModel>, base: "writing" | "submitting" | "lobby"): { name: Rect; score: Rect; meter: Rect | null; chips: Rect } => {
     const { container } = render(<ol><Seat seat={model(o)} base={base} at={{ x: 50, y: 50 }} density="compact" /></ol>);
@@ -134,5 +134,26 @@ describe("compact plate: chip row clear of the plate's own text and meter (#219 
   test("negative control: a meter left in the flow above the name pushes the score under the chip row", () => {
     const flowScoreBottom = -SEAT_COMPACT_PX.h / 2 + 2 + SEAT_TILE_PX.compact + 4 + 2 * SEAT_COMPACT_LINES_PX.name;
     expect(flowScoreBottom).toBeGreaterThan(chipRow().y0);
+  });
+});
+
+describe("compact plate: the corner glyph sits inside MARKER_ZONE.tile", () => {
+  const scale = (cls: string, re: RegExp): number => {
+    const m = re.exec(cls);
+    expect(m, `${re} in ${cls}`).not.toBeNull();
+    return (m![1] === "-" ? -1 : 1) * Number(m![2]) * 4;
+  };
+  test("the rendered crown, check and cross glyph rect, from its classes on the tile, is inside the zone", () => {
+    for (const [o, base] of [[{ isJudge: true }, "judging"], [{ status: "ready" }, "writing"], [{ status: "left", departure: { round: 1, withdrawn: false } }, "judging"]] as const) {
+      const { container } = render(<ol><Seat seat={model({ leader: false, isHost: false, ...o })} base={base} at={{ x: 50, y: 50 }} density="compact" /></ol>);
+      const glyph = container.querySelector<HTMLElement>("[data-seat-tile] [data-glyph]")!;
+      const w = scale(glyph.className, /(?:^|\s)()w-(\d+)(?:\s|$)/);
+      const h = scale(glyph.className, /(?:^|\s)()h-(\d+)(?:\s|$)/);
+      const right = scale(glyph.className, /(?:^|\s)(-?)right-(\d+)(?:\s|$)/);
+      const top = scale(glyph.className, /(?:^|\s)(-?)top-(\d+)(?:\s|$)/);
+      const tile = { x0: -SEAT_TILE_PX.compact / 2, x1: SEAT_TILE_PX.compact / 2, y0: -SEAT_COMPACT_PX.h / 2 + 2 };
+      const rect = { x0: tile.x1 - right - w, x1: tile.x1 - right, y0: tile.y0 + top, y1: tile.y0 + top + h };
+      expect(inside(rect, MARKER_ZONE.tile)).toBe(true);
+    }
   });
 });
