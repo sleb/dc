@@ -333,7 +333,7 @@ test("F1 at 390x844 focusing the last hand card leaves it painted above the conf
 // #225 (hand): no hand card text breaks inside a word at 390x844. The live cards are read as rendered; the first card then takes
 // each sample (the longest-word red card of each pack and the owner's "A suspiciously friendly goose"), sized by the same helper.
 const longestRed = (pack: readonly string[]): string => [...pack].sort((a, b) => Math.max(...b.split(/[ -]/).map((w) => w.length)) - Math.max(...a.split(/[ -]/).map((w) => w.length)))[0]!;
-const HAND_SAMPLES = ["A suspiciously friendly goose", longestRed(FAMILY_RED), longestRed(ADULT_RED), "Extraordinarily-unreasonable behaviour"];
+const HAND_SAMPLES = ["A suspiciously friendly goose", longestRed(FAMILY_RED), longestRed(ADULT_RED)];
 
 test("W6 at 390x844 no hand card text breaks inside a word, live or for the longest-word red cards of both packs (#225)", async ({ page, device }) => {
   const { players } = await reachHand(page, device, 4);

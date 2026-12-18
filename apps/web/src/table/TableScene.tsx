@@ -80,7 +80,7 @@ export function TableScene({ header, chrome, table = true, playsFirst = false, c
             {/* The green card, small and decorative: the screen's one-line green copy (`GreenCard`, #205) is the accessible one. */}
             <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
               {model.green !== null && (
-                <div data-felt-green aria-hidden="true" style={{ borderRadius: `${top}px ${top}px ${bottom}px ${bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-1" : "p-2"} text-center leading-tight text-card-green-text`}>
+                <div data-felt-green aria-hidden="true" style={{ borderRadius: `${top}px ${top}px ${bottom}px ${bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-0.5" : "p-2"} text-center leading-tight text-card-green-text`}>
                   <span style={{ fontSize: feltGreenFontPx(model.green.text, density), hyphens: "auto", letterSpacing: "-.04em" }} className="[overflow-wrap:anywhere]">{model.green.text}</span>
                 </div>
               )}

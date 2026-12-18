@@ -1700,8 +1700,8 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
       expect(card.getAttribute("aria-hidden")).toBe("true");
       expect(card.style.borderRadius, `N=${n}`).toBe(`${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].bottom}px ${FELT_GREEN_RADIUS[density].bottom}px`);
       const tokens = card.className.split(/\s+/);
-      expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-1" : "p-2");
-      expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-1");
+      expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-0.5" : "p-2");
+      expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-0.5");
       for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", ["line", "clamp", "6"].join("-"), "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
       expect(card.className).not.toContain("text-[11px]");
       const phrase = card.querySelector("span")!;

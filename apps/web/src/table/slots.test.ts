@@ -629,7 +629,7 @@ describe("felt green card (G1, G2, #190)", () => {
     if (!block.includes("[overflow-wrap:anywhere]")) problems.push("[overflow-wrap:anywhere]");
     if (!block.includes("feltGreenFontPx")) problems.push("feltGreenFontPx");
     if (!block.includes('hyphens: "auto"')) problems.push("hyphens auto");
-    if (!block.includes("p-1") || !block.includes("p-2")) problems.push("density padding p-1/p-2");
+    if (!block.includes("p-0.5") || !block.includes("p-2")) problems.push("density padding p-0.5/p-2");
     for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate"]) if (block.includes(old)) problems.push(old);
     return problems;
   };
@@ -639,7 +639,7 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(guardFeltGreen(source)).toEqual([]);
     const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="${["line", "clamp", "6"].join("-")} truncate">{model.green.text}</span></div>`;
     expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
-      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2", "feltGreenFontPx", 'hyphens auto',
+      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-0.5/p-2", "feltGreenFontPx", 'hyphens auto',
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
     ]));
     // The accessible Card keeps its arch for ResultScene's winning green card (#190; the round screens use the #205 green line).
@@ -724,7 +724,7 @@ describe("felt green card (G1, G2, #190)", () => {
   };
   const TYPE_PX = 11;
   const LINE_PX = TYPE_PX * 1.25; // leading-tight
-  const PADDING_PX = { full: 4, compact: 8 } as const; // p-1 at full, p-2 at compact
+  const PADDING_PX = { full: 2, compact: 8 } as const; // p-0.5 at full, p-2 at compact
   const innerBox = (density: Density) => {
     const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
     const pad = PADDING_PX[density];
@@ -733,10 +733,10 @@ describe("felt green card (G1, G2, #190)", () => {
     return { width, height, lines: Math.floor(height / LINE_PX) };
   };
 
-  test("G2 every shipped green fits the full 56x68 (48x60 inner, 4 lines) and compact 80x112 (64x96 inner, 6 lines) boxes", () => {
+  test("G2 every shipped green fits the full 56x68 (52x64 inner, 4 lines) and compact 80x112 (64x96 inner, 6 lines) boxes", () => {
     const full = innerBox("full");
     const compact = innerBox("compact");
-    expect([full.width, full.height, full.lines]).toEqual([48, 60, 4]);
+    expect([full.width, full.height, full.lines]).toEqual([52, 64, 4]);
     expect([compact.width, compact.height, compact.lines]).toEqual([64, 96, 6]);
     for (const phrase of greenPacks()) {
       expect(greenLines(phrase, full.width), `full ${phrase}`).toBeLessThanOrEqual(full.lines);
