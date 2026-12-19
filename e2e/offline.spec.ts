@@ -1,10 +1,93 @@
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { createGame, joinByCode, signInAsHost } from "./support/game";
 
 // E9/E11 (LLD 7 sections 6.4 and 11.2): the precached shell loads offline with a cached view, commands stay disabled
 // until a server answer, a reconnect enables them, and two tabs on one seat submit one card.
 test.slow();
+
+type CdpTarget = { targetId: string; type: string; url: string };
+type CdpMessage = {
+  method?: string;
+  params?: {
+    exceptionDetails?: { text?: string; exception?: { description?: string } };
+    type?: string;
+    args?: Array<{ value?: unknown; description?: string }>;
+    entry?: { level?: string; text?: string };
+  };
+};
+type WorkerMonitor = { failures: () => string[]; workers: () => number; stop: () => Promise<void> };
+
+/**
+ * Captures service-worker target warnings, console errors and uncaught exceptions through CDP. Playwright's page
+ * `console` and `weberror` events do not surface work inside the worker, so the worker's "FetchEvent ... network error
+ * response" warning and "Uncaught (in promise) TypeError: Failed to fetch" only appear on the worker target itself.
+ */
+async function watchServiceWorker(browser: Browser): Promise<WorkerMonitor> {
+  const cdp = await browser.newBrowserCDPSession();
+  const failures: string[] = [];
+  const attached = new Set<string>();
+  let workers = 0;
+  const onMessage = (event: { message?: string }) => {
+    if (!event.message) return;
+    try {
+      const parsed = JSON.parse(event.message) as CdpMessage;
+      if (parsed.method === "Runtime.exceptionThrown") {
+        const details = parsed.params?.exceptionDetails;
+        failures.push(`worker exception: ${details?.exception?.description ?? details?.text ?? "unknown"}`);
+      } else if (parsed.method === "Runtime.consoleAPICalled") {
+        const type = parsed.params?.type;
+        if (type === "error" || type === "warning" || type === "assert") {
+          const text = (parsed.params?.args ?? []).map((arg) => String(arg.value ?? arg.description ?? "")).join(" ");
+          failures.push(`worker console ${type}: ${text}`);
+        }
+      } else if (parsed.method === "Log.entryAdded") {
+        const entry = parsed.params?.entry;
+        if (entry?.level === "error" || entry?.level === "warning") failures.push(`worker log ${entry.level}: ${entry.text ?? ""}`);
+      }
+    } catch {
+      // Ignore CDP messages that are not JSON control payloads.
+    }
+  };
+  const attach = async (target: CdpTarget) => {
+    if (target.type !== "service_worker" || !target.url.endsWith("/sw.js") || attached.has(target.targetId)) return;
+    attached.add(target.targetId);
+    workers += 1;
+    const session = (await cdp.send("Target.attachToTarget", { targetId: target.targetId, flatten: false })) as unknown as { sessionId: string };
+    const send = (method: string) =>
+      cdp
+        .send("Target.sendMessageToTarget", { sessionId: session.sessionId, message: JSON.stringify({ id: 1, method }) })
+        .catch(() => undefined);
+    await send("Runtime.enable");
+    await send("Log.enable");
+    await send("Runtime.runIfWaitingForDebugger");
+  };
+  const onCreated = (event: { targetInfo?: CdpTarget }) => {
+    if (event.targetInfo) void attach(event.targetInfo);
+  };
+  cdp.on("Target.targetCreated", onCreated);
+  cdp.on("Target.receivedMessageFromTarget", onMessage);
+  await cdp.send("Target.setDiscoverTargets", { discover: true });
+  const known = (await cdp.send("Target.getTargets")) as unknown as { targetInfos: CdpTarget[] };
+  for (const target of known.targetInfos) await attach(target);
+  return {
+    failures: () => [...failures],
+    workers: () => workers,
+    stop: async () => {
+      cdp.off("Target.targetCreated", onCreated);
+      cdp.off("Target.receivedMessageFromTarget", onMessage);
+      await cdp.detach().catch(() => undefined);
+    },
+  };
+}
+
+function watchPageErrors(page: Page, errors: string[]): void {
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+}
+
+const swConsoleErrors = (errors: string[]) => errors.filter((text) => /sw\.js|ServiceWorker|FetchEvent/i.test(text));
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
@@ -30,69 +113,152 @@ async function writeAll(page: Page): Promise<void> {
   await finish.click();
 }
 
-test("the precached shell paints the cached view offline, and reconnect enables commands", async ({ page, device }) => {
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam] = [await device(), await device()];
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await page.getByRole("button", { name: "Start game" }).click();
+test("offline navigation without the cached shell gets the clean 503 HTML response and no worker failure", async ({ page, browser }) => {
+  const worker = await watchServiceWorker(browser);
+  const consoleErrors: string[] = [];
+  watchPageErrors(page, consoleErrors);
+  try {
+    await signInAsHost(page);
+    const game = await createGame(page, "Maya");
+    const gamePath = new URL(game.invite).pathname;
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => worker.workers(), { timeout: 10_000 }).toBeGreaterThan(0);
+    expect(await page.evaluate(() => caches.delete("dc-shell-v1"))).toBe(true);
+    await page.context().setOffline(true);
 
-  // A dirty draft typed before the connection drops: the online event must flush it to the server, so a reload with the
-  // local mirror removed still shows the text.
-  await expect(screen(ana, "write")).toBeVisible();
-  await ana.getByRole("textbox", { name: "Red card 1", exact: true }).fill("Offline draft");
-  await ana.context().setOffline(true);
-  await ana.waitForTimeout(2_000);
-  await ana.context().setOffline(false);
-  await ana.waitForTimeout(2_000);
-  await ana.evaluate((gameId) => localStorage.removeItem(`dc.draft.${gameId}`), game.gameId);
-  await ana.reload();
-  await expect(screen(ana, "write")).toBeVisible({ timeout: 30_000 });
-  await expect(ana.getByRole("textbox", { name: "Red card 1", exact: true })).toHaveValue("Offline draft", { timeout: 30_000 });
-
-  for (const p of [page, ana, sam]) await writeAll(p);
-  // Either joiner may be the round's judge: the offline proof uses whichever one is on the hand screen.
-  const hand = await pollScreen([ana, sam], "hand");
-  await hand.evaluate(() => navigator.serviceWorker.ready);
-
-  const offline = hand.context();
-  await offline.setOffline(true);
-  await hand.reload();
-  // The worker serves the shell; Firestore's cache paints the last view, with every command disabled until a server answer.
-  await expect(screen(hand, "hand")).toBeVisible({ timeout: 30_000 });
-  await expect(hand.getByText(/Saved copy|Offline/)).toBeVisible({ timeout: 30_000 });
-  await expect(screen(hand, "hand").locator('[role="radio"]').first()).toBeDisabled();
-  await expect(hand.getByRole("button", { name: "Play a card" })).toBeDisabled();
-
-  await offline.setOffline(false);
-  await expect(screen(hand, "hand").locator('[role="radio"]').first()).toBeEnabled({ timeout: 30_000 });
-  await screen(hand, "hand").locator('[role="radio"]').first().click();
-  const play = hand.getByRole("button", { name: /^Play "/ });
-  await expect(play).toBeEnabled({ timeout: 30_000 });
-
-  // Hold the command across a second offline window: the first request fails offline, and `client.online()` resumes it
-  // with the same key after the connection returns.
-  let firstCommand = true;
-  await hand.route("**/command", async (route) => {
-    if (firstCommand) {
-      firstCommand = false;
-      await offline.setOffline(true);
-      await route.abort("internetdisconnected");
-      return;
+    let navError: string | null = null;
+    const response = await page.goto(gamePath).catch((error: unknown) => {
+      navError = error instanceof Error ? error.message : String(error);
+      return null;
+    });
+    await page.waitForTimeout(100);
+    expect.soft(navError, "offline navigation error").toBeNull();
+    expect.soft(response, "offline navigation response").not.toBeNull();
+    if (response) {
+      expect.soft(response.status()).toBe(503);
+      expect.soft(response.headers()["content-type"]).toBe("text/html; charset=utf-8");
+      expect.soft(response.headers()["cache-control"]).toBe("no-store");
+      const body = await response.text();
+      expect.soft(body).toContain("You're offline");
+      expect.soft(body).not.toContain(game.gameId);
+      expect.soft(body).not.toContain("<script");
     }
-    await route.continue();
-  });
-  await play.click();
-  await hand.waitForTimeout(1_000);
-  await expect(screen(hand, "submitted")).toHaveCount(0);
-  await offline.setOffline(false);
-  await expect(screen(hand, "submitted")).toBeVisible({ timeout: 30_000 });
-  await expect(hand.getByText(/You played:/)).toBeVisible();
+    expect.soft(worker.failures(), "service-worker rejections or network-error warnings").toEqual([]);
+    expect.soft(swConsoleErrors(consoleErrors), "page console errors referencing sw.js").toEqual([]);
+  } finally {
+    await worker.stop();
+  }
+});
 
-  // The view holds exactly one submission: the other non-judge still sees exactly one seat caption that says Played (match the caption element: a plate's text runs name, score and caption together, so `\bPlayed` never matches "Score 0Played").
-  const other = [ana, sam].find((p) => p !== hand)!;
-  await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^Played$/ })).toHaveCount(1, { timeout: 30_000 });
+test("offline fetch of an uncached path gets 503 without a worker rejection or a sw.js console error", async ({ page, browser }) => {
+  const worker = await watchServiceWorker(browser);
+  const consoleErrors: string[] = [];
+  watchPageErrors(page, consoleErrors);
+  try {
+    await page.goto("/");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => worker.workers(), { timeout: 10_000 }).toBeGreaterThan(0);
+    await page.context().setOffline(true);
+
+    const probe = await page.evaluate(async () => {
+      try {
+        const response = await fetch("/not-precached-probe");
+        return { status: response.status, ok: response.ok, statusText: response.statusText, body: await response.text() };
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    await page.waitForTimeout(100);
+    expect.soft(probe, "offline non-navigation fetch response").toEqual({
+      status: 503,
+      ok: false,
+      statusText: "Service Unavailable",
+      body: "",
+    });
+    expect.soft(worker.failures(), "service-worker rejections or warnings").toEqual([]);
+    expect.soft(swConsoleErrors(consoleErrors), "page console errors referencing sw.js").toEqual([]);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test("the precached shell paints the cached view offline, and reconnect enables commands", async ({ page, device, browser }) => {
+  const worker = await watchServiceWorker(browser);
+  const consoleErrors: string[] = [];
+  watchPageErrors(page, consoleErrors);
+  try {
+    await signInAsHost(page);
+    const game = await createGame(page, "Maya", { target: 2 });
+    const [ana, sam] = [await device(), await device()];
+    watchPageErrors(ana, consoleErrors);
+    watchPageErrors(sam, consoleErrors);
+    await joinByCode(ana, game.code, "Ana");
+    await joinByCode(sam, game.code, "Sam");
+    await page.getByRole("button", { name: "Start game" }).click();
+
+    // A dirty draft typed before the connection drops: the online event must flush it to the server, so a reload with the
+    // local mirror removed still shows the text.
+    await expect(screen(ana, "write")).toBeVisible();
+    await ana.getByRole("textbox", { name: "Red card 1", exact: true }).fill("Offline draft");
+    await ana.context().setOffline(true);
+    await ana.waitForTimeout(2_000);
+    await ana.context().setOffline(false);
+    await ana.waitForTimeout(2_000);
+    await ana.evaluate((gameId) => localStorage.removeItem(`dc.draft.${gameId}`), game.gameId);
+    await ana.reload();
+    await expect(screen(ana, "write")).toBeVisible({ timeout: 30_000 });
+    await expect(ana.getByRole("textbox", { name: "Red card 1", exact: true })).toHaveValue("Offline draft", { timeout: 30_000 });
+
+    for (const p of [page, ana, sam]) await writeAll(p);
+    // Either joiner may be the round's judge: the offline proof uses whichever one is on the hand screen.
+    const hand = await pollScreen([ana, sam], "hand");
+    await hand.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => worker.workers(), { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+
+    const offline = hand.context();
+    await offline.setOffline(true);
+    await hand.reload();
+    // The worker serves the shell; Firestore's cache paints the last view, with every command disabled until a server answer.
+    await expect(screen(hand, "hand")).toBeVisible({ timeout: 30_000 });
+    await expect(hand.getByText(/Saved copy|Offline/)).toBeVisible({ timeout: 30_000 });
+    await expect(screen(hand, "hand").locator('[role="radio"]').first()).toBeDisabled();
+    await expect(hand.getByRole("button", { name: "Play a card" })).toBeDisabled();
+
+    await offline.setOffline(false);
+    await expect(screen(hand, "hand").locator('[role="radio"]').first()).toBeEnabled({ timeout: 30_000 });
+    await screen(hand, "hand").locator('[role="radio"]').first().click();
+    const play = hand.getByRole("button", { name: /^Play "/ });
+    await expect(play).toBeEnabled({ timeout: 30_000 });
+
+    // Hold the command across a second offline window: the first request fails offline, and `client.online()` resumes it
+    // with the same key after the connection returns.
+    let firstCommand = true;
+    await hand.route("**/command", async (route) => {
+      if (firstCommand) {
+        firstCommand = false;
+        await offline.setOffline(true);
+        await route.abort("internetdisconnected");
+        return;
+      }
+      await route.continue();
+    });
+    await play.click();
+    await hand.waitForTimeout(1_000);
+    await expect(screen(hand, "submitted")).toHaveCount(0);
+    await offline.setOffline(false);
+    await expect(screen(hand, "submitted")).toBeVisible({ timeout: 30_000 });
+    await expect(hand.getByText(/You played:/)).toBeVisible();
+
+    // The view holds exactly one submission: the other non-judge still sees exactly one seat caption that says Played (match the caption element: a plate's text runs name, score and caption together, so `\bPlayed` never matches "Score 0Played").
+    const other = [ana, sam].find((p) => p !== hand)!;
+    await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^Played$/ })).toHaveCount(1, { timeout: 30_000 });
+    expect.soft(worker.failures(), "service-worker failures on the offline shell happy path").toEqual([]);
+    expect.soft(swConsoleErrors(consoleErrors), "page console errors referencing sw.js").toEqual([]);
+  } finally {
+    await worker.stop();
+  }
 });
 
 test("two tabs on one seat submit exactly one card", async ({ page, device }) => {
