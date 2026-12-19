@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { useServices } from "../app/services";
-import { t } from "../i18n/t";
+import { h } from "../i18n/lazyCopy";
 import { parsePastedLink, setPendingRejoin } from "../session/boot";
 import { restartSession } from "../session/sessionStore";
 import { Button, ErrorText, Field } from "../ui/kit";
@@ -24,9 +24,9 @@ export function PasteLink({ gameId }: { gameId?: string }) {
   };
   return (
     <form className="flex flex-col gap-3" onSubmit={open}>
-      <Field label={t("paste.label")} value={text} autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
-      {bad && <ErrorText>{t("paste.bad")}</ErrorText>}
-      <Button type="submit" disabled={!text.trim()}>{t("paste.submit")}</Button>
+      <Field label={h("paste.label")} value={text} autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
+      {bad && <ErrorText>{h("paste.bad")}</ErrorText>}
+      <Button type="submit" disabled={!text.trim()}>{h("paste.submit")}</Button>
     </form>
   );
 }

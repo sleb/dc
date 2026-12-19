@@ -1,6 +1,7 @@
 // Sitting out (LLD 7 section 7.2): the green card, the judge line and the next-round promise.
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Loading, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
@@ -20,7 +21,7 @@ export function SitOut() {
       </header>
       <JudgeLine view={player} />
       <GreenCard view={player} />
-      <p>{t("round.sitOut")}</p>
+      <p>{h("round.sitOut")}</p>
     </Screen>
   );
 }

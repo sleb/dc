@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { CommandResponseLoose } from "@dc/contracts";
 import { act } from "@testing-library/react";
 import { renderGame } from "../../test/game";
@@ -7,6 +7,7 @@ import { G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "../screens/Game";
+import { focusScreenHeadingWhenReady } from "./focus";
 
 // A3 (WC12, LLD 7 section 9.2): an own action that changes the screen moves focus to the new <h1 tabindex="-1">; a
 // remote change does not; the first mount never focuses anything.
@@ -64,5 +65,48 @@ describe("focus on screen change (A3, LLD 7 section 9.2)", () => {
     });
     expect(v.container.querySelector('[data-screen="submitted"]')).not.toBeNull();
     expect(document.activeElement).not.toBe(h1(v, "submitted"));
+  });
+});
+
+// A lazily mounted screen (the Sheets chunk behind a Suspense Loading fallback) has no heading when the own action's focus move
+// runs; the move waits for it, once, until it is cancelled (the next own move or the unmount).
+describe("focusScreenHeadingWhenReady (lazy screens, #219)", () => {
+  const mount = (key: string) => {
+    const screen = document.createElement("main");
+    screen.dataset["screen"] = key;
+    const heading = document.createElement("h1");
+    heading.tabIndex = -1;
+    screen.append(heading);
+    document.body.append(screen);
+    return { screen, heading };
+  };
+  const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+  // The bare screens above live in the shared body: leave it empty so a later file in the same process never sees them.
+  beforeEach(() => void (document.body.innerHTML = ""));
+  afterEach(() => void (document.body.innerHTML = ""));
+
+  test("a heading already there is focused at once", () => {
+    const { heading } = mount("a");
+    focusScreenHeadingWhenReady("a");
+    expect(document.activeElement).toBe(heading);
+  });
+  test("a heading that mounts later is focused when it appears, once", async () => {
+    const stop = focusScreenHeadingWhenReady("late");
+    expect(document.activeElement).toBe(document.body);
+    const { heading } = mount("late");
+    await tick();
+    expect(document.activeElement).toBe(heading);
+    (document.activeElement as HTMLElement).blur();
+    mount("late"); // a second heading is not chased: the wait is over
+    await tick();
+    expect(document.activeElement).toBe(document.body);
+    stop();
+  });
+  test("cancel stops the wait", async () => {
+    const stop = focusScreenHeadingWhenReady("never");
+    stop();
+    const { heading } = mount("never");
+    await tick();
+    expect(document.activeElement).not.toBe(heading);
   });
 });

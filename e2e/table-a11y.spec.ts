@@ -223,6 +223,28 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await checkScene(over, "table over");
 });
 
+/** M7 (#219): at ten plates the host's chip is on screen, straddles the plate's bottom edge and touches no other plate. */
+async function expectHostChipClear(page: Page): Promise<void> {
+  const chip = page.locator(`${SEATS} [data-marks] [data-glyph='host']`);
+  await expect(chip, "exactly one visible host chip").toHaveCount(1);
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute("aria-hidden", "true");
+  const found = await page.locator(SEATS).evaluateAll((lis) => {
+    const rect = (el: Element) => el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number };
+    const host = lis.find((li) => li.querySelector("[data-glyph='host']") !== null)!;
+    const chipBox = rect(host.querySelector("[data-glyph='host']")!);
+    const own = rect(host);
+    return {
+      straddles: chipBox.top < own.bottom && chipBox.bottom > own.bottom,
+      hits: lis.filter((li) => li !== host).filter((li) => {
+        const o = rect(li);
+        return chipBox.left <= o.right && o.left <= chipBox.right && chipBox.top <= o.bottom && o.top <= chipBox.bottom;
+      }).length,
+    };
+  });
+  expect(found, "the host chip straddles its plate's bottom edge and clears every other plate").toEqual({ straddles: true, hits: 0 });
+}
+
 // X1 at N=10 is a sample, not the full walk: the ten-seat lobby and the paused ten-seat table after eight seats leave.
 // Writing, submitting, judging, result, departure and over at ten plates are not walked here (ten players writing is the cost
 // the plan's risk note names); the nine-scene walk above is N=4, and 6.12 judges the ten-plate feel by eye. The narrowing is
@@ -240,6 +262,7 @@ test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks"
   for (const p of [page, ...others]) await expect(p.locator(`${SEATS}`)).toHaveCount(10, { timeout: 30_000 });
   await scan(page, "table lobby N=10");
   await checkScene(page, "table lobby N=10");
+  await expectHostChipClear(page);
 
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of [page, ...others]) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });

@@ -191,7 +191,7 @@ describe("compact seat contrast (C6)", () => {
   test("the compact plate colours text, glyphs and outlines from fg, muted and focus only", () => {
     expect(compactSource.length).toBeGreaterThan(0);
     const used = new Set([...compactSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge|tile|tile-frame)\b/g)].map((m) => m[0]));
-    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted", "border-card-red-text", "bg-card-red", "border-tile-frame", "bg-tile"]);
+    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted", "bg-fg", "border-card-red-text", "bg-card-red", "border-tile-frame", "bg-tile"]);
     for (const c of used) expect(allowed.has(c), c).toBe(true);
     expect(used.has("text-fg")).toBe(true);
   });

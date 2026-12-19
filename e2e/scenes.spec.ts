@@ -130,7 +130,11 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
   const [ana, sam] = [await device(), await device()];
   const pages = [page, ana, sam];
   await playingRound(pages);
-  const over = (p: Page): Promise<boolean> => isVisible(p, '[data-screen="over"]');
+  // The over screen rides the lazy Sheets chunk behind the Loading screen: let that flash settle before reading the screen once.
+  const over = async (p: Page): Promise<boolean> => {
+    await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+    return isVisible(p, '[data-screen="over"]');
+  };
 
   for (let round = 1; round <= 6; round++) {
     if (await over(page)) break;

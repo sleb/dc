@@ -166,7 +166,7 @@ function HostGames({ user }: { user: HostUser }) {
       <Title>{h("host.games")}</Title>
       {failed && (
         <>
-          <ErrorText>{t("host.listError")}</ErrorText>
+          <ErrorText>{h("host.listError")}</ErrorText>
           <Button look="ghost" onClick={() => void load(next ?? undefined)}>{t("blocked.retry")}</Button>
         </>
       )}

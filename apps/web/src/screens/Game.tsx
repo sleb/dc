@@ -3,7 +3,7 @@ import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useStat
 import { Link } from "wouter";
 import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
-import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
+import { focusScreenHeadingWhenReady, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { SCREEN_MAP, screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
@@ -12,23 +12,12 @@ import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
-import { Board } from "./Board";
-import { Departed } from "./Departed";
-import { DepartureNotice } from "./DepartureNotice";
-import { Gone } from "./Gone";
 import { Hand } from "./Hand";
+import { Ready } from "./Ready";
+import { Submitted } from "./Submitted";
 import { Join } from "./Join";
 import { JudgeReveal } from "./JudgeReveal";
-import { JudgeWait } from "./JudgeWait";
-import { JudgingWait } from "./JudgingWait";
 import { Lobby } from "./Lobby";
-import { NeedsLink } from "./NeedsLink";
-import { Over } from "./Over";
-import { Paused } from "./Paused";
-import { Ready } from "./Ready";
-import { SitOut } from "./SitOut";
-import { Submitted } from "./Submitted";
-import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
 import { Standings } from "./standings";
 import { useOpenSession } from "./useOpenSession";
@@ -66,6 +55,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // A new screen, round or pause state remounts the talk picker so its command error and open sheet cannot go stale.
   const talkKey = view?.kind === "live" ? `${view.round?.number ?? 0}:${Number(view.paused)}` : "0";
   const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
+  // The pending wait of the own action's heading focus (a lazy screen mounts after the commit): ended by the next move or unmount.
+  const stopFocus = useRef(() => {});
+  useEffect(() => () => stopFocus.current(), []);
   const announce = useAnnounce();
   // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
   const [barInset, setBarInset] = useState(0);
@@ -93,7 +85,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     if (before !== null && ownPending > 0 && cause !== "own") return;
     previous.current = { key, view };
     if (!before) return;
-    if (shouldMoveFocus(before.key, key, cause)) focusScreenHeading(key!);
+    if (shouldMoveFocus(before.key, key, cause)) (stopFocus.current(), stopFocus.current = focusScreenHeadingWhenReady(key!));
     const message = announcement(before.view, view, cause);
     // Always write the region (empty included): a repeat of the same line after a pause must still be a DOM change.
     announce(message ?? "");
@@ -155,7 +147,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     </Screen>
   );
   const body = key === null ? (
-    unavailable ? <Board /> : loading
+    unavailable ? <Suspense fallback={LOADING}><Board /></Suspense> : loading
   ) : key === "lobby" ? (
     <Lobby />
   ) : key === "write" ? (
@@ -167,19 +159,19 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   ) : key === "submitted" ? (
     <Submitted />
   ) : key === "judgeWait" ? (
-    <JudgeWait />
+    <Suspense fallback={LOADING}><JudgeWait /></Suspense>
   ) : key === "judgeReveal" ? (
     <JudgeReveal />
   ) : key === "judgingWait" ? (
-    <JudgingWait />
+    <Suspense fallback={LOADING}><JudgingWait /></Suspense>
   ) : key === "sitOut" ? (
-    <SitOut />
+    <Suspense fallback={LOADING}><SitOut /></Suspense>
   ) : key === "paused" ? (
-    <Paused />
+    <Suspense fallback={LOADING}><Paused /></Suspense>
   ) : key === "board" ? (
-    <Board />
+    <Suspense fallback={LOADING}><Board /></Suspense>
   ) : key === "over" ? (
-    <Over />
+    <Suspense fallback={LOADING}><Over /></Suspense>
   ) : key === "unknown" ? (
     <Screen id="unknown">
       <p role="alert">{t("update.needed")}</p>
@@ -209,8 +201,8 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const chrome = (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
-      <CommandNotice gameId={gameId} />
-      <DepartureNotice gameId={gameId} />
+      <Suspense fallback={null}><CommandNotice gameId={gameId} /></Suspense>
+      <Suspense fallback={null}><DepartureNotice gameId={gameId} /></Suspense>
     </>
   );
   return (
@@ -235,10 +227,10 @@ export function Game({ gameId }: { gameId: string }) {
         </Screen>
       );
     if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-    if (s.status === "needsLink") return <NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} />;
+    if (s.status === "needsLink") return <Suspense fallback={LOADING}><NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} /></Suspense>;
     if (s.status === "invite") return <Join gameId={gameId} />;
-    if (s.status === "gone") return <Gone />;
-    if (s.status === "departed") return <Departed reason={s.reason} />;
+    if (s.status === "gone") return <Suspense fallback={LOADING}><Gone /></Suspense>;
+    if (s.status === "departed") return <Suspense fallback={LOADING}><Departed reason={s.reason} /></Suspense>;
     return game ? (
       <GameBody gameId={gameId} />
     ) : (
@@ -262,8 +254,22 @@ export function Game({ gameId }: { gameId: string }) {
 // The Me screen (its route wrapper is in `./Me` too), its result toast (Me exports ResultPanel), the game sheets and the
 // table-talk picker (Sheets exports both) are their own chunks, like History and the host screens: no first paint needs them
 // (LLD 7 section 10.1). The toast's and picker's null fallbacks hold their layout slots until the chunk resolves.
+/** The Loading screen the lazy table screens show until the Sheets chunk resolves (one element, shared: the fallbacks are the same). */
+const LOADING = <Screen id="loading"><Loading /></Screen>;
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
+// The leave toast (null fallback) and the needs-link screen (the Loading screen as fallback) are rare and after first paint, so they ride the same chunk (#203, entry budget).
+const DepartureNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.DepartureNotice })));
+const Board = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Board })));
+const SitOut = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.SitOut })));
+const Paused = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Paused })));
+const JudgeWait = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.JudgeWait })));
+const JudgingWait = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.JudgingWait })));
+const CommandNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.CommandNotice })));
+const Over = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Over })));
+const Gone = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Gone })));
+const Departed = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Departed })));
+const NeedsLink = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.NeedsLink })));
 // The table-talk trigger rides the existing lazy Sheets chunk (no new dynamic entry), mounted with a null fallback like the
 // result toast: the header holds its place and the trigger appears once the chunk resolves.
 const TalkPicker = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkPicker })));

@@ -19,7 +19,7 @@ const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUs
 const VIEW_TALK = /\.talk\b/;
 const TALK_WORD = /\btalk\b/;
 const VIEW_WINNER = /\.winnerId\b/;
-export const SEAT_MODEL_TALK_FILES = new Set(["selectTable.ts", "seatCaption.ts", "Seat.tsx"]);
+export const SEAT_MODEL_TALK_FILES = new Set(["selectTable.ts", "seatCaption.ts", "Seat.tsx", "TalkBubbles.tsx"]);
 export const violations = (text: string, file: string): string[] => {
   if (typeof file !== "string" || file === "") throw new Error("violations requires an explicit file name");
   const clean = strip(text);

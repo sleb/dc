@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { Link } from "wouter";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { Screen, Title } from "../ui/kit";
@@ -34,30 +35,30 @@ export function Over() {
       <header className="flex items-start justify-between gap-2">
         <Title>{t("over.title")}</Title>
         <span className="flex gap-3">
-          <Link href={`/g/${game.gameId}/history`} className="inline-flex min-h-11 items-center underline">{t("history.link")}</Link>
+          <Link href={`/g/${game.gameId}/history`} className="inline-flex min-h-11 items-center underline">{h("history.link")}</Link>
           <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
         </span>
       </header>
-      <h2 className="text-xl font-semibold">{t(ended ? "over.ended" : "over.finished")}</h2>
+      <h2 className="text-xl font-semibold">{h(ended ? "over.ended" : "over.finished")}</h2>
       {ended && <p>{t("over.endedBody")}</p>}
       {choice.length > 0 && (
         <>
-          <h3 className="font-medium">{t("over.peoplesChoice")}</h3>
-          <ul aria-label={t("over.peoplesChoice")} className="flex flex-col gap-1">
+          <h3 className="font-medium">{h("over.peoplesChoice")}</h3>
+          <ul aria-label={h("over.peoplesChoice")} className="flex flex-col gap-1">
             {choice.map((player) => <li key={player.id}>{player.name}</li>)}
           </ul>
         </>
       )}
       {view.awards && view.awards.podium.length > 0 && (
-        <section aria-label={t("over.podium")} className="flex flex-col gap-2">
-          <h3 className="font-medium">{t("over.podium")}</h3>
+        <section aria-label={h("over.podium")} className="flex flex-col gap-2">
+          <h3 className="font-medium">{h("over.podium")}</h3>
           <ol data-podium className="flex flex-col gap-3">
             {view.awards.podium.map((row) => {
               const text = allRounds.get(row.round)?.plays.find((p) => p.cardId === row.cardId)?.text ?? null;
               const name = playerName(view, row.playerId);
               return (
                 <li key={`${row.round}-${row.cardId}`} className="flex flex-col gap-1">
-                  <p>{t("over.rank", { rank: row.rank })} · {t("over.round", { round: row.round })} · {name ?? ""} · {t("over.votes", { n: row.votes })}</p>
+                  <p>{t("over.rank", { rank: row.rank })} · {h("over.round", { round: row.round })} · {name ?? ""} · {h("over.votes", { n: row.votes })}</p>
                   {text !== null && <Card kind="red" text={text} />}
                 </li>
               );

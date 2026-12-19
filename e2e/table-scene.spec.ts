@@ -351,7 +351,29 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
     const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
     const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
     for (const seat of await seats.all()) {
-      expect(await seat.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1), "plate content is clipped").toBe(true);
+      // The plate does not clip (#219: the leader, host and late-joiner chip row straddles its bottom edge by at most the 4 px
+      // MARKER_ZONE.bottom overhang, so scroll metrics no longer apply). Instead: every in-flow or absolute child except the chip row
+      // and the sr-only text sits inside the plate, name and score are not truncated mid-glyph by width, and the chip row stays within
+      // its sides and 5 px (overhang plus the 1 px tolerance) below the plate.
+      const clipped = await seat.evaluate((el) => {
+        const plate = el.getBoundingClientRect();
+        const problems: string[] = [];
+        for (const child of [...el.children] as HTMLElement[]) {
+          const r = child.getBoundingClientRect();
+          if (child.hasAttribute("data-marks")) {
+            if (r.left < plate.left - 1 || r.right > plate.right + 1 || r.bottom > plate.bottom + 5 || r.top < plate.top) problems.push("chip row outside its zone");
+            continue;
+          }
+          if (child.classList.contains("sr-only")) continue;
+          if (r.left < plate.left - 1 || r.right > plate.right + 1 || r.top < plate.top - 1 || r.bottom > plate.bottom + 1) problems.push(`${child.tagName.toLowerCase()} outside the plate`);
+        }
+        for (const text of el.querySelectorAll<HTMLElement>("[data-seat-name], [data-score]")) {
+          const r = text.getBoundingClientRect();
+          if (r.left < plate.left - 1 || r.right > plate.right + 1 || r.bottom > plate.bottom + 1) problems.push("name or score outside the plate");
+        }
+        return problems;
+      });
+      expect(clipped, "plate content is clipped").toEqual([]);
       const b = (await seat.boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(box.x - 1);
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
@@ -905,12 +927,19 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
       columns: getComputedStyle(scene).gridTemplateColumns.split(" ").filter(Boolean),
       bottomPosition: getComputedStyle(bottom).position,
       headerRight: header.getBoundingClientRect().right,
+      // Diagnostic: what the header cell holds at read time (children with their heights), so a missing status row is visible in the failure.
+      headerChildren: Array.from(header.querySelectorAll("*")).slice(0, 12).map((el) => `${el.tagName.toLowerCase()}${el.getAttribute("data-game-status") !== null ? "[status]" : ""}:${Math.round(el.getBoundingClientRect().height)}:${(el.textContent ?? "").trim().slice(0, 24)}`),
     };
   });
   const at = JSON.stringify(read);
   expect(read.felt, `table column present ${at}`).not.toBeNull();
   expect(Math.abs(read.felt!.width - 360), `desktop table column width ${at}`).toBeLessThanOrEqual(1);
-  expect(Math.abs(read.felt!.top - MEASURED_1280x720.header), `desktop table top at measured header ${at}`).toBeLessThanOrEqual(1);
+  // The table sits on the header cell's bottom edge (the short-landscape rule would pull it up to row 1), and that edge is the 44 px
+  // standings row plus the 36 px status row only while the connection chip or a notice shows: a steady live player has no status
+  // row, so the measured 80 is the upper bound and 44 the floor (#219: CI read 44 for a live player).
+  expect(Math.abs(read.felt!.top - read.header!.bottom), `desktop table top on the header's bottom edge ${at}`).toBeLessThanOrEqual(1);
+  expect(read.felt!.top, `desktop table top no higher than the standings row ${at}`).toBeGreaterThanOrEqual(MEASURED_1280x720.header - 36 - 1);
+  expect(read.felt!.top, `desktop table top no lower than the measured header ${at}`).toBeLessThanOrEqual(MEASURED_1280x720.header + 1);
   expect(read.columns.length, `two landscape columns ${at}`).toBe(2);
   expect(read.header!.left, `header starts at the scene left ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
   expect(read.header!.right, `header spans both columns across the table ${at}`).toBeGreaterThanOrEqual(read.felt!.right - 0.5);

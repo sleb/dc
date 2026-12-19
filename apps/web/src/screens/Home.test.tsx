@@ -17,7 +17,11 @@ const open = (setup: (f: ReturnType<typeof fakeServices>) => void = () => {}) =>
   setup(fake);
   return renderWith(<Home />, { fake });
 };
-const type = (v: View, label: string, value: string) => act(() => void fireEvent.change(v.getByLabelText(label), { target: { value } }));
+// The paste field rides the lazy Sheets chunk, so the label may take a tick the first time in a process.
+const type = async (v: View, label: string, value: string) => {
+  const field = await v.findByLabelText(label);
+  await act(() => void fireEvent.change(field, { target: { value } }));
+};
 const press = async (v: View, name: string | RegExp) => {
   await act(async () => void fireEvent.click(v.getByRole("button", { name })));
   await v.settle();
