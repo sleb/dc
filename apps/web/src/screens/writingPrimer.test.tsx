@@ -62,7 +62,7 @@ describe("writingPrimer panel and chips (#234 V1-V3)", () => {
       ["green", "arrow", "red"],
     ]);
     rows.forEach((row, index) => {
-      const [green, arrow, red] = [...row.children] as HTMLElement[];
+      const [green, arrow, red] = [...row.children] as [HTMLElement, HTMLElement, HTMLElement];
       expect(green.getAttribute("data-kind")).toBe("green");
       expect(red.getAttribute("data-kind")).toBe("red");
       expect([...green.children].map((el) => el.textContent)).toEqual(["GREEN", PAIRS[index]![0]]);
