@@ -123,9 +123,13 @@ const COPY = {
   "write.primerPlay": "Everyone else plays the red noun that fits best.",
   "write.primerPick": "The judge picks a winner.",
   "write.primerSamples": "Examples of a green adjective and a red noun that could fit it",
-  "write.primerPair1": "Sticky: A melted popsicle",
-  "write.primerPair2": "Overrated: The Mona Lisa",
-  "write.primerPair3": "Dangerous: A slip 'n slide",
+  "write.primerGreen1": "Sticky",
+  "write.primerGreen2": "Overrated",
+  "write.primerGreen3": "Dangerous",
+  "write.primerRed1": "A melted popsicle",
+  "write.primerRed2": "The Mona Lisa",
+  "write.primerRed3": "A slip 'n slide",
+  "write.primerExamplesOnly": "Examples only. Your round's green cards come from the game.",
 } as const;
 
 /** The raw catalogue, for tests that check its keys outside `h()`'s type. */
