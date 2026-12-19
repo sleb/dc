@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { CommandResponseLoose } from "@dc/contracts";
 import { act } from "@testing-library/react";
 import { renderGame } from "../../test/game";
@@ -81,7 +81,9 @@ describe("focusScreenHeadingWhenReady (lazy screens, #219)", () => {
     return { screen, heading };
   };
   const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+  // The bare screens above live in the shared body: leave it empty so a later file in the same process never sees them.
   beforeEach(() => void (document.body.innerHTML = ""));
+  afterEach(() => void (document.body.innerHTML = ""));
 
   test("a heading already there is focused at once", () => {
     const { heading } = mount("a");
