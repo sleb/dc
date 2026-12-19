@@ -73,7 +73,7 @@ describe("UpdateBanner (A5/A6, LLD 7 sections 8.4 and 8.5)", () => {
     let delay: number | undefined;
     const setSpy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...args: unknown[]) => {
       if (scheduled === undefined && ms === 8_000) {
-        scheduled = () => fn(...args);
+        scheduled = fn;
         delay = ms;
         return 1 as unknown as ReturnType<typeof setTimeout>;
       }
