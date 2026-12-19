@@ -115,7 +115,21 @@ function watchPageErrors(page: Page, errors: string[]): void {
   });
 }
 
-const swConsoleErrors = (errors: string[]) => errors.filter((text) => /sw\.js|ServiceWorker|FetchEvent/i.test(text));
+/**
+ * The offline paths deliberately drop the network. Chromium logs each failed resource (`net::ERR_INTERNET_DISCONNECTED`
+ * or `net::ERR_FAILED`), and Firestore logs its one-time offline warning while it serves the cached view. Those are the
+ * only page console errors allowed; any sw.js message, uncaught TypeError/FetchEvent warning or other error fails.
+ */
+const OFFLINE_CONSOLE_ALLOWLIST = [
+  "Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+  "Failed to load resource: net::ERR_FAILED",
+] as const;
+/** The failure tests deliberately receive the 503 response; Chromium logs that failed resource by status. */
+const EXPECTED_503_RESOURCE = "Failed to load resource: the server responded with a status of 503 (Service Unavailable)";
+const firestoreOfflineWarning = (text: string): boolean =>
+  /^\[\d{4}-\d{2}-\d{2}T[^\]]+\]\s+@firebase\/firestore: Firestore \([^)]+\): Could not reach Cloud Firestore backend\. Connection failed \d+ times\./.test(text);
+const unexpectedConsoleErrors = (errors: string[], allowExpected503 = false): string[] =>
+  errors.filter((text) => !(OFFLINE_CONSOLE_ALLOWLIST as readonly string[]).includes(text) && !(allowExpected503 && text === EXPECTED_503_RESOURCE) && !firestoreOfflineWarning(text));
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
@@ -173,7 +187,7 @@ test("offline navigation without the cached shell gets the clean 503 HTML respon
       expect.soft(body).not.toContain("<script");
     }
     expect.soft(worker.failures(), "service-worker rejections or network-error warnings").toEqual([]);
-    expect.soft(swConsoleErrors(consoleErrors), "page console errors referencing sw.js").toEqual([]);
+    expect.soft(unexpectedConsoleErrors(consoleErrors, true), "page console errors outside the offline allowlist").toEqual([]);
   } finally {
     await worker.stop();
   }
@@ -206,7 +220,7 @@ test("offline fetch of an uncached path gets 503 without a worker rejection or a
       body: "",
     });
     expect.soft(worker.failures(), "service-worker rejections or warnings").toEqual([]);
-    expect.soft(swConsoleErrors(consoleErrors), "page console errors referencing sw.js").toEqual([]);
+    expect.soft(unexpectedConsoleErrors(consoleErrors, true), "page console errors outside the offline allowlist").toEqual([]);
   } finally {
     await worker.stop();
   }
@@ -283,7 +297,7 @@ test("the precached shell paints the cached view offline, and reconnect enables 
     const other = [ana, sam].find((p) => p !== hand)!;
     await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^Played$/ })).toHaveCount(1, { timeout: 30_000 });
     expect.soft(worker.failures(), "service-worker failures on the offline shell happy path").toEqual([]);
-    expect.soft(swConsoleErrors(consoleErrors), "page console errors referencing sw.js").toEqual([]);
+    expect.soft(unexpectedConsoleErrors(consoleErrors), "page console errors outside the offline allowlist on the offline shell happy path").toEqual([]);
   } finally {
     await worker.stop();
   }
