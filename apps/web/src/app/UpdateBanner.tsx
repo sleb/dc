@@ -4,7 +4,8 @@ import { applyUpdate, dismissSv, requestRegistrationUpdate, setNeedRefresh, setO
 
 /**
  * The one non-blocking banner (LLD 7 sections 8.4-8.5): the service worker's update prompt, the soft `sv` warning and the
- * offline-ready note. It never covers the screen and never blocks a command.
+ * offline-ready note. The update and soft warnings stay in flow; the offline-ready note is a fixed top-centre toast
+ * overlay outside flow with no controls, so it never shifts the layout or takes taps.
  */
 export function UpdateBanner({
   check = requestRegistrationUpdate,
@@ -29,7 +30,16 @@ export function UpdateBanner({
     return () => clearTimeout(timer);
   }, [offlineReady, offlineNoteMs]);
 
-  if (soft === null && !needRefresh && !offlineReady) return null;
+  if (soft === null && !needRefresh) {
+    if (!offlineReady) return null;
+    return (
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center p-3">
+        <p role="status" data-offline-note className="pointer-events-none rounded-lg border border-muted bg-bg p-3 text-fg shadow-lg">
+          {t("update.offlineReady")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div data-update-banner className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
@@ -40,15 +50,13 @@ export function UpdateBanner({
             {t("update.reload")}
           </button>
         </>
-      ) : soft !== null ? (
+      ) : (
         <>
           <p role="status">{t("update.soft")}</p>
           <button type="button" className="min-h-11 rounded-lg border border-muted px-3 font-medium" onClick={() => { dismissSv(); void check(); }}>
             {t("update.dismiss")}
           </button>
         </>
-      ) : (
-        <p role="status">{t("update.offlineReady")}</p>
       )}
     </div>
   );
