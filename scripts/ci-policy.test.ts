@@ -16,6 +16,7 @@ type Job = {
   environment?: string | { name?: string };
   permissions?: Record<string, string>;
   concurrency?: { group?: string; "cancel-in-progress"?: boolean | string };
+  strategy?: { matrix?: Record<string, unknown>; "fail-fast"?: boolean };
   env?: Record<string, string>;
   steps?: Step[];
 };
@@ -84,7 +85,7 @@ describe("C1 triggers and ref", () => {
     for (const n of jobNames) expect([n, (job(n) as { "runs-on"?: string })["runs-on"]]).toEqual([n, "ubuntu-24.04"]);
   });
   test("the job set is exactly the LLD 0 section 8 set", () => {
-    expect([...jobNames].sort()).toEqual(["check-tag", "deploy-prod", "deploy-staging", "emulator", "preview", "verify"]);
+    expect([...jobNames].sort()).toEqual(["check-tag", "deploy-prod", "deploy-staging", "e2e", "emulator", "preview", "verify"]);
   });
 });
 
@@ -189,9 +190,9 @@ describe("C5 deploy-staging order (P16)", () => {
     expect(idx).toEqual([...idx].sort((a, b) => a - b));
     expect(new Set(idx).size).toBe(order.length);
   });
-  test("it triggers on a push to main only, after verify and emulator", () => {
+  test("it triggers on a push to main only, after verify, emulator and e2e", () => {
     expect(job("deploy-staging").if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
-    expect(needs("deploy-staging").sort()).toEqual(["emulator", "verify"]);
+    expect(needs("deploy-staging").sort()).toEqual(["e2e", "emulator", "verify"]);
     expect(envName("deploy-staging")).toBe("staging");
   });
   test("wait-indexes needs no later step: smoke gets the debug token from the environment", () => {
@@ -218,12 +219,12 @@ describe("C5 deploy-staging order (P16)", () => {
 });
 
 describe("C6 preview and fork safety (P4)", () => {
-  test("preview runs only for same-repo pull requests, in the staging environment, after verify and emulator", () => {
+  test("preview runs only for same-repo pull requests, in the staging environment, after verify, emulator and e2e", () => {
     const cond = String(job("preview").if);
     expect(cond).toContain("github.event_name == 'pull_request'");
     expect(cond).toContain("github.event.pull_request.head.repo.full_name == github.repository");
     expect(envName("preview")).toBe("staging");
-    expect(needs("preview").sort()).toEqual(["emulator", "verify"]);
+    expect(needs("preview").sort()).toEqual(["e2e", "emulator", "verify"]);
   });
   test("WIF is reached through the environment, never through a claim the workflow computes", () => {
     expect(raw).not.toMatch(/assertion\./);
@@ -238,8 +239,8 @@ describe("C6 preview and fork safety (P4)", () => {
     expect(cond).toContain("assertion.environment == '$ENV_NAME'");
     expect(cond).not.toContain("pull_request");
   });
-  test("fork pull requests reach only verify and emulator: no credentials in either", () => {
-    for (const n of ["verify", "emulator"]) {
+  test("fork pull requests reach only verify, emulator and e2e: no credentials in any", () => {
+    for (const n of ["verify", "emulator", "e2e"]) {
       expect([n, job(n).if]).toEqual([n, undefined]);
       expect([n, job(n).environment]).toEqual([n, undefined]);
       expect([n, /id-token|google-github-actions\/auth/.test(text(n))]).toEqual([n, false]);
@@ -344,30 +345,6 @@ describe("C10 emulator", () => {
     for (const cmd of ["bun run test:rules", "bun run test:integration:logs", "bun run test:hosting"]) expect([cmd, e().some((r) => r.trim() === cmd)]).toEqual([cmd, true]);
     expect(e().some((r) => /test:integration(?!:logs)\b/.test(r))).toBe(false);
   });
-  // #48: the end-to-end suite is a step of this job (it needs the same emulators and Java), after the other emulator suites.
-  test("installs chromium alone, then runs test:e2e once, after the other emulator suites", () => {
-    const install = steps("emulator").filter((s) => s.run?.includes("playwright install"));
-    expect(install.map((s) => s.run?.trim())).toEqual(["bunx playwright install --with-deps chromium"]);
-    expect(e().filter((r) => r.trim() === "bun run test:e2e")).toHaveLength(1);
-    const e2e = indexOfRun("emulator", "bun run test:e2e");
-    expect(indexOfRun("emulator", "playwright install")).toBeLessThan(e2e);
-    for (const earlier of ["bun run test:rules", "bun run test:integration:logs", "bun run test:hosting"]) expect([earlier, indexOfRun("emulator", earlier) < e2e]).toEqual([earlier, true]);
-    expect(jobNames.filter((n) => text(n).includes("test:e2e"))).toEqual(["emulator"]);
-    expect(raw).not.toMatch(/webkit|firefox/);
-  });
-  test("the Playwright report is uploaded only when the job failed", () => {
-    const upload = steps("emulator").filter((s) => s.uses?.startsWith("actions/upload-artifact@"));
-    expect(upload).toHaveLength(1);
-    expect(upload[0]?.if).toBe("failure()");
-    expect(upload[0]?.with?.["path"]).toContain("playwright-report");
-    expect(upload[0]?.with?.["path"]).toContain("test-results");
-  });
-  test("bun run test:e2e builds the functions and an emulator-mode web app, then runs Playwright inside the emulators", () => {
-    const script = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["test:e2e"] ?? "";
-    const parts = script.split("&&").map((p) => p.trim());
-    expect(parts.slice(0, 3)).toEqual(["bun run build:functions", "bun scripts/write-emulator-secrets.ts", "bun run --cwd apps/web build --mode emulator"]);
-    expect(parts[3]).toBe("firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'playwright test'");
-  });
   test("test:hosting overwrites apps/web/dist, so in any job that also runs build:web it comes first", () => {
     for (const n of jobNames) {
       const hosting = indexOfRun(n, "test:hosting");
@@ -378,9 +355,55 @@ describe("C10 emulator", () => {
   });
 });
 
+describe("C10b e2e shards", () => {
+  const e = () => steps("e2e");
+  test("a matrix of shards, each installing chromium alone and running test:e2e once with its shard", () => {
+    const matrix = job("e2e").strategy?.matrix?.["shard"];
+    expect(Array.isArray(matrix)).toBe(true);
+    expect((matrix as unknown[]).length).toBeGreaterThanOrEqual(2);
+    expect(job("e2e").strategy?.["fail-fast"]).toBe(false);
+    const install = e().filter((s) => s.run?.includes("playwright install"));
+    expect(install.map((s) => s.run?.trim())).toEqual(["bunx playwright install --with-deps chromium"]);
+    const run = e().filter((s) => s.run?.trim() === "bun run test:e2e");
+    expect(run).toHaveLength(1);
+    expect(run[0]?.env?.["E2E_SHARD"]).toBe("${{ matrix.shard }}/${{ strategy.job-total }}");
+    expect(runs("e2e").filter((r) => r.includes("test:e2e"))).toHaveLength(1);
+    expect(jobNames.filter((n) => text(n).includes("test:e2e"))).toEqual(["e2e"]);
+    expect(jobNames.filter((n) => steps(n).some((s) => s.run?.includes("playwright install")))).toEqual(["e2e"]);
+    expect(jobNames.filter((n) => steps(n).some((s) => s.run?.includes("test:integration:logs") || s.run?.includes("test:rules") || s.run?.includes("test:hosting")))).toEqual(["emulator"]);
+    expect(raw).not.toMatch(/webkit|firefox/);
+  });
+  test("Java 21, the emulator cache, pinned Bun and Node, and a frozen lockfile", () => {
+    const java = e().find((s) => s.uses?.startsWith("actions/setup-java@"));
+    expect(java?.with?.["java-version"]).toBe(21);
+    expect(java?.with?.["distribution"]).toBe("temurin");
+    const cache = e().find((s) => s.uses?.startsWith("actions/cache@"));
+    expect(cache?.with?.["path"]).toBe("~/.cache/firebase/emulators");
+    expect(e().some((s) => s.run?.trim() === "bun install --frozen-lockfile")).toBe(true);
+    const bun = e().find((s) => s.uses?.startsWith("oven-sh/setup-bun@"));
+    expect(bun?.with?.["bun-version-file"]).toBe(".bun-version");
+    const node = e().find((s) => s.uses?.startsWith("actions/setup-node@"));
+    expect(String(node?.with?.["node-version"])).toBe("22");
+  });
+  test("the Playwright report is uploaded only when a shard failed, under a per-shard name", () => {
+    const upload = e().filter((s) => s.uses?.startsWith("actions/upload-artifact@"));
+    expect(upload).toHaveLength(1);
+    expect(upload[0]?.if).toBe("failure()");
+    expect(String(upload[0]?.with?.["name"])).toContain("matrix.shard");
+    expect(upload[0]?.with?.["path"]).toContain("playwright-report");
+    expect(upload[0]?.with?.["path"]).toContain("test-results");
+  });
+  test("bun run test:e2e builds the functions and an emulator-mode web app, then runs Playwright inside the emulators with the shard", () => {
+    const script = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["test:e2e"] ?? "";
+    const parts = script.split("&&").map((p) => p.trim());
+    expect(parts.slice(0, 3)).toEqual(["bun run build:functions", "bun scripts/write-emulator-secrets.ts", "bun run --cwd apps/web build --mode emulator"]);
+    expect(parts[3]).toBe("firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'playwright test ${E2E_SHARD:+--shard=$E2E_SHARD}'");
+  });
+});
+
 describe("C11 tags and prod stub (P17)", () => {
-  test("check-tag needs verify and emulator, runs for a tag or a dispatch, and checks the tag shape and ancestry", () => {
-    expect(needs("check-tag").sort()).toEqual(["emulator", "verify"]);
+  test("check-tag needs verify, emulator and e2e, runs for a tag or a dispatch, and checks the tag shape and ancestry", () => {
+    expect(needs("check-tag").sort()).toEqual(["e2e", "emulator", "verify"]);
     const cond = String(job("check-tag").if);
     expect(cond).toContain("refs/tags/v");
     expect(cond).toContain("workflow_dispatch");

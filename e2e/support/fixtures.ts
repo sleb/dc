@@ -1,7 +1,12 @@
-import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { clearFirestore } from "./game";
 
 export { expect };
+
+/** Skip the test outside `project`: a test that sets its own viewport would otherwise repeat the same run in both projects. */
+export function onlyInProject(testInfo: TestInfo, project: "desktop" | "pixel", why: string): void {
+  test.skip(testInfo.project.name !== project, why);
+}
 
 const LOCAL = new Set(["127.0.0.1", "localhost"]);
 
