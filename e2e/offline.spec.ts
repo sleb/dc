@@ -8,6 +8,8 @@ test.slow();
 
 type CdpTarget = { targetId: string; type: string; url: string };
 type CdpMessage = {
+  id?: number;
+  error?: { message?: string };
   method?: string;
   params?: {
     exceptionDetails?: { text?: string; exception?: { description?: string } };
@@ -27,11 +29,23 @@ async function watchServiceWorker(browser: Browser): Promise<WorkerMonitor> {
   const cdp = await browser.newBrowserCDPSession();
   const failures: string[] = [];
   const attached = new Set<string>();
+  const pending = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+  let nextId = 1;
   let workers = 0;
-  const onMessage = (event: { message?: string }) => {
+  const onMessage = (event: { sessionId?: string; message?: string }) => {
     if (!event.message) return;
     try {
       const parsed = JSON.parse(event.message) as CdpMessage;
+      if (parsed.id !== undefined) {
+        const key = `${event.sessionId ?? ""}:${parsed.id}`;
+        const waiter = pending.get(key);
+        if (waiter) {
+          pending.delete(key);
+          if (parsed.error) waiter.reject(new Error(parsed.error.message ?? "CDP command failed"));
+          else waiter.resolve();
+        }
+        return;
+      }
       if (parsed.method === "Runtime.exceptionThrown") {
         const details = parsed.params?.exceptionDetails;
         failures.push(`worker exception: ${details?.exception?.description ?? details?.text ?? "unknown"}`);
@@ -49,18 +63,30 @@ async function watchServiceWorker(browser: Browser): Promise<WorkerMonitor> {
       // Ignore CDP messages that are not JSON control payloads.
     }
   };
+  const sendCommand = (sessionId: string, method: string) =>
+    new Promise<void>((resolve, reject) => {
+      const id = nextId++;
+      const key = `${sessionId}:${id}`;
+      pending.set(key, { resolve, reject });
+      cdp
+        .send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify({ id, method }) })
+        .catch((error: unknown) => {
+          pending.delete(key);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        });
+    });
   const attach = async (target: CdpTarget) => {
     if (target.type !== "service_worker" || !target.url.endsWith("/sw.js") || attached.has(target.targetId)) return;
     attached.add(target.targetId);
-    workers += 1;
-    const session = (await cdp.send("Target.attachToTarget", { targetId: target.targetId, flatten: false })) as unknown as { sessionId: string };
-    const send = (method: string) =>
-      cdp
-        .send("Target.sendMessageToTarget", { sessionId: session.sessionId, message: JSON.stringify({ id: 1, method }) })
-        .catch(() => undefined);
-    await send("Runtime.enable");
-    await send("Log.enable");
-    await send("Runtime.runIfWaitingForDebugger");
+    try {
+      const session = (await cdp.send("Target.attachToTarget", { targetId: target.targetId, flatten: false })) as unknown as { sessionId: string };
+      await sendCommand(session.sessionId, "Runtime.enable");
+      await sendCommand(session.sessionId, "Log.enable");
+      await sendCommand(session.sessionId, "Runtime.runIfWaitingForDebugger");
+      workers += 1;
+    } catch (error) {
+      failures.push(`could not enable service-worker monitor: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
   const onCreated = (event: { targetInfo?: CdpTarget }) => {
     if (event.targetInfo) void attach(event.targetInfo);
@@ -76,6 +102,8 @@ async function watchServiceWorker(browser: Browser): Promise<WorkerMonitor> {
     stop: async () => {
       cdp.off("Target.targetCreated", onCreated);
       cdp.off("Target.receivedMessageFromTarget", onMessage);
+      for (const waiter of pending.values()) waiter.reject(new Error("service-worker monitor stopped"));
+      pending.clear();
       await cdp.detach().catch(() => undefined);
     },
   };
