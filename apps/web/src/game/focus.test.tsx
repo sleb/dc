@@ -69,7 +69,7 @@ describe("focus on screen change (A3, LLD 7 section 9.2)", () => {
 });
 
 // A lazily mounted screen (the Sheets chunk behind a Suspense Loading fallback) has no heading when the own action's focus move
-// runs; the move waits for it, once, and gives up after its time limit or when cancelled.
+// runs; the move waits for it, once, until it is cancelled (the next own move or the unmount).
 describe("focusScreenHeadingWhenReady (lazy screens, #219)", () => {
   const mount = (key: string) => {
     const screen = document.createElement("main");
@@ -100,17 +100,11 @@ describe("focusScreenHeadingWhenReady (lazy screens, #219)", () => {
     expect(document.activeElement).toBe(document.body);
     stop();
   });
-  test("cancel stops the wait; the time limit stops it too", async () => {
+  test("cancel stops the wait", async () => {
     const stop = focusScreenHeadingWhenReady("never");
     stop();
     const { heading } = mount("never");
     await tick();
     expect(document.activeElement).not.toBe(heading);
-    document.body.innerHTML = "";
-    focusScreenHeadingWhenReady("slow", document, 5);
-    await new Promise<void>((r) => setTimeout(r, 20));
-    const slow = mount("slow");
-    await tick();
-    expect(document.activeElement).not.toBe(slow.heading);
   });
 });

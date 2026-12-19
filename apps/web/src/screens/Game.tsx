@@ -3,7 +3,7 @@ import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useStat
 import { Link } from "wouter";
 import type { GameViewLoose } from "@dc/contracts";
 import { announcement } from "../game/announce";
-import { focusScreenHeading, shouldMoveFocus } from "../game/focus";
+import { focusScreenHeadingWhenReady, shouldMoveFocus } from "../game/focus";
 import { GameContext, useGame, useOwnPending } from "../game/GameSession";
 import { SCREEN_MAP, screenFor } from "../game/screenFor";
 import { t } from "../i18n/t";
@@ -55,6 +55,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // A new screen, round or pause state remounts the talk picker so its command error and open sheet cannot go stale.
   const talkKey = view?.kind === "live" ? `${view.round?.number ?? 0}:${Number(view.paused)}` : "0";
   const previous = useRef<{ key: string | null; view: GameViewLoose | null } | null>(null);
+  // The pending wait of the own action's heading focus (a lazy screen mounts after the commit): ended by the next move or unmount.
+  const stopFocus = useRef(() => {});
+  useEffect(() => () => stopFocus.current(), []);
   const announce = useAnnounce();
   // The result toast's inset is the confirm bar's real height, measured rather than assumed (#115 cross-step review).
   const [barInset, setBarInset] = useState(0);
@@ -82,7 +85,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     if (before !== null && ownPending > 0 && cause !== "own") return;
     previous.current = { key, view };
     if (!before) return;
-    if (shouldMoveFocus(before.key, key, cause)) focusScreenHeading(key!);
+    if (shouldMoveFocus(before.key, key, cause)) (stopFocus.current(), stopFocus.current = focusScreenHeadingWhenReady(key!));
     const message = announcement(before.view, view, cause);
     // Always write the region (empty included): a repeat of the same line after a pause must still be a DOM change.
     announce(message ?? "");

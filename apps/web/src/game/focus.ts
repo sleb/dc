@@ -8,6 +8,21 @@ export function shouldMoveFocus(previous: string | null, next: string | null, ca
 
 /** Finds the screen's heading inside the main that owns this screen key. Null when the screen has no heading. */
 export function focusScreenHeading(key: string, doc: Document = document): void {
-  const heading = doc.querySelector<HTMLElement>(`[data-screen="${key}"] h1[tabindex="-1"]`);
+  const heading = document.querySelector<HTMLElement>(`[data-screen="${key}"] h1[tabindex="-1"]`);
   heading?.focus();
+}
+
+/**
+ * `focusScreenHeading` for a screen that may mount after the own action's commit (a lazy screen behind its Loading fallback):
+ * focuses the heading now, or when it first appears. The returned cancel ends the wait; the next own move and the unmount call it.
+ */
+export function focusScreenHeadingWhenReady(key: string): () => void {
+  const go = () => {
+    const heading = document.querySelector<HTMLElement>(`[data-screen="${key}"] h1[tabindex="-1"]`);
+    heading?.focus();
+    return heading;
+  };
+  const watch = new MutationObserver(() => go() && watch.disconnect());
+  if (!go()) watch.observe(document.body, { childList: true, subtree: true });
+  return () => watch.disconnect();
 }
