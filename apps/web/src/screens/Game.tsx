@@ -12,21 +12,12 @@ import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
-import { Board } from "./Board";
-import { Departed } from "./Departed";
-import { Gone } from "./Gone";
 import { Hand } from "./Hand";
+import { Ready } from "./Ready";
+import { Submitted } from "./Submitted";
 import { Join } from "./Join";
 import { JudgeReveal } from "./JudgeReveal";
-import { JudgeWait } from "./JudgeWait";
-import { JudgingWait } from "./JudgingWait";
 import { Lobby } from "./Lobby";
-import { Over } from "./Over";
-import { Paused } from "./Paused";
-import { Ready } from "./Ready";
-import { SitOut } from "./SitOut";
-import { Submitted } from "./Submitted";
-import { CommandNotice } from "./commandUi";
 import { SwitchSeat } from "./SwitchSeat";
 import { Standings } from "./standings";
 import { useOpenSession } from "./useOpenSession";
@@ -153,7 +144,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     </Screen>
   );
   const body = key === null ? (
-    unavailable ? <Board /> : loading
+    unavailable ? <Suspense fallback={LOADING}><Board /></Suspense> : loading
   ) : key === "lobby" ? (
     <Lobby />
   ) : key === "write" ? (
@@ -165,19 +156,19 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   ) : key === "submitted" ? (
     <Submitted />
   ) : key === "judgeWait" ? (
-    <JudgeWait />
+    <Suspense fallback={LOADING}><JudgeWait /></Suspense>
   ) : key === "judgeReveal" ? (
     <JudgeReveal />
   ) : key === "judgingWait" ? (
-    <JudgingWait />
+    <Suspense fallback={LOADING}><JudgingWait /></Suspense>
   ) : key === "sitOut" ? (
-    <SitOut />
+    <Suspense fallback={LOADING}><SitOut /></Suspense>
   ) : key === "paused" ? (
-    <Paused />
+    <Suspense fallback={LOADING}><Paused /></Suspense>
   ) : key === "board" ? (
-    <Board />
+    <Suspense fallback={LOADING}><Board /></Suspense>
   ) : key === "over" ? (
-    <Over />
+    <Suspense fallback={LOADING}><Over /></Suspense>
   ) : key === "unknown" ? (
     <Screen id="unknown">
       <p role="alert">{t("update.needed")}</p>
@@ -207,7 +198,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   const chrome = (
     <>
       <GameStatus showHostConsole={key !== "lobby"} />
-      <CommandNotice gameId={gameId} />
+      <Suspense fallback={null}><CommandNotice gameId={gameId} /></Suspense>
       <Suspense fallback={null}><DepartureNotice gameId={gameId} /></Suspense>
     </>
   );
@@ -233,10 +224,10 @@ export function Game({ gameId }: { gameId: string }) {
         </Screen>
       );
     if (s.status === "confirmSwitch") return <SwitchSeat gameId={gameId} name={s.name} />;
-    if (s.status === "needsLink") return <Suspense fallback={<Screen id="loading"><Loading /></Screen>}><NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} /></Suspense>;
+    if (s.status === "needsLink") return <Suspense fallback={LOADING}><NeedsLink gameId={gameId} reason={s.reason} {...(s.retryAfterSec !== undefined && { retryAfterSec: s.retryAfterSec })} {...(s.name !== undefined && { name: s.name })} /></Suspense>;
     if (s.status === "invite") return <Join gameId={gameId} />;
-    if (s.status === "gone") return <Gone />;
-    if (s.status === "departed") return <Departed reason={s.reason} />;
+    if (s.status === "gone") return <Suspense fallback={LOADING}><Gone /></Suspense>;
+    if (s.status === "departed") return <Suspense fallback={LOADING}><Departed reason={s.reason} /></Suspense>;
     return game ? (
       <GameBody gameId={gameId} />
     ) : (
@@ -260,10 +251,21 @@ export function Game({ gameId }: { gameId: string }) {
 // The Me screen (its route wrapper is in `./Me` too), its result toast (Me exports ResultPanel), the game sheets and the
 // table-talk picker (Sheets exports both) are their own chunks, like History and the host screens: no first paint needs them
 // (LLD 7 section 10.1). The toast's and picker's null fallbacks hold their layout slots until the chunk resolves.
+/** The Loading screen the lazy table screens show until the Sheets chunk resolves (one element, shared: the fallbacks are the same). */
+const LOADING = <Screen id="loading"><Loading /></Screen>;
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 // The leave toast (null fallback) and the needs-link screen (the Loading screen as fallback) are rare and after first paint, so they ride the same chunk (#203, entry budget).
 const DepartureNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.DepartureNotice })));
+const Board = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Board })));
+const SitOut = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.SitOut })));
+const Paused = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Paused })));
+const JudgeWait = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.JudgeWait })));
+const JudgingWait = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.JudgingWait })));
+const CommandNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.CommandNotice })));
+const Over = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Over })));
+const Gone = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Gone })));
+const Departed = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Departed })));
 const NeedsLink = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.NeedsLink })));
 // The table-talk trigger rides the existing lazy Sheets chunk (no new dynamic entry), mounted with a null fallback like the
 // result toast: the header holds its place and the trigger appears once the chunk resolves.

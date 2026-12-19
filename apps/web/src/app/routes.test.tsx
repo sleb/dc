@@ -110,16 +110,18 @@ describe("app/routes (LLD 7 section 2.2)", () => {
     expect(a.screen()).toBe("submitted");
   });
 
-  test("T18 the game route renders the gone and departed screens", () => {
+  test("T18 the game route renders the gone and departed screens (lazy Sheets chunk, Loading until it resolves)", async () => {
     markGone(G);
     const a = at(ROUTES.game(G));
-    expect([a.screen(), a.container.textContent?.startsWith("This game was deleted")]).toEqual(["gone", true]);
+    await waitFor(() => expect(a.screen()).toBe("gone"));
+    expect(a.container.textContent?.startsWith("This game was deleted")).toBe(true);
     a.unmount();
     for (const [reason, text] of [["left", "You left"], ["removed", "The host removed you"], ["gone", "This game has ended for you"], ["new-reason", "This game has ended for you"]] as const) {
       resetSessions();
       markDeparted(G, reason);
       const v = at(ROUTES.game(G));
-      expect([v.screen(), v.container.textContent?.startsWith(text)]).toEqual(["departed", true]);
+      await waitFor(() => expect(v.screen()).toBe("departed"));
+      expect(v.container.textContent?.startsWith(text)).toBe(true);
       v.unmount();
     }
   });

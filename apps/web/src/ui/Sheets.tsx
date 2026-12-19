@@ -29,7 +29,7 @@ export function ShareSheet({ gameId, roomCode, onClose = closeSheet }: { gameId:
       <p>{h("share.link")} <span className="break-all">{url}</span></p>
       <Note>{h("share.linkLife")}</Note>
       <CopyButton text={url} label={h("share.copyLink")} />
-      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{t("share.share")}</Button>}
+      {services.share && <Button onClick={() => void services.share?.({ url }).catch(() => {})}>{h("share.share")}</Button>}
       <Button look="ghost" onClick={onClose}>{h("share.close")}</Button>
     </Dialog>
   );
@@ -70,6 +70,15 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
  * GameBody mount them through null Suspense fallbacks. */
 export { WritingPrimer } from "../screens/writingPrimer";
 export { TalkPicker } from "../screens/TalkPicker";
+export { JudgeWait } from "../screens/JudgeWait";
+export { JudgingWait } from "../screens/JudgingWait";
+export { CommandNotice } from "../screens/CommandNotice";
+export { Board } from "../screens/Board";
+export { Paused } from "../screens/Paused";
+export { SitOut } from "../screens/SitOut";
+export { Departed } from "../screens/Departed";
+export { Gone } from "../screens/Gone";
+export { Over } from "../screens/Over";
 export { DepartureNotice } from "../screens/DepartureNotice";
 export { NeedsLink } from "../screens/NeedsLink";
 export { PasteLink } from "../screens/PasteLink";

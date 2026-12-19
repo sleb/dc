@@ -1,4 +1,5 @@
 import { Link } from "wouter";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Screen, Title } from "../ui/kit";
 
@@ -6,7 +7,7 @@ import { Screen, Title } from "../ui/kit";
 export function Gone() {
   return (
     <Screen id="gone">
-      <Title>{t("gone.title")}</Title>
+      <Title>{h("gone.title")}</Title>
       <Link href="/" className="underline">{t("notFound.home")}</Link>
     </Screen>
   );
