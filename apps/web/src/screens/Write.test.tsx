@@ -391,16 +391,27 @@ describe("Write for a late joiner in a PLAYING pause (#129)", () => {
 // The primer (#150): static, always visible, above the red list, and reads nothing from the view.
 describe("Writing primer (#150)", () => {
   const primer = (v: View) => v.container.querySelector<HTMLElement>('[data-part="writing-primer"]');
-  test("P1 the heading, three round lines and three pairs render for a writer", async () => {
+  test("P1 the heading, three ordered steps, three green-to-red chip pairs and the examples-only note render for a writer", async () => {
     const v = await write(manualDraft().runtime);
     const p = primer(v)!;
     expect(p).not.toBeNull();
-    expect(within(p).getByRole("heading", { level: 2 })).toBeDefined();
-    expect(p.querySelectorAll("p").length).toBeGreaterThanOrEqual(3);
-    const list = within(p).getByRole("list", { name: /./ });
-    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
-      "Sticky: A melted popsicle", "Overrated: The Mona Lisa", "Dangerous: A slip 'n slide",
+    expect(within(p).getByRole("heading", { level: 2 }).textContent).toBe("How a round works");
+    const ol = p.querySelector("ol");
+    expect(ol).not.toBeNull();
+    expect([...ol!.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "The judge flips a green adjective.",
+      "Everyone else plays the red noun that fits best.",
+      "The judge picks a winner.",
     ]);
+    const list = within(p).queryByRole("list", { name: "Examples of a green adjective and a red noun that could fit it" });
+    expect(list).not.toBeNull();
+    const rows = [...list!.children];
+    expect(rows.map((row) => [...row.querySelectorAll("[data-kind]")].map((chip) => [chip.getAttribute("data-kind"), chip.textContent]))).toEqual([
+      [["green", "GREEN Sticky"], ["red", "RED A melted popsicle"]],
+      [["green", "GREEN Overrated"], ["red", "RED The Mona Lisa"]],
+      [["green", "GREEN Dangerous"], ["red", "RED A slip 'n slide"]],
+    ]);
+    expect(p.textContent).toContain("Examples only. Your round's green cards come from the game.");
   });
   test("P2 the primer precedes the red list in DOM order", async () => {
     const v = await write(manualDraft().runtime);
