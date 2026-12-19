@@ -97,18 +97,26 @@ describe("UpdateBanner (A5/A6, LLD 7 sections 8.4 and 8.5)", () => {
   });
 
   test("soft and update banners stay in flow and take precedence over the offline note", async () => {
+    const expectInFlow = (container: HTMLElement) => {
+      const banner = container.querySelector("[data-update-banner]");
+      expect(banner).not.toBeNull();
+      expect(classesOf(banner!)).toEqual(
+        ["flex", "flex-wrap", "gap-2", "items-center", "justify-between", "max-w-xl", "mx-auto", "px-4", "py-2", "text-sm", "w-full"].sort(),
+      );
+      expect(classesOf(banner!).filter((name) => name === "fixed" || name === "absolute" || name === "sticky")).toEqual([]);
+    };
     const v = render(<UpdateBanner check={() => {}} />);
     await act(async () => {
       setOfflineReady(true);
       raiseSv(CONTRACT_V + 1);
     });
     expect(v.getByRole("status").textContent).toBe("New version available");
-    expect(v.container.querySelector("[data-update-banner]")).not.toBeNull();
+    expectInFlow(v.container);
     expect(v.container.querySelector("[data-offline-note]")).toBeNull();
 
     await act(async () => setNeedRefresh(true));
     expect(v.getByRole("status").textContent).toBe("Update available - Reload");
-    expect(v.container.querySelector("[data-update-banner]")).not.toBeNull();
+    expectInFlow(v.container);
     expect(v.container.querySelector("[data-offline-note]")).toBeNull();
   });
 });
