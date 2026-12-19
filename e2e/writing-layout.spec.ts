@@ -86,10 +86,10 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
   await expect(saved).toBeVisible();
   expect(await saved.getAttribute("role")).toBe("status");
   await expect(saved).toHaveText("Saved");
-  const statuses = await page
-    .locator("[data-table-scene] [aria-live], [data-table-scene] [role='status'], [data-table-scene] [role='alert'], [data-table-scene] [role='log']")
+  const screenStatuses = await page
+    .locator('[data-screen="write"] [aria-live], [data-screen="write"] [role=\'status\'], [data-screen="write"] [role=\'alert\'], [data-screen="write"] [role=\'log\']')
     .evaluateAll((els) => els.map((el) => el.hasAttribute("data-save")));
-  expect(statuses).toEqual([true]);
+  expect(screenStatuses).toEqual([true]);
 
   // 10 cards written: Finish still sits in the viewport at scroll 0 after the page grows, with 0 red to go.
   for (let i = 1; i <= 10; i++) {
