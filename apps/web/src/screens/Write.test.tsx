@@ -192,6 +192,40 @@ describe("Write", () => {
     expect(v.getAllByRole("status").map((el) => [el.hasAttribute("data-save"), el.textContent])).toEqual([[true, "Not saved"]]);
   });
 
+  test("V5 removing a row reconciles the focused row's counter and description", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    await click(v, "Add a card");
+    await click(v, "Add a card");
+    await click(v, "Add a card");
+    await type(v, "Red card 1", "A");
+    await type(v, "Red card 2", "B");
+    await type(v, "Red card 3", "C");
+    await type(v, "Red card 4", "D");
+    const described = (name: string) => (v.getByLabelText(name) as HTMLInputElement).getAttribute("aria-describedby");
+    // Removing a later row keeps the focused row's counter and description.
+    await focus(v, "Red card 1");
+    expect(described("Red card 1")).not.toBeNull();
+    await click(v, "Remove red card 4");
+    expect(v.getAllByText("1 of 80 characters")).toHaveLength(1);
+    expect(described("Red card 1")).not.toBeNull();
+    // Removing an earlier row shifts focus to the surviving row without losing its counter.
+    await focus(v, "Red card 2");
+    expect(described("Red card 2")).not.toBeNull();
+    await click(v, "Remove red card 1");
+    expect((v.getByLabelText("Red card 1") as HTMLInputElement).value).toBe("B");
+    expect((v.getByLabelText("Red card 2") as HTMLInputElement).value).toBe("C");
+    expect(v.getAllByText("1 of 80 characters")).toHaveLength(1);
+    expect(described("Red card 1")).not.toBeNull();
+    expect(described("Red card 2")).toBeNull();
+    // Removing the focused row clears its counter and description.
+    await focus(v, "Red card 2");
+    expect(described("Red card 2")).not.toBeNull();
+    await click(v, "Remove red card 2");
+    expect(v.queryByText(/^\d+ of 80 characters$/)).toBeNull();
+    expect(v.getByLabelText("Red card 1").hasAttribute("aria-describedby")).toBe(false);
+  });
+
   test("W1 the late-joiner banner appears only in PLAYING", async () => {
     const clock = manualDraft();
     const writer = await write(clock.runtime);
