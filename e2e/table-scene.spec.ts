@@ -934,7 +934,12 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
   const at = JSON.stringify(read);
   expect(read.felt, `table column present ${at}`).not.toBeNull();
   expect(Math.abs(read.felt!.width - 360), `desktop table column width ${at}`).toBeLessThanOrEqual(1);
-  expect(Math.abs(read.felt!.top - MEASURED_1280x720.header), `desktop table top at measured header ${at}`).toBeLessThanOrEqual(1);
+  // The table sits on the header cell's bottom edge (the short-landscape rule would pull it up to row 1), and that edge is the 44 px
+  // standings row plus the 36 px status row only while the connection chip or a notice shows: a steady live player has no status
+  // row, so the measured 80 is the upper bound and 44 the floor (#219: CI read 44 for a live player).
+  expect(Math.abs(read.felt!.top - read.header!.bottom), `desktop table top on the header's bottom edge ${at}`).toBeLessThanOrEqual(1);
+  expect(read.felt!.top, `desktop table top no higher than the standings row ${at}`).toBeGreaterThanOrEqual(MEASURED_1280x720.header - 36 - 1);
+  expect(read.felt!.top, `desktop table top no lower than the measured header ${at}`).toBeLessThanOrEqual(MEASURED_1280x720.header + 1);
   expect(read.columns.length, `two landscape columns ${at}`).toBe(2);
   expect(read.header!.left, `header starts at the scene left ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
   expect(read.header!.right, `header spans both columns across the table ${at}`).toBeGreaterThanOrEqual(read.felt!.right - 0.5);
