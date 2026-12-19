@@ -49,12 +49,9 @@ function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
 
 /** The screens that also mount the result panel (LLD 7 section 7.1); the table is `SCREEN_MAP`'s decision (6.8). */
 const PANEL_KEYS = new Set(["hand", "submitted", "judgeWait", "judgeReveal", "judgingWait", "sitOut", "paused", "board"]);
-/** #206: on compact phone/landscape layouts the Play-only bar is the sticky bottom region; desktop keeps the stacked region. */
-const COMPACT_BAR_QUERY = "(max-width: 639px), (orientation: landscape) and (max-height: 500px)";
-const activeConfirmBar = (root: HTMLElement, compact: boolean): HTMLElement | null => {
-  if (compact) return root.querySelector<HTMLElement>("[data-confirm-bar]");
-  return root.querySelector<HTMLElement>("[data-confirm-region]") ?? root.querySelector<HTMLElement>("[data-confirm-bar]");
-};
+/** The active sticky bottom bar (#237): the confirm region (dock plus Play) on every width, or the lone bar of a screen without a region. */
+const activeConfirmBar = (root: HTMLElement): HTMLElement | null =>
+  root.querySelector<HTMLElement>("[data-confirm-region]") ?? root.querySelector<HTMLElement>("[data-confirm-bar]");
 
 /** An open game by its latest view (LLD 7 section 7.1). 5.6 built the round screens and the Board. */
 export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?: number }) {
@@ -100,8 +97,15 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     announce(message ?? "");
   }, [key, view, cause, ownPending]);
 
-  // LLD 7 section 7.1 / 7.1a (#206): re-query on the screen key and when the compact media query changes, then follow the
-  // active sticky bar (the desktop stacked confirm region or the compact Play-only bar) with a ResizeObserver and on scroll
+  // #237: the sticky confirm region covers the page's bottom edge, so keyboard focus (and any scroll-into-view) must leave
+  // room for it: the root's scroll padding is the measured inset, so a focused hand card is never scrolled under it.
+  useEffect(() => {
+    document.documentElement.style.scrollPaddingBottom = `${barInset}px`;
+    return () => void document.documentElement.style.removeProperty("scroll-padding-bottom");
+  }, [barInset]);
+
+  // LLD 7 section 7.1 / 7.1a (#206): re-query on the screen key, then follow the
+  // active sticky bar (the confirm region: dock plus Play, at every width) with a ResizeObserver and on scroll
   // so a wrapped label, a slot status or a moving bar moves the toast's inset. No bar means 0 and the safe-area edge does the
   // rest; layout effect so the inset is right before the new screen paints.
   useLayoutEffect(() => {
@@ -110,7 +114,6 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       setBarInset(0);
       return;
     }
-    const media = typeof window.matchMedia === "function" ? window.matchMedia(COMPACT_BAR_QUERY) : null;
     let observer: ResizeObserver | null = null;
     let measure = () => {};
     const bind = () => {
@@ -118,7 +121,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       observer = null;
       removeEventListener("scroll", measure);
       measure = () => {};
-      const bar = activeConfirmBar(anchor, media?.matches ?? false);
+      const bar = activeConfirmBar(anchor);
       if (bar === null) {
         setBarInset(0);
         return;
@@ -135,14 +138,10 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       observer = new ResizeObserver(measure);
       observer.observe(bar);
       // No resize listener: a width change resizes the bar, and a height-only change leaves a sticky bar's inset as it was.
-      // Crossing the compact breakpoint swaps which element is active, so that media query's change event re-binds.
       addEventListener("scroll", measure);
     };
     bind();
-    const onMediaChange = () => bind();
-    media?.addEventListener("change", onMediaChange);
     return () => {
-      media?.removeEventListener("change", onMediaChange);
       observer?.disconnect();
       removeEventListener("scroll", measure);
     };

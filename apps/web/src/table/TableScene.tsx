@@ -10,7 +10,7 @@ import { ResultScene } from "./ResultScene";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
-import { densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
+import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
 
 // The compact talk bubbles ride the existing lazy Sheets chunk (no new dynamic entry) behind a null fallback, like the talk picker (#203, LLD 7 section 10.1).
 const TalkBubbles = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkBubbles })));
@@ -42,6 +42,7 @@ export function TableScene({ header, chrome, table = true, playsFirst = false, c
   const layout = model === null ? [] : layoutFor(model.n, model.viewerSlot);
   // 6.9's G6: at full density the green card is smaller and higher so the pool below it clears the viewer seat; compact keeps 6.6's.
   const greenArea = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+  const { top, bottom } = FELT_GREEN_RADIUS[density];
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const skip = useMotion(root, layer);
@@ -82,8 +83,8 @@ export function TableScene({ header, chrome, table = true, playsFirst = false, c
             {/* The green card, small and decorative: the screen's one-line green copy (`GreenCard`, #205) is the accessible one. */}
             <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
               {model.green !== null && (
-                <div data-felt-green aria-hidden="true" style={{ borderRadius: `${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].bottom}px ${FELT_GREEN_RADIUS[density].bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-1" : "p-2"} text-center text-[11px] leading-tight text-card-green-text`}>
-                  <span className="[overflow-wrap:anywhere]">{model.green.text}</span>
+                <div data-felt-green aria-hidden="true" style={{ borderRadius: `${top}px ${top}px ${bottom}px ${bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-0.5" : "p-2"} text-center leading-tight text-card-green-text`}>
+                  <span style={{ fontSize: feltGreenFontPx(model.green.text, density), hyphens: "auto", letterSpacing: "-.04em" }} className="[overflow-wrap:anywhere]">{model.green.text}</span>
                 </div>
               )}
             </div>

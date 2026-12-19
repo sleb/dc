@@ -6,7 +6,9 @@ import { Avatar } from "../apps/web/src/table/Avatar";
 import { SHAPES, spriteFor, type Shape } from "../apps/web/src/table/sprite";
 import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 import { reachHand } from "./support/fold";
-import { FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
+import { ADULT_GREEN } from "../packages/engine/src/content/adult";
+import { FAMILY_GREEN } from "../packages/engine/src/content/family";
+import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -409,6 +411,56 @@ test("six and ten compact seats fit a 360 px phone and pass axe in both schemes"
 const FELT_GREEN = "[data-felt-green]";
 const SCREEN_GREEN = "[data-screen] [data-green-line]";
 
+// #225 (W1, W2): every line break of the felt green phrase is at whitespace or after a hyphen, never inside a word, and the
+// text stays unclipped. The live span is read as rendered; each sample then replaces its text, sized by the same helper.
+const longestWord = (phrase: string): number => Math.max(...phrase.split(/[\s]+/).flatMap((w) => w.split(/(?<=-)/)).map((w) => w.length));
+const longestPhrase = (pack: readonly string[]): string => [...pack].sort((a, b) => longestWord(b) - longestWord(a))[0]!;
+const GREEN_SAMPLES = ["Surprisingly kinky", longestPhrase(FAMILY_GREEN), longestPhrase(ADULT_GREEN)];
+
+async function assertNoMidWordBreaks(page: Page, density: "full" | "compact", label: string): Promise<void> {
+  const rows = await page.evaluate(({ samples, sizes }) => {
+    const card = document.querySelector<HTMLElement>("[data-felt-green]")!;
+    const span = card.querySelector<HTMLElement>("span")!;
+    const lines = (): { lines: string[]; fits: boolean; font: number } => {
+      const node = span.firstChild as Text;
+      const range = document.createRange();
+      const out: string[] = [];
+      let line = "";
+      let top: number | null = null;
+      for (let i = 0; i < node.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getClientRects()[0];
+        if (rect === undefined) { line += node.data[i]; continue; }
+        if (top !== null && Math.abs(rect.top - top) > 2) { out.push(line); line = ""; }
+        top = rect.top;
+        line += node.data[i];
+      }
+      out.push(line);
+      return { lines: out, fits: span.scrollWidth <= span.clientWidth && card.scrollHeight <= card.clientHeight && card.scrollWidth <= card.clientWidth, font: parseFloat(getComputedStyle(span).fontSize) };
+    };
+    const result = [{ phrase: span.textContent ?? "", ...lines(), lang: span.closest<HTMLElement>("[lang]")?.lang ?? "", hyphens: getComputedStyle(span).hyphens }];
+    const original = span.textContent ?? "";
+    for (const [i, phrase] of samples.entries()) {
+      span.textContent = phrase;
+      span.style.fontSize = `${sizes[i]}px`;
+      result.push({ phrase, ...lines(), lang: span.closest<HTMLElement>("[lang]")?.lang ?? "", hyphens: getComputedStyle(span).hyphens });
+    }
+    span.textContent = original;
+    return result;
+  }, { samples: GREEN_SAMPLES, sizes: GREEN_SAMPLES.map((phrase) => feltGreenFontPx(phrase, density)) });
+  for (const row of rows) {
+    // A break is mid-word when a line does not end at whitespace or a hyphen and the phrase continues.
+    const wholeWords = row.lines.every((line, i) => i === row.lines.length - 1 || /[\s-]$/.test(line) || row.phrase[row.lines.slice(0, i + 1).join("").length] === " ");
+    expect(wholeWords, `${label} "${row.phrase}" breaks only at whitespace or a hyphen: ${JSON.stringify(row.lines)}`).toBe(true);
+    expect(row.fits, `${label} "${row.phrase}" unclipped`).toBe(true);
+    expect(row.font, `${label} "${row.phrase}" font between 8 and 11 px`).toBeGreaterThanOrEqual(8);
+    expect(row.font).toBeLessThanOrEqual(11);
+    expect(row.lang, `${label} lang`).toBe("en");
+    expect(row.hyphens, `${label} hyphens`).toBe("auto");
+  }
+}
+
 async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density: "full" | "compact", label: string): Promise<void> {
   const felt = page.locator(FELT_GREEN);
   await expect(felt).toBeVisible({ timeout: 30_000 });
@@ -457,6 +509,7 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
   expect(parseFloat(r.radii.topLeft), `${label} not the old fixed 26 px`).not.toBe(26);
   expect(parseFloat(r.radii.topLeft)).toBeGreaterThan(parseFloat(r.radii.bottomLeft));
   expect(r.wrap, `${label} overflow-wrap`).toBe("anywhere");
+  await assertNoMidWordBreaks(page, density, label);
   expect(r.clip.card.scrollWidth, `${label} card width clip`).toBeLessThanOrEqual(r.clip.card.clientWidth);
   expect(r.clip.card.scrollHeight, `${label} card height clip`).toBeLessThanOrEqual(r.clip.card.clientHeight);
   expect(r.clip.span.scrollWidth, `${label} span width clip`).toBeLessThanOrEqual(r.clip.span.clientWidth);
@@ -1565,4 +1618,49 @@ test("the six avatar shapes read at both tile sizes in light and dark, with scre
     await host.evaluate((el) => { el.style.zoom = ""; });
   }
   await scan(page, "avatar shapes at both tile sizes");
+});
+
+// #241 (LLD 7 section 7.1a): round 1's winning card clears RESULT_TOAST_MS after it is first drawn, so the round 2 hand screen at
+// 390x844 shows the new green card over an empty pool. Written red at the base (the card stayed until the first play).
+test("round 2 at 390x844 shows only the new green card over an empty pool (#241)", async ({ page, device }) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const ana = await device();
+  const sam = await device();
+  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
+  const pages = [page, ana, sam];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  for (const p of pages) {
+    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+  }
+  let judge: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+  await expect(card).toBeEnabled({ timeout: 30_000 });
+  await card.click();
+  const pick = judge!.getByRole("button", { name: /^Pick "/ });
+  await expect(pick).toBeEnabled({ timeout: 30_000 });
+  await pick.click();
+  await expect(judge!.locator("[data-result-card]")).toBeVisible({ timeout: 30_000 });
+  // Round 2 begins: every seat shows the new green card and, once the 3 s window has passed, no winning card and no pool card.
+  for (const p of pages) {
+    await expect(p.locator("[data-felt-green]")).toBeVisible({ timeout: 30_000 });
+    await expect(p.locator("[data-result-card]")).toHaveCount(0, { timeout: 15_000 });
+    await expect(p.locator("[data-layer='result']")).toHaveAttribute("data-active", "false");
+    await expect(p.locator("[data-pool-card]")).toHaveCount(0);
+  }
 });

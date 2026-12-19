@@ -10,11 +10,12 @@ import { Screen } from "../ui/kit";
 import { TEXT_LIMITS, ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose } from "@dc/contracts";
 import { parsed, roundDoc } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
+import { RESULT_TOAST_MS } from "../screens/ResultPanel";
 import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
-import { FELT_GREEN_RADIUS, SEAT_LINES_PX } from "./slots";
+import { FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -989,6 +990,30 @@ describe("the felt pool (V2, V7, V8)", () => {
     expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
   });
 
+  // #241 (LLD 7 section 7.1a): the winning card lives RESULT_TOAST_MS after it is first drawn, with or without reduced motion.
+  for (const reduced of [false, true]) {
+    test(`the winning card clears ${RESULT_TOAST_MS} ms after it is first drawn and stays gone until the next resolve (#241${reduced ? ", reduced motion" : ""})`, async () => {
+      setReduceMotion(reduced);
+      const clock = fakeClock();
+      try {
+        const v = await renderGame(<GameBody gameId="g" />, null);
+        await v.push(tableView({ n: 5, phase: "PLAYING", roundPhase: "SUBMITTING", played: [] }));
+        await act(async () => {
+          v.f.listener("rounds").next(snap(roundDoc(1, { winnerCardId: "c_0000000w01" })));
+          await flush();
+        });
+        await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+        await act(async () => clock.advance(RESULT_TOAST_MS - 1));
+        expect(v.container.querySelector("[data-result-card]")).not.toBeNull();
+        await act(async () => clock.advance(1));
+        expect(v.container.querySelector("[data-result-card]")).toBeNull();
+        expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+        expect(poolCards(v.container)).toHaveLength(0);
+        v.unmount();
+      } finally { clock.restore(); setReduceMotion(false); }
+    });
+  }
+
   test("the judge is spotlit by judgeId alone: one seat, and it moves with the id (V9)", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "judging__judge");
     await v.settle();
@@ -1731,10 +1756,13 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
       expect(card.getAttribute("aria-hidden")).toBe("true");
       expect(card.style.borderRadius, `N=${n}`).toBe(`${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].bottom}px ${FELT_GREEN_RADIUS[density].bottom}px`);
       const tokens = card.className.split(/\s+/);
-      expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-1" : "p-2");
-      expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-1");
+      expect(tokens, `N=${n} padding`).toContain(density === "full" ? "p-0.5" : "p-2");
+      expect(tokens, `N=${n} padding`).not.toContain(density === "full" ? "p-2" : "p-0.5");
       for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", ["line", "clamp", "6"].join("-"), "truncate"]) expect(card.className, `N=${n}`).not.toContain(old);
-      expect(card.className).toContain("text-[11px]");
+      expect(card.className).not.toContain("text-[11px]");
+      const phrase = card.querySelector("span")!;
+      expect(phrase.style.fontSize, `N=${n} font`).toBe(`${feltGreenFontPx(phrase.textContent ?? "", density)}px`);
+      expect(phrase.closest("[lang]")?.getAttribute("lang") ?? "en", `N=${n} lang`).toBe("en");
       expect(card.className).toContain("leading-tight");
       const span = card.querySelector("span")!;
       expect(span.className).toContain("[overflow-wrap:anywhere]");
