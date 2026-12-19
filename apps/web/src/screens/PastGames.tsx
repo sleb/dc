@@ -61,7 +61,7 @@ export function PastGames() {
     if (user) void load();
   }, [user, load]);
 
-  if (remembered === null || user === undefined || (user && hosted === null && !failed)) return <Screen id="past-games"><Title>{t("past.title")}</Title><Loading /></Screen>;
+  if (remembered === null || user === undefined || (user && hosted === null && !failed)) return <Screen id="past-games"><Title>{h("past.title")}</Title><Loading /></Screen>;
 
   const rows = new Map<string, Row>();
   for (const g of remembered) {
@@ -74,10 +74,10 @@ export function PastGames() {
   const sorted = [...rows.values()].sort((a, b) => b.at - a.at);
   return (
     <Screen id="past-games">
-      <Title>{t("past.title")}</Title>
+      <Title>{h("past.title")}</Title>
       {failed && (
         <>
-          <ErrorText>{t("host.listError")}</ErrorText>
+          <ErrorText>{h("host.listError")}</ErrorText>
           <Button look="ghost" onClick={() => void load(next ?? undefined)}>{t("blocked.retry")}</Button>
         </>
       )}

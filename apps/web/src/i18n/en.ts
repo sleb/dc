@@ -1,7 +1,6 @@
 // The UI strings (LLD 7 sections 9.3 and 10.1). `as const` so `t()` is typed on the key. Since 6.8 the host console's copy
 // lives in `i18n/lazyCopy.ts`, inside the lazy chunks that read it, so a route no first paint needs does not spend the entry budget.
 export const en = {
-  "app.name": "Deep Cuts",
   loading: "Loading...",
   "error.generic": "Something went wrong. Reload to try again.",
   "notFound.title": "Page not found",
@@ -89,7 +88,6 @@ export const en = {
   "home.back": "Back to home",
   "name.label": "Your name",
   "name.count": "{n} of {max} characters",
-  "host.listError": "Couldn't load your games.",
   "host.room": "Room {code}",
   "host.game": "Game",
   "settings.target": "Score target",
@@ -116,9 +114,6 @@ export const en = {
   "share.share": "Share invite",
   "home.code": "Room code",
   "home.join": "Join game",
-  "home.games": "Your games",
-  "past.title": "Past games",
-  "home.host": "Host a game",
   "home.playingAs": "Playing as {name}",
   "home.seatGame": "A game on this device",
   "home.hostGame": "A game you host",

@@ -22,6 +22,7 @@ export type WriteProps = {
 const STATUS = { saved: "write.saved", saving: "write.saving", notSaved: "write.notSaved" } as const;
 // Keep focus on a row while a nearby control is pressed, so hiding its count does not shift the button out from under the pointer.
 const keepFocus = (e: { preventDefault(): void }): void => e.preventDefault();
+let rowSeq = 0;
 
 /** The editor rows. A pack supplies every green card, so the screen writes red only (LLD 7 sections 6.3 and 7.2). */
 export function Write({ draft }: WriteProps = {}) {
@@ -52,6 +53,9 @@ export function Write({ draft }: WriteProps = {}) {
   const live = view !== null && view.kind === "live" && view.audience === "player" ? (view as LivePlayer) : null;
   const target = live?.you.writeTarget?.red ?? 0;
   const rows = state.local.red;
+  const rowKeys = useRef<number[]>([]);
+  while (rowKeys.current.length < rows.length) rowKeys.current.push(rowSeq++);
+  rowKeys.current.length = rows.length;
   const written = rows.filter((text) => text.trim() !== "").length;
   const left = live?.you.cardsLeft?.red ?? 0;
   const canFinish = store.canFinish(live?.you.cardsLeft ?? null);
@@ -171,7 +175,7 @@ export function Write({ draft }: WriteProps = {}) {
             const length = [...text].length;
             const showCount = focused === index || length >= TEXT_LIMITS.card - 10;
             return (
-              <li key={id} className="flex flex-col gap-1">
+              <li key={rowKeys.current[index]} className="flex flex-col gap-1">
                 <div className="flex items-center gap-2">
                   <span aria-hidden="true" className="w-6 shrink-0 text-sm text-muted">{index + 1}</span>
                   <input
@@ -191,7 +195,8 @@ export function Write({ draft }: WriteProps = {}) {
                     aria-label={t("write.removeRed", { n: index + 1 })}
                     onMouseDown={keepFocus}
                     onClick={() => {
-                      setFocused(null);
+                      rowKeys.current.splice(index, 1);
+                      setFocused((current) => (current === null || current === index ? null : current > index ? current - 1 : current));
                       store.remove("red", index);
                     }}
                   >

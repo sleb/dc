@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useHostUser, useServices } from "../app/services";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import type { GameRecord } from "../session/registry";
 import { isOutdated } from "../session/redeem";
@@ -20,11 +21,11 @@ export function Home() {
   if (question) return <Screen id="home">{question}</Screen>;
   return (
     <Screen id="home">
-      <Title>{t("app.name")}</Title>
+      <Title>{h("app.name")}</Title>
       <JoinForm onSwitch={ask} onJoined={(gameId) => navigate(`/g/${gameId}`)} />
       {pasting ? <PasteLink /> : <Button look="ghost" onClick={() => setPasting(true)}>{t("paste.open")}</Button>}
       <YourGames />
-      <Link href="/host" className="underline">{t("home.host")}</Link>
+      <Link href="/host" className="underline">{h("home.host")}</Link>
     </Screen>
   );
 }
@@ -78,8 +79,8 @@ function YourGames() {
   if (rows.size === 0 && !failed) return null;
   return (
     <section className="flex flex-col gap-2">
-      {(open.length > 0 || failed) && <h2 className="text-xl font-semibold">{t("home.games")}</h2>}
-      {failed && <ErrorText>{t("host.listError")}</ErrorText>}
+      {(open.length > 0 || failed) && <h2 className="text-xl font-semibold">{h("home.games")}</h2>}
+      {failed && <ErrorText>{h("host.listError")}</ErrorText>}
       <ul className="flex flex-col gap-2">
         {open.map(([gameId, label]) => (
           <li key={gameId}>
@@ -87,7 +88,7 @@ function YourGames() {
           </li>
         ))}
       </ul>
-      {done.size > 0 && <Link href="/games" className="underline">{t("past.title")}</Link>}
+      {done.size > 0 && <Link href="/games" className="underline">{h("past.title")}</Link>}
     </section>
   );
 }

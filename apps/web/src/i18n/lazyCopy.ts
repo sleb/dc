@@ -1,12 +1,17 @@
 // Copy read only by lazy routes (LLD 7 sections 7.5, 7.2, 9.3 and 10.1): the host console (including its pack line and pack
 // labels), host home/finish (and the sign-in
-// error copy), Past games, History, Me (and the result toast), the table-talk picker and the writing primer (both in the lazy Sheets chunk) own these
+// error copy), Home and Past games, History, Me (and the result toast), the table-talk picker and the writing primer (both in the lazy Sheets chunk) own these
 // strings, so they live in this module (shared by those lazy chunks) rather than in `en.ts`, and a route no first paint needs
 // does not spend the entry budget. Same keys and words as `en.ts` otherwise carries.
 import { format } from "./t";
 
 const COPY = {
+  "app.name": "Deep Cuts",
   "host.title": "Host a game",
+  "host.listError": "Couldn't load your games.",
+  "home.games": "Your games",
+  "past.title": "Past games",
+  "home.host": "Host a game",
   "host.intro": "Sign in with a link sent to your email. Players don't need an account.",
   "host.email": "Email",
   "host.send": "Send sign-in link",
