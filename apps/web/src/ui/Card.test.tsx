@@ -11,7 +11,7 @@ describe("Card", () => {
     const r = card(red);
     expect([r.getAttribute("data-kind"), r.getAttribute("data-shape")]).toEqual(["red", "rounded"]);
     expect(r.textContent).toContain("RED");
-    expect(r.querySelector("[data-glyph]")).not.toBeNull();
+    expect(r.querySelector("[data-glyph]")).toBeNull();
     expect(r.className).toContain("rounded-lg");
     expect(r.className).not.toContain("rounded-" + "none");
     expect(r.className).toContain("min-h-[88px]");
@@ -54,9 +54,25 @@ describe("Card", () => {
     expect(r.getAttribute("role")).toBe("radio");
     expect(r.getAttribute("aria-checked")).toBe("true");
     expect(r.className).toContain("outline");
-    expect(r.textContent).toContain("✓");
+    expect(r.className).toContain("-translate-y-1");
+    expect(r.className).toContain("outline-[3px]");
+    expect(r.textContent).not.toContain("✓");
+    expect(r.textContent).not.toContain("■");
     fireEvent.click(r);
     expect(picked).toBe(1);
+    const off = card(render(<Card kind="red" text="Pizza" interactive onSelect={() => {}} />)) as HTMLButtonElement;
+    expect(off.getAttribute("aria-checked")).toBe("false");
+    expect(off.className).not.toContain("outline-[3px]");
+  });
+
+  // #236 C1: the kind glyph and the selection tick read as checkboxes, so no card draws them; the outline, the lift and
+  // aria-checked carry selection.
+  test("no red card, in any variant or state, draws a kind glyph or a tick", () => {
+    for (const props of [{}, { interactive: true }, { interactive: true, selected: true }, { compact: true }, { interactive: true, compact: true, selected: true, pitch: "p" }]) {
+      const r = card(render(<Card kind="red" text="Pizza" {...props} />));
+      expect(r.querySelector("[data-glyph]")).toBeNull();
+      expect(r.textContent).not.toMatch(/[■●✓]/);
+    }
   });
 
   test("you adds the Yours chip; disabled is disabled and reports its state", () => {

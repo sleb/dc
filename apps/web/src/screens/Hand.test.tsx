@@ -7,6 +7,7 @@ import { flush } from "../../test/fakes/fakeGameDeps";
 import { parsed } from "../../test/fixtures";
 import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
+import { fitFontPx } from "../table/slots";
 import { GameBody } from "./Game";
 
 // 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch dock above the Play bar (#206),
@@ -90,6 +91,9 @@ describe("Hand as a compact row (H1, #202)", () => {
     for (const r of radios(v)) {
       expect(` ${r.className} `).toContain(" min-h-11 ");
       expect(` ${r.className} `).toContain(" text-lg ");
+      expect(r.className, "hand card hyphenates before it breaks anywhere").toContain("[hyphens:auto]");
+      const text = r.querySelector("[data-card-text]")!.textContent ?? "";
+      expect(r.style.fontSize, "hand card text shrinks to its longest word").toBe(`${fitFontPx(text, 200, 18, 11)}px`);
       expect(` ${r.className} `).toContain(" shrink-0 ");
       for (const el of [r, ...r.querySelectorAll("*")]) expect(clamp.test(el.getAttribute("class") ?? "")).toBe(false);
     }
@@ -144,6 +148,11 @@ describe("Hand pitch in the dock (HT4, HT10)", () => {
     const play = bar.querySelector("button")!;
     expect(play.textContent).toMatch(/^Play/);
     expect(bar.querySelectorAll("button")).toHaveLength(1);
+    // #237: the hint stays a real element the input is described by, and also shows as the placeholder where the dock hides the line.
+    const hintEl = dock.querySelector("[data-pitch-hint]")!;
+    expect(hintEl.textContent).toBe("Don't say whose card it is");
+    expect(field.getAttribute("aria-describedby")!.split(" ")).toContain(hintEl.id);
+    expect(field.placeholder).toBe(hintEl.textContent);
     // Over-limit pitch in the dock disables Play.
     await act(async () => radios(v)[0]!.click());
     await act(async () => void fireEvent.change(v.getByLabelText(/^pitch/i), { target: { value: "x".repeat(TEXT_LIMITS.pitch + 1) } }));

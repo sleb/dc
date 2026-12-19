@@ -5,6 +5,7 @@ import { useEffect, useId, useState } from "react";
 import { Link } from "wouter";
 import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
+import { fitFontPx } from "../table/slots";
 import { Card } from "../ui/Card";
 import { useRovingRadios } from "../ui/roving";
 import { Button, Loading, Screen, Title } from "../ui/kit";
@@ -62,7 +63,7 @@ export function Hand() {
           emits `w-full`, which the built CSS orders after `w-36`, so the width needs `!`. */}
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex gap-2 overflow-x-auto px-1.5 pt-3 pb-2 [contain:inline-size]">
         {player.you.hand.map((card, i) => (
-          <Card key={card.id} cardId={card.id} kind="red" text={card.text} compact className="!w-36 shrink-0" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
+          <Card key={card.id} cardId={card.id} kind="red" text={card.text} compact style={{ fontSize: fitFontPx(card.text, 200, 18, 11) }} className="!w-36 shrink-0" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
@@ -76,16 +77,17 @@ export function Hand() {
               value={pitch}
               disabled={locked}
               autoComplete="off"
+              placeholder={t("round.pitchHint")}
               aria-invalid={pitchOver ? true : undefined}
               aria-describedby={`${pitchId}-hint ${pitchId}-count`}
               onChange={(e) => setPitch(e.target.value)}
-              className="min-h-11 rounded-lg border border-muted bg-bg px-3"
+              className="min-h-11 rounded-lg border border-muted bg-bg px-3 placeholder:text-muted"
             />
             <span id={`${pitchId}-hint`} data-pitch-hint className="text-sm text-muted">{t("round.pitchHint")}</span>
             <span id={`${pitchId}-count`} data-pitch-count className={`text-sm ${pitchOver ? "text-danger" : "text-muted"}`}>{t("round.pitchCount", { n: pitchLength, max: TEXT_LIMITS.pitch })}</span>
           </div>
         )}
-        <div data-confirm-bar className="sticky bottom-0 flex flex-col gap-2">
+        <div data-confirm-bar className="flex flex-col gap-2">
           <Button className="[overflow-wrap:anywhere]" disabled={selected === null || locked || pitchOver} onClick={() => void play()}>
             {selected ? t("round.confirmPlay", { text: selected.text }) : t("round.playPrompt")}
           </Button>

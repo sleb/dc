@@ -128,6 +128,15 @@ export const FELT_GREEN_RADIUS = {
   full: feltGreenRadius(GREEN_AREA_FULL_PX.w),
   compact: feltGreenRadius(GREEN_AREA_PX.w),
 } as const;
+/**
+ * The shared shrink-to-longest-word rule (#225): the largest whole px size from `max` down to `min` at which the longest unbreakable
+ * segment (a word, or a hyphenated half counting its hyphen) fits, where `k` is the content width over the glyph advance in em
+ * (the hand card's 120 px at 0.6 em is 200). `hyphens:auto` and `overflow-wrap:anywhere` only act for a word that still does not fit at `min`.
+ */
+export const fitFontPx = (text: string, k: number, max: number, min: number): number =>
+  Math.max(min, Math.min(max, (k / Math.max(...text.split(/[ -]/).map((w) => w.length + 1))) | 0));
+/** The felt green phrase's size in px: 11 shrunk to an 8 px floor to fit the card's padded content width of 52 (full) or 64 (compact) px at 0.5 em a glyph. */
+export const feltGreenFontPx = (text: string, density: Density): number => fitFontPx(text, density === "full" ? 104 : 128, 11, 8);
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
 export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
 export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;
@@ -144,10 +153,10 @@ export const POOL_CARD_PX = 36;
  * toast (with a round doc) is 214 px tall and rides above the 192 px confirm bar (inset 208 px), so its top is 298 px from
  * the viewport top: the green line ends 78 px above it.
  * At 390x844 the table is 360 px square with 15 px gutters (#195; 80 to 440), so the green line is at 556 to 580 and the
- * toast 562 to 776 above the compact 68 px Play-only bar (inset 68): at scroll 0 the toast overlaps the lower part of the
- * line. The invariant is that the line can be scrolled clear: scrolled to the top of the viewport it is 0 to 24 px, above
+ * toast 494 to 708 above the 136 px sticky confirm region (dock plus Play, inset 136, #237): at scroll 0 the toast covers the
+ * whole line. The invariant is that the line can be scrolled clear: scrolled to the top of the viewport it is 0 to 24 px, above
  * the toast (#179, #206).
  */
 export const MEASURED_1280x720 = { header: 80, lineOffset: 116, lineH: 24, toastTop: 298, viewportH: 720 } as const;
-/** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the compact Play-only bar's 68 px, #206). */
-export const MEASURED_390x844 = { header: 80, lineTop: 556, lineBottom: 580, toastTop: 562, toastBottom: 776, toastInset: 68, viewportH: 844 } as const;
+/** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the 136 px sticky confirm region, dock plus Play, #237). */
+export const MEASURED_390x844 = { header: 80, lineTop: 556, lineBottom: 580, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;

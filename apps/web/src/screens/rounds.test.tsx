@@ -141,8 +141,12 @@ describe("Hand (R2, LLD 7 sections 7.2, 7.4, 9.2)", () => {
     await act(async () => v.getAllByRole("radio")[2]!.click());
     await act(async () => v.getByRole("button", { name: /^Play "/ }).click());
     const bar = v.container.querySelector("[data-confirm-bar]")!;
-    expect(bar.className).toContain("sticky");
-    expect(bar.className).toContain("bottom-0");
+    // #237: the whole confirm region is the one sticky bottom bar (dock above Play); the inner bar is not sticky itself.
+    const region = bar.closest("[data-confirm-region]")!;
+    expect(region.className).toContain("sticky");
+    expect(region.className).toContain("bottom-0");
+    expect(bar.className).not.toContain("sticky");
+    expect(region.querySelector("[data-pitch-dock]")).not.toBeNull();
     expect(bar.querySelector("[role='status']")).not.toBeNull();
     expect(bar.textContent).toContain("Sending");
     expect(bar.querySelectorAll("button")).toHaveLength(1);
@@ -460,6 +464,9 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(screen(submitter)).toBe("judgingWait");
     expect(revealIds(submitter)).toEqual(live("judging__player-submitter").round!.reveal!.map((c) => c.submissionId));
     expect(submitter.queryAllByRole("radio")).toHaveLength(0);
+    // #236 C3: read-only cards carry no checkbox-like mark and no selection state.
+    expect(submitter.container.querySelectorAll("[data-card] button, [data-card][aria-checked], [data-card] [aria-checked], [data-card] [data-glyph]")).toHaveLength(0);
+    expect(cards(submitter).some((c) => /[■●✓]/.test(c.textContent ?? ""))).toBe(false);
     expect(submitter.getByRole("group", { name: "3 cards in. Pick your favorite." })).toBeDefined();
     const own = cards(submitter).filter((c) => c.textContent?.includes("Yours"));
     expect(own.map((c) => c.getAttribute("data-submission-id"))).toEqual(["c_000000008i"]);

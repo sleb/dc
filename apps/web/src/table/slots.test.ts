@@ -5,7 +5,7 @@ import fc from "fast-check";
 import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
 import * as slotsModule from "./slots";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -372,10 +372,11 @@ describe("geometry (V7, #179)", () => {
     if (m.lineTop < m.header + TABLE_BOX_PX.phone.h) problems.push("under the table box");
     if (!(lineH > 0 && lineH <= ONE_LINE_PX)) problems.push("one line");
     if (lineH !== MEASURED_1280x720.lineH) problems.push("the same line at both viewports");
-    const overlap = Math.min(m.toastBottom, m.lineBottom) - Math.max(m.toastTop, m.lineTop);
-    if (!(m.toastTop > m.lineTop && m.toastTop < m.lineBottom && m.toastBottom >= m.lineBottom && overlap > 0 && overlap < lineH))
-      problems.push("the toast overlaps only the lower part of the line at scroll 0");
-    if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm bar");
+    // #237: the toast is fixed above the 136 px sticky region, so at scroll 0 it covers the whole line (#179: the line is
+    // scrolled clear of it instead); a toast clear of the line or only partly over it is a different layout.
+    if (!(m.toastTop <= m.lineTop && m.toastBottom >= m.lineBottom))
+      problems.push("the toast covers the line at scroll 0");
+    if (m.toastBottom !== m.viewportH - m.toastInset) problems.push("the toast rides above the confirm region");
     if (!(lineH < m.toastTop)) problems.push("scrolled to the top, the line ends above the toast");
     if (!(lineH < m.viewportH - m.toastInset)) problems.push("within the space above the bar");
     return problems;
@@ -390,27 +391,30 @@ describe("geometry (V7, #179)", () => {
     expect(problems).toContain("one line");
     expect(problems).toContain("the same line at both viewports");
   });
-  // #206 C5: the compact Play-only bar replaces the 192 px stacked bar at 390x844, so the re-measured toast rides above it.
-  const COMPACT_TOAST_INSET = 68;
+  // #206, #237 C5: the 136 px sticky confirm region (dock plus Play) replaces the 192 px stacked bar at 390x844, so the re-measured toast rides above it.
+  const COMPACT_TOAST_INSET = 136;
   const compactInsetProblems = (m: At390): string[] => {
     const problems: string[] = [];
-    if (m.toastInset !== COMPACT_TOAST_INSET) problems.push("compact Play-only bar inset");
+    if (m.toastInset !== COMPACT_TOAST_INSET) problems.push("compact confirm region inset");
     if (m.toastBottom !== m.viewportH - COMPACT_TOAST_INSET) problems.push("compact toast bottom");
     if (m.toastTop !== m.toastBottom - 214) problems.push("compact toast top");
     return problems;
   };
-  test("C5 at 390x844 the compact Play-only bar sets the re-measured toast inset; a planted old 208 px inset fails", () => {
+  test("C5 at 390x844 the sticky confirm region sets the re-measured toast inset; planted old 208 px and 68 px insets fail", () => {
     expect(COMPACT_TOAST_INSET).toBeLessThan(208);
     expect(compactInsetProblems(MEASURED_390x844)).toEqual([]);
     expect(c4At390(MEASURED_390x844)).toEqual([]);
     const old = { ...MEASURED_390x844, toastTop: 422, toastBottom: 636, toastInset: 208 };
-    expect(compactInsetProblems(old)).toEqual(expect.arrayContaining(["compact Play-only bar inset", "compact toast bottom"]));
-    // The old stacked-bar toast covered the whole 556-580 line, so the lower-part overlap predicate rejects it too.
-    expect(c4At390(old)).toEqual(["the toast overlaps only the lower part of the line at scroll 0"]);
+    expect(compactInsetProblems(old)).toEqual(expect.arrayContaining(["compact confirm region inset", "compact toast bottom"]));
+    // The old stacked-bar toast also covered the whole 556-580 line, so only the inset checks reject it.
+    expect(c4At390(old)).toEqual([]);
+    const playOnly = { ...MEASURED_390x844, toastTop: 562, toastBottom: 776, toastInset: 68 };
+    expect(compactInsetProblems(playOnly)).toEqual(expect.arrayContaining(["compact confirm region inset", "compact toast bottom"]));
+    expect(c4At390(playOnly)).toContain("the toast covers the line at scroll 0");
   });
-  test("C4 negative control: a planted toast clear of the line or covering the whole line fails the scroll-0 overlap predicate", () => {
-    expect(c4At390({ ...MEASURED_390x844, toastTop: 600, toastBottom: 814 })).toContain("the toast overlaps only the lower part of the line at scroll 0");
-    expect(c4At390({ ...MEASURED_390x844, toastTop: 484, toastBottom: 698 })).toContain("the toast overlaps only the lower part of the line at scroll 0");
+  test("C4 negative control: a planted toast clear of the line or only partly over it fails the scroll-0 cover predicate", () => {
+    expect(c4At390({ ...MEASURED_390x844, toastTop: 600, toastBottom: 814 })).toContain("the toast covers the line at scroll 0");
+    expect(c4At390({ ...MEASURED_390x844, toastTop: 562, toastBottom: 776 })).toContain("the toast covers the line at scroll 0");
   });
   test("G7 TableScene draws a square box and a round felt, keeps the landscape column, and has no 40 rem height", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
@@ -585,6 +589,32 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(FELT_GREEN_RADIUS.compact.bottom).toBeGreaterThan(FELT_GREEN_RADIUS.full.bottom);
   });
 
+  test("W3 feltGreenFontPx shrinks with the longest word between 8 and 11 px and breaks at hyphens (#225)", () => {
+    for (const density of ["full", "compact"] as const) {
+      expect(feltGreenFontPx("A bad day", density)).toBe(11);
+      const sizes = ["Surprisingly", "Scientifically", "Pneumonoultramicroscopic"].map((w) => feltGreenFontPx(`${w} kinky`, density));
+      expect(sizes[0]!).toBeLessThanOrEqual(11);
+      expect(sizes[0]!).toBeGreaterThanOrEqual(sizes[1]!);
+      expect(sizes[1]!).toBeGreaterThanOrEqual(sizes[2]!);
+      expect(sizes[2]!).toBe(8);
+      for (const size of sizes) expect(Number.isInteger(size) && size >= 8 && size <= 11).toBe(true);
+      // The word counts, not the phrase: many short words keep 11 px; a hyphen splits a compound into two shorter segments.
+      expect(feltGreenFontPx("an ox is a big cat in the sun", density)).toBe(11);
+    }
+    expect(feltGreenFontPx("Commitment-phobic", "compact")).toBeGreaterThan(feltGreenFontPx("Commitmentphobic", "compact"));
+    expect(feltGreenFontPx("Surprisingly", "compact")).toBeGreaterThan(feltGreenFontPx("Surprisingly", "full"));
+  });
+
+  test("W5 fitFontPx(text, k, max, min) is the shared shrink-to-longest-word rule: between min and max, monotone in the word (#225 hand)", () => {
+    expect(fitFontPx("A bad day", 200, 18, 11)).toBe(18);
+    expect(fitFontPx("suspiciously friendly", 200, 18, 11)).toBeLessThan(18);
+    expect(fitFontPx("suspiciously friendly", 200, 18, 11)).toBeGreaterThanOrEqual(11);
+    expect(fitFontPx("suspiciously friendly", 200, 18, 11)).toBeGreaterThanOrEqual(fitFontPx("extraordinarily friendly", 200, 18, 11));
+    expect(fitFontPx("x".repeat(80), 200, 18, 11)).toBe(11);
+    expect(fitFontPx("x".repeat(80), 200, 18, 8)).toBe(8);
+    expect(fitFontPx("Commitment-phobic", 200, 18, 8)).toBeGreaterThan(fitFontPx("Commitmentphobic", 200, 18, 8));
+  });
+
   const feltGreenMarkup = (source: string): string => {
     const at = source.indexOf("data-felt-green");
     if (at < 0) return "";
@@ -596,10 +626,12 @@ describe("felt green card (G1, G2, #190)", () => {
     const block = feltGreenMarkup(source);
     if (block === "") return ["no felt green markup"];
     const problems: string[] = [];
-    if (!block.includes("FELT_GREEN_RADIUS")) problems.push("FELT_GREEN_RADIUS");
+    if (!source.includes("FELT_GREEN_RADIUS[density]")) problems.push("FELT_GREEN_RADIUS");
     if (!block.includes("borderRadius")) problems.push("inline borderRadius");
     if (!block.includes("[overflow-wrap:anywhere]")) problems.push("[overflow-wrap:anywhere]");
-    if (!block.includes("p-1") || !block.includes("p-2")) problems.push("density padding p-1/p-2");
+    if (!block.includes("feltGreenFontPx")) problems.push("feltGreenFontPx");
+    if (!block.includes('hyphens: "auto"')) problems.push("hyphens auto");
+    if (!block.includes("p-0.5") || !block.includes("p-2")) problems.push("density padding p-0.5/p-2");
     for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate"]) if (block.includes(old)) problems.push(old);
     return problems;
   };
@@ -609,7 +641,7 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(guardFeltGreen(source)).toEqual([]);
     const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="${["line", "clamp", "6"].join("-")} truncate">{model.green.text}</span></div>`;
     expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
-      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-1/p-2",
+      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-0.5/p-2", "feltGreenFontPx", 'hyphens auto',
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
     ]));
     // The accessible Card keeps its arch for ResultScene's winning green card (#190; the round screens use the #205 green line).
@@ -694,7 +726,7 @@ describe("felt green card (G1, G2, #190)", () => {
   };
   const TYPE_PX = 11;
   const LINE_PX = TYPE_PX * 1.25; // leading-tight
-  const PADDING_PX = { full: 4, compact: 8 } as const; // p-1 at full, p-2 at compact
+  const PADDING_PX = { full: 2, compact: 8 } as const; // p-0.5 at full, p-2 at compact
   const innerBox = (density: Density) => {
     const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
     const pad = PADDING_PX[density];
@@ -703,10 +735,10 @@ describe("felt green card (G1, G2, #190)", () => {
     return { width, height, lines: Math.floor(height / LINE_PX) };
   };
 
-  test("G2 every shipped green fits the full 56x68 (48x60 inner, 4 lines) and compact 80x112 (64x96 inner, 6 lines) boxes", () => {
+  test("G2 every shipped green fits the full 56x68 (52x64 inner, 4 lines) and compact 80x112 (64x96 inner, 6 lines) boxes", () => {
     const full = innerBox("full");
     const compact = innerBox("compact");
-    expect([full.width, full.height, full.lines]).toEqual([48, 60, 4]);
+    expect([full.width, full.height, full.lines]).toEqual([52, 64, 4]);
     expect([compact.width, compact.height, compact.lines]).toEqual([64, 96, 6]);
     for (const phrase of greenPacks()) {
       expect(greenLines(phrase, full.width), `full ${phrase}`).toBeLessThanOrEqual(full.lines);
@@ -1122,12 +1154,17 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
   };
   const problems = (source: string): string[] => {
     const p: string[] = [];
+    // #237: the confirm region is the one sticky bottom bar at every width, so no rule may make it `display: contents` (the
+    // dock would sit in flow behind the sticky Play bar); the compact rule keeps the region short (trimmed padding and gap,
+    // label and counter on one line above the input, the hint described but visually hidden).
+    if (/\[data-confirm-region\][^{]*\{[^}]*display:\s*contents/s.test(source)) p.push("confirm region display: contents");
     const compact = blockAt(source, COMPACT);
     if (compact === "") p.push("compact media rule");
     else {
-      if (!/\[data-confirm-region\][^{]*\{[^}]*display:\s*contents/s.test(compact)) p.push("compact dock in flow");
-      if (!/\[data-confirm-bar\][^{]*\{[^}]*background-color:\s*var\(--color-bg\)/s.test(compact)) p.push("compact play bar background");
-      if (!/\[data-confirm-bar\][^{]*\{[^}]*padding-bottom:\s*max\(env\(safe-area-inset-bottom\),\s*12px\)/s.test(compact)) p.push("compact play bar safe area");
+      if (!/\[data-confirm-region\][^{]*\{[^}]*padding-top:\s*8px[^}]*gap:\s*4px/s.test(compact)) p.push("compact confirm region trim");
+      if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/s.test(compact)) p.push("compact pitch dock grid");
+      if (!/\[data-pitch-dock\]\s*>\s*\[data-pitch-count\][^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1/s.test(compact)) p.push("compact counter beside label");
+      if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(compact)) p.push("compact hint described");
     }
     const short = blockAt(source, SHORT);
     if (short === "") p.push("short-landscape media rule");
@@ -1141,7 +1178,6 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
       if (/\[data-screen\]\s*\{[^}]*padding:\s*0\.25rem/s.test(short.replace(/\[data-table-scene\]\s*\[data-screen\]/g, ""))) p.push("unscoped short-landscape screen spacing");
       if (!/\[data-table-scene\]\s+\[data-screen\][^{]*\{[^}]*padding:\s*0\.25rem[^}]*gap:\s*0\.25rem/s.test(short)) p.push("short-landscape screen spacing");
       if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/s.test(short)) p.push("short-landscape pitch line");
-      if (!/\[data-pitch-hint\][^{]*\{[^}]*clip/s.test(short)) p.push("short-landscape hint described");
       if (!/\[data-update-banner\][^{]*\{[^}]*padding-top:\s*2px/s.test(short)) p.push("short-landscape banner compact");
     }
     if (!/\.tbl\s*\{[^}]*width:\s*min\(100%,\s*clamp\(22\.5rem,\s*100%\s*-\s*2rem,\s*30rem\)\)/s.test(source)) p.push(".tbl width");
@@ -1160,6 +1196,11 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     expect(problems(loosened)).toEqual(expect.arrayContaining(["short-landscape media rule"]));
     expect(problems(source.replace("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))", "width: min(100%, 22.5rem)"))).toContain(".tbl width");
     expect(problems(source.replace("[data-table-scene] [data-screen]", "[data-screen]"))).toEqual(expect.arrayContaining(["short-landscape screen spacing", "unscoped short-landscape screen spacing"]));
+    // Planted control (#237): the old compact rule, which put the dock in flow behind the sticky Play bar, fails.
+    const oldRule = `${source}\n@media ${COMPACT} {\n  [data-confirm-region] {\n    display: contents;\n  }\n}\n`;
+    expect(problems(oldRule)).toEqual(expect.arrayContaining(["confirm region display: contents"]));
+    expect(problems(source.replace(`@media ${COMPACT} {`, `@media ${COMPACT}-removed {`))).toContain("compact media rule");
+    expect(problems(source.replace("padding-top: 8px;\n    gap: 4px;", "padding-top: 12px;"))).toContain("compact confirm region trim");
     // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
     const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
     expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");

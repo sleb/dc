@@ -151,8 +151,8 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       const before = await screenBox.boundingBox();
       expect(before, `screen box (${scheme})`).not.toBeNull();
       // Owner's decision (#179), replacing the stricter "the toast never covers the green copy at scroll 0": on a 390x844 phone
-      // the screen's green line (#205, one 24 px line) sits at 556 to 580 under the 360 px table, and the toast (fixed, 422 to
-      // 636) must sit above the sticky confirm bar, so at scroll 0 it covers the line and no position above the bar can avoid
+      // the screen's green line (#205, one 24 px line) sits at 556 to 580 under the 360 px table, and the toast (fixed, 494 to
+      // 708) must sit above the sticky confirm region (dock plus Play, 136 px, #237), so at scroll 0 it covers the line and no position above the region can avoid
       // that. The invariant is that the line can always be scrolled clear of the toast: at the top of the viewport (0 to 24) it
       // ends well above the toast's top. `MEASURED_390x844` in `slots.ts` pins that arithmetic.
       await expect(green, `the result screen has one green line (${scheme})`).toHaveCount(1);
@@ -160,6 +160,11 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       await expect(green, `the result screen shows its green line (${scheme})`).toBeInViewport();
       const toastBox = await result.boundingBox();
       expect(toastBox, `toast (${scheme})`).not.toBeNull();
+      // #237: the toast rides above the whole sticky confirm region (dock plus Play), not only the Play bar: its bottom edge
+      // clears the region's top at this scroll (the 136 px region puts it 214 px above, 473..687 at 412x839).
+      const regionBox = await resultPage!.locator("[data-confirm-region]").first().boundingBox();
+      expect(regionBox, `the confirm region (${scheme})`).not.toBeNull();
+      expect(toastBox!.y + toastBox!.height, `the toast clears the confirm region's top (${scheme}) toast ${JSON.stringify(toastBox)} region ${JSON.stringify(regionBox)}`).toBeLessThanOrEqual(regionBox!.y + 0.5);
       expect((await dismiss.boundingBox())!.height, `Dismiss (${scheme})`).toBeGreaterThanOrEqual(44);
       const greenBox = await green.boundingBox();
       expect(greenBox, `the green line box (${scheme})`).not.toBeNull();
