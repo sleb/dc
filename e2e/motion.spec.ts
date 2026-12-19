@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, joinByCode, signInAsHost, writeCards } from "./support/game";
 
 // MO19 and MO20 (#163; LLD 7 section 7.1a, Transitions): the round start on three phones. Each page that lands on the hand sees
@@ -168,6 +168,7 @@ const dealFrameBox = (node: DealBox, transform: string): DealBox | null => {
 const dealBoxNear = (a: DealBox, b: DealBox, tol = 2): boolean => (["left", "top", "width", "height"] as const).every((key) => Math.abs(a[key] - b[key]) <= tol);
 
 test("#199 deal flights start as 24x36 pool-card backs and grow to the hand card at 390x844", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   const [ana, sam] = [await device(), await device()];
   const pages = [page, ana, sam];
   for (const p of pages) {
@@ -354,10 +355,12 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   }
 }
 
-test("MO21 a play flies to the pool, the judge's reveal flips face up and the pick lands at 390x844", async ({ page, device }) => {
+test("MO21 a play flies to the pool, the judge's reveal flips face up and the pick lands at 390x844", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "judgedRound pins every page to 390x844");
   await judgedRound([page, await device(), await device()], false);
 });
 
-test("MO22 reduced motion: the same judging end state with no flight or flip at 390x844", async ({ page, device }) => {
+test("MO22 reduced motion: the same judging end state with no flight or flip at 390x844", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "judgedRound pins every page to 390x844");
   await judgedRound([page, await device(), await device()], true);
 });

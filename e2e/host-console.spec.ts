@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { TEXT_LIMITS } from "@dc/contracts";
 import { scan } from "./support/a11y";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import {
   HOST_CONSOLE, createGame, gameKeys, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
 } from "./support/game";
@@ -196,7 +196,8 @@ test("the host turns Pitch off in the lobby and a seat's hand has no pitch field
 // buttons sit side by side in a row beneath it with the short visible labels and full accessible names, every visible
 // host-console button and link is at least 44x44 px, and axe passes in light and dark. Written red at base; run at the
 // slice gate.
-test("E-6 host console player rows stack names above 44 px side-by-side actions at 390x844", async ({ page, device }) => {
+test("E-6 host console player rows stack names above 44 px side-by-side actions at 390x844", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins the host console to 390x844");
   const viewport = { width: 390, height: 844 };
   const targetMin = 44;
   const subpixel = 0.01;
