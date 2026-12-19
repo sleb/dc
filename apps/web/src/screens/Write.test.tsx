@@ -83,19 +83,49 @@ const write = async (draft: DraftRuntime, fixture = "writing__player-writer") =>
 const type = (v: View, name: string, text: string) =>
   act(async () => void fireEvent.change(v.getByLabelText(name), { target: { value: text } }));
 const click = (v: View, name: string | RegExp) => act(async () => void fireEvent.click(v.getByRole("button", { name })));
+const focus = (v: View, name: string) => act(async () => void fireEvent.focus(v.getByLabelText(name)));
+const blur = (v: View, name: string) => act(async () => void fireEvent.blur(v.getByLabelText(name)));
 
 // W1 (LLD 7 sections 7.2, 9.1, 9.3).
 describe("Write", () => {
-  test("W1 renders the writer's red counts from writeTarget and the red header pill from you.cardsLeft, and says where green comes from", async () => {
+  test("W1 renders the red-only writer, the header Saved chip and the sticky Finish bar with Still to go, with no red-count heading or Others writing", async () => {
     const clock = manualDraft();
+    const view = packGame("writing__player-writer").view as LivePlayer;
+    expect(view.players.some((p) => p.id !== view.you.playerId && p.cardsLeft !== null), "fixture has other writers").toBe(true);
     const v = await write(clock.runtime);
     expect(v.container.querySelector('[data-screen="write"]')).not.toBeNull();
     expect(v.getByRole("heading", { name: "Write your cards" })).toBeDefined();
     expect(v.queryByRole("tablist")).toBeNull();
     expect(v.queryByRole("tab")).toBeNull();
     expect(v.queryByRole("tabpanel")).toBeNull();
-    expect(v.getByText("Red cards (0 of 10 written)")).toBeDefined();
-    expect(v.getByText("Still to go: 10 red")).toBeDefined();
+    // #235: no red-count heading and no Others writing list or heading on Write.
+    expect(v.queryByText(/Red cards \(/)).toBeNull();
+    expect(v.queryByRole("heading", { name: /Red cards/ })).toBeNull();
+    expect(v.queryByRole("heading", { name: "Others writing" })).toBeNull();
+    expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
+    expect(v.queryByText("Others writing")).toBeNull();
+    expect(v.container.textContent).not.toContain("4 of 10 red");
+    // Saved is the header chip and the screen's only status in WRITING.
+    const saved = v.getByRole("status");
+    expect(saved.hasAttribute("data-save")).toBe(true);
+    expect(saved.textContent).toBe("Saved");
+    expect(saved.closest("header")).not.toBeNull();
+    expect(saved.closest("header")!.contains(v.getByRole("heading", { name: "Write your cards" }))).toBe(true);
+    expect(v.getAllByRole("status")).toHaveLength(1);
+    // One Still to go line, in the sticky confirm region's inner bar under Finish.
+    const region = v.container.querySelector<HTMLElement>("[data-confirm-region]")!;
+    const bar = region.querySelector<HTMLElement>("[data-confirm-bar]")!;
+    expect(region.className).toContain("sticky");
+    expect(region.className).toContain("bottom-0");
+    expect(bar).not.toBeNull();
+    expect(region.contains(bar)).toBe(true);
+    const finish = v.getByRole("button", { name: "Finish writing" });
+    expect(bar.contains(finish)).toBe(true);
+    const still = v.getAllByText(/^Still to go:/);
+    expect(still).toHaveLength(1);
+    expect(still[0]!.textContent).toBe("Still to go: 10 red");
+    expect(bar.contains(still[0]!)).toBe(true);
+    expect(finish.compareDocumentPosition(still[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(v.getByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".')).toBeDefined();
     expect(v.getByText('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".')).toBeDefined();
     expect(v.getByLabelText("Red card 1")).toBeDefined();
@@ -104,14 +134,21 @@ describe("Write", () => {
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
   });
 
-  test("W1 typing updates the local red count against writeTarget and the 80-code-point limit", async () => {
+  test("W1 typing updates the draft and status chip, hides the short unfocused counter, and shows it on focus against the 80-code-point limit", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
     await type(v, "Red card 1", "My first car");
-    expect(v.getByText("Red cards (1 of 10 written)")).toBeDefined();
-    expect(v.getByText("12 of 80 characters")).toBeDefined();
-    expect((v.getByLabelText("Red card 1") as HTMLInputElement).hasAttribute("maxLength")).toBe(false);
-    expect(v.getByRole("status").textContent).toBe("Not saved");
+    expect(v.queryByText(/Red cards \(/)).toBeNull();
+    expect(v.queryByText("12 of 80 characters")).toBeNull();
+    const input = v.getByLabelText("Red card 1") as HTMLInputElement;
+    expect(input.hasAttribute("maxLength")).toBe(false);
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+    const chip = v.getByRole("status");
+    expect(chip.textContent).toBe("Not saved");
+    expect(chip.closest("header")).not.toBeNull();
+    await focus(v, "Red card 1");
+    const count = v.getByText("12 of 80 characters");
+    expect(input.getAttribute("aria-describedby")).toBe(count.id);
   });
 
   test("W1 the counter counts code points and astral text is not truncated at half the limit", async () => {
@@ -122,7 +159,37 @@ describe("Write", () => {
     const input = v.getByLabelText("Red card 1") as HTMLInputElement;
     expect(input.value).toBe(astral);
     expect(input.hasAttribute("maxLength")).toBe(false);
-    expect(v.getByText("80 of 80 characters")).toBeDefined();
+    const count = v.getByText("80 of 80 characters");
+    expect(input.getAttribute("aria-describedby")).toBe(count.id);
+  });
+
+  test("V5 the per-row counter renders only on focus or from 70 of 80 code points, as the input's description and never as a live region", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const input = v.getByLabelText("Red card 1") as HTMLInputElement;
+    const row = input.closest("li")!;
+    const counter = () => within(row).queryByText(/^\d+ of 80 characters$/);
+    expect(counter()).toBeNull();
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+
+    await focus(v, "Red card 1");
+    expect(counter()?.textContent).toBe("0 of 80 characters");
+    expect(input.getAttribute("aria-describedby")).toBe(counter()!.id);
+    expect(counter()!.closest('[role="status"], [aria-live]')).toBeNull();
+    expect(counter()!.querySelector("[aria-live], [role='status']")).toBeNull();
+    expect(v.getAllByRole("status").map((el) => [el.hasAttribute("data-save"), el.textContent])).toEqual([[true, "Saved"]]);
+
+    await blur(v, "Red card 1");
+    expect(counter()).toBeNull();
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+
+    await type(v, "Red card 1", "x".repeat(69));
+    expect(counter()).toBeNull();
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+    await type(v, "Red card 1", "x".repeat(70));
+    expect(counter()?.textContent).toBe("70 of 80 characters");
+    expect(input.getAttribute("aria-describedby")).toBe(counter()!.id);
+    expect(v.getAllByRole("status").map((el) => [el.hasAttribute("data-save"), el.textContent])).toEqual([[true, "Not saved"]]);
   });
 
   test("W1 the late-joiner banner appears only in PLAYING", async () => {
@@ -147,15 +214,18 @@ describe("Write", () => {
     }
   });
 
-  test("W1 the save state reads Not saved, Saving..., then Saved", async () => {
+  test("W1 the save state reads Not saved, Saving..., then Saved in the header chip", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
     await type(v, "Red card 1", "My first car");
-    expect(v.getByRole("status").textContent).toBe("Not saved");
+    const chip = () => v.container.querySelector<HTMLElement>("[data-save]")!;
+    expect(chip().textContent).toBe("Not saved");
+    expect(chip().closest("header")).not.toBeNull();
     await act(async () => clock.advance(1500));
-    expect(v.getByRole("status").textContent).toBe("Saving...");
+    expect(chip().textContent).toBe("Saving...");
     expect(v.sent()).toEqual([["saveDraft", { red: ["My first car"], green: [] }]]);
     await v.reply(ok("writing__player-writer", 1));
+    expect(chip().textContent).toBe("Saved");
     expect(v.getByRole("status").textContent).toBe("Saved");
   });
 
@@ -178,11 +248,29 @@ describe("Write", () => {
     const v = await write(clock.runtime);
     expect(v.queryByRole("tablist")).toBeNull();
     expect(v.getAllByRole("textbox").map((el) => el.getAttribute("aria-label"))).toEqual(["Red card 1"]);
-    expect(v.getByText("Red cards (0 of 10 written)")).toBeDefined();
+    expect(v.queryByText(/Red cards \(/)).toBeNull();
     expect(v.getByLabelText("Remove red card 1")).toBeDefined();
     const finish = v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement;
     expect(finish.tagName).toBe("BUTTON");
     expect(finish.disabled).toBe(true);
+  });
+
+  test("V4 rows show visible aria-hidden numbers 1..N with unchanged Red card n labels", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    await click(v, "Add a card");
+    await click(v, "Add a card");
+    const rows = [...v.container.querySelectorAll("li")].filter((li) => li.querySelector("input"));
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      const number = row.querySelector<HTMLElement>('[aria-hidden="true"]');
+      expect(number?.textContent).toBe(String(index + 1));
+      expect(number!.className).not.toContain("sr-only");
+      const input = within(row).getByRole("textbox");
+      expect(input.getAttribute("aria-label")).toBe(`Red card ${index + 1}`);
+      expect(within(row).getByRole("button", { name: `Remove red card ${index + 1}` })).toBeDefined();
+    });
+    expect(v.getAllByRole("textbox").map((el) => el.getAttribute("aria-label"))).toEqual(["Red card 1", "Red card 2", "Red card 3"]);
   });
 
   test("W5 a rejected save keeps the text, flags the row and leaves Finish disabled", async () => {
@@ -199,6 +287,20 @@ describe("Write", () => {
     expect((v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  test("W5 a non-row rejection shows the top-level alert inside the sticky bar with no row flag", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    await type(v, "Red card 1", "x".repeat(81));
+    await act(async () => clock.advance(1500));
+    await v.reply(rejection("CONTENT_REJECTED", "TOO_LONG"));
+    const alerts = v.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.textContent).toBe("That's too long. Trim it down.");
+    expect(alerts[0]!.closest("[data-confirm-region]")).not.toBeNull();
+    expect(v.getByLabelText("Red card 1").closest("li")!.querySelector('[role="alert"]')).toBeNull();
+    expect((v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test("W5 a green draft in the region is never rendered: no green field, row or count", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
@@ -210,7 +312,7 @@ describe("Write", () => {
     expect(v.container.textContent).not.toContain("Hidden green");
   });
 
-  test("W6 a pre-pack game (green target above 0) is unsupported, with no green field and no Finish", async () => {
+  test("W6 a pre-pack game (green target above 0) is unsupported, with no green field, no Finish and no sticky bar", async () => {
     const clock = manualDraft();
     const v = await renderGame(<Write draft={clock.runtime} />, "writing__player-writer");
     expect(v.getByText(/This game predates the card pack/)).toBeDefined();
@@ -220,6 +322,7 @@ describe("Write", () => {
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.queryByText(/^Red cards are nouns you write/)).toBeNull();
     expect(v.queryByText(/^Green cards are adjectives or adjective phrases from the pack/)).toBeNull();
+    expect(v.container.querySelector("[data-confirm-region], [data-confirm-bar], [data-save]")).toBeNull();
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
   });
 
@@ -240,9 +343,16 @@ describe("Write", () => {
     expect(prompt).toBeDefined();
     expect(v.getByText(/Saving doesn't finish writing/)).toBeDefined();
     expect(v.getByText(/tap Finish writing when you're ready/)).toBeDefined();
-    // A plain paragraph outside every live region, so a future live-region change fails here.
+    // A plain paragraph outside every live region, above Finish inside the sticky confirm region.
     expect(prompt.tagName).toBe("P");
     expect(prompt.closest('[role="status"], [aria-live]')).toBeNull();
+    const region = v.container.querySelector<HTMLElement>("[data-confirm-region]")!;
+    const bar = region.querySelector<HTMLElement>("[data-confirm-bar]")!;
+    expect(region.contains(prompt)).toBe(true);
+    expect(region.contains(finish())).toBe(true);
+    expect(prompt.compareDocumentPosition(finish()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.contains(finish())).toBe(true);
+    expect(bar.contains(v.getByText("Still to go: 0 red"))).toBe(true);
     expect(finish().disabled).toBe(false);
     await click(v, "Finish writing");
     expect(v.sent()).toEqual([["finishWriting", {}]]);
@@ -331,25 +441,23 @@ describe("Write while paused (#129)", () => {
   });
 });
 
-// #132 W1, W3: Write lists the other seats still writing, "Name: n of m red" from players[].progress, counts only.
-describe("Write others writing (#132)", () => {
-  test("W1 lists every other seat with progress, not the viewer and not a ready seat, and shows no draft text", async () => {
+// #132 W1, W3: per-player progress stays on Ready and the seats; Write no longer repeats an Others writing list (#235).
+describe("Write does not repeat others writing (#132, #235)", () => {
+  test("W1 renders no Others writing list or heading and no other writer's count or draft text", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
-    const list = v.getByRole("list", { name: "Others writing" });
-    expect(v.getByRole("heading", { name: "Others writing" })).toBeDefined();
-    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Name0: 4 of 10 red", "Name3: 10 of 10 red"]);
-    expect(within(list).queryByText(/^Name2/)).toBeNull();
-    expect(within(list).queryByText(/^Name1/)).toBeNull();
-    expect(list.textContent).not.toMatch(/green/i);
+    expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
+    expect(v.queryByRole("heading", { name: "Others writing" })).toBeNull();
+    expect(v.queryByText("Others writing")).toBeNull();
+    expect(v.container.textContent).not.toMatch(/Name0:|Name3:|4 of 10 red|10 of 10 red/);
   });
-  test("W1 the section is absent when nobody else is writing (a late joiner alone)", async () => {
+  test("W1 a late joiner alone also renders no Others writing list", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime, "submitting__player-late-joiner-writing");
     expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
     expect(v.queryByText("Others writing")).toBeNull();
   });
-  test("W3 a doc stored before rev 6 (no progress) lists the other writers from cardsLeft as n red to go", async () => {
+  test("W3 a doc stored before rev 6 (no progress) still renders no Others writing list", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
     const old = raw("writing__player-writer") as { version: number; view: { version: number; you: Record<string, unknown>; players: Record<string, unknown>[] } };
@@ -359,9 +467,9 @@ describe("Write others writing (#132)", () => {
     });
     await v.push(doc);
     expect(v.container.querySelector('[data-screen="write"]')).not.toBeNull();
-    // Review 4867879739: the other writers still come from cardsLeft, with the pre-#132 "n red to go" line.
-    expect(v.queryByText(/ of \d+ red$/)).toBeNull();
-    expect([...v.getByRole("list", { name: "Others writing" }).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Name0: 6 red to go", "Name3: 0 red to go"]);
+    expect(v.queryByRole("list", { name: "Others writing" })).toBeNull();
+    expect(v.queryByText(/red to go$/)).toBeNull();
+    expect(v.container.textContent).not.toMatch(/Name0:|Name3:/);
   });
 });
 
@@ -444,6 +552,8 @@ describe("Write beside the table (#160)", () => {
     const v = await write(clock.runtime);
     await type(v, "Red card 1", "My own sentinel draft");
     expect((v.getByLabelText("Red card 1") as HTMLInputElement).value).toBe("My own sentinel draft");
+    expect(v.queryByText("21 of 80 characters")).toBeNull();
+    await focus(v, "Red card 1");
     expect(v.getByText("21 of 80 characters")).toBeDefined();
     expect(v.getByRole("button", { name: "Finish writing" })).toBeDefined();
     expect(v.container.textContent).not.toContain("SECRET-HAND");
