@@ -13,6 +13,7 @@
   --color-card-green: #1b6b3a;
   --color-card-green-text: #ffffff;
   --color-seat: #ffffff;
+  --color-seat-you: #f5c26b;
   --color-felt: #2f6b4a;
   --color-felt-edge: #143626;
   --color-felt-stripe: #357552;
@@ -39,6 +40,7 @@
     --color-focus: #8ab4ff;
     --color-danger: #ffb4ab;
     --color-seat: #1e1e1e;
+    --color-seat-you: #8a5514;
     --color-felt: #235238;
     --color-felt-edge: #0b2016;
     --color-felt-stripe: #2a5c40;
@@ -59,6 +61,7 @@
       --color-focus: #8ab4ff;
       --color-danger: #ffb4ab;
       --color-seat: #1e1e1e;
+      --color-seat-you: #8a5514;
       --color-felt: #235238;
       --color-felt-edge: #0b2016;
       --color-felt-stripe: #2a5c40;

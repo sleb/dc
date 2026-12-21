@@ -73,8 +73,8 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
       </span>
-      <span className="flex w-full items-center justify-between bg-seat px-1 text-[10px]" style={{ height: 16 }}>
-        <NameLine seat={seat} nameClass="truncate font-medium" scoreClass="shrink-0 text-muted" />
+      <span className={`flex w-full items-center justify-between px-1 text-[10px] ${seat.isViewer ? "bg-seat-you text-fg" : "bg-seat"}`} style={{ height: 16 }}>
+        <NameLine seat={seat} nameClass="truncate font-medium" scoreClass={`shrink-0 ${seat.isViewer ? "text-fg" : "text-muted"}`} />
       </span>
       <div className="flex w-full flex-col" style={{ height: 36, gap: 2 }}>
         <span data-caption {...(talking && { "data-talk": "" })} className="line-clamp-2 h-7 w-full bg-seat py-0.5 text-[10px] leading-3 text-muted">
@@ -125,7 +125,7 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char, chip]) => !chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>
-      <NameLine seat={seat} nameClass="w-full truncate text-center font-medium" scoreClass="w-full truncate text-center" />
+      <NameLine seat={seat} nameClass={`w-full truncate text-center font-medium ${seat.isViewer ? "bg-seat-you text-fg" : ""}`} scoreClass={`w-full truncate text-center ${seat.isViewer ? "bg-seat-you text-fg" : ""}`} />
       <span data-badges><Badges seat={seat} className="sr-only" /></span>
       <span data-caption {...(talking && { "data-talk": "" })} className="sr-only">{caption}</span>
       {/* Drawn over the tile's foot (the 4 px meter slot under the score is the chip row's); last in the DOM, as before. */}
