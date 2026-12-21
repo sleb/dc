@@ -285,6 +285,13 @@
   [data-table-scene] > [data-scene-header] {
     grid-column: 1;
     grid-row: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  /* #242: the band (the header slot) comes first and spans both columns: the 22.5 rem table column plus the scene's pr-4. */
+  [data-table-scene] > [data-scene-header] > [data-scene-header-slot] {
+    order: -1;
+    margin-right: -23.5rem;
   }
   [data-table-scene] > [data-banner="spectating"] {
     grid-column: 1;

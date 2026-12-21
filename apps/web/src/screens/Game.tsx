@@ -170,15 +170,9 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     <Suspense fallback={LOADING}><Board /></Suspense>
   ) : key === "over" ? (
     <Suspense fallback={LOADING}><Over /></Suspense>
-  ) : key === "unknown" ? (
+  ) : (
     <Screen id="unknown">
       <p role="alert">{t("update.needed")}</p>
-    </Screen>
-  ) : (
-    <Screen id={key}>
-      <Title>{t("game.started")}</Title>
-      <p>{t("game.notBuilt")}</p>
-      {view?.audience === "player" && <Link href={`/g/${gameId}/me`} className="underline">{t("screen.me")}</Link>}
     </Screen>
   );
   // The standings strip is the table's header (#159, #171, #192): one mount for every live scene (strip only; Over's
