@@ -60,6 +60,32 @@ describe("judge spotlight (V9, #222)", () => {
       }
     }
   });
+  test("the viewer wins the avatar ring when the viewer is the judge, at both densities (#222)", () => {
+    for (const density of ["full", "compact"] as const) {
+      for (const base of ["submitting", "judging"] as const) {
+        const { container } = render(<ol><Seat seat={model({ isViewer: true, isJudge: true })} base={base} at={{ x: 14, y: 88 }} density={density} /></ol>);
+        const li = container.querySelector<HTMLElement>("li[data-seat]")!;
+        expect([density, base, li.getAttribute("data-spotlight")]).toEqual([density, base, "judge"]);
+        expect(li.hasAttribute("data-viewer")).toBe(true);
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        const classes = avatar.className.split(/\s+/);
+        expect(classes).toContain("border-ring-v");
+        expect(classes).not.toContain("border-ring-j");
+        expect(classes).not.toContain("border-tile-frame");
+        expect(li.querySelector<HTMLElement>("[data-seat-tile]")!.className).not.toMatch(/\bring-[vj]\b/);
+        if (density === "compact") {
+          expect(li.className.split(/\s+/)).toContain("border-muted");
+          expect(li.className).not.toMatch(/\bring-/);
+        } else {
+          expect(li.className).not.toMatch(/(^|\s)ring-/);
+        }
+      }
+      const { container } = render(<ol><Seat seat={model({ isViewer: true, isJudge: true })} base="writing" at={{ x: 14, y: 88 }} density={density} /></ol>);
+      const outside = container.querySelector<HTMLElement>("li[data-seat]")!;
+      expect(outside.getAttribute("data-spotlight")).toBeNull();
+      expect(outside.querySelector<HTMLElement>("[data-avatar]")!.className.split(/\s+/)).toContain("border-ring-v");
+    }
+  });
 });
 
 // #196 V3: the full seat is a transparent outer box holding a centred stack of a 40 px framed avatar tile (the viewer or
