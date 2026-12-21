@@ -147,39 +147,65 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   await expect(hostTrigger).toHaveText("You said: GG");
 });
 
-// V7/P4 (#168; LLD 7 sections 7.1a and 11.3): compact plates carry talk as sr-only caption text and in the title, with
-// axe clean in both themes at six seats.
-test("V7 compact plates carry talk text, title and pass axe in both themes", async ({ page, device }) => {
-  test.setTimeout(240_000);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const names = ["Ana", "Sam", "Lee", "Kai", "Noa"];
-  const pages: Page[] = [page];
-  for (const name of names) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    pages.push(p);
-  }
-  await expectPlayers(page, ["Maya", ...names]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+// V7/P4 (#168, #203; LLD 7 sections 7.1a and 11.3): compact plates keep talk as sr-only caption text and in the title and now
+// also draw it as a visible aria-hidden one-line bubble inside the table box, clear of every plate, at six and ten seats,
+// with axe clean in both themes and the route's one live region still the only announcement.
+for (const seats of [6, 10]) {
+  test(`V7 compact plates at ${seats} seats carry talk text, title and a visible bubble clear of the plates, and pass axe in both themes`, async ({ page, device }) => {
+    test.setTimeout(seats * 60_000);
+    await signInAsHost(page);
+    const game = await createGame(page, "Maya", { target: 2 });
+    const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Rey", "Jo", "Dee", "Eli"].slice(0, seats - 1);
+    const pages: Page[] = [page];
+    for (const name of names) {
+      const p = await device();
+      await joinByCode(p, game.code, name);
+      pages.push(p);
+    }
+    await expectPlayers(page, ["Maya", ...names]);
+    await page.getByRole("button", { name: "Start game" }).click();
+    for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
 
-  const ana = pages[1]!;
-  const trigger = ana.locator("[data-talk-trigger]");
-  await trigger.click();
-  const dialog = ana.getByRole("dialog", { name: "Say something" });
-  await dialog.getByRole("button", { name: "Nice", exact: true }).click();
-  await expect(trigger).toBeDisabled({ timeout: 15_000 });
+    const ana = pages[1]!;
+    const trigger = ana.locator("[data-talk-trigger]");
+    await trigger.click();
+    const dialog = ana.getByRole("dialog", { name: "Say something" });
+    await dialog.getByRole("button", { name: "Good luck", exact: true }).click();
+    await expect(trigger).toBeDisabled({ timeout: 15_000 });
 
-  const seat = page.locator(`${SEATS}[data-seat]`).filter({ hasText: "Ana" });
-  await expect(seat).toHaveAttribute("data-density", "compact");
-  await expect(seat).toHaveAttribute("title", /Nice/);
-  const caption = seat.locator("[data-caption]");
-  await expect(caption).toHaveText("Nice", { timeout: 30_000 });
-  expect(await caption.evaluate((el) => el.classList.contains("sr-only"))).toBe(true);
-  await expect(seat.locator("[data-talk]")).toHaveCount(1);
-  await scan(page, "compact table talk");
-});
+    const seat = page.locator(`${SEATS}[data-seat]`).filter({ hasText: "Ana" });
+    await expect(seat).toHaveAttribute("data-density", "compact");
+    await expect(seat).toHaveAttribute("title", /Good luck/);
+    const caption = seat.locator("[data-caption]");
+    await expect(caption).toHaveText("Good luck", { timeout: 30_000 });
+    expect(await caption.evaluate((el) => el.classList.contains("sr-only"))).toBe(true);
+    await expect(seat.locator("[data-talk]")).toHaveCount(1);
+
+    // The visible bubble: one, aria-hidden, the emote text, inside the table box and overlapping no plate.
+    const bubble = page.locator("[data-talk-bubble]");
+    await expect(bubble).toHaveCount(1);
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveText("Good luck");
+    expect(await bubble.evaluate((el) => el.closest("[aria-hidden='true']") !== null)).toBe(true);
+    const geometry = await page.evaluate((selector) => {
+      const rect = (el: Element) => el.getBoundingClientRect();
+      const box = rect(document.querySelector("[data-seat-list]")!);
+      const bubble = document.querySelector<HTMLElement>("[data-talk-bubble]")!;
+      const b = rect(bubble);
+      const chips = [...document.querySelectorAll("[data-marks] [data-glyph]")].map(rect);
+      const plates = [...document.querySelectorAll(selector)].map(rect);
+      return {
+        inside: b.left >= box.left - 0.5 && b.right <= box.right + 0.5 && b.top >= box.top - 0.5 && b.bottom <= box.bottom + 0.5,
+        overlaps: plates.filter((p) => b.left < p.right && p.left < b.right && b.top < p.bottom && p.top < b.bottom).length,
+        chipOverlaps: chips.filter((p) => b.left < p.right && p.left < b.right && b.top < p.bottom && p.top < b.bottom).length,
+        untruncated: bubble.scrollWidth <= bubble.clientWidth,
+      };
+    }, SEATS);
+    expect(geometry).toEqual({ inside: true, overlaps: 0, chipOverlaps: 0, untruncated: true });
+    await expect(page.locator('div[aria-live="polite"].sr-only')).toHaveCount(1);
+    await scan(page, `compact table talk at ${seats} seats`);
+  });
+}
 
 // #204 E1 and S1 (LLD 7 sections 7.1a and 7.3): the trigger is a compact control beside the standings HUD band, above the
 // felt, at 390x844 (the phone project) and 1280x800 (the desktop project), on the write, hand and judgeReveal screens

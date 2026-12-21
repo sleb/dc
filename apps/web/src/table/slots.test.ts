@@ -4,6 +4,7 @@ import { TALK_EMOTES, TEXT_LIMITS } from "@dc/contracts";
 import fc from "fast-check";
 import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
+import { BUBBLE_PX, bubblePlacement, MARKER_ZONE } from "./bubbles";
 import * as slotsModule from "./slots";
 import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
@@ -1215,5 +1216,113 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
     const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
     expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");
+  });
+});
+
+// B1, B2 (#203; LLD 7 section 7.1a, the #147 bubble): a compact plate's visible talk bubble is a pure placement. Offsets are px
+// from the plate's centre to the bubble's centre, worked out once on the 360 px box and checked at every box size. Every slot is
+// checked as if every seat were talking, so a placement never depends on who speaks.
+describe("compact talk bubble placement (B1, B2, #203)", () => {
+  type Rect = { x0: number; y0: number; x1: number; y1: number };
+  const hit = (a: Rect, b: Rect) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+  const around = (cx: number, cy: number, w: number, h: number): Rect => ({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 });
+  const shift = (r: Rect, cx: number, cy: number): Rect => ({ x0: r.x0 + cx, y0: r.y0 + cy, x1: r.x1 + cx, y1: r.y1 + cy });
+  const BOXES: Array<[string, number]> = [["360", 360], ["390", 390], ["480", 480], ...Object.entries(TABLE_BOX_PX).map(([k, b]): [string, number] => [`TABLE_BOX_PX.${k}`, b.w])];
+  type Spot = { dx: number; dy: number; kind: string };
+  /** Every way a placement breaks the rule, as readable strings. */
+  const violations = (n: number, viewer: number, side: number, spots: readonly Spot[]): string[] => {
+    const centres = layoutFor(n, viewer).map((p) => ({ x: (p.x / 100) * side, y: (p.y / 100) * side }));
+    const plates = centres.map((c) => around(c.x, c.y, SEAT_COMPACT_PX.w, SEAT_COMPACT_PX.h));
+    const zones = centres.flatMap((c) => [shift(MARKER_ZONE.tile, c.x, c.y), shift(MARKER_ZONE.bottom, c.x, c.y)]);
+    const felt: Rect[] = [
+      around(side / 2, GREEN_TOP.compact * side, GREEN_AREA_PX.w, GREEN_AREA_PX.h),
+      around(side / 2, POOL_TOP.compact * side, POOL_WIDTH.compact * side, POOL_CARD_PX),
+    ];
+    const bubbles = centres.map((c, s) => around(c.x + spots[s]!.dx, c.y + spots[s]!.dy, BUBBLE_PX.w, BUBBLE_PX.h));
+    const out: string[] = [];
+    bubbles.forEach((b, s) => {
+      if (b.x0 < 0 || b.y0 < 0 || b.x1 > side || b.y1 > side) out.push(`slot ${s} outside the box`);
+      plates.forEach((p, q) => hit(b, p) && out.push(`slot ${s} bubble overlaps plate ${q}`));
+      zones.forEach((z, q) => hit(b, z) && out.push(`slot ${s} bubble overlaps marker zone ${q}`));
+      felt.forEach((f, q) => hit(b, f) && out.push(`slot ${s} bubble overlaps the ${q === 0 ? "green card" : "pool"}`));
+      bubbles.slice(s + 1).forEach((o, q) => hit(b, o) && out.push(`slot ${s} bubble overlaps bubble ${s + 1 + q}`));
+    });
+    return out;
+  };
+
+  test("the constants: a one-line 64 by 16 bubble and marker zones on the tile's top-right corner and the plate's bottom edge", () => {
+    expect(BUBBLE_PX).toEqual({ w: 64, h: 16 });
+    const plate = around(0, 0, SEAT_COMPACT_PX.w, SEAT_COMPACT_PX.h);
+    for (const zone of [MARKER_ZONE.tile, MARKER_ZONE.bottom]) expect(hit(zone, plate)).toBe(true);
+    expect(MARKER_ZONE.tile.x1).toBeGreaterThan(0);
+    expect(MARKER_ZONE.tile.y1).toBeLessThan(0);
+    expect(MARKER_ZONE.bottom.y0).toBeGreaterThan(0);
+  });
+
+  test("B1 N 6 to 10, every viewer slot, every box size: each bubble is inside the box and clear of every plate, marker zone and other bubble", () => {
+    for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const spots = bubblePlacement(n, viewer);
+      expect(spots.length).toBe(n);
+      for (const [label, side] of BOXES) expect({ n, viewer, label, v: violations(n, viewer, side, spots) }).toEqual({ n, viewer, label, v: [] });
+    }
+  });
+
+  test("B1 each bubble stays beside its own plate, and a placement is the same for every call", () => {
+    for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const spots = bubblePlacement(n, viewer);
+      for (const s of spots) {
+        expect(["outward", "inward", "nudged"]).toContain(s.kind);
+        expect(Math.abs(s.dx)).toBeLessThanOrEqual(SEAT_COMPACT_PX.w / 2 + BUBBLE_PX.w);
+        expect(Math.abs(s.dy)).toBeLessThanOrEqual(SEAT_COMPACT_PX.h / 2 + BUBBLE_PX.h + 16);
+      }
+      expect(bubblePlacement(n, viewer)).toEqual(spots);
+    }
+  });
+
+  test("B1 a bubble goes radially outward where the box has room and flips inward only where outward would leave it", () => {
+    for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const spots = bubblePlacement(n, viewer);
+      layoutFor(n, viewer).forEach((p, s) => {
+        const [ox, oy] = [p.x - 50, p.y - 50];
+        const spot = spots[s]!;
+        if (spot.kind === "outward") expect(spot.dx * ox + spot.dy * oy).toBeGreaterThanOrEqual(0);
+        if (spot.kind === "inward") expect(spot.dx * ox + spot.dy * oy).toBeLessThanOrEqual(0);
+      });
+    }
+  });
+
+  test("B1 pin: the nudged slots are the same list positions for every viewer, and N 8 and 10 need none", () => {
+    const nudged: Record<number, string[]> = {};
+    for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) bubblePlacement(n, viewer).forEach((s, slot) => {
+      if (s.kind !== "nudged") return;
+      const entry = `list position ${(((slot - viewer) % n) + n) % n} at (${s.dx}, ${s.dy})`;
+      (nudged[n] ??= []).includes(entry) || nudged[n]!.push(entry);
+    });
+    for (const list of Object.values(nudged)) list.sort();
+    expect(nudged).toEqual({
+      6: ["list position 1 at (0, -45)", "list position 2 at (0, -45)", "list position 4 at (0, -45)", "list position 5 at (0, -45)"],
+      7: ["list position 1 at (0, 45)", "list position 6 at (0, 45)"],
+      9: ["list position 3 at (0, -45)", "list position 6 at (0, -45)"],
+    });
+  });
+
+  test("B2 negative control: a bubble planted on its own plate, outside the box, or on a neighbour is caught", () => {
+    const real = bubblePlacement(10, 0);
+    expect(violations(10, 0, 360, real)).toEqual([]);
+    const onPlate = real.map(() => ({ dx: 0, dy: 0, kind: "outward" }));
+    expect(violations(10, 0, 360, onPlate).some((v) => v.includes("overlaps plate"))).toBe(true);
+    const offBox = real.map((s) => ({ ...s, dy: s.dy + 400 }));
+    expect(violations(10, 0, 360, offBox).some((v) => v.includes("outside the box"))).toBe(true);
+    const [c0, c1] = layoutFor(10, 0).slice(0, 2).map((p) => ({ x: (p.x / 100) * 360, y: (p.y / 100) * 360 }));
+    const stacked = real.map((s, i) => (i === 1 ? { dx: c0!.x + real[0]!.dx - c1!.x, dy: c0!.y + real[0]!.dy - c1!.y, kind: "outward" } : s));
+    expect(violations(10, 0, 360, stacked).some((v) => v.includes("overlaps bubble"))).toBe(true);
+    const centre = (p: { x: number; y: number }) => ({ x: (p.x / 100) * 360, y: (p.y / 100) * 360 });
+    const c0b = centre(layoutFor(10, 0)[0]!);
+    const onGreen = real.map((s, i) => (i === 0 ? { ...s, dx: 180 - c0b.x, dy: GREEN_TOP.compact * 360 - c0b.y } : s));
+    expect(violations(10, 0, 360, onGreen).some((v) => v.includes("green card"))).toBe(true);
+    const onPool = real.map((s, i) => (i === 0 ? { ...s, dx: 180 - c0b.x, dy: POOL_TOP.compact * 360 - c0b.y } : s));
+    expect(violations(10, 0, 360, onPool).some((v) => v.includes("pool"))).toBe(true);
+    const intoZone = real.map((s, i) => (i === 0 ? { ...s, dx: 12 + 4, dy: -(SEAT_COMPACT_PX.h / 2) } : s));
+    expect(violations(10, 0, 360, intoZone).some((v) => v.includes("marker zone"))).toBe(true);
   });
 });

@@ -855,8 +855,9 @@ describe("why the game is paused (#129)", () => {
 
   test("W5 no catalogue string says a third player; the paused copy carries no player id", async () => {
     const { en } = await import("../i18n/en");
-    expect(Object.entries(en).filter(([, text]) => /third player/i.test(text))).toEqual([]);
-    expect(en["round.paused"]).toBe("Game paused");
+    const { LAZY_COPY } = await import("../i18n/lazyCopy");
+    expect(Object.entries({ ...en, ...LAZY_COPY }).filter(([, text]) => /third player/i.test(text))).toEqual([]);
+    expect(LAZY_COPY["round.paused"]).toBe("Game paused");
     expect(en["reject.paused"]).toBe("The game is paused until more players join.");
     const v = await render("paused__host");
     for (const p of live("paused__host").players) expect(v.container.querySelector("main")!.textContent).not.toContain(p.id);

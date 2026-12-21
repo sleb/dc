@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { scan } from "./support/a11y";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, dismissResult, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 
 // MO23 to MO25 (#165; LLD 7 section 7.1a, Scenes lobby, pause, departure, spectator and over): the remaining table scenes in a
@@ -53,7 +53,8 @@ async function playingRound(pages: Page[]): Promise<{ gameId: string; code: stri
 
 // MO23: a leaver mid-round. The seat greys in place at the slot it held, keeps its name and its position, the departure layer is
 // active, the #126 notice names them, and nothing flies toward a seat.
-test("MO23 a leaver's seat greys in place and the notice names them at 390x844", async ({ page, device }) => {
+test("MO23 a leaver's seat greys in place and the notice names them at 390x844", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "playingRound pins every page to the phone viewport at 390x844");
   const [ana, sam] = [await device(), await device()];
   await playingRound([page, ana, sam]);
   const before = await seatBoxes(page);
@@ -81,7 +82,8 @@ test("MO23 a leaver's seat greys in place and the notice names them at 390x844",
 // MO24: pause and resume. The felt, each avatar and each played outline dim to half opacity, the seats keep their slots and
 // boxes, every text node keeps full opacity (ruling 1, 6.9), the reason line says what the table waits for, the queue is
 // finished, and a resume clears the dim and plays the new view's plan.
-test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844", async ({ page, device }) => {
+test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "playingRound pins every page to the phone viewport at 390x844");
   const [ana, sam] = [await device(), await device()];
   const { code } = await playingRound([page, ana, sam]);
   const before = await seatBoxes(page);
@@ -126,11 +128,16 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
 // MO25: the finish. The single-layer result scene replaces the felt and seats in the table box (winner line, podium,
 // ranked final standings, rounds played, winning card), with no fold; a game the host then ends keeps the ended note and
 // has no winner line or winning card.
-test("MO25 the finish renders the result scene and ENDED has no winner", async ({ page, device }) => {
+test("MO25 the finish renders the result scene and ENDED has no winner", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "playingRound pins every page to the phone viewport at 390x844");
   const [ana, sam] = [await device(), await device()];
   const pages = [page, ana, sam];
   await playingRound(pages);
-  const over = (p: Page): Promise<boolean> => isVisible(p, '[data-screen="over"]');
+  // The over screen rides the lazy Sheets chunk behind the Loading screen: let that flash settle before reading the screen once.
+  const over = async (p: Page): Promise<boolean> => {
+    await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+    return isVisible(p, '[data-screen="over"]');
+  };
 
   for (let round = 1; round <= 6; round++) {
     if (await over(page)) break;

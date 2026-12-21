@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, hoverResult, joinByCode, signInAsHost } from "./support/game";
 
 // X3 (#166; LLD 7 section 7.1a, AC2): a whole round from the keyboard at 390x844 and 1280x720, reduced motion on. Every table
@@ -134,10 +134,12 @@ async function runRound(page: Page, device: () => Promise<Page>, viewport: { wid
   }
 }
 
-test("X3 a whole round from the keyboard at 390x844 with reduced motion", async ({ page, device }) => {
+test("X3 a whole round from the keyboard at 390x844 with reduced motion", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the 390x844 round runs on the phone project");
   await runRound(page, device, PHONE);
 });
 
-test("X3 a whole round from the keyboard at 1280x720 with reduced motion", async ({ page, device }) => {
+test("X3 a whole round from the keyboard at 1280x720 with reduced motion", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the 1280x720 round runs on the desktop project");
   await runRound(page, device, DESKTOP);
 });

@@ -22,6 +22,12 @@ async function isVisible(page: Page, selector: string): Promise<boolean> {
   return page.locator(selector).isVisible().catch(() => false);
 }
 
+/** Whether the page is on the over screen once the lazy Loading flash (the screen rides the Sheets chunk) has settled. */
+async function atOver(page: Page): Promise<boolean> {
+  await page.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+  return isVisible(page, '[data-screen="over"]');
+}
+
 /** True only when `selector` never appears in `page` for the whole duration, checked by an observer plus a 50 ms poll. */
 async function absentFor(page: Page, selector: string, durationMs: number): Promise<boolean> {
   return page.evaluate(({ selector, durationMs }) => new Promise<boolean>((resolve) => {
@@ -145,9 +151,9 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
 
     const judges: string[] = [];
     for (let round = 1; round <= 6; round++) {
-      if (await isVisible(page, '[data-screen="over"]')) break;
+      if (await atOver(page)) break;
       judges.push(await playRound(pages, round));
-      if (await isVisible(page, '[data-screen="over"]')) break;
+      if (await atOver(page)) break;
     }
 
     for (const p of pages) {

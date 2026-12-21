@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { scan } from "./support/a11y";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, joinByLink, signInAsHost } from "./support/game";
 
 // E1 (LLD 7 section 11.2).
@@ -50,6 +50,7 @@ async function expectChipRow(page: Page, expected: string[], label: string): Pro
 }
 
 test("LC2 lobby settings chips, host-only roster, 390 no sideways scroll and axe in light and dark (#209)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   const [ana, sam] = [await device(), await device()];
   for (const p of [page, ana, sam]) await p.setViewportSize(PHONE);
   await signInAsHost(page);

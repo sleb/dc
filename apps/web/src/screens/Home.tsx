@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useHostUser, useServices } from "../app/services";
 import { h } from "../i18n/lazyCopy";
@@ -9,8 +9,8 @@ import { blockApp } from "../session/sessionStore";
 import { Button, ErrorText, Loading, Screen, Title } from "../ui/kit";
 import { hostGameLabel, isFinalPhase, rememberedLabel } from "./gameLabels";
 import { JoinForm } from "./JoinForm";
-import { PasteLink } from "./PasteLink";
 import { useJoinSwitch } from "./SwitchSeat";
+const PasteLink = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.PasteLink }))); // rare, after a tap: rides the Sheets chunk (#203 entry budget)
 
 /** `/` (LLD 7 section 7.2). */
 export function Home() {
@@ -23,7 +23,7 @@ export function Home() {
     <Screen id="home">
       <Title>{h("app.name")}</Title>
       <JoinForm onSwitch={ask} onJoined={(gameId) => navigate(`/g/${gameId}`)} />
-      {pasting ? <PasteLink /> : <Button look="ghost" onClick={() => setPasting(true)}>{t("paste.open")}</Button>}
+      {pasting ? <Suspense fallback={null}><PasteLink /></Suspense> : <Button look="ghost" onClick={() => setPasting(true)}>{t("paste.open")}</Button>}
       <YourGames />
       <Link href="/host" className="underline">{h("home.host")}</Link>
     </Screen>

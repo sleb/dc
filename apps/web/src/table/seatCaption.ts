@@ -36,13 +36,16 @@ export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played
  * has played (while submitting) or finished writing. The one mapping the compact seat and its tests share; a departed seat has
  * a cross only (its avatar fades and its caption says why). The text signal for every state is `seatCaption`.
  */
-export function compactMarks(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure">, base: Base): { crown: boolean; check: boolean; gone: boolean } {
+export function compactMarks(seat: Pick<SeatModel, "status" | "isJudge" | "played" | "departure" | "leader" | "isHost" | "sittingOut">, base: Base): { crown: boolean; check: boolean; gone: boolean; leader: boolean; host: boolean; late: boolean } {
   const gone = seat.status === "left" || seat.status === "removed" || seat.departure !== null;
-  if (gone) return { crown: false, check: false, gone: true };
+  if (gone) return { crown: false, check: false, gone: true, leader: false, host: false, late: false };
   const submitting = base === "submitting";
   return {
     crown: seat.isJudge,
     check: (base === "writing" && seat.status === "ready") || (submitting && seat.status !== "writing" && !seat.isJudge && seat.played),
     gone: false,
+    leader: seat.leader,
+    host: seat.isHost,
+    late: seat.sittingOut || (seat.status === "writing" && (submitting || base === "judging")),
   };
 }

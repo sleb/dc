@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { seatCaption } from "./seatCaption";
+import { compactMarks, seatCaption } from "./seatCaption";
 import type { SeatModel } from "./selectTable";
 
 // The seat's public status text (LLD 7 section 7.1a, the #145 mask and the #147 fallback): status, never a count or a card.
@@ -67,5 +67,25 @@ describe("seatCaption", () => {
     expect(seatCaption(seat({ talk: "Nice", status: "ready" }), "writing")).toBe("Nice");
     expect(seatCaption(seat({ talk: "Nice", status: "left", departure: { round: 2, withdrawn: true } }), "judging")).toBe("Left, card withdrawn");
     expect(seatCaption(seat({ talk: "Nice", status: "removed", departure: { round: 2, withdrawn: false } }), "writing")).toBe("Removed");
+  });
+});
+
+// #219 M1: the compact plate's `late` mark is exactly the "Dealt in next round" caption with talk ignored.
+describe("compactMarks leader, host and late (#219)", () => {
+  const bases = ["lobby", "writing", "submitting", "judging", "over"] as const;
+  test("late equals the dealt-in-next caption without talk, for every status, base and judge flag", () => {
+    for (const base of bases) for (const status of ["active", "writing", "ready"] as const) for (const sittingOut of [false, true]) for (const isJudge of [false, true]) for (const talk of [null, "Hello"]) {
+      const s = seat({ status, sittingOut, isJudge, talk });
+      expect(compactMarks(s, base).late, JSON.stringify({ base, status, sittingOut, isJudge, talk })).toBe(seatCaption({ ...s, talk: null }, base) === "Dealt in next round");
+    }
+  });
+  test("leader and host follow the Leader and Host badge conditions, and none shows for a departed seat", () => {
+    for (const leader of [false, true]) for (const isHost of [false, true]) {
+      const m = compactMarks(seat({ leader, isHost }), "judging");
+      expect([m.leader, m.host]).toEqual([leader, isHost]);
+      const gone = compactMarks(seat({ leader, isHost, status: "left", sittingOut: true }), "judging");
+      expect([gone.leader, gone.host, gone.late, gone.gone]).toEqual([false, false, false, true]);
+      expect(compactMarks(seat({ leader, isHost, departure: { round: 1, withdrawn: false }, status: "writing" }), "submitting").late).toBe(false);
+    }
   });
 });

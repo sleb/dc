@@ -40,6 +40,6 @@ test("C1 clearGameLocal removes only this game's draft, votes, selections and in
 
 
 test("i18n: t() fills {params}", () => {
-  expect(t("needsLink.rateLimited", { sec: 90 })).toContain("90");
+  expect(t("table.points", { n: 90 })).toContain("90");
   expect(t("blocked.outdated.title")).toBe("Update required");
 });

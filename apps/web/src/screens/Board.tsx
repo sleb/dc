@@ -4,6 +4,7 @@
 // the winner line and final standings, so the Board has no duplicate Winner line (#192).
 import { Link } from "wouter";
 import { useGame } from "../game/GameSession";
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Note, Screen, Title } from "../ui/kit";
 import { GreenCard, JudgeLine, PauseReason, useLiveView } from "./roundUi";
@@ -15,12 +16,12 @@ export function Board() {
   if (!view && !unavailable) return null;
   return (
     <Screen id="board">
-      <Title>{t("round.spectating")}</Title>
-      {unavailable && <p role="status">{t("round.spectatorOff")}</p>}
+      <Title>{h("round.spectating")}</Title>
+      {unavailable && <p role="status">{h("round.spectatorOff")}</p>}
       {view && (
         <>
           {view.phase === "LOBBY" && <SettingsChips view={view} />}
-          {view.paused && <p>{t("round.paused")}</p>}
+          {view.paused && <p>{h("round.paused")}</p>}
           <PauseReason view={view} writer={false} />
           {view.round && (
             <>
