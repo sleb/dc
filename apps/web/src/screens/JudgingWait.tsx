@@ -24,9 +24,15 @@ export function JudgingWait() {
       </header>
       <GreenCard view={player} />
       <div role="group" className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>
-        {reveal.map((card) => (
-          <Card key={card.submissionId} kind="red" compact text={card.text} pitch={player.settings.variants.pitch ? card.pitch : null} submissionId={card.submissionId} you={own === card.submissionId} />
-        ))}
+        {reveal.map((card) => {
+          const pitch = player.settings.variants.pitch ? card.pitch : null;
+          return (
+            <div key={card.submissionId} className="flex flex-wrap items-center gap-2">
+              <Card kind="red" compact text={card.text} describedBy={pitch === null ? undefined : card.submissionId} submissionId={card.submissionId} you={own === card.submissionId} />
+              {pitch !== null && <q id={card.submissionId} data-pitch className="text-sm text-muted"><em>{pitch}</em></q>}
+            </div>
+          );
+        })}
       </div>
     </Screen>
   );

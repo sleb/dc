@@ -42,23 +42,28 @@ export function JudgeReveal() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.cardsIn", { n: reveal.length })}</p>
-      {/* Compact rows (#201): the pitch sits inside its radio, one 44 px target per play, so five plays fit above the bar. */}
+      {/* Compact rows (#201, #239): each pitch quote sits outside its 44 px radio and describes it. */}
       <div role="radiogroup" aria-label={t("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
-        {reveal.map((card, i) => (
-          <Card
-            key={card.submissionId}
-            kind="red"
-            compact
-            text={card.text}
-            pitch={player.settings.variants.pitch ? card.pitch : null}
-            submissionId={card.submissionId}
-            interactive
-            selected={selection.selected === card.submissionId}
-            disabled={locked}
-            onSelect={() => selection.select(card.submissionId)}
-            {...roving.item(i)}
-          />
-        ))}
+        {reveal.map((card, i) => {
+          const pitch = player.settings.variants.pitch ? card.pitch : null;
+          return (
+            <div key={card.submissionId} className="flex flex-wrap items-center gap-2">
+              <Card
+                kind="red"
+                compact
+                text={card.text}
+                describedBy={pitch === null ? undefined : card.submissionId}
+                submissionId={card.submissionId}
+                interactive
+                selected={selection.selected === card.submissionId}
+                disabled={locked}
+                onSelect={() => selection.select(card.submissionId)}
+                {...roving.item(i)}
+              />
+              {pitch !== null && <q id={card.submissionId} data-pitch className="text-sm text-muted"><em>{pitch}</em></q>}
+            </div>
+          );
+        })}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}
       {error}
