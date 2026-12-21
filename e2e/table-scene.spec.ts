@@ -905,8 +905,9 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
 
 // #206 E5 (LLD 7 section 7.1a): the short-landscape rule `(orientation: landscape) and (max-height: 500px)` must not
 // apply at 1280x720. The desktop layout stays untouched: the header spans both columns above the 360 px table column,
-// the table top remains the measured header position (80 px), and the bottom region remains the stacked 192 px bar with
-// pitch + Play. Runs on the desktop project; a loosened media rule (bare landscape) fails this control.
+// the table top remains the measured header position (44 px; the status row is empty live and the #229 offline note is a
+// fixed overlay that adds no height), and the bottom region remains the stacked 192 px bar with pitch + Play. Runs on the
+// desktop project; a loosened media rule (bare landscape) fails this control.
 test("E5 desktop negative control 1280x720: the short-landscape rule is inactive, header spans both columns and the stacked 192 px bar stays", async ({ page, device }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "the desktop negative control runs on the desktop project");
   test.slow();

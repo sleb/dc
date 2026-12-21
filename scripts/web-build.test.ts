@@ -18,6 +18,153 @@ async function build(mode: string, token?: string): Promise<{ code: number; out:
   return { code: p.exitCode, out, log: `${p.stdout.toString()}\n${p.stderr.toString()}` };
 }
 
+const ORIGIN = "http://127.0.0.1:5002";
+const SHELL_BODY = "<!doctype html><title>cached shell</title>";
+
+type WorkerRequest = { url: string; method: string; mode: string };
+type FetchHandler = (request: WorkerRequest) => Promise<Response>;
+type FakeListener = (event: FakeEvent) => void;
+type FakeEvent = {
+  request?: WorkerRequest;
+  data?: { type?: string };
+  waitUntil(promise: Promise<unknown>): void;
+  respondWith(promise: Promise<Response>): void;
+};
+
+const resolveUrl = (url: string) => new URL(url, `${ORIGIN}/sw.js`).href;
+
+/** Runs the built worker script in a minimal worker global with an in-memory cache and an injectable network fetch. */
+function fakeWorker(code: string, fetch: FetchHandler) {
+  const listeners = new Map<string, FakeListener[]>();
+  const entries = new Map<string, Response>();
+  const added: string[] = [];
+  const cache = {
+    async addAll(urls: string[]) {
+      added.push(...urls);
+      for (const url of urls) {
+        const key = resolveUrl(url);
+        entries.set(key, new Response(key === `${ORIGIN}/index.html` ? SHELL_BODY : `cached:${url}`, { status: 200 }));
+      }
+    },
+    async match(request: string | WorkerRequest) {
+      return entries.get(resolveUrl(typeof request === "string" ? request : request.url));
+    },
+  };
+  const caches = {
+    open: async () => cache,
+    keys: async () => ["dc-shell-v1"],
+    delete: async () => true,
+    match: (request: string | WorkerRequest) => cache.match(request),
+  };
+  const self = {
+    location: new URL(`${ORIGIN}/sw.js`),
+    __WB_MANIFEST: [],
+    addEventListener(type: string, listener: FakeListener) {
+      listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+    },
+    skipWaiting: async () => undefined,
+    clients: { claim: async () => undefined },
+  };
+  new Function("self", "caches", "fetch", "Response", "URL", code)(self, caches, fetch, Response, URL);
+  const dispatch = async (type: string, partial: { request?: WorkerRequest; data?: { type?: string } } = {}) => {
+    const waited: Promise<unknown>[] = [];
+    let response: Promise<Response> | undefined;
+    const event: FakeEvent = {
+      ...partial,
+      waitUntil(promise) {
+        waited.push(promise);
+      },
+      respondWith(promise) {
+        response = promise;
+      },
+    };
+    for (const listener of listeners.get(type) ?? []) listener(event);
+    return { response, waited: Promise.all(waited).then(() => undefined) };
+  };
+  return { dispatch, added };
+}
+
+/** S2: runs the built worker in a fake scope and returns every way its fetch contract is broken. */
+async function workerContractFailures(code: string): Promise<string[]> {
+  const failures: string[] = [];
+  const offline: FetchHandler = () => Promise.reject(new TypeError("Failed to fetch"));
+
+  const installed = fakeWorker(code, offline);
+  await (await installed.dispatch("install")).waited;
+  if (!installed.added.some((url) => resolveUrl(url) === `${ORIGIN}/index.html`)) {
+    failures.push(`precache manifest lacks index.html resolving to /index.html: ${JSON.stringify(installed.added.slice(0, 3))}`);
+  }
+  const cachedNav = await installed.dispatch("fetch", { request: { url: `${ORIGIN}/g/abc`, method: "GET", mode: "navigate" } });
+  if (!cachedNav.response) {
+    failures.push("navigation fetch was not intercepted");
+  } else {
+    try {
+      const response = await cachedNav.response;
+      const body = await response.text();
+      if (response.status !== 200 || body !== SHELL_BODY) {
+        failures.push(`cached shell navigation did not serve the precached shell: status ${response.status}, body ${JSON.stringify(body)}`);
+      }
+    } catch (error) {
+      failures.push(`cached shell navigation rejected: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  // Hosting's /__/ namespace, non-GET and cross-origin requests are not intercepted and must not reach the worker's fetch.
+  const calls: string[] = [];
+  const online = fakeWorker(code, (request) => {
+    calls.push(request.url);
+    return Promise.resolve(new Response("network", { status: 200 }));
+  });
+  await (await online.dispatch("install")).waited;
+  const skipped: Array<[string, WorkerRequest]> = [
+    ["Hosting /__/ navigation", { url: `${ORIGIN}/__/auth/handler`, method: "GET", mode: "navigate" }],
+    ["non-GET request", { url: `${ORIGIN}/not-precached-probe`, method: "POST", mode: "cors" }],
+    ["cross-origin request", { url: "https://example.test/not-precached-probe", method: "GET", mode: "cors" }],
+  ];
+  for (const [label, request] of skipped) {
+    const result = await online.dispatch("fetch", { request });
+    if (result.response) failures.push(`${label} was intercepted but must reach the network directly`);
+  }
+  if (calls.length > 0) failures.push(`non-intercepted requests reached the worker fetch: ${calls.join(", ")}`);
+
+  const fresh = fakeWorker(code, offline);
+  const probe = await fresh.dispatch("fetch", { request: { url: `${ORIGIN}/not-precached-probe`, method: "GET", mode: "cors" } });
+  if (!probe.response) {
+    failures.push("non-navigation GET cache miss was not intercepted");
+  } else {
+    try {
+      const response = await probe.response;
+      const body = await response.text();
+      if (response.status !== 503 || response.statusText !== "Service Unavailable" || response.ok || body !== "") {
+        failures.push(
+          `non-navigation cache-miss failure did not return the 503 empty response: status ${response.status} ${JSON.stringify(response.statusText)}, ok ${response.ok}, body ${JSON.stringify(body)}`,
+        );
+      }
+    } catch (error) {
+      failures.push(`non-navigation cache-miss fetch rejection escaped the worker: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const nav = await fresh.dispatch("fetch", { request: { url: `${ORIGIN}/g/abc`, method: "GET", mode: "navigate" } });
+  if (!nav.response) {
+    failures.push("offline navigation was not intercepted");
+  } else {
+    try {
+      const response = await nav.response;
+      const body = await response.text();
+      const contentType = response.headers.get("content-type");
+      const cacheControl = response.headers.get("cache-control");
+      if (response.status !== 503) failures.push(`offline navigation missing shell did not return 503: status ${response.status}`);
+      if (contentType !== "text/html; charset=utf-8") failures.push(`offline navigation missing shell Content-Type is ${JSON.stringify(contentType)}`);
+      if (cacheControl !== "no-store") failures.push(`offline navigation missing shell Cache-Control is ${JSON.stringify(cacheControl)}`);
+      if (!body.includes("You're offline")) failures.push(`offline navigation missing shell body lacks "You're offline": ${JSON.stringify(body.slice(0, 120))}`);
+    } catch (error) {
+      failures.push(`offline navigation missing shell rejected: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (/addEventListener\(\s*["']push/.test(code) || code.includes("firebase-messaging")) failures.push("worker carries push code (M7 owns push)");
+  return failures;
+}
+
 async function allText(dir: string): Promise<string> {
   const files = await readdir(dir, { recursive: true, withFileTypes: true });
   const parts = await Promise.all(files.filter((f) => f.isFile()).map((f) => readFile(join(f.parentPath, f.name), "utf8")));
@@ -117,5 +264,31 @@ describe("web build", () => {
       const gzip = gzipSync(await readFile(chunk!.file), { level: 9 }).length;
       expect(gzip, marker).toBeLessThanOrEqual(60_000);
     }
+  }, SLOW);
+
+  // S2 (LLD 7 section 8.3): executing the built worker proves both fetch rejection branches answer with a controlled
+  // Response, the precached index.html matches the navigation fallback, and a planted no-catch handler fails the guard.
+  test("S2 the built service worker answers fetch failures with controlled 503 responses, and a planted no-catch handler fails the same guard", async () => {
+    const b = await build("staging");
+    expect({ code: b.code, log: b.code === 0 ? "" : b.log }).toEqual({ code: 0, log: "" });
+    const sw = await readFile(join(b.out, "sw.js"), "utf8");
+    expect(await workerContractFailures(sw)).toEqual([]);
+
+    const planted = `
+      self.addEventListener("install", (event) => event.waitUntil(caches.open("dc-shell-v1").then((cache) => cache.addAll(["index.html"]))));
+      self.addEventListener("fetch", (event) => {
+        const url = new URL(event.request.url);
+        if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
+        if (event.request.mode === "navigate") {
+          if (url.pathname.startsWith("/__/")) return;
+          event.respondWith(fetch(event.request).catch(() => caches.match("/index.html", { ignoreVary: true }).then((cached) => cached ?? Response.error())));
+          return;
+        }
+        event.respondWith(caches.match(event.request, { ignoreVary: true }).then((cached) => cached ?? fetch(event.request)));
+      });
+    `;
+    const plantedFailures = await workerContractFailures(planted);
+    expect(plantedFailures.some((failure) => failure.includes("non-navigation cache-miss fetch rejection escaped the worker"))).toBe(true);
+    expect(plantedFailures.some((failure) => failure.includes("offline navigation missing shell did not return 503"))).toBe(true);
   }, SLOW);
 });

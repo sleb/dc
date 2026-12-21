@@ -1,12 +1,17 @@
 // Copy read only by lazy routes (LLD 7 sections 7.5, 7.2, 9.3 and 10.1): the host console (including its pack line and pack
 // labels), host home/finish (and the sign-in
-// error copy), Past games, History, Me (and the result toast), the table-talk picker and the writing primer (both in the lazy Sheets chunk) own these
+// error copy), Home and Past games, History, Me (and the result toast), the table-talk picker and the writing primer (both in the lazy Sheets chunk) own these
 // strings, so they live in this module (shared by those lazy chunks) rather than in `en.ts`, and a route no first paint needs
 // does not spend the entry budget. Same keys and words as `en.ts` otherwise carries.
 import { format } from "./t";
 
 const COPY = {
+  "app.name": "Deep Cuts",
   "host.title": "Host a game",
+  "host.listError": "Couldn't load your games.",
+  "home.games": "Your games",
+  "past.title": "Past games",
+  "home.host": "Host a game",
   "host.intro": "Sign in with a link sent to your email. Players don't need an account.",
   "host.email": "Email",
   "host.send": "Send sign-in link",
@@ -123,9 +128,13 @@ const COPY = {
   "write.primerPlay": "Everyone else plays the red noun that fits best.",
   "write.primerPick": "The judge picks a winner.",
   "write.primerSamples": "Examples of a green adjective and a red noun that could fit it",
-  "write.primerPair1": "Sticky: A melted popsicle",
-  "write.primerPair2": "Overrated: The Mona Lisa",
-  "write.primerPair3": "Dangerous: A slip 'n slide",
+  "write.primerGreen1": "Sticky",
+  "write.primerGreen2": "Overrated",
+  "write.primerGreen3": "Dangerous",
+  "write.primerRed1": "A melted popsicle",
+  "write.primerRed2": "The Mona Lisa",
+  "write.primerRed3": "A slip 'n slide",
+  "write.primerExamplesOnly": "Examples only. Your round's green cards come from the game.",
   "needsLink.title": "We can't find your seat on this device",
   "needsLink.body": "Open your personal link, or paste it here. Lost it? Ask the host to reissue it.",
   "needsLink.notFound": "This link doesn't work any more. Ask the host for a new one.",
@@ -154,11 +163,6 @@ const COPY = {
   "over.round": "Round {round}",
   "over.votes": "{n} votes",
   "history.link": "History",
-  "app.name": "Deep Cuts",
-  "host.listError": "Couldn't load your games.",
-  "home.games": "Your games",
-  "past.title": "Past games",
-  "home.host": "Host a game",
 } as const;
 
 /** The raw catalogue, for tests that check its keys outside `h()`'s type. */

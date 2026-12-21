@@ -9,7 +9,7 @@ import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
 import { sessionStore } from "../session/sessionStore";
 import { Button, Screen, Title } from "../ui/kit";
-import { PauseReason, WritingList, stillWriting, type LivePlayer } from "./roundUi";
+import { PauseReason, type LivePlayer } from "./roundUi";
 
 // The primer and its copy ride the lazy Sheets chunk (LLD 7 section 10.1); its null fallback leaves the red list's layout.
 const WritingPrimer = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WritingPrimer })));
@@ -20,6 +20,9 @@ export type WriteProps = {
 };
 
 const STATUS = { saved: "write.saved", saving: "write.saving", notSaved: "write.notSaved" } as const;
+// Keep focus on a row while a nearby control is pressed, so hiding its count does not shift the button out from under the pointer.
+const keepFocus = (e: { preventDefault(): void }): void => e.preventDefault();
+let rowSeq = 0;
 
 /** The editor rows. A pack supplies every green card, so the screen writes red only (LLD 7 sections 6.3 and 7.2). */
 export function Write({ draft }: WriteProps = {}) {
@@ -44,11 +47,15 @@ export function Write({ draft }: WriteProps = {}) {
   );
   const state = useStore(store, (s) => s);
   const [examples, setExamples] = useState<string[] | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
   const [loadingExamples, setLoadingExamples] = useState(false);
   const seeded = useRef(false);
   const live = view !== null && view.kind === "live" && view.audience === "player" ? (view as LivePlayer) : null;
   const target = live?.you.writeTarget?.red ?? 0;
   const rows = state.local.red;
+  const rowKeys = useRef<number[]>([]);
+  while (rowKeys.current.length < rows.length) rowKeys.current.push(rowSeq++);
+  rowKeys.current.length = rows.length;
   const written = rows.filter((text) => text.trim() !== "").length;
   const left = live?.you.cardsLeft?.red ?? 0;
   const canFinish = store.canFinish(live?.you.cardsLeft ?? null);
@@ -124,8 +131,6 @@ export function Write({ draft }: WriteProps = {}) {
     );
   }
 
-  const others = stillWriting(live, live.you.playerId);
-
   const showExamples = async () => {
     if (examples !== null) {
       setExamples(null);
@@ -149,15 +154,16 @@ export function Write({ draft }: WriteProps = {}) {
 
   return (
     <Screen id="write">
-      <header className="flex items-start justify-between gap-2">
+      <header className="flex flex-wrap items-start justify-between gap-2">
         <Title>{t("write.title")}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
+        <div className="flex items-center gap-2">
+          <span role="status" data-save className="inline-block rounded-full border border-muted px-2 py-0.5 text-sm text-muted">{t(STATUS[draftStatus(state)])}</span>
+          <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
+        </div>
       </header>
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
       <PauseReason view={live} writer />
-      <p>{t("write.stillToGo", { red: left })}</p>
       <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium">{t("write.redCount", { n: written, max: target })}</h2>
         <Suspense fallback={null}><WritingPrimer /></Suspense>
         <p className="text-sm text-muted">{t("write.redWhat")}</p>
         <p className="text-sm text-muted">{t("write.greenWhat")}</p>
@@ -166,59 +172,68 @@ export function Write({ draft }: WriteProps = {}) {
           {rows.map((text, index) => {
             const id = `red-${index}`;
             const flagged = state.flagged.red.includes(index);
+            const length = [...text].length;
+            const showCount = focused === index || length >= TEXT_LIMITS.card - 10;
             return (
-              <li key={id} className="flex flex-col gap-1">
+              <li key={rowKeys.current[index]} className="flex flex-col gap-1">
                 <div className="flex items-center gap-2">
+                  <span aria-hidden="true" className="w-6 shrink-0 text-sm text-muted">{index + 1}</span>
                   <input
                     aria-label={t("write.redRow", { n: index + 1 })}
-                    aria-describedby={`${id}-count`}
+                    aria-describedby={showCount ? `${id}-count` : undefined}
                     value={text}
                     onChange={(e) => store.edit("red", index, e.target.value)}
-                    onBlur={() => store.flush()}
+                    onFocus={() => setFocused(index)}
+                    onBlur={() => {
+                      setFocused((current) => (current === index ? null : current));
+                      store.flush();
+                    }}
                     className="min-h-11 grow rounded-lg border border-muted bg-bg px-3"
                   />
                   <Button
                     look="ghost"
                     aria-label={t("write.removeRed", { n: index + 1 })}
-                    onClick={() => store.remove("red", index)}
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      rowKeys.current.splice(index, 1);
+                      setFocused((current) => (current === null || current === index ? null : current > index ? current - 1 : current));
+                      store.remove("red", index);
+                    }}
                   >
                     ✕
                   </Button>
                 </div>
-                <span id={`${id}-count`} className="text-sm text-muted">{t("write.charCount", { n: [...text].length, max: TEXT_LIMITS.card })}</span>
+                {showCount && <span id={`${id}-count`} className="text-sm text-muted">{t("write.charCount", { n: length, max: TEXT_LIMITS.card })}</span>}
                 {flagged && <p role="alert" className="text-danger">{t("reject.profanity")}</p>}
               </li>
             );
           })}
         </ul>
-        <Button look="ghost" disabled={rows.length >= target} onClick={() => store.add("red")}>{t("write.add")}</Button>
-        <Button look="ghost" disabled={loadingExamples} onClick={() => void showExamples()}>{t("write.examples")}</Button>
+        <Button look="ghost" disabled={rows.length >= target} onMouseDown={keepFocus} onClick={() => store.add("red")}>{t("write.add")}</Button>
+        <Button look="ghost" disabled={loadingExamples} onMouseDown={keepFocus} onClick={() => void showExamples()}>{t("write.examples")}</Button>
         {examples !== null && (
           <ul aria-label={t("write.examplesTitle")} className="flex flex-col gap-1">
             {examples.map((text) => (
               <li key={text}>
-                <Button look="ghost" aria-label={t("write.useExample", { text })} onClick={() => useExample(text)}>{text}</Button>
+                <Button look="ghost" aria-label={t("write.useExample", { text })} onMouseDown={keepFocus} onClick={() => useExample(text)}>{text}</Button>
               </li>
             ))}
           </ul>
         )}
       </section>
-      {/* #132: how far along everyone else is, counts only (players[].progress); absent when nobody else is writing. */}
-      {others.length > 0 && (
-        <section className="flex flex-col gap-1">
-          <h2 className="text-lg font-medium">{t("write.othersTitle")}</h2>
-          <WritingList label={t("write.othersTitle")} writers={others} />
-        </section>
-      )}
-      {state.error !== null && !(state.error.key === "reject.profanity" && flaggedActive) && (
-        <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>
-      )}
-      <p role="status" data-save>{t(STATUS[draftStatus(state)])}</p>
-      {/* A full draft does not finish writing (LLD 7 section 6.3): say so plainly and name the next step. Shown only when
-          Finish is actually available, so a dirty local edit cannot be told the draft is done. A plain paragraph, not a live
-          region, so the save state's `role="status"` is not disturbed (a late joiner banner has one too). */}
-      {canFinish && <p>{t("write.allWritten")}</p>}
-      <Button disabled={!canFinish} onClick={() => void store.finish()}>{t("write.finish")}</Button>
+      <div data-confirm-region className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
+        {state.error !== null && !(state.error.key === "reject.profanity" && flaggedActive) && (
+          <p role="alert" className="text-danger">{t(state.error.key, state.error.params)}</p>
+        )}
+        {/* A full draft does not finish writing (LLD 7 section 6.3): say so plainly and name the next step. Shown only when
+            Finish is actually available, so a dirty local edit cannot be told the draft is done. A plain paragraph, not a live
+            region, so the save state's `role="status"` is not disturbed (a late joiner banner has one too). */}
+        {canFinish && <p>{t("write.allWritten")}</p>}
+        <div data-confirm-bar className="flex flex-col gap-2">
+          <Button disabled={!canFinish} onMouseDown={keepFocus} onClick={() => void store.finish()}>{t("write.finish")}</Button>
+          <p className="text-sm text-muted">{t("write.stillToGo", { red: left })}</p>
+        </div>
+      </div>
     </Screen>
   );
 }

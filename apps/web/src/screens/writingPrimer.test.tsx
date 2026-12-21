@@ -1,9 +1,18 @@
-// The writing primer (#150): static copy only. P5 source-read guard and P6 catalogue checks (LLD 7 section 7.2).
+// The writing primer (#150, #234): static copy only. P5 source-read guard, P6 catalogue and the panel/chip render checks (LLD 7 section 7.2).
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { render, within } from "@testing-library/react";
 import { LAZY_COPY } from "../i18n/lazyCopy";
+import { WritingPrimer } from "./writingPrimer";
 
 const primerKeys = Object.keys(LAZY_COPY).filter((k) => k.startsWith("write.primer"));
+const copy = (key: string) => (LAZY_COPY as Record<string, string>)[key];
+const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
+const PAIRS = [
+  ["Sticky", "A melted popsicle"],
+  ["Overrated", "The Mona Lisa"],
+  ["Dangerous", "A slip 'n slide"],
+] as const;
 
 // Imports and reads, not bare words: hooks, the two packages, `.view` / `.round` member access and `draft` as an identifier.
 const READS = /\b(?:useGame|useGameSession)\b|@dc\/(?:engine|contracts)|\.(?:view|round)\b|\bround\.green\b|\bdraft\b/u;
@@ -21,20 +30,100 @@ describe("writingPrimer source (P5)", () => {
   });
 });
 
-describe("primer copy (P6)", () => {
-  test("the catalogue has the title, three round lines, the list label and exactly three non-empty pairs", () => {
-    expect(primerKeys.sort()).toEqual([
-      "write.primerJudge", "write.primerPair1", "write.primerPair2", "write.primerPair3", "write.primerPick",
-      "write.primerPlay", "write.primerSamples", "write.primerTitle",
+describe("writingPrimer panel and chips (#234 V1-V3)", () => {
+  test("renders a bordered panel with a heading, an ordered list of three steps, three chip rows and the examples-only note", () => {
+    const v = render(<WritingPrimer />);
+    const primer = v.container.querySelector<HTMLElement>('[data-part="writing-primer"]');
+    expect(primer).not.toBeNull();
+    expect(primer!.tagName).toBe("SECTION");
+    const panel = classes(primer!);
+    for (const token of ["flex", "flex-col", "gap-1", "rounded-xl", "border", "border-muted", "bg-seat", "p-3"]) {
+      expect([token, panel.includes(token)]).toEqual([token, true]);
+    }
+    expect(within(primer!).getByRole("heading", { level: 2 }).textContent).toBe("How a round works");
+
+    const ol = primer!.querySelector("ol");
+    expect(ol).not.toBeNull();
+    expect([...ol!.children].map((el) => el.tagName)).toEqual(["LI", "LI", "LI"]);
+    expect([...ol!.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "The judge flips a green adjective.",
+      "Everyone else plays the red noun that fits best.",
+      "The judge picks a winner.",
     ]);
-    for (const k of primerKeys) expect([k, (LAZY_COPY as Record<string, string>)[k]!.trim() !== ""]).toEqual([k, true]);
+
+    const list = within(primer!).queryByRole("list", { name: "Examples of a green adjective and a red noun that could fit it" });
+    expect(list).not.toBeNull();
+    expect(list!.tagName).toBe("UL");
+    const rows = [...list!.children];
+    expect(rows.map((row) => row.tagName)).toEqual(["LI", "LI", "LI"]);
+    expect(rows.map((row) => [...row.children].map((el) => el.getAttribute("data-kind") ?? (el.getAttribute("aria-hidden") === "true" ? "arrow" : el.tagName)))).toEqual([
+      ["green", "arrow", "red"],
+      ["green", "arrow", "red"],
+      ["green", "arrow", "red"],
+    ]);
+    rows.forEach((row, index) => {
+      const [green, arrow, red] = [...row.children] as [HTMLElement, HTMLElement, HTMLElement];
+      expect(green.getAttribute("data-kind")).toBe("green");
+      expect(red.getAttribute("data-kind")).toBe("red");
+      expect([...green.children].map((el) => el.textContent)).toEqual(["GREEN", PAIRS[index]![0]]);
+      expect([...red.children].map((el) => el.textContent)).toEqual(["RED", PAIRS[index]![1]]);
+      expect(arrow.getAttribute("aria-hidden")).toBe("true");
+      expect(arrow.textContent).toBe("→");
+      expect(green.textContent).toBe(`GREEN ${PAIRS[index]![0]}`);
+      expect(red.textContent).toBe(`RED ${PAIRS[index]![1]}`);
+    });
+    expect(primer!.textContent).toContain("Examples only. Your round's green cards come from the game.");
+    expect(primer!.querySelectorAll("button, a, input, textarea, select, [tabindex]")).toHaveLength(0);
+    v.unmount();
+  });
+
+  test("each chip shows GREEN or RED as visible text and differs by shape, fill and text tokens, not colour alone", () => {
+    const v = render(<WritingPrimer />);
+    const chips = [...v.container.querySelectorAll<HTMLElement>("[data-kind]")];
+    expect(chips).toHaveLength(6);
+    expect(chips.map((chip) => chip.getAttribute("data-kind"))).toEqual(["green", "red", "green", "red", "green", "red"]);
+    for (const chip of chips) {
+      const kind = chip.getAttribute("data-kind")!;
+      const tokens = classes(chip);
+      const label = [...chip.children][0]!;
+      expect(label.textContent).toBe(kind === "green" ? "GREEN" : "RED");
+      expect(classes(label)).not.toContain("sr-only");
+      expect(chip.querySelectorAll(".sr-only")).toHaveLength(0);
+      expect(tokens).toContain("text-sm");
+      expect(tokens).toContain("font-semibold");
+      if (kind === "green") {
+        expect(tokens).toEqual(expect.arrayContaining(["bg-card-green", "text-card-green-text", "rounded-t-[26px]", "rounded-b-lg"]));
+        expect(tokens).not.toContain("rounded-lg");
+        expect(tokens).not.toContain("bg-card-red");
+      } else {
+        expect(tokens).toEqual(expect.arrayContaining(["bg-card-red", "text-card-red-text", "rounded-lg"]));
+        expect(tokens).not.toContain("rounded-t-[26px]");
+        expect(tokens).not.toContain("rounded-b-lg");
+        expect(tokens).not.toContain("bg-card-green");
+      }
+    }
+    v.unmount();
+  });
+});
+
+describe("primer copy (P6)", () => {
+  test("the catalogue has the title, three round lines, the list label, split green/red pairs and the examples-only note", () => {
+    expect(primerKeys.sort()).toEqual([
+      "write.primerExamplesOnly", "write.primerGreen1", "write.primerGreen2", "write.primerGreen3", "write.primerJudge",
+      "write.primerPick", "write.primerPlay", "write.primerRed1", "write.primerRed2", "write.primerRed3", "write.primerSamples",
+      "write.primerTitle",
+    ]);
+    for (const k of primerKeys) expect([k, copy(k)!.trim() !== ""]).toEqual([k, true]);
   });
   test("no primer value mentions the pack, family, adult or deck", () => {
-    for (const k of primerKeys) expect([k, /pack|family|adult|deck/i.test((LAZY_COPY as Record<string, string>)[k]!)]).toEqual([k, false]);
+    for (const k of primerKeys) expect([k, /pack|family|adult|deck/i.test(copy(k)!)]).toEqual([k, false]);
   });
-  test("the three pairs are the issue's", () => {
-    expect([LAZY_COPY["write.primerPair1" as keyof typeof LAZY_COPY], LAZY_COPY["write.primerPair2" as keyof typeof LAZY_COPY], LAZY_COPY["write.primerPair3" as keyof typeof LAZY_COPY]]).toEqual([
-      "Sticky: A melted popsicle", "Overrated: The Mona Lisa", "Dangerous: A slip 'n slide",
-    ]);
+  test("the split green/red pairs and the reworded examples-only note are the issue's, with no dead combined pair keys", () => {
+    expect([
+      copy("write.primerGreen1"), copy("write.primerGreen2"), copy("write.primerGreen3"),
+      copy("write.primerRed1"), copy("write.primerRed2"), copy("write.primerRed3"),
+    ]).toEqual(["Sticky", "Overrated", "Dangerous", "A melted popsicle", "The Mona Lisa", "A slip 'n slide"]);
+    expect(copy("write.primerExamplesOnly")).toBe("Examples only. Your round's green cards come from the game.");
+    for (const dead of ["write.primerPair1", "write.primerPair2", "write.primerPair3"]) expect([dead, dead in LAZY_COPY]).toEqual([dead, false]);
   });
 });
