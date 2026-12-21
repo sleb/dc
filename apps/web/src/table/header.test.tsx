@@ -423,24 +423,18 @@ describe("the header bar's title and subtitle (SH2)", () => {
 });
 
 describe("the judging screens name the judge in the bar (#240)", () => {
-  const live = (name: string) => parsed(name).view as Live & { audience: "player" };
-
   test("J1 the judge's reveal reads Round n over You are judging, and the judge's name is on the Judge line", async () => {
     const v = await render("judging__judge");
-    const view = live("judging__judge");
     expect(bar(v.container)!.querySelector("h1")!.textContent).toBe(`Round ${roundOf("judging__judge")}`);
     expect(bar(v.container)!.querySelector("[data-scene-subtitle]")!.textContent).toBe("You are judging");
-    expect(judgeSubtitle(view as never)).toBe(`${judgeOf("judging__judge")} is judging`);
     expect(v.container.textContent).toContain(`Judge: ${judgeOf("judging__judge")}`);
   });
 
-  test("J2 a submitter's wait reads Round n over the judge's name, never You", async () => {
+  test("J2 a submitter's wait reads Round n over the judge's name picking", async () => {
     const v = await render("judging__player-submitter");
     const sub = bar(v.container)!.querySelector("[data-scene-subtitle]")!.textContent!;
     expect(bar(v.container)!.querySelector("h1")!.textContent).toBe(`Round ${roundOf("judging__player-submitter")}`);
-    expect(judgeSubtitle(live("judging__player-submitter") as never)).toContain(judgeOf("judging__player-submitter"));
-    expect(sub).toContain(judgeOf("judging__player-submitter"));
-    expect(sub).not.toContain("You");
+    expect(sub).toBe(`${judgeOf("judging__player-submitter")} is picking`);
   });
 
   test("J3 no scene heading contains an ASCII ' - '", async () => {
