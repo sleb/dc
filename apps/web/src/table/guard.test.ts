@@ -62,6 +62,17 @@ describe("table privacy guard (V5)", () => {
     expect(mentionsTalk("// const { talk } = seat;")).toBe(false);
     expect(violations("const hand = view.you.hand;", "Seat.tsx")).not.toEqual([]);
     expect(violations("const d = state.draft;", "selectTable.ts")).not.toEqual([]);
+    // #238: you.yourSubmission is read only in selectTable.ts and only its cardId; direct reads elsewhere and text/pitch are caught.
+    expect(violations("view.you.yourSubmission.cardId", "selectTable.ts")).toEqual([]);
+    expect(violations("view.you.yourSubmission?.cardId", "selectTable.ts")).toEqual([]);
+    expect(violations("view.you.yourSubmission", "selectTable.ts")).not.toEqual([]);
+    expect(violations("view.you.yourSubmission.text", "selectTable.ts")).not.toEqual([]);
+    expect(violations("view.you.yourSubmission.pitch", "selectTable.ts")).not.toEqual([]);
+    expect(violations("const { yourSubmission } = view.you;", "selectTable.ts")).not.toEqual([]);
+    expect(violations("view.you.hand", "selectTable.ts")).not.toEqual([]);
+    expect(violations("view.you.yourSubmission.cardId", "Pool.tsx")).not.toEqual([]);
+    expect(violations("view.you.yourSubmission.cardId", "TableScene.tsx")).not.toEqual([]);
+    expect(violations("view.you.yourSubmission.text", "Pool.tsx")).not.toEqual([]);
     // #192: awards stay the Over screen's; winnerId is read only in selectTable.ts, never in a component or ResultScene.
     expect(violations("view.awards.podium", "selectTable.ts")).not.toEqual([]);
     expect(violations("view.awards.podium", "ResultScene.tsx")).not.toEqual([]);

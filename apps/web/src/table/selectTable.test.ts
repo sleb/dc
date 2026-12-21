@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HAND_MARKER, pid, tableView, tableViewOf } from "../../test/tableFixtures";
+import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf } from "../../test/tableFixtures";
 import { selectTable } from "./selectTable";
 
 // The one reader of the view for the table (LLD 7 section 7.1a, the #144 whitelist).
@@ -110,6 +110,47 @@ describe("selectTable", () => {
     expect(ended.result.winnerId).toBeNull();
     expect(ended.result.winnerName).toBeNull();
     expect(ended.result.rows).toHaveLength(4);
+  });
+
+  // #238: the viewer's own submission is projected into the submitting pool as cardId + submittedBy index only, never text
+  // or pitch; other audiences and bases get no own card and keep the full back count.
+  test("a submitted viewer's own play is projected at its submittedBy index and faceDown drops by one, with no text or pitch", () => {
+    const model = selectTable(tableViewOf({ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0, 2, 3], viewerIndex: 2 }))!;
+    expect(model.base).toBe("submitting");
+    expect(model.pool).toEqual({ faceDown: 2, faceUp: [], own: { cardId: "c_h000000000", index: 1 } });
+    expect(JSON.stringify(model.pool)).not.toContain(SUBMISSION_MARKER);
+    expect(JSON.stringify(model)).not.toMatch(/yourSubmission|myVotes|powerUsage|draft|pitch/);
+    // The own index follows submittedBy order (sorted by joinOrder), not the viewer's slot or player index.
+    const last = selectTable(tableViewOf({ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0, 2, 3], viewerIndex: 3 }))!;
+    expect(last.pool.own).toEqual({ cardId: "c_h000000000", index: 2 });
+    expect(last.pool.faceDown).toBe(2);
+    const first = selectTable(tableViewOf({ n: 4, phase: "PLAYING", viewerSubmitted: true, played: [0, 2], viewerIndex: 0 }))!;
+    expect(first.pool.own).toEqual({ cardId: "c_h000000000", index: 0 });
+    expect(first.pool.faceDown).toBe(1);
+  });
+
+  test("unsubmitted players, a missing submission, spectators, the unseated host and judging get no own card and unchanged counts", () => {
+    const unsubmitted = selectTable(tableViewOf({ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerIndex: 2 }))!;
+    expect(unsubmitted.pool.own).toBeNull();
+    expect(unsubmitted.pool.faceDown).toBe(3);
+    // Viewer in submittedBy but without a private submission: no own card, count unchanged.
+    const noSubmission = selectTable(tableViewOf({ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerIndex: 2, viewerSubmitted: false }))!;
+    expect(noSubmission.pool.own).toBeNull();
+    expect(noSubmission.pool.faceDown).toBe(3);
+    // Viewer submitted but not in submittedBy: no own card, count is the list length.
+    const notPlayed = selectTable(tableViewOf({ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0], viewerIndex: 2 }))!;
+    expect(notPlayed.pool.own).toBeNull();
+    expect(notPlayed.pool.faceDown).toBe(1);
+    for (const audience of ["spectator", "host"] as const) {
+      const m = selectTable(tableViewOf({ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerSubmitted: true, viewerIndex: 2, audience }))!;
+      expect(m.pool.own).toBeNull();
+      expect(m.pool.faceDown).toBe(3);
+    }
+    const judging = selectTable(tableViewOf({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3], viewerSubmitted: true, viewerIndex: 2 }))!;
+    expect(judging.base).toBe("judging");
+    expect(judging.pool.own).toBeNull();
+    expect(judging.pool.faceDown).toBe(0);
+    expect(judging.pool.faceUp).toHaveLength(3);
   });
 
   // #159: the leader mark is derived from players[].score alone (no new view field).

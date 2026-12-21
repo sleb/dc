@@ -88,11 +88,11 @@ test("the writing scene's seat counts and meters fit and pass axe in both scheme
   await scan(page, "writing on the table");
 });
 
-// E1 (#161, amended #181; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab stop,
-// arrows move focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits
-// in the bottom third, a pointerdown on a card is not prevented and moves nothing, and a played seat says Played with its card in
-// the seat-less pool and no face-down marker on the seat.
-test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows Played with a pool card and no seat marker", async ({ page, device }, testInfo) => {
+// E1 (#161, amended #181 and #238; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab
+// stop, arrows move focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits
+// in the bottom third, a pointerdown on a card is not prevented and moves nothing, and a played seat says Played with its own play
+// face-up in the seat-less pool, the Yours tag, and no face-down marker on the seat.
+test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows Played with its own face-up pool card and no seat marker", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -149,8 +149,10 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-facedown]")).toHaveCount(0);
   await expect(keyboard.locator("[data-facedown]")).toHaveCount(0);
   await expect(keyboard.locator("[data-area='pool'] [data-pool-card]")).toHaveCount(1);
-  await expect(keyboard.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(1);
-  await expect(keyboard.locator("[data-area='pool'] [data-pool-card]")).toHaveText("");
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-card][data-pool-own]")).toHaveCount(1);
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(0);
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-own]")).toHaveText("");
+  await expect(keyboard.locator("[data-area='pool'] [data-yours]")).toHaveText("Yours");
   expect(await keyboard.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   // Seat B: pointer, no pitch. A pointerdown on a card is not prevented and moves nothing.
@@ -329,7 +331,10 @@ test("reduced motion keeps thinking and played-waiting poses as still frames wit
   await expect(me.locator("[data-avatar]")).toHaveAttribute("data-loop", "still");
   await expect(me.locator("[data-avatar]")).toHaveAttribute("data-pose", "waiting");
   await expect(me.locator("[data-avatar] [data-pose-accent='arms']")).toHaveCount(1);
-  await expect(actor!.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(1);
+  await expect(actor!.locator("[data-area='pool'] [data-pool-card][data-pool-own]")).toHaveCount(1);
+  await expect(actor!.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(0);
+  await expect(actor!.locator("[data-area='pool'] [data-pool-own]")).toHaveText("");
+  await expect(actor!.locator("[data-area='pool'] [data-yours]")).toHaveText("Yours");
   await expect(actor!.locator(".avatar-toss")).toHaveCount(0);
   await expect(actor!.locator("[data-flight='pool']")).toHaveCount(0);
   await expect.poll(() => actor!.evaluate(() => document.getAnimations().length)).toBe(0);
@@ -1344,6 +1349,155 @@ test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with f
   test.slow();
   test.setTimeout(300_000);
   await assertFaceUpPoolAt390x844(page, device, 10, testInfo);
+});
+
+// #238 (LLD 7 sections 7.1a, 7.2 and 11.3): on Submitted at 390x844, the viewer's own play is the one face-up text-free red
+// shape with the Yours tag at its submittedBy slot, every other play is an identical back, and the callout carries the full
+// note with the You played: prefix. N=4 full is the tightest open-round state (2 submitted incl. viewer, 1 back); N=10
+// compact has 8 submitted incl. viewer (7 backs) and one non-judge still choosing. All pool cards and the tag stay inside the
+// pool area and table box, clear of every seat; light/dark screenshots and pool close-ups attach, axe passes both schemes.
+async function assertSubmittedOwnPlayAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
+  const others: Page[] = [];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  const pages = [page, ...others];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  const players: Page[] = [];
+  for (const p of pages) if (await p.locator('[data-screen="hand"]').isVisible()) players.push(p);
+  expect(players, `N=${n} non-judge seats`).toHaveLength(n - 1);
+  const viewerIndex = n - 3;
+  const viewer = players[viewerIndex]!;
+  const remaining = players[viewerIndex + 1]!;
+  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
+  const playFirst = async (p: Page) => {
+    await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  };
+  for (const p of players.slice(0, viewerIndex)) await playFirst(p);
+  await playFirst(viewer);
+  await expect(remaining.locator('[data-screen="hand"]')).toBeVisible();
+  await expect(viewer.locator("[data-area='pool'] [data-pool-card]")).toHaveCount(n - 2, { timeout: 30_000 });
+  await expect(viewer.locator("[data-area='pool'] [data-pool-own]")).toHaveCount(1);
+  await expect(viewer.locator("[data-area='pool'] [data-yours]")).toHaveText("Yours");
+  await expect(viewer.locator("[data-area='pool'] [data-pool-own]")).toHaveText("");
+  await expect(viewer.locator("[data-screen] [data-submitted-note]")).toHaveText("You played: \u201cRed card 1\u201d. The judge sees plays in a shuffled order, with no names.");
+  await settled(viewer);
+  await viewer.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const read = await viewer.evaluate(() => {
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const poolEl = document.querySelector<HTMLElement>("[data-area='pool']")!;
+    const feltEl = document.querySelector<HTMLElement>("[data-felt]")!;
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+    const own = document.querySelector<HTMLElement>("[data-area='pool'] [data-pool-own]")!;
+    const tag = document.querySelector<HTMLElement>("[data-area='pool'] [data-yours]")!;
+    return {
+      pool: box(poolEl),
+      felt: box(feltEl),
+      seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
+      cards: cards.map((c) => ({
+        own: c.hasAttribute("data-pool-own"),
+        faceDown: c.hasAttribute("data-pool-facedown"),
+        text: c.textContent ?? "",
+        classes: c.className,
+        box: box(c),
+        leak: c.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a)),
+      })),
+      own: { box: box(own), text: own.textContent ?? "", marks: [...own.children].map((m) => ({ text: m.textContent ?? "", ariaHidden: m.getAttribute("aria-hidden"), box: box(m) })) },
+      tag: { text: tag.textContent ?? "", box: box(tag), display: getComputedStyle(tag).display, visibility: getComputedStyle(tag).visibility },
+      feltText: feltEl.textContent ?? "",
+      feltHidden: feltEl.getAttribute("aria-hidden"),
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  const inside = (a: typeof read.pool, b: typeof read.pool, tol = 1) => a.left >= b.left - tol && a.top >= b.top - tol && a.right <= b.right + tol && a.bottom <= b.bottom + tol;
+  const overlap = (a: typeof read.pool, b: typeof read.pool) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  expect(read.cards, `N=${n} pool card count`).toHaveLength(n - 2);
+  expect(read.cards.filter((c) => c.own), `N=${n} one own card`).toHaveLength(1);
+  expect(read.cards.filter((c) => c.faceDown), `N=${n} backs`).toHaveLength(n - 3);
+  const ownCard = read.cards.find((c) => c.own)!;
+  expect(read.own.text, `N=${n} own card text-free`).toBe("");
+  expect(ownCard.faceDown, `N=${n} own is not face-down`).toBe(false);
+  expect(read.own.marks, `N=${n} own empty mark`).toHaveLength(1);
+  expect(read.own.marks[0]!.text, `N=${n} own mark text`).toBe("");
+  expect(read.own.marks[0]!.ariaHidden, `N=${n} own mark hidden`).toBe("true");
+  expect(read.own.marks[0]!.box.width * read.own.marks[0]!.box.height, `N=${n} own mark visible`).toBeGreaterThan(0);
+  expect(read.tag.text, `N=${n} Yours tag`).toBe("Yours");
+  expect(read.tag.display, `N=${n} tag displayed`).not.toBe("none");
+  expect(read.tag.visibility, `N=${n} tag visible`).toBe("visible");
+  expect(read.tag.box.width * read.tag.box.height, `N=${n} tag box visible`).toBeGreaterThan(0);
+  const backs = read.cards.filter((c) => !c.own);
+  for (const back of backs) {
+    expect(back.text, `N=${n} back text`).toBe("");
+    expect(back.classes, `N=${n} identical back`).toBe(backs[0]!.classes);
+  }
+  for (const card of read.cards) {
+    expect(card.text, `N=${n} pool card text`).toBe("");
+    expect(card.leak, `N=${n} pool card leak`).toEqual([]);
+    expect(card.box.left, `N=${n} card inside pool left`).toBeGreaterThanOrEqual(read.pool.left - 1);
+    expect(card.box.top, `N=${n} card inside pool top`).toBeGreaterThanOrEqual(read.pool.top - 1);
+    expect(card.box.right, `N=${n} card inside pool right`).toBeLessThanOrEqual(read.pool.right + 1);
+    expect(card.box.bottom, `N=${n} card inside pool bottom`).toBeLessThanOrEqual(read.pool.bottom + 1);
+    expect(card.box.left, `N=${n} card inside table left`).toBeGreaterThanOrEqual(read.felt.left - 1);
+    expect(card.box.right, `N=${n} card inside table right`).toBeLessThanOrEqual(read.felt.right + 1);
+    expect(card.box.top, `N=${n} card inside table top`).toBeGreaterThanOrEqual(read.felt.top - 1);
+    expect(card.box.bottom, `N=${n} card inside table bottom`).toBeLessThanOrEqual(read.felt.bottom + 1);
+    for (const seat of read.seats) expect(overlap(card.box, seat), `N=${n} card clears seat`).toBe(false);
+  }
+  expect(inside(read.own.box, read.pool), `N=${n} own card inside pool`).toBe(true);
+  expect(inside(read.own.box, read.felt), `N=${n} own card inside table`).toBe(true);
+  expect(inside(read.tag.box, read.pool), `N=${n} Yours tag inside pool`).toBe(true);
+  expect(inside(read.tag.box, read.felt), `N=${n} Yours tag inside table`).toBe(true);
+  for (const seat of read.seats) {
+    expect(overlap(read.own.box, seat), `N=${n} own card clears seat`).toBe(false);
+    expect(overlap(read.tag.box, seat), `N=${n} Yours tag clears seat`).toBe(false);
+  }
+  expect(read.own.box.width, `N=${n} own card width`).toBeCloseTo(24, 0);
+  expect(read.own.box.height, `N=${n} own card height`).toBeCloseTo(36, 0);
+  expect(read.pool.height, `N=${n} pool height`).toBeCloseTo(36, 0);
+  expect(read.feltText, `N=${n} no play text on felt`).not.toContain("Red card 1");
+  expect(read.feltHidden, `N=${n} felt aria-hidden`).toBe("true");
+  expect(read.scrollWidth, `N=${n} no sideways scroll`).toBeLessThanOrEqual(read.innerWidth);
+  for (const scheme of ["light", "dark"] as const) {
+    await viewer.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const shot = testInfo.outputPath(`submitted-own-${n}-${scheme}-390x844.png`);
+    await viewer.screenshot({ path: shot });
+    await testInfo.attach(`submitted own play ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+    const closeup = testInfo.outputPath(`submitted-own-${n}-${scheme}-closeup.png`);
+    await viewer.locator("[data-area='pool']").screenshot({ path: closeup });
+    await testInfo.attach(`submitted own pool ${n} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
+  }
+  await viewer.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(viewer, `submitted own play N=${n} at 390x844`);
+}
+
+test("submitted own play is face-up with a Yours tag at 390x844 for N=4 full, screenshots and axe (#238)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(300_000);
+  await assertSubmittedOwnPlayAt390x844(page, device, 4, testInfo);
+});
+
+test("submitted own play is face-up with a Yours tag at 390x844 for N=10 compact, screenshots and axe (#238)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(420_000);
+  await assertSubmittedOwnPlayAt390x844(page, device, 10, testInfo);
 });
 
 // #198 (LLD 7 sections 7.1a, 9.1 and 11.3): the winning result card at 390x844 after a real judge pick renders the full

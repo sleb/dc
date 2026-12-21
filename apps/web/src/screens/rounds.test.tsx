@@ -311,14 +311,40 @@ describe("Hand pitch field (#151 H1 to H7, LLD 7 sections 7.2, 7.3)", () => {
 });
 
 describe("waiting screens (R3, R4, R7)", () => {
-  test("Submitted shows only your own play and the wait", async () => {
+  test("Submitted shows only your own play and the wait as one note callout with the You played: prefix", async () => {
     const v = await render("submitting__player-submitted");
     expect(screen(v)).toBe("submitted");
-    expect(v.container.textContent).toContain("You played: card c_000000005q");
+    const note = v.container.querySelectorAll("[data-submitted-note]");
+    expect(note).toHaveLength(1);
+    expect(note[0]!.tagName).toBe("P");
+    expect(note[0]!.textContent).toBe("You played: \u201ccard c_000000005q\u201d with a pitch. The judge sees plays in a shuffled order, with no names.");
+    expect(v.container.textContent!.split("You played:")).toHaveLength(2);
+    expect(v.container.textContent).not.toContain("You played: card c_000000005q");
+    expect(note[0]!.closest("[aria-hidden='true']")).toBeNull();
+    expect(v.container.querySelector("[data-felt]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(v.container.querySelector("[data-felt]")!.textContent).not.toContain("card c_000000005q");
     expect(v.queryAllByRole("radio")).toHaveLength(0);
     expect(cards(v).filter((c) => c.getAttribute("data-kind") === "red")).toHaveLength(0);
     expect(v.queryByText(/notifications/i)).toBeNull();
     expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
+  });
+
+  // #238 M3: the Submitted callout carries the pitched or unpitched sentence, keeps the literal You played: prefix
+  // (#245's offline e2e matches it), and the untouched offline spec still carries those assertions.
+  test("Submitted callout omits the pitch clause when the play has a null pitch and keeps the prefix for #245", async () => {
+    const v = await render("submitting__player-submitted");
+    const doc = parsed("submitting__player-submitted");
+    const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const next = { ...view, version: view.version + 1, you: { ...view.you, yourSubmission: { ...view.you.yourSubmission!, pitch: null } } };
+    await v.push({ ...doc, version: doc.version + 1, view: next } as ViewDocLoose);
+    const note = v.container.querySelectorAll("[data-submitted-note]");
+    expect(note).toHaveLength(1);
+    expect(note[0]!.textContent).toBe("You played: \u201ccard c_000000005q\u201d. The judge sees plays in a shuffled order, with no names.");
+    expect(v.container.textContent).not.toContain("with a pitch");
+    expect(v.container.textContent!.split("You played:")).toHaveLength(2);
+    const offline = await Bun.file(new URL("../../../../e2e/offline.spec.ts", import.meta.url)).text();
+    expect(offline).toContain("getByText(/You played:/)");
+    expect(offline).toContain('toContainText("You played:")');
   });
 
   test("Judge waiting shows the green card and no early reveal (#114)", async () => {

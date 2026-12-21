@@ -610,6 +610,74 @@ describe("face-up pool cards source guard and geometry pin (#197)", () => {
   });
 });
 
+// #238 (LLD 7 sections 7.1a and 7.4): the submitting pool draws the viewer's own play face-up as a text-free red shape with
+// a visible Yours tag at its submittedBy slot, and the tag is density-aware so it stays inside the pool at the tightest state.
+describe("submitted own play and Yours tag source and geometry guards (#238)", () => {
+  const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
+  const guardOwn = (source: string): string[] => {
+    const problems: string[] = [];
+    const yours = /const YOURS = "([^"]*)";/.exec(source)?.[1] ?? "";
+    if (yours === "") problems.push("no YOURS");
+    for (const token of ["rounded-full", "bg-seat", "py-0.5", "font-semibold", "leading-none", "text-fg", "whitespace-nowrap"]) if (!yours.split(/\s+/).includes(token)) problems.push(`YOURS lacks ${token}`);
+    if (!source.includes("own !== null && i === own.index")) problems.push("own index slot");
+    if (!source.includes('data-pool-own')) problems.push("own hook");
+    if (!source.includes('data-pool-card=""')) problems.push("own card hook");
+    if (!source.includes('t("card.yours")')) problems.push("card.yours tag");
+    if (!source.includes("data-yours")) problems.push("tag hook");
+    if (!source.includes("own === null ? 0 : 1")) problems.push("own counted in back loop");
+    if (!source.includes("cards.length === 0 && own === null && faceDown === 0")) problems.push("result drawn needs own null");
+    const ownTag = /<div[^>]*data-pool-own[^>]*>/.exec(source)?.[0] ?? "";
+    if (ownTag === "") problems.push("own element");
+    else {
+      if (!ownTag.includes("className={FACE_UP}")) problems.push("own FACE_UP");
+      if (ownTag.includes("data-pool-facedown")) problems.push("own facedown");
+      if (!ownTag.includes('data-pool-card=""')) problems.push("own card hook");
+    }
+    const ownBranch = (() => {
+      const start = source.indexOf("own !== null && i === own.index");
+      if (start < 0) return "";
+      const next = source.indexOf(": (", start);
+      return next < 0 ? source.slice(start) : source.slice(start, next);
+    })();
+    if (ownBranch === "") problems.push("no own branch");
+    else {
+      if (!ownBranch.includes("<div data-pool-card=\"\" data-pool-own data-pose=\"card\" className={FACE_UP}>")) problems.push("own markup");
+      if (!/<span[^>]*aria-hidden="true"[^>]*className="[^"]*bg-card-red-text[^"]*"[^>]*\/>/.test(ownBranch)) problems.push("own empty mark");
+      if (/own\.(?!index\b|cardId\b)\w+/.test(ownBranch) || /\b(own|card)\.(text|pitch)\b/.test(ownBranch)) problems.push("own text or private field");
+      if (!ownBranch.includes("data-yours")) problems.push("tag in own branch");
+    }
+    if (!source.includes("density === \"compact\" ? \"px-1 text-[8px]\" : \"px-2 text-[10px]\"")) problems.push("density tag size");
+    if (!source.includes("density === \"compact\" ? \"gap-0.5\" : \"gap-1\"")) problems.push("density tag gap");
+    return problems;
+  };
+  test("P2.1 Pool.tsx draws the own play at its submittedBy index with a visible Yours tag and no own text; planted old markup fails", () => {
+    const source = poolSource();
+    expect(guardOwn(source)).toEqual([]);
+    expect(guardOwn(source.replace("own !== null && i === own.index", "false"))).toEqual(expect.arrayContaining(["own index slot", "no own branch"]));
+    expect(guardOwn(source.replace('data-pool-own data-pose="card"', 'data-pool-facedown data-pose="card"'))).toEqual(expect.arrayContaining(["own facedown", "own markup"]));
+    expect(guardOwn(source.replace('{t("card.yours")}', "{own.cardId}"))).toEqual(expect.arrayContaining(["card.yours tag"]));
+    expect(guardOwn(source.replace('cards.length === 0 && own === null && faceDown === 0', "cards.length === 0 && faceDown === 0"))).toContain("result drawn needs own null");
+    const inlineTagOld = source.replace("density === \"compact\" ? \"px-1 text-[8px]\" : \"px-2 text-[10px]\"", "\"px-2 text-[10px]\"");
+    expect(guardOwn(inlineTagOld)).toContain("density tag size");
+  });
+  test("P2.2 compact N=10 (8 items) and full N=4 (2 items) rows stay inside POOL_WIDTH while keeping the 36 px height; planted wide tag fails", () => {
+    const conservativeTag = (fontPx: number, horizontalPaddingPx: number) => 5 * 0.7 * fontPx + horizontalPaddingPx;
+    const rowWidth = (items: number, cardW: number, gap: number, tagGap: number, tagW: number) => items * cardW + (items - 1) * gap + tagGap + tagW;
+    const full = rowWidth(2, 24, 4, 4, conservativeTag(10, 16));
+    const compact = rowWidth(8, 24, 4, 2, conservativeTag(8, 8));
+    expect(full).toBeLessThanOrEqual(POOL_WIDTH.full * TABLE_BOX_PX.phone.w);
+    expect(compact).toBeLessThanOrEqual(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
+    // Full tag height 10 + py-0.5 (4) fits the 36 px row; the pool box keeps its height and the 8.4 px seat gap.
+    expect(10 + 4).toBeLessThanOrEqual(POOL_CARD_PX);
+    const poolBottom = POOL_TOP.full * TABLE_BOX_PX.phone.h + POOL_CARD_PX / 2;
+    const viewerTop = (83 / 100) * TABLE_BOX_PX.phone.h - SEAT_PX.h / 2;
+    expect(viewerTop - poolBottom).toBeGreaterThanOrEqual(8.4);
+    // Planted old compact inline tag at 10 px / px-2: 275 > 259.2, the old row overflows the pool.
+    const oldCompact = rowWidth(8, 24, 4, 4, conservativeTag(10, 16));
+    expect(oldCompact).toBeGreaterThan(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
+  });
+});
+
 // G1 and G2 (#190; LLD 7 section 7.1a, felt green card): proportionate density radii, wrapping with no clamp, and a
 // conservative geometry proof over every shipped pack's green phrases.
 describe("felt green card (G1, G2, #190)", () => {
