@@ -151,7 +151,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       const before = await screenBox.boundingBox();
       expect(before, `screen box (${scheme})`).not.toBeNull();
       // Owner's decision (#179), replacing the stricter "the toast never covers the green copy at scroll 0": on a 390x844 phone
-      // the screen's green line (#205, one 24 px line) sits at 556 to 580 under the 360 px table, and the toast (fixed, 494 to
+      // the screen's green line (#205, one 24 px line) sits at 520 to 544 under the 360 px table, and the toast (fixed, 494 to
       // 708) must sit above the sticky confirm region (dock plus Play, 136 px, #237), so at scroll 0 it covers the line and no position above the region can avoid
       // that. The invariant is that the line can always be scrolled clear of the toast: at the top of the viewport (0 to 24) it
       // ends well above the toast's top. `MEASURED_390x844` in `slots.ts` pins that arithmetic.
