@@ -243,15 +243,18 @@ describe("avatar tile border and ring token guard (#222)", () => {
     const planted = `${avatarSource}\n<span className="border-felt text-danger" />`;
     expect(colourClasses(planted).filter((c) => !allowed.has(c))).toEqual(expect.arrayContaining(["border-felt", "text-danger"]));
   });
+  const seatRingProblems = (source: string): string[] => {
+    const problems: string[] = [];
+    if ((source.match(/ring=\{seat\.isViewer \? "viewer" : spotlight \? "judge" : null\}/g) ?? []).length !== 2) problems.push("ring-role");
+    for (const banned of ["ring-v", "ring-j", "ring-focus", "border-focus", "border-fg"]) {
+      if (new RegExp(`\\b${banned}\\b`).test(source)) problems.push(banned);
+    }
+    return problems;
+  };
   test("Seat.tsx passes the ring role to Avatar at both densities and carries no wrapper ring or coloured plate border", () => {
-    expect((seat.match(/ring=\{seat\.isViewer \? "viewer" : spotlight \? "judge" : null\}/g) ?? []).length).toBe(2);
-    expect(seat).not.toMatch(/\bring-[vj]\b/);
-    expect(seat).not.toContain("ring-focus");
-    expect(seat).not.toContain("border-focus");
-    expect(seat).not.toContain("border-fg");
+    expect(seatRingProblems(seat)).toEqual([]);
     const planted = seat.replace('data-seat-tile className="relative shrink-0 rounded-md"', 'data-seat-tile className="relative shrink-0 rounded-md ring-j border-fg"');
     expect(planted).not.toBe(seat);
-    expect(planted).toMatch(/\bring-[vj]\b/);
-    expect(planted).toContain("border-fg");
+    expect(seatRingProblems(planted)).toEqual(expect.arrayContaining(["ring-j", "border-fg"]));
   });
 });
