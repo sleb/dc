@@ -170,10 +170,12 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     <Suspense fallback={LOADING}><Board /></Suspense>
   ) : key === "over" ? (
     <Suspense fallback={LOADING}><Over /></Suspense>
-  ) : (
+  ) : key === "unknown" ? (
     <Screen id="unknown">
       <p role="alert">{t("update.needed")}</p>
     </Screen>
+  ) : (
+    <Screen id={key}>{null}</Screen>
   );
   // The standings strip is the table's header (#159, #171, #192): one mount for every live scene (strip only; Over's
   // ranked list is in the table scene's ResultScene). A view with no live record (loading, departed, unknown) gets none.
