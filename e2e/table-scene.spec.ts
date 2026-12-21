@@ -1885,9 +1885,10 @@ test("round 2 at 390x844 shows only the new green card over an empty pool (#241)
   }
 });
 
-// #230 M5 (LLD 7 section 7.1a): 390x844 N=4 with the viewer (host) also Leader and Judge in one round. The host wins one
-// round (the judge picks the host's card by its unique public pitch), then rotates into judging within <= 6 rounds (target 10 so
-// the game stays live); one non-judge plays so the played marker is on a seat during SUBMITTING. Then: all three chips
+// #230 M5 (LLD 7 section 7.1a): 390x844 N=4 with the viewer (host) also Leader and Judge in one round. The host's unique
+// public pitch lets the judge pick her card in every round she does not judge, so she stays the top scorer and reaches
+// Judge+Leader+Host on her next turn (at most round 5; target 10 so the game stays live regardless of the random first
+// judge). One non-judge plays so the played marker is on a seat during SUBMITTING. Then: all three chips
 // visible on the one full seat and clear of the felt's 4 px edge border, judge caption "Judging", played marker on both
 // densities' shared condition (outline ring-v layer + visible check), viewer plate computed bg-seat-you + fg, #222 avatar
 // rings intact, no sideways scroll, light/dark screenshots and axe in both schemes.
@@ -1911,18 +1912,29 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
   for (const p of pages) await writeCards(p);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
 
-  let hostLeading = false;
   let targetReached = false;
   for (let round = 1; round <= 6 && !targetReached; round++) {
     let judge: Page | undefined;
     for (const p of pages) if (await p.locator('[data-screen="judgeWait"]').isVisible().catch(() => false)) { judge = p; break; }
     expect(judge, `round ${round} judge`).toBeDefined();
     const judgePage = judge!;
-    if (judgePage === page && hostLeading) {
-      targetReached = true;
-      break;
+    if (judgePage === page) {
+      // Host judges: she already leads only if her score is non-zero and no other seat is above her (ties still earn Leader).
+      const seatScores = await page.locator("ol[aria-label='Seats at the table'] > li[data-seat]").evaluateAll((seats) =>
+        seats.map((li) => ({
+          viewer: li.hasAttribute("data-viewer"),
+          score: Number((li.querySelector("[data-score]")?.textContent ?? "").replace(/\D/g, "")),
+        })),
+      );
+      const hostScore = seatScores.find((s) => s.viewer)?.score ?? 0;
+      const top = Math.max(...seatScores.map((s) => s.score));
+      if (hostScore > 0 && hostScore === top) {
+        targetReached = true;
+        break;
+      }
     }
-    const pickHost = judgePage !== page && !hostLeading;
+    // The host's card wins every round she does not judge, so she stays the top scorer into her next judging turn.
+    const pickHost = judgePage !== page;
     for (const p of pages) {
       if (p === judgePage) continue;
       await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
@@ -1942,7 +1954,6 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
     const pick = judgePage.getByRole("button", { name: /^Pick "/ });
     await expect(pick).toBeEnabled({ timeout: 30_000 });
     await pick.click();
-    if (pickHost) hostLeading = true;
     for (const p of pages) {
       await expect(p.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
       await dismissResult(p);
