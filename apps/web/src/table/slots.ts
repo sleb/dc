@@ -80,9 +80,10 @@ export function viewerSlotOf(view: { audience: string; players?: readonly SlotPl
 
 /**
  * Seat box in CSS px at the default root size (#196). The full seat is a transparent 80 by 120 stack: a 40 px framed avatar
- * tile, a 16 px name/score plate, a 36 px caption slot (2-line 10/12 px bubble with 4 px padding = 28 px, plus an 8 px meter
- * slot: 2 gap + 6 meter) and a 25 px badge area (two 12 px chip rows and a 1 px gap), with three 1 px gaps between the four
- * blocks; the sum is 120. A caption of up to two lines wraps every shipped full-seat phrase at the narrowest seat.
+ * tile, a 16 px name/score plate, a caption slot that is 28 px alone (2-line 10/12 px bubble with 4 px padding; #230) and
+ * 36 px with the 8 px meter slot (2 gap + 6 meter), and a 25 px badge area (two 12 px chip rows and a 1 px gap), with three
+ * 1 px gaps between the four blocks; the sum with the meter is 120. A caption of up to two lines wraps every shipped
+ * full-seat phrase at the narrowest seat.
  */
 export const SEAT_LINES_PX = { chrome: 0, caption: 36, tile: 40, plate: 16, badges: 25, gaps: 3 } as const;
 /** The writing meter (#160) sits inside the caption slot under at most two caption lines: 24 + 4 + 2 gap + 6 meter = 36. */

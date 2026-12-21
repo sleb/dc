@@ -13,8 +13,10 @@ export type Departure = { round: number | null; withdrawn: boolean };
 export type Progress = { saved: { red: number; green: number }; target: { red: number; green: number } };
 /** A face-up card in the felt's pool: its submission id (the flip key) and its public text. No seat, ever. */
 export type PoolCard = { submissionId: string; text: string };
-/** The seat-less central pool (LLD 7 section 7.1a): face-down cards while submitting, the reveal in reveal order while judging. */
-export type Pool = { faceDown: number; faceUp: PoolCard[] };
+/** The viewer's own play in the submitting pool (#238): their submission's card id and its submittedBy slot only. No text, pitch or seat. */
+export type PoolOwn = { cardId: string; index: number };
+/** The seat-less central pool (LLD 7 section 7.1a): face-down cards and the viewer's own face-up shape while submitting, the reveal in reveal order while judging. */
+export type Pool = { faceDown: number; faceUp: PoolCard[]; own: PoolOwn | null };
 /** One ranked final-standings row for the over result scene (#192): public player fields and whether it is the viewer. */
 export type ResultRow = { id: string; name: string; score: number; joinOrder: number; isViewer: boolean };
 /** The over result model (#192): ended flag, resolved winner (FINISHED only) and rows ranked score desc then joinOrder asc. */
@@ -94,14 +96,23 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     ...(seats.some((s) => s.departure !== null) ? (["departure"] as const) : []),
     ...(spectating ? (["spectator"] as const) : []),
   ];
-  // The pool reads `submittedBy` (a count) and `reveal` (ids and public text) only; a pool card never carries a seat. The
+  // The pool reads `submittedBy` (a count), `reveal` (ids and public text) and, for the seated viewer's own play only (#238),
+  // `you.yourSubmission.cardId` when they are in `submittedBy` while submitting; a pool card never carries a seat. The
   // reveal is public when judging starts (decision #175(a), KEEP).
   const base = baseOf(view.phase, view.round?.phase);
+  const submittedBy = view.round?.submittedBy ?? [];
+  let own: PoolOwn | null = null;
+  if (base === "submitting" && view.audience === "player") {
+    const index = submittedBy.indexOf(view.you.playerId);
+    const cardId = index >= 0 ? view.you.yourSubmission?.cardId : undefined;
+    if (cardId !== undefined) own = { cardId, index };
+  }
   const pool: Pool = {
-    faceDown: base === "submitting" ? view.round?.submittedBy.length ?? 0 : 0,
+    faceDown: base === "submitting" ? submittedBy.length - (own === null ? 0 : 1) : 0,
     faceUp: base === "judging"
       ? (view.round?.reveal ?? []).map((c) => ({ submissionId: c.submissionId, text: c.text }))
       : [],
+    own: base === "submitting" ? own : null,
   };
   const ended = view.phase === "ENDED";
   // #192: the over result ranks all players (departed included) by score descending then joinOrder ascending; `winnerId` is

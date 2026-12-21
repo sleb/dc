@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import { holdResult } from "./support/game";
-import { CONFIRM_BAR, expectAboveConfirmBar, reachJudging, visibleAboveBar } from "./support/fold";
+import { CONFIRM_BAR, expectAboveConfirmBar, PHONE, reachJudging, UNBROKEN_PITCH, visibleAboveBar } from "./support/fold";
 
 // #201 (LLD 7 sections 7.1a, 7.4 and 11.2): on the judging screens the plays come first, as compact rows, and the table stays
 // on the page under them. The fold is a phone measure at 390x844, so the spec runs on the Pixel project only (the desktop
@@ -63,10 +63,21 @@ test("E1/E3/E4 at 390x844 with 6 seats and Pitch on, all 5 plays sit above the c
   await expect(rows).toHaveCount(5);
   await expect(judge.locator(CONFIRM_BAR)).toBeVisible();
   await expectAboveConfirmBar(judge, rows);
-  // Every row keeps its pitch inside the radio and is at least 44 px tall.
-  for (const box of await rows.evaluateAll((els) => els.map((el) => ({ h: el.getBoundingClientRect().height, pitch: el.querySelector("[data-pitch]") !== null })))) {
+  // Every row keeps its pitch quote outside the radio, described by it, and is at least 44 px tall.
+  for (const box of await rows.evaluateAll((els) => els.map((el) => {
+    const quote = el.parentElement?.querySelector("[data-pitch]") ?? null;
+    const described = el.getAttribute("aria-describedby");
+    return {
+      h: el.getBoundingClientRect().height,
+      inline: el.querySelector("[data-pitch]") !== null,
+      quote: quote?.tagName ?? null,
+      described: described !== null && quote !== null && document.getElementById(described) === quote,
+    };
+  }))) {
     expect(box.h).toBeGreaterThanOrEqual(44);
-    expect(box.pitch).toBe(true);
+    expect(box.inline).toBe(false);
+    expect(box.quote).toBe("Q");
+    expect(box.described).toBe(true);
   }
   await expectPlaysFirst(judge, REVEAL_ROWS, "judgeReveal");
   await expectTabOrder(judge);
@@ -77,6 +88,94 @@ test("E1/E3/E4 at 390x844 with 6 seats and Pitch on, all 5 plays sit above the c
   await expect(waiting.locator(WAIT_ROWS)).toHaveCount(5);
   await expectPlaysFirst(waiting, WAIT_ROWS, "judgingWait");
   await scan(waiting, "judge fold (judgingWait)");
+});
+
+// #239 (LLD 7 sections 7.4 and 11.2): at 390x844 with six seats and every play given an unbroken 140-character pitch, each
+// quote sits beside its card (a sibling <q><em> outside the radio, described by it), wraps within its column and stays
+// inside the viewport with no sideways scroll; at 320x844 the quote wraps under its card. Light/dark screenshots attach for
+// the eye check and axe passes in both schemes.
+test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit beside their cards and wrap under at 320x844", async ({ page, device }, testInfo) => {
+  const { judge, others } = await reachJudging(page, device, 6, PHONE, () => UNBROKEN_PITCH);
+  const measure = (p: Page, sel: string) => p.evaluate((s) => [...document.querySelectorAll<HTMLElement>(s)].map((card) => {
+    const row = card.parentElement!;
+    const quote = row.querySelector<HTMLElement>("[data-pitch]");
+    const c = card.getBoundingClientRect();
+    const q = quote?.getBoundingClientRect();
+    const described = card.getAttribute("aria-describedby");
+    return {
+      card: { top: c.top, bottom: c.bottom, left: c.left, right: c.right },
+      quote: q ? { top: q.top, bottom: q.bottom, left: q.left, right: q.right } : null,
+      tag: quote?.tagName ?? null,
+      text: quote?.textContent ?? null,
+      described: described !== null && quote !== null && document.getElementById(described) === quote,
+      inline: card.querySelector("[data-pitch]") !== null,
+      quoteOverflow: quote !== null && quote.scrollWidth > quote.clientWidth + 1,
+      scrollWidth: document.scrollingElement!.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  }), sel);
+  await top(judge);
+  const rows = judge.locator(REVEAL_ROWS);
+  await expect(rows).toHaveCount(5);
+  await expect(judge.locator('[data-screen="judgeReveal"] [data-pitch]')).toHaveCount(5);
+  const beside = await measure(judge, REVEAL_ROWS);
+  expect(beside).toHaveLength(5);
+  for (const [i, row] of beside.entries()) {
+    expect(row.tag, `${i} quote element`).toBe("Q");
+    expect(row.text, `${i} raw quote text`).toBe(UNBROKEN_PITCH);
+    expect(row.described, `${i} described by quote`).toBe(true);
+    expect(row.inline, `${i} quote outside radio`).toBe(false);
+    expect(row.quote, `${i} quote box`).not.toBeNull();
+    expect(row.quote!.left, `${i} quote beside card`).toBeGreaterThanOrEqual(row.card.right - 0.5);
+    expect(row.quote!.left, `${i} quote inside viewport left`).toBeGreaterThanOrEqual(0);
+    expect(row.quote!.right, `${i} quote inside viewport right`).toBeLessThanOrEqual(row.innerWidth + 0.5);
+    expect(row.quoteOverflow, `${i} quote overflow`).toBe(false);
+    expect(row.quote!.top, `${i} quote shares row band`).toBeLessThan(row.card.bottom);
+    expect(row.card.top, `${i} card shares row band`).toBeLessThan(row.quote!.bottom);
+    expect(row.card.bottom - row.card.top, `${i} card height`).toBeGreaterThanOrEqual(44);
+  }
+  expect(beside[0]!.scrollWidth, "no sideways scroll at 390").toBeLessThanOrEqual(beside[0]!.innerWidth);
+
+  const waiting = others[0]!;
+  await top(waiting);
+  await expect(waiting.locator(WAIT_ROWS)).toHaveCount(5);
+  const waitRows = await measure(waiting, WAIT_ROWS);
+  expect(waitRows).toHaveLength(5);
+  for (const [i, row] of waitRows.entries()) {
+    expect(row.tag, `${i} waiting quote element`).toBe("Q");
+    expect(row.text, `${i} waiting raw quote text`).toBe(UNBROKEN_PITCH);
+    expect(row.described, `${i} waiting described by quote`).toBe(true);
+    expect(row.inline, `${i} waiting quote outside card`).toBe(false);
+    expect(row.quote!.left, `${i} waiting quote beside card`).toBeGreaterThanOrEqual(row.card.right - 0.5);
+    expect(row.quote!.left, `${i} waiting quote inside viewport left`).toBeGreaterThanOrEqual(0);
+    expect(row.quote!.right, `${i} waiting quote inside viewport right`).toBeLessThanOrEqual(row.innerWidth + 0.5);
+    expect(row.quoteOverflow, `${i} waiting quote overflow`).toBe(false);
+    expect(row.quote!.top, `${i} waiting quote shares row band`).toBeLessThan(row.card.bottom);
+    expect(row.card.top, `${i} waiting card shares row band`).toBeLessThan(row.quote!.bottom);
+  }
+  expect(waitRows[0]!.scrollWidth, "no sideways scroll on judgingWait").toBeLessThanOrEqual(waitRows[0]!.innerWidth);
+
+  await judge.emulateMedia({ reducedMotion: "reduce" });
+  for (const scheme of ["light", "dark"] as const) {
+    await judge.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const shot = testInfo.outputPath(`pitch quote ${scheme} at 390x844.png`);
+    await judge.screenshot({ path: shot });
+    await testInfo.attach(`pitch quote ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+  }
+  await judge.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(judge, "pitch quote judgeReveal at 390x844");
+
+  await judge.setViewportSize({ width: 320, height: 844 });
+  await top(judge);
+  const wrapped = await measure(judge, REVEAL_ROWS);
+  expect(wrapped).toHaveLength(5);
+  for (const [i, row] of wrapped.entries()) {
+    expect(row.quote, `${i} narrow quote box`).not.toBeNull();
+    expect(row.quote!.top, `${i} quote under card`).toBeGreaterThanOrEqual(row.card.bottom - 0.5);
+    expect(row.quote!.right, `${i} narrow quote inside viewport right`).toBeLessThanOrEqual(320.5);
+    expect(row.card.bottom - row.card.top, `${i} narrow card height`).toBeGreaterThanOrEqual(44);
+  }
+  expect(wrapped[0]!.scrollWidth, "no sideways scroll at 320").toBeLessThanOrEqual(320);
 });
 
 test("E2 at 390x844 with 10 seats, at least 4 of 9 plays sit above the bar at scroll 0 and each scrolls above it", async ({ page, device }) => {

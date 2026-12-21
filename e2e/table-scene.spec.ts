@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { Avatar } from "../apps/web/src/table/Avatar";
 import { SHAPES, spriteFor, type Shape } from "../apps/web/src/table/sprite";
 import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
-import { reachHand } from "./support/fold";
+import { reachHand, reachJudging } from "./support/fold";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
 import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
@@ -88,11 +88,11 @@ test("the writing scene's seat counts and meters fit and pass axe in both scheme
   await scan(page, "writing on the table");
 });
 
-// E1 (#161, amended #181; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab stop,
-// arrows move focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits
-// in the bottom third, a pointerdown on a card is not prevented and moves nothing, and a played seat says Played with its card in
-// the seat-less pool and no face-down marker on the seat.
-test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows Played with a pool card and no seat marker", async ({ page, device }, testInfo) => {
+// E1 (#161, amended #181 and #238; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab
+// stop, arrows move focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits
+// in the bottom third, a pointerdown on a card is not prevented and moves nothing, and a played seat says Played with its own play
+// face-up in the seat-less pool, the Yours tag, and no face-down marker on the seat.
+test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows Played with its own face-up pool card and no seat marker", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -145,12 +145,14 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   await expect(keyboard.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   await expect(keyboard.getByRole("radio")).toHaveCount(0);
   await expect(keyboard.getByText(/^You played:/)).toHaveCount(1);
-  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-caption]")).toHaveText("Played");
+  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-caption]")).toHaveText("✓ Played");
   await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-facedown]")).toHaveCount(0);
   await expect(keyboard.locator("[data-facedown]")).toHaveCount(0);
   await expect(keyboard.locator("[data-area='pool'] [data-pool-card]")).toHaveCount(1);
-  await expect(keyboard.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(1);
-  await expect(keyboard.locator("[data-area='pool'] [data-pool-card]")).toHaveText("");
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-card][data-pool-own]")).toHaveCount(1);
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(0);
+  await expect(keyboard.locator("[data-area='pool'] [data-pool-own]")).toHaveText("");
+  await expect(keyboard.locator("[data-area='pool'] [data-yours]")).toHaveText("Yours");
   expect(await keyboard.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   // Seat B: pointer, no pitch. A pointerdown on a card is not prevented and moves nothing.
@@ -325,11 +327,14 @@ test("reduced motion keeps thinking and played-waiting poses as still frames wit
   await actor!.getByRole("button", { name: /^Play "/ }).click();
   await expect(actor!.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   const me = actor!.locator("[data-viewer]");
-  await expect(me.locator("[data-caption]")).toHaveText("Played");
+  await expect(me.locator("[data-caption]")).toHaveText("✓ Played");
   await expect(me.locator("[data-avatar]")).toHaveAttribute("data-loop", "still");
   await expect(me.locator("[data-avatar]")).toHaveAttribute("data-pose", "waiting");
   await expect(me.locator("[data-avatar] [data-pose-accent='arms']")).toHaveCount(1);
-  await expect(actor!.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(1);
+  await expect(actor!.locator("[data-area='pool'] [data-pool-card][data-pool-own]")).toHaveCount(1);
+  await expect(actor!.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(0);
+  await expect(actor!.locator("[data-area='pool'] [data-pool-own]")).toHaveText("");
+  await expect(actor!.locator("[data-area='pool'] [data-yours]")).toHaveText("Yours");
   await expect(actor!.locator(".avatar-toss")).toHaveCount(0);
   await expect(actor!.locator("[data-flight='pool']")).toHaveCount(0);
   await expect.poll(() => actor!.evaluate(() => document.getAnimations().length)).toBe(0);
@@ -1347,6 +1352,158 @@ test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with f
   await assertFaceUpPoolAt390x844(page, device, 10, testInfo);
 });
 
+// #238 (LLD 7 sections 7.1a, 7.2 and 11.3): on Submitted at 390x844, the viewer's own play is the one face-up text-free red
+// shape with the Yours tag at its submittedBy slot, every other play is an identical back, and the callout carries the full
+// note with the You played: prefix. N=4 full is the tightest open-round state (2 submitted incl. viewer, 1 back); N=10
+// compact has 8 submitted incl. viewer (7 backs) and one non-judge still choosing. All pool cards and the tag stay inside the
+// pool area and table box, clear of every seat; light/dark screenshots and pool close-ups attach, axe passes both schemes.
+async function assertSubmittedOwnPlayAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
+  const others: Page[] = [];
+  for (const name of names) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  const pages = [page, ...others];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", ...names]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  const players: Page[] = [];
+  for (const p of pages) if (await p.locator('[data-screen="hand"]').isVisible()) players.push(p);
+  expect(players, `N=${n} non-judge seats`).toHaveLength(n - 1);
+  const viewerIndex = n - 3;
+  const viewer = players[viewerIndex]!;
+  const remaining = players[viewerIndex + 1]!;
+  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
+  const playFirst = async (p: Page) => {
+    await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+    await p.getByRole("button", { name: /^Play "/ }).click();
+    await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  };
+  for (const p of players.slice(0, viewerIndex)) await playFirst(p);
+  await playFirst(viewer);
+  await expect(remaining.locator('[data-screen="hand"]')).toBeVisible();
+  await expect(viewer.locator("[data-area='pool'] [data-pool-card]")).toHaveCount(n - 2, { timeout: 30_000 });
+  await expect(viewer.locator("[data-area='pool'] [data-pool-own]")).toHaveCount(1);
+  await expect(viewer.locator("[data-area='pool'] [data-yours]")).toHaveText("Yours");
+  await expect(viewer.locator("[data-area='pool'] [data-pool-own]")).toHaveText("");
+  const noteLocator = viewer.locator("[data-screen] [data-submitted-note]");
+  await expect(noteLocator).toHaveText(/^You played: \u201cRed card \d+\u201d\. The judge sees plays in a shuffled order, with no names\.$/);
+  const playedText = /^You played: \u201c(.+)\u201d\./.exec((await noteLocator.textContent()) ?? "")?.[1] ?? "";
+  expect(playedText).toMatch(/^Red card \d+$/);
+  await settled(viewer);
+  await viewer.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const read = await viewer.evaluate(() => {
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const poolEl = document.querySelector<HTMLElement>("[data-area='pool']")!;
+    const feltEl = document.querySelector<HTMLElement>("[data-felt]")!;
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+    const own = document.querySelector<HTMLElement>("[data-area='pool'] [data-pool-own]")!;
+    const tag = document.querySelector<HTMLElement>("[data-area='pool'] [data-yours]")!;
+    return {
+      pool: box(poolEl),
+      felt: box(feltEl),
+      seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
+      cards: cards.map((c) => ({
+        own: c.hasAttribute("data-pool-own"),
+        faceDown: c.hasAttribute("data-pool-facedown"),
+        text: c.textContent ?? "",
+        classes: c.className,
+        box: box(c),
+        leak: c.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a)),
+      })),
+      own: { box: box(own), text: own.textContent ?? "", marks: [...own.children].map((m) => ({ text: m.textContent ?? "", ariaHidden: m.getAttribute("aria-hidden"), box: box(m) })) },
+      tag: { text: tag.textContent ?? "", box: box(tag), display: getComputedStyle(tag).display, visibility: getComputedStyle(tag).visibility },
+      feltText: feltEl.textContent ?? "",
+      feltHidden: feltEl.getAttribute("aria-hidden"),
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  const inside = (a: typeof read.pool, b: typeof read.pool, tol = 1) => a.left >= b.left - tol && a.top >= b.top - tol && a.right <= b.right + tol && a.bottom <= b.bottom + tol;
+  const overlap = (a: typeof read.pool, b: typeof read.pool) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  expect(read.cards, `N=${n} pool card count`).toHaveLength(n - 2);
+  expect(read.cards.filter((c) => c.own), `N=${n} one own card`).toHaveLength(1);
+  expect(read.cards.filter((c) => c.faceDown), `N=${n} backs`).toHaveLength(n - 3);
+  const ownCard = read.cards.find((c) => c.own)!;
+  expect(read.own.text, `N=${n} own card text-free`).toBe("");
+  expect(ownCard.faceDown, `N=${n} own is not face-down`).toBe(false);
+  expect(read.own.marks, `N=${n} own empty mark`).toHaveLength(1);
+  expect(read.own.marks[0]!.text, `N=${n} own mark text`).toBe("");
+  expect(read.own.marks[0]!.ariaHidden, `N=${n} own mark hidden`).toBe("true");
+  expect(read.own.marks[0]!.box.width * read.own.marks[0]!.box.height, `N=${n} own mark visible`).toBeGreaterThan(0);
+  expect(read.tag.text, `N=${n} Yours tag`).toBe("Yours");
+  expect(read.tag.display, `N=${n} tag displayed`).not.toBe("none");
+  expect(read.tag.visibility, `N=${n} tag visible`).toBe("visible");
+  expect(read.tag.box.width * read.tag.box.height, `N=${n} tag box visible`).toBeGreaterThan(0);
+  const backs = read.cards.filter((c) => !c.own);
+  for (const back of backs) {
+    expect(back.text, `N=${n} back text`).toBe("");
+    expect(back.classes, `N=${n} identical back`).toBe(backs[0]!.classes);
+  }
+  for (const card of read.cards) {
+    expect(card.text, `N=${n} pool card text`).toBe("");
+    expect(card.leak, `N=${n} pool card leak`).toEqual([]);
+    expect(card.box.left, `N=${n} card inside pool left`).toBeGreaterThanOrEqual(read.pool.left - 1);
+    expect(card.box.top, `N=${n} card inside pool top`).toBeGreaterThanOrEqual(read.pool.top - 1);
+    expect(card.box.right, `N=${n} card inside pool right`).toBeLessThanOrEqual(read.pool.right + 1);
+    expect(card.box.bottom, `N=${n} card inside pool bottom`).toBeLessThanOrEqual(read.pool.bottom + 1);
+    expect(card.box.left, `N=${n} card inside table left`).toBeGreaterThanOrEqual(read.felt.left - 1);
+    expect(card.box.right, `N=${n} card inside table right`).toBeLessThanOrEqual(read.felt.right + 1);
+    expect(card.box.top, `N=${n} card inside table top`).toBeGreaterThanOrEqual(read.felt.top - 1);
+    expect(card.box.bottom, `N=${n} card inside table bottom`).toBeLessThanOrEqual(read.felt.bottom + 1);
+  }
+  expect(inside(read.own.box, read.pool), `N=${n} own card inside pool`).toBe(true);
+  expect(inside(read.own.box, read.felt), `N=${n} own card inside table`).toBe(true);
+  expect(inside(read.tag.box, read.pool), `N=${n} Yours tag inside pool`).toBe(true);
+  expect(inside(read.tag.box, read.felt), `N=${n} Yours tag inside table`).toBe(true);
+  for (const seat of read.seats) {
+    expect(overlap(read.own.box, seat), `N=${n} own card clears seat`).toBe(false);
+    expect(overlap(read.tag.box, seat), `N=${n} Yours tag clears seat`).toBe(false);
+  }
+  expect(read.own.box.width, `N=${n} own card width`).toBeCloseTo(24, 0);
+  expect(read.own.box.height, `N=${n} own card height`).toBeCloseTo(36, 0);
+  expect(read.pool.height, `N=${n} pool height`).toBeCloseTo(36, 0);
+  expect(read.feltText, `N=${n} no play text on felt`).not.toContain(playedText);
+  expect(read.feltText, `N=${n} Yours tag on felt`).toContain("Yours");
+  expect(read.feltHidden, `N=${n} felt aria-hidden`).toBe("true");
+  expect(read.scrollWidth, `N=${n} no sideways scroll`).toBeLessThanOrEqual(read.innerWidth);
+  for (const scheme of ["light", "dark"] as const) {
+    await viewer.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    const shot = testInfo.outputPath(`submitted-own-${n}-${scheme}-390x844.png`);
+    await viewer.screenshot({ path: shot });
+    await testInfo.attach(`submitted own play ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+    const closeup = testInfo.outputPath(`submitted-own-${n}-${scheme}-closeup.png`);
+    await viewer.locator("[data-area='pool']").screenshot({ path: closeup });
+    await testInfo.attach(`submitted own pool ${n} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
+  }
+  await viewer.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(viewer, `submitted own play N=${n} at 390x844`);
+}
+
+test("submitted own play is face-up with a Yours tag at 390x844 for N=4 full, screenshots and axe (#238)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(300_000);
+  await assertSubmittedOwnPlayAt390x844(page, device, 4, testInfo);
+});
+
+test("submitted own play is face-up with a Yours tag at 390x844 for N=10 compact, screenshots and axe (#238)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(420_000);
+  await assertSubmittedOwnPlayAt390x844(page, device, 10, testInfo);
+});
+
 // #198 (LLD 7 sections 7.1a, 9.1 and 11.3): the winning result card at 390x844 after a real judge pick renders the full
 // 80-codepoint winning word wrapped inside its density-specific box, centred on the pool on both axes, clear of every seat
 // and inside the table box. A normal-motion run records the 500 ms translateY winnerLift WAAPI call on [data-result-card]
@@ -1642,6 +1799,218 @@ test("the six avatar shapes read at both tile sizes in light and dark, with scre
   await scan(page, "avatar shapes at both tile sizes");
 });
 
+// #222 (LLD 7 sections 7.1a Judge and Two densities, 11.2): the viewer/judge ring is the animated avatar tile's own 2 px
+// border, so it moves with the sprite, at both densities. Computed colours are read under reduced motion; the animation
+// target is checked in normal motion by a separate case below. Written red at the base (the ring was a ::after pseudo-element
+// on [data-seat-tile] and the compact plate carried an outer ring and coloured border); Chromium is the slice gate.
+type RingRead = {
+  tokens: { viewer: string; judge: string; frame: string; muted: string };
+  seats: Array<{
+    viewer: boolean;
+    spotlight: boolean;
+    density: string;
+    avatarBorder: string;
+    avatarBorderWidth: string;
+    avatarClasses: string[];
+    tileAfterContent: string;
+    tileAfterShadow: string;
+    tileClasses: string[];
+    liBorder: string;
+    liClasses: string[];
+  }>;
+};
+
+async function readAvatarRings(p: Page): Promise<RingRead> {
+  return p.evaluate(() => {
+    const resolved = (token: string): string => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--color-${token})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+    return {
+      tokens: { viewer: resolved("ring-v"), judge: resolved("ring-j"), frame: resolved("tile-frame"), muted: resolved("muted") },
+      seats: seats.map((li) => {
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        const tile = li.querySelector<HTMLElement>("[data-seat-tile]")!;
+        const avatarStyle = getComputedStyle(avatar);
+        const tileAfter = getComputedStyle(tile, "::after");
+        return {
+          viewer: li.hasAttribute("data-viewer"),
+          spotlight: li.getAttribute("data-spotlight") === "judge",
+          density: li.dataset["density"] ?? "",
+          avatarBorder: avatarStyle.borderTopColor,
+          avatarBorderWidth: avatarStyle.borderTopWidth,
+          avatarClasses: avatar.className.split(/\s+/),
+          tileAfterContent: tileAfter.content,
+          tileAfterShadow: tileAfter.boxShadow,
+          tileClasses: tile.className.split(/\s+/),
+          liBorder: getComputedStyle(li).borderTopColor,
+          liClasses: li.className.split(/\s+/),
+        };
+      }),
+    };
+  });
+}
+
+function expectAvatarRings(read: RingRead, density: "full" | "compact", label: string): void {
+  expect(read.seats.length, `${label} seats`).toBeGreaterThanOrEqual(density === "full" ? 3 : 6);
+  let viewers = 0;
+  let judges = 0;
+  let ordinary = 0;
+  for (const seat of read.seats) {
+    expect(seat.density, `${label} density`).toBe(density);
+    expect(seat.avatarBorderWidth, `${label} border width`).toBe("2px");
+    for (const banned of ["ring-v", "ring-j", "ring-2", "ring-focus", "ring-fg", "border-ring-v", "border-ring-j"]) {
+      expect(seat.tileClasses, `${label} tile ${banned}`).not.toContain(banned);
+      expect(seat.liClasses, `${label} plate ${banned}`).not.toContain(banned);
+    }
+    expect(seat.tileAfterContent, `${label} tile ::after content`).toBe("none");
+    expect(seat.tileAfterShadow, `${label} tile ::after box-shadow`).toBe("none");
+    if (seat.viewer) {
+      viewers++;
+      expect(seat.avatarClasses, `${label} viewer class`).toContain("border-ring-v");
+      expect(seat.avatarClasses, `${label} viewer frame`).not.toContain("border-tile-frame");
+      expect(seat.avatarBorder, `${label} viewer border`).toBe(read.tokens.viewer);
+    } else if (seat.spotlight) {
+      judges++;
+      expect(seat.avatarClasses, `${label} judge class`).toContain("border-ring-j");
+      expect(seat.avatarClasses, `${label} judge frame`).not.toContain("border-tile-frame");
+      expect(seat.avatarBorder, `${label} judge border`).toBe(read.tokens.judge);
+    } else {
+      ordinary++;
+      expect(seat.avatarClasses, `${label} ordinary class`).toContain("border-tile-frame");
+      expect(seat.avatarClasses, `${label} ordinary viewer ring`).not.toContain("border-ring-v");
+      expect(seat.avatarClasses, `${label} ordinary judge ring`).not.toContain("border-ring-j");
+      expect(seat.avatarBorder, `${label} ordinary border`).toBe(read.tokens.frame);
+    }
+    if (density === "compact") {
+      expect(seat.liClasses, `${label} compact plate border-muted`).toContain("border-muted");
+      for (const banned of ["border-focus", "border-fg"]) expect(seat.liClasses, `${label} compact plate ${banned}`).not.toContain(banned);
+      expect(seat.liBorder, `${label} compact plate border colour`).toBe(read.tokens.muted);
+    }
+  }
+  expect([label, viewers, judges], `${label} one viewer and one judge`).toEqual([label, 1, 1]);
+  expect(ordinary, `${label} ordinary seats`).toBeGreaterThan(0);
+}
+
+async function checkAvatarRingDensity(
+  page: Page,
+  device: () => Promise<Page>,
+  n: 4 | 6,
+  viewport: { width: number; height: number },
+): Promise<void> {
+  const { others } = await reachJudging(page, device, n, viewport);
+  const viewer = others[0]!;
+  await viewer.emulateMedia({ reducedMotion: "reduce" });
+  await settled(viewer);
+  for (const scheme of ["light", "dark"] as const) {
+    await viewer.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    expectAvatarRings(await readAvatarRings(viewer), n === 4 ? "full" : "compact", `N=${n} ${scheme}`);
+  }
+  await viewer.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(viewer, `avatar ring borders N=${n}`);
+}
+
+test("R2 avatar ring border at full density in light and dark with axe (#222)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  const viewport = testInfo.project.name === "desktop" ? { width: 1280, height: 720 } : { width: 390, height: 844 };
+  await checkAvatarRingDensity(page, device, 4, viewport);
+});
+
+test("R2 avatar ring border at compact density in light and dark with axe (#222)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  const viewport = testInfo.project.name === "desktop" ? { width: 1280, height: 720 } : { width: 390, height: 844 };
+  await checkAvatarRingDensity(page, device, 6, viewport);
+});
+
+async function reachAvatarLobby(p: Page, device: () => Promise<Page>, n: 4 | 6): Promise<void> {
+  await signInAsHost(p);
+  const game = await createGame(p, "Maya", { target: 2 });
+  for (let i = 1; i < n; i++) await joinByCode(await device(), game.code, `P${i}`);
+  await expectPlayers(p, ["Maya", ...Array.from({ length: n - 1 }, (_, i) => `P${i + 1}`)]);
+}
+
+async function checkAnimatedRingTarget(p: Page, n: 4 | 6, label: string): Promise<void> {
+  await expect(p.locator("ol[aria-label='Seats at the table'] > li[data-seat]")).toHaveCount(n, { timeout: 30_000 });
+  await expect
+    .poll(() => p.evaluate(() => {
+      const avatars = [...document.querySelectorAll<HTMLElement>("[data-avatar]")];
+      return avatars.length > 0 && avatars.every((el) => el.getAnimations().length > 0);
+    }), { timeout: 10_000 })
+    .toBe(true);
+  const read = await p.evaluate(() => {
+    const resolved = (token: string): string => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--color-${token})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+    return {
+      tokens: { viewer: resolved("ring-v"), frame: resolved("tile-frame") },
+      seats: seats.map((li) => {
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        return {
+          viewer: li.hasAttribute("data-viewer"),
+          classes: avatar.className.split(/\s+/),
+          loop: avatar.getAttribute("data-loop"),
+          border: getComputedStyle(avatar).borderTopColor,
+          animations: avatar.getAnimations().map((animation) => animation.effect instanceof KeyframeEffect && animation.effect.target === avatar),
+        };
+      }),
+    };
+  });
+  const loopClassFor: Record<string, RegExp> = {
+    idle: /^avatar-idle$/,
+    writing: /^avatar-writing$/,
+    thinking: /^avatar-think$/,
+    bored: /^avatar-bored-.+$/,
+    impatient: /^avatar-impatient$/,
+    toss: /^avatar-toss$/,
+  };
+  const animatedLoop = /^avatar-(idle|writing|think|bored-.+|impatient|toss)$/;
+  let viewers = 0;
+  let ordinary = 0;
+  for (const seat of read.seats) {
+    const loopClasses = seat.classes.filter((c) => animatedLoop.test(c));
+    expect(loopClasses.length, `${label} animated loop class (${seat.loop}: ${seat.classes.join(" ")})`).toBe(1);
+    if (seat.loop !== null && seat.loop in loopClassFor) {
+      expect(loopClasses[0], `${label} loop class matches data-loop=${seat.loop}`).toMatch(loopClassFor[seat.loop]!);
+    }
+    expect(seat.classes, `${label} tile class`).toContain("avatar-tile");
+    expect(seat.animations.length, `${label} animations`).toBeGreaterThan(0);
+    expect(seat.animations.every(Boolean), `${label} animation target is the avatar`).toBe(true);
+    if (seat.viewer) {
+      viewers++;
+      expect(seat.classes, `${label} viewer ring`).toContain("border-ring-v");
+      expect(seat.border, `${label} viewer border`).toBe(read.tokens.viewer);
+    } else {
+      ordinary++;
+      expect(seat.classes, `${label} ordinary frame`).toContain("border-tile-frame");
+      expect(seat.border, `${label} ordinary border`).toBe(read.tokens.frame);
+    }
+  }
+  expect([label, viewers > 0, ordinary > 0], `${label} viewer and ordinary seats`).toEqual([label, true, true]);
+}
+
+test("R2 the avatar ring border moves with the animated avatar at both densities (#222)", async ({ page, device }) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await reachAvatarLobby(page, device, 4);
+  await checkAnimatedRingTarget(page, 4, "full N=4");
+  const compactHost = await device();
+  await reachAvatarLobby(compactHost, device, 6);
+  await checkAnimatedRingTarget(compactHost, 6, "compact N=6");
+});
+
 // #241 (LLD 7 section 7.1a): round 1's winning card clears RESULT_TOAST_MS after it is first drawn, so the round 2 hand screen at
 // 390x844 shows the new green card over an empty pool. Written red at the base (the card stayed until the first play).
 test("round 2 at 390x844 shows only the new green card over an empty pool (#241)", async ({ page, device }, testInfo) => {
@@ -1686,4 +2055,221 @@ test("round 2 at 390x844 shows only the new green card over an empty pool (#241)
     await expect(p.locator("[data-layer='result']")).toHaveAttribute("data-active", "false");
     await expect(p.locator("[data-pool-card]")).toHaveCount(0);
   }
+});
+
+// #230 M5 (LLD 7 section 7.1a): 390x844 N=4 with the viewer (host) also Leader and Judge in one round. The host's unique
+// public pitch lets the judge pick her card in every round she does not judge, so she stays the top scorer and reaches
+// Judge+Leader+Host on her next turn (at most round 5; target 10 so the game stays live regardless of the random first
+// judge). One non-judge plays so the played marker is on a seat during SUBMITTING. Then: all three chips
+// visible on the one full seat and clear of the felt's 4 px edge border, judge caption "Judging", played marker on both
+// densities' shared condition (outline ring-v layer + visible check), viewer plate computed bg-seat-you + fg, #222 avatar
+// rings intact, no sideways scroll, light/dark screenshots and axe in both schemes.
+test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker and viewer tint at 390x844 in light and dark (#230)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(420_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 10 });
+  const others: Page[] = [];
+  for (const name of ["Ana", "Sam", "Lee"]) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  const pages = [page, ...others];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+
+  let targetReached = false;
+  for (let round = 1; round <= 6 && !targetReached; round++) {
+    let judge: Page | undefined;
+    for (const p of pages) if (await p.locator('[data-screen="judgeWait"]').isVisible().catch(() => false)) { judge = p; break; }
+    expect(judge, `round ${round} judge`).toBeDefined();
+    const judgePage = judge!;
+    if (judgePage === page) {
+      // Host judges: she already leads only if her score is non-zero and no other seat is above her (ties still earn Leader).
+      const seatScores = await page.locator("ol[aria-label='Seats at the table'] > li[data-seat]").evaluateAll((seats) =>
+        seats.map((li) => ({
+          viewer: li.hasAttribute("data-viewer"),
+          score: Number((li.querySelector("[data-score]")?.textContent ?? "").replace(/\D/g, "")),
+        })),
+      );
+      const hostScore = seatScores.find((s) => s.viewer)?.score ?? 0;
+      const top = Math.max(...seatScores.map((s) => s.score));
+      if (hostScore > 0 && hostScore === top) {
+        targetReached = true;
+        break;
+      }
+    }
+    // The host's card wins every round she does not judge, so she stays the top scorer into her next judging turn.
+    const pickHost = judgePage !== page;
+    for (const p of pages) {
+      if (p === judgePage) continue;
+      await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+      await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+      if (p === page && pickHost) await p.getByLabel(/^pitch/i).fill("host pick");
+      await p.getByRole("button", { name: /^Play "/ }).click();
+      await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    }
+    await expect(judgePage.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
+    const rows = judgePage.locator('[data-screen="judgeReveal"] [role="radio"]');
+    await expect(rows).toHaveCount(3);
+    // The reveal is anonymous: the host's own unique pitch is the sibling [data-pitch] quote beside its radio, so the
+    // judge picks the row whose quote reads "host pick" and can make Maya the Leader.
+    const hostPick = judgePage.locator('[data-screen="judgeReveal"] [data-pitch]').filter({ hasText: "host pick" });
+    if (pickHost) await expect(hostPick).toHaveCount(1);
+    const card = pickHost ? hostPick.locator("..").locator('[role="radio"]') : rows.first();
+    if (pickHost) await expect(card).toHaveCount(1);
+    await expect(card).toBeEnabled({ timeout: 30_000 });
+    await card.click();
+    const pick = judgePage.getByRole("button", { name: /^Pick "/ });
+    await expect(pick).toBeEnabled({ timeout: 30_000 });
+    await pick.click();
+    for (const p of pages) {
+      await expect(p.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
+      await dismissResult(p);
+    }
+    for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  }
+  expect(targetReached, "host became judge while leading within 6 rounds").toBe(true);
+
+  // The host (viewer) is the judge this round; one non-judge plays so the round stays SUBMITTING and shows the played marker.
+  const actor = others[0]!;
+  await expect(actor.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+  await actor.locator('[data-screen="hand"] [role="radio"]').first().click();
+  await actor.getByRole("button", { name: /^Play "/ }).click();
+  await expect(actor.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  // Wait for the host's view to receive the submission: the actor's submitted screen and the seat count (already 4) do not
+  // prove the host got the new view, and readScheme reads r.played from the host DOM.
+  await expect(page.locator("ol[aria-label='Seats at the table'] [data-seat] [data-outline]")).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^✓ Played$/ })).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(4);
+  await settled(page);
+
+  const readScheme = (theme: "light" | "dark") =>
+    page.evaluate((scheme) => {
+      document.documentElement.dataset["theme"] = scheme;
+      const resolved = (token: string): string => {
+        const probe = document.createElement("span");
+        probe.style.color = `var(--color-${token})`;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      };
+      const rectOf = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const host = document.querySelector<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-viewer]");
+      const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+      const felt = document.querySelector<HTMLElement>("[data-felt]")!;
+      if (host === null) return null;
+      const plate = host.querySelector<HTMLElement>("[data-seat-name]")!.parentElement!;
+      const score = host.querySelector<HTMLElement>("[data-score]")!;
+      const avatar = host.querySelector<HTMLElement>("[data-avatar]")!;
+      const tile = host.querySelector<HTMLElement>("[data-seat-tile]")!;
+      const badges = [...host.querySelectorAll<HTMLElement>("[data-badge]")].map((b) => ({
+        kind: b.getAttribute("data-badge") ?? "",
+        text: b.textContent ?? "",
+        box: rectOf(b),
+      }));
+      const played = seats.filter((li) => li.querySelector("[data-outline]") !== null);
+      const playedInfo = played.map((li) => {
+        const outline = li.querySelector<HTMLElement>("[data-outline]")!;
+        const playedAvatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        return {
+          density: li.dataset["density"] ?? "",
+          isViewer: li.hasAttribute("data-viewer"),
+          outlineClasses: outline.className.split(/\s+/),
+          outlineShadow: getComputedStyle(outline).boxShadow,
+          outlineBox: rectOf(outline),
+          tileContainsOutline: li.querySelector<HTMLElement>("[data-seat-tile]")!.contains(outline),
+          avatarClasses: playedAvatar.className.split(/\s+/),
+          caption: li.querySelector<HTMLElement>("[data-caption]")?.textContent ?? "",
+          glyph: li.querySelector<HTMLElement>("[data-caption] span[aria-hidden='true']")?.textContent ?? "",
+        };
+      });
+      return {
+        tokens: { seatYou: resolved("seat-you"), fg: resolved("fg"), ringV: resolved("ring-v"), seat: resolved("seat"), frame: resolved("tile-frame") },
+        felt: rectOf(felt),
+        host: {
+          box: rectOf(host),
+          badges,
+          caption: host.querySelector<HTMLElement>("[data-caption]")?.textContent ?? "",
+          plateClasses: plate.className.split(/\s+/),
+          plateBg: getComputedStyle(plate).backgroundColor,
+          plateColor: getComputedStyle(plate).color,
+          scoreClasses: score.className.split(/\s+/),
+          scoreColor: getComputedStyle(score).color,
+          avatarClasses: avatar.className.split(/\s+/),
+          avatarBorder: getComputedStyle(avatar).borderTopColor,
+          tileClasses: tile.className.split(/\s+/),
+          spotlight: host.getAttribute("data-spotlight"),
+        },
+        played: playedInfo,
+        seatCount: seats.length,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      };
+    }, theme);
+
+  for (const scheme of ["light", "dark"] as const) {
+    const read = await readScheme(scheme);
+    expect(read, `${scheme} host seat`).not.toBeNull();
+    const r = read!;
+    expect(r.seatCount, `${scheme} N=4 seats`).toBe(4);
+    expect(r.scrollWidth, `${scheme} no sideways scroll`).toBeLessThanOrEqual(r.innerWidth);
+    const hostBadges = [...r.host.badges].sort((a, b) => a.kind.localeCompare(b.kind));
+    expect(hostBadges.map((b) => [b.kind, b.text]), `${scheme} Judge, Leader and Host chips`).toEqual([
+      ["host", "Host"], ["judge", "Judge"], ["leader", "Leader"],
+    ]);
+    for (const badge of hostBadges) expect(badge.box.width > 0 && badge.box.height > 0, `${scheme} ${badge.kind} chip visible`).toBe(true);
+    // #230 M4/M5: the two-row badge block clears the felt's 4 px edge border (the inner edge at felt bottom - 4) at 390x844 N=4.
+    const chipsBottom = Math.max(...hostBadges.map((b) => b.box.bottom));
+    const feltInnerEdge = r.felt.bottom - 4;
+    expect(chipsBottom, `${scheme} chips clear the felt rim (chips ${chipsBottom}, edge ${feltInnerEdge})`).toBeLessThanOrEqual(feltInnerEdge - 0.5);
+    expect(feltInnerEdge - chipsBottom, `${scheme} chip clearance`).toBeGreaterThanOrEqual(4.5);
+    expect(r.host.box.width, `${scheme} outer seat width`).toBeLessThanOrEqual(80.5);
+    expect(r.host.box.height, `${scheme} outer seat height`).toBeCloseTo(120, 0);
+    expect(r.host.spotlight, `${scheme} viewer judge spotlight`).toBe("judge");
+    expect(r.host.caption, `${scheme} judge caption`).toBe("Judging");
+    // Viewer plate tint (M3): scheme-aware background and fg text on plate and score.
+    expect(r.host.plateClasses, `${scheme} viewer plate tint`).toContain("bg-seat-you");
+    expect(r.host.plateClasses, `${scheme} viewer plate text`).toContain("text-fg");
+    expect(r.host.plateBg, `${scheme} computed seat-you`).toBe(r.tokens.seatYou);
+    expect(r.host.plateColor, `${scheme} computed fg`).toBe(r.tokens.fg);
+    expect(r.host.scoreClasses, `${scheme} score fg`).toContain("text-fg");
+    expect(r.host.scoreClasses, `${scheme} score not muted`).not.toContain("text-muted");
+    expect(r.host.scoreColor, `${scheme} score colour`).toBe(r.tokens.fg);
+    // #222 rings unchanged: viewer wins on the judge seat's avatar border; the tile wrapper has no ring class.
+    expect(r.host.avatarClasses, `${scheme} viewer avatar ring`).toContain("border-ring-v");
+    expect(r.host.avatarClasses, `${scheme} viewer avatar not judge ring`).not.toContain("border-ring-j");
+    expect(r.host.avatarBorder, `${scheme} viewer border colour`).toBe(r.tokens.ringV);
+    expect(r.host.tileClasses, `${scheme} tile wrapper no ring`).not.toContain("ring-v");
+    expect(r.host.tileClasses, `${scheme} tile wrapper no wrapper ring`).not.toContain("ring-2");
+    // Played marker at full density (M2): one separate tile outline layer with ring-v and a visible check glyph.
+    expect(r.played, `${scheme} played seats`).toHaveLength(1);
+    const played = r.played[0]!;
+    expect(played.density, `${scheme} played density`).toBe("full");
+    expect(played.isViewer, `${scheme} played is not the host`).toBe(false);
+    expect(played.tileContainsOutline, `${scheme} outline in tile layer`).toBe(true);
+    expect(played.outlineClasses, `${scheme} outline ring-v`).toContain("ring-v");
+    expect(played.outlineClasses, `${scheme} outline ring width`).toContain("ring-2");
+    expect(played.outlineClasses, `${scheme} outline not ring-fg`).not.toContain("ring-fg");
+    expect(played.outlineShadow, `${scheme} outline painted`).not.toBe("none");
+    expect(played.avatarClasses, `${scheme} played avatar keeps tile frame`).toContain("border-tile-frame");
+    expect(played.avatarClasses, `${scheme} played outline not on avatar border`).not.toContain("ring-v");
+    expect(played.caption, `${scheme} played caption`).toBe("✓ Played");
+    expect(played.glyph, `${scheme} played visible glyph`).toBe("✓ ");
+    const shot = testInfo.outputPath(`seat-status-${scheme}-390x844.png`);
+    await page.screenshot({ path: shot });
+    await testInfo.attach(`seat status N=4 ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(page, "seat status N=4 at 390x844");
 });

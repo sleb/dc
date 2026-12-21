@@ -48,19 +48,20 @@ const token = (scheme: Map<string, string>, name: string): string => {
   return value;
 };
 
-/** Text: 4.5:1. Seat text (`fg`, `muted`), badges and captions, the cards and the error line. */
+/** Text: 4.5:1. Seat text (`fg`, `muted`), the viewer plate (`fg` on `seat-you`), badges and captions, the cards and the error line. */
 const TEXT_PAIRS = [
   ["fg", "bg"], ["muted", "bg"], ["danger", "bg"],
-  ["fg", "seat"], ["muted", "seat"], ["card-red-text", "card-red"], ["card-green-text", "card-green"],
+  ["fg", "seat"], ["muted", "seat"], ["fg", "seat-you"], ["card-red-text", "card-red"], ["card-green-text", "card-green"],
 ] as const;
 /** Non-text: 3:1. Focus, the viewer ring, the judge ring, glyphs and the played outline (`fg`), badge borders (`muted`). */
 const UI_PAIRS = [
   ["focus", "bg"], ["focus", "seat"], ["fg", "seat"], ["muted", "seat"],
   ["card-red-text", "card-red"], ["card-green-text", "card-green"],
   ["tile-frame", "tile"], ["tile-frame", "seat"],
-  // #196 review: the full-seat viewer/judge ring sits over the green felt, so its scheme-aware tokens meet 3:1 against
-  // both the felt backdrop and the tile surface in light and dark.
+  // #196 review, #222: the viewer/judge ring is the avatar tile's own 2 px border, over the green felt (full) or the
+  // compact plate's seat surface, so its scheme-aware tokens meet 3:1 against felt, tile and seat in light and dark.
   ["ring-v", "felt"], ["ring-j", "felt"], ["ring-v", "tile"], ["ring-j", "tile"],
+  ["ring-v", "seat"], ["ring-j", "seat"],
   // #210: the rings also sit over the lighter felt stripe band.
   ["ring-v", "felt-stripe"], ["ring-j", "felt-stripe"],
 ] as const;
@@ -82,6 +83,23 @@ describe("standings HUD band contrast (#207, V3)", () => {
   });
   test("planted low-contrast control: the dark accent on the light band fails 4.5:1", () => {
     expect(contrast("#8fd3a7", token(light, "tile"))).toBeLessThan(4.5);
+  });
+});
+
+// #230 M3/M6: the viewer's name and score plate is tinted with a scheme-aware gold/amber token; fg meets 4.5:1 on it in
+// both schemes, the values are pinned, and a planted dark-fg on the light gold fails.
+describe("viewer plate contrast (#230, M3/M6)", () => {
+  test("the viewer plate accent is scheme-aware: #f5c26b light gold and #8a5514 dark deep amber", () => {
+    expect(light.get("seat-you"), "seat-you light").toBe("#f5c26b");
+    expect(dark.get("seat-you"), "seat-you dark").toBe("#8a5514");
+  });
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${scheme}: fg on seat-you meets 4.5:1`, () => {
+      expect(contrast(token(tokens, "fg"), token(tokens, "seat-you")), `${scheme} fg on seat-you`).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+  test("planted low-contrast control: dark fg on the light gold fails 4.5:1", () => {
+    expect(contrast(token(dark, "fg"), light.get("seat-you")!)).toBeLessThan(4.5);
   });
 });
 
@@ -138,11 +156,12 @@ describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
     }
 
     // The pause dims only the decorative felt surface, the avatars and the played outline. The outline is the one dimmed
-    // state signal, so its 50% composite must still read at 3:1. Text never dims (A7 walks the scene and the felt's green
-    // card; since #197 the pool cards are text-free), so there is no text composite to compute here: the undimmed pairs above are the proof.
+    // state signal, so its 50% composite (ring-v over the seat, #230) must still read at 3:1. Text never dims (A7 walks
+    // the scene and the felt's green card; since #197 the pool cards are text-free), so there is no text composite to
+    // compute here: the undimmed pairs above are the proof.
     test(`${scheme}: the paused played outline still meets 3:1`, () => {
       const seat = token(tokens, "seat");
-      expect(contrast(over(token(tokens, "fg"), seat, 0.5), seat)).toBeGreaterThanOrEqual(3);
+      expect(contrast(over(token(tokens, "ring-v"), seat, 0.5), seat)).toBeGreaterThanOrEqual(3);
     });
   }
 });
