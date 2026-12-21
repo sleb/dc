@@ -23,7 +23,7 @@ export type CardProps = {
   /** A judge-reveal row (#201, #239): a 44 px floor, one line of chrome inline with the text. */
   compact?: boolean;
   /** The quote outside a reveal card (#239) that describes this card, by element id. */
-  describedBy?: string;
+  describedBy?: string | undefined;
   /** Roving tabindex (`ui/roving.ts`): only meaningful on an interactive card. */
   tabIndex?: number;
   onKeyDown?: KeyboardEventHandler;
