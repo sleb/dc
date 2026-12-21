@@ -51,10 +51,10 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
   const caption = seatCaption(seat, base);
   const { talk } = seat;
   const talking = !gone && talk !== null;
+  const marks = compactMarks(seat, base);
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
   // A departed seat owns its committed grey (`opacity-60 grayscale`); a pause never stacks a second opacity on it.
   const dim = dimmed && !gone;
-  const finished = !gone && base === "writing" && seat.status === "ready";
   // The judge spotlight (#164, #222): the seat named by `round.judgeId` while a round is open; the avatar border is the judge ring (the viewer's avatar border keeps the viewer ring).
   const spotlight = !gone && seat.isJudge && (base === "submitting" || base === "judging");
   return (
@@ -71,13 +71,14 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
+        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
       </span>
       <span className="flex w-full items-center justify-between bg-seat px-1 text-[10px]" style={{ height: 16 }}>
         <NameLine seat={seat} nameClass="truncate font-medium" scoreClass="shrink-0 text-muted" />
       </span>
       <div className="flex w-full flex-col" style={{ height: 36, gap: 2 }}>
         <span data-caption {...(talking && { "data-talk": "" })} className="line-clamp-2 h-7 w-full bg-seat py-0.5 text-[10px] leading-3 text-muted">
-          {finished && <span aria-hidden="true">{"\u2713 "}</span>}
+          {marks.check && <span aria-hidden="true">{"\u2713 "}</span>}
           {caption}
         </span>
         {meter !== null && <Meter name={seat.name} meter={meter} h={6} />}
@@ -121,7 +122,7 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
-        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg ${dim ? "opacity-50" : ""}`} />}
+        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char, chip]) => !chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>
       <NameLine seat={seat} nameClass="w-full truncate text-center font-medium" scoreClass="w-full truncate text-center" />
