@@ -26,7 +26,9 @@ async function expectBar(page: Page, want: Expected, at: string): Promise<void> 
     const band = document.querySelector("[data-standings]")!.getBoundingClientRect();
     const screen = document.querySelector("[data-screen]");
     return {
+      barTop: barBox.top,
       barBottom: barBox.bottom,
+      bandBottom: band.bottom,
       barHeight: barBox.height,
       bandTop: band.top,
       h1: document.querySelectorAll("h1").length,
@@ -36,7 +38,10 @@ async function expectBar(page: Page, want: Expected, at: string): Promise<void> 
     };
   });
   const report = `${at}: ${JSON.stringify(read)}`;
-  expect(read.barBottom, `bar above the standings band ${report}`).toBeLessThanOrEqual(read.bandTop + 0.5);
+  // #242: at 844x390 the band spans both columns at the top and the bar sits under it in column 1; elsewhere the bar is above.
+  const size = page.viewportSize()!;
+  if (size.width > size.height && size.height <= 500) expect(read.barTop, `bar under the full-width standings band ${report}`).toBeGreaterThanOrEqual(read.bandBottom - 0.5);
+  else expect(read.barBottom, `bar above the standings band ${report}`).toBeLessThanOrEqual(read.bandTop + 0.5);
   expect(Math.abs(read.barHeight - 44), `bar is one 44 px row ${report}`).toBeLessThanOrEqual(1);
   expect(read.h1, `one h1 on the page ${report}`).toBe(1);
   expect(read.screenH1, `no h1 inside the screen ${report}`).toBe(0);

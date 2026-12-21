@@ -746,8 +746,9 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
   expect(read.bandLeft!).toBeGreaterThanOrEqual(8);
   expect(read.felt).not.toBeNull();
   expect(read.surface).not.toBeNull();
-  expect(Math.abs(read.felt!.width - 360)).toBeLessThanOrEqual(1);
-  expect(Math.abs((read.width - read.felt!.right) - 16), "landscape right gutter").toBeLessThanOrEqual(1);
+  // #242: the 360 px layout box is painted at .911 (327.96 px) about its top centre, so the 16 px scene gutter gains 16 px of centring.
+  expect(Math.abs(read.felt!.width - 328)).toBeLessThanOrEqual(1);
+  expect(Math.abs((read.width - read.felt!.right) - 32), "landscape right gutter").toBeLessThanOrEqual(1);
   for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
     expect(box.left, `${nameOf} left`).toBeGreaterThanOrEqual(8);
     expect(read.width - box.right, `${nameOf} right`).toBeGreaterThanOrEqual(8);
@@ -969,7 +970,7 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
 });
 
 // #206 review (LLD 7 section 7.1a): at 844x390 the Spectating banner sits in its own row in column 1 between the header cell
-// and the screen, clear of both the screen and the table column, and the table top stays at the header cell's top (row 1).
+// and the screen, clear of both the screen and the table column, and the table column spans rows 1 to 3 (the seat list shares its top); since #242 that top is 56 px below the header cell's top, under the band and its clearance.
 test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top keeps row 1", async ({ page, device }, testInfo) => {
   test.skip(testInfo.project.name !== "pixel", "the short-landscape phone check runs on the pixel project");
   test.slow();
@@ -1019,7 +1020,8 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
   expect(read.banner!.right, `banner clear of the table column ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
   expect(read.banner!.right, `banner clear of the seat list ${at}`).toBeLessThanOrEqual(read.seats!.left + 0.5);
   // The dedicated banner row does not move the table column off the top of the grid.
-  expect(Math.abs(read.felt!.top - read.header!.top), `table top stays at the header row ${at}`).toBeLessThanOrEqual(1);
+  // #242: the column starts under the 44 px band plus the 12 px clearance (it was 0 when the band covered column 1 only).
+  expect(Math.abs(read.felt!.top - read.header!.top - 56), `table top is 56 px under the header top ${at}`).toBeLessThanOrEqual(1);
   expect(Math.abs(read.seats!.top - read.felt!.top), `seat list shares the table top ${at}`).toBeLessThanOrEqual(1);
   // The top chrome still shares the strip's 16 px gutter in short landscape (no double padding).
   expect(read.bandLeft, `standings band present ${at}`).not.toBeNull();
