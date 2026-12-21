@@ -480,6 +480,15 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     }
     expect(rowProblems("flex flex-col")).toContain("missing flex/flex-wrap");
     expect(rowProblems("flex flex-wrap w-[137px]")).toContain("arbitrary utility");
+    const quoteStyleProblems = (css: string): string[] => {
+      const problems: string[] = [];
+      if (/\[data-pitch\]|(?:^|[\s,}])q(?:::?[a-z-]+)?\s*[,{]|(?:^|[\s,}])em(?:::?[a-z-]+)?\s*[,{]/.test(css)) problems.push("quote appears in a stylesheet rule");
+      if ([...css.matchAll(/content:\s*([^;]+);/g)].some((m) => m[1]!.trim() !== '""')) problems.push("non-empty content rule");
+      return problems;
+    };
+    expect(quoteStyleProblems(readFileSync(new URL("../styles/index.css", import.meta.url), "utf8"))).toEqual([]);
+    expect(quoteStyleProblems('[data-pitch]::before { content: "“"; }')).toContain("quote appears in a stylesheet rule");
+    expect(quoteStyleProblems('q em::after { content: "”"; }')).toContain("non-empty content rule");
     const files = ["JudgeReveal.tsx", "JudgingWait.tsx"];
     for (const file of files) {
       const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
