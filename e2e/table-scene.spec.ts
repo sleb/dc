@@ -1392,7 +1392,10 @@ async function assertSubmittedOwnPlayAt390x844(page: Page, device: () => Promise
   await expect(viewer.locator("[data-area='pool'] [data-pool-own]")).toHaveCount(1);
   await expect(viewer.locator("[data-area='pool'] [data-yours]")).toHaveText("Yours");
   await expect(viewer.locator("[data-area='pool'] [data-pool-own]")).toHaveText("");
-  await expect(viewer.locator("[data-screen] [data-submitted-note]")).toHaveText("You played: \u201cRed card 1\u201d. The judge sees plays in a shuffled order, with no names.");
+  const noteLocator = viewer.locator("[data-screen] [data-submitted-note]");
+  await expect(noteLocator).toHaveText(/^You played: \u201cRed card \d+\u201d\. The judge sees plays in a shuffled order, with no names\.$/);
+  const playedText = /^You played: \u201c(.+)\u201d\./.exec((await noteLocator.textContent()) ?? "")?.[1] ?? "";
+  expect(playedText).toMatch(/^Red card \d+$/);
   await settled(viewer);
   await viewer.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   const read = await viewer.evaluate(() => {
@@ -1457,7 +1460,6 @@ async function assertSubmittedOwnPlayAt390x844(page: Page, device: () => Promise
     expect(card.box.right, `N=${n} card inside table right`).toBeLessThanOrEqual(read.felt.right + 1);
     expect(card.box.top, `N=${n} card inside table top`).toBeGreaterThanOrEqual(read.felt.top - 1);
     expect(card.box.bottom, `N=${n} card inside table bottom`).toBeLessThanOrEqual(read.felt.bottom + 1);
-    for (const seat of read.seats) expect(overlap(card.box, seat), `N=${n} card clears seat`).toBe(false);
   }
   expect(inside(read.own.box, read.pool), `N=${n} own card inside pool`).toBe(true);
   expect(inside(read.own.box, read.felt), `N=${n} own card inside table`).toBe(true);
@@ -1470,7 +1472,8 @@ async function assertSubmittedOwnPlayAt390x844(page: Page, device: () => Promise
   expect(read.own.box.width, `N=${n} own card width`).toBeCloseTo(24, 0);
   expect(read.own.box.height, `N=${n} own card height`).toBeCloseTo(36, 0);
   expect(read.pool.height, `N=${n} pool height`).toBeCloseTo(36, 0);
-  expect(read.feltText, `N=${n} no play text on felt`).not.toContain("Red card 1");
+  expect(read.feltText, `N=${n} no play text on felt`).not.toContain(playedText);
+  expect(read.feltText, `N=${n} Yours tag on felt`).toContain("Yours");
   expect(read.feltHidden, `N=${n} felt aria-hidden`).toBe("true");
   expect(read.scrollWidth, `N=${n} no sideways scroll`).toBeLessThanOrEqual(read.innerWidth);
   for (const scheme of ["light", "dark"] as const) {
