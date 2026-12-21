@@ -654,7 +654,7 @@ describe("submitted own play and Yours tag source and geometry guards (#238)", (
     const source = poolSource();
     expect(guardOwn(source)).toEqual([]);
     expect(guardOwn(source.replace("own !== null && i === own.index", "false"))).toEqual(expect.arrayContaining(["own index slot", "no own branch"]));
-    expect(guardOwn(source.replace('data-pool-own data-pose="card"', 'data-pool-facedown data-pose="card"'))).toEqual(expect.arrayContaining(["own facedown", "own markup"]));
+    expect(guardOwn(source.replace('data-pool-own data-pose="card"', 'data-pool-own data-pool-facedown data-pose="card"'))).toEqual(expect.arrayContaining(["own facedown", "own markup"]));
     expect(guardOwn(source.replace('{t("card.yours")}', "{own.cardId}"))).toEqual(expect.arrayContaining(["card.yours tag"]));
     expect(guardOwn(source.replace('cards.length === 0 && own === null && faceDown === 0', "cards.length === 0 && faceDown === 0"))).toContain("result drawn needs own null");
     const inlineTagOld = source.replace("density === \"compact\" ? \"px-1 text-[8px]\" : \"px-2 text-[10px]\"", "\"px-2 text-[10px]\"");
