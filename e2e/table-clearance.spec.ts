@@ -37,8 +37,11 @@ async function read(page: Page): Promise<{ header: Named[]; table: Named[]; barH
     const plate = topTile.parentElement!.children[1]!;
     return {
       header: [
-        ...all("bar", "[data-scene-bar]"),
-        ...all("barLink", "[data-scene-bar] a", document),
+        // The bar row is a transparent flex row (`px-4`, no fill): what paints is its title, subtitle, save chip and icon links.
+        ...all("barTitle", "[data-scene-bar] h1"),
+        ...all("barSubtitle", "[data-scene-subtitle]"),
+        ...all("barSave", "[data-save]"),
+        ...all("barLink", "[data-scene-bar] a"),
         ...all("band", "[data-standings]"),
         ...all("talk", "[data-talk-trigger]"),
         ...all("banner", '[data-banner="spectating"]'),
@@ -58,7 +61,7 @@ async function read(page: Page): Promise<{ header: Named[]; table: Named[]; barH
 async function expectClear(page: Page, at: string, want: { talk: boolean; banner?: boolean }): Promise<void> {
   const { header, table, barHeight, sideways } = await read(page);
   const names = header.map((h) => h.name.replace(/\d+$/, ""));
-  expect(names, `${at}: the bar and the band are measured`).toEqual(expect.arrayContaining(["bar", "band"]));
+  expect(names, `${at}: the bar title and the band are measured`).toEqual(expect.arrayContaining(["barTitle", "band"]));
   expect(names.includes("talk"), `${at}: talk trigger measured`).toBe(want.talk);
   expect(names.includes("banner"), `${at}: spectating banner measured`).toBe(want.banner === true);
   const short: string[] = [];

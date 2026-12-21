@@ -8,7 +8,7 @@ import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, 
 import { reachHand, reachJudging } from "./support/fold";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
-import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
+import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -950,12 +950,12 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
   const at = JSON.stringify(read);
   expect(read.felt, `table column present ${at}`).not.toBeNull();
   expect(Math.abs(read.felt!.width - 360), `desktop table column width ${at}`).toBeLessThanOrEqual(1);
-  // The table sits on the header cell's bottom edge (the short-landscape rule would pull it up to row 1), and that edge is the 44 px
-  // standings row plus the 36 px status row only while the connection chip or a notice shows: a steady live player has no status
-  // row, so the measured 80 is the upper bound and 44 the floor (#219: CI read 44 for a live player).
-  expect(Math.abs(read.felt!.top - read.header!.bottom), `desktop table top on the header's bottom edge ${at}`).toBeLessThanOrEqual(1);
-  expect(read.felt!.top, `desktop table top no higher than the standings row ${at}`).toBeGreaterThanOrEqual(MEASURED_1280x720.header - 36 - 1);
-  expect(read.felt!.top, `desktop table top no lower than the measured header ${at}`).toBeLessThanOrEqual(MEASURED_1280x720.header + 1);
+  // The table sits `TABLE_CLEARANCE_PX` (#224) below the header cell's bottom edge (the short-landscape rule would pull it up to row 1),
+  // and that edge is the 44 px standings row plus the 36 px status row only while the connection chip or a notice shows: a steady
+  // live player has no status row, so the measured 80 is the upper bound and 44 the floor (#219: CI read 44 for a live player).
+  expect(Math.abs(read.felt!.top - (read.header!.bottom + TABLE_CLEARANCE_PX)), `desktop table top the clearance below the header's bottom edge ${at}`).toBeLessThanOrEqual(1);
+  expect(read.felt!.top, `desktop table top no higher than the standings row ${at}`).toBeGreaterThanOrEqual(MEASURED_1280x720.header + TABLE_CLEARANCE_PX - 36 - 1);
+  expect(read.felt!.top, `desktop table top no lower than the measured header ${at}`).toBeLessThanOrEqual(MEASURED_1280x720.header + TABLE_CLEARANCE_PX + 1);
   expect(read.columns.length, `two landscape columns ${at}`).toBe(2);
   expect(read.header!.left, `header starts at the scene left ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
   expect(read.header!.right, `header spans both columns across the table ${at}`).toBeGreaterThanOrEqual(read.felt!.right - 0.5);

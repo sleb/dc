@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { TABLE_CLEARANCE_PX, TABLE_RIM_PX } from "./slots";
 
-// #224 (LLD 7 section 7.1a Layout): one clearance token between the header cell and the table box, mirrored here so the
-// landscape column (#242) can read it, and pinned against the CSS so the two cannot drift.
+// #224 (LLD 7 section 7.1a Layout): one clearance between the header cell and the table box, the `.tbl` top margin, mirrored
+// here so the landscape column (#242) can read it, and pinned against the CSS so the two cannot drift.
 const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
 
 /** The declaration block of the first rule whose selector is exactly `selector`. */
@@ -19,12 +19,18 @@ describe("table clearance (CL3)", () => {
     expect(TABLE_CLEARANCE_PX - TABLE_RIM_PX).toBeGreaterThanOrEqual(6);
   });
 
-  test(".tbl declares --table-clearance and uses it for its top margin, equal to TABLE_CLEARANCE_PX", () => {
-    const rule = ruleOf(".tbl");
-    const declared = /--table-clearance:\s*([\d.]+(?:rem|px))/.exec(rule);
-    expect(declared, ".tbl declares --table-clearance").not.toBeNull();
-    expect(rule).toMatch(/margin-top:\s*var\(--table-clearance\)/);
-    expect(pxOf(declared![1]!)).toBe(TABLE_CLEARANCE_PX);
+  test(".tbl's top margin equals TABLE_CLEARANCE_PX", () => {
+    const margin = /margin-top:\s*([\d.]+(?:rem|px))/.exec(ruleOf(".tbl"));
+    expect(margin, ".tbl declares a margin-top").not.toBeNull();
+    expect(pxOf(margin![1]!)).toBe(TABLE_CLEARANCE_PX);
+  });
+
+  test("the short-landscape column starts at the top of the grid with no margin (the #206 table-top-at-row-1 rule), until #242 sizes it", () => {
+    const open = css.indexOf("[data-table-scene] > .tbl {");
+    expect(open, "short-landscape .tbl rule").toBeGreaterThanOrEqual(0);
+    const rule = css.slice(open, css.indexOf("}", open));
+    expect(rule).toMatch(/grid-row:\s*1 \/ span 3/);
+    expect(rule).toMatch(/margin:\s*0;/);
   });
 
   test("the felt's outward rings reach TABLE_RIM_PX beyond the box", () => {
