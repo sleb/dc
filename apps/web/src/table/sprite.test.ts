@@ -192,7 +192,7 @@ describe("compact seat contrast (C6)", () => {
       for (const token of ["fg", "muted", "ring-v", "ring-j"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(3);
     });
   }
-  test("the compact plate colours text, glyphs and outlines from fg, muted and focus only; it carries no outer ring or colored border (#222)", () => {
+  test("the compact plate uses only fg, muted, seat, bg, ring-fg and card-red colour tokens; it has no focus token, outer ring or coloured ring border (#222)", () => {
     expect(compactSource.length).toBeGreaterThan(0);
     const used = colourClasses(compactSource);
     const allowed = new Set(["border-muted", "bg-seat", "bg-muted", "bg-fg", "text-bg", "text-fg", "text-muted", "ring-fg", "border-card-red-text", "bg-card-red"]);
