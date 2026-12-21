@@ -567,8 +567,8 @@ describe("played marker, viewer plate and caption slot (#230)", () => {
 
   test("M4 the full caption slot is 28 px without a meter and 36 px with one; the outer 120 px box and 10 px labels stay unchanged", () => {
     const progress = { saved: { red: 4, green: 0 }, target: { red: 10, green: 0 } } as unknown as SeatModel["progress"];
-    const withMeter = fullSeat(model({ status: "writing", progress }), "writing");
-    const withoutMeter = fullSeat(model({ status: "ready" }), "writing");
+    const withMeter = fullSeat(model({ status: "writing", progress, isHost: true }), "writing");
+    const withoutMeter = fullSeat(model({ status: "ready", isHost: true }), "writing");
     const slot = (li: HTMLElement) => li.querySelector<HTMLElement>("[data-caption]")!.parentElement!;
     expect(slot(withMeter).style.height).toBe("36px");
     expect(slot(withoutMeter).style.height).toBe("28px");
