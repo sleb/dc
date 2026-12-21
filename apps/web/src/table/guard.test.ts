@@ -3,8 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // V5 (LLD 7 section 7.1a, the privacy mask): the table reads only the #144 whitelist. `selectTable.ts` is the one place
-// that reads the view; no file under table/ names a private field. A source-read guard, with a planted-read negative
-// control so a guard that matches nothing fails here.
+// that reads the view; no file under table/ names a private field. #238: `you.yourSubmission.cardId` is the one own-card read
+// and only in `selectTable.ts`; every other `yourSubmission` read (text, pitch, destructuring, other files) is caught. A
+// source-read guard, with a planted-read negative control so a guard that matches nothing fails here.
 const DIR = new URL(".", import.meta.url).pathname;
 const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -15,7 +16,13 @@ const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\
  *  #168: `players[].talk` is public live data (LLD 2 section 4.2). A `.talk` view read is allowed only in `selectTable.ts`;
  *  the `talk` identifier (including destructuring) is allowed only in `selectTable.ts` and the approved SeatModel consumers
  *  `seatCaption.ts` and `Seat.tsx`. The file argument is required: there is no silent default allowance. */
-const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /yourSubmission/, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.you\.(?!playerId\b|turn\b)\w+/];
+const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.you\.(?!playerId\b|turn\b|yourSubmission\b)\w+/];
+const YOUR_SUBMISSION = /yourSubmission/;
+const OWN_CARD_ID = /yourSubmission\??\.cardId\b/g;
+const leaksOwnSubmission = (text: string, file: string): boolean => {
+  if (file !== "selectTable.ts") return YOUR_SUBMISSION.test(text);
+  return YOUR_SUBMISSION.test(text.replace(OWN_CARD_ID, ""));
+};
 const VIEW_TALK = /\.talk\b/;
 const TALK_WORD = /\btalk\b/;
 const VIEW_WINNER = /\.winnerId\b/;
@@ -24,6 +31,7 @@ export const violations = (text: string, file: string): string[] => {
   if (typeof file !== "string" || file === "") throw new Error("violations requires an explicit file name");
   const clean = strip(text);
   const found = FORBIDDEN.filter((re) => re.test(clean)).map(String);
+  if (leaksOwnSubmission(clean, file)) found.push(String(YOUR_SUBMISSION));
   if (file !== "selectTable.ts" && VIEW_TALK.test(clean)) found.push(String(VIEW_TALK));
   if (!SEAT_MODEL_TALK_FILES.has(file) && TALK_WORD.test(clean)) found.push(String(TALK_WORD));
   if (file !== "selectTable.ts" && VIEW_WINNER.test(clean)) found.push(String(VIEW_WINNER));
