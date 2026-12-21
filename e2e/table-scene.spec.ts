@@ -1745,8 +1745,8 @@ async function checkAvatarRingDensity(
   n: 4 | 6,
   viewport: { width: number; height: number },
 ): Promise<void> {
-  const { players } = await reachJudging(page, device, n, viewport);
-  const viewer = players[0]!;
+  const { others } = await reachJudging(page, device, n, viewport);
+  const viewer = others[0]!;
   await viewer.emulateMedia({ reducedMotion: "reduce" });
   await settled(viewer);
   for (const scheme of ["light", "dark"] as const) {
@@ -1804,7 +1804,7 @@ async function checkAnimatedRingTarget(p: Page, n: 4 | 6, label: string): Promis
           viewer: li.hasAttribute("data-viewer"),
           classes: avatar.className.split(/\s+/),
           border: getComputedStyle(avatar).borderTopColor,
-          animations: avatar.getAnimations().map((animation) => animation.effect?.target === avatar),
+          animations: avatar.getAnimations().map((animation) => animation.effect instanceof KeyframeEffect && animation.effect.target === avatar),
         };
       }),
     };
