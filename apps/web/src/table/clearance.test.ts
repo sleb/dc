@@ -88,8 +88,8 @@ describe("table clearance (CL3)", () => {
       expect(SHORT_VIEWPORT_H).toBe(390);
       expect(TABLE_SHORT_SCALE).toBe(0.911);
       expect(MEASURED_844x390).toEqual({ tableTop: 56, tableBottom: 384, viewportH: 390 });
-      expect(MEASURED_844x390.tableTop, "table top is the band plus the clearance").toBe(SCENE_BAND_PX + TABLE_CLEARANCE_PX);
-      expect(MEASURED_844x390.viewportH).toBe(SHORT_VIEWPORT_H);
+      expect<number>(MEASURED_844x390.tableTop, "table top is the band plus the clearance").toBe(SCENE_BAND_PX + TABLE_CLEARANCE_PX);
+      expect<number>(MEASURED_844x390.viewportH).toBe(SHORT_VIEWPORT_H);
       expect(Math.abs(MEASURED_844x390.tableTop + TABLE_BOX_PX.column.h * TABLE_SHORT_SCALE - MEASURED_844x390.tableBottom), "the scaled box ends at the measured bottom, within a pixel").toBeLessThan(1);
     });
   });
