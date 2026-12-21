@@ -1329,7 +1329,7 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     else {
       if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+22\.5rem/s.test(short)) p.push("short-landscape scene columns");
       if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-rows:\s*auto\s+auto\s+1fr/s.test(short)) p.push("short-landscape scene rows");
-      if (!/\[data-scene-header\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*1/s.test(short)) p.push("short-landscape header cell");
+      if (!/\[data-scene-header\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*1[^}]*display:\s*flex[^}]*flex-direction:\s*column/s.test(short)) p.push("short-landscape header cell");
       if (!/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*2/s.test(short)) p.push("short-landscape spectator banner row");
       if (!/\[data-screen-wrap\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*3/s.test(short)) p.push("short-landscape screen cell");
       if (!/\[data-table-scene\]\s*>\s*\.tbl[^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1\s*\/\s*span\s*3/s.test(short)) p.push("short-landscape table top");
@@ -1359,6 +1359,8 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     expect(problems(oldRule)).toEqual(expect.arrayContaining(["confirm region display: contents"]));
     expect(problems(source.replace(`@media ${COMPACT} {`, `@media ${COMPACT}-removed {`))).toContain("compact media rule");
     expect(problems(source.replace("padding-top: 8px;\n    gap: 4px;", "padding-top: 12px;"))).toContain("compact confirm region trim");
+    // Planted control (#242): the header cell must be a flex column so the slot can be ordered above the bar.
+    expect(problems(source.replace(/(\[data-scene-header\] \{[^}]*?)display:\s*flex;/s, "$1"))).toContain("short-landscape header cell");
     // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
     const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
     expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");
