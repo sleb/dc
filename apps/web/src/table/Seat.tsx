@@ -42,7 +42,7 @@ export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Ba
 
 /**
  * The full seat (#196): a transparent 80 by 120 outer box placed by `at`, holding a centred stack of the 40 px framed avatar
- * tile (the viewer or judge spotlight ring sits on the tile), the name and score plate, the 2-line caption bubble and the
+ * tile (the viewer or judge spotlight ring is the avatar tile's own border, #222), the name and score plate, the 2-line caption bubble and the
  * visible judge, leader and host chips. Each text block paints its own `bg-seat` surface over the felt. A departed seat
  * fades its avatar only, so its text keeps full contrast.
  */
@@ -55,7 +55,7 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
   // A departed seat owns its committed grey (`opacity-60 grayscale`); a pause never stacks a second opacity on it.
   const dim = dimmed && !gone;
   const finished = !gone && base === "writing" && seat.status === "ready";
-  // The judge spotlight (#164): the seat named by `round.judgeId` while a round is open; the ring is the fg token (the viewer keeps the focus ring).
+  // The judge spotlight (#164, #222): the seat named by `round.judgeId` while a round is open; the avatar border is the judge ring (the viewer's avatar border keeps the viewer ring).
   const spotlight = !gone && seat.isJudge && (base === "submitting" || base === "judging");
   return (
     <li
@@ -92,7 +92,7 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
 /**
  * The compact plate (#179, 56 by 64 px): a glyph tile, the name and the score pill. The text signal for every state is neither colour
  * nor motion: a crown (judge) or check (played, finished) glyph where there is one, a leader, host or late-joiner chip, the badges and the caption as screen-reader text,
- * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203). The leader, host and late-joiner chips straddle the plate's bottom edge in `MARKER_ZONE.bottom` (#219), so the box does not clip. A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
+ * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203). The leader, host and late-joiner chips straddle the plate's bottom edge in `MARKER_ZONE.bottom` (#219), so the box does not clip. A played seat is also outlined, the viewer's avatar border carries the viewer ring, a departed seat fades its avatar and shows a cross.
  */
 function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";

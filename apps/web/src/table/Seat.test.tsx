@@ -62,9 +62,9 @@ describe("judge spotlight (V9, #222)", () => {
   });
 });
 
-// #196 V3: the full seat is a transparent outer box holding a centred stack of a 40 px framed avatar tile (with the viewer or
-// judge ring), a name/score plate, a 2-line caption bubble and visible Judge/Leader/Host chips; every text block keeps its
-// own bg-seat surface so text contrast over the green felt is held.
+// #196 V3: the full seat is a transparent outer box holding a centred stack of a 40 px framed avatar tile (the viewer or
+// judge ring is the animated avatar tile's own border, #222), a name/score plate, a 2-line caption bubble and visible
+// Judge/Leader/Host chips; every text block keeps its own bg-seat surface so text contrast over the green felt is held.
 describe("full seat (#196, V3)", () => {
   const full = (seat: SeatModel, base: Base) => {
     const { container } = render(<ol><Seat seat={seat} base={base} at={{ x: 50, y: 83 }} density="full" /></ol>);

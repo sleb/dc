@@ -9,7 +9,7 @@ const ACCENTS: Record<string, { name: string; cells: Array<[number, number, stri
   waiting: { name: "arms", cells: [[1, 6, "S"], [2, 7, "S"], [6, 6, "S"], [5, 7, "S"]] },
 };
 
-/** The framed avatar tile: an 8x8 pixel sprite in a cream matte with an ink border and hard shadow, decoration only. */
+/** The framed avatar tile: an 8x8 pixel sprite in a cream matte with an ink border and hard shadow, decoration only. The optional ring recolours the tile's own 2 px border (viewer/judge) so it moves with the sprite (#222). */
 export function Avatar({ id, size = 24, state = NEUTRAL, ring = null }: { id: string; size?: number; state?: AvatarState | undefined; ring?: "viewer" | "judge" | null }) {
   const { shape, pair, variant } = spriteFor(id);
   const grid = GRIDS[shape];
