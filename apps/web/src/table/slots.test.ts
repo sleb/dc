@@ -279,15 +279,21 @@ describe("geometry (V7, #179)", () => {
       }
     });
   }
-  test("#196 review: the full-seat ring is a 2 px inset pseudo-element inside the 40 px tile, adding no geometry outside the seat box", () => {
+  // #222 (LLD 7 section 7.1a Judge): the viewer/judge ring is the animated avatar's own 2 px border, not a ::after
+  // pseudo-element on the tile wrapper. The guard rejects either pseudo rule and a planted rule fails it.
+  const ringPseudoProblems = (css: string): string[] => {
+    const problems: string[] = [];
+    for (const ring of ["ring-v", "ring-j"] as const) {
+      if (new RegExp(`\\.${ring}::after\\b`).test(css)) problems.push(`.${ring}::after`);
+    }
+    return problems;
+  };
+  test("no .ring-v::after or .ring-j::after ring rule remains; planted rules fail the guard (#222)", () => {
     const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
-    const shared = /\.ring-v::after,\s*\.ring-j::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(shared).toContain("position: absolute");
-    expect(shared).toContain("inset: 0");
-    expect(shared).toContain("box-shadow: inset 0 0 0 2px var(--color-ring-v)");
-    expect(css).toMatch(/\.ring-j::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--color-ring-j\)/);
-    // The inset ring's extent is the tile's own 40 px box, centred inside the full seat; the seat rects at N=5 on a 360 px box
-    // are already proven inside the box, so the ring cannot leave it either.
+    expect(ringPseudoProblems(css)).toEqual([]);
+    expect(ringPseudoProblems(`${css}\n.ring-v::after { content: ""; box-shadow: inset 0 0 0 2px var(--color-ring-v); }`)).toEqual([".ring-v::after"]);
+    expect(ringPseudoProblems(`${css}\n.ring-j::after { content: ""; box-shadow: inset 0 0 0 2px var(--color-ring-j); }`)).toEqual([".ring-j::after"]);
+    // The ring is the avatar tile's own border inside its 40 px (full) / 32 px (compact) box: no geometry extension.
     const tile = (slotsModule as unknown as { SEAT_TILE_PX?: { full: number } }).SEAT_TILE_PX?.full ?? 0;
     expect(tile).toBe(40);
     expect(tile).toBeLessThanOrEqual(SEAT_PX.w);
@@ -303,9 +309,10 @@ describe("geometry (V7, #179)", () => {
     expect(cssWidth("full", 480)).toBe(SEAT_PX.w);
     expect(cssWidth("compact", 360)).toBe(SEAT_COMPACT_PX.w);
     expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).toEqual({ full: 40, compact: 32 });
-    // Planted old-size controls: the superseded 92 px seat width and 24 px full tile are not the shipped values.
+    // Planted old-size controls: the superseded 92 px seat width and 24/44 px full tiles are not the shipped values.
     expect(SEAT_PX as unknown as { w: number; h: number }).not.toEqual({ w: 92, h: 120 });
     expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).not.toEqual({ full: 24, compact: 32 });
+    expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).not.toEqual({ full: 44, compact: 32 });
     expect(SEAT_COMPACT_LINES_PX.tile).toBe(32);
   });
   test("V1 #196 the full-seat line model sums to 120 and the caption and badge arithmetic fits the 2-line 10/12 px model", () => {

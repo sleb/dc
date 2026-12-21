@@ -17,32 +17,43 @@ const compact = (seat: SeatModel, base: Base) => {
   return container.querySelector<HTMLElement>("li[data-seat]")!;
 };
 
-describe("judge spotlight (V9)", () => {
+describe("judge spotlight (V9, #222)", () => {
   test("the judge is spotlit while submitting and judging, at both densities, and never elsewhere", () => {
     for (const density of ["full", "compact"] as const) {
+      const avatarOf = (li: HTMLElement) => li.querySelector<HTMLElement>("[data-avatar]")!;
       const tileOf = (li: HTMLElement) => li.querySelector<HTMLElement>("[data-seat-tile]")!;
       for (const base of ["submitting", "judging"] as const) {
         const { container } = render(<ol><Seat seat={model({ isJudge: true })} base={base} at={{ x: 14, y: 88 }} density={density} /></ol>);
         const li = container.querySelector<HTMLElement>("li[data-seat]")!;
         expect([density, base, li.getAttribute("data-spotlight")]).toEqual([density, base, "judge"]);
-        if (density === "full") {
-          expect(tileOf(li).className).toContain("ring-j");
-          expect(li.className).not.toMatch(/(^|\s)ring-/);
-        } else {
-          expect(li.className).toContain("ring-fg");
+        expect(avatarOf(li).className.split(/\s+/)).toContain("border-ring-j");
+        expect(avatarOf(li).className).toContain("avatar-tile");
+        expect(avatarOf(li).style.width).toBe(density === "full" ? "40px" : "32px");
+        expect(tileOf(li).className).not.toMatch(/\bring-[vj]\b/);
+        expect(li.className).not.toMatch(/(^|\s)ring-/);
+        if (density === "compact") {
+          expect(li.className.split(/\s+/)).toContain("border-muted");
+          expect(li.className).not.toMatch(/\bborder-(?:focus|fg|ring-[vj])\b/);
         }
       }
       const { container } = render(<ol><Seat seat={model({ isJudge: true })} base="writing" at={{ x: 14, y: 88 }} density={density} /></ol>);
-      expect(container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
+      const nonRound = container.querySelector<HTMLElement>("li[data-seat]")!;
+      expect(nonRound.getAttribute("data-spotlight")).toBeNull();
+      expect(avatarOf(nonRound).className.split(/\s+/)).toContain("border-tile-frame");
+      expect(avatarOf(nonRound).className).not.toContain("border-ring-j");
       const plain = render(<ol><Seat seat={model()} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
-      expect(plain.container.querySelector("li[data-seat]")!.getAttribute("data-spotlight")).toBeNull();
-      // A judge who left keeps no spotlight (review 4908998656); the compact plate falls back to the muted border.
+      const plainLi = plain.container.querySelector<HTMLElement>("li[data-seat]")!;
+      expect(plainLi.getAttribute("data-spotlight")).toBeNull();
+      expect(avatarOf(plainLi).className.split(/\s+/)).toContain("border-tile-frame");
+      // A judge who left keeps no spotlight (review 4908998656); the compact plate keeps the muted border and the avatar its frame.
       const gone = render(<ol><Seat seat={model({ isJudge: true, status: "left", departure: { round: 2, withdrawn: false } })} base="judging" at={{ x: 14, y: 88 }} density={density} /></ol>);
       const left = gone.container.querySelector<HTMLElement>("li[data-seat]")!;
       expect([density, left.getAttribute("data-spotlight")]).toEqual([density, null]);
+      expect(avatarOf(left).className.split(/\s+/)).toContain("border-tile-frame");
+      expect(avatarOf(left).className).not.toContain("border-ring");
       if (density === "compact") {
-        expect(left.className).toContain("border-muted");
-        expect(left.className).not.toContain("ring-fg");
+        expect(left.className.split(/\s+/)).toContain("border-muted");
+        expect(left.className).not.toMatch(/\bring-/);
       } else {
         expect(left.className).not.toMatch(/(^|\s)ring-/);
         expect(tileOf(left).className).not.toContain("ring-");
@@ -75,7 +86,7 @@ describe("full seat (#196, V3)", () => {
     expect(outerProblems(li.className)).toEqual([]);
     expect(outerProblems(`${li.className} bg-seat rounded-lg border ring-2`)).toEqual(expect.arrayContaining(["bg-seat", "border", "rounded", "ring"]));
   });
-  test("the tile wraps a 40 px avatar and carries the viewer or spotlight ring; an ordinary tile has neither", () => {
+  test("the tile wraps a 40 px avatar whose own border carries the viewer or spotlight ring; an ordinary avatar keeps the tile frame (#222)", () => {
     const plain = full(model(), "judging");
     const tile = plain.querySelector<HTMLElement>("[data-seat-tile]")!;
     const avatar = tile.querySelector<HTMLElement>("[data-avatar]")!;
@@ -85,13 +96,19 @@ describe("full seat (#196, V3)", () => {
     expect(avatar.style.height).toBe("40px");
     expect(tile.className).not.toContain("ring-");
     expect(tile.className).toContain("relative");
+    expect(avatar.className.split(/\s+/)).toContain("border-tile-frame");
+    expect(avatar.className).not.toMatch(/\bborder-ring-[vj]\b/);
     const viewer = full(model({ isViewer: true }), "lobby");
-    expect(viewer.querySelector<HTMLElement>("[data-seat-tile]")!.className).toContain("ring-v");
+    expect(viewer.querySelector<HTMLElement>("[data-seat-tile]")!.className).not.toContain("ring-");
+    expect(viewer.querySelector<HTMLElement>("[data-avatar]")!.className.split(/\s+/)).toContain("border-ring-v");
+    expect(viewer.querySelector<HTMLElement>("[data-avatar]")!.className).not.toContain("border-tile-frame");
     expect(viewer.className).not.toMatch(/(^|\s)ring-/);
     expect(viewer.hasAttribute("data-viewer")).toBe(true);
     for (const base of ["submitting", "judging"] as const) {
       const judge = full(model({ isJudge: true, slot: 2 }), base);
-      expect(judge.querySelector<HTMLElement>("[data-seat-tile]")!.className).toContain("ring-j");
+      expect(judge.querySelector<HTMLElement>("[data-seat-tile]")!.className).not.toContain("ring-");
+      expect(judge.querySelector<HTMLElement>("[data-avatar]")!.className.split(/\s+/)).toContain("border-ring-j");
+      expect(judge.querySelector<HTMLElement>("[data-avatar]")!.className).not.toContain("border-tile-frame");
       expect(judge.className).not.toMatch(/(^|\s)ring-/);
       expect(judge.getAttribute("data-spotlight")).toBe("judge");
       expect(judge.dataset["slot"]).toBe("2");
@@ -162,11 +179,31 @@ describe("compact seat (C1)", () => {
     expect(li.getAttribute("title")).toContain("Quinn");
     expect(li.getAttribute("title")).toContain("Writing");
   });
-  test("the viewer has the focus ring and '(you)' in text", () => {
+  test("the viewer has the avatar ring and '(you)' in text; the plate keeps its neutral frame (#222)", () => {
     const li = compact(model({ isViewer: true }), "lobby");
-    expect(li.className).toContain("ring-focus");
+    expect(li.className.split(/\s+/)).toContain("border-muted");
+    expect(li.className).not.toMatch(/\bring-/);
+    expect(li.className).not.toMatch(/\bborder-(?:focus|fg)\b/);
+    expect(li.querySelector<HTMLElement>("[data-seat-tile]")!.className).not.toMatch(/\bring-[vj]\b/);
+    const avatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+    expect(avatar.className.split(/\s+/)).toContain("border-ring-v");
+    expect(avatar.className).not.toContain("border-tile-frame");
+    expect(avatar.style.width).toBe("32px");
     expect(li.querySelector("[data-seat-name]")!.textContent).toContain("(you)");
     expect(li.hasAttribute("data-viewer")).toBe(true);
+  });
+  test("an ordinary compact avatar keeps the tile frame and the plate its neutral border; a judge's avatar carries the judge ring in a round (#222)", () => {
+    const plain = compact(model(), "submitting");
+    expect(plain.className.split(/\s+/)).toContain("border-muted");
+    expect(plain.className).not.toMatch(/\bring-/);
+    const plainAvatar = plain.querySelector<HTMLElement>("[data-avatar]")!;
+    expect(plainAvatar.className.split(/\s+/)).toContain("border-tile-frame");
+    expect(plainAvatar.className).not.toMatch(/\bborder-ring-[vj]\b/);
+    const judge = compact(model({ isJudge: true }), "judging");
+    expect(judge.querySelector<HTMLElement>("[data-avatar]")!.className.split(/\s+/)).toContain("border-ring-j");
+    expect(judge.querySelector<HTMLElement>("[data-avatar]")!.className).not.toContain("border-tile-frame");
+    expect(judge.className.split(/\s+/)).toContain("border-muted");
+    expect(judge.className).not.toMatch(/\bring-/);
   });
   test("a departed seat fades the avatar, shows a cross glyph and keeps its text", () => {
     const li = compact(model({ status: "left", departure: { round: 2, withdrawn: true } }), "judging");

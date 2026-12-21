@@ -58,9 +58,10 @@ const UI_PAIRS = [
   ["focus", "bg"], ["focus", "seat"], ["fg", "seat"], ["muted", "seat"],
   ["card-red-text", "card-red"], ["card-green-text", "card-green"],
   ["tile-frame", "tile"], ["tile-frame", "seat"],
-  // #196 review: the full-seat viewer/judge ring sits over the green felt, so its scheme-aware tokens meet 3:1 against
-  // both the felt backdrop and the tile surface in light and dark.
+  // #196 review, #222: the viewer/judge ring is the avatar tile's own 2 px border, over the green felt (full) or the
+  // compact plate's seat surface, so its scheme-aware tokens meet 3:1 against felt, tile and seat in light and dark.
   ["ring-v", "felt"], ["ring-j", "felt"], ["ring-v", "tile"], ["ring-j", "tile"],
+  ["ring-v", "seat"], ["ring-j", "seat"],
   // #210: the rings also sit over the lighter felt stripe band.
   ["ring-v", "felt-stripe"], ["ring-j", "felt-stripe"],
 ] as const;

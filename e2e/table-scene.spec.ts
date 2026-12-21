@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { Avatar } from "../apps/web/src/table/Avatar";
 import { SHAPES, spriteFor, type Shape } from "../apps/web/src/table/sprite";
 import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
-import { reachHand } from "./support/fold";
+import { reachHand, reachJudging } from "./support/fold";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
 import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
@@ -1639,6 +1639,204 @@ test("the six avatar shapes read at both tile sizes in light and dark, with scre
     await host.evaluate((el) => { el.style.zoom = ""; });
   }
   await scan(page, "avatar shapes at both tile sizes");
+});
+
+// #222 (LLD 7 sections 7.1a Judge and Two densities, 11.2): the viewer/judge ring is the animated avatar tile's own 2 px
+// border, so it moves with the sprite, at both densities. Computed colours are read under reduced motion; the animation
+// target is checked in normal motion by a separate case below. Written red at the base (the ring was a ::after pseudo-element
+// on [data-seat-tile] and the compact plate carried an outer ring and coloured border); Chromium is the slice gate.
+type RingRead = {
+  tokens: { viewer: string; judge: string; frame: string; muted: string };
+  seats: Array<{
+    viewer: boolean;
+    spotlight: boolean;
+    density: string;
+    avatarBorder: string;
+    avatarBorderWidth: string;
+    avatarClasses: string[];
+    tileAfterContent: string;
+    tileAfterShadow: string;
+    tileClasses: string[];
+    liBorder: string;
+    liClasses: string[];
+  }>;
+};
+
+async function readAvatarRings(p: Page): Promise<RingRead> {
+  return p.evaluate(() => {
+    const resolved = (token: string): string => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--color-${token})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+    return {
+      tokens: { viewer: resolved("ring-v"), judge: resolved("ring-j"), frame: resolved("tile-frame"), muted: resolved("muted") },
+      seats: seats.map((li) => {
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        const tile = li.querySelector<HTMLElement>("[data-seat-tile]")!;
+        const avatarStyle = getComputedStyle(avatar);
+        const tileAfter = getComputedStyle(tile, "::after");
+        return {
+          viewer: li.hasAttribute("data-viewer"),
+          spotlight: li.getAttribute("data-spotlight") === "judge",
+          density: li.dataset["density"] ?? "",
+          avatarBorder: avatarStyle.borderTopColor,
+          avatarBorderWidth: avatarStyle.borderTopWidth,
+          avatarClasses: avatar.className.split(/\s+/),
+          tileAfterContent: tileAfter.content,
+          tileAfterShadow: tileAfter.boxShadow,
+          tileClasses: tile.className.split(/\s+/),
+          liBorder: getComputedStyle(li).borderTopColor,
+          liClasses: li.className.split(/\s+/),
+        };
+      }),
+    };
+  });
+}
+
+function expectAvatarRings(read: RingRead, density: "full" | "compact", label: string): void {
+  expect(read.seats.length, `${label} seats`).toBeGreaterThanOrEqual(density === "full" ? 3 : 6);
+  let viewers = 0;
+  let judges = 0;
+  let ordinary = 0;
+  for (const seat of read.seats) {
+    expect(seat.density, `${label} density`).toBe(density);
+    expect(seat.avatarBorderWidth, `${label} border width`).toBe("2px");
+    for (const banned of ["ring-v", "ring-j", "ring-2", "ring-focus", "ring-fg", "border-ring-v", "border-ring-j"]) {
+      expect(seat.tileClasses, `${label} tile ${banned}`).not.toContain(banned);
+      expect(seat.liClasses, `${label} plate ${banned}`).not.toContain(banned);
+    }
+    expect(seat.tileAfterContent, `${label} tile ::after content`).toBe("none");
+    expect(seat.tileAfterShadow, `${label} tile ::after box-shadow`).toBe("none");
+    if (seat.viewer) {
+      viewers++;
+      expect(seat.avatarClasses, `${label} viewer class`).toContain("border-ring-v");
+      expect(seat.avatarClasses, `${label} viewer frame`).not.toContain("border-tile-frame");
+      expect(seat.avatarBorder, `${label} viewer border`).toBe(read.tokens.viewer);
+    } else if (seat.spotlight) {
+      judges++;
+      expect(seat.avatarClasses, `${label} judge class`).toContain("border-ring-j");
+      expect(seat.avatarClasses, `${label} judge frame`).not.toContain("border-tile-frame");
+      expect(seat.avatarBorder, `${label} judge border`).toBe(read.tokens.judge);
+    } else {
+      ordinary++;
+      expect(seat.avatarClasses, `${label} ordinary class`).toContain("border-tile-frame");
+      expect(seat.avatarClasses, `${label} ordinary viewer ring`).not.toContain("border-ring-v");
+      expect(seat.avatarClasses, `${label} ordinary judge ring`).not.toContain("border-ring-j");
+      expect(seat.avatarBorder, `${label} ordinary border`).toBe(read.tokens.frame);
+    }
+    if (density === "compact") {
+      expect(seat.liClasses, `${label} compact plate border-muted`).toContain("border-muted");
+      for (const banned of ["border-focus", "border-fg"]) expect(seat.liClasses, `${label} compact plate ${banned}`).not.toContain(banned);
+      expect(seat.liBorder, `${label} compact plate border colour`).toBe(read.tokens.muted);
+    }
+  }
+  expect([label, viewers, judges], `${label} one viewer and one judge`).toEqual([label, 1, 1]);
+  expect(ordinary, `${label} ordinary seats`).toBeGreaterThan(0);
+}
+
+async function checkAvatarRingDensity(
+  page: Page,
+  device: () => Promise<Page>,
+  n: 4 | 6,
+  viewport: { width: number; height: number },
+): Promise<void> {
+  const { players } = await reachJudging(page, device, n, viewport);
+  const viewer = players[0]!;
+  await viewer.emulateMedia({ reducedMotion: "reduce" });
+  await settled(viewer);
+  for (const scheme of ["light", "dark"] as const) {
+    await viewer.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+    expectAvatarRings(await readAvatarRings(viewer), n === 4 ? "full" : "compact", `N=${n} ${scheme}`);
+  }
+  await viewer.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(viewer, `avatar ring borders N=${n}`);
+}
+
+test("R2 avatar ring border at full density in light and dark with axe (#222)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  const viewport = testInfo.project.name === "desktop" ? { width: 1280, height: 720 } : { width: 390, height: 844 };
+  await checkAvatarRingDensity(page, device, 4, viewport);
+});
+
+test("R2 avatar ring border at compact density in light and dark with axe (#222)", async ({ page, device }, testInfo) => {
+  test.slow();
+  test.setTimeout(300_000);
+  const viewport = testInfo.project.name === "desktop" ? { width: 1280, height: 720 } : { width: 390, height: 844 };
+  await checkAvatarRingDensity(page, device, 6, viewport);
+});
+
+async function reachAvatarLobby(p: Page, device: () => Promise<Page>, n: 4 | 6): Promise<void> {
+  await signInAsHost(p);
+  const game = await createGame(p, "Maya", { target: 2 });
+  for (let i = 1; i < n; i++) await joinByCode(await device(), game.code, `P${i}`);
+  await expectPlayers(p, ["Maya", ...Array.from({ length: n - 1 }, (_, i) => `P${i + 1}`)]);
+}
+
+async function checkAnimatedRingTarget(p: Page, n: 4 | 6, label: string): Promise<void> {
+  await expect(p.locator("ol[aria-label='Seats at the table'] > li[data-seat]")).toHaveCount(n, { timeout: 30_000 });
+  await expect
+    .poll(() => p.evaluate(() => {
+      const avatars = [...document.querySelectorAll<HTMLElement>("[data-avatar]")];
+      return avatars.length > 0 && avatars.every((el) => el.getAnimations().length > 0);
+    }), { timeout: 10_000 })
+    .toBe(true);
+  const read = await p.evaluate(() => {
+    const resolved = (token: string): string => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--color-${token})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+    return {
+      tokens: { viewer: resolved("ring-v"), frame: resolved("tile-frame") },
+      seats: seats.map((li) => {
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        return {
+          viewer: li.hasAttribute("data-viewer"),
+          classes: avatar.className.split(/\s+/),
+          border: getComputedStyle(avatar).borderTopColor,
+          animations: avatar.getAnimations().map((animation) => animation.effect?.target === avatar),
+        };
+      }),
+    };
+  });
+  let viewers = 0;
+  let ordinary = 0;
+  for (const seat of read.seats) {
+    expect(seat.classes, `${label} loop class`).toContain("avatar-idle");
+    expect(seat.classes, `${label} tile class`).toContain("avatar-tile");
+    expect(seat.animations.length, `${label} animations`).toBeGreaterThan(0);
+    expect(seat.animations.every(Boolean), `${label} animation target is the avatar`).toBe(true);
+    if (seat.viewer) {
+      viewers++;
+      expect(seat.classes, `${label} viewer ring`).toContain("border-ring-v");
+      expect(seat.border, `${label} viewer border`).toBe(read.tokens.viewer);
+    } else {
+      ordinary++;
+      expect(seat.classes, `${label} ordinary frame`).toContain("border-tile-frame");
+      expect(seat.border, `${label} ordinary border`).toBe(read.tokens.frame);
+    }
+  }
+  expect([label, viewers > 0, ordinary > 0], `${label} viewer and ordinary seats`).toEqual([label, true, true]);
+}
+
+test("R2 the avatar ring border moves with the animated avatar at both densities (#222)", async ({ page, device }) => {
+  test.slow();
+  test.setTimeout(300_000);
+  await reachAvatarLobby(page, device, 4);
+  await checkAnimatedRingTarget(page, 4, "full N=4");
+  const compactHost = await device();
+  await reachAvatarLobby(compactHost, device, 6);
+  await checkAnimatedRingTarget(compactHost, 6, "compact N=6");
 });
 
 // #241 (LLD 7 section 7.1a): round 1's winning card clears RESULT_TOAST_MS after it is first drawn, so the round 2 hand screen at
