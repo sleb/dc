@@ -159,6 +159,6 @@ export const POOL_CARD_PX = 36;
  * whole line. The invariant is that the line can be scrolled clear: scrolled to the top of the viewport it is 0 to 24 px, above
  * the toast (#179, #206).
  */
-export const MEASURED_1280x720 = { header: 44, lineOffset: 116, lineH: 24, toastTop: 298, viewportH: 720 } as const;
+export const MEASURED_1280x720 = { header: 88, lineOffset: 56, lineH: 24, toastTop: 298, viewportH: 720 } as const;
 /** The same 390x844 measurement: table top 44 px, the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the 136 px sticky confirm region, dock plus Play, #237). */
-export const MEASURED_390x844 = { header: 44, lineTop: 520, lineBottom: 544, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;
+export const MEASURED_390x844 = { header: 88, lineTop: 504, lineBottom: 528, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;
