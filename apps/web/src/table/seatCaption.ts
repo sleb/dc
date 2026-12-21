@@ -24,7 +24,7 @@ export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played
     case "submitting":
     case "judging":
       if (seat.status === "writing") return t("table.dealtNext");
-      if (seat.isJudge) return t("table.thinking");
+      if (seat.isJudge) return t("table.judging");
       if (base === "judging") return t("table.waiting");
       return seat.played ? t("table.played") : t("table.choosing");
     default: return "";

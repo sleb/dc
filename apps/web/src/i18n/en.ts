@@ -134,7 +134,7 @@ export const en = {
   "table.writingCount": "Writing {saved} of {target}",
   "table.finished": "Finished writing",
   "table.meterName": "{name}: cards written",
-  "table.thinking": "Thinking",
+  "table.judging": "Judging",
   "table.played": "Played",
   "table.choosing": "Choosing",
   "table.waiting": "Waiting",
