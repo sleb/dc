@@ -47,20 +47,21 @@ export type Judging = { judge: Page; others: Page[]; pages: Page[] };
  * (the default): everyone writes the ten `Red card N` texts, then each non-judge plays (`playAll`). Returns the judge (on
  * judgeReveal) and the others (on judgingWait).
  */
-export async function reachJudging(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE): Promise<Judging> {
+export async function reachJudging(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, pitch?: (i: number) => string): Promise<Judging> {
   const { judge, players, pages } = await reachHand(page, device, n, viewport);
-  await playAll(judge, players);
+  await playAll(judge, players, pitch);
   return { judge, others: players, pages };
 }
 
 /**
- * Each player on the hand screen plays its first card with a short pitch, except the first with the 140-character pitch, each
- * waiting for its submitted screen; then the judge is on judgeReveal with one row per play and the players on judgingWait.
+ * Each player on the hand screen plays its first card with a short pitch, except the first with the 140-character pitch (or
+ * `pitch(i)` when given), each waiting for its submitted screen; then the judge is on judgeReveal with one row per play and
+ * the players on judgingWait.
  */
-export async function playAll(judge: Page, players: Page[]): Promise<void> {
+export async function playAll(judge: Page, players: Page[], pitch?: (i: number) => string): Promise<void> {
   for (const [i, p] of players.entries()) {
     await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByLabel(/^pitch/i).fill(i === 0 ? LONG_PITCH : `Pitch ${i + 1}`);
+    await p.getByLabel(/^pitch/i).fill(pitch ? pitch(i) : i === 0 ? LONG_PITCH : `Pitch ${i + 1}`);
     await p.getByRole("button", { name: /^Play "/ }).click();
     if (i < players.length - 1) await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   }
