@@ -4,8 +4,8 @@ import { expect, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 
 // #235 (LLD 7 sections 6.3, 7.2, 7.3, 10.1 and 11.2): the compact writing screen keeps Finish writing in the viewport at
-// scroll 0 with 0 and 10 cards written, in a sticky confirm region whose inner bar carries "Still to go: N red" under the
-// button. Saved is the header status chip, the red-count heading and Others writing list are gone, and axe passes in light
+// scroll 0 with 0 and 10 cards written, in a sticky confirm region. "Still to go: N red" is the header bar's subtitle (#228).
+// Saved is the header status chip, the red-count heading and Others writing list are gone, and axe passes in light
 // and dark at 390x844 with viewport screenshots attached for the eye check (no pixel diff).
 test.slow();
 test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the writing layout spec sets its own 390x844 viewport"));
@@ -21,14 +21,14 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
   await expect(bar).toBeVisible();
   const finish = page.getByRole("button", { name: "Finish writing" });
   await expect(finish).toBeVisible();
-  const still = page.getByText(new RegExp(`^${stillToGo}$`));
-  await expect(still).toHaveCount(1);
+  const still = page.locator("[data-scene-bar] [data-scene-subtitle]");
+  await expect(still).toHaveText(stillToGo);
   const geometry = await page.evaluate(() => {
     const screen = document.querySelector<HTMLElement>('[data-screen="write"]')!;
     const region = screen.querySelector<HTMLElement>("[data-confirm-region]")!;
     const bar = region.querySelector<HTMLElement>("[data-confirm-bar]")!;
     const button = [...bar.querySelectorAll("button")].find((el) => (el.textContent ?? "").trim() === "Finish writing")!;
-    const still = [...bar.querySelectorAll<HTMLElement>("p, span")].find((el) => /^Still to go: \d+ red$/.test((el.textContent ?? "").trim()))!;
+    const still = document.querySelector<HTMLElement>("[data-scene-bar] [data-scene-subtitle]")!;
     const rb = region.getBoundingClientRect();
     const bb = button.getBoundingClientRect();
     const sb = still.getBoundingClientRect();
@@ -40,7 +40,7 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
       region: { top: rb.top, bottom: rb.bottom, left: rb.left, right: rb.right },
       button: { top: bb.top, bottom: bb.bottom, left: bb.left, right: bb.right },
       still: { top: sb.top, bottom: sb.bottom, text: (still.textContent ?? "").trim() },
-      stillAfterButton: Boolean(button.compareDocumentPosition(still) & Node.DOCUMENT_POSITION_FOLLOWING),
+      stillInRegion: region.contains(still),
     };
   });
   expect(geometry.scrollY, "starts at scroll 0").toBe(0);
@@ -55,9 +55,9 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
   expect(geometry.button.left, "Finish left in viewport").toBeGreaterThanOrEqual(-0.5);
   expect(geometry.button.right, "Finish right in viewport").toBeLessThanOrEqual(geometry.viewport.width + 0.5);
   expect(geometry.still.text).toBe(stillToGo);
-  expect(geometry.stillAfterButton, "Still to go follows Finish").toBe(true);
-  expect(geometry.still.top, "Still to go under the button").toBeGreaterThanOrEqual(geometry.button.bottom - 0.5);
-  expect(geometry.still.bottom, "Still to go in viewport").toBeLessThanOrEqual(geometry.viewport.height + 0.5);
+  expect(geometry.stillInRegion, "Still to go is the header subtitle, not repeated in the confirm region").toBe(false);
+  expect(geometry.still.top, "Still to go in the viewport at scroll 0").toBeGreaterThanOrEqual(-0.5);
+  expect(geometry.still.bottom, "Still to go above Finish").toBeLessThanOrEqual(geometry.button.top + 0.5);
 }
 
 test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards and passes axe (#235)", async ({ page, device }, testInfo) => {
@@ -70,7 +70,7 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of [page, ana, sam]) await expect(p.locator(WRITE)).toBeVisible({ timeout: 30_000 });
 
-  // 0 cards written: Finish is in the viewport at scroll 0, in the sticky region, with Still to go under it.
+  // 0 cards written: Finish is in the viewport at scroll 0, in the sticky region, with Still to go in the header above.
   await expectStickyFinish(page, "Still to go: 10 red");
 
   // Others are on their writing screens, so the old Others writing list would have content; none renders.
@@ -80,8 +80,8 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
   await expect(page.getByRole("list", { name: "Others writing" })).toHaveCount(0);
   await expect(page.getByText("Others writing")).toHaveCount(0);
 
-  // Saved is the header status chip and the scene's only status in WRITING.
-  const saved = page.locator(`${WRITE} header [data-save]`);
+  // Saved is the header bar's status chip and the scene's only status in WRITING; the screen holds none.
+  const saved = page.locator("[data-scene-bar] [data-save]");
   await expect(saved).toHaveCount(1);
   await expect(saved).toBeVisible();
   expect(await saved.getAttribute("role")).toBe("status");
@@ -89,7 +89,7 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
   const screenStatuses = await page
     .locator('[data-screen="write"] [aria-live], [data-screen="write"] [role=\'status\'], [data-screen="write"] [role=\'alert\'], [data-screen="write"] [role=\'log\']')
     .evaluateAll((els) => els.map((el) => el.hasAttribute("data-save")));
-  expect(screenStatuses).toEqual([true]);
+  expect(screenStatuses).toEqual([]);
 
   // 10 cards written: Finish still sits in the viewport at scroll 0 after the page grows, with 0 red to go.
   for (let i = 1; i <= 10; i++) {

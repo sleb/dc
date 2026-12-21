@@ -318,7 +318,7 @@ describe("the header bar (SH1, SH3)", () => {
       const screen = v.container.querySelector("[data-screen]")!;
       expect({ name, h1: screen.querySelectorAll("h1").length }).toEqual({ name, h1: 0 });
       expect({ name, links: [...screen.querySelectorAll("a")].map((a) => a.textContent).filter((text) => text === "My seat" || text === "Host console") }).toEqual({ name, links: [] });
-      expect({ name, seat: screen.querySelector('a[href$="/me"], a[href$="/host"]') }).toEqual({ name, seat: null });
+      expect({ name, seat: screen.querySelector('a[href$="/me"], a[href$="/host"]') !== null }).toEqual({ name, seat: false });
       v.unmount();
     }
   });
@@ -336,7 +336,7 @@ describe("the header bar's icon links (SH4 to SH6)", () => {
     }
     for (const name of ["submitting__spectator", "lobby__spectator", "submitting__unseatedHost", "lobby__unseatedHost"]) {
       const v = await render(name);
-      expect({ name, bar: bar(v.container) !== null, seat: seat(v.container) }).toEqual({ name, bar: true, seat: null });
+      expect({ name, bar: bar(v.container) !== null, seat: seat(v.container) !== null }).toEqual({ name, bar: true, seat: false });
       v.unmount();
     }
   });
@@ -349,13 +349,13 @@ describe("the header bar's icon links (SH4 to SH6)", () => {
     }
     for (const name of ["lobby__player", "submitting__player-unsubmitted", "submitting__spectator", "judging__judge"]) {
       const v = await render(name);
-      expect({ name, host: host(v.container) }).toEqual({ name, host: null });
-      expect({ name, anywhere: v.queryByRole("link", { name: "Host console" }) }).toEqual({ name, anywhere: null });
+      expect({ name, host: host(v.container) !== null }).toEqual({ name, host: false });
+      expect({ name, anywhere: v.queryByRole("link", { name: "Host console" }) !== null }).toEqual({ name, anywhere: false });
       v.unmount();
     }
     for (const name of ["submitting__host", "lobby__host", "submitting__unseatedHost"]) {
       const v = await render(name);
-      expect({ name, status: v.container.querySelector("[data-game-status] a") }).toEqual({ name, status: null });
+      expect({ name, status: v.container.querySelector("[data-game-status] a") !== null }).toEqual({ name, status: false });
       v.unmount();
     }
   });
