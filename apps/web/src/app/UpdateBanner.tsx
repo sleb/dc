@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { t } from "../i18n/t";
+import { h } from "../i18n/lazyCopy";
 import { applyUpdate, dismissSv, requestRegistrationUpdate, setNeedRefresh, setOfflineReady, useVersionState } from "./version";
 
 /**
@@ -35,7 +35,7 @@ export function UpdateBanner({
     return (
       <div className="pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center p-3">
         <p role="status" data-offline-note className="pointer-events-none rounded-lg border border-muted bg-bg p-3 text-fg shadow-lg">
-          {t("update.offlineReady")}
+          {h("update.offlineReady")}
         </p>
       </div>
     );
@@ -45,16 +45,16 @@ export function UpdateBanner({
     <div data-update-banner className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
       {needRefresh ? (
         <>
-          <p role="status">{t("update.available")}</p>
+          <p role="status">{h("update.available")}</p>
           <button type="button" className="min-h-11 rounded-lg border border-muted px-3 font-medium" onClick={() => { setNeedRefresh(false); void update(); }}>
-            {t("update.reload")}
+            {h("update.reload")}
           </button>
         </>
       ) : (
         <>
-          <p role="status">{t("update.soft")}</p>
+          <p role="status">{h("update.soft")}</p>
           <button type="button" className="min-h-11 rounded-lg border border-muted px-3 font-medium" onClick={() => { dismissSv(); void check(); }}>
-            {t("update.dismiss")}
+            {h("update.dismiss")}
           </button>
         </>
       )}

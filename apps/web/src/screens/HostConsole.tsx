@@ -148,7 +148,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
         </div>
         <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       </header>
-      <p>{t("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
+      <p>{h("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
       <section aria-label={t("lobby.players")}>
         <h2 className="font-medium">{t("lobby.players")}</h2>
         <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
