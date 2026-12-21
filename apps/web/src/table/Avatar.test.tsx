@@ -47,7 +47,7 @@ describe("pixel avatar tile (A5, #180)", () => {
     for (const tile of all) {
       expect(tile.getAttribute("aria-hidden")).toBe("true");
       expect(tile.className).toContain("avatar-tile");
-      expect(tile.className).toContain("border-tile-frame");
+      expect(tile.className.split(/\s+/)).toContain(tile.closest("[data-seat]")!.hasAttribute("data-viewer") ? "border-ring-v" : "border-tile-frame");
       expect(tile.className).toContain("bg-tile");
       const svg = tile.querySelector("svg")!;
       expect(svg.getAttribute("aria-hidden")).toBe("true");
@@ -58,6 +58,33 @@ describe("pixel avatar tile (A5, #180)", () => {
       expect(new Set(rects.map((r) => r.getAttribute("fill"))).size).toBeGreaterThanOrEqual(3);
     }
     v.unmount();
+  });
+
+  // #222: the viewer and judge ring is the animated avatar tile's own 2 px border, so it moves with the sprite; the
+  // border sits on the same element that carries the loop/one-shot transform classes, at both tile sizes.
+  test("the avatar tile carries the viewer or judge ring as its own border class, otherwise the tile frame", () => {
+    for (const size of [40, 32]) {
+      const { container, unmount } = render(
+        <>
+          <Avatar id={pid(0)} size={size} />
+          <Avatar id={pid(1)} size={size} ring="viewer" />
+          <Avatar id={pid(2)} size={size} ring="judge" />
+          <Avatar id={pid(3)} size={size} ring={null} />
+        </>,
+      );
+      const tiles = avatars(container);
+      expect(tiles.map((tile) => tile.style.width)).toEqual([`${size}px`, `${size}px`, `${size}px`, `${size}px`]);
+      const classes = tiles.map((tile) => tile.className.split(/\s+/));
+      for (const list of classes) expect(list).toContain("avatar-tile");
+      for (const [i, border] of ["border-tile-frame", "border-ring-v", "border-ring-j", "border-tile-frame"].entries()) {
+        expect(classes[i], `size ${size} border ${border}`).toContain(border);
+        expect(tiles[i]!.className, `size ${size} loop class`).toContain("avatar-idle");
+        expect(tiles[i]!.className.split(/\s+/), `size ${size} no other frame`).not.toContain(border === "border-tile-frame" ? "border-ring-v" : "border-tile-frame");
+      }
+      expect(tiles[0]!.className).not.toMatch(/\bborder-ring-[vj]\b/);
+      expect(tiles[3]!.className).not.toMatch(/\bborder-ring-[vj]\b/);
+      unmount();
+    }
   });
 
   // #212 AV1-h: the three painted regions reach the DOM as three distinct fills (plus the background and the ink).

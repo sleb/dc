@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { GameViewLoose, ViewDocLoose } from "@dc/contracts";
 import { TEXT_LIMITS } from "@dc/contracts";
 import { act, fireEvent, render as renderUi } from "@testing-library/react";
@@ -49,6 +50,7 @@ async function pushAllRounds(v: Awaited<ReturnType<typeof render>>, docs: unknow
 
 const cards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card]")];
 const revealCards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card][data-submission-id]")];
+const QUOTE_WRAP = "[overflow-wrap:anywhere]";
 const revealIds = (v: { container: HTMLElement }) => revealCards(v).map((c) => c.getAttribute("data-submission-id"));
 
 describe("every committed fixture (R1, LLD 7 sections 7.1, 7.2, 11.1)", () => {
@@ -311,14 +313,40 @@ describe("Hand pitch field (#151 H1 to H7, LLD 7 sections 7.2, 7.3)", () => {
 });
 
 describe("waiting screens (R3, R4, R7)", () => {
-  test("Submitted shows only your own play and the wait", async () => {
+  test("Submitted shows only your own play and the wait as one note callout with the You played: prefix", async () => {
     const v = await render("submitting__player-submitted");
     expect(screen(v)).toBe("submitted");
-    expect(v.container.textContent).toContain("You played: card c_000000005q");
+    const note = v.container.querySelectorAll("[data-submitted-note]");
+    expect(note).toHaveLength(1);
+    expect(note[0]!.tagName).toBe("P");
+    expect(note[0]!.textContent).toBe("You played: \u201ccard c_000000005q\u201d with a pitch. The judge sees plays in a shuffled order, with no names.");
+    expect(v.container.textContent!.split("You played:")).toHaveLength(2);
+    expect(v.container.textContent).not.toContain("You played: card c_000000005q");
+    expect(note[0]!.closest("[aria-hidden='true']")).toBeNull();
+    expect(v.container.querySelector("[data-felt]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(v.container.querySelector("[data-felt]")!.textContent).not.toContain("card c_000000005q");
     expect(v.queryAllByRole("radio")).toHaveLength(0);
     expect(cards(v).filter((c) => c.getAttribute("data-kind") === "red")).toHaveLength(0);
     expect(v.queryByText(/notifications/i)).toBeNull();
     expect(v.queryByRole("button", { name: /Turn on/i })).toBeNull();
+  });
+
+  // #238 M3: the Submitted callout carries the pitched or unpitched sentence, keeps the literal You played: prefix
+  // (#245's offline e2e matches it), and the untouched offline spec still carries those assertions.
+  test("Submitted callout omits the pitch clause when the play has a null pitch and keeps the prefix for #245", async () => {
+    const v = await render("submitting__player-submitted");
+    const doc = parsed("submitting__player-submitted");
+    const view = doc.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const next = { ...view, version: view.version + 1, you: { ...view.you, yourSubmission: { ...view.you.yourSubmission!, pitch: null } } };
+    await v.push({ ...doc, version: doc.version + 1, view: next } as ViewDocLoose);
+    const note = v.container.querySelectorAll("[data-submitted-note]");
+    expect(note).toHaveLength(1);
+    expect(note[0]!.textContent).toBe("You played: \u201ccard c_000000005q\u201d. The judge sees plays in a shuffled order, with no names.");
+    expect(v.container.textContent).not.toContain("with a pitch");
+    expect(v.container.textContent!.split("You played:")).toHaveLength(2);
+    const offline = await Bun.file(new URL("../../../../e2e/offline.spec.ts", import.meta.url)).text();
+    expect(offline).toContain("getByText(/You played:/)");
+    expect(offline).toContain('toContainText("You played:")');
   });
 
   test("Judge waiting shows the green card and no early reveal (#114)", async () => {
@@ -367,9 +395,10 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(revealIds(v)).toEqual(view.round!.reveal!.map((c) => c.submissionId));
   });
 
-  // C2 (#201, LLD 7 section 7.4): both judging screens draw compact rows in reveal order with each pitch inside its row (the
-  // judge's radio), and with Pitch off no pitch is drawn.
-  test("C2 judgeReveal and judgingWait draw compact rows in reveal order, each pitch inside its row", async () => {
+  // C2 (#201, #239, LLD 7 sections 7.4 and 9.1): both judging screens draw compact rows in reveal order, and each pitch
+  // renders outside its card as a sibling <q><em> quote wired into the card's accessible description; Pitch off or a
+  // null pitch draws no quote and leaves no dangling description.
+  test("C2 judgeReveal and judgingWait draw compact rows in reveal order with each pitch as a described quote outside its card", async () => {
     for (const name of ["judging__judge", "judging__player-submitter"]) {
       const v = await render(name);
       const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
@@ -377,18 +406,120 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
       expect([name, revealIds(v)]).toEqual([name, reveal.map((c) => c.submissionId)]);
       const rows = revealCards(v);
       expect([name, rows.every((r) => r.className.split(" ").includes("min-h-11"))]).toEqual([name, true]);
-      expect([name, rows.map((r) => r.querySelector("[data-pitch]")?.textContent ?? null)]).toEqual([name, reveal.map((c) => c.pitch)]);
       expect([name, reveal.some((c) => c.pitch !== null)]).toEqual([name, true]);
-      // No pitch is drawn outside a row.
-      const loose = [...v.container.querySelectorAll("[data-pitch]")].filter((p) => p.closest("[data-card]") === null);
-      expect([name, loose.length]).toEqual([name, 0]);
-      if (name === "judging__judge") expect(rows.every((r) => r.getAttribute("role") === "radio")).toBe(true);
+      expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, reveal.filter((c) => c.pitch !== null).length]);
+      for (const [i, card] of rows.entries()) {
+        const pitch = reveal[i]!.pitch;
+        const row = card.parentElement!;
+        expect([name, i, row.className.split(" ").includes("flex"), row.className.split(" ").includes("flex-wrap")]).toEqual([name, i, true, true]);
+        expect([name, i, row.getAttribute("style")]).toEqual([name, i, null]);
+        expect([name, i, card.querySelector("[data-pitch]")]).toEqual([name, i, null]);
+        const quote = row.querySelector<HTMLElement>("[data-pitch]");
+        if (pitch === null) {
+          expect([name, i, quote]).toEqual([name, i, null]);
+          expect([name, i, card.getAttribute("aria-describedby")]).toEqual([name, i, null]);
+          continue;
+        }
+        expect([name, i, quote?.tagName]).toEqual([name, i, "Q"]);
+        expect([name, i, quote!.textContent]).toEqual([name, i, pitch]);
+        expect([name, i, quote!.children.length, quote!.children[0]?.tagName]).toEqual([name, i, 1, "EM"]);
+        expect([name, i, quote!.closest("[data-card]")]).toEqual([name, i, null]);
+        expect([name, i, quote!.parentElement === row]).toEqual([name, i, true]);
+        expect([name, i, quote!.getAttribute("style")]).toEqual([name, i, null]);
+        expect([name, i, quote!.className.split(/\s+/).filter((c) => /[[\]]/.test(c))]).toEqual([name, i, [QUOTE_WRAP]]);
+        expect([name, i, !card.textContent!.includes(pitch!)]).toEqual([name, i, true]);
+        const described = card.getAttribute("aria-describedby");
+        expect([name, i, described !== null && quote!.id.length > 0]).toEqual([name, i, true]);
+        expect([name, i, document.getElementById(described!) === quote!]).toEqual([name, i, true]);
+        for (const el of [row, quote!]) {
+          expect([name, i, el.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))]).toEqual([name, i, []]);
+        }
+      }
+      if (name === "judging__judge") {
+        expect(rows.every((r) => r.getAttribute("role") === "radio")).toBe(true);
+        const first = reveal.find((c) => c.pitch !== null)!;
+        const radio = rows.find((r) => r.getAttribute("data-submission-id") === first.submissionId)!;
+        expect(v.getByRole("radio", { name: radio.textContent!.trim() })).toBe(radio);
+        expect(v.queryByRole("radio", { name: new RegExp(first.pitch!) })).toBeNull();
+      } else {
+        expect(rows.every((r) => r.getAttribute("role") === null)).toBe(true);
+      }
 
       const off = { ...view, version: 10, settings: { ...view.settings, variants: { ...view.settings.variants, pitch: false } } };
       await v.push({ ...parsed(name), version: 10, view: off } as ViewDocLoose);
       expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
+      expect([name, revealCards(v).every((r) => r.getAttribute("aria-describedby") === null)]).toEqual([name, true]);
       for (const c of reveal) if (c.pitch !== null) expect([name, v.container.textContent!.includes(c.pitch)]).toEqual([name, false]);
+
+      const nulls = { ...view, version: 11, round: { ...view.round!, reveal: reveal.map((c) => ({ ...c, pitch: null })) } };
+      await v.push({ ...parsed(name), version: 11, view: nulls } as ViewDocLoose);
+      expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
+      expect([name, revealCards(v).every((r) => r.getAttribute("aria-describedby") === null)]).toEqual([name, true]);
+      expect([name, v.container.textContent!.includes("PITCH-P3")]).toEqual([name, false]);
       v.unmount();
+    }
+  });
+
+  // M2 (#239): the row wrapper lays card and quote out with existing flex utilities (flex-wrap so a narrow viewport moves
+  // the quote under the card); the quote reuses the already-emitted [overflow-wrap:anywhere] utility so an unbroken pitch
+  // wraps in its column, not overflows sideways. No other arbitrary [property:value] utility, inline style or stylesheet
+  // rule; the quote renders raw card.pitch, never through t()/an i18n key. Planted controls prove each guard fails.
+  test("M2 reveal rows use existing flex utilities with flex-wrap, wrap the quote anywhere and render raw pitch copy (planted controls fail)", async () => {
+    const rowProblems = (classes: string): string[] => {
+      const tokens = classes.split(/\s+/).filter(Boolean);
+      const problems: string[] = [];
+      if (!tokens.includes("flex") || !tokens.includes("flex-wrap")) problems.push("missing flex/flex-wrap");
+      if (tokens.some((t) => /[[\]]/.test(t))) problems.push("arbitrary utility");
+      return problems;
+    };
+    const quoteProblems = (classes: string): string[] => {
+      const tokens = classes.split(/\s+/).filter(Boolean);
+      const problems: string[] = [];
+      if (!tokens.includes(QUOTE_WRAP)) problems.push("missing wrap utility");
+      if (tokens.some((t) => /[[\]]/.test(t) && t !== QUOTE_WRAP)) problems.push("arbitrary utility");
+      return problems;
+    };
+    const v = await render("judging__judge");
+    for (const card of revealCards(v)) {
+      const row = card.parentElement!;
+      expect([row.className, rowProblems(row.className)]).toEqual([row.className, []]);
+      expect(row.getAttribute("style")).toBeNull();
+      const quote = row.querySelector<HTMLElement>("[data-pitch]");
+      if (quote !== null) expect([quote.className, quoteProblems(quote.className)]).toEqual([quote.className, []]);
+    }
+    expect(rowProblems("flex flex-col")).toContain("missing flex/flex-wrap");
+    expect(rowProblems("flex flex-wrap w-[137px]")).toContain("arbitrary utility");
+    expect(quoteProblems("w-36 grow text-sm text-muted")).toContain("missing wrap utility");
+    expect(quoteProblems("w-36 grow [overflow-wrap:anywhere] w-[137px]")).toContain("arbitrary utility");
+    const quoteStyleProblems = (css: string): string[] => {
+      const problems: string[] = [];
+      if (/\[data-pitch\]|(?:^|[\s,}])q(?:::?[a-z-]+)?\s*[,{]|(?:^|[\s,}])em(?:::?[a-z-]+)?\s*[,{]/.test(css)) problems.push("quote appears in a stylesheet rule");
+      if ([...css.matchAll(/content:\s*([^;]+);/g)].some((m) => m[1]!.trim() !== '""')) problems.push("non-empty content rule");
+      return problems;
+    };
+    expect(quoteStyleProblems(readFileSync(new URL("../styles/index.css", import.meta.url), "utf8"))).toEqual([]);
+    expect(quoteStyleProblems('[data-pitch]::before { content: "“"; }')).toContain("quote appears in a stylesheet rule");
+    expect(quoteStyleProblems('q em::after { content: "”"; }')).toContain("non-empty content rule");
+    const quoteSourceProblems = (source: string): string[] => {
+      const problems: string[] = [];
+      const quotes = [...source.matchAll(/<q\b[^>]*>[\s\S]*?<\/q>/g)].map((m) => m[0]);
+      if (quotes.length !== 1) problems.push("expected one pitch quote");
+      for (const quote of quotes) {
+        if (!quote.includes(QUOTE_WRAP)) problems.push("quote lacks wrap utility");
+        if (!/<em>\{pitch\}<\/em>/.test(quote)) problems.push("quote does not render raw pitch");
+        if (/\bt\(/.test(quote)) problems.push("quote uses i18n t()");
+      }
+      return problems;
+    };
+    expect(quoteSourceProblems('<q className="w-36 grow text-sm text-muted [overflow-wrap:anywhere]"><em>{pitch}</em></q>')).toEqual([]);
+    expect(quoteSourceProblems('<q className="w-36 grow text-sm text-muted"><em>{pitch}</em></q>')).toContain("quote lacks wrap utility");
+    expect(quoteSourceProblems('<q className="w-36 grow text-sm text-muted [overflow-wrap:anywhere]"><em>{t("round.pitchQuote", { pitch })}</em></q>')).toContain("quote uses i18n t()");
+    const files = ["JudgeReveal.tsx", "JudgingWait.tsx"];
+    for (const file of files) {
+      const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
+      expect([file, /<style\b|style=\{/.test(source)]).toEqual([file, false]);
+      expect([file, source.includes("flex-wrap")]).toEqual([file, true]);
+      expect([file, quoteSourceProblems(source)]).toEqual([file, []]);
     }
   });
 
@@ -706,7 +837,7 @@ describe("no aggregate progress, seats carry the status (#172)", () => {
         // every other seat keeps the #172 status.
         const you = view.audience === "player" ? view.you : null;
         const sittingOut = you?.turn === "sit_out" && p.id === you.playerId;
-        const status = p.talk ?? (sittingOut ? "Dealt in next round" : p.id === view.round!.judgeId ? "Thinking" : judging ? "Waiting" : view.round!.submittedBy.includes(p.id) ? "Played" : "Choosing");
+        const status = p.talk ?? (sittingOut ? "Dealt in next round" : p.id === view.round!.judgeId ? "Judging" : judging ? "Waiting" : view.round!.submittedBy.includes(p.id) ? "Played" : "Choosing");
         expect([name, p.id, seat]).toEqual([name, p.id, expect.stringContaining(status)]);
       }
     });

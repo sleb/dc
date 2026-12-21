@@ -42,20 +42,21 @@ export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Ba
 
 /**
  * The full seat (#196): a transparent 80 by 120 outer box placed by `at`, holding a centred stack of the 40 px framed avatar
- * tile (the viewer or judge spotlight ring sits on the tile), the name and score plate, the 2-line caption bubble and the
- * visible judge, leader and host chips. Each text block paints its own `bg-seat` surface over the felt. A departed seat
- * fades its avatar only, so its text keeps full contrast.
+ * tile (the viewer or judge spotlight ring is the avatar tile's own border, #222; a played or finished seat draws its own
+ * `data-outline` layer, #230), the name and score plate (tinted for the viewer, #230), the 2-line caption bubble (28 px
+ * alone, 36 px with the writing meter) and the visible judge, leader and host chips. Each text block paints its own
+ * `bg-seat` surface over the felt. A departed seat fades its avatar only, so its text keeps full contrast.
  */
 function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
   const caption = seatCaption(seat, base);
   const { talk } = seat;
   const talking = !gone && talk !== null;
+  const marks = compactMarks(seat, base);
   const meter = !gone && base === "writing" && seat.status === "writing" ? seat.progress : null;
   // A departed seat owns its committed grey (`opacity-60 grayscale`); a pause never stacks a second opacity on it.
   const dim = dimmed && !gone;
-  const finished = !gone && base === "writing" && seat.status === "ready";
-  // The judge spotlight (#164): the seat named by `round.judgeId` while a round is open; the ring is the fg token (the viewer keeps the focus ring).
+  // The judge spotlight (#164, #222): the seat named by `round.judgeId` while a round is open; the avatar border is the judge ring (the viewer's avatar border keeps the viewer ring).
   const spotlight = !gone && seat.isJudge && (base === "submitting" || base === "judging");
   return (
     <li
@@ -69,15 +70,16 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
       style={{ width: seatWidthCss("full"), height: seatHeightCss("full"), left: `${at.x}%`, top: `${at.y}%` }}
       className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-px text-fg"
     >
-      <span data-seat-tile className={`relative shrink-0 rounded-md ${seat.isViewer ? "ring-v" : spotlight ? "ring-j" : ""}`}>
-        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} /></span>
+      <span data-seat-tile className="relative shrink-0 rounded-md">
+        <span data-avatar-fade className={`flex ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
+        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
       </span>
-      <span className="flex w-full items-center justify-between bg-seat px-1 text-[10px]" style={{ height: 16 }}>
-        <NameLine seat={seat} nameClass="truncate font-medium" scoreClass="shrink-0 text-muted" />
+      <span className={`flex w-full items-center justify-between px-1 text-[10px] ${seat.isViewer ? "bg-seat-you text-fg" : "bg-seat"}`} style={{ height: 16 }}>
+        <NameLine seat={seat} nameClass="truncate font-medium" scoreClass={`shrink-0 ${seat.isViewer ? "text-fg" : "text-muted"}`} />
       </span>
-      <div className="flex w-full flex-col" style={{ height: 36, gap: 2 }}>
+      <div className="flex w-full flex-col" style={{ height: meter !== null ? 36 : 28, gap: 2 }}>
         <span data-caption {...(talking && { "data-talk": "" })} className="line-clamp-2 h-7 w-full bg-seat py-0.5 text-[10px] leading-3 text-muted">
-          {finished && <span aria-hidden="true">{"\u2713 "}</span>}
+          {marks.check && <span aria-hidden="true">{"\u2713 "}</span>}
           {caption}
         </span>
         {meter !== null && <Meter name={seat.name} meter={meter} h={6} />}
@@ -92,7 +94,7 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
 /**
  * The compact plate (#179, 56 by 64 px): a glyph tile, the name and the score pill. The text signal for every state is neither colour
  * nor motion: a crown (judge) or check (played, finished) glyph where there is one, a leader, host or late-joiner chip, the badges and the caption as screen-reader text,
- * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203). The leader, host and late-joiner chips straddle the plate's bottom edge in `MARKER_ZONE.bottom` (#219), so the box does not clip. A played seat is also outlined, the viewer is ringed, a departed seat fades its avatar and shows a cross.
+ * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203). The leader, host and late-joiner chips straddle the plate's bottom edge in `MARKER_ZONE.bottom` (#219), so the box does not clip. A played or finished seat is also outlined in `ring-v` on its own `data-outline` layer, the viewer's avatar border carries the viewer ring and its name/score rows are tinted, a departed seat fades its avatar and shows a cross.
  */
 function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
@@ -117,14 +119,14 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
       {...(spotlight && { "data-spotlight": "judge" })}
       title={title}
       style={{ width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` }}
-      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
+      className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-lg border border-muted bg-seat p-px text-[10px] leading-3 text-fg"
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
-        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} /></span>
-        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg ${dim ? "opacity-50" : ""}`} />}
+        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
+        {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char, chip]) => !chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>
-      <NameLine seat={seat} nameClass="w-full truncate text-center font-medium" scoreClass="w-full truncate text-center" />
+      <NameLine seat={seat} nameClass={`w-full truncate text-center font-medium ${seat.isViewer ? "bg-seat-you text-fg" : ""}`} scoreClass={`w-full truncate text-center ${seat.isViewer ? "bg-seat-you text-fg" : ""}`} />
       <span data-badges><Badges seat={seat} className="sr-only" /></span>
       <span data-caption {...(talking && { "data-talk": "" })} className="sr-only">{caption}</span>
       {/* Drawn over the tile's foot (the 4 px meter slot under the score is the chip row's); last in the DOM, as before. */}

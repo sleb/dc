@@ -279,20 +279,34 @@ describe("geometry (V7, #179)", () => {
       }
     });
   }
-  test("#196 review: the full-seat ring is a 2 px inset pseudo-element inside the 40 px tile, adding no geometry outside the seat box", () => {
+  // #222 (LLD 7 section 7.1a Judge): the viewer/judge ring is the animated avatar's own 2 px border, not a ::after
+  // pseudo-element on the tile wrapper. The guard rejects either pseudo rule and a planted rule fails it.
+  const ringPseudoProblems = (css: string): string[] => {
+    const problems: string[] = [];
+    for (const ring of ["ring-v", "ring-j"] as const) {
+      if (new RegExp(`\\.${ring}::after\\b`).test(css)) problems.push(`.${ring}::after`);
+    }
+    return problems;
+  };
+  test("no .ring-v::after or .ring-j::after ring rule remains; planted rules fail the guard (#222)", () => {
     const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
-    const shared = /\.ring-v::after,\s*\.ring-j::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(shared).toContain("position: absolute");
-    expect(shared).toContain("inset: 0");
-    expect(shared).toContain("box-shadow: inset 0 0 0 2px var(--color-ring-v)");
-    expect(css).toMatch(/\.ring-j::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--color-ring-j\)/);
-    // The inset ring's extent is the tile's own 40 px box, centred inside the full seat; the seat rects at N=5 on a 360 px box
-    // are already proven inside the box, so the ring cannot leave it either.
+    expect(ringPseudoProblems(css)).toEqual([]);
+    expect(ringPseudoProblems(`${css}\n.ring-v::after { content: ""; box-shadow: inset 0 0 0 2px var(--color-ring-v); }`)).toEqual([".ring-v::after"]);
+    expect(ringPseudoProblems(`${css}\n.ring-j::after { content: ""; box-shadow: inset 0 0 0 2px var(--color-ring-j); }`)).toEqual([".ring-j::after"]);
+    // The ring is the avatar tile's own border inside its 40 px (full) / 32 px (compact) box: no geometry extension.
     const tile = (slotsModule as unknown as { SEAT_TILE_PX?: { full: number } }).SEAT_TILE_PX?.full ?? 0;
     expect(tile).toBe(40);
     expect(tile).toBeLessThanOrEqual(SEAT_PX.w);
     expect(tile).toBeLessThanOrEqual(SEAT_FRACTION * 360);
     for (const r of rectsFor({ w: 360, h: 360 }, 5, 0)) expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= 360.01 && r.y1 <= 360.01).toBe(true);
+  });
+  // #230 M2/M6: the played outline reuses the contrast-pinned ring-v token in its own tile layer; no green or played ring
+  // token is added to the stylesheet. A planted --color-ring-p fails the same token guard.
+  const ringTokenNames = (css: string): string[] => [...new Set([...css.matchAll(/--color-ring-([\w-]+)\s*:/g)].map((m) => `ring-${m[1]}`))].sort();
+  test("the stylesheet declares only the ring-v and ring-j ring tokens; a planted green ring token fails (#230)", () => {
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    expect(ringTokenNames(css)).toEqual(["ring-j", "ring-v"]);
+    expect(ringTokenNames(`${css}\n@theme { --color-ring-p: #8fd3a7; }`)).toEqual(["ring-j", "ring-p", "ring-v"]);
   });
   test("V1 #196 the full seat is 80 by 120, min(5rem, 22%), 7.5rem tall; the tile interface is 40 full and 32 compact", () => {
     expect(SEAT_PX as unknown as { w: number; h: number }).toEqual({ w: 80, h: 120 });
@@ -303,9 +317,10 @@ describe("geometry (V7, #179)", () => {
     expect(cssWidth("full", 480)).toBe(SEAT_PX.w);
     expect(cssWidth("compact", 360)).toBe(SEAT_COMPACT_PX.w);
     expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).toEqual({ full: 40, compact: 32 });
-    // Planted old-size controls: the superseded 92 px seat width and 24 px full tile are not the shipped values.
+    // Planted old-size controls: the superseded 92 px seat width and 24/44 px full tiles are not the shipped values.
     expect(SEAT_PX as unknown as { w: number; h: number }).not.toEqual({ w: 92, h: 120 });
     expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).not.toEqual({ full: 24, compact: 32 });
+    expect((slotsModule as unknown as { SEAT_TILE_PX?: unknown }).SEAT_TILE_PX).not.toEqual({ full: 44, compact: 32 });
     expect(SEAT_COMPACT_LINES_PX.tile).toBe(32);
   });
   test("V1 #196 the full-seat line model sums to 120 and the caption and badge arithmetic fits the 2-line 10/12 px model", () => {
@@ -319,6 +334,30 @@ describe("geometry (V7, #179)", () => {
     expect(2 * 12 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
     expect(2 * 12 + 4 + METER_PX.gap + METER_PX.h).toBe(SEAT_LINES_PX.caption); // two 12 px lines + 4 px padding + 2 gap + 6 meter = 36
     expect(2 * 12 + 1).toBe(SEAT_LINES_PX.badges); // two 12 px badge rows and the 1 px gap = 25
+  });
+  // #230 M4: the 8 px meter slot is reserved only when a meter is present (caption slot 28 px without it, 36 px with it),
+  // so the full seat's badge block sits 8 px higher and the two-row Judge+Leader+Host chips at N=4 on 390x844 clear the
+  // felt's 4 px edge border (inner edge at 356 px) by 5.2 px. The planted old always-36 slot overlaps by 2.8 px.
+  test("M4 the full caption slot is 28 px alone and 36 px with a meter, lifting N=4 badges to 350.8 px, 5.2 px clear of the felt edge", () => {
+    const bubble = 2 * 12 + 4;
+    const withMeter = bubble + METER_PX.gap + METER_PX.h;
+    expect(bubble).toBe(28);
+    expect(withMeter).toBe(SEAT_LINES_PX.caption);
+    expect(SEAT_LINES_PX.tile + SEAT_LINES_PX.plate + withMeter + SEAT_LINES_PX.badges + SEAT_LINES_PX.gaps).toBe(SEAT_PX.h);
+    expect(SEAT_LINES_PX.tile + SEAT_LINES_PX.plate + bubble + SEAT_LINES_PX.badges + SEAT_LINES_PX.gaps).toBe(SEAT_PX.h - 8);
+    const box = TABLE_BOX_PX.phone;
+    const viewer = layoutFor(4, 0)[0]!;
+    const seatTop = (viewer.y / 100) * box.h - SEAT_PX.h / 2;
+    const badgesBottom = seatTop + SEAT_LINES_PX.tile + SEAT_LINES_PX.plate + bubble + SEAT_LINES_PX.gaps + SEAT_LINES_PX.badges;
+    const feltInnerEdge = box.h - 4; // border-4 border-felt-edge
+    expect(badgesBottom).toBeCloseTo(350.8, 5);
+    expect(feltInnerEdge).toBe(356);
+    expect(feltInnerEdge - badgesBottom).toBeCloseTo(5.2, 5);
+    expect(badgesBottom).toBeLessThanOrEqual(feltInnerEdge);
+    // Planted old 36 px slot control: the same two-row badge block ends at 358.8 px and crosses the felt edge.
+    const oldBadgesBottom = badgesBottom + METER_PX.gap + METER_PX.h;
+    expect(oldBadgesBottom).toBeCloseTo(358.8, 5);
+    expect(oldBadgesBottom).toBeGreaterThan(feltInnerEdge);
   });
   // #160 W9, updated #196: two 12 px caption lines plus the meter fit the 36 px caption slot with the new 80x120 seat.
   test("W9 two caption lines (10/12 px) and the meter fit the 36 px caption slot; the full seat is 80x120", () => {
@@ -571,6 +610,112 @@ describe("face-up pool cards source guard and geometry pin (#197)", () => {
   });
 });
 
+// #238 (LLD 7 sections 7.1a and 7.4): the submitting pool draws the viewer's own play face-up as a text-free red shape with
+// a visible Yours tag at its submittedBy slot, and the tag is density-aware so it stays inside the pool at the tightest state.
+describe("submitted own play and Yours tag source and geometry guards (#238)", () => {
+  const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
+  const guardOwn = (source: string): string[] => {
+    const problems: string[] = [];
+    const yours = /const YOURS = "([^"]*)";/.exec(source)?.[1] ?? "";
+    if (yours === "") problems.push("no YOURS");
+    for (const token of ["rounded-full", "bg-seat", "py-0.5", "font-semibold", "leading-none", "text-fg", "whitespace-nowrap"]) if (!yours.split(/\s+/).includes(token)) problems.push(`YOURS lacks ${token}`);
+    if (!source.includes("own !== null && i === own.index")) problems.push("own index slot");
+    if (!source.includes('data-pool-own')) problems.push("own hook");
+    if (!source.includes('data-pool-card=""')) problems.push("own card hook");
+    if (!source.includes('t("card.yours")')) problems.push("card.yours tag");
+    if (!source.includes("data-yours")) problems.push("tag hook");
+    if (!source.includes("own === null ? 0 : 1")) problems.push("own counted in back loop");
+    if (!source.includes("cards.length === 0 && own === null && faceDown === 0")) problems.push("result drawn needs own null");
+    const ownTag = /<div[^>]*data-pool-own[^>]*>/.exec(source)?.[0] ?? "";
+    if (ownTag === "") problems.push("own element");
+    else {
+      if (!ownTag.includes("className={FACE_UP}")) problems.push("own FACE_UP");
+      if (ownTag.includes("data-pool-facedown")) problems.push("own facedown");
+      if (!ownTag.includes('data-pool-card=""')) problems.push("own card hook");
+    }
+    const ownBranch = (() => {
+      const start = source.indexOf("own !== null && i === own.index");
+      if (start < 0) return "";
+      const next = source.indexOf(": (", start);
+      return next < 0 ? source.slice(start) : source.slice(start, next);
+    })();
+    if (ownBranch === "") problems.push("no own branch");
+    else {
+      if (!ownBranch.includes("<div data-pool-card=\"\" data-pool-own data-pose=\"card\" className={FACE_UP}>")) problems.push("own markup");
+      if (!/<span[^>]*aria-hidden="true"[^>]*className="[^"]*bg-card-red-text[^"]*"[^>]*\/>/.test(ownBranch)) problems.push("own empty mark");
+      if (/own\.(?!index\b|cardId\b)\w+/.test(ownBranch) || /\b(own|card)\.(text|pitch)\b/.test(ownBranch)) problems.push("own text or private field");
+      if (!ownBranch.includes("data-yours")) problems.push("tag in own branch");
+    }
+    if (!source.includes("density === \"compact\" ? \"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]\" : \"px-2 text-[10px]\"")) problems.push("density tag size");
+    if (!source.includes('className={`flex items-center ${density === "compact" ? "relative" : "gap-1"}`}')) problems.push("own wrapper row");
+    if (!source.includes('own !== null && density === "compact" ? "gap-0.5" : "gap-1"')) problems.push("compact pool gap");
+    if (ownBranch.includes("absolute") && !ownBranch.includes("absolute bottom-0.5 left-1/2 -translate-x-1/2")) problems.push("tag outside own card");
+    if (/flex-col|-bottom-(?!0\.5)|top-full|translate-y|items-start/.test(ownBranch)) problems.push("tag below pool");
+    return problems;
+  };
+  test("P2.1 Pool.tsx draws the own play at its submittedBy index with a visible Yours tag and no own text; planted old markup fails", () => {
+    const source = poolSource();
+    expect(guardOwn(source)).toEqual([]);
+    expect(guardOwn(source.replace("own !== null && i === own.index", "false"))).toEqual(expect.arrayContaining(["own index slot", "no own branch"]));
+    expect(guardOwn(source.replace('data-pool-own data-pose="card"', 'data-pool-own data-pool-facedown data-pose="card"'))).toEqual(expect.arrayContaining(["own facedown", "own markup"]));
+    expect(guardOwn(source.replace('{t("card.yours")}', "{own.cardId}"))).toEqual(expect.arrayContaining(["card.yours tag"]));
+    expect(guardOwn(source.replace('cards.length === 0 && own === null && faceDown === 0', "cards.length === 0 && faceDown === 0"))).toContain("result drawn needs own null");
+    const inlineTagOld = source.replace("density === \"compact\" ? \"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]\" : \"px-2 text-[10px]\"", "\"px-2 text-[10px]\"");
+    expect(guardOwn(inlineTagOld)).toContain("density tag size");
+    const belowTag = source.replace('"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]"', '"absolute top-full left-1/2 -translate-x-1/2 px-0.5 text-[8px]"');
+    expect(guardOwn(belowTag)).toContain("tag below pool");
+    const belowRow = source.replace("className={`flex items-center ${density === \"compact\" ? \"relative\" : \"gap-1\"}`}", "className={`flex flex-col items-center ${density === \"compact\" ? \"relative\" : \"gap-1\"}`}");
+    expect(guardOwn(belowRow)).toEqual(expect.arrayContaining(["own wrapper row", "tag below pool"]));
+  });
+  test("P2.2 compact N=10 (8 items) and full N=4 (2 items) rows stay inside POOL_WIDTH and clear seats while keeping the 36 px height; planted wide tag fails", () => {
+    const conservativeTag = (fontPx: number, horizontalPaddingPx: number) => 5 * 0.7 * fontPx + horizontalPaddingPx;
+    const rowWidth = (items: number, cardW: number, gap: number, extra: number) => items * cardW + (items - 1) * gap + extra;
+    const fullTag = conservativeTag(10, 16);
+    const full = rowWidth(2, 24, 4, 4 + fullTag);
+    const compactTag = conservativeTag(8, 4);
+    const compact = rowWidth(8, 24, 2, 0);
+    expect(full).toBeLessThanOrEqual(POOL_WIDTH.full * TABLE_BOX_PX.phone.w);
+    expect(compact).toBeLessThanOrEqual(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
+    // Full tag height 10 + py-0.5 (4) fits the 36 px row; the pool box keeps its height and the 8.4 px seat gap.
+    expect(10 + 4).toBeLessThanOrEqual(POOL_CARD_PX);
+    expect(8 + 4).toBeLessThanOrEqual(POOL_CARD_PX);
+    const poolBottom = POOL_TOP.full * TABLE_BOX_PX.phone.h + POOL_CARD_PX / 2;
+    const viewerTop = (83 / 100) * TABLE_BOX_PX.phone.h - SEAT_PX.h / 2;
+    expect(viewerTop - poolBottom).toBeGreaterThanOrEqual(8.4);
+    // Compact: the 8-item row (gap-0.5) is centred in the 360 px box; the own card sits at the leftmost or rightmost
+    // submittedBy slot, and its overlaid tag (centred on the own card, width compactTag) must clear both side seats at
+    // 12% and 88% of the box on the left and right edges. A wider tag (10 px / px-2) crosses both, so the control fails.
+    const boxLeft = (390 - TABLE_BOX_PX.phone.w) / 2;
+    const rowLeft = boxLeft + TABLE_BOX_PX.phone.w / 2 - compact / 2;
+    const leftSeatRight = boxLeft + 0.12 * TABLE_BOX_PX.phone.w + SEAT_COMPACT_PX.w / 2;
+    const sideSeatLeft = boxLeft + 0.88 * TABLE_BOX_PX.phone.w - SEAT_COMPACT_PX.w / 2;
+    const ownSlotClearance = (tagW: number): string[] => {
+      const problems: string[] = [];
+      const ownCardLeft = rowLeft;
+      const ownCardRight = rowLeft + compact;
+      const tagHalf = tagW / 2;
+      // Leftmost own slot: card left edge at rowLeft, tag centred on the card.
+      const leftTagLeft = ownCardLeft + 12 - tagHalf;
+      // Rightmost own slot: card right edge at rowLeft + compact, tag centred on the card.
+      const rightTagRight = ownCardRight - 12 + tagHalf;
+      if (ownCardLeft < leftSeatRight - 0.01) problems.push(`left own card ${ownCardLeft} < left seat ${leftSeatRight}`);
+      if (ownCardRight > sideSeatLeft) problems.push(`right own card ${ownCardRight} > right seat ${sideSeatLeft}`);
+      if (leftTagLeft < leftSeatRight - 0.01) problems.push(`left tag ${leftTagLeft} < left seat ${leftSeatRight}`);
+      if (rightTagRight > sideSeatLeft) problems.push(`right tag ${rightTagRight} > right seat ${sideSeatLeft}`);
+      return problems;
+    };
+    expect(ownSlotClearance(compactTag)).toEqual([]);
+    // Planted wide-overlay tag control: both the left and right tag edges cross the side seats.
+    const wideTag = conservativeTag(10, 16);
+    const wide = ownSlotClearance(wideTag);
+    expect(wide.some((p) => p.startsWith("left tag"))).toBe(true);
+    expect(wide.some((p) => p.startsWith("right tag"))).toBe(true);
+    // Planted old compact inline tag at 10 px / px-2 with gap-1: 275 > 259.2, the old row overflows the pool.
+    const oldCompact = rowWidth(8, 24, 4, 4 + conservativeTag(10, 16));
+    expect(oldCompact).toBeGreaterThan(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
+  });
+});
+
 // G1 and G2 (#190; LLD 7 section 7.1a, felt green card): proportionate density radii, wrapping with no clamp, and a
 // conservative geometry proof over every shipped pack's green phrases.
 describe("felt green card (G1, G2, #190)", () => {
@@ -778,7 +923,7 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
   // Real shaped phrase widths from the same Chromium measurement, used to prove the glyph model never undercounts them.
   const MEASURED_PHRASE_PX: Record<string, number> = {
     "Joined": 32.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
-    "\u2713 Finished writing": 87.9248046875, "Thinking": 41.2939453125, "Played": 31.9970703125, "Choosing": 45.4296875,
+    "\u2713 Finished writing": 87.9248046875, "Judging": 38.671875, "\u2713 Played": 43.71875, "Played": 31.9970703125, "Choosing": 45.4296875,
     "Waiting": 36.0302734375, "Dealt in next round": 91.240234375, "Left": 18.8671875, "Removed": 44.4140625,
     "Left, card withdrawn": 98.7890625, "Removed, card withdrawn": 124.3359375, "Ha!": 16.4013671875, "Nice": 21.669921875,
     "Ouch": 25.498046875, "Hmm\u2026": 33.33984375, "Hurry up": 42.138671875, "Good luck": 48.681640625, "Wow": 22.998046875,
@@ -823,7 +968,8 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
     t("table.writingCount", { saved: 10, target: 10 }),
     t("table.finished"),
     "\u2713 " + t("table.finished"),
-    t("table.thinking"),
+    "\u2713 " + t("table.played"),
+    t("table.judging"),
     t("table.played"),
     t("table.choosing"),
     t("table.waiting"),

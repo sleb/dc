@@ -15,7 +15,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
-import { FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
+import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -62,8 +62,8 @@ describe("TableScene (V4)", () => {
       const fullCaption = (i: number): string =>
         label === "lobby" ? "Joined"
         : label === "writing" ? "Writing 3 of 10"
-        : label === "submitting" ? (i === 1 ? "Thinking" : i === 2 ? "Played" : "Choosing")
-        : i === 1 ? "Thinking" : "Waiting";
+        : label === "submitting" ? (i === 1 ? "Judging" : i === 2 ? "\u2713 Played" : "Choosing")
+        : i === 1 ? "Judging" : "Waiting";
       list.forEach((li, i) => {
         expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`);
         expect(li.querySelector("[data-score]")!.textContent).toMatch(/\d/);
@@ -346,12 +346,12 @@ describe("TableScene (V4)", () => {
   test("talk replaces the seat caption at full density and stays text in the compact title; a clear restores the status", async () => {
     const playing = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", talk: { 1: "Nice" } } as const;
     const v = await scene(playing);
-    expect(seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Choosing", "Nice", "Played", "Choosing"]);
+    expect(seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Choosing", "Nice", "\u2713 Played", "Choosing"]);
     expect(seats(v.container)[1]!.querySelector("[data-talk]")).not.toBeNull();
     expect(seats(v.container)[0]!.querySelector("[data-talk]")).toBeNull();
     const cleared = tableView({ ...playing, talk: { 1: null } });
     await v.push({ ...cleared, version: 10, view: { ...cleared.view!, version: 10 } } as ViewDocLoose);
-    expect(seats(v.container)[1]!.querySelector("[data-caption]")!.textContent).toBe("Thinking");
+    expect(seats(v.container)[1]!.querySelector("[data-caption]")!.textContent).toBe("Judging");
     expect(seats(v.container)[1]!.querySelector("[data-talk]")).toBeNull();
     v.unmount();
 
@@ -490,7 +490,7 @@ describe("TableScene (V4)", () => {
     expect(caption.className).toContain("line-clamp-2");
     expect(caption.className).not.toContain("line-clamp-" + "3");
     expect(caption.className).not.toContain("truncate");
-    expect(caption.parentElement!.style.height).toBe(`${SEAT_LINES_PX.caption}px`);
+    expect(caption.parentElement!.style.height).toBe("28px");
     expect(caption.className).toContain("bg-seat");
   });
 
@@ -646,19 +646,28 @@ describe("played seats and the pool without a seat face-down marker (HT6, HT7, #
       expect(submittedBy.length).toBeGreaterThan(0);
       const found = marks(v.container);
       expect(found.filter(Boolean)).toHaveLength(0);
-      const pool = poolCards(v.container);
       await waitFor(() => expect(poolCards(v.container)).toHaveLength(submittedBy.length));
       expect(poolCards(v.container)).toHaveLength(submittedBy.length);
+      const own = poolCards(v.container).filter((c) => c.hasAttribute("data-pool-own"));
+      expect(own).toHaveLength(1);
+      expect(poolCards(v.container).filter((c) => c.hasAttribute("data-pool-facedown"))).toHaveLength(submittedBy.length - 1);
+      expect(poolCards(v.container).findIndex((c) => c.hasAttribute("data-pool-own"))).toBe(submittedBy.indexOf(pid(2)));
+      expect([...v.container.querySelectorAll("[data-yours]")].map((y) => y.textContent)).toEqual(["Yours"]);
       for (const card of poolCards(v.container)) {
         expect(card.textContent).toBe("");
-        expect(card.hasAttribute("data-pool-facedown")).toBe(true);
+        if (card.hasAttribute("data-pool-own")) expect(card.hasAttribute("data-pool-facedown")).toBe(false);
+        else expect(card.hasAttribute("data-pool-facedown")).toBe(true);
         expect(card.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
       }
       const seatsNow = seats(v.container);
+      const fullSeats = densityFor(n) === "full";
       seatsNow.forEach((li, i) => {
-        if (submittedBy.includes(pid(i))) expect(li.querySelector("[data-caption]")!.textContent).toBe("Played");
+        if (submittedBy.includes(pid(i))) {
+          expect(li.querySelector("[data-caption]")!.textContent).toBe(fullSeats ? "\u2713 Played" : "Played");
+          expect(li.querySelector("[data-outline]")).not.toBeNull();
+        }
         const check = li.querySelector("[data-glyph='check'], [data-outline]");
-        if (n >= 6 && submittedBy.includes(pid(i))) expect(check).not.toBeNull();
+        if (submittedBy.includes(pid(i))) expect(check).not.toBeNull();
       });
       // Planted negative control: the same check catches a marker on a seat.
       const planted = document.createElement("span");
@@ -684,17 +693,174 @@ describe("played seats and the pool without a seat face-down marker (HT6, HT7, #
     }
   });
 
-  test("HT6 a submitted viewer sees Submitted: no radios, no hand text, their play once, one main, Played and one pool card", async () => {
+  test("HT6 a submitted viewer sees Submitted: no radios, no hand text, their play once, one main, Played and one own pool card", async () => {
     const v = await game({ n: 5, ...SUBMITTING, viewerSubmitted: true });
     expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen")).toBe("submitted");
     expect(v.queryAllByRole("radio")).toHaveLength(0);
     expect(v.container.textContent).not.toContain(HAND_MARKER);
-    expect(v.container.textContent!.split(`You played: ${SUBMISSION_MARKER}`)).toHaveLength(2);
+    const note = v.container.querySelectorAll("[data-submitted-note]");
+    expect(note).toHaveLength(1);
+    expect(note[0]!.textContent).toBe(`You played: \u201c${SUBMISSION_MARKER}\u201d. The judge sees plays in a shuffled order, with no names.`);
+    expect(v.container.textContent).not.toContain(`You played: ${SUBMISSION_MARKER}`);
     expect(v.container.querySelectorAll("main")).toHaveLength(1);
     expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(0);
-    expect(v.container.querySelector("[data-viewer] [data-caption]")!.textContent).toBe("Played");
+    expect(v.container.querySelector("[data-viewer] [data-caption]")!.textContent).toBe("\u2713 Played");
     await waitFor(() => expect(poolCards(v.container)).toHaveLength(1));
-    expect(poolCards(v.container)[0]!.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
+    const own = poolCards(v.container)[0]!;
+    expect(own.hasAttribute("data-pool-own")).toBe(true);
+    expect(own.hasAttribute("data-pool-facedown")).toBe(false);
+    expect(own.textContent).toBe("");
+    expect(own.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
+    expect(v.container.querySelector("[data-yours]")!.textContent).toBe("Yours");
+    expect(v.container.querySelector("[data-felt]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(v.container.querySelector("[data-felt]")!.textContent).not.toContain(SUBMISSION_MARKER);
+    v.unmount();
+  });
+});
+
+// #238 (LLD 7 sections 7.1a, 7.2 and 7.4): on Submitted the viewer's own play is the one text-free face-up red shape with a
+// Yours tag at its submittedBy slot; every other play is an identical back, other audiences see backs only, and no seat pairs.
+describe("submitted own play face-up with a Yours tag (#238)", () => {
+  async function game(o: TableViewOptions) {
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push(tableView(o));
+    return v;
+  }
+  const SUBMITTING = { phase: "PLAYING", roundPhase: "SUBMITTING" } as const;
+  const poolCards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-area='pool'] [data-pool-card]")];
+  const leaks = (el: Element): string[] => el.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a));
+  const ownProblems = (c: HTMLElement): string[] => {
+    const problems: string[] = [];
+    const cards = poolCards(c);
+    const own = cards.filter((card) => card.hasAttribute("data-pool-own"));
+    const tag = [...c.querySelectorAll<HTMLElement>("[data-yours]")];
+    if (own.length !== 1) problems.push(`own ${own.length}`);
+    if (tag.length !== 1) problems.push(`yours ${tag.length}`);
+    if (own.some((card) => card.hasAttribute("data-pool-facedown"))) problems.push("own facedown");
+    if (own.some((card) => card.textContent !== "")) problems.push("own text");
+    if (tag.some((el) => el.textContent !== "Yours")) problems.push("tag text");
+    if (cards.some((card) => leaks(card).length > 0)) problems.push("card leak");
+    return problems;
+  };
+
+  test("viewer's own play is the only face-up card, at its submittedBy index, text-free with the Yours tag at both densities", async () => {
+    for (const n of [5, 10]) {
+      const o: TableViewOptions = { n, ...SUBMITTING, viewerIndex: 2, viewerSubmitted: true, played: [0, 2, 3] };
+      const v = await game(o);
+      const submittedBy = (tableViewOf(o) as Extract<GameViewLoose, { kind: "live" }>).round!.submittedBy;
+      expect(submittedBy).toEqual([pid(0), pid(2), pid(3)]);
+      await waitFor(() => expect(poolCards(v.container)).toHaveLength(submittedBy.length));
+      const cards = poolCards(v.container);
+      expect(cards.map((c) => c.hasAttribute("data-pool-facedown"))).toEqual([true, false, true]);
+      expect(cards.map((c) => c.hasAttribute("data-pool-own"))).toEqual([false, true, false]);
+      const own = cards[1]!;
+      expect(own.className).toContain("bg-card-red");
+      expect(own.className).not.toContain("text-");
+      expect(own.textContent).toBe("");
+      expect(own.children).toHaveLength(1);
+      const mark = own.firstElementChild as HTMLElement;
+      expect(mark.tagName).toBe("SPAN");
+      expect(mark.getAttribute("aria-hidden")).toBe("true");
+      expect(mark.textContent).toBe("");
+      expect(mark.className).toContain("bg-card-red-text");
+      expect(leaks(own)).toEqual([]);
+      const backs = cards.filter((c) => !c.hasAttribute("data-pool-own"));
+      expect(backs).toHaveLength(2);
+      expect(backs[0]!.className).toBe(backs[1]!.className);
+      expect(backs.every((c) => c.textContent === "" && c.hasAttribute("data-pool-facedown"))).toBe(true);
+      const tag = v.container.querySelector<HTMLElement>("[data-yours]")!;
+      expect(tag.textContent).toBe("Yours");
+      expect(tag.className.split(" ")).toEqual(expect.arrayContaining(["rounded-full", "bg-seat", "text-fg", "whitespace-nowrap"]));
+      expect(ownProblems(v.container)).toEqual([]);
+      expect(v.container.querySelector("[data-felt]")!.getAttribute("aria-hidden")).toBe("true");
+      expect(v.container.querySelector("[data-felt]")!.textContent).not.toContain(SUBMISSION_MARKER);
+      // Planted controls: the same helper catches own text, a missing tag and a facedown own card.
+      const planted = document.createElement("div");
+      planted.setAttribute("data-pool-card", "");
+      planted.setAttribute("data-pool-own", "");
+      planted.textContent = SUBMISSION_MARKER;
+      v.container.querySelector("[data-area='pool']")!.append(planted);
+      expect(ownProblems(v.container)).toEqual(expect.arrayContaining(["own 2", "own text"]));
+      planted.remove();
+      tag.remove();
+      expect(ownProblems(v.container)).toContain("yours 0");
+      own.setAttribute("data-pool-facedown", "");
+      expect(ownProblems(v.container)).toContain("own facedown");
+      v.unmount();
+    }
+  });
+
+  test("non-submitters, spectators, the unseated host and judging views draw identical backs only, with no own card or Yours tag", async () => {
+    const cases: Array<[string, TableViewOptions]> = [
+      ["unsubmitted player", { n: 5, ...SUBMITTING, viewerIndex: 2, played: [0, 3] }],
+      ["other submitted seats", { n: 5, ...SUBMITTING, viewerIndex: 2, played: [0, 3], viewerSubmitted: false }],
+      ["spectator", { n: 5, ...SUBMITTING, audience: "spectator", played: [0, 2, 3], viewerSubmitted: true }],
+      ["unseated host", { n: 5, ...SUBMITTING, audience: "host", played: [0, 2, 3], viewerSubmitted: true }],
+    ];
+    for (const [label, o] of cases) {
+      const v = await game(o);
+      const expected = (tableViewOf(o) as Extract<GameViewLoose, { kind: "live" }>).round!.submittedBy.length;
+      await waitFor(() => expect(poolCards(v.container), label).toHaveLength(expected));
+      const cards = poolCards(v.container);
+      expect(cards.length, label).toBeGreaterThan(0);
+      expect(ownProblems(v.container), label).toEqual(expect.arrayContaining(["own 0", "yours 0"]));
+      for (const card of cards) {
+        expect(card.hasAttribute("data-pool-facedown"), label).toBe(true);
+        expect(card.hasAttribute("data-pool-own"), label).toBe(false);
+        expect(card.textContent, label).toBe("");
+        expect(leaks(card), label).toEqual([]);
+      }
+      expect(cards.every((c) => c.className === cards[0]!.className), label).toBe(true);
+      expect(v.container.querySelectorAll("[data-yours]"), label).toHaveLength(0);
+      v.unmount();
+    }
+    // Judging: the reveal is unchanged; no own card or tag leaks into it even when the viewer submitted.
+    const judging: TableViewOptions = { n: 5, phase: "PLAYING", roundPhase: "JUDGING", viewerIndex: 2, viewerSubmitted: true, played: [0, 2, 3] };
+    const v = await game(judging);
+    const reveal = (tableViewOf(judging) as Extract<GameViewLoose, { kind: "live" }>).round!.reveal!;
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(reveal.length));
+    expect(poolCards(v.container).map((c) => c.getAttribute("data-pool-card"))).toEqual(reveal.map((c) => c.submissionId));
+    expect(v.container.querySelectorAll("[data-pool-own], [data-yours]")).toHaveLength(0);
+    expect(poolCards(v.container).every((c) => !c.hasAttribute("data-pool-facedown") && c.textContent === "")).toBe(true);
+    v.unmount();
+  });
+
+  test("another submitted seat's play stays an identical back and the own play text/pitch/cardId never reaches the felt", async () => {
+    const base = tableView({ n: 5, ...SUBMITTING, viewerIndex: 2, viewerSubmitted: true, played: [0, 2, 3] });
+    const view = base.view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    const marker = "OWN-SECRET-238";
+    const ownCardId = "c_abcdefghij";
+    const next = {
+      ...view,
+      version: view.version + 1,
+      you: { ...view.you, yourSubmission: { cardId: ownCardId, text: marker, pitch: "PITCH-238" } },
+    };
+    const v = await renderGame(<GameBody gameId="g" />, null);
+    await v.push({ ...base, version: base.version + 1, view: next } as ViewDocLoose);
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(3));
+    const felt = v.container.querySelector("[data-felt]")!;
+    expect(felt.textContent).not.toContain(marker);
+    expect(felt.textContent).not.toContain("PITCH-238");
+    expect(felt.innerHTML).not.toContain(ownCardId);
+    for (const card of poolCards(v.container)) expect(card.outerHTML).not.toContain(ownCardId);
+    expect(felt.textContent).toContain("Yours");
+    expect(v.container.querySelector("[data-screen] [data-submitted-note]")!.textContent).toContain(marker);
+    // The viewer's own card is at the submittedBy index and the other two are backs.
+    expect(poolCards(v.container).map((c) => c.hasAttribute("data-pool-own"))).toEqual([false, true, false]);
+    v.unmount();
+  });
+
+  test("the result card never replaces an own-only submitting pool (drawn requires own null)", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+    await v.push(tableView({ n: 5, ...SUBMITTING, viewerIndex: 2, viewerSubmitted: true, played: [2] }));
+    await act(async () => {
+      v.f.listener("rounds").next(snap(roundDoc(1, { winnerCardId: "c_0000000w01" })));
+      await flush();
+    });
+    await waitFor(() => expect(poolCards(v.container)).toHaveLength(1));
+    expect(v.container.querySelector("[data-result-card]")).toBeNull();
+    expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+    expect(poolCards(v.container)[0]!.hasAttribute("data-pool-own")).toBe(true);
     v.unmount();
   });
 });
@@ -785,7 +951,7 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
       const played = tileOf(list[2]!, pid(2));
       expect(played.dataset["loop"]).toBe("idle");
       expect(accentOf(played)).toBe("arms");
-      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("\u2713 Played");
       act(() => clock.advance(3000));
       expect(played.dataset["loop"]).toBe("bored");
       expect(played.className).toContain("avatar-bored-");
@@ -800,7 +966,7 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
       expect(played.dataset["pose"]).toBe("waiting");
       expect(accentOf(played)).toBe("arms");
       // Captions and the compact title still carry state; avatars stay aria-hidden.
-      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("\u2713 Played");
       for (const tile of v.container.querySelectorAll("[data-avatar]")) expect(tile.getAttribute("aria-hidden")).toBe("true");
       v.unmount();
     } finally { clock.restore(); }
@@ -816,8 +982,8 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
       const judge = tileOf(list[1]!, pid(1));
       expect(judge.dataset["loop"]).toBe("thinking");
       expect(judge.className).toContain("avatar-think");
-      expect(list[1]!.querySelector("[data-caption]")!.textContent).toBe("Thinking");
-      expect(list[1]!.getAttribute("title")).toContain("Thinking");
+      expect(list[1]!.querySelector("[data-caption]")!.textContent).toBe("Judging");
+      expect(list[1]!.getAttribute("title")).toContain("Judging");
       act(() => clock.advance(3000));
       const variants = new Set<string>();
       for (const i of played) {
@@ -1435,6 +1601,51 @@ describe("pause scene (V2)", () => {
     }
     // A plate that has not played has no outline element at all (the selection is not vacuous: three plates do).
     expect(seats(v.container).filter((li) => li.querySelector("[data-outline]"))).toHaveLength(3);
+  });
+
+  test("a paused full seat dims its avatar and its played outline, and the outline is its own tile layer (#230)", async () => {
+    const o: TableViewOptions = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 3] };
+    const v = await scene(o);
+    expect(seats(v.container).filter((li) => li.querySelector("[data-outline]"))).toHaveLength(2);
+    await v.push(bumpDoc(tableView({ ...o, paused: true }), 10));
+    const played = seats(v.container).filter((li) => li.querySelector("[data-outline]"));
+    expect(played.length).toBe(2);
+    const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
+    for (const li of played) {
+      expect(li.dataset["density"]).toBe("full");
+      const outline = li.querySelector<HTMLElement>("[data-outline]")!;
+      expect(outline.parentElement!.hasAttribute("data-seat-tile")).toBe(true);
+      expect(outline.className).toContain("ring-v");
+      expect(dimmed(outline)).toBe("opacity-50");
+      expect(dimmed(li.querySelector("[data-avatar-fade]")!)).toBe("opacity-50");
+      expect(dimIn(li.querySelector("[data-caption]")!, sceneRoot)).toBeNull();
+    }
+  });
+
+  test("M2/M3 the viewer plate is tinted at both densities and played seats carry the separate outline; #222 rings stay on the avatar border", async () => {
+    for (const n of [4, 6] as const) {
+      const v = await scene({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 3], viewerIndex: 2 });
+      const viewer = v.container.querySelector<HTMLElement>("[data-viewer]")!;
+      const full = n === 4;
+      const plate = full ? viewer.querySelector<HTMLElement>("[data-seat-name]")!.parentElement! : viewer.querySelector<HTMLElement>("[data-seat-name]")!;
+      expect(plate.className.split(/\s+/), `N=${n} viewer plate`).toContain("bg-seat-you");
+      expect(plate.className.split(/\s+/), `N=${n} viewer plate text`).toContain("text-fg");
+      if (full) expect(viewer.querySelector<HTMLElement>("[data-score]")!.className.split(/\s+/)).toContain("text-fg");
+      const played = seats(v.container).filter((li) => li.querySelector("[data-outline]"));
+      expect(played.length, `N=${n} played seats`).toBe(2);
+      for (const li of played) {
+        const outline = li.querySelector<HTMLElement>("[data-outline]")!;
+        expect(li.querySelector<HTMLElement>("[data-seat-tile]")!.contains(outline)).toBe(true);
+        expect(outline.className.split(/\s+/)).toContain("ring-v");
+        expect((full ? li.querySelector("[data-caption]")!.textContent : "").includes("\u2713")).toBe(full);
+      }
+      for (const li of seats(v.container)) {
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!.className.split(/\s+/);
+        if (li.hasAttribute("data-viewer")) expect(avatar).toContain("border-ring-v");
+        else if (li.getAttribute("data-spotlight") === null && li.querySelector("[data-badge='judge']") === null) expect(avatar).toContain("border-tile-frame");
+      }
+      v.unmount();
+    }
   });
 
   test("a resume undims the table and plays the new view's plan", async () => {

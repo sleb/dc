@@ -30,8 +30,8 @@ describe("seatCaption", () => {
     const progress = { saved: { red: 2, green: 0 }, target: { red: 10, green: 0 } };
     expect(seatCaption(seat({ status: "writing", progress }), "submitting")).toBe("Dealt in next round");
   });
-  test("submitting: the judge is thinking, a player who played shows a face-down card, others are choosing", () => {
-    expect(seatCaption(seat({ isJudge: true }), "submitting")).toBe("Thinking");
+  test("submitting: the judge is judging, a player who played shows a face-down card, others are choosing", () => {
+    expect(seatCaption(seat({ isJudge: true }), "submitting")).toBe("Judging");
     expect(seatCaption(seat({ played: true }), "submitting")).toBe("Played");
     expect(seatCaption(seat(), "submitting")).toBe("Choosing");
   });
@@ -39,10 +39,17 @@ describe("seatCaption", () => {
     expect(seatCaption(seat({ status: "writing" }), "submitting")).toBe("Dealt in next round");
     expect(seatCaption(seat({ status: "writing" }), "judging")).toBe("Dealt in next round");
   });
-  test("judging: the judge is thinking and the rest wait", () => {
-    expect(seatCaption(seat({ isJudge: true }), "judging")).toBe("Thinking");
+  test("judging: the judge is judging and the rest wait", () => {
+    expect(seatCaption(seat({ isJudge: true }), "judging")).toBe("Judging");
     expect(seatCaption(seat({ played: true }), "judging")).toBe("Waiting");
     expect(seatCaption(seat(), "judging")).toBe("Waiting");
+  });
+  test("talk and departure still take precedence over the judge's caption in both open-round bases", () => {
+    for (const base of ["submitting", "judging"] as const) {
+      expect(seatCaption(seat({ talk: "Nice", isJudge: true }), base)).toBe("Nice");
+      expect(seatCaption(seat({ isJudge: true, status: "left", departure: { round: 2, withdrawn: false } }), base)).toBe("Left");
+      expect(seatCaption(seat({ isJudge: true, status: "removed", departure: { round: 2, withdrawn: true } }), base)).toBe("Removed, card withdrawn");
+    }
   });
   test("a departed seat says Left or Removed, and card withdrawn when it was", () => {
     expect(seatCaption(seat({ status: "left", departure: { round: 2, withdrawn: false } }), "submitting")).toBe("Left");

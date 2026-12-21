@@ -142,12 +142,13 @@ describe("sprite (A1, #180)", () => {
   });
 
   test("the table and tile tokens exist in light and dark, and the system-dark block matches the explicit dark block", () => {
-    for (const token of ["seat", "felt", "felt-edge", "felt-stripe", "felt-rim", "felt-outline", "tile", "tile-frame", "ring-v", "ring-j", "hud-score"]) {
+    for (const token of ["seat", "seat-you", "felt", "felt-edge", "felt-stripe", "felt-rim", "felt-outline", "tile", "tile-frame", "ring-v", "ring-j", "hud-score"]) {
       expect(light[token], `light ${token}`).toBeDefined();
       expect(dark[token], `dark ${token}`).toBeDefined();
       expect(darkMedia[token], `media dark ${token}`).toBe(dark[token]!);
     }
     expect(dark["seat"]).not.toBe(light["seat"]);
+    expect(dark["seat-you"]).not.toBe(light["seat-you"]);
     expect(dark["tile"]).not.toBe(light["tile"]);
     expect(dark["hud-score"]).not.toBe(light["hud-score"]);
   });
@@ -176,29 +177,37 @@ describe("sprite (A1, #180)", () => {
   }
 });
 
+/** The colour-utility class tokens the token guards police; longest spellings first so `border-ring-v` and `bg-seat-you` stay one token. */
+const TOKEN_CLASS = /\b(?:text|ring|border|bg)-(?:card-red-text|card-green-text|felt-stripe|felt-edge|tile-frame|ring-v|ring-j|card-red|card-green|felt|tile|fg|muted|focus|seat-you|seat|bg|danger|v|j)\b/g;
+const colourClasses = (source: string): string[] => [...new Set([...source.matchAll(TOKEN_CLASS)].map((m) => m[0]))].sort();
+
 // #179 C6: the compact seat (LLD 7 section 7.1a) draws 10 px text, a crown and check glyph and a played outline on the seat
 // surface. Text is held to 4.5:1 (graphic and outline to 3:1) in both schemes, and the plate may use only tokens checked here.
 describe("compact seat contrast (C6)", () => {
   const source = readFileSync(new URL("./Seat.tsx", import.meta.url), "utf8");
   const compactSource = source.slice(source.indexOf("function CompactSeat"));
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
-    test(`${scheme}: compact text (fg, muted) is 4.5:1 and glyph, outline and viewer ring (fg, muted, focus) are 3:1 on the seat`, () => {
+    test(`${scheme}: compact text (fg, muted) is 4.5:1 and glyph, outline and ring tokens (fg, muted, ring-v/j) are 3:1 on the seat`, () => {
       const seat = tokens["seat"]!;
       for (const token of ["fg", "muted"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(4.5);
-      for (const token of ["fg", "muted", "focus"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(3);
+      for (const token of ["fg", "muted", "ring-v", "ring-j"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(3);
     });
   }
-  test("the compact plate colours text, glyphs and outlines from fg, muted and focus only", () => {
+  test("the compact plate uses only fg, muted, seat, seat-you, bg, ring-v and card-red colour tokens; it has no focus token, outer ring or coloured ring border (#222, #230)", () => {
     expect(compactSource.length).toBeGreaterThan(0);
-    const used = new Set([...compactSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge|tile|tile-frame)\b/g)].map((m) => m[0]));
-    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted", "bg-fg", "border-card-red-text", "bg-card-red", "border-tile-frame", "bg-tile"]);
+    const used = colourClasses(compactSource);
+    const allowed = new Set(["border-muted", "bg-seat", "bg-seat-you", "bg-muted", "bg-fg", "text-bg", "text-fg", "text-muted", "ring-v", "border-card-red-text", "bg-card-red"]);
     for (const c of used) expect(allowed.has(c), c).toBe(true);
-    expect(used.has("text-fg")).toBe(true);
+    for (const required of ["text-fg", "bg-seat-you", "ring-v"]) expect(used, required).toContain(required);
+    for (const banned of ["ring-focus", "border-focus", "border-fg", "ring-fg", "ring-j", "border-ring-v", "border-ring-j"]) expect(used, banned).not.toContain(banned);
+    // Planted controls: an outer ring, a coloured border or a stray colour token trips the same token guard.
+    const planted = `${compactSource}\n<span className="border-focus ring-2 ring-focus bg-card-green-text" />`;
+    expect(colourClasses(planted).filter((c) => !allowed.has(c))).toEqual(expect.arrayContaining(["border-focus", "ring-focus", "bg-card-green-text"]));
   });
 });
 
 // #196 V5: extend the compact token guard to the full seat (LLD 7 section 7.1a). The outer seat is transparent, so each
-// visible text block (plate, caption bubble, badge chips) paints its own bg-seat; text is fg/muted and rings fg/focus on it.
+// visible text block (plate, caption bubble, badge chips) paints its own bg-seat; text is fg/muted anchors on it.
 describe("full seat contrast and token guard (#196, V5)", () => {
   const source = readFileSync(new URL("./Seat.tsx", import.meta.url), "utf8");
   const fullSource = source.slice(source.indexOf("function FullSeat"), source.indexOf("function CompactSeat"));
@@ -208,18 +217,62 @@ describe("full seat contrast and token guard (#196, V5)", () => {
       for (const token of ["fg", "muted"]) expect(contrast(tokens[token]!, seat), token).toBeGreaterThanOrEqual(4.5);
     });
   }
-  test("the full seat uses fg, muted and seat-ring tokens only and paints bg-seat on each of its three visible text blocks", () => {
+  test("the full seat uses fg, muted, seat, seat-you and ring-v tokens only and paints bg-seat on each of its three visible text blocks; no wrapper ring (#222, #230)", () => {
     expect(fullSource.length).toBeGreaterThan(0);
-    const used = new Set([...fullSource.matchAll(/\b(?:text|ring|border|bg)-(fg|muted|focus|seat|card-red-text|card-red|card-green|card-green-text|felt|felt-edge|tile|tile-frame|v|j)\b/g)].map((m) => m[0]));
-    const allowed = new Set(["text-fg", "text-muted", "ring-fg", "ring-focus", "ring-v", "ring-j", "border-fg", "border-focus", "border-muted", "bg-seat", "bg-muted"]);
+    const used = colourClasses(fullSource);
+    const allowed = new Set(["text-fg", "text-muted", "bg-seat", "bg-seat-you", "bg-muted", "ring-v"]);
     for (const c of used) expect(allowed.has(c), c).toBe(true);
-    expect(used.has("bg-seat")).toBe(true);
-    expect(used.has("text-fg")).toBe(true);
-    expect(used.has("text-muted")).toBe(true);
-    expect(used.has("ring-v")).toBe(true);
-    expect(used.has("ring-j")).toBe(true);
+    expect(used).toContain("bg-seat");
+    expect(used).toContain("bg-seat-you");
+    expect(used).toContain("text-fg");
+    expect(used).toContain("text-muted");
+    expect(used).toContain("ring-v");
+    for (const banned of ["ring-j", "ring-fg", "ring-focus", "border-ring-v", "border-ring-j", "border-fg", "border-focus"]) expect(used, banned).not.toContain(banned);
     expect((fullSource.match(/\bbg-seat\b/g) ?? []).length).toBeGreaterThanOrEqual(3);
     expect(fullSource).not.toContain("sr-only");
     expect(fullSource).not.toContain("line-clamp-" + "3");
+    // Planted stray-colour control: a token outside the guard's allow-list trips it.
+    expect(colourClasses(`${fullSource}\n<span className="bg-card-green-text text-danger" />`).filter((c) => !allowed.has(c))).toEqual(expect.arrayContaining(["bg-card-green-text", "text-danger"]));
+  });
+});
+
+// #222: the avatar tile's own 2 px border carries the viewer/judge ring, so the token guard lives on Avatar.tsx and Seat.tsx
+// only passes the ring role to it (never a wrapper ring class or the compact plate's old outer ring/border).
+describe("avatar tile border and ring token guard (#222)", () => {
+  const seat = readFileSync(new URL("./Seat.tsx", import.meta.url), "utf8");
+  const avatarSource = readFileSync(new URL("./Avatar.tsx", import.meta.url), "utf8");
+  test("Avatar.tsx colours its tile and border from the tile, frame and ring tokens only; planted stray tokens fail", () => {
+    const used = colourClasses(avatarSource);
+    const allowed = new Set(["border-ring-v", "border-ring-j", "border-tile-frame", "bg-tile"]);
+    for (const c of used) expect(allowed.has(c), c).toBe(true);
+    for (const required of ["border-ring-v", "border-ring-j", "border-tile-frame", "bg-tile"]) expect(used, required).toContain(required);
+    const planted = `${avatarSource}\n<span className="border-felt text-danger" />`;
+    expect(colourClasses(planted).filter((c) => !allowed.has(c))).toEqual(expect.arrayContaining(["border-felt", "text-danger"]));
+  });
+  const seatRingProblems = (source: string): string[] => {
+    const problems: string[] = [];
+    if ((source.match(/ring=\{seat\.isViewer \? "viewer" : spotlight \? "judge" : null\}/g) ?? []).length !== 2) problems.push("ring-role");
+    const lines = source.split("\n").filter((line) => !/^\s*(?:\/\/|\*|\/\*)/.test(line));
+    const outlines = lines.filter((line) => line.includes("data-outline"));
+    if (outlines.length !== 2) problems.push("outline-layers");
+    for (const line of outlines) if (!line.includes("ring-2 ring-v")) problems.push("outline-ring-v");
+    for (const line of lines) {
+      if (line.includes("data-outline")) continue;
+      if (/\bring-v\b/.test(line)) problems.push("ring-v-off-outline");
+      if (/\bring-(?:2|j|fg|focus)\b/.test(line)) problems.push("wrapper-ring");
+      if (/\bborder-(?:focus|fg|ring-[vj])\b/.test(line)) problems.push("coloured-border");
+    }
+    return [...new Set(problems)];
+  };
+  test("Seat.tsx passes the ring role to Avatar at both densities, draws the played marker on its own [data-outline] layer with ring-v and carries no wrapper ring or coloured plate border", () => {
+    expect(seatRingProblems(seat)).toEqual([]);
+    const planted = seat.replaceAll('data-seat-tile className="relative shrink-0 rounded-md"', 'data-seat-tile className="relative shrink-0 rounded-md ring-j border-fg"');
+    expect(planted).not.toBe(seat);
+    expect(seatRingProblems(planted)).toEqual(expect.arrayContaining(["wrapper-ring", "coloured-border"]));
+    // Planted old/broken controls: played outline on the avatar border (a wrapper ring or a border-coloured border), the old
+    // ring-fg outline, and a changed ring-role handoff all fail the same guard.
+    expect(seatRingProblems(seat.replaceAll('data-seat-tile className="relative shrink-0 rounded-md"', 'data-seat-tile className="relative shrink-0 rounded-md ring-v border-ring-v"'))).toEqual(expect.arrayContaining(["ring-v-off-outline", "coloured-border"]));
+    expect(seatRingProblems(seat.replace("rounded-md ring-2 ring-v", "rounded-md ring-2 ring-fg"))).toContain("outline-ring-v");
+    expect(seatRingProblems(seat.replace('ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null}', 'ring="viewer"'))).toContain("ring-role");
   });
 });

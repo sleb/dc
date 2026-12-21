@@ -22,7 +22,11 @@ export function Submitted() {
       </header>
       <JudgeLine view={player} />
       <GreenCard view={player} />
-      {own && <p>{t("round.submitted", { text: own.text })}</p>}
+      {own && (
+        <p data-submitted-note className="rounded-lg border border-muted bg-tile p-3">
+          {t(own.pitch ? "round.submittedPitch" : "round.submittedPlain", { text: own.text })}
+        </p>
+      )}
     </Screen>
   );
 }

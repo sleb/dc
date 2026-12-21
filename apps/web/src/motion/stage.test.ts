@@ -624,6 +624,39 @@ describe("stage plays, reveal and result", () => {
     expect(layer.children).toHaveLength(0);
   });
 
+  // #238: the viewer's own face-up slot sits at its submittedBy index among the pool cards; a pool arrival indexes that
+  // DOM order, so it skips the own face-up slot and still targets a face-down back at another index.
+  test("#238 a pool arrival skips the viewer's own face-up slot and targets a face-down back at its submittedBy index", () => {
+    const seatA = seat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    const seatC = seat("p_c", { left: 220, top: 600, width: 90, height: 120 });
+    const back0 = pool("", { left: 100, top: 320, width: 24, height: 36 });
+    const own = el(`<div data-pool-card="" data-pool-own></div>`, root.querySelector("[data-area='pool']") ?? el(`<div data-area="pool"></div>`));
+    boxes.set(own, { left: 130, top: 320, width: 24, height: 36 });
+    const back2 = pool("", { left: 160, top: 320, width: 24, height: 36 });
+    const motions: Motion[] = [
+      { kind: "poolArrive", id: "p_c", index: 1, delay: 0, duration: 300, easing: "ease-out" },
+      { kind: "poolArrive", id: "p_a", index: 0, delay: 60, duration: 300, easing: "ease-out" },
+      { kind: "poolArrive", id: "p_c", index: 2, delay: 120, duration: 300, easing: "ease-out" },
+    ];
+    playPlan([{ step: "pool", motions }], deps());
+    const flights = layer.querySelectorAll<HTMLElement>("[data-flight='pool']");
+    expect(flights).toHaveLength(2);
+    expect([[flights[0]!.style.left, flights[0]!.style.top], [flights[1]!.style.left, flights[1]!.style.top]]).toEqual([["100px", "320px"], ["160px", "320px"]]);
+    expect(flights[0]!.style.left).not.toBe("130px");
+    expect(seatA).not.toBe(seatC);
+    expect(back0).not.toBe(own);
+    expect(back2).not.toBe(own);
+    // Planted wrong-index control: if the own face-up card sits at the queried index, the arrival is skipped, not drawn over it.
+    for (const child of [...root.children]) if (child !== layer) child.remove();
+    layer.innerHTML = "";
+    const onlyPool = el(`<div data-area="pool"></div>`);
+    const onlyOwn = el(`<div data-pool-card="" data-pool-own></div>`, onlyPool);
+    boxes.set(onlyOwn, { left: 130, top: 320, width: 24, height: 36 });
+    seat("p_a", { left: 20, top: 600, width: 90, height: 120 });
+    playPlan([{ step: "pool", motions: [{ kind: "poolArrive", id: "p_a", index: 0, delay: 0, duration: 300, easing: "ease-out" }] }], deps());
+    expect(layer.querySelectorAll("[data-flight='pool']")).toHaveLength(0);
+  });
+
   test("a reveal flip is drawn over the pool card keyed by its submission id, never by its index, 300 ms ease-in-out", () => {
     pool("c_s9", { left: 40, top: 330, width: 24, height: 34 });
     pool("c_s0", { left: 120, top: 330, width: 24, height: 34 });

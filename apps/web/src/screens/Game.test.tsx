@@ -161,7 +161,7 @@ describe("GameBody", () => {
     const submitted = parsed("submitting__player-submitted");
     await v.push({ ...submitted, version: 22, view: { ...submitted.view!, version: 22 } } as ViewDocLoose);
     expect(screen(v)).toBe("submitted");
-    expect(v.container.textContent).toContain("You played: card c_000000005q");
+    expect(v.container.textContent).toContain("You played: \u201ccard c_000000005q\u201d with a pitch. The judge sees plays in a shuffled order, with no names.");
     expect(v.container.textContent).not.toContain("The game has started");
     expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
   });

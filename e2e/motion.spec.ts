@@ -245,10 +245,12 @@ test("#199 deal flights start as 24x36 pool-card backs and grow to the hand card
 
 // MO21 and MO22 (#164; LLD 7 section 7.1a, Scenes submitting, judging and result; Anonymity): one judged round at 390x844,
 // from the first play to the result. A play flies to the seat-less pool and the judge's reveal flips face-up in reveal order with
-// no author on any card. Reduced motion shows the same end state with no flight or flip. Three phones are needed: a judged
-// round takes MIN_PLAYERS=3 (gameplay.md), so the viewer and the judge are asserted and the third player makes the round legal.
+// no author on any card. Reduced motion shows the same end state with no flight or flip. Four phones are needed: a judged
+// round takes MIN_PLAYERS=3 (gameplay.md), and with three seats the first non-judge's own arrival is the skipped face-up own
+// card (#238) while the second play closes the round into judging, so that page would see no pool flight or toss. A fourth
+// seat keeps the round SUBMITTING after the first two plays, so every page observes another seat's arrival.
 const PHONE = { width: 390, height: 844 };
-const NAMES = ["Maya", "Ana", "Sam"];
+const NAMES = ["Maya", "Ana", "Sam", "Lee"];
 
 const reset = (page: Page): Promise<void> => page.evaluate(() => {
   (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [] };
@@ -259,11 +261,12 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await p.setViewportSize(PHONE);
     await arm(p, reduced);
   }
-  const [host, ana, sam] = pages as [Page, Page, Page];
+  const [host, ana, sam, lee] = pages as [Page, Page, Page, Page];
   await signInAsHost(host);
   const game = await createGame(host, NAMES[0]!, { target: 2 });
   await joinByCode(ana, game.code, NAMES[1]!);
   await joinByCode(sam, game.code, NAMES[2]!);
+  await joinByCode(lee, game.code, NAMES[3]!);
   await host.getByRole("button", { name: "Start game" }).click();
   for (const p of pages) await writeCards(p);
   for (const p of pages) {
@@ -271,9 +274,11 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await reset(p);
   }
   // Every non-judge plays one card; the judge does not. Remember the playing seats so the toss can be tied to an arriving play.
+  const players: Page[] = [];
+  for (const p of pages) if (await p.locator('[data-screen="hand"]').isVisible()) players.push(p);
+  expect(players).toHaveLength(pages.length - 1);
   const playedSeats: string[] = [];
-  for (const p of pages) {
-    if (!(await p.locator('[data-screen="hand"]').isVisible())) continue;
+  for (const [i, p] of players.entries()) {
     const viewerSeat = p.locator("[data-viewer]").first();
     await expect(viewerSeat).toHaveAttribute("data-seat-id");
     const seatId = await viewerSeat.getAttribute("data-seat-id");
@@ -282,6 +287,19 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     await p.locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
     await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    // Before the last play the round stays SUBMITTING: wait until every page has drawn the played outline for this play so
+    // the view cannot coalesce with the next play (or the judging transition) and skip that page's pool flight and toss.
+    if (i < players.length - 1) {
+      const expected = i + 1;
+      await expect
+        .poll(async () => {
+          for (const page of pages) {
+            if ((await page.locator("ol[aria-label='Seats at the table'] [data-outline]").count()) < expected) return false;
+          }
+          return true;
+        }, { timeout: 30_000 })
+        .toBe(true);
+    }
   }
   expect(playedSeats.length).toBeGreaterThan(0);
   let judge!: Page;
@@ -298,7 +316,7 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   // Anonymity (AC2, AC3): no card carries a name or a player id, for the judge or for anyone else. The ids come from the
   // seat list, so this matches whatever the emulator minted rather than a fixture prefix.
   const people = await judge.locator("ol[aria-label='Seats at the table'] [data-seat-id]").evaluateAll((els) => els.map((el) => el.getAttribute("data-seat-id")!));
-  expect(people.length).toBe(3);
+  expect(people.length).toBe(pages.length);
   for (let i = 0; i < count; i++) {
     const html = await cards.nth(i).evaluate((el) => el.outerHTML);
     for (const name of NAMES) expect(html, "a judging card names its author").not.toContain(name);
@@ -357,10 +375,10 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
 
 test("MO21 a play flies to the pool, the judge's reveal flips face up and the pick lands at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "judgedRound pins every page to 390x844");
-  await judgedRound([page, await device(), await device()], false);
+  await judgedRound([page, await device(), await device(), await device()], false);
 });
 
 test("MO22 reduced motion: the same judging end state with no flight or flip at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "judgedRound pins every page to 390x844");
-  await judgedRound([page, await device(), await device()], true);
+  await judgedRound([page, await device(), await device(), await device()], true);
 });
