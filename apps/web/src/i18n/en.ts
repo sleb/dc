@@ -141,7 +141,6 @@ export const en = {
   "round.pickPrompt": "Pick a winner",
   "round.submittedPitch": "You played: “{text}” with a pitch. The judge sees plays in a shuffled order, with no names.",
   "round.submittedPlain": "You played: “{text}”. The judge sees plays in a shuffled order, with no names.",
-  "round.judging": "Judging - Round {n}",
   "round.cardsIn": "{n} cards in. Pick your favorite.",
   "pause.needOne": "Waiting for 1 more player",
   "pause.needMany": "Waiting for {n} more players",

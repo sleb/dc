@@ -105,10 +105,10 @@ test("SH11 hand, submitted, judge wait, judging as judge and as player keep the 
   await second.getByRole("button", { name: /^Play "/ }).click();
   await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
   for (const p of players) await expect(p.locator('[data-screen="judgingWait"]')).toBeVisible({ timeout: 30_000 });
-  await expectBar(judge, { title: /^Judging - Round 1$/, subtitle: "You are judging", host: isHost(judge) }, "judgeReveal");
-  for (const p of players) await expectBar(p, { title: /^Judging - Round 1$/, subtitle: /^.+ is picking$/, host: isHost(p) }, "judgingWait");
+  await expectBar(judge, { title: /^Round 1$/, subtitle: "You are judging", host: isHost(judge) }, "judgeReveal");
+  for (const p of players) await expectBar(p, { title: /^Round 1$/, subtitle: /^.+ is picking$/, host: isHost(p) }, "judgingWait");
   await judge.setViewportSize(LANDSCAPE);
-  await expectBar(judge, { title: /^Judging - Round 1$/, subtitle: "You are judging", host: isHost(judge) }, "judgeReveal 844x390");
+  await expectBar(judge, { title: /^Round 1$/, subtitle: "You are judging", host: isHost(judge) }, "judgeReveal 844x390");
   await judge.setViewportSize(PHONE);
   await scan(judge, "judgeReveal header bar");
   expect(pages).toHaveLength(3);

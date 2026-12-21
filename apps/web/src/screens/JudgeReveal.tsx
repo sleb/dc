@@ -33,7 +33,7 @@ export function JudgeReveal() {
 
   return (
     <Screen id="judgeReveal" round={round.number}>
-      <SceneHeading screen="judgeReveal" title={t("round.judging", { n: round.number })} subtitle={t("scene.youJudging")} />
+      <SceneHeading screen="judgeReveal" title={t("round.heading", { n: round.number })} subtitle={t("scene.youJudging")} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.cardsIn", { n: reveal.length })}</p>

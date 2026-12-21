@@ -18,7 +18,7 @@ export function JudgingWait() {
   const own = player.you.yourSubmission?.cardId;
   return (
     <Screen id="judgingWait" round={round.number}>
-      <SceneHeading screen="judgingWait" title={t("round.judging", { n: round.number })} subtitle={judge === null ? null : h("scene.picking", { name: judge })} />
+      <SceneHeading screen="judgingWait" title={t("round.heading", { n: round.number })} subtitle={judge === null ? null : h("scene.picking", { name: judge })} />
       <GreenCard view={player} />
       <div role="group" className="flex flex-col gap-3" aria-label={t("round.cardsIn", { n: reveal.length })}>
         {reveal.map((card) => {
