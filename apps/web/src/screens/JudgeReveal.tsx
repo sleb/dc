@@ -58,9 +58,10 @@ export function JudgeReveal() {
                 selected={selection.selected === card.submissionId}
                 disabled={locked}
                 onSelect={() => selection.select(card.submissionId)}
+                className="!w-36 shrink-0"
                 {...roving.item(i)}
               />
-              {pitch !== null && <q id={card.submissionId} data-pitch className="text-sm text-muted"><em>{pitch}</em></q>}
+              {pitch !== null && <q id={card.submissionId} data-pitch className="w-36 grow text-sm text-muted"><em>{pitch}</em></q>}
             </div>
           );
         })}

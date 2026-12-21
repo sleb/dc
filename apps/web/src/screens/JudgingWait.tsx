@@ -28,8 +28,8 @@ export function JudgingWait() {
           const pitch = player.settings.variants.pitch ? card.pitch : null;
           return (
             <div key={card.submissionId} className="flex flex-wrap items-center gap-2">
-              <Card kind="red" compact text={card.text} describedBy={pitch === null ? undefined : card.submissionId} submissionId={card.submissionId} you={own === card.submissionId} />
-              {pitch !== null && <q id={card.submissionId} data-pitch className="text-sm text-muted"><em>{pitch}</em></q>}
+              <Card kind="red" compact text={card.text} describedBy={pitch === null ? undefined : card.submissionId} submissionId={card.submissionId} you={own === card.submissionId} className="!w-36 shrink-0" />
+              {pitch !== null && <q id={card.submissionId} data-pitch className="w-36 grow text-sm text-muted"><em>{pitch}</em></q>}
             </div>
           );
         })}
