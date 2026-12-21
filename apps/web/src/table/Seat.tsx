@@ -69,8 +69,8 @@ function FullSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatModel;
       style={{ width: seatWidthCss("full"), height: seatHeightCss("full"), left: `${at.x}%`, top: `${at.y}%` }}
       className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-px text-fg"
     >
-      <span data-seat-tile className={`relative shrink-0 rounded-md ${seat.isViewer ? "ring-v" : spotlight ? "ring-j" : ""}`}>
-        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} /></span>
+      <span data-seat-tile className="relative shrink-0 rounded-md">
+        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
       </span>
       <span className="flex w-full items-center justify-between bg-seat px-1 text-[10px]" style={{ height: 16 }}>
         <NameLine seat={seat} nameClass="truncate font-medium" scoreClass="shrink-0 text-muted" />
@@ -117,10 +117,10 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar }: { seat: SeatMod
       {...(spotlight && { "data-spotlight": "judge" })}
       title={title}
       style={{ width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` }}
-      className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-lg border bg-seat p-px text-[10px] leading-3 text-fg ${seat.isViewer ? "border-focus ring-2 ring-focus" : spotlight ? "border-fg ring-2 ring-fg" : "border-muted"}`}
+      className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-lg border border-muted bg-seat p-px text-[10px] leading-3 text-fg"
     >
       <span data-seat-tile className="relative shrink-0 rounded-md">
-        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} /></span>
+        <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-fg ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char, chip]) => !chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}
       </span>

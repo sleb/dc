@@ -10,7 +10,7 @@ const ACCENTS: Record<string, { name: string; cells: Array<[number, number, stri
 };
 
 /** The framed avatar tile: an 8x8 pixel sprite in a cream matte with an ink border and hard shadow, decoration only. */
-export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: number; state?: AvatarState | undefined }) {
+export function Avatar({ id, size = 24, state = NEUTRAL, ring = null }: { id: string; size?: number; state?: AvatarState | undefined; ring?: "viewer" | "judge" | null }) {
   const { shape, pair, variant } = spriteFor(id);
   const grid = GRIDS[shape];
   const bored = state.loop === "bored" ? boredFor(id) : null;
@@ -22,7 +22,8 @@ export function Avatar({ id, size = 24, state = NEUTRAL }: { id: string; size?: 
     : state.loop === "impatient" ? " avatar-impatient"
     : state.loop === "toss" ? " avatar-toss"
     : "";
-  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 border-tile-frame bg-tile p-0.5 ${loopClass}${state.oneShot !== null ? " avatar-shot" : ""}`;
+  const frame = ring === "viewer" ? "border-ring-v" : ring === "judge" ? "border-ring-j" : "border-tile-frame";
+  const classes = `avatar-tile relative inline-block shrink-0 rounded-[3px] border-2 ${frame} bg-tile p-0.5 ${loopClass}${state.oneShot !== null ? " avatar-shot" : ""}`;
   const fill = (ch: string): string => (ch === "S" ? pair.skin : ch === "H" ? pair.hair : ch === "T" ? pair.shirt : INK);
   const accent = ACCENTS[state.pose];
   const pose = bored !== null ? `bored-${bored}` : state.loop === "still" ? state.pose : state.loop;
