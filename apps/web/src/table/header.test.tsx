@@ -13,6 +13,7 @@ import { parsed } from "../../test/fixtures";
 import { HAND_MARKER, tableView, type TableViewOptions } from "../../test/tableFixtures";
 import { Game, GameBody } from "../screens/Game";
 import { Hand } from "../screens/Hand";
+import { judgeSubtitle } from "../screens/roundUi";
 import { MeLive } from "../screens/Me";
 import { resetSessions } from "../session/sessionStore";
 
@@ -390,8 +391,8 @@ describe("the header bar's title and subtitle (SH2)", () => {
     ["submitting__player-submitted", () => [`Round ${roundOf("submitting__player-submitted")}`, `${judgeOf("submitting__player-submitted")} is judging`]],
     ["submitting__player-sitting-out", () => [`Round ${roundOf("submitting__player-sitting-out")}`, `${judgeOf("submitting__player-sitting-out")} is judging`]],
     ["submitting__judge", () => [`Round ${roundOf("submitting__judge")}`, "You are judging"]],
-    ["judging__judge", () => [`Judging - Round ${roundOf("judging__judge")}`, "You are judging"]],
-    ["judging__player-submitter", () => [`Judging - Round ${roundOf("judging__player-submitter")}`, `${judgeOf("judging__player-submitter")} is picking`]],
+    ["judging__judge", () => [`Round ${roundOf("judging__judge")}`, "You are judging"]],
+    ["judging__player-submitter", () => [`Round ${roundOf("judging__player-submitter")}`, `${judgeOf("judging__player-submitter")} is picking`]],
     ["paused__judge", () => [`Round ${roundOf("paused__judge")}`, "Game paused"]],
     ["finished__player", () => ["Final results", "Finished"]],
     ["ended__player", () => ["Final results", "Ended"]],
@@ -418,6 +419,36 @@ describe("the header bar's title and subtitle (SH2)", () => {
   test("the subtitle is plain text, not a live region", async () => {
     const v = await render("submitting__player-unsubmitted");
     expect(v.container.querySelector("[data-scene-subtitle]")!.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+  });
+});
+
+describe("the judging screens name the judge in the bar (#240)", () => {
+  const live = (name: string) => parsed(name).view as Live & { audience: "player" };
+
+  test("J1 the judge's reveal reads Round n over You are judging, and the judge's name is on the Judge line", async () => {
+    const v = await render("judging__judge");
+    const view = live("judging__judge");
+    expect(bar(v.container)!.querySelector("h1")!.textContent).toBe(`Round ${roundOf("judging__judge")}`);
+    expect(bar(v.container)!.querySelector("[data-scene-subtitle]")!.textContent).toBe("You are judging");
+    expect(judgeSubtitle(view as never)).toBe(`${judgeOf("judging__judge")} is judging`);
+    expect(v.container.textContent).toContain(`Judge: ${judgeOf("judging__judge")}`);
+  });
+
+  test("J2 a submitter's wait reads Round n over the judge's name, never You", async () => {
+    const v = await render("judging__player-submitter");
+    const sub = bar(v.container)!.querySelector("[data-scene-subtitle]")!.textContent!;
+    expect(bar(v.container)!.querySelector("h1")!.textContent).toBe(`Round ${roundOf("judging__player-submitter")}`);
+    expect(judgeSubtitle(live("judging__player-submitter") as never)).toContain(judgeOf("judging__player-submitter"));
+    expect(sub).toContain(judgeOf("judging__player-submitter"));
+    expect(sub).not.toContain("You");
+  });
+
+  test("J3 no scene heading contains an ASCII ' - '", async () => {
+    for (const name of ["lobby__player", "writing__player-writer", "submitting__player-unsubmitted", "submitting__judge", "judging__judge", "judging__player-submitter", "paused__judge", "finished__player", "ended__player", "submitting__spectator"]) {
+      const v = await render(name);
+      expect(bar(v.container)!.querySelector("h1")!.textContent).not.toContain(" - ");
+      v.unmount?.();
+    }
   });
 });
 
