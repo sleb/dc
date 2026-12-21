@@ -50,6 +50,7 @@ async function pushAllRounds(v: Awaited<ReturnType<typeof render>>, docs: unknow
 
 const cards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card]")];
 const revealCards = (v: { container: HTMLElement }) => [...v.container.querySelectorAll<HTMLElement>("[data-card][data-submission-id]")];
+const QUOTE_WRAP = "[overflow-wrap:anywhere]";
 const revealIds = (v: { container: HTMLElement }) => revealCards(v).map((c) => c.getAttribute("data-submission-id"));
 
 describe("every committed fixture (R1, LLD 7 sections 7.1, 7.2, 11.1)", () => {
@@ -425,7 +426,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
         expect([name, i, quote!.closest("[data-card]")]).toEqual([name, i, null]);
         expect([name, i, quote!.parentElement === row]).toEqual([name, i, true]);
         expect([name, i, quote!.getAttribute("style")]).toEqual([name, i, null]);
-        expect([name, i, quote!.className.split(/\s+/).filter((c) => /[[\]]/.test(c))]).toEqual([name, i, []]);
+        expect([name, i, quote!.className.split(/\s+/).filter((c) => /[[\]]/.test(c))]).toEqual([name, i, [QUOTE_WRAP]]);
         expect([name, i, !card.textContent!.includes(pitch!)]).toEqual([name, i, true]);
         const described = card.getAttribute("aria-describedby");
         expect([name, i, described !== null && quote!.id.length > 0]).toEqual([name, i, true]);
@@ -460,14 +461,22 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
   });
 
   // M2 (#239): the row wrapper lays card and quote out with existing flex utilities (flex-wrap so a narrow viewport moves
-  // the quote under the card), with no arbitrary [property:value] utility, inline style or stylesheet rule. Planted
-  // controls prove the guard fails a non-wrapping or arbitrary-class row.
-  test("M2 reveal rows use existing flex utilities with flex-wrap and no arbitrary CSS (planted controls fail)", async () => {
+  // the quote under the card); the quote reuses the already-emitted [overflow-wrap:anywhere] utility so an unbroken pitch
+  // wraps in its column, not overflows sideways. No other arbitrary [property:value] utility, inline style or stylesheet
+  // rule; the quote renders raw card.pitch, never through t()/an i18n key. Planted controls prove each guard fails.
+  test("M2 reveal rows use existing flex utilities with flex-wrap, wrap the quote anywhere and render raw pitch copy (planted controls fail)", async () => {
     const rowProblems = (classes: string): string[] => {
       const tokens = classes.split(/\s+/).filter(Boolean);
       const problems: string[] = [];
       if (!tokens.includes("flex") || !tokens.includes("flex-wrap")) problems.push("missing flex/flex-wrap");
       if (tokens.some((t) => /[[\]]/.test(t))) problems.push("arbitrary utility");
+      return problems;
+    };
+    const quoteProblems = (classes: string): string[] => {
+      const tokens = classes.split(/\s+/).filter(Boolean);
+      const problems: string[] = [];
+      if (!tokens.includes(QUOTE_WRAP)) problems.push("missing wrap utility");
+      if (tokens.some((t) => /[[\]]/.test(t) && t !== QUOTE_WRAP)) problems.push("arbitrary utility");
       return problems;
     };
     const v = await render("judging__judge");
@@ -476,10 +485,12 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
       expect([row.className, rowProblems(row.className)]).toEqual([row.className, []]);
       expect(row.getAttribute("style")).toBeNull();
       const quote = row.querySelector<HTMLElement>("[data-pitch]");
-      if (quote !== null) expect(rowProblems(quote.className).filter((p) => p === "arbitrary utility")).toEqual([]);
+      if (quote !== null) expect([quote.className, quoteProblems(quote.className)]).toEqual([quote.className, []]);
     }
     expect(rowProblems("flex flex-col")).toContain("missing flex/flex-wrap");
     expect(rowProblems("flex flex-wrap w-[137px]")).toContain("arbitrary utility");
+    expect(quoteProblems("w-36 grow text-sm text-muted")).toContain("missing wrap utility");
+    expect(quoteProblems("w-36 grow [overflow-wrap:anywhere] w-[137px]")).toContain("arbitrary utility");
     const quoteStyleProblems = (css: string): string[] => {
       const problems: string[] = [];
       if (/\[data-pitch\]|(?:^|[\s,}])q(?:::?[a-z-]+)?\s*[,{]|(?:^|[\s,}])em(?:::?[a-z-]+)?\s*[,{]/.test(css)) problems.push("quote appears in a stylesheet rule");
@@ -489,11 +500,26 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
     expect(quoteStyleProblems(readFileSync(new URL("../styles/index.css", import.meta.url), "utf8"))).toEqual([]);
     expect(quoteStyleProblems('[data-pitch]::before { content: "“"; }')).toContain("quote appears in a stylesheet rule");
     expect(quoteStyleProblems('q em::after { content: "”"; }')).toContain("non-empty content rule");
+    const quoteSourceProblems = (source: string): string[] => {
+      const problems: string[] = [];
+      const quotes = [...source.matchAll(/<q\b[^>]*>[\s\S]*?<\/q>/g)].map((m) => m[0]);
+      if (quotes.length !== 1) problems.push("expected one pitch quote");
+      for (const quote of quotes) {
+        if (!quote.includes(QUOTE_WRAP)) problems.push("quote lacks wrap utility");
+        if (!/<em>\{pitch\}<\/em>/.test(quote)) problems.push("quote does not render raw pitch");
+        if (/\bt\(/.test(quote)) problems.push("quote uses i18n t()");
+      }
+      return problems;
+    };
+    expect(quoteSourceProblems('<q className="w-36 grow text-sm text-muted [overflow-wrap:anywhere]"><em>{pitch}</em></q>')).toEqual([]);
+    expect(quoteSourceProblems('<q className="w-36 grow text-sm text-muted"><em>{pitch}</em></q>')).toContain("quote lacks wrap utility");
+    expect(quoteSourceProblems('<q className="w-36 grow text-sm text-muted [overflow-wrap:anywhere]"><em>{t("round.pitchQuote", { pitch })}</em></q>')).toContain("quote uses i18n t()");
     const files = ["JudgeReveal.tsx", "JudgingWait.tsx"];
     for (const file of files) {
       const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
       expect([file, /<style\b|style=\{/.test(source)]).toEqual([file, false]);
       expect([file, source.includes("flex-wrap")]).toEqual([file, true]);
+      expect([file, quoteSourceProblems(source)]).toEqual([file, []]);
     }
   });
 

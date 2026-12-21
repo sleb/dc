@@ -40,6 +40,9 @@ export async function expectAboveConfirmBar(page: Page, rows: Locator): Promise<
 /** A 140-character pitch (TEXT_LIMITS.pitch), plain words so it wraps. */
 export const LONG_PITCH = "This one is the pick because it is the only card on the table that makes the green card funnier the longer you stare at it, trust me".padEnd(140, "!");
 
+/** A 140-character pitch (TEXT_LIMITS.pitch) with no whitespace, so only long-word wrapping keeps it inside the viewport. */
+export const UNBROKEN_PITCH = "x".repeat(140);
+
 export type Judging = { judge: Page; others: Page[]; pages: Page[] };
 
 /**
