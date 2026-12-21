@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import * as slotsModule from "./slots";
-import { MEASURED_1280x720, MEASURED_390x844, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW, TABLE_BOX_PX, TABLE_CLEARANCE_PX, TABLE_RIM_PX } from "./slots";
-
-// #242 constants are read through the namespace so a missing export fails its own pin, not the whole file.
-const slots = slotsModule as Record<string, unknown>;
+import { MEASURED_1280x720, MEASURED_390x844, MEASURED_844x390, SCENE_BAND_PX, SHORT_VIEWPORT_H, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW, TABLE_BOX_PX, TABLE_CLEARANCE_PX, TABLE_RIM_PX, TABLE_SHORT_SCALE } from "./slots";
 
 // #224 (LLD 7 section 7.1a Layout): one clearance between the header cell and the table box, the `.tbl` top margin, mirrored
 // here so the landscape column (#242) can read it, and pinned against the CSS so the two cannot drift.
@@ -42,9 +38,9 @@ describe("table clearance (CL3)", () => {
     };
     const problems = (source: string): string[] => {
       const p: string[] = [];
-      const band = slots["SCENE_BAND_PX"] as number;
-      const viewportH = slots["SHORT_VIEWPORT_H"] as number;
-      const scale = slots["TABLE_SHORT_SCALE"] as number;
+      const band = SCENE_BAND_PX;
+      const viewportH = SHORT_VIEWPORT_H;
+      const scale = TABLE_SHORT_SCALE;
       const box = TABLE_BOX_PX.column.h;
       const tbl = shortTbl(source);
       if (tbl === "") return ["short-landscape .tbl rule"];
@@ -86,12 +82,12 @@ describe("table clearance (CL3)", () => {
     });
 
     test("the constants: band 44, viewport 390, scale .911 and the measured 844x390 column", () => {
-      expect(slots["SCENE_BAND_PX"]).toBe(44);
-      expect((slots["SCENE_BAND_PX"] as number) + 44, "the 44 px bar plus the band is the measured header cell").toBe(MEASURED_1280x720.header);
-      expect((slots["SCENE_BAND_PX"] as number) + 44).toBe(MEASURED_390x844.header);
-      expect(slots["SHORT_VIEWPORT_H"]).toBe(390);
-      expect(slots["TABLE_SHORT_SCALE"]).toBe(0.911);
-      expect(slots["MEASURED_844x390"]).toEqual({ tableTop: 56, tableBottom: 384, viewportH: 390 });
+      expect(SCENE_BAND_PX).toBe(44);
+      expect(SCENE_BAND_PX + 44, "the 44 px bar plus the band is the measured header cell").toBe(MEASURED_1280x720.header);
+      expect(SCENE_BAND_PX + 44).toBe(MEASURED_390x844.header);
+      expect(SHORT_VIEWPORT_H).toBe(390);
+      expect(TABLE_SHORT_SCALE).toBe(0.911);
+      expect(MEASURED_844x390).toEqual({ tableTop: 56, tableBottom: 384, viewportH: 390 });
     });
   });
 

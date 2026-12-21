@@ -117,6 +117,16 @@ export const TABLE_BOX_CELL_BELOW = "tbl col-start-1 row-start-4 justify-self-ce
 export const TABLE_RIM_PX = 6;
 /** The gap between the header cell and the table box: the rim plus a 6 px visible gap (`--table-clearance` on `.tbl`, pinned by `clearance.test.ts`). */
 export const TABLE_CLEARANCE_PX = 12;
+/** The standings band (the header slot) is 44 px tall; the 44 px bar above it makes the 88 px header cell (`MEASURED_*.header`). */
+export const SCENE_BAND_PX = 44;
+/** The short-landscape design height (#206, 844x390): the viewport the column is sized for. */
+export const SHORT_VIEWPORT_H = 390;
+/**
+ * Short landscape paints the unchanged 360 px layout box at this uniform scale (`scale` about the top, #242), so the felt
+ * is 328 px = `SHORT_VIEWPORT_H - SCENE_BAND_PX - TABLE_CLEARANCE_PX - TABLE_RIM_PX` (the clearance under the band above, the rim below).
+ * Seat lists, result-card calibration and the G/FS/W geometry stay on the 360 px box.
+ */
+export const TABLE_SHORT_SCALE = 0.911;
 export const TABLE_BOX_PX = { phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
 /**
  * The green card on the felt (#163): a mini card centred in the table box. At compact density (N 6 to 10) no seat of any viewer
@@ -167,3 +177,5 @@ export const POOL_CARD_PX = 36;
 export const MEASURED_1280x720 = { header: 88, lineOffset: 56, lineH: 24, toastTop: 298, viewportH: 720 } as const;
 /** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the 136 px sticky confirm region, dock plus Play, #237). */
 export const MEASURED_390x844 = { header: 88, lineTop: 516, lineBottom: 540, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;
+/** The 844x390 column (#242): the felt starts under the band and its clearance, and the scaled box ends 6 px above the viewport bottom (the rim). */
+export const MEASURED_844x390 = { tableTop: 56, tableBottom: 384, viewportH: 390 } as const;
