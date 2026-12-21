@@ -6,7 +6,7 @@ import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
 import { BUBBLE_PX, bubblePlacement, MARKER_ZONE } from "./bubbles";
 import * as slotsModule from "./slots";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -400,17 +400,17 @@ describe("geometry (V7, #179)", () => {
     expect(m.lineH).toBeGreaterThan(0);
     expect(m.lineH).toBeLessThanOrEqual(ONE_LINE_PX);
     expect(m.header + m.lineOffset + m.lineH).toBeLessThan(m.toastTop);
-    expect(m.header + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
+    expect(m.header + TABLE_CLEARANCE_PX + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
   });
-  test("#229, #228 the table top is the 44 px header bar plus the 44 px standings header: the status row is empty live and the fixed offline note adds no height", () => {
+  test("#229, #228, #224 the table top is the 44 px header bar plus the 44 px standings header plus the clearance: the status row is empty live and the fixed offline note adds no height", () => {
     expect<number>(MEASURED_1280x720.header).toBe(88);
     expect<number>(MEASURED_390x844.header).toBe(88);
-    expect<number>(MEASURED_1280x720.header + TABLE_BOX_PX.column.h).toBe(448);
-    expect<number>(MEASURED_390x844.header + TABLE_BOX_PX.phone.h).toBe(448);
+    expect<number>(MEASURED_1280x720.header + TABLE_CLEARANCE_PX + TABLE_BOX_PX.column.h).toBe(460);
+    expect<number>(MEASURED_390x844.header + TABLE_CLEARANCE_PX + TABLE_BOX_PX.phone.h).toBe(460);
     expect<number>(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset).toBe(144);
     expect<number>(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset + MEASURED_1280x720.lineH).toBe(168);
-    expect<number>(MEASURED_390x844.lineTop).toBe(504);
-    expect<number>(MEASURED_390x844.lineBottom).toBe(528);
+    expect<number>(MEASURED_390x844.lineTop).toBe(516);
+    expect<number>(MEASURED_390x844.lineBottom).toBe(540);
   });
   // #179 (owner's decision): at 390x844 the toast is fixed above the sticky bar, so the invariant is that the green copy can be
   // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the copy outgrew the room.

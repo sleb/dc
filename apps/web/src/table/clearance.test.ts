@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { TABLE_CLEARANCE_PX, TABLE_RIM_PX } from "./slots";
+import { TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW, TABLE_CLEARANCE_PX, TABLE_RIM_PX } from "./slots";
 
 // #224 (LLD 7 section 7.1a Layout): one clearance between the header cell and the table box, the `.tbl` top margin, mirrored
 // here so the landscape column (#242) can read it, and pinned against the CSS so the two cannot drift.
@@ -31,6 +31,10 @@ describe("table clearance (CL3)", () => {
     const rule = css.slice(open, css.indexOf("}", open));
     expect(rule).toMatch(/grid-row:\s*1 \/ span 3/);
     expect(rule).toMatch(/margin:\s*0;/);
+  });
+
+  test("every table cell is the shared .tbl cell, so the clearance applies uniformly (felt, seats, result, talk bubbles, plays-first)", () => {
+    for (const cell of [TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW]) expect(cell.split(" ")[0]).toBe("tbl");
   });
 
   test("the felt's outward rings reach TABLE_RIM_PX beyond the box", () => {

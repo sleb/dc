@@ -152,19 +152,18 @@ export const POOL_WIDTH = { full: 0.46, compact: 0.72 } as const;
 /** A pool card's height (`h-9`), used by G6's arithmetic. */
 export const POOL_CARD_PX = 36;
 /**
- * Measured, not estimated (#179; re-measured for #205 on the M6 branch with the talk trigger in the header, #204; corrected
- * for #229): Chromium through the real app at the result screen of a non-host seat, reading `getBoundingClientRect` of the
- * scene header, the table, the screen's green line (`[data-green-line]`) and the #115 result toast. `header` is the table's
- * top: the 44 px standings header (strip and talk trigger); the status row is empty at a live connection, and the #229
- * offline-ready note is a fixed overlay outside flow, so neither adds height. At 1280x720 the green line sits 116 px below
- * it (title, judge line and gaps first) and is one 24 px line (160 to 184); the 360 px square table column runs 44 to 404 px.
- * The result toast (with a round doc) is 214 px tall and rides above the 192 px confirm bar (inset 208 px), so its top is
- * 298 px from the viewport top: the green line ends 114 px above it.
- * At 390x844 the table is 360 px square with 15 px gutters (#195; 44 to 404), so the green line is at 520 to 544 and the
- * toast 494 to 708 above the 136 px sticky confirm region (dock plus Play, inset 136, #237): at scroll 0 the toast covers the
- * whole line. The invariant is that the line can be scrolled clear: scrolled to the top of the viewport it is 0 to 24 px, above
- * the toast (#179, #206).
+ * Measured, not estimated (#179): Chromium through the real app, reading `getBoundingClientRect` of the scene header, the
+ * table, the screen's green line (`[data-green-line]`) and the #115 result toast. `header` is the header cell's height: the
+ * 44 px header bar (#228) above the 44 px standings header (strip and talk trigger); the status row is empty at a live
+ * connection, and the #229 offline-ready note is a fixed overlay outside flow, so neither adds height. The table starts
+ * `TABLE_CLEARANCE_PX` below it (#224). At 1280x720 the screen sits beside the table column, so the green line is 56 px below
+ * the header (144 to 168, one 24 px line) and the 360 px square table column runs 100 to 460. The result toast (with a round
+ * doc) is 214 px tall and rides above the 192 px confirm bar (inset 208 px), so its top is 298 px from the viewport top: the
+ * green line ends 130 px above it. At 390x844 the table is 360 px square with 15 px gutters (#195; 100 to 460), so the green
+ * line is at 516 to 540 and the toast 494 to 708 above the 136 px sticky confirm region (dock plus Play, inset 136, #237): at
+ * scroll 0 the toast covers the whole line. The invariant is that the line can be scrolled clear: scrolled to the top of the
+ * viewport it is 0 to 24 px, above the toast (#179, #206).
  */
 export const MEASURED_1280x720 = { header: 88, lineOffset: 56, lineH: 24, toastTop: 298, viewportH: 720 } as const;
-/** The same 390x844 measurement: table top 44 px, the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the 136 px sticky confirm region, dock plus Play, #237). */
-export const MEASURED_390x844 = { header: 88, lineTop: 504, lineBottom: 528, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;
+/** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the 136 px sticky confirm region, dock plus Play, #237). */
+export const MEASURED_390x844 = { header: 88, lineTop: 516, lineBottom: 540, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;
