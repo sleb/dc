@@ -15,7 +15,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
-import { FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
+import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -62,8 +62,8 @@ describe("TableScene (V4)", () => {
       const fullCaption = (i: number): string =>
         label === "lobby" ? "Joined"
         : label === "writing" ? "Writing 3 of 10"
-        : label === "submitting" ? (i === 1 ? "Thinking" : i === 2 ? "Played" : "Choosing")
-        : i === 1 ? "Thinking" : "Waiting";
+        : label === "submitting" ? (i === 1 ? "Judging" : i === 2 ? "\u2713 Played" : "Choosing")
+        : i === 1 ? "Judging" : "Waiting";
       list.forEach((li, i) => {
         expect(li.querySelector("[data-seat-name]")!.textContent).toContain(`Name${i}`);
         expect(li.querySelector("[data-score]")!.textContent).toMatch(/\d/);
@@ -346,12 +346,12 @@ describe("TableScene (V4)", () => {
   test("talk replaces the seat caption at full density and stays text in the compact title; a clear restores the status", async () => {
     const playing = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", talk: { 1: "Nice" } } as const;
     const v = await scene(playing);
-    expect(seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Choosing", "Nice", "Played", "Choosing"]);
+    expect(seats(v.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["Choosing", "Nice", "\u2713 Played", "Choosing"]);
     expect(seats(v.container)[1]!.querySelector("[data-talk]")).not.toBeNull();
     expect(seats(v.container)[0]!.querySelector("[data-talk]")).toBeNull();
     const cleared = tableView({ ...playing, talk: { 1: null } });
     await v.push({ ...cleared, version: 10, view: { ...cleared.view!, version: 10 } } as ViewDocLoose);
-    expect(seats(v.container)[1]!.querySelector("[data-caption]")!.textContent).toBe("Thinking");
+    expect(seats(v.container)[1]!.querySelector("[data-caption]")!.textContent).toBe("Judging");
     expect(seats(v.container)[1]!.querySelector("[data-talk]")).toBeNull();
     v.unmount();
 
@@ -490,7 +490,7 @@ describe("TableScene (V4)", () => {
     expect(caption.className).toContain("line-clamp-2");
     expect(caption.className).not.toContain("line-clamp-" + "3");
     expect(caption.className).not.toContain("truncate");
-    expect(caption.parentElement!.style.height).toBe(`${SEAT_LINES_PX.caption}px`);
+    expect(caption.parentElement!.style.height).toBe("28px");
     expect(caption.className).toContain("bg-seat");
   });
 
@@ -655,10 +655,14 @@ describe("played seats and the pool without a seat face-down marker (HT6, HT7, #
         expect(card.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
       }
       const seatsNow = seats(v.container);
+      const fullSeats = densityFor(n) === "full";
       seatsNow.forEach((li, i) => {
-        if (submittedBy.includes(pid(i))) expect(li.querySelector("[data-caption]")!.textContent).toBe("Played");
+        if (submittedBy.includes(pid(i))) {
+          expect(li.querySelector("[data-caption]")!.textContent).toBe(fullSeats ? "\u2713 Played" : "Played");
+          expect(li.querySelector("[data-outline]")).not.toBeNull();
+        }
         const check = li.querySelector("[data-glyph='check'], [data-outline]");
-        if (n >= 6 && submittedBy.includes(pid(i))) expect(check).not.toBeNull();
+        if (submittedBy.includes(pid(i))) expect(check).not.toBeNull();
       });
       // Planted negative control: the same check catches a marker on a seat.
       const planted = document.createElement("span");
@@ -692,7 +696,7 @@ describe("played seats and the pool without a seat face-down marker (HT6, HT7, #
     expect(v.container.textContent!.split(`You played: ${SUBMISSION_MARKER}`)).toHaveLength(2);
     expect(v.container.querySelectorAll("main")).toHaveLength(1);
     expect(v.container.querySelectorAll("[data-facedown]")).toHaveLength(0);
-    expect(v.container.querySelector("[data-viewer] [data-caption]")!.textContent).toBe("Played");
+    expect(v.container.querySelector("[data-viewer] [data-caption]")!.textContent).toBe("\u2713 Played");
     await waitFor(() => expect(poolCards(v.container)).toHaveLength(1));
     expect(poolCards(v.container)[0]!.getAttributeNames().filter((a) => /seat|player|owner|slot|name/i.test(a))).toEqual([]);
     v.unmount();
@@ -785,7 +789,7 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
       const played = tileOf(list[2]!, pid(2));
       expect(played.dataset["loop"]).toBe("idle");
       expect(accentOf(played)).toBe("arms");
-      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("\u2713 Played");
       act(() => clock.advance(3000));
       expect(played.dataset["loop"]).toBe("bored");
       expect(played.className).toContain("avatar-bored-");
@@ -800,7 +804,7 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
       expect(played.dataset["pose"]).toBe("waiting");
       expect(accentOf(played)).toBe("arms");
       // Captions and the compact title still carry state; avatars stay aria-hidden.
-      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("Played");
+      expect(list[2]!.querySelector("[data-caption]")!.textContent).toBe("\u2713 Played");
       for (const tile of v.container.querySelectorAll("[data-avatar]")) expect(tile.getAttribute("aria-hidden")).toBe("true");
       v.unmount();
     } finally { clock.restore(); }
@@ -816,8 +820,8 @@ describe("avatar pose loops on the fixture tables (#181)", () => {
       const judge = tileOf(list[1]!, pid(1));
       expect(judge.dataset["loop"]).toBe("thinking");
       expect(judge.className).toContain("avatar-think");
-      expect(list[1]!.querySelector("[data-caption]")!.textContent).toBe("Thinking");
-      expect(list[1]!.getAttribute("title")).toContain("Thinking");
+      expect(list[1]!.querySelector("[data-caption]")!.textContent).toBe("Judging");
+      expect(list[1]!.getAttribute("title")).toContain("Judging");
       act(() => clock.advance(3000));
       const variants = new Set<string>();
       for (const i of played) {
@@ -1435,6 +1439,51 @@ describe("pause scene (V2)", () => {
     }
     // A plate that has not played has no outline element at all (the selection is not vacuous: three plates do).
     expect(seats(v.container).filter((li) => li.querySelector("[data-outline]"))).toHaveLength(3);
+  });
+
+  test("a paused full seat dims its avatar and its played outline, and the outline is its own tile layer (#230)", async () => {
+    const o: TableViewOptions = { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 3] };
+    const v = await scene(o);
+    expect(seats(v.container).filter((li) => li.querySelector("[data-outline]"))).toHaveLength(2);
+    await v.push(bumpDoc(tableView({ ...o, paused: true }), 10));
+    const played = seats(v.container).filter((li) => li.querySelector("[data-outline]"));
+    expect(played.length).toBe(2);
+    const sceneRoot = v.container.querySelector<HTMLElement>("[data-table-scene]")!;
+    for (const li of played) {
+      expect(li.dataset["density"]).toBe("full");
+      const outline = li.querySelector<HTMLElement>("[data-outline]")!;
+      expect(outline.parentElement!.hasAttribute("data-seat-tile")).toBe(true);
+      expect(outline.className).toContain("ring-v");
+      expect(dimmed(outline)).toBe("opacity-50");
+      expect(dimmed(li.querySelector("[data-avatar-fade]")!)).toBe("opacity-50");
+      expect(dimIn(li.querySelector("[data-caption]")!, sceneRoot)).toBeNull();
+    }
+  });
+
+  test("M2/M3 the viewer plate is tinted at both densities and played seats carry the separate outline; #222 rings stay on the avatar border", async () => {
+    for (const n of [4, 6] as const) {
+      const v = await scene({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [0, 3], viewerIndex: 2 });
+      const viewer = v.container.querySelector<HTMLElement>("[data-viewer]")!;
+      const full = n === 4;
+      const plate = full ? viewer.querySelector<HTMLElement>("[data-seat-name]")!.parentElement! : viewer.querySelector<HTMLElement>("[data-seat-name]")!;
+      expect(plate.className.split(/\s+/), `N=${n} viewer plate`).toContain("bg-seat-you");
+      expect(plate.className.split(/\s+/), `N=${n} viewer plate text`).toContain("text-fg");
+      if (full) expect(viewer.querySelector<HTMLElement>("[data-score]")!.className.split(/\s+/)).toContain("text-fg");
+      const played = seats(v.container).filter((li) => li.querySelector("[data-outline]"));
+      expect(played.length, `N=${n} played seats`).toBe(2);
+      for (const li of played) {
+        const outline = li.querySelector<HTMLElement>("[data-outline]")!;
+        expect(li.querySelector<HTMLElement>("[data-seat-tile]")!.contains(outline)).toBe(true);
+        expect(outline.className.split(/\s+/)).toContain("ring-v");
+        expect((full ? li.querySelector("[data-caption]")!.textContent : "").includes("\u2713")).toBe(full);
+      }
+      for (const li of seats(v.container)) {
+        const avatar = li.querySelector<HTMLElement>("[data-avatar]")!.className.split(/\s+/);
+        if (li.hasAttribute("data-viewer")) expect(avatar).toContain("border-ring-v");
+        else if (li.getAttribute("data-spotlight") === null && li.querySelector("[data-badge='judge']") === null) expect(avatar).toContain("border-tile-frame");
+      }
+      v.unmount();
+    }
   });
 
   test("a resume undims the table and plays the new view's plan", async () => {

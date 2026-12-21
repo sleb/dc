@@ -706,7 +706,7 @@ describe("no aggregate progress, seats carry the status (#172)", () => {
         // every other seat keeps the #172 status.
         const you = view.audience === "player" ? view.you : null;
         const sittingOut = you?.turn === "sit_out" && p.id === you.playerId;
-        const status = p.talk ?? (sittingOut ? "Dealt in next round" : p.id === view.round!.judgeId ? "Thinking" : judging ? "Waiting" : view.round!.submittedBy.includes(p.id) ? "Played" : "Choosing");
+        const status = p.talk ?? (sittingOut ? "Dealt in next round" : p.id === view.round!.judgeId ? "Judging" : judging ? "Waiting" : view.round!.submittedBy.includes(p.id) ? "Played" : "Choosing");
         expect([name, p.id, seat]).toEqual([name, p.id, expect.stringContaining(status)]);
       }
     });

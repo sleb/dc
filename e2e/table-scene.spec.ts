@@ -145,7 +145,7 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   await expect(keyboard.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   await expect(keyboard.getByRole("radio")).toHaveCount(0);
   await expect(keyboard.getByText(/^You played:/)).toHaveCount(1);
-  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-caption]")).toHaveText("Played");
+  await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-viewer] [data-caption]")).toHaveText("✓ Played");
   await expect(keyboard.locator("ol[aria-label='Seats at the table'] [data-facedown]")).toHaveCount(0);
   await expect(keyboard.locator("[data-facedown]")).toHaveCount(0);
   await expect(keyboard.locator("[data-area='pool'] [data-pool-card]")).toHaveCount(1);
@@ -325,7 +325,7 @@ test("reduced motion keeps thinking and played-waiting poses as still frames wit
   await actor!.getByRole("button", { name: /^Play "/ }).click();
   await expect(actor!.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   const me = actor!.locator("[data-viewer]");
-  await expect(me.locator("[data-caption]")).toHaveText("Played");
+  await expect(me.locator("[data-caption]")).toHaveText("✓ Played");
   await expect(me.locator("[data-avatar]")).toHaveAttribute("data-loop", "still");
   await expect(me.locator("[data-avatar]")).toHaveAttribute("data-pose", "waiting");
   await expect(me.locator("[data-avatar] [data-pose-accent='arms']")).toHaveCount(1);
@@ -1883,4 +1883,214 @@ test("round 2 at 390x844 shows only the new green card over an empty pool (#241)
     await expect(p.locator("[data-layer='result']")).toHaveAttribute("data-active", "false");
     await expect(p.locator("[data-pool-card]")).toHaveCount(0);
   }
+});
+
+// #230 M5 (LLD 7 section 7.1a): 390x844 N=4 with the viewer (host) also Leader and Judge in one round. The host wins one
+// round (its judge picks a card with the host's unique text), then rotates into judging within <= 6 rounds (target 10 so
+// the game stays live); one non-judge plays so the played marker is on a seat during SUBMITTING. Then: all three chips
+// visible on the one full seat and clear of the felt's 4 px edge border, judge caption "Judging", played marker on both
+// densities' shared condition (outline ring-v layer + visible check), viewer plate computed bg-seat-you + fg, #222 avatar
+// rings intact, no sideways scroll, light/dark screenshots and axe in both schemes.
+async function writeUniqueCards(page: Page, prefix: string): Promise<void> {
+  await expect(page.locator('[data-screen="write"]')).toBeVisible();
+  for (let i = 1; i <= 10; i++) {
+    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
+    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`${prefix} ${i}`);
+  }
+  await page.keyboard.press("Tab");
+  await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
+  const finish = page.getByRole("button", { name: "Finish writing" });
+  await expect(finish).toBeEnabled({ timeout: 30_000 });
+  await finish.click();
+}
+
+test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker and viewer tint at 390x844 in light and dark (#230)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(420_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 10 });
+  const others: Page[] = [];
+  for (const name of ["Ana", "Sam", "Lee"]) {
+    const p = await device();
+    await joinByCode(p, game.code, name);
+    others.push(p);
+  }
+  const pages = [page, ...others];
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
+  await page.getByRole("button", { name: "Start game" }).click();
+  await writeUniqueCards(page, "Host card");
+  for (const p of others) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+
+  let hostLeading = false;
+  let targetReached = false;
+  for (let round = 1; round <= 6 && !targetReached; round++) {
+    let judge: Page | undefined;
+    for (const p of pages) if (await p.locator('[data-screen="judgeWait"]').isVisible().catch(() => false)) { judge = p; break; }
+    expect(judge, `round ${round} judge`).toBeDefined();
+    if (judge === page && hostLeading) {
+      targetReached = true;
+      break;
+    }
+    for (const p of pages) {
+      if (p === judge) continue;
+      await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+      await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+      await p.getByRole("button", { name: /^Play "/ }).click();
+      await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    }
+    await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
+    const rows = judge.locator('[data-screen="judgeReveal"] [role="radio"]');
+    await expect(rows).toHaveCount(3);
+    const pickHost = judge !== page && !hostLeading;
+    const card = pickHost ? rows.filter({ hasText: "Host card" }).first() : rows.first();
+    if (pickHost) await expect(rows.filter({ hasText: "Host card" })).toHaveCount(1);
+    await expect(card).toBeEnabled({ timeout: 30_000 });
+    await card.click();
+    const pick = judge.getByRole("button", { name: /^Pick "/ });
+    await expect(pick).toBeEnabled({ timeout: 30_000 });
+    await pick.click();
+    if (pickHost) hostLeading = true;
+    for (const p of pages) {
+      await expect(p.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
+      await dismissResult(p);
+    }
+    for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  }
+  expect(targetReached, "host became judge while leading within 6 rounds").toBe(true);
+
+  // The host (viewer) is the judge this round; one non-judge plays so the round stays SUBMITTING and shows the played marker.
+  const actor = others[0]!;
+  await expect(actor.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+  await actor.locator('[data-screen="hand"] [role="radio"]').first().click();
+  await actor.getByRole("button", { name: /^Play "/ }).click();
+  await expect(actor.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(4);
+  await settled(page);
+
+  const readScheme = (theme: "light" | "dark") =>
+    page.evaluate((scheme) => {
+      document.documentElement.dataset["theme"] = scheme;
+      const resolved = (token: string): string => {
+        const probe = document.createElement("span");
+        probe.style.color = `var(--color-${token})`;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      };
+      const rectOf = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const host = document.querySelector<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-viewer]");
+      const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li[data-seat]")];
+      const felt = document.querySelector<HTMLElement>("[data-felt]")!;
+      if (host === null) return null;
+      const plate = host.querySelector<HTMLElement>("[data-seat-name]")!.parentElement!;
+      const score = host.querySelector<HTMLElement>("[data-score]")!;
+      const avatar = host.querySelector<HTMLElement>("[data-avatar]")!;
+      const tile = host.querySelector<HTMLElement>("[data-seat-tile]")!;
+      const badges = [...host.querySelectorAll<HTMLElement>("[data-badge]")].map((b) => ({
+        kind: b.getAttribute("data-badge") ?? "",
+        text: b.textContent ?? "",
+        box: rectOf(b),
+      }));
+      const played = seats.filter((li) => li.querySelector("[data-outline]") !== null);
+      const playedInfo = played.map((li) => {
+        const outline = li.querySelector<HTMLElement>("[data-outline]")!;
+        const playedAvatar = li.querySelector<HTMLElement>("[data-avatar]")!;
+        return {
+          density: li.dataset["density"] ?? "",
+          isViewer: li.hasAttribute("data-viewer"),
+          outlineClasses: outline.className.split(/\s+/),
+          outlineShadow: getComputedStyle(outline).boxShadow,
+          outlineBox: rectOf(outline),
+          tileContainsOutline: li.querySelector<HTMLElement>("[data-seat-tile]")!.contains(outline),
+          avatarClasses: playedAvatar.className.split(/\s+/),
+          caption: li.querySelector<HTMLElement>("[data-caption]")?.textContent ?? "",
+          glyph: li.querySelector<HTMLElement>("[data-caption] span[aria-hidden='true']")?.textContent ?? "",
+        };
+      });
+      return {
+        tokens: { seatYou: resolved("seat-you"), fg: resolved("fg"), ringV: resolved("ring-v"), seat: resolved("seat"), frame: resolved("tile-frame") },
+        felt: rectOf(felt),
+        host: {
+          box: rectOf(host),
+          badges,
+          caption: host.querySelector<HTMLElement>("[data-caption]")?.textContent ?? "",
+          plateClasses: plate.className.split(/\s+/),
+          plateBg: getComputedStyle(plate).backgroundColor,
+          plateColor: getComputedStyle(plate).color,
+          scoreClasses: score.className.split(/\s+/),
+          scoreColor: getComputedStyle(score).color,
+          avatarClasses: avatar.className.split(/\s+/),
+          avatarBorder: getComputedStyle(avatar).borderTopColor,
+          tileClasses: tile.className.split(/\s+/),
+          spotlight: host.getAttribute("data-spotlight"),
+        },
+        played: playedInfo,
+        seatCount: seats.length,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      };
+    }, theme);
+
+  for (const scheme of ["light", "dark"] as const) {
+    const read = await readScheme(scheme);
+    expect(read, `${scheme} host seat`).not.toBeNull();
+    const r = read!;
+    expect(r.seatCount, `${scheme} N=4 seats`).toBe(4);
+    expect(r.scrollWidth, `${scheme} no sideways scroll`).toBeLessThanOrEqual(r.innerWidth);
+    const hostBadges = [...r.host.badges].sort((a, b) => a.kind.localeCompare(b.kind));
+    expect(hostBadges.map((b) => [b.kind, b.text]), `${scheme} Judge, Leader and Host chips`).toEqual([
+      ["host", "Host"], ["judge", "Judge"], ["leader", "Leader"],
+    ]);
+    for (const badge of hostBadges) expect(badge.box.width > 0 && badge.box.height > 0, `${scheme} ${badge.kind} chip visible`).toBe(true);
+    // #230 M4/M5: the two-row badge block clears the felt's 4 px edge border (the inner edge at felt bottom - 4) at 390x844 N=4.
+    const chipsBottom = Math.max(...hostBadges.map((b) => b.box.bottom));
+    const feltInnerEdge = r.felt.bottom - 4;
+    expect(chipsBottom, `${scheme} chips clear the felt rim (chips ${chipsBottom}, edge ${feltInnerEdge})`).toBeLessThanOrEqual(feltInnerEdge + 0.5);
+    expect(feltInnerEdge - chipsBottom, `${scheme} chip clearance`).toBeGreaterThanOrEqual(4.5);
+    expect(r.host.box.width, `${scheme} outer seat width`).toBeLessThanOrEqual(80.5);
+    expect(r.host.box.height, `${scheme} outer seat height`).toBeCloseTo(120, 0);
+    expect(r.host.spotlight, `${scheme} viewer judge spotlight`).toBe("judge");
+    expect(r.host.caption, `${scheme} judge caption`).toBe("Judging");
+    // Viewer plate tint (M3): scheme-aware background and fg text on plate and score.
+    expect(r.host.plateClasses, `${scheme} viewer plate tint`).toContain("bg-seat-you");
+    expect(r.host.plateClasses, `${scheme} viewer plate text`).toContain("text-fg");
+    expect(r.host.plateBg, `${scheme} computed seat-you`).toBe(r.tokens.seatYou);
+    expect(r.host.plateColor, `${scheme} computed fg`).toBe(r.tokens.fg);
+    expect(r.host.scoreClasses, `${scheme} score fg`).toContain("text-fg");
+    expect(r.host.scoreClasses, `${scheme} score not muted`).not.toContain("text-muted");
+    expect(r.host.scoreColor, `${scheme} score colour`).toBe(r.tokens.fg);
+    // #222 rings unchanged: viewer wins on the judge seat's avatar border; the tile wrapper has no ring class.
+    expect(r.host.avatarClasses, `${scheme} viewer avatar ring`).toContain("border-ring-v");
+    expect(r.host.avatarClasses, `${scheme} viewer avatar not judge ring`).not.toContain("border-ring-j");
+    expect(r.host.avatarBorder, `${scheme} viewer border colour`).toBe(r.tokens.ringV);
+    expect(r.host.tileClasses, `${scheme} tile wrapper no ring`).not.toContain("ring-v");
+    expect(r.host.tileClasses, `${scheme} tile wrapper no wrapper ring`).not.toContain("ring-2");
+    // Played marker at full density (M2): one separate tile outline layer with ring-v and a visible check glyph.
+    expect(r.played, `${scheme} played seats`).toHaveLength(1);
+    const played = r.played[0]!;
+    expect(played.density, `${scheme} played density`).toBe("full");
+    expect(played.isViewer, `${scheme} played is not the host`).toBe(false);
+    expect(played.tileContainsOutline, `${scheme} outline in tile layer`).toBe(true);
+    expect(played.outlineClasses, `${scheme} outline ring-v`).toContain("ring-v");
+    expect(played.outlineClasses, `${scheme} outline ring width`).toContain("ring-2");
+    expect(played.outlineClasses, `${scheme} outline not ring-fg`).not.toContain("ring-fg");
+    expect(played.outlineShadow, `${scheme} outline painted`).not.toBe("none");
+    expect(played.avatarClasses, `${scheme} played avatar keeps tile frame`).toContain("border-tile-frame");
+    expect(played.avatarClasses, `${scheme} played outline not on avatar border`).not.toContain("ring-v");
+    expect(played.caption, `${scheme} played caption`).toBe("✓ Played");
+    expect(played.glyph, `${scheme} played visible glyph`).toBe("✓ ");
+    const shot = testInfo.outputPath(`seat-status-${scheme}-390x844.png`);
+    await page.screenshot({ path: shot });
+    await testInfo.attach(`seat status N=4 ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  await scan(page, "seat status N=4 at 390x844");
 });

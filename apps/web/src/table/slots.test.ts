@@ -300,6 +300,14 @@ describe("geometry (V7, #179)", () => {
     expect(tile).toBeLessThanOrEqual(SEAT_FRACTION * 360);
     for (const r of rectsFor({ w: 360, h: 360 }, 5, 0)) expect(r.x0 >= -0.01 && r.y0 >= -0.01 && r.x1 <= 360.01 && r.y1 <= 360.01).toBe(true);
   });
+  // #230 M2/M6: the played outline reuses the contrast-pinned ring-v token in its own tile layer; no green or played ring
+  // token is added to the stylesheet. A planted --color-ring-p fails the same token guard.
+  const ringTokenNames = (css: string): string[] => [...new Set([...css.matchAll(/--color-ring-([\w-]+)\s*:/g)].map((m) => `ring-${m[1]}`))].sort();
+  test("the stylesheet declares only the ring-v and ring-j ring tokens; a planted green ring token fails (#230)", () => {
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    expect(ringTokenNames(css)).toEqual(["ring-j", "ring-v"]);
+    expect(ringTokenNames(`${css}\n@theme { --color-ring-p: #8fd3a7; }`)).toEqual(["ring-j", "ring-p", "ring-v"]);
+  });
   test("V1 #196 the full seat is 80 by 120, min(5rem, 22%), 7.5rem tall; the tile interface is 40 full and 32 compact", () => {
     expect(SEAT_PX as unknown as { w: number; h: number }).toEqual({ w: 80, h: 120 });
     expect(SEAT_FRACTION).toBe(0.22);
@@ -326,6 +334,30 @@ describe("geometry (V7, #179)", () => {
     expect(2 * 12 + METER_PX.h + METER_PX.gap).toBeLessThanOrEqual(SEAT_LINES_PX.caption);
     expect(2 * 12 + 4 + METER_PX.gap + METER_PX.h).toBe(SEAT_LINES_PX.caption); // two 12 px lines + 4 px padding + 2 gap + 6 meter = 36
     expect(2 * 12 + 1).toBe(SEAT_LINES_PX.badges); // two 12 px badge rows and the 1 px gap = 25
+  });
+  // #230 M4: the 8 px meter slot is reserved only when a meter is present (caption slot 28 px without it, 36 px with it),
+  // so the full seat's badge block sits 8 px higher and the two-row Judge+Leader+Host chips at N=4 on 390x844 clear the
+  // felt's 4 px edge border (inner edge at 356 px) by 5.2 px. The planted old always-36 slot overlaps by 2.8 px.
+  test("M4 the full caption slot is 28 px alone and 36 px with a meter, lifting N=4 badges to 350.8 px, 5.2 px clear of the felt edge", () => {
+    const bubble = 2 * 12 + 4;
+    const withMeter = bubble + METER_PX.gap + METER_PX.h;
+    expect(bubble).toBe(28);
+    expect(withMeter).toBe(SEAT_LINES_PX.caption);
+    expect(SEAT_LINES_PX.tile + SEAT_LINES_PX.plate + withMeter + SEAT_LINES_PX.badges + SEAT_LINES_PX.gaps).toBe(SEAT_PX.h);
+    expect(SEAT_LINES_PX.tile + SEAT_LINES_PX.plate + bubble + SEAT_LINES_PX.badges + SEAT_LINES_PX.gaps).toBe(SEAT_PX.h - 8);
+    const box = TABLE_BOX_PX.phone;
+    const viewer = layoutFor(4, 0)[0]!;
+    const seatTop = (viewer.y / 100) * box.h - SEAT_PX.h / 2;
+    const badgesBottom = seatTop + SEAT_LINES_PX.tile + SEAT_LINES_PX.plate + bubble + SEAT_LINES_PX.gaps + SEAT_LINES_PX.badges;
+    const feltInnerEdge = box.h - 4; // border-4 border-felt-edge
+    expect(badgesBottom).toBeCloseTo(350.8, 5);
+    expect(feltInnerEdge).toBe(356);
+    expect(feltInnerEdge - badgesBottom).toBeCloseTo(5.2, 5);
+    expect(badgesBottom).toBeLessThanOrEqual(feltInnerEdge);
+    // Planted old 36 px slot control: the same two-row badge block ends at 358.8 px and crosses the felt edge.
+    const oldBadgesBottom = badgesBottom + METER_PX.gap + METER_PX.h;
+    expect(oldBadgesBottom).toBeCloseTo(358.8, 5);
+    expect(oldBadgesBottom).toBeGreaterThan(feltInnerEdge);
   });
   // #160 W9, updated #196: two 12 px caption lines plus the meter fit the 36 px caption slot with the new 80x120 seat.
   test("W9 two caption lines (10/12 px) and the meter fit the 36 px caption slot; the full seat is 80x120", () => {
@@ -785,7 +817,7 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
   // Real shaped phrase widths from the same Chromium measurement, used to prove the glyph model never undercounts them.
   const MEASURED_PHRASE_PX: Record<string, number> = {
     "Joined": 32.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
-    "\u2713 Finished writing": 87.9248046875, "Thinking": 41.2939453125, "Played": 31.9970703125, "Choosing": 45.4296875,
+    "\u2713 Finished writing": 87.9248046875, "Judging": 38.671875, "\u2713 Played": 43.71875, "Played": 31.9970703125, "Choosing": 45.4296875,
     "Waiting": 36.0302734375, "Dealt in next round": 91.240234375, "Left": 18.8671875, "Removed": 44.4140625,
     "Left, card withdrawn": 98.7890625, "Removed, card withdrawn": 124.3359375, "Ha!": 16.4013671875, "Nice": 21.669921875,
     "Ouch": 25.498046875, "Hmm\u2026": 33.33984375, "Hurry up": 42.138671875, "Good luck": 48.681640625, "Wow": 22.998046875,
@@ -830,7 +862,8 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
     t("table.writingCount", { saved: 10, target: 10 }),
     t("table.finished"),
     "\u2713 " + t("table.finished"),
-    t("table.thinking"),
+    "\u2713 " + t("table.played"),
+    t("table.judging"),
     t("table.played"),
     t("table.choosing"),
     t("table.waiting"),
