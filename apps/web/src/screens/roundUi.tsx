@@ -57,6 +57,12 @@ export function PauseReason({ view, writer, action }: { view: LiveView; writer: 
   );
 }
 
+/** The header subtitle of the round screens: "{name} is judging" (#228), or null with no round or no judge in `players[]`. */
+export function judgeSubtitle(view: LiveView): string | null {
+  const name = playerName(view, view.round?.judgeId ?? null);
+  return name === null ? null : t("scene.judging", { name });
+}
+
 export function JudgeLine({ view }: { view: LiveView }) {
   const name = playerName(view, view.round?.judgeId ?? null);
   return name === null ? null : <p data-judge={name}>{t("round.judge", { name })}</p>;

@@ -2,20 +2,18 @@
 // lives in its dock after the hand row; the compact media rule makes the Play-only bar sticky below it (#206).
 import { TEXT_LIMITS } from "@dc/contracts";
 import { useEffect, useId, useState } from "react";
-import { Link } from "wouter";
-import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { fitFontPx } from "../table/slots";
 import { Card } from "../ui/Card";
 import { useRovingRadios } from "../ui/roving";
-import { Button, Loading, Screen, Title } from "../ui/kit";
+import { Button, Loading, Screen } from "../ui/kit";
+import { SceneHeading } from "../ui/SceneHeading";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
+import { GreenCard, JudgeLine, judgeSubtitle, useLiveView } from "./roundUi";
 import { useSelection } from "./selection";
 
 export function Hand() {
-  const game = useGameSession();
   const view = useLiveView();
   const player = view?.audience === "player" ? view : null;
   const round = player?.round ?? null;
@@ -51,10 +49,7 @@ export function Hand() {
 
   return (
     <Screen id="hand" round={round.number}>
-      <header className="flex items-start justify-between gap-2">
-        <Title>{t("round.heading", { n: round.number })}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
-      </header>
+      <SceneHeading screen="hand" title={t("round.heading", { n: round.number })} subtitle={judgeSubtitle(player)} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <h2 className="text-lg font-medium">{t("round.hand", { n: player.you.hand.length })}</h2>

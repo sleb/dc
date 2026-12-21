@@ -1,18 +1,21 @@
 // The writing screen (LLD 7 sections 6.3, 7.1 and 7.2): local editor text, the draft store and its save state.
 import { TEXT_LIMITS } from "@dc/contracts";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "wouter";
 import { createDraftStore, draftStatus, type DraftRuntime, type DraftStore } from "../drafts/draftStore";
 import { realDraftRuntime } from "../drafts/live";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
 import { sessionStore } from "../session/sessionStore";
-import { Button, Screen, Title } from "../ui/kit";
+import { Button, Screen } from "../ui/kit";
+import { SceneHeading } from "../ui/SceneHeading";
 import { PauseReason, type LivePlayer } from "./roundUi";
 
 // The primer and its copy ride the lazy Sheets chunk (LLD 7 section 10.1); its null fallback leaves the red list's layout.
 const WritingPrimer = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WritingPrimer })));
+// The examples button and list (#228, entry budget) ride the same chunk, after the Add button; the prompts load on the first tap.
+const WriteExamples = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteExamples })));
+const WriteLegacy = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteLegacy })));
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -46,9 +49,7 @@ export function Write({ draft }: WriteProps = {}) {
     [game, runtime],
   );
   const state = useStore(store, (s) => s);
-  const [examples, setExamples] = useState<string[] | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
-  const [loadingExamples, setLoadingExamples] = useState(false);
   const seeded = useRef(false);
   const live = view !== null && view.kind === "live" && view.audience === "player" ? (view as LivePlayer) : null;
   const target = live?.you.writeTarget?.red ?? 0;
@@ -122,25 +123,11 @@ export function Write({ draft }: WriteProps = {}) {
   if ((live.you.writeTarget?.green ?? 0) > 0) {
     return (
       <Screen id="write">
-        <header className="flex items-start justify-between gap-2">
-          <Title>{t("write.title")}</Title>
-          <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
-        </header>
-        <p role="status">{t("write.legacy")}</p>
+        <SceneHeading screen="write" title={t("write.title")} />
+        <Suspense fallback={null}><WriteLegacy /></Suspense>
       </Screen>
     );
   }
-
-  const showExamples = async () => {
-    if (examples !== null) {
-      setExamples(null);
-      return;
-    }
-    setLoadingExamples(true);
-    const { pickPrompts } = await import("../i18n/prompts");
-    setExamples(pickPrompts());
-    setLoadingExamples(false);
-  };
 
   const useExample = (text: string) => {
     const pool = store.get().local.red;
@@ -154,13 +141,9 @@ export function Write({ draft }: WriteProps = {}) {
 
   return (
     <Screen id="write">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <Title>{t("write.title")}</Title>
-        <div className="flex items-center gap-2">
-          <span role="status" data-save className="inline-block rounded-full border border-muted px-2 py-0.5 text-sm text-muted">{t(STATUS[draftStatus(state)])}</span>
-          <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
-        </div>
-      </header>
+      <SceneHeading screen="write" title={t("write.title")} subtitle={t("write.stillToGo", { red: left })}>
+        <span role="status" data-save className="inline-block shrink-0 rounded-full border border-muted px-2 py-0.5 text-sm text-muted">{t(STATUS[draftStatus(state)])}</span>
+      </SceneHeading>
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
       <PauseReason view={live} writer />
       <section className="flex flex-col gap-2">
@@ -210,16 +193,7 @@ export function Write({ draft }: WriteProps = {}) {
           })}
         </ul>
         <Button look="ghost" disabled={rows.length >= target} onMouseDown={keepFocus} onClick={() => store.add("red")}>{t("write.add")}</Button>
-        <Button look="ghost" disabled={loadingExamples} onMouseDown={keepFocus} onClick={() => void showExamples()}>{t("write.examples")}</Button>
-        {examples !== null && (
-          <ul aria-label={t("write.examplesTitle")} className="flex flex-col gap-1">
-            {examples.map((text) => (
-              <li key={text}>
-                <Button look="ghost" aria-label={t("write.useExample", { text })} onMouseDown={keepFocus} onClick={() => useExample(text)}>{text}</Button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Suspense fallback={null}><WriteExamples onUse={useExample} /></Suspense>
       </section>
       <div data-confirm-region className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         {state.error !== null && !(state.error.key === "reject.profanity" && flaggedActive) && (
@@ -231,7 +205,6 @@ export function Write({ draft }: WriteProps = {}) {
         {canFinish && <p>{t("write.allWritten")}</p>}
         <div data-confirm-bar className="flex flex-col gap-2">
           <Button disabled={!canFinish} onMouseDown={keepFocus} onClick={() => void store.finish()}>{t("write.finish")}</Button>
-          <p className="text-sm text-muted">{t("write.stillToGo", { red: left })}</p>
         </div>
       </div>
     </Screen>

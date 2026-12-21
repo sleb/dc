@@ -1,12 +1,11 @@
 import type { GameViewLoose } from "@dc/contracts";
 import { lazy, Suspense, useState } from "react";
-import { Link } from "wouter";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { Button, Confirm, Note, Screen, Title } from "../ui/kit";
+import { Button, Confirm, Note, Screen } from "../ui/kit";
 import { PitchSwitch } from "../ui/PitchSwitch";
+import { SceneHeading } from "../ui/SceneHeading";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { playerCount } from "./gameLabels";
 import { SettingsChips } from "./SettingsChips";
 
 const ShareSheet = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ShareSheet })));
@@ -35,11 +34,8 @@ export function Lobby() {
 
   return (
     <Screen id="lobby">
-      <header className="flex items-center justify-between gap-2">
-        <Title>{playerCount(seated.length)}</Title>
-        <Button look="ghost" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
-      </header>
-      <p>{t("share.code")} <strong className="tracking-widest">{roomCode}</strong></p>
+      <SceneHeading screen="lobby" title={t("scene.lobby")} subtitle={t("scene.lobbySub", { code: roomCode })} />
+      <Button look="ghost" className="self-start" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       <SettingsChips view={view} />
       {isHost && (
         <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
@@ -85,8 +81,6 @@ export function Lobby() {
       ) : (
         <Note>{t("lobby.waiting")}</Note>
       )}
-      {isHost && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
-      {player && <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>}
       {sharing && <Suspense fallback={null}><ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} /></Suspense>}
       {removing && (
         <Confirm
