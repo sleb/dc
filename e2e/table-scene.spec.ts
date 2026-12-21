@@ -1886,24 +1886,11 @@ test("round 2 at 390x844 shows only the new green card over an empty pool (#241)
 });
 
 // #230 M5 (LLD 7 section 7.1a): 390x844 N=4 with the viewer (host) also Leader and Judge in one round. The host wins one
-// round (its judge picks a card with the host's unique text), then rotates into judging within <= 6 rounds (target 10 so
+// round (the judge picks the host's card by its unique public pitch), then rotates into judging within <= 6 rounds (target 10 so
 // the game stays live); one non-judge plays so the played marker is on a seat during SUBMITTING. Then: all three chips
 // visible on the one full seat and clear of the felt's 4 px edge border, judge caption "Judging", played marker on both
 // densities' shared condition (outline ring-v layer + visible check), viewer plate computed bg-seat-you + fg, #222 avatar
 // rings intact, no sideways scroll, light/dark screenshots and axe in both schemes.
-async function writeUniqueCards(page: Page, prefix: string): Promise<void> {
-  await expect(page.locator('[data-screen="write"]')).toBeVisible();
-  for (let i = 1; i <= 10; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`${prefix} ${i}`);
-  }
-  await page.keyboard.press("Tab");
-  await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
-  const finish = page.getByRole("button", { name: "Finish writing" });
-  await expect(finish).toBeEnabled({ timeout: 30_000 });
-  await finish.click();
-}
-
 test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker and viewer tint at 390x844 in light and dark (#230)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
@@ -1921,8 +1908,7 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
   for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
   await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
   await page.getByRole("button", { name: "Start game" }).click();
-  await writeUniqueCards(page, "Host card");
-  for (const p of others) await writeCards(p);
+  for (const p of pages) await writeCards(p);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
 
   let hostLeading = false;
@@ -1935,19 +1921,21 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
       targetReached = true;
       break;
     }
+    const pickHost = judge !== page && !hostLeading;
     for (const p of pages) {
       if (p === judge) continue;
       await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
       await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+      if (p === page && pickHost) await p.getByLabel(/^pitch/i).fill("host pick");
       await p.getByRole("button", { name: /^Play "/ }).click();
       await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
     }
     await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
     const rows = judge.locator('[data-screen="judgeReveal"] [role="radio"]');
     await expect(rows).toHaveCount(3);
-    const pickHost = judge !== page && !hostLeading;
-    const card = pickHost ? rows.filter({ hasText: "Host card" }).first() : rows.first();
-    if (pickHost) await expect(rows.filter({ hasText: "Host card" })).toHaveCount(1);
+    // The reveal is anonymous: the host's own unique pitch marks its card so the judge can make Maya the Leader.
+    const card = pickHost ? rows.filter({ hasText: "host pick" }).first() : rows.first();
+    if (pickHost) await expect(rows.filter({ hasText: "host pick" })).toHaveCount(1);
     await expect(card).toBeEnabled({ timeout: 30_000 });
     await card.click();
     const pick = judge.getByRole("button", { name: /^Pick "/ });
@@ -2053,7 +2041,7 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
     // #230 M4/M5: the two-row badge block clears the felt's 4 px edge border (the inner edge at felt bottom - 4) at 390x844 N=4.
     const chipsBottom = Math.max(...hostBadges.map((b) => b.box.bottom));
     const feltInnerEdge = r.felt.bottom - 4;
-    expect(chipsBottom, `${scheme} chips clear the felt rim (chips ${chipsBottom}, edge ${feltInnerEdge})`).toBeLessThanOrEqual(feltInnerEdge + 0.5);
+    expect(chipsBottom, `${scheme} chips clear the felt rim (chips ${chipsBottom}, edge ${feltInnerEdge})`).toBeLessThanOrEqual(feltInnerEdge - 0.5);
     expect(feltInnerEdge - chipsBottom, `${scheme} chip clearance`).toBeGreaterThanOrEqual(4.5);
     expect(r.host.box.width, `${scheme} outer seat width`).toBeLessThanOrEqual(80.5);
     expect(r.host.box.height, `${scheme} outer seat height`).toBeCloseTo(120, 0);
