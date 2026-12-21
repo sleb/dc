@@ -47,7 +47,7 @@ export function Pool({ cards, own, faceDown, resolved, density }: { cards: PoolC
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-center gap-1">
+        <div className={`flex items-center justify-center ${own !== null && density === "compact" ? "gap-0.5" : "gap-1"}`}>
           {cards.length > 0
             ? cards.map((card) => (
                 <div key={card.submissionId} data-pool-card={card.submissionId} className={FACE_UP}>
@@ -56,11 +56,11 @@ export function Pool({ cards, own, faceDown, resolved, density }: { cards: PoolC
               ))
             : Array.from({ length: faceDown + (own === null ? 0 : 1) }, (_, i) =>
                 own !== null && i === own.index ? (
-                  <div key={`own-${i}`} className={`flex items-center ${density === "compact" ? "gap-0.5" : "gap-1"}`}>
+                  <div key={`own-${i}`} className={`flex items-center ${density === "compact" ? "relative" : "gap-1"}`}>
                     <div data-pool-card="" data-pool-own data-pose="card" className={FACE_UP}>
                       <span aria-hidden="true" className="h-1 w-3 rounded-full bg-card-red-text" />
                     </div>
-                    <span data-yours className={`${YOURS} ${density === "compact" ? "px-1 text-[8px]" : "px-2 text-[10px]"}`}>{t("card.yours")}</span>
+                    <span data-yours className={`${YOURS} ${density === "compact" ? "absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]" : "px-2 text-[10px]"}`}>{t("card.yours")}</span>
                   </div>
                 ) : (
                   <div key={`back-${i}`} data-pool-card="" data-pool-facedown data-pose="card" className={CARD} />

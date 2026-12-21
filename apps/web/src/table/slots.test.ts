@@ -646,8 +646,11 @@ describe("submitted own play and Yours tag source and geometry guards (#238)", (
       if (/own\.(?!index\b|cardId\b)\w+/.test(ownBranch) || /\b(own|card)\.(text|pitch)\b/.test(ownBranch)) problems.push("own text or private field");
       if (!ownBranch.includes("data-yours")) problems.push("tag in own branch");
     }
-    if (!source.includes("density === \"compact\" ? \"px-1 text-[8px]\" : \"px-2 text-[10px]\"")) problems.push("density tag size");
-    if (!source.includes("density === \"compact\" ? \"gap-0.5\" : \"gap-1\"")) problems.push("density tag gap");
+    if (!source.includes("density === \"compact\" ? \"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]\" : \"px-2 text-[10px]\"")) problems.push("density tag size");
+    if (!source.includes('className={`flex items-center ${density === "compact" ? "relative" : "gap-1"}`}')) problems.push("own wrapper row");
+    if (!source.includes('own !== null && density === "compact" ? "gap-0.5" : "gap-1"')) problems.push("compact pool gap");
+    if (ownBranch.includes("absolute") && !ownBranch.includes("absolute bottom-0.5 left-1/2 -translate-x-1/2")) problems.push("tag outside own card");
+    if (/flex-col|-bottom-(?!0\.5)|top-full|translate-y|items-start/.test(ownBranch)) problems.push("tag below pool");
     return problems;
   };
   test("P2.1 Pool.tsx draws the own play at its submittedBy index with a visible Yours tag and no own text; planted old markup fails", () => {
@@ -657,23 +660,41 @@ describe("submitted own play and Yours tag source and geometry guards (#238)", (
     expect(guardOwn(source.replace('data-pool-own data-pose="card"', 'data-pool-own data-pool-facedown data-pose="card"'))).toEqual(expect.arrayContaining(["own facedown", "own markup"]));
     expect(guardOwn(source.replace('{t("card.yours")}', "{own.cardId}"))).toEqual(expect.arrayContaining(["card.yours tag"]));
     expect(guardOwn(source.replace('cards.length === 0 && own === null && faceDown === 0', "cards.length === 0 && faceDown === 0"))).toContain("result drawn needs own null");
-    const inlineTagOld = source.replace("density === \"compact\" ? \"px-1 text-[8px]\" : \"px-2 text-[10px]\"", "\"px-2 text-[10px]\"");
+    const inlineTagOld = source.replace("density === \"compact\" ? \"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]\" : \"px-2 text-[10px]\"", "\"px-2 text-[10px]\"");
     expect(guardOwn(inlineTagOld)).toContain("density tag size");
+    const belowTag = source.replace('"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]"', '"absolute top-full left-1/2 -translate-x-1/2 px-0.5 text-[8px]"');
+    expect(guardOwn(belowTag)).toContain("tag below pool");
+    const belowRow = source.replace("className={`flex items-center ${density === \"compact\" ? \"relative\" : \"gap-1\"}`}", "className={`flex flex-col items-center ${density === \"compact\" ? \"relative\" : \"gap-1\"}`}");
+    expect(guardOwn(belowRow)).toEqual(expect.arrayContaining(["own wrapper row", "tag below pool"]));
   });
-  test("P2.2 compact N=10 (8 items) and full N=4 (2 items) rows stay inside POOL_WIDTH while keeping the 36 px height; planted wide tag fails", () => {
+  test("P2.2 compact N=10 (8 items) and full N=4 (2 items) rows stay inside POOL_WIDTH and clear seats while keeping the 36 px height; planted wide tag fails", () => {
     const conservativeTag = (fontPx: number, horizontalPaddingPx: number) => 5 * 0.7 * fontPx + horizontalPaddingPx;
-    const rowWidth = (items: number, cardW: number, gap: number, tagGap: number, tagW: number) => items * cardW + (items - 1) * gap + tagGap + tagW;
-    const full = rowWidth(2, 24, 4, 4, conservativeTag(10, 16));
-    const compact = rowWidth(8, 24, 4, 2, conservativeTag(8, 8));
+    const rowWidth = (items: number, cardW: number, gap: number, extra: number) => items * cardW + (items - 1) * gap + extra;
+    const fullTag = conservativeTag(10, 16);
+    const full = rowWidth(2, 24, 4, 4 + fullTag);
+    const compactTag = conservativeTag(8, 4);
+    const compact = rowWidth(8, 24, 2, 0);
     expect(full).toBeLessThanOrEqual(POOL_WIDTH.full * TABLE_BOX_PX.phone.w);
     expect(compact).toBeLessThanOrEqual(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
     // Full tag height 10 + py-0.5 (4) fits the 36 px row; the pool box keeps its height and the 8.4 px seat gap.
     expect(10 + 4).toBeLessThanOrEqual(POOL_CARD_PX);
+    expect(8 + 4).toBeLessThanOrEqual(POOL_CARD_PX);
     const poolBottom = POOL_TOP.full * TABLE_BOX_PX.phone.h + POOL_CARD_PX / 2;
     const viewerTop = (83 / 100) * TABLE_BOX_PX.phone.h - SEAT_PX.h / 2;
     expect(viewerTop - poolBottom).toBeGreaterThanOrEqual(8.4);
-    // Planted old compact inline tag at 10 px / px-2: 275 > 259.2, the old row overflows the pool.
-    const oldCompact = rowWidth(8, 24, 4, 4, conservativeTag(10, 16));
+    // Compact: the 8-item row (gap-0.5, tag overlaid on the own card) centred in the 360 px box clears the side seats
+    // even at the rightmost own slot: box x 15..375, row half 103, own card right 298, tag half 16 -> 302 < seat left 303.8.
+    const boxLeft = (390 - TABLE_BOX_PX.phone.w) / 2;
+    const rowLeft = boxLeft + TABLE_BOX_PX.phone.w / 2 - compact / 2;
+    const ownRight = rowLeft + compact - 24;
+    const ownTagRight = ownRight + 16;
+    const sideSeatLeft = boxLeft + 0.88 * TABLE_BOX_PX.phone.w - SEAT_COMPACT_PX.w / 2;
+    expect(ownRight).toBeLessThan(sideSeatLeft);
+    expect(ownTagRight).toBeLessThan(sideSeatLeft);
+    const leftSeatRight = boxLeft + 0.12 * TABLE_BOX_PX.phone.w + SEAT_COMPACT_PX.w / 2;
+    expect(rowLeft).toBeGreaterThanOrEqual(leftSeatRight - 0.01);
+    // Planted old compact inline tag at 10 px / px-2 with gap-1: 275 > 259.2, the old row overflows the pool.
+    const oldCompact = rowWidth(8, 24, 4, 4 + conservativeTag(10, 16));
     expect(oldCompact).toBeGreaterThan(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
   });
 });
