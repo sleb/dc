@@ -682,17 +682,34 @@ describe("submitted own play and Yours tag source and geometry guards (#238)", (
     const poolBottom = POOL_TOP.full * TABLE_BOX_PX.phone.h + POOL_CARD_PX / 2;
     const viewerTop = (83 / 100) * TABLE_BOX_PX.phone.h - SEAT_PX.h / 2;
     expect(viewerTop - poolBottom).toBeGreaterThanOrEqual(8.4);
-    // Compact: the 8-item row (gap-0.5, tag overlaid on the own card) centred in the 360 px box clears the side seats
-    // even at the rightmost own slot: box x 15..375, row half 103, own card right 298, tag half 16 -> 302 < seat left 303.8.
+    // Compact: the 8-item row (gap-0.5) is centred in the 360 px box; the own card sits at the leftmost or rightmost
+    // submittedBy slot, and its overlaid tag (centred on the own card, width compactTag) must clear both side seats at
+    // 12% and 88% of the box on the left and right edges. A wider tag (10 px / px-2) crosses both, so the control fails.
     const boxLeft = (390 - TABLE_BOX_PX.phone.w) / 2;
     const rowLeft = boxLeft + TABLE_BOX_PX.phone.w / 2 - compact / 2;
-    const ownRight = rowLeft + compact - 24;
-    const ownTagRight = ownRight + 16;
-    const sideSeatLeft = boxLeft + 0.88 * TABLE_BOX_PX.phone.w - SEAT_COMPACT_PX.w / 2;
-    expect(ownRight).toBeLessThan(sideSeatLeft);
-    expect(ownTagRight).toBeLessThan(sideSeatLeft);
     const leftSeatRight = boxLeft + 0.12 * TABLE_BOX_PX.phone.w + SEAT_COMPACT_PX.w / 2;
-    expect(rowLeft).toBeGreaterThanOrEqual(leftSeatRight - 0.01);
+    const sideSeatLeft = boxLeft + 0.88 * TABLE_BOX_PX.phone.w - SEAT_COMPACT_PX.w / 2;
+    const ownSlotClearance = (tagW: number): string[] => {
+      const problems: string[] = [];
+      const ownCardLeft = rowLeft;
+      const ownCardRight = rowLeft + compact;
+      const tagHalf = tagW / 2;
+      // Leftmost own slot: card left edge at rowLeft, tag centred on the card.
+      const leftTagLeft = ownCardLeft + 12 - tagHalf;
+      // Rightmost own slot: card right edge at rowLeft + compact, tag centred on the card.
+      const rightTagRight = ownCardRight - 12 + tagHalf;
+      if (ownCardLeft < leftSeatRight - 0.01) problems.push(`left own card ${ownCardLeft} < left seat ${leftSeatRight}`);
+      if (ownCardRight > sideSeatLeft) problems.push(`right own card ${ownCardRight} > right seat ${sideSeatLeft}`);
+      if (leftTagLeft < leftSeatRight - 0.01) problems.push(`left tag ${leftTagLeft} < left seat ${leftSeatRight}`);
+      if (rightTagRight > sideSeatLeft) problems.push(`right tag ${rightTagRight} > right seat ${sideSeatLeft}`);
+      return problems;
+    };
+    expect(ownSlotClearance(compactTag)).toEqual([]);
+    // Planted wide-overlay tag control: both the left and right tag edges cross the side seats.
+    const wideTag = conservativeTag(10, 16);
+    const wide = ownSlotClearance(wideTag);
+    expect(wide.some((p) => p.startsWith("left tag"))).toBe(true);
+    expect(wide.some((p) => p.startsWith("right tag"))).toBe(true);
     // Planted old compact inline tag at 10 px / px-2 with gap-1: 275 > 259.2, the old row overflows the pool.
     const oldCompact = rowWidth(8, 24, 4, 4 + conservativeTag(10, 16));
     expect(oldCompact).toBeGreaterThan(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
