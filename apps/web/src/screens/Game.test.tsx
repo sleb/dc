@@ -154,7 +154,6 @@ describe("GameBody", () => {
     await v.push({ ...writing, version: 20, view: { ...writing.view!, version: 20 } } as ViewDocLoose);
     expect(screen(v)).toBe("write");
     expect(v.getByRole("heading", { name: "Write your cards" })).toBeDefined();
-    expect(v.container.textContent).not.toContain("The game has started");
 
     const finished = parsed("writing__player-finished");
     await v.push({ ...finished, version: 21, view: { ...finished.view!, version: 21 } } as ViewDocLoose);
@@ -165,11 +164,10 @@ describe("GameBody", () => {
     await v.push({ ...submitted, version: 22, view: { ...submitted.view!, version: 22 } } as ViewDocLoose);
     expect(screen(v)).toBe("submitted");
     expect(v.container.textContent).toContain("You played: \u201ccard c_000000005q\u201d with a pitch. The judge sees plays in a shuffled order, with no names.");
-    expect(v.container.textContent).not.toContain("The game has started");
     expect(v.getByRole("link", { name: "My seat" })).toBeDefined();
   });
 
-  // Every 5.6 screen key is a real screen, never the "started" placeholder.
+  // Every 5.6 screen key is a real screen.
   test("T7 every round key routes to its screen", async () => {
     const cases = [
       ["hand", "submitting__player-unsubmitted"],
@@ -185,7 +183,7 @@ describe("GameBody", () => {
     for (const [key, fixture] of cases) {
       const v = await renderGame(<GameBody gameId="g" />, fixture);
       expect([key, screen(v)]).toEqual([key, key]);
-      expect([key, v.container.textContent?.includes("The game has started")]).toEqual([key, false]);
+      expect(v.container.querySelector(`[data-screen="${key}"]`), key).not.toBeNull();
       v.unmount();
     }
   });
@@ -416,10 +414,9 @@ describe("GameBody", () => {
   });
 
   // A host who leaves the seat in LOBBY has a host-audience view (lobby__unseatedHost): the lobby must keep its controls.
-  test("T8 a host-audience LOBBY renders the lobby and its host controls, never the post-lobby placeholder", async () => {
+  test("T8 a host-audience LOBBY renders the lobby and its host controls", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "lobby__unseatedHost", { kind: "host" });
     expect(screen(v)).toBe("lobby");
-    expect(v.container.textContent).not.toContain("The game has started");
     expect(v.getByRole("button", { name: "Start game" })).toBeDefined();
     expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
     expect(v.getByLabelText("Score target")).toBeDefined();
