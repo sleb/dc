@@ -22,7 +22,7 @@ describe("Ready", () => {
     expect(v.getByText("Name2: 0 of 10 red")).toBeDefined();
     expect(v.getByText("Name3: 10 of 10 red")).toBeDefined();
     expect(v.container.textContent).not.toMatch(/green/i);
-    expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
+    expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
     expect(v.container.querySelector("input")).toBeNull();
   });
 

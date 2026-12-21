@@ -70,7 +70,10 @@ describe("GameBody", () => {
     expect(cell).not.toBeNull();
     expect(status).not.toBeNull();
     expect(cell.contains(status)).toBe(true);
-    expect(status.contains(hostLink)).toBe(true);
+    // #228: the host's console link is an icon in the header bar below the status row, never in it.
+    expect(status.contains(hostLink)).toBe(false);
+    expect(cell.querySelector("[data-scene-bar]")!.contains(hostLink)).toBe(true);
+    expect(Boolean(status.compareDocumentPosition(hostLink) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(cell.contains(strip)).toBe(true);
     expect(cell.contains(talk)).toBe(true);
     // #206 fix: the header cell adds no horizontal padding; the chrome rows keep their own px-4 and the header slot
@@ -396,10 +399,10 @@ describe("GameBody", () => {
   });
 
   test("T7/H1 the round headers link the host to the console, and only the host", async () => {
-    const v = await renderGame(<GameBody gameId="g" />, "submitting__host");
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__host");
     expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
     v.unmount();
-    const player = await renderGame(<GameBody gameId="g" />, "submitting__player-submitted");
+    const player = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted");
     expect(player.queryByRole("link", { name: "Host console" })).toBeNull();
   });
 

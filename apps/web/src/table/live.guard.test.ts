@@ -71,7 +71,7 @@ describe("table live-copy guard (A2)", () => {
     const statuses = [...write.container.querySelectorAll<HTMLElement>("[data-table-scene] [aria-live], [data-table-scene] [role='status'], [data-table-scene] [role='alert'], [data-table-scene] [role='log']")];
     expect(statuses.length).toBe(1);
     expect(statuses[0]!.hasAttribute("data-save")).toBe(true);
-    expect(statuses[0]!.closest("[data-screen='write']")).not.toBeNull();
+    expect(statuses[0]!.closest("[data-scene-bar]")).not.toBeNull();
     write.unmount();
   });
 

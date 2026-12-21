@@ -384,7 +384,7 @@ describe("the header bar's title and subtitle (SH2)", () => {
   const read = (c: HTMLElement) => [bar(c)?.querySelector("h1")?.textContent ?? null, bar(c)?.querySelector("[data-scene-subtitle]")?.textContent ?? null];
   const CASES: Array<[string, () => Array<string | null>]> = [
     ["lobby__player", () => ["Lobby", `Room ${((parsed("lobby__player").view as Live & { audience: "player" }).you.roomCode)} · works 72 h`]],
-    ["writing__player-writer", () => ["Write your cards", "Still to go: 10 red"]],
+    ["writing__player-writer", () => ["Write your cards", null]], // a pre-pack game: the title only
     ["writing__player-finished", () => ["You're ready", null]],
     ["submitting__player-unsubmitted", () => [`Round ${roundOf("submitting__player-unsubmitted")}`, `${judgeOf("submitting__player-unsubmitted")} is judging`]],
     ["submitting__player-submitted", () => [`Round ${roundOf("submitting__player-submitted")}`, `${judgeOf("submitting__player-submitted")} is judging`]],
@@ -405,6 +405,15 @@ describe("the header bar's title and subtitle (SH2)", () => {
       expect(read(v.container)).toEqual(expected());
     });
   }
+
+  test("a pack game's writer shows Still to go in the subtitle", async () => {
+    const doc = parsed("writing__player-writer");
+    const view = doc.view as Live & { audience: "player" };
+    const you = view.you;
+    const pack = { ...doc, view: { ...view, you: { ...you, writeTarget: { ...you.writeTarget!, green: 0 }, cardsLeft: { ...you.cardsLeft!, green: 0 } } } } as ViewDocLoose;
+    const v = await render(null, pack);
+    expect(read(v.container)).toEqual(["Write your cards", "Still to go: 10 red"]);
+  });
 
   test("the subtitle is plain text, not a live region", async () => {
     const v = await render("submitting__player-unsubmitted");
