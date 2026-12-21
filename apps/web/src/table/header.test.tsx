@@ -12,6 +12,7 @@ import { renderGame } from "../../test/game";
 import { parsed } from "../../test/fixtures";
 import { HAND_MARKER, tableView, type TableViewOptions } from "../../test/tableFixtures";
 import { Game, GameBody } from "../screens/Game";
+import { Hand } from "../screens/Hand";
 import { MeLive } from "../screens/Me";
 import { resetSessions } from "../session/sessionStore";
 
@@ -285,5 +286,147 @@ describe("order and the non-live block (H5)", () => {
     await v.push({ ...doc, version: 40, view: { ...view, version: 40, players: view.players.map((p) => (p.id === view.you.playerId ? { ...p, score: 5 } : p)) } } as ViewDocLoose);
     expect(strip(v.container)).toBe("You 5 of 8 · Round 2");
     expect(region()).toBe("");
+  });
+});
+
+// The header bar (#228, LLD 7 sections 7.1a, 7.2 and 9.2): the screen's title and subtitle, the Host console and My seat icon
+// links. Driven through `GameBody`, so a screen that renders its own heading or link shows up here.
+const bar = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-scene-bar]");
+const nameOf = (view: Live, id: string | null) => view.players.find((p) => p.id === id)!.name;
+const judgeOf = (name: string) => {
+  const view = parsed(name).view as Live;
+  return nameOf(view, view.round!.judgeId);
+};
+const roundOf = (name: string) => (parsed(name).view as Live).round!.number;
+
+describe("the header bar (SH1, SH3)", () => {
+  test("SH1 the header cell holds the chrome, then the bar, then the standings slot, and the bar holds the page's only h1", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    const cell = v.container.querySelector("[data-scene-header]")!;
+    const parts = [cell.querySelector("[data-game-status]"), bar(v.container), cell.querySelector("[data-scene-header-slot]")];
+    expect(parts.every((p) => p !== null)).toBe(true);
+    expect(before(parts[0]!, parts[1]!) && before(parts[1]!, parts[2]!)).toBe(true);
+    expect(bar(v.container)!.tagName).toBe("HEADER");
+    expect(bar(v.container)!.closest("main, [data-screen]")).toBeNull();
+    expect(v.container.querySelectorAll("h1")).toHaveLength(1);
+    expect(bar(v.container)!.querySelector("[data-scene-heading-slot] h1")).not.toBeNull();
+  });
+
+  test("SH3 no table screen repeats a heading or a My seat or Host console link inside [data-screen]", async () => {
+    for (const name of ["lobby__host", "writing__player-writer", "writing__player-finished", "submitting__player-unsubmitted", "submitting__player-submitted", "submitting__judge", "judging__judge", "judging__player-submitter", "submitting__player-sitting-out", "finished__player", "submitting__spectator", "submitting__unseatedHost"]) {
+      const v = await render(name);
+      const screen = v.container.querySelector("[data-screen]")!;
+      expect({ name, h1: screen.querySelectorAll("h1").length }).toEqual({ name, h1: 0 });
+      expect({ name, links: [...screen.querySelectorAll("a")].map((a) => a.textContent).filter((text) => text === "My seat" || text === "Host console") }).toEqual({ name, links: [] });
+      expect({ name, seat: screen.querySelector('a[href$="/me"], a[href$="/host"]') }).toEqual({ name, seat: null });
+      v.unmount();
+    }
+  });
+});
+
+describe("the header bar's icon links (SH4 to SH6)", () => {
+  const seat = (c: HTMLElement) => bar(c)?.querySelector<HTMLAnchorElement>("a[data-scene-seat]") ?? null;
+  const host = (c: HTMLElement) => bar(c)?.querySelector<HTMLAnchorElement>("a[data-scene-host]") ?? null;
+
+  test("SH4 My seat links to /me for a seated player on every seated screen, and is absent for a spectator and a seatless host", async () => {
+    for (const name of ["lobby__player", "writing__player-writer", "writing__player-finished", "submitting__player-unsubmitted", "submitting__player-submitted", "submitting__judge", "judging__judge", "judging__player-submitter", "submitting__player-sitting-out", "paused__judge", "finished__player"]) {
+      const v = await render(name);
+      expect({ name, href: seat(v.container)?.getAttribute("href"), label: seat(v.container)?.getAttribute("aria-label") }).toEqual({ name, href: `/g/${G}/me`, label: "My seat" });
+      v.unmount();
+    }
+    for (const name of ["submitting__spectator", "lobby__spectator", "submitting__unseatedHost", "lobby__unseatedHost"]) {
+      const v = await render(name);
+      expect({ name, bar: bar(v.container) !== null, seat: seat(v.container) }).toEqual({ name, bar: true, seat: null });
+      v.unmount();
+    }
+  });
+
+  test("SH5 Host console is in the bar for the host only, seated or not, and never in the status row", async () => {
+    for (const [name, seated] of [["lobby__host", true], ["submitting__host", true], ["paused__host", true], ["finished__host", true], ["submitting__unseatedHost", false], ["lobby__unseatedHost", false], ["paused__unseatedHost", false]] as const) {
+      const v = await render(name);
+      expect({ name, href: host(v.container)?.getAttribute("href"), label: host(v.container)?.getAttribute("aria-label"), seat: seat(v.container) !== null }).toEqual({ name, href: `/g/${G}/host`, label: "Host console", seat: seated });
+      v.unmount();
+    }
+    for (const name of ["lobby__player", "submitting__player-unsubmitted", "submitting__spectator", "judging__judge"]) {
+      const v = await render(name);
+      expect({ name, host: host(v.container) }).toEqual({ name, host: null });
+      expect({ name, anywhere: v.queryByRole("link", { name: "Host console" }) }).toEqual({ name, anywhere: null });
+      v.unmount();
+    }
+    for (const name of ["submitting__host", "lobby__host", "submitting__unseatedHost"]) {
+      const v = await render(name);
+      expect({ name, status: v.container.querySelector("[data-game-status] a") }).toEqual({ name, status: null });
+      v.unmount();
+    }
+  });
+
+  test("SH6 each icon link is a 44 px target with an aria-hidden svg, and the Tab order is the icons then the talk trigger, never the h1", async () => {
+    const v = await render("submitting__host");
+    const links = [host(v.container)!, seat(v.container)!];
+    for (const link of links) {
+      expect(tokens(link)).toContain("size-11");
+      const svg = link.querySelector("svg")!;
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(link.textContent).toBe("");
+    }
+    const h1 = v.container.querySelector("h1")!;
+    expect(h1.getAttribute("tabindex")).toBe("-1");
+    const tabbable = [...v.container.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")].filter((el) => el.getAttribute("tabindex") !== "-1" && !el.hasAttribute("disabled") && el.closest("[hidden]") === null);
+    const order = tabbable.slice(0, 3);
+    expect(order[0]).toBe(links[0]!);
+    expect(order[1]).toBe(links[1]!);
+    expect(order[2]!.hasAttribute("data-talk-trigger")).toBe(true);
+    expect(tabbable.includes(h1)).toBe(false);
+  });
+});
+
+describe("the header bar's title and subtitle (SH2)", () => {
+  const read = (c: HTMLElement) => [bar(c)?.querySelector("h1")?.textContent ?? null, bar(c)?.querySelector("[data-scene-subtitle]")?.textContent ?? null];
+  const CASES: Array<[string, () => Array<string | null>]> = [
+    ["lobby__player", () => ["Lobby", `Room ${((parsed("lobby__player").view as Live & { audience: "player" }).you.roomCode)} · works 72 h`]],
+    ["writing__player-writer", () => ["Write your cards", "Still to go: 10 red"]],
+    ["writing__player-finished", () => ["You're ready", null]],
+    ["submitting__player-unsubmitted", () => [`Round ${roundOf("submitting__player-unsubmitted")}`, `${judgeOf("submitting__player-unsubmitted")} is judging`]],
+    ["submitting__player-submitted", () => [`Round ${roundOf("submitting__player-submitted")}`, `${judgeOf("submitting__player-submitted")} is judging`]],
+    ["submitting__player-sitting-out", () => [`Round ${roundOf("submitting__player-sitting-out")}`, `${judgeOf("submitting__player-sitting-out")} is judging`]],
+    ["submitting__judge", () => [`Round ${roundOf("submitting__judge")}`, "You are judging"]],
+    ["judging__judge", () => [`Judging - Round ${roundOf("judging__judge")}`, "You are judging"]],
+    ["judging__player-submitter", () => [`Judging - Round ${roundOf("judging__player-submitter")}`, `${judgeOf("judging__player-submitter")} is picking`]],
+    ["paused__judge", () => [`Round ${roundOf("paused__judge")}`, "Game paused"]],
+    ["finished__player", () => ["Final results", "Finished"]],
+    ["ended__player", () => ["Final results", "Ended"]],
+    ["submitting__spectator", () => ["Spectating", `${judgeOf("submitting__spectator")} is judging`]],
+    ["paused__spectator", () => ["Spectating", "Game paused"]],
+    ["lobby__spectator", () => ["Spectating", null]],
+  ];
+  for (const [name, expected] of CASES) {
+    test(`${name}: ${expected().join(" / ")}`, async () => {
+      const v = await render(name);
+      expect(read(v.container)).toEqual(expected());
+    });
+  }
+
+  test("the subtitle is plain text, not a live region", async () => {
+    const v = await render("submitting__player-unsubmitted");
+    expect(v.container.querySelector("[data-scene-subtitle]")!.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+  });
+});
+
+describe("a screen with no scene renders its heading in place (SH8)", () => {
+  test("Hand, mounted alone, keeps its h1 and subtitle inside its own screen", async () => {
+    const v = await renderGame(<Hand />, "submitting__player-unsubmitted");
+    const screen = v.container.querySelector('[data-screen="hand"]')!;
+    expect(screen.querySelector('h1[data-heading-for="hand"]')!.textContent).toBe(`Round ${roundOf("submitting__player-unsubmitted")}`);
+    expect(screen.querySelector("[data-scene-subtitle]")!.textContent).toBe(`${judgeOf("submitting__player-unsubmitted")} is judging`);
+    expect(v.container.querySelector("[data-scene-bar]")).toBeNull();
+  });
+});
+
+describe("the header bar is mounted only by Game.tsx (SH10)", () => {
+  test("SceneHeader is imported by Game.tsx alone", () => {
+    const root = new URL("../", import.meta.url).pathname;
+    const files = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+    const users = files(".").filter((f) => /<SceneHeader\b/.test(readFileSync(join(root, f), "utf8")));
+    expect(users).toEqual(["screens/Game.tsx"]);
   });
 });

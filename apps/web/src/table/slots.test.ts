@@ -402,15 +402,15 @@ describe("geometry (V7, #179)", () => {
     expect(m.header + m.lineOffset + m.lineH).toBeLessThan(m.toastTop);
     expect(m.header + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
   });
-  test("#229 the table top is the 44 px standings header: the status row is empty live and the fixed offline note adds no height", () => {
-    expect(MEASURED_1280x720.header).toBe(44);
-    expect(MEASURED_390x844.header).toBe(44);
-    expect(MEASURED_1280x720.header + TABLE_BOX_PX.column.h).toBe(404);
-    expect(MEASURED_390x844.header + TABLE_BOX_PX.phone.h).toBe(404);
-    expect(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset).toBe(160);
-    expect(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset + MEASURED_1280x720.lineH).toBe(184);
-    expect(MEASURED_390x844.lineTop).toBe(520);
-    expect(MEASURED_390x844.lineBottom).toBe(544);
+  test("#229, #228 the table top is the 44 px header bar plus the 44 px standings header: the status row is empty live and the fixed offline note adds no height", () => {
+    expect<number>(MEASURED_1280x720.header).toBe(88);
+    expect<number>(MEASURED_390x844.header).toBe(88);
+    expect<number>(MEASURED_1280x720.header + TABLE_BOX_PX.column.h).toBe(448);
+    expect<number>(MEASURED_390x844.header + TABLE_BOX_PX.phone.h).toBe(448);
+    expect<number>(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset).toBe(144);
+    expect<number>(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset + MEASURED_1280x720.lineH).toBe(168);
+    expect<number>(MEASURED_390x844.lineTop).toBe(504);
+    expect<number>(MEASURED_390x844.lineBottom).toBe(528);
   });
   // #179 (owner's decision): at 390x844 the toast is fixed above the sticky bar, so the invariant is that the green copy can be
   // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the copy outgrew the room.
@@ -432,7 +432,7 @@ describe("geometry (V7, #179)", () => {
     return problems;
   };
   test("at 390x844 the green line sits under the table and, scrolled to the top, ends above the toast", () => {
-    // The 44 px standings header (with the talk trigger, #204) sits above the 360 px table; the status row is empty at a live
+    // The 44 px header bar and the 44 px standings header (with the talk trigger, #204) sit above the 360 px table; the status row is empty at a live
     // connection and the #229 offline note is a fixed overlay that adds no height.
     expect<number>(TABLE_BOX_PX.phone.h).toBe(360);
     expect(c4At390(MEASURED_390x844)).toEqual([]);
