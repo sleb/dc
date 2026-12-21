@@ -2103,9 +2103,12 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
     await expect(judgePage.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
     const rows = judgePage.locator('[data-screen="judgeReveal"] [role="radio"]');
     await expect(rows).toHaveCount(3);
-    // The reveal is anonymous: the host's own unique pitch marks its card so the judge can make Maya the Leader.
-    const card = pickHost ? rows.filter({ hasText: "host pick" }).first() : rows.first();
-    if (pickHost) await expect(rows.filter({ hasText: "host pick" })).toHaveCount(1);
+    // The reveal is anonymous: the host's own unique pitch is the sibling [data-pitch] quote beside its radio, so the
+    // judge picks the row whose quote reads "host pick" and can make Maya the Leader.
+    const hostPick = judgePage.locator('[data-screen="judgeReveal"] [data-pitch]').filter({ hasText: "host pick" });
+    if (pickHost) await expect(hostPick).toHaveCount(1);
+    const card = pickHost ? hostPick.locator("..").locator('[role="radio"]') : rows.first();
+    if (pickHost) await expect(card).toHaveCount(1);
     await expect(card).toBeEnabled({ timeout: 30_000 });
     await card.click();
     const pick = judgePage.getByRole("button", { name: /^Pick "/ });
