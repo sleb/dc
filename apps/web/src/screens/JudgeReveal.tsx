@@ -61,7 +61,7 @@ export function JudgeReveal() {
                 className="!w-36 shrink-0"
                 {...roving.item(i)}
               />
-              {pitch !== null && <q id={card.submissionId} data-pitch className="w-36 grow text-sm text-muted"><em>{pitch}</em></q>}
+              {pitch !== null && <q id={card.submissionId} data-pitch className="w-36 grow text-sm text-muted [overflow-wrap:anywhere]"><em>{pitch}</em></q>}
             </div>
           );
         })}

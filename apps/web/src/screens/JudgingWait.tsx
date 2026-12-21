@@ -29,7 +29,7 @@ export function JudgingWait() {
           return (
             <div key={card.submissionId} className="flex flex-wrap items-center gap-2">
               <Card kind="red" compact text={card.text} describedBy={pitch === null ? undefined : card.submissionId} submissionId={card.submissionId} you={own === card.submissionId} className="!w-36 shrink-0" />
-              {pitch !== null && <q id={card.submissionId} data-pitch className="w-36 grow text-sm text-muted"><em>{pitch}</em></q>}
+              {pitch !== null && <q id={card.submissionId} data-pitch className="w-36 grow text-sm text-muted [overflow-wrap:anywhere]"><em>{pitch}</em></q>}
             </div>
           );
         })}
