@@ -302,10 +302,11 @@
     grid-row: 3;
   }
   [data-table-scene] > .tbl {
-    margin: 0;
+    margin: 3.5rem 0 -2rem;
     grid-column: 2;
     grid-row: 1 / span 3;
-    align-self: start;
+    scale: .911;
+    transform-origin: top;
   }
   [data-update-banner] {
     padding-block: 2px;
