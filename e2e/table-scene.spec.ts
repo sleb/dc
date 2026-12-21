@@ -906,7 +906,7 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
 
 // #206 E5 (LLD 7 section 7.1a): the short-landscape rule `(orientation: landscape) and (max-height: 500px)` must not
 // apply at 1280x720. The desktop layout stays untouched: the header spans both columns above the 360 px table column,
-// the table top remains the measured header position (44 px; the status row is empty live and the #229 offline note is a
+// the table top remains the measured header position plus the clearance (the 88 px header cell and 12 px; the status row is empty live and the #229 offline note is a
 // fixed overlay that adds no height), and the bottom region remains the stacked 192 px bar with pitch + Play. Runs on the
 // desktop project; a loosened media rule (bare landscape) fails this control.
 test("E5 desktop negative control 1280x720: the short-landscape rule is inactive, header spans both columns and the stacked 192 px bar stays", async ({ page, device }, testInfo) => {
@@ -971,7 +971,7 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
 
 // #206 review (LLD 7 section 7.1a): at 844x390 the Spectating banner sits in its own row in column 1 between the header cell
 // and the screen, clear of both the screen and the table column, and the table column spans rows 1 to 3 (the seat list shares its top); since #242 that top is 56 px below the header cell's top, under the band and its clearance.
-test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top keeps row 1", async ({ page, device }, testInfo) => {
+test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top sits under the band", async ({ page, device }, testInfo) => {
   test.skip(testInfo.project.name !== "pixel", "the short-landscape phone check runs on the pixel project");
   test.slow();
   await signInAsHost(page);

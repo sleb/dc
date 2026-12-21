@@ -4,7 +4,7 @@ import { createGame, joinByCode, signInAsHost } from "./support/game";
 import { PHONE, reachHand } from "./support/fold";
 
 // #224 (LLD 7 section 7.1a Layout and header cell): the table box clears the header cell (chrome, bar, standings band, talk
-// trigger and the Spectating banner) by `--table-clearance`, 12 px = the felt's 6 px outward rim plus a 6 px visible gap. The
+// trigger and the Spectating banner) by the `.tbl` top margin, 12 px = the felt's 6 px outward rim plus a 6 px visible gap. The
 // check is a 2D rect separation (the larger of the four edge gaps between two rects), so it holds whatever layout the header
 // takes: portrait, the 1280x720 two-column desktop and the 844x390 short landscape. They need the emulator harness, so they
 // run at the slice gate.

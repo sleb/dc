@@ -106,8 +106,8 @@ export const seatHeightCss = (density: Density = "full"): string => rem(density 
  * `narrow` are portrait phones (390 and 360 px wide), `tablet` a 768 px portrait viewport capped at 480, and `column` the
  * 22.5 rem (360 px) table column beside the screen at 1280x720 (`TableScene`). One set of lists serves every box: a column
  * of this width reuses the proven 360 px geometry, and a 360 px square table sits above the 720 px viewport's fold with the
- * header (see `MEASURED_1280x720`). Every table cell takes the `.tbl` rule's top margin, `TABLE_CLEARANCE_PX` (CSS
- * `--table-clearance`, #224), so the felt's rim and the top seat clear the header cell; a landscape column sizes against it
+ * header (see `MEASURED_1280x720`). Every table cell takes the `.tbl` rule's top margin, `TABLE_CLEARANCE_PX` (the CSS
+ * literal `.75rem`, #224), so the felt's rim and the top seat clear the header cell; a landscape column sizes against it
  * rather than adding a second margin.
  */
 export const TABLE_BOX_CELL = "tbl col-start-1 row-start-3 justify-self-center landscape:col-start-2";
@@ -115,7 +115,7 @@ export const TABLE_BOX_CELL = "tbl col-start-1 row-start-3 justify-self-center l
 export const TABLE_BOX_CELL_BELOW = "tbl col-start-1 row-start-4 justify-self-center landscape:col-start-2 landscape:row-start-3";
 /** The felt's outward rim and outline reach this far beyond the table box (`[data-felt-surface]` box-shadow, pinned by `clearance.test.ts`). */
 export const TABLE_RIM_PX = 6;
-/** The gap between the header cell and the table box: the rim plus a 6 px visible gap (`--table-clearance` on `.tbl`, pinned by `clearance.test.ts`). */
+/** The gap between the header cell and the table box: the rim plus a 6 px visible gap (the `.tbl` rule's top margin, `.75rem`, pinned by `clearance.test.ts`). */
 export const TABLE_CLEARANCE_PX = 12;
 /** The standings band (the header slot) is 44 px tall; the 44 px bar above it makes the 88 px header cell (`MEASURED_*.header`). */
 export const SCENE_BAND_PX = 44;
