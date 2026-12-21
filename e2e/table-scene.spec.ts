@@ -1917,28 +1917,29 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
     let judge: Page | undefined;
     for (const p of pages) if (await p.locator('[data-screen="judgeWait"]').isVisible().catch(() => false)) { judge = p; break; }
     expect(judge, `round ${round} judge`).toBeDefined();
-    if (judge === page && hostLeading) {
+    const judgePage = judge!;
+    if (judgePage === page && hostLeading) {
       targetReached = true;
       break;
     }
-    const pickHost = judge !== page && !hostLeading;
+    const pickHost = judgePage !== page && !hostLeading;
     for (const p of pages) {
-      if (p === judge) continue;
+      if (p === judgePage) continue;
       await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
       await p.locator('[data-screen="hand"] [role="radio"]').first().click();
       if (p === page && pickHost) await p.getByLabel(/^pitch/i).fill("host pick");
       await p.getByRole("button", { name: /^Play "/ }).click();
       await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
     }
-    await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
-    const rows = judge.locator('[data-screen="judgeReveal"] [role="radio"]');
+    await expect(judgePage.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
+    const rows = judgePage.locator('[data-screen="judgeReveal"] [role="radio"]');
     await expect(rows).toHaveCount(3);
     // The reveal is anonymous: the host's own unique pitch marks its card so the judge can make Maya the Leader.
     const card = pickHost ? rows.filter({ hasText: "host pick" }).first() : rows.first();
     if (pickHost) await expect(rows.filter({ hasText: "host pick" })).toHaveCount(1);
     await expect(card).toBeEnabled({ timeout: 30_000 });
     await card.click();
-    const pick = judge.getByRole("button", { name: /^Pick "/ });
+    const pick = judgePage.getByRole("button", { name: /^Pick "/ });
     await expect(pick).toBeEnabled({ timeout: 30_000 });
     await pick.click();
     if (pickHost) hostLeading = true;
