@@ -1968,6 +1968,10 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption, played marker an
   await actor.locator('[data-screen="hand"] [role="radio"]').first().click();
   await actor.getByRole("button", { name: /^Play "/ }).click();
   await expect(actor.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
+  // Wait for the host's view to receive the submission: the actor's submitted screen and the seat count (already 4) do not
+  // prove the host got the new view, and readScheme reads r.played from the host DOM.
+  await expect(page.locator("ol[aria-label='Seats at the table'] [data-seat] [data-outline]")).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^✓ Played$/ })).toHaveCount(1, { timeout: 30_000 });
   await expect(page.locator("[data-seat][data-density='full']")).toHaveCount(4);
   await settled(page);
 
