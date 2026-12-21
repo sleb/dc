@@ -83,3 +83,4 @@ export { DepartureNotice } from "../screens/DepartureNotice";
 export { NeedsLink } from "../screens/NeedsLink";
 export { PasteLink } from "../screens/PasteLink";
 export { TalkBubbles } from "../table/TalkBubbles";
+export { UpdateBanner } from "../app/UpdateBanner";
