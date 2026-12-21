@@ -1960,16 +1960,30 @@ async function checkAnimatedRingTarget(p: Page, n: 4 | 6, label: string): Promis
         return {
           viewer: li.hasAttribute("data-viewer"),
           classes: avatar.className.split(/\s+/),
+          loop: avatar.getAttribute("data-loop"),
           border: getComputedStyle(avatar).borderTopColor,
           animations: avatar.getAnimations().map((animation) => animation.effect instanceof KeyframeEffect && animation.effect.target === avatar),
         };
       }),
     };
   });
+  const loopClassFor: Record<string, RegExp> = {
+    idle: /^avatar-idle$/,
+    writing: /^avatar-writing$/,
+    thinking: /^avatar-think$/,
+    bored: /^avatar-bored-.+$/,
+    impatient: /^avatar-impatient$/,
+    toss: /^avatar-toss$/,
+  };
+  const animatedLoop = /^avatar-(idle|writing|think|bored-.+|impatient|toss)$/;
   let viewers = 0;
   let ordinary = 0;
   for (const seat of read.seats) {
-    expect(seat.classes, `${label} loop class`).toContain("avatar-idle");
+    const loopClasses = seat.classes.filter((c) => animatedLoop.test(c));
+    expect(loopClasses.length, `${label} animated loop class (${seat.loop}: ${seat.classes.join(" ")})`).toBe(1);
+    if (seat.loop !== null && seat.loop in loopClassFor) {
+      expect(loopClasses[0], `${label} loop class matches data-loop=${seat.loop}`).toMatch(loopClassFor[seat.loop]!);
+    }
     expect(seat.classes, `${label} tile class`).toContain("avatar-tile");
     expect(seat.animations.length, `${label} animations`).toBeGreaterThan(0);
     expect(seat.animations.every(Boolean), `${label} animation target is the avatar`).toBe(true);
