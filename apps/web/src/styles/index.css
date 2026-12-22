@@ -16,6 +16,9 @@
   --color-seat-you: #f5c26b;
   --color-result-gold: #f5c26b;
   --color-sparkle-blue: #2c6e8f;
+  --color-podium-gold: #8a6200;
+  --color-podium-silver: #59636e;
+  --color-podium-bronze: #8f4b1f;
   --color-felt: #2f6b4a;
   --color-felt-edge: #143626;
   --color-felt-stripe: #357552;
@@ -45,6 +48,9 @@
     --color-seat-you: #8a5514;
     --color-result-gold: #f0c060;
     --color-sparkle-blue: #2c6e8f;
+    --color-podium-gold: #f0c060;
+    --color-podium-silver: #c3c9d1;
+    --color-podium-bronze: #d9925a;
     --color-felt: #235238;
     --color-felt-edge: #0b2016;
     --color-felt-stripe: #2a5c40;
@@ -68,7 +74,10 @@
       --color-seat-you: #8a5514;
     --color-result-gold: #f0c060;
     --color-sparkle-blue: #2c6e8f;
-      --color-felt: #235238;
+      --color-podium-gold: #f0c060;
+      --color-podium-silver: #c3c9d1;
+      --color-podium-bronze: #d9925a;
+        --color-felt: #235238;
       --color-felt-edge: #0b2016;
       --color-felt-stripe: #2a5c40;
       --color-felt-rim: #5c3d1e;
@@ -344,3 +353,4 @@
     white-space: nowrap;
   }
 }
+

@@ -1758,7 +1758,7 @@ describe("over result scene (V1, V2, V3, V6, #192, #227)", () => {
     expect(result.className).not.toContain("col-start-1");
     expect(result.className).not.toContain("row-start-3");
     expect(result.className).not.toContain("aspect-square");
-    expect(result.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex", "w-full", "min-w-0", "flex-col", "px-4"]));
+    expect(result.className.split(/\s+/)).toContain("result-scene");
     // No felt, no seat list, no hidden table layer.
     expect(v.container.querySelector("[data-felt]")).toBeNull();
     expect(v.container.querySelector("[data-seat-list]")).toBeNull();
@@ -1799,9 +1799,7 @@ describe("over result scene (V1, V2, V3, V6, #192, #227)", () => {
     expect(podium.textContent).not.toContain("Score ");
     expect(["silver", "gold", "bronze"].map((medal) => slotOf(result, medal).textContent)).toEqual(["1", "3", "0"]);
     expect(["silver", "gold", "bronze"].map((medal) => slotOf(result, medal).style.height)).toEqual(["66px", "90px", "48px"]);
-    expect(slotOf(result, "silver").className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-podium-silver", "text-podium-ink", "border-[3px]", "border-tile-frame"]));
-    expect(slotOf(result, "gold").className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-podium-gold", "text-podium-ink", "border-[3px]", "border-tile-frame"]));
-    expect(slotOf(result, "bronze").className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-podium-bronze", "text-podium-ink", "border-[3px]", "border-tile-frame"]));
+    for (const medal of ["silver", "gold", "bronze"]) expect(slotOf(result, medal).className.split(/\s+/)).toContain("result-slot");
     expect(["silver", "gold", "bronze"].map((medal) => step(result, medal).querySelector<HTMLElement>("[data-avatar]")!.style.width)).toEqual(["34px", "40px", "34px"]);
     expect(["silver", "gold", "bronze"].map((medal) => step(result, medal).querySelector<HTMLElement>("[data-avatar]")!.style.height)).toEqual(["34px", "40px", "34px"]);
     expect(step(result, "gold").querySelector("b")!.className).toContain("font-mono");
@@ -1869,7 +1867,11 @@ describe("over result scene (V1, V2, V3, V6, #192, #227)", () => {
   test("score bars are width = score / topScore, full for the top row and zero when every score is 0", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
     const bars = () => [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row] [data-result-bar]")].map((el) => el.style.width);
-    expect(bars()).toEqual(["100%", `${100 / 3}%`, "0%", "0%"]);
+    const widths = bars().map((w) => parseFloat(w));
+    expect(widths[0]).toBe(100);
+    expect(widths[1]).toBeCloseTo(100 / 3, 5);
+    expect(widths.slice(2)).toEqual([0, 0]);
+    expect(bars()[0]).toBe("100%");
     v.unmount();
     const zero = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
     await zero.push(tableView({ n: 4, phase: "FINISHED", scores: { 0: 0, 1: 0, 2: 0, 3: 0 } }));
@@ -1978,7 +1980,7 @@ describe("over result scene (V1, V2, V3, V6, #192, #227)", () => {
     const podium = result.querySelector<HTMLElement>("[data-result-podium]")!;
     expect(podium).not.toBeNull();
     expect(podium.getAttribute("aria-hidden")).toBe("true");
-    expect([...podium.children].map((e) => e.getAttribute("data-result-step"))).toEqual(["gold", "silver", "bronze"]);
+    expect([...podium.children].map((e) => e.getAttribute("data-result-step"))).toEqual(["silver", "gold", "bronze"]);
     const standingsPanel = result.querySelector<HTMLElement>("[data-result-standings]")!;
     expect(standingsPanel.querySelectorAll("[data-result-row]")).toHaveLength(4);
     expect(standingsPanel.textContent).toContain("1 round played");

@@ -12,7 +12,6 @@ import { Button, ErrorText } from "../ui/kit";
 type Notice = { gameId: string; round: number | null; message: Message };
 /** The rejection that must survive a screen change: tab B's ALREADY_SUBMITTED is information shown alongside the view. */
 export const noticeStore = createStore<{ notice: Notice | null }>({ notice: null });
-export const resetCommandNotice = (): void => noticeStore.set({ notice: null });
 
 export function useSend() {
   const game = useGameSession();

@@ -196,6 +196,7 @@ const COPY = {
   "over.endedBody": "The host ended this game",
   "over.winner": "Winner: {name}",
   "over.winningCard": "Winning card",
+  "over.winningCardRound": "Winning card · round {n}",
   "over.winningOwner": "Winning card by {name}",
   "over.finalStandings": "Final standings",
   "over.rank": "#{rank}",

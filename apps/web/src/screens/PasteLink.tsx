@@ -2,9 +2,21 @@ import { useState, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { useServices } from "../app/services";
 import { h } from "../i18n/lazyCopy";
-import { parsePastedLink, setPendingRejoin } from "../session/boot";
+import { parseRejoinLink, setPendingRejoin, type PendingRejoin } from "../session/boot";
 import { restartSession } from "../session/sessionStore";
 import { Button, ErrorText, Field } from "../ui/kit";
+
+/** A pasted personal link from any origin, or the bare secret when the game is already known. */
+export function parsePastedLink(text: string, gameId?: string): PendingRejoin | null {
+  const value = text.trim();
+  if (gameId && /^[A-Za-z0-9_-]{22}$/.test(value)) return { gameId, secret: value };
+  try {
+    const url = new URL(value);
+    return parseRejoinLink(url.pathname, url.hash);
+  } catch {
+    return null;
+  }
+}
 
 /** Redeems a pasted personal link; with a `gameId`, the bare secret is enough (LLD 7 section 3.2). */
 export function PasteLink({ gameId }: { gameId?: string }) {

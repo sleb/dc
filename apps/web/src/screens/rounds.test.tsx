@@ -786,7 +786,7 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(result.textContent).not.toContain("Winner:");
     expect(result.querySelector("[data-card], [data-result-card], [data-winner-owner]")).toBeNull();
     expect(result.querySelector("[data-result-winning]")).toBeNull();
-    expect([...result.querySelectorAll("[data-result-podium] > [data-result-step]")].map((e) => e.getAttribute("data-result-step"))).toEqual(["gold", "silver", "bronze"]);
+    expect([...result.querySelectorAll("[data-result-podium] > [data-result-step]")].map((e) => e.getAttribute("data-result-step"))).toEqual(["silver", "gold", "bronze"]);
     expect(result.querySelectorAll("[data-result-row] [data-result-bar]")).toHaveLength(4);
     expect(v.container.querySelector('main[data-screen="over"]')!.textContent).not.toContain("Winner:");
   });

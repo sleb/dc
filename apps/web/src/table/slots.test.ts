@@ -7,7 +7,8 @@ import { tableViewOf, pid } from "../../test/tableFixtures";
 import { BUBBLE_PX, bubblePlacement, MARKER_ZONE } from "./bubbles";
 import * as slotsModule from "./slots";
 import * as resultLayoutModule from "./resultLayout";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { POOL_CARD_PX, TABLE_BOX_PX } from "./box";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -243,7 +244,7 @@ describe("geometry (V7, #179)", () => {
     expect(result).not.toContain("col-start-1 row-start-3");
     expect(result).not.toContain("tbl");
     expect(result).not.toContain(oldCap);
-    expect(css).toContain('[data-table-scene][data-base="over"]');
+    expect(readFileSync(new URL("../styles/over.css", import.meta.url), "utf8")).toContain('[data-table-scene][data-base="over"]');
     // Planted control: restoring the old table-box cell on ResultScene trips the pin.
     expect(`${result}\nconst CELL = TABLE_BOX_CELL;`).toContain("TABLE_BOX_CELL");
     const headerLine = scene.split("\n").find((line) => line.includes("data-scene-header ")) ?? "";
@@ -1549,7 +1550,7 @@ describe("over result scene source guard (#227)", () => {
     for (const hook of [
       "data-result-scene", "data-phase", "data-result-podium", "data-result-step", "data-result-step-slot", "data-result-winning",
       "data-result-standings", "data-result-row", "data-result-name", "data-result-bar", "data-score", "data-result-card=", "data-winner-owner",
-      "data-result-winner", "over.winningCardRound", "bg-podium-gold", "bg-podium-silver", "bg-podium-bronze", "text-podium-ink",
+      "data-result-winner", "over.winningCardRound", "result-slot",
       "bg-card-green", "text-card-green-text", "bg-card-red", "text-card-red-text", "[overflow-wrap:anywhere]", "[hyphens:auto]",
     ]) if (!s.includes(hook)) p.push(`missing ${hook}`);
     if (/#[0-9a-f]{3,8}\b/i.test(s)) p.push("raw hex");
@@ -1564,16 +1565,29 @@ describe("over result scene source guard (#227)", () => {
   test("ResultScene.tsx uses the podium/card tokens, inline mini cards, bars and the centred column; planted old controls fail", () => {
     expect(resultSceneProblems(source)).toEqual([]);
     const oldFlat = `<div data-result-podium aria-hidden="true"><div>#2 Name · Score 3</div></div><Card kind="red" text={x} />`;
-    expect(resultSceneProblems(oldFlat)).toEqual(expect.arrayContaining(["missing data-result-winning", "missing data-result-bar", "missing bg-podium-gold", "raw Card", "podium step heights"]));
+    expect(resultSceneProblems(oldFlat)).toEqual(expect.arrayContaining(["missing data-result-winning", "missing data-result-bar", "missing result-slot", "raw Card", "podium step heights"]));
     expect(resultSceneProblems(`${source}\nconst x = "#b87333";`)).toContain("raw hex");
     expect(resultSceneProblems(`${source}\nconst CELL = TABLE_BOX_CELL;`)).toContain("old table-box/landscape cell");
     expect(resultSceneProblems(`${source}\n<h2>Standings</h2>`)).toContain("heading inside ResultScene");
     expect(resultSceneProblems(source.replace(/data-result-bar/g, "data-bar"))).toContain("missing data-result-bar");
-    expect(resultSceneProblems(source.replace(/bg-podium-bronze/g, "bg-seat"))).toContain("missing bg-podium-bronze");
+    expect(resultSceneProblems(source.replace(/result-slot/g, "result-box"))).toContain("missing result-slot");
+    const overCss = readFileSync(new URL("../styles/over.css", import.meta.url), "utf8");
+    const cssProblems = (text: string): string[] => {
+      const q: string[] = [];
+      for (const medal of ["gold", "silver", "bronze"]) if (!text.includes(`--color-podium-${medal}`)) q.push(`missing podium-${medal} token`);
+      if (!/border:\s*3px\s+solid\s+var\(--color-tile-frame\)/.test(text)) q.push("podium border 3px ink");
+      if (/#[0-9a-f]{3,8}\b/i.test(text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""))) q.push("raw hex in over css");
+      return q;
+    };
+    expect(cssProblems(overCss)).toEqual([]);
+    expect(cssProblems(overCss.replace(/--color-podium-bronze/g, "--color-seat"))).toContain("missing podium-bronze token");
+    expect(cssProblems(`${overCss}\n.x { background: #b87333; }`)).toContain("raw hex in over css");
   });
 
   test("the over layout CSS puts the result scene and Over in one centred max-w-xl column, with planted side-column/missing-rule controls failing", () => {
-    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    const css = readFileSync(new URL("../styles/over.css", import.meta.url), "utf8");
+    const resultSource = readFileSync(new URL("./ResultScene.tsx", import.meta.url), "utf8");
+    expect(resultSource).toContain('import "../styles/over.css"');
     const overRule = (text: string): string => {
       const at = text.indexOf('[data-table-scene][data-base="over"] {');
       return at < 0 ? "" : text.slice(at, text.indexOf("}", at));

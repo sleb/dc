@@ -3,7 +3,9 @@ import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
 import { Toast } from "../ui/Toast";
-import { noticeStore, resetCommandNotice } from "./commandUi";
+import { noticeStore } from "./commandUi";
+
+export const resetCommandNotice = (): void => noticeStore.set({ notice: null });
 
 /** Game-level so the losing tab's "already played" information is still on screen once the view shows Submitted. */
 export function CommandNotice({ gameId }: { gameId: string }) {

@@ -127,7 +127,6 @@ export const SHORT_VIEWPORT_H = 390;
  * Seat lists, result-card calibration and the G/FS/W geometry stay on the 360 px box.
  */
 export const TABLE_SHORT_SCALE = 0.911;
-export const TABLE_BOX_PX = { phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
 /**
  * The green card on the felt (#163): a mini card centred in the table box. At compact density (N 6 to 10) no seat of any viewer
  * slot touches it at box widths 360 to 480 (`slots.test.ts`, MO16). At full density (N 3 to 5) 6.9 shrank it to 56 by 68 px and
@@ -159,8 +158,6 @@ export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
 export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;
 /** The pool's width as a fraction of the box; full density stays between the side seats (G6). */
 export const POOL_WIDTH = { full: 0.46, compact: 0.72 } as const;
-/** A pool card's height (`h-9`), used by G6's arithmetic. */
-export const POOL_CARD_PX = 36;
 /** #226: the live round result frame's group top fraction by density; the rest of the pure layout model lives in the lazy-chunk-friendly `resultLayout.ts` (entry budget, LLD 7 section 10.1). */
 export const RESULT_TOP = { full: 0.53, compact: 0.5 } as const;
 /** #226: the seven result sparkle offsets as percentages of the measured rotated card box, shared by the static reduced-motion frame and the animated burst. */

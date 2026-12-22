@@ -172,8 +172,8 @@ describe("round result gold and sparkle tokens (#226)", () => {
 // the step text meets 4.5:1 and each medal step meets 3:1 against bg and tile in both schemes; planted low-contrast controls fail.
 describe("podium medal tokens (#227)", () => {
   const PINNED = {
-    light: { "podium-gold": "#8a6200", "podium-silver": "#59636e", "podium-bronze": "#8f4b1f", "podium-ink": "#ffffff" },
-    dark: { "podium-gold": "#f0c060", "podium-silver": "#c3c9d1", "podium-bronze": "#d9925a", "podium-ink": "#121212" },
+    light: { "podium-gold": "#8a6200", "podium-silver": "#59636e", "podium-bronze": "#8f4b1f" },
+    dark: { "podium-gold": "#f0c060", "podium-silver": "#c3c9d1", "podium-bronze": "#d9925a" },
   } as const;
   const MEDALS = ["podium-gold", "podium-silver", "podium-bronze"] as const;
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
@@ -182,11 +182,10 @@ describe("podium medal tokens (#227)", () => {
       expect(dark.get("podium-gold")).not.toBe(light.get("podium-gold"));
       expect(dark.get("podium-silver")).not.toBe(light.get("podium-silver"));
       expect(dark.get("podium-bronze")).not.toBe(light.get("podium-bronze"));
-      expect(dark.get("podium-ink")).not.toBe(light.get("podium-ink"));
     });
-    test(`${scheme}: podium ink on every medal meets 4.5:1 and every medal meets 3:1 on bg and tile`, () => {
+    test(`${scheme}: podium text (bg) on every medal meets 4.5:1 and every medal meets 3:1 on bg and tile`, () => {
       for (const medal of MEDALS) {
-        expect(contrast(token(tokens, "podium-ink"), token(tokens, medal)), `${scheme} ink on ${medal}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(token(tokens, "bg"), token(tokens, medal)), `${scheme} text on ${medal}`).toBeGreaterThanOrEqual(4.5);
         for (const bg of ["bg", "tile"]) expect(contrast(token(tokens, medal), token(tokens, bg)), `${scheme} ${medal} on ${bg}`).toBeGreaterThanOrEqual(3);
       }
     });

@@ -1,7 +1,7 @@
 // The two non-blocking version signals of LLD 7 sections 8.4 and 8.5: a callable response `sv` above ours, and the
 // service worker's "update available" prompt. Neither ever blocks the app or drops the last good view.
 import { CONTRACT_V } from "@dc/contracts";
-import { createStore, useStore } from "../lib/store";
+import { createStore } from "../lib/store";
 
 export type VersionState = { soft: number | null; needRefresh: boolean; offlineReady: boolean };
 const initial: VersionState = { soft: null, needRefresh: false, offlineReady: false };
@@ -10,8 +10,6 @@ export const versionStore = createStore<VersionState>(initial);
 /** The highest soft version dismissed; a later, higher version still raises the banner. */
 let dismissedAt = 0;
 let updater: () => Promise<void> = async () => {};
-
-export const useVersionState = (): VersionState => useStore(versionStore, (s) => s);
 
 /** LLD 7 section 8.5: `sv` above ours is a soft warning; null, absent and non-numeric values are ignored. */
 export function raiseSv(sv: unknown): void {

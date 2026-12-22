@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { POOL_CARD_PX, RESULT_SPARKLES } from "../table/slots";
+import { POOL_CARD_PX } from "../table/box";
+import { RESULT_SPARKLES } from "../table/slots";
 import { playPlan, type Anim, type Box } from "./stage";
 import { capPlan, type Motion, type Plan } from "./plan";
 

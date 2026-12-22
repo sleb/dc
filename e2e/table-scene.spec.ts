@@ -875,6 +875,7 @@ test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", 
     const raw = document.createElement("div");
     raw.setAttribute("data-card", "");
     raw.setAttribute("data-kind", "red");
+    raw.setAttribute("data-planted", "");
     raw.className = "min-h-[88px] p-4";
     raw.textContent = "raw";
     document.querySelector("[data-result-winning]")!.appendChild(raw);
@@ -883,7 +884,7 @@ test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", 
   const plantedRaw = overProblems(await readOverLayout(ana));
   expect(plantedRaw).toEqual(expect.arrayContaining(["mini card count 3", "raw full-size card (red)"]));
   await ana.evaluate(() => {
-    document.querySelector("[data-result-winning] [data-card]:last-child")?.remove();
+    document.querySelector("[data-planted]")?.remove();
     delete document.documentElement.dataset["theme"];
   });
   await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));

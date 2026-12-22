@@ -9,7 +9,7 @@ import { CallError } from "../firebase/callable";
 import { resetUi } from "../lib/uiStore";
 import { resetSessions } from "../session/sessionStore";
 import { Game, GameBody } from "./Game";
-import { resetCommandNotice } from "./commandUi";
+import { resetCommandNotice } from "./CommandNotice";
 
 beforeEach(() => (resetSessions(), resetUi(), resetCommandNotice()));
 
