@@ -595,8 +595,7 @@ describe("played marker, viewer plate and caption slot (#230)", () => {
 // judged; captions, names, titles and the compact title stay unchanged and the bubbles are decoration only.
 describe("result seat states (#226)", () => {
   const renderSeat = (seat: SeatModel, density: "full" | "compact", result?: "winner" | "judged") => {
-    const props = { seat, base: "submitting" as Base, at: { x: 50, y: 83 }, density, ...(result !== undefined ? { result } : {}) };
-    const { container } = render(<ol><Seat {...(props as never)} /></ol>);
+    const { container } = render(<ol><Seat seat={seat} base="submitting" at={{ x: 50, y: 83 }} density={density} {...(result !== undefined ? { result } : {})} /></ol>);
     return container.querySelector<HTMLElement>("li[data-seat]")!;
   };
   const texts = (li: HTMLElement) => ({

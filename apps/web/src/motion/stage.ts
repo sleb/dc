@@ -10,7 +10,8 @@
 // Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
 // animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
 // has neither WAAPI nor layout. This file rides the lazy `stage` chunk and reuses existing class tokens, so it adds nothing to the entry.
-import { feltGreenRadius, RESULT_SPARKLES, type ResultSparkleColour } from "../table/slots";
+import { feltGreenRadius } from "../table/slots";
+import { RESULT_SPARKLES, type ResultSparkleColour } from "../table/resultLayout";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
 export type Box = { left: number; top: number; width: number; height: number };

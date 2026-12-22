@@ -288,12 +288,12 @@ describe("avatar tile border and ring token guard (#222)", () => {
   };
   test("Seat.tsx passes the ring role to Avatar at both densities, draws the played marker on its own [data-outline] layer with ring-v and carries no wrapper ring or coloured plate border", () => {
     expect(seatRingProblems(seat)).toEqual([]);
-    const planted = seat.replaceAll('data-seat-tile className={winner ? "relative shrink-0 rounded-md -translate-y-1 bg-result-gold p-0.5 shadow-[0_4px_0_var(--color-tile-frame)]" : "relative shrink-0 rounded-md"}', 'data-seat-tile className="relative shrink-0 rounded-md ring-j border-fg"');
+    const planted = seat.replaceAll('data-seat-tile className={winner ? WIN_TILE : TILE}', 'data-seat-tile className="relative shrink-0 rounded-md ring-j border-fg"');
     expect(planted).not.toBe(seat);
     expect(seatRingProblems(planted)).toEqual(expect.arrayContaining(["wrapper-ring", "coloured-border"]));
     // Planted old/broken controls: played outline on the avatar border (a wrapper ring or a border-coloured border), the old
     // ring-fg outline, and a changed ring-role handoff all fail the same guard.
-    expect(seatRingProblems(seat.replaceAll('data-seat-tile className={winner ? "relative shrink-0 rounded-md -translate-y-1 bg-result-gold p-0.5 shadow-[0_4px_0_var(--color-tile-frame)]" : "relative shrink-0 rounded-md"}', 'data-seat-tile className="relative shrink-0 rounded-md ring-v border-ring-v"'))).toEqual(expect.arrayContaining(["ring-v-off-outline", "coloured-border"]));
+    expect(seatRingProblems(seat.replaceAll('data-seat-tile className={winner ? WIN_TILE : TILE}', 'data-seat-tile className="relative shrink-0 rounded-md ring-v border-ring-v"'))).toEqual(expect.arrayContaining(["ring-v-off-outline", "coloured-border"]));
     expect(seatRingProblems(seat.replace("rounded-md ring-2 ring-v", "rounded-md ring-2 ring-fg"))).toContain("outline-ring-v");
     expect(seatRingProblems(seat.replace('ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null}', 'ring="viewer"'))).toContain("ring-role");
   });

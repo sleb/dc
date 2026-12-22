@@ -6,6 +6,7 @@ import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
 import { BUBBLE_PX, bubblePlacement, MARKER_ZONE } from "./bubbles";
 import * as slotsModule from "./slots";
+import * as resultLayoutModule from "./resultLayout";
 import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
@@ -561,8 +562,7 @@ describe("face-up pool cards source guard and geometry pin (#197)", () => {
   test("P1.3 Pool.tsx draws face-up cards without text or clamp classes; planted old markup fails", () => {
     const source = poolSource();
     expect(guardFaceUp(source)).toEqual([]);
-    expect(source).toContain("const WINNER = ");
-    expect(source).toContain("data-result-card={result.submissionId}");
+    expect(source).toContain("ResultFrame");
     const oldMarkup = `{cards.length > 0 ? cards.map((card) => (<div key={card.submissionId} data-pool-card={card.submissionId} className={FACE_UP}><span className="${LINE_CLAMP_5}">{card.text}</span></div>)) : Array.from({ length: faceDown }, (_, i) => <div key={i} />)}`;
     expect(guardFaceUp(`const FACE_UP = \`\${CARD} overflow-hidden ${P_05} ${TEXT_7} ${LEADING_8} text-card-red-text\`;\n${oldMarkup}`)).toEqual(expect.arrayContaining([
       "overflow-hidden", P_05, TEXT_PREFIX, LEADING_PREFIX, "card field in face-up branch", LINE_CLAMP, "empty mark",
@@ -637,7 +637,6 @@ describe("submitted own play and Yours tag source and geometry guards (#238)", (
     if (!source.includes('t("card.yours")')) problems.push("card.yours tag");
     if (!source.includes("data-yours")) problems.push("tag hook");
     if (!source.includes("own === null ? 0 : 1")) problems.push("own counted in back loop");
-    if (!source.includes("cards.length === 0 && own === null && faceDown === 0")) problems.push("result drawn needs own null");
     const ownTag = /<div[^>]*data-pool-own[^>]*>/.exec(source)?.[0] ?? "";
     if (ownTag === "") problems.push("own element");
     else {
@@ -671,7 +670,6 @@ describe("submitted own play and Yours tag source and geometry guards (#238)", (
     expect(guardOwn(source.replace("own !== null && i === own.index", "false"))).toEqual(expect.arrayContaining(["own index slot", "no own branch"]));
     expect(guardOwn(source.replace('data-pool-own data-pose="card"', 'data-pool-own data-pool-facedown data-pose="card"'))).toEqual(expect.arrayContaining(["own facedown", "own markup"]));
     expect(guardOwn(source.replace('{t("card.yours")}', "{own.cardId}"))).toEqual(expect.arrayContaining(["card.yours tag"]));
-    expect(guardOwn(source.replace('cards.length === 0 && own === null && faceDown === 0', "cards.length === 0 && faceDown === 0"))).toContain("result drawn needs own null");
     const inlineTagOld = source.replace("density === \"compact\" ? \"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]\" : \"px-2 text-[10px]\"", "\"px-2 text-[10px]\"");
     expect(guardOwn(inlineTagOld)).toContain("density tag size");
     const belowTag = source.replace('"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]"', '"absolute top-full left-1/2 -translate-x-1/2 px-0.5 text-[8px]"');
@@ -1052,13 +1050,16 @@ describe("round result frame geometry and wrap (#226)", () => {
     sparklePx: number;
     sparkles: ReadonlyArray<{ colour: "gold" | "red" | "green" | "blue"; leftPct: number; topPct: number }>;
   };
-  const layouts = () => (slotsModule as unknown as { RESULT_LAYOUT?: Record<Density, Layout> }).RESULT_LAYOUT;
+  const layouts = () => (resultLayoutModule as unknown as { RESULT_LAYOUT?: Record<Density, Omit<Layout, "top">> }).RESULT_LAYOUT;
   const LAYOUT = () => {
     const L = layouts();
-    expect(L, "RESULT_LAYOUT exported from slots.ts").toBeDefined();
-    return L!;
+    expect(L, "RESULT_LAYOUT exported from resultLayout.ts").toBeDefined();
+    const top = (slotsModule as unknown as { RESULT_TOP?: Record<Density, number> }).RESULT_TOP;
+    expect(top, "RESULT_TOP exported from slots.ts").toBeDefined();
+    return { full: { ...L!.full, top: top!.full }, compact: { ...L!.compact, top: top!.compact } } as Record<Density, Layout>;
   };
   const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
+  const frameSource = () => readFileSync(new URL("./ResultFrame.tsx", import.meta.url), "utf8");
   type Rect = { x0: number; y0: number; x1: number; y1: number };
   const hits = (a: Rect, b: Rect): boolean => a.x0 < b.x1 - 0.01 && b.x0 < a.x1 - 0.01 && a.y0 < b.y1 - 0.01 && b.y0 < a.y1 - 0.01;
   const CAPTION_TEXT = "M".repeat(TEXT_LIMITS.name) + " played this"; // 24-code-point worst-case name + caption = 36 code points
@@ -1211,39 +1212,35 @@ describe("round result frame geometry and wrap (#226)", () => {
     expect(L.full.card.tiltDeg).not.toBe(0);
   });
 
-  test("W1.3 Pool result markup keeps one result-card hook, paired green, owner caption, gold/tilt/shadow tokens and wrap without clamp; planted old flat/clipped/duplicate-green markup fails", () => {
+  test("W1.3 the result frame keeps one card hook, paired green, owner caption, gold/tilt/shadow tokens and wrap without clamp; Pool lazy-mounts it and hides the felt green on an empty own-free pool; planted old/clipped/duplicate markup fails", () => {
     const source = poolSource();
-    const branchOf = (s: string): string => {
-      const start = s.indexOf("result !== null ? (");
-      const end = s.indexOf(") : (", start);
-      return start < 0 || end < 0 ? "" : s.slice(start, end);
-    };
+    const frame = frameSource();
+    const scene = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     const guardResult = (s: string): string[] => {
       const p: string[] = [];
       if ((s.match(/data-result-card=/g) ?? []).length !== 1) p.push("one result card hook");
-      const branch = branchOf(s);
-      if (branch === "") p.push("no result branch");
-      else {
-        for (const hook of ["data-result-card={result.submissionId}", "data-result-owner", "data-result-green", "data-result-group"]) {
-          if (!branch.includes(hook)) p.push(`missing ${hook}`);
-        }
-        const cardAt = branch.indexOf("data-result-card={result.submissionId}");
-        const tagStart = branch.lastIndexOf("<", cardAt);
-        const tagEnd = branch.indexOf(">", cardAt);
-        const tag = tagStart < 0 || tagEnd < 0 ? "" : branch.slice(tagStart, tagEnd + 1);
-        for (const token of ["bg-result-gold", "-rotate-3", "shadow-["]) if (!tag.includes(token)) p.push(`card lacks ${token}`);
-        if (!/-translate-y-(0\.5|1)/.test(tag)) p.push("card lacks lift");
-        if (!tag.includes("[overflow-wrap:anywhere]")) p.push("card lacks overflow-wrap");
-        if (!branch.includes('t("result.owner"')) p.push("owner copy key");
-        for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) if (branch.includes(bad)) p.push(`branch ${bad}`);
-        if (branch.includes("data-area=\"green\"")) p.push("duplicate felt green");
-        if (!branch.includes("reduced") && !s.includes("useReducedMotion")) p.push("reduced static sparkles");
+      for (const hook of ["data-result-card={result.submissionId}", "data-result-owner", "data-result-green", "data-result-group"]) {
+        if (!s.includes(hook)) p.push(`missing ${hook}`);
       }
+      const cardAt = s.indexOf("data-result-card={result.submissionId}");
+      const tagStart = s.lastIndexOf("<", cardAt);
+      const tagEnd = s.indexOf(">", cardAt);
+      const tag = tagStart < 0 || tagEnd < 0 ? "" : s.slice(tagStart, tagEnd + 1);
+      for (const token of ["bg-result-gold", "-rotate-3", "shadow-["]) if (!tag.includes(token)) p.push(`card lacks ${token}`);
+      if (!/-translate-y-(0\.5|1)/.test(s)) p.push("card lacks lift");
+      if (!s.includes("[overflow-wrap:anywhere]")) p.push("card lacks overflow-wrap");
+      if (!s.includes('h("result.owner"')) p.push("owner copy key");
+      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) if (s.includes(bad)) p.push(`branch ${bad}`);
+      if (s.includes("data-area=\"green\"")) p.push("duplicate felt green");
+      if (!s.includes("useReducedMotion")) p.push("reduced static sparkles");
       return p;
     };
-    expect(guardResult(source)).toEqual([]);
-    const oldFlat = `{result !== null ? (<div data-result-group><div data-result-card={result.submissionId} className="${["line", "clamp", "6"].join("-")}"><span>{result.text}</span></div><p data-result-owner>x</p><div data-area="green" /></div>) : (...)}`;
-    expect(guardResult(oldFlat)).toEqual(expect.arrayContaining(["missing data-result-green", "card lacks bg-result-gold", "card lacks -rotate-3", "card lacks overflow-wrap", "owner copy key", "branch line-clamp", "duplicate felt green"]));
+    expect(guardResult(frame)).toEqual([]);
+    expect(source).toContain("ResultFrame");
+    expect(scene).toContain("model.pool.faceUp.length === 0 && model.pool.own === null && model.pool.faceDown === 0");
+    expect(scene).toContain("resultDoc === null && (");
+    const oldFlat = `<div data-result-group><div data-result-card={result.submissionId} className="${["line", "clamp", "6"].join("-")}"><span>{result.text}</span></div><p data-result-owner>x</p><div data-area="green" /></div>`;
+    expect(guardResult(oldFlat)).toEqual(expect.arrayContaining(["missing data-result-green", "card lacks bg-result-gold", "card lacks -rotate-3", "card lacks lift", "card lacks overflow-wrap", "owner copy key", "branch line-clamp", "duplicate felt green"]));
   });
 });
 

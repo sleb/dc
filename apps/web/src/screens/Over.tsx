@@ -33,9 +33,9 @@ export function Over() {
 
   return (
     <Screen id="over">
-      <SceneHeading screen="over" title={t("over.title")} subtitle={h(ended ? "over.ended" : "over.finished")} />
+      <SceneHeading screen="over" title={h("over.title")} subtitle={h(ended ? "over.ended" : "over.finished")} />
       <Link href={`/g/${game.gameId}/history`} className="inline-flex min-h-11 items-center self-start underline">{h("history.link")}</Link>
-      {ended && <p>{t("over.endedBody")}</p>}
+      {ended && <p>{h("over.endedBody")}</p>}
       {choice.length > 0 && (
         <>
           <h3 className="font-medium">{h("over.peoplesChoice")}</h3>
@@ -53,7 +53,7 @@ export function Over() {
               const name = playerName(view, row.playerId);
               return (
                 <li key={`${row.round}-${row.cardId}`} className="flex flex-col gap-1">
-                  <p>{t("over.rank", { rank: row.rank })} · {h("over.round", { round: row.round })} · {name ?? ""} · {h("over.votes", { n: row.votes })}</p>
+                  <p>{h("over.rank", { rank: row.rank })} · {h("over.round", { round: row.round })} · {name ?? ""} · {h("over.votes", { n: row.votes })}</p>
                   {text !== null && <Card kind="red" text={text} />}
                 </li>
               );

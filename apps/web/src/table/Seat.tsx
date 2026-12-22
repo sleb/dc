@@ -34,9 +34,14 @@ const NameLine = ({ seat, nameClass, scoreClass }: { seat: SeatModel; nameClass:
 /** The compact glyphs: the crown, cross and check on the tile's corner, and (`true`) the leader, host and late-joiner chips in the bottom marker row (#219). */
 const GLYPHS = [["crown", "\u265B", false], ["gone", "\u2715", false], ["check", "\u2713", false], ["leader", "\u2605", true], ["host", "\u2302", true], ["late", "+", true]] as const;
 const FADE = "opacity-60 grayscale";
+const BUBBLE = "absolute bottom-full left-1/2 mb-0.5 -translate-x-1/2 whitespace-nowrap rounded-sm px-1 font-mono text-[10px] font-bold leading-none outline outline-2 outline-fg shadow-[0_2px_0_var(--color-tile-frame)]";
+const PLUS_BUBBLE = `${BUBBLE} bg-card-green text-card-green-text`;
+const JUDGED_BUBBLE = `${BUBBLE} bg-seat text-fg`;
+const WIN_TILE = "relative shrink-0 rounded-md -translate-y-1 bg-result-gold p-0.5 shadow-[0_4px_0_var(--color-tile-frame)]";
+const TILE = "relative shrink-0 rounded-md";
 
 /** One seat at the density `slots.ts` chose for the table (`densityFor`): the full seat for N 1 to 5, the compact plate above. */
-export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Base; at: Point; density?: Density; dimmed?: boolean; avatar?: AvatarState | undefined; result?: "winner" | "judged" | null }) {
+export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Base; at: Point; density?: Density; dimmed?: boolean; avatar?: AvatarState | undefined; result?: "winner" | "judged" | null | undefined }) {
   return density === "compact" ? <CompactSeat {...props} /> : <FullSeat {...props} />;
 }
 
@@ -47,7 +52,7 @@ export function Seat({ density = "full", ...props }: { seat: SeatModel; base: Ba
  * alone, 36 px with the writing meter) and the visible judge, leader and host chips. Each text block paints its own
  * `bg-seat` surface over the felt. A departed seat fades its avatar only, so its text keeps full contrast.
  */
-function FullSeat({ seat, base, at, dimmed = false, avatar, result = null }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined; result?: "winner" | "judged" | null }) {
+function FullSeat({ seat, base, at, dimmed = false, avatar, result = null }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined; result?: "winner" | "judged" | null | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
   const winner = !gone && result === "winner";
   const judged = !gone && result === "judged";
@@ -74,9 +79,9 @@ function FullSeat({ seat, base, at, dimmed = false, avatar, result = null }: { s
       style={{ width: seatWidthCss("full"), height: seatHeightCss("full"), left: `${at.x}%`, top: `${at.y}%` }}
       className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-px text-fg"
     >
-      <span data-seat-tile className={winner ? "relative shrink-0 rounded-md -translate-y-1 bg-result-gold p-0.5 shadow-[0_4px_0_var(--color-tile-frame)]" : "relative shrink-0 rounded-md"}>
-        {winner && <span data-seat-bubble="plus" aria-hidden="true" className="absolute bottom-full left-1/2 mb-0.5 flex -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-sm bg-card-green px-1 font-mono text-[10px] font-bold leading-none text-card-green-text outline outline-2 outline-fg shadow-[0_2px_0_var(--color-tile-frame)]">{"+1"}</span>}
-        {judged && <span data-seat-bubble="judged" aria-hidden="true" className="absolute bottom-full left-1/2 mb-0.5 flex -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-sm bg-seat px-1 font-mono text-[10px] font-bold leading-none text-fg outline outline-2 outline-fg shadow-[0_2px_0_var(--color-tile-frame)]">{"judged"}</span>}
+      <span data-seat-tile className={winner ? WIN_TILE : TILE}>
+        {winner && <span data-seat-bubble="plus" aria-hidden="true" className={PLUS_BUBBLE}>{"+1"}</span>}
+        {judged && <span data-seat-bubble="judged" aria-hidden="true" className={JUDGED_BUBBLE}>{"judged"}</span>}
         <span data-avatar-fade className={`flex ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.full} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
       </span>
@@ -102,7 +107,7 @@ function FullSeat({ seat, base, at, dimmed = false, avatar, result = null }: { s
  * nor motion: a crown (judge) or check (played, finished) glyph where there is one, a leader, host or late-joiner chip, the badges and the caption as screen-reader text,
  * and a `title` that says it all (a talking plate's visible bubble is the table's `TalkBubbles` layer, #203). The leader, host and late-joiner chips straddle the plate's bottom edge in `MARKER_ZONE.bottom` (#219), so the box does not clip. A played or finished seat is also outlined in `ring-v` on its own `data-outline` layer, the viewer's avatar border carries the viewer ring and its name/score rows are tinted, a departed seat fades its avatar and shows a cross.
  */
-function CompactSeat({ seat, base, at, dimmed = false, avatar, result = null }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined; result?: "winner" | "judged" | null }) {
+function CompactSeat({ seat, base, at, dimmed = false, avatar, result = null }: { seat: SeatModel; base: Base; at: Point; dimmed?: boolean; avatar?: AvatarState | undefined; result?: "winner" | "judged" | null | undefined }) {
   const gone = seat.departure !== null || seat.status === "left" || seat.status === "removed";
   const winner = !gone && result === "winner";
   const judged = !gone && result === "judged";
@@ -131,9 +136,9 @@ function CompactSeat({ seat, base, at, dimmed = false, avatar, result = null }: 
       style={{ width: seatWidthCss("compact"), height: seatHeightCss("compact"), left: `${at.x}%`, top: `${at.y}%` }}
       className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-lg border border-muted bg-seat p-px text-[10px] leading-3 text-fg"
     >
-      <span data-seat-tile className={winner ? "relative shrink-0 rounded-md -translate-y-1 bg-result-gold p-0.5 shadow-[0_4px_0_var(--color-tile-frame)]" : "relative shrink-0 rounded-md"}>
-        {winner && <span data-seat-bubble="plus" aria-hidden="true" className="absolute bottom-full left-1/2 mb-0.5 flex -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-sm bg-card-green px-1 font-mono text-[9px] font-bold leading-none text-card-green-text outline outline-2 outline-fg shadow-[0_2px_0_var(--color-tile-frame)]">{"+1"}</span>}
-        {judged && <span data-seat-bubble="judged" aria-hidden="true" className="absolute bottom-full left-1/2 mb-0.5 flex -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-sm bg-seat px-1 font-mono text-[9px] font-bold leading-none text-fg outline outline-2 outline-fg shadow-[0_2px_0_var(--color-tile-frame)]">{"judged"}</span>}
+      <span data-seat-tile className={winner ? WIN_TILE : TILE}>
+        {winner && <span data-seat-bubble="plus" aria-hidden="true" className={PLUS_BUBBLE}>{"+1"}</span>}
+        {judged && <span data-seat-bubble="judged" aria-hidden="true" className={JUDGED_BUBBLE}>{"judged"}</span>}
         <span data-avatar-fade className={`block ${gone ? FADE : ""}${dim ? " opacity-50" : ""}`}><Avatar id={seat.id} size={SEAT_TILE_PX.compact} state={avatar} ring={seat.isViewer ? "viewer" : spotlight ? "judge" : null} /></span>
         {marks.check && <span data-outline aria-hidden="true" className={`pointer-events-none absolute inset-0 rounded-md ring-2 ring-v ${dim ? "opacity-50" : ""}`} />}
         {GLYPHS.map(([kind, char, chip]) => !chip && marks[kind] && <span key={kind} data-glyph={kind} aria-hidden="true" className={glyph}>{char}</span>)}

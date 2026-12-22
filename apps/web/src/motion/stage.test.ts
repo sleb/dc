@@ -867,7 +867,7 @@ describe("score tick scale only (#226 supersedes #211)", () => {
   test("the motion layer stays empty after finish, and scoreTick schedules only the score scale tween", () => {
     const { score } = liveSeat("p_a", SCORE_BOX);
     const handle = play([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }, { step: "result", motions: [tick] }]);
-    expect(calls.map((c) => c.el)).toEqual([root.querySelector("[data-screen-wrap]"), score]);
+    expect(calls.map((c) => c.el)).toEqual([root.querySelector("[data-screen-wrap]")!, score]);
     expect(layer.children).toHaveLength(0);
     handle.finish();
     expect(layer.children).toHaveLength(0);

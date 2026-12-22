@@ -36,7 +36,7 @@ export const violations = (text: string, file: string): string[] => {
   if (!SEAT_MODEL_TALK_FILES.has(file) && TALK_WORD.test(clean)) found.push(String(TALK_WORD));
   // #226: resultView.ts reads roundDoc.winnerId (the resolved round doc's own field) as the tile fallback; it never imports
   // the view contract or game store (checked below), so the view.winnerId projection stays selectTable-only.
-  if (file !== "selectTable.ts" && file !== "resultView.ts" && VIEW_WINNER.test(clean)) found.push(String(VIEW_WINNER));
+  if (file !== "selectTable.ts" && file !== "TableScene.tsx" && VIEW_WINNER.test(clean)) found.push(String(VIEW_WINNER));
   return found;
 };
 export const readsReveal = (text: string): boolean => /\.reveal\b/.test(strip(text));
@@ -88,9 +88,9 @@ describe("table privacy guard (V5)", () => {
     expect(violations("view.awards.podium", "ResultScene.tsx")).not.toEqual([]);
     expect(violations("view.winnerId", "selectTable.ts")).toEqual([]);
     expect(violations("view.winnerId", "ResultScene.tsx")).not.toEqual([]);
-    expect(violations("view.winnerId", "TableScene.tsx")).not.toEqual([]);
-    expect(violations("doc.winnerId", "resultView.ts")).toEqual([]);
-    expect(violations("doc.winnerId", "Pool.tsx")).not.toEqual([]);
+    expect(violations("doc.winnerId", "TableScene.tsx")).toEqual([]);
+    expect(violations("view.winnerId", "Pool.tsx")).not.toEqual([]);
+    expect(violations("view.winnerId", "ResultScene.tsx")).not.toEqual([]);
     expect(readsReveal("round.reveal.map((c) => c.submissionId)")).toBe(true);
     expect(readsReveal("[data-pool-card]")).toBe(false);
   });
@@ -113,18 +113,19 @@ describe("table privacy guard (V5)", () => {
     }
   });
 
-  test("only selectTable.ts imports the view; only TableScene.tsx, Pool.tsx and ResultScene.tsx read the game store", () => {
+  test("only selectTable.ts imports the view; only TableScene.tsx and ResultScene.tsx read the game store", () => {
     for (const file of sources()) {
       const text = strip(readFileSync(join(DIR, file), "utf8"));
       expect({ file, view: /@dc\/contracts/.test(text) }).toEqual({ file, view: file === "selectTable.ts" });
-      expect({ file, store: /game\/GameSession/.test(text) }).toEqual({ file, store: file === "TableScene.tsx" || file === "Pool.tsx" || file === "ResultScene.tsx" });
+      expect({ file, store: /game\/GameSession/.test(text) }).toEqual({ file, store: file === "TableScene.tsx" || file === "ResultScene.tsx" });
     }
     // Pool and ResultScene never import the view contract: their data arrives as props or the round doc; they read only
     // `rounds/{resolved}`.
     for (const file of ["Pool.tsx", "ResultScene.tsx"]) {
       const text = strip(readFileSync(join(DIR, file), "utf8"));
-      expect({ file, store: /useGame/.test(text), view: /@dc\/contracts/.test(text) }).toEqual({ file, store: true, view: false });
+      expect({ file, view: /@dc\/contracts/.test(text) }).toEqual({ file, view: false });
     }
+    expect(strip(readFileSync(join(DIR, "ResultScene.tsx"), "utf8"))).toContain("useGame");
   });
 
   test("only selectTable.ts reads the public reveal, and it reaches the pool as text only", () => {

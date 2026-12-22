@@ -129,8 +129,8 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
   const name = (id: string | null) => (live === null ? null : playerName(live, id));
   const winner = name(round.winnerId);
   const winningPlay = round.plays.find((p) => p.cardId === round.winnerCardId);
-  const winningText = winningPlay?.text ?? t("result.cardRemoved");
-  const greenText = round.green.text ?? t("result.cardRemoved");
+  const winningText = winningPlay?.text ?? h("result.cardRemoved");
+  const greenText = round.green.text ?? h("result.cardRemoved");
   const also = round.plays.filter((p) => p.cardId !== round.winnerCardId);
   const absent = round.absent.flatMap((id) => {
     const found = name(id);
@@ -149,7 +149,7 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
             {also.flatMap((play) => {
               const owner = name(play.playerId);
               return owner === null ? [] : [
-                <li key={play.cardId}>{h("result.play", { name: owner, text: play.text ?? t("result.cardRemoved") })}</li>,
+                <li key={play.cardId}>{h("result.play", { name: owner, text: play.text ?? h("result.cardRemoved") })}</li>,
               ];
             })}
           </ul>

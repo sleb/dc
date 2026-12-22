@@ -17,6 +17,7 @@ import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
 import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
 import * as slotsModule from "./slots";
+import * as resultLayoutModule from "./resultLayout";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -2031,7 +2032,7 @@ describe("winning result card on the felt (#198)", () => {
       expect(card.className, `N=${n} overflow-wrap`).toContain("[overflow-wrap:anywhere]");
       for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) expect(card.className, `N=${n} ${bad}`).not.toContain(bad);
       const classes = card.className.split(/\s+/);
-      const layout = (slotsModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number } }> }).RESULT_LAYOUT;
+      const layout = (resultLayoutModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number } }> }).RESULT_LAYOUT;
       expect(layout, `N=${n} result layout constants`).toBeDefined();
       expect([card.style.width, card.style.height], `N=${n} result layout size`).toEqual([`${layout![density].card.w}px`, `${layout![density].card.h}px`]);
       const group = card.closest<HTMLElement>("[data-result-group]")!;
@@ -2212,7 +2213,7 @@ describe("winning result card on the felt (#198)", () => {
 describe("round result frame on the felt (#226)", () => {
   const winId = "c_0000000w01";
   const LONG_WINNING = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
-  const layout = () => (slotsModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number }; green: { w: number; h: number }; sparklePx: number; sparkles: readonly unknown[] }> }).RESULT_LAYOUT;
+  const layout = () => (resultLayoutModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number }; green: { w: number; h: number }; sparklePx: number; sparkles: readonly unknown[] }> }).RESULT_LAYOUT;
   const docOf = (o: Partial<Parameters<typeof roundDoc>[1]> = {}) => roundDoc(1, { winnerCardId: winId, winnerId: pid(2), judgeId: pid(1), ...o });
   const pushDoc = async (v: Awaited<ReturnType<typeof renderGame>>, doc: unknown) => {
     await act(async () => {

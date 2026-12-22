@@ -190,6 +190,17 @@ const COPY = {
   "write.examplesTitle": "Examples",
   "write.useExample": "Use example: {text}",
   "write.legacy": "This game predates the card pack and can't be finished here. The host must end it.",
+  "standings.roundsOne": "1 round played",
+  "standings.roundsMany": "{n} rounds played",
+  "over.title": "Final results",
+  "over.endedBody": "The host ended this game",
+  "over.winner": "Winner: {name}",
+  "over.winningCard": "Winning card",
+  "over.winningOwner": "Winning card by {name}",
+  "over.finalStandings": "Final standings",
+  "over.rank": "#{rank}",
+  "result.owner": "{name} played this",
+  "result.cardRemoved": "[card removed]",
 } as const;
 
 /** The raw catalogue, for tests that check its keys outside `h()`'s type. */
