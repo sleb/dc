@@ -13,6 +13,7 @@ import { t } from "../i18n/t";
 import type { PoolCard, PoolOwn } from "./selectTable";
 import type { Density } from "./slots";
 
+
 const ResultFrame = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ResultFrame })));
 
 const CARD = "h-9 w-6 shrink-0 rounded-md border border-card-red-text bg-card-red";
@@ -28,9 +29,8 @@ export function Pool({ cards, own, faceDown, density, resultDoc, names }: { card
   return (
     <>
       <div data-layer="result" data-active={resultDoc !== null} hidden />
-      {resultDoc !== null ? (
-        <Suspense fallback={null}><ResultFrame doc={resultDoc} names={names} density={density} /></Suspense>
-      ) : (
+      <Suspense fallback={null}><ResultFrame doc={resultDoc} names={names} density={density} /></Suspense>
+      {resultDoc === null && (
         <div className={`flex items-center justify-center ${own !== null && density === "compact" ? "gap-0.5" : "gap-1"}`}>
           {cards.length > 0
             ? cards.map((card) => (

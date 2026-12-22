@@ -1621,7 +1621,9 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
   await expect(winnerPlus).toHaveCount(1);
   await expect(winnerPlus).toHaveText("+1");
   await expect(winnerPlus).toHaveAttribute("aria-hidden", "true");
-  expect((await winnerSeat.locator("[data-seat-tile]").getAttribute("class")) ?? "").toMatch(/bg-result-gold.*-translate-y-1/);
+  const winnerTileClass = (await winnerSeat.locator("[data-seat-tile]").getAttribute("class")) ?? "";
+  expect(winnerTileClass, `${label} winner tile gold`).toContain("bg-result-gold");
+  expect(winnerTileClass, `${label} winner tile lift`).toContain("-translate-y-1");
   const judgedSeat = judge!.locator("[data-seat-result='judged']");
   await expect(judgedSeat).toHaveCount(1);
   const judgedBubble = judgedSeat.locator("[data-seat-bubble='judged']");

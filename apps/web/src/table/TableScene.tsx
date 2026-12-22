@@ -92,7 +92,8 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
             {header !== undefined && <div data-scene-header-slot className="px-4">{header}</div>}
           </div>
         )}
-        {model !== null && over && <Suspense fallback={null}><ResultScene model={model} /></Suspense>}
+        {model !== null && over && <Suspense fallback={null}><ResultScene model={model} active /></Suspense>}
+        {model !== null && !over && <Suspense fallback={null}><ResultScene model={model} active={false} /></Suspense>}
         {model !== null && !over && (
           <div data-felt aria-hidden="true" className={box}>
             {/* The felt's surface and edge are the decorative part, so the pause dims only this layer (6.9 ruling 1); the green

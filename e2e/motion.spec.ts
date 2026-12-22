@@ -21,7 +21,7 @@ const COUNTERS = `(() => {
     for (const burst of [hit(node, '[data-motion="winner-burst"]') ? node : null, ...node.querySelectorAll('[data-motion="winner-burst"]')]) {
       if (!burst) continue;
       w.__motion.burst += 1;
-      const classes = String(burst.className).split(/\s+/);
+      const classes = String(burst.className).split(/\\s+/);
       const colours = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"].filter((c) => classes.includes(c));
       if (burst.textContent !== "" || burst.getAttributeNames().some((a) => /seat|player|owner|submission|card/i.test(a)) || burst.style.width !== "6px" || burst.style.height !== "6px" || colours.length !== 1) w.__motion.burstBad += 1;
     }

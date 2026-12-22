@@ -14,10 +14,11 @@ import { TABLE_BOX_CELL } from "./slots";
 const CELL = TABLE_BOX_CELL;
 const STILL: AvatarState = { expression: "neutral", oneShot: null, loop: "still", pose: "still" };
 
-export function ResultScene({ model }: { model: TableModel }) {
+export function ResultScene({ model, active = true }: { model: TableModel; active?: boolean }) {
   const { ended, result, resolved } = model;
   const rows = result.rows;
-  const roundDoc = useGame((s) => (!ended && resolved ? s.rounds.get(resolved) : null));
+  const roundDoc = useGame((s) => (active && !ended && resolved ? s.rounds.get(resolved) : null));
+  if (!active) return null;
   // Podium step indices in 2-1-3 order; with fewer than three players, the available steps only.
   const podium = [1, 0, 2].filter((i) => rows[i]);
   const winningPlay = roundDoc?.plays.find((p) => p.cardId === roundDoc.winnerCardId);

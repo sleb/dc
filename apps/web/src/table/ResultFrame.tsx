@@ -10,8 +10,9 @@ import { useReducedMotion } from "./useReducedMotion";
 type FrameDoc = { winnerCardId: string; green: { text: string | null }; plays: ReadonlyArray<{ playerId: string; cardId: string; text: string | null }> };
 const SPARKLE: Record<ResultSparkleColour, string> = { gold: "bg-result-gold", red: "bg-card-red", green: "bg-card-green", blue: "bg-sparkle-blue" };
 
-export function ResultFrame({ doc, names, density }: { doc: FrameDoc; names: Readonly<Record<string, string>>; density: Density }) {
+export function ResultFrame({ doc, names, density }: { doc: FrameDoc | null; names: Readonly<Record<string, string>>; density: Density }) {
   const reduced = useReducedMotion();
+  if (doc === null) return null;
   const removed = h("result.cardRemoved");
   const won = doc.plays.find((p) => p.cardId === doc.winnerCardId) ?? null;
   const ownerId = won?.playerId ?? null;
