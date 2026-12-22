@@ -1,7 +1,7 @@
 // The compact plate's talk bubble placement (#203, LLD 7 section 7.1a). Pure and kept out of `slots.ts` so the entry chunk does not carry it:
 // only the lazy `TalkBubbles` (through the `Sheets` chunk) imports it.
 import { POOL_CARD_PX } from "./box";
-import { GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_PX } from "./slots";
+import { DECK_BOX_PX, DECK_GAP_PX, DECK_SHIFT_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_PX } from "./slots";
 
 /** The compact plate's visible talk bubble (#203): one line of the raw emote text, 64 by 16 px (the longest emote, "Good luck", is about 46 px at 10 px type). */
 export const BUBBLE_PX = { w: 64, h: 16 } as const;
@@ -36,6 +36,8 @@ export function bubblePlacement(n: number, viewerSlot: number): readonly BubbleS
   const felt: Rect[] = [
     aroundPoint(BUBBLE_SIDE / 2, GREEN_TOP.compact * BUBBLE_SIDE, GREEN_AREA_PX.w, GREEN_AREA_PX.h),
     aroundPoint(BUBBLE_SIDE / 2, POOL_TOP.compact * BUBBLE_SIDE, POOL_WIDTH.compact * BUBBLE_SIDE, POOL_CARD_PX),
+    // #231: the face-down deck beside the compact green card.
+    aroundPoint(BUBBLE_SIDE / 2 + GREEN_AREA_PX.w / 2 + DECK_GAP_PX + DECK_BOX_PX.w / 2, GREEN_TOP.compact * BUBBLE_SIDE + DECK_SHIFT_PX.compact, DECK_BOX_PX.w, DECK_BOX_PX.h),
   ];
   const obstacles: Rect[] = [...felt, ...centres.flatMap((c) => [
     aroundPoint(c.x, c.y, SEAT_COMPACT_PX.w, SEAT_COMPACT_PX.h),

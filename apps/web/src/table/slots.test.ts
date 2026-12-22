@@ -863,7 +863,7 @@ describe("felt green card (G1, G2, #190)", () => {
       expect(feltGreenFontPx("an ox is a big cat in the sun", density)).toBe(11);
     }
     expect(feltGreenFontPx("Commitment-phobic", "compact")).toBeGreaterThan(feltGreenFontPx("Commitmentphobic", "compact"));
-    expect(feltGreenFontPx("Surprisingly", "compact")).toBeGreaterThan(feltGreenFontPx("Surprisingly", "full"));
+    expect(feltGreenFontPx("Magnificent", "compact")).toBeGreaterThan(feltGreenFontPx("Magnificent", "full"));
     // #231: the 3 px card edge shrinks the inner content width to 46 (full) and 58 (compact) px, so the shrink rule is
     // calibrated on k = 92 / 116 (0.5 em a glyph), not the old un-edged 104 / 128.
     expect(feltGreenFontPx("Commitment-phobic", "full")).toBe(8);
@@ -940,7 +940,7 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(guardGreenFlip(planted)).toEqual(expect.arrayContaining(["feltGreenRadius", "inline borderRadius", "card edge border-[3px] border-card-edge", "rounded-t-[26px]", "rounded-b-lg"]));
     // #231: a radius-only overlay without the card edge fails the same guard.
     const unEdged = `} else if (m.kind === "greenFlip") { const node = flight("motion", "green-flip", greenBox, "bg-card-green"); node.style.borderRadius = r; } else if (`;
-    expect(guardGreenFlip(unEdged)).toEqual(expect.arrayContaining(["feltGreenRadius", "borderRadius", "card edge border-[3px] border-card-edge"]));
+    expect(guardGreenFlip(unEdged)).toEqual(expect.arrayContaining(["feltGreenRadius", "card edge border-[3px] border-card-edge"]));
   });
 
   const arrayStrings = (source: string, name: string): string[] => {

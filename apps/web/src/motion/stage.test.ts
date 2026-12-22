@@ -298,7 +298,7 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
         if (!branch.includes("DEAL_BACK.w") || !branch.includes("DEAL_BACK.h")) problems.push("DEAL_BACK dims unused");
         if (!branch.includes("DEAL_BACK.className")) problems.push("DEAL_BACK classes unused");
         if (!branch.includes('flight("flight", "deal"')) problems.push("deal flight node");
-        if (!branch.includes("data-area='deck'") || !branch.includes("deckBox")) problems.push("deal origin deck");
+        if (!stage.includes("data-area='deck'") || !branch.includes("centre(deckBox)")) problems.push("deal origin deck");
         if (branch.includes("greenBox")) problems.push("deal origin green");
         if (branch.includes("scale(0.4)")) problems.push("old scale(0.4)");
         if (branch.includes("rounded-lg")) problems.push("old rounded-lg");
@@ -311,8 +311,8 @@ describe("deal flights start as pool-card backs and grow to hand cards (#199)", 
     const oldBranch = 'const node = flight("flight", "deal", box, "rounded-lg border border-card-red-text bg-card-red"); tween(node, [{ transform: "translate(0px, 0px) scale(0.4)" }, { transform: "translate(0px, 0px) scale(1)" }], offset, m).onfinish = () => node.remove(); ';
     const plantedOld = stage.replace(dealBranch(stage), oldBranch);
     expect(guardDealSource(plantedOld, pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["DEAL_BACK dims unused", "DEAL_BACK classes unused", "deal origin deck", "old scale(0.4)", "old rounded-lg"]));
-    // #231 planted green-origin control: querying the green area instead of the deck fails the origin guard.
-    expect(guardDealSource(stage.replace("data-area='deck'", "data-area='green'"), pool, POOL_CARD_PX)).toContain("deal origin deck");
+    // #231 planted green-origin control: centring the flight on the green area fails the origin guard.
+    expect(guardDealSource(stage.replace("centre(deckBox)", "centre(greenBox)"), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["deal origin deck", "deal origin green"]));
     expect(guardDealSource(stage.replace("w: 24, h: 36", "w: 30, h: 36"), pool, POOL_CARD_PX)).toContain("DEAL_BACK width 30");
     expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "rounded-md border border-card-red-text bg-card-red"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["border/radius class rounded-md", "border/radius class border", "deal back is solid bg-card-red alone"]));
     expect(guardDealSource(stage.replace('className: "bg-card-red"', 'className: "bg-card-red rounded-lg"'), pool, POOL_CARD_PX)).toEqual(expect.arrayContaining(["new class rounded-lg", "border/radius class rounded-lg", "deal back is solid bg-card-red alone"]));

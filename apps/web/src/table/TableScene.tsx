@@ -10,7 +10,7 @@ import { Seat } from "./Seat";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
-import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, RESULT_TOP, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
+import { DECK_BACKS, DECK_BOX_PX, DECK_GAP_PX, DECK_SHIFT_PX, DECK_STEP_PX, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, RESULT_TOP, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
 
 // The compact talk bubbles ride the existing lazy Sheets chunk (no new dynamic entry) behind a null fallback, like the talk picker (#203, LLD 7 section 10.1).
 const TalkBubbles = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkBubbles })));
@@ -73,6 +73,7 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
   const layout = model === null ? [] : layoutFor(model.n, model.viewerSlot);
   // 6.9's G6: at full density the green card is smaller and higher so the pool below it clears the viewer seat; compact keeps 6.6's.
   const greenArea = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+  const deckLeft = greenArea.w / 2 + DECK_GAP_PX + DECK_BOX_PX.w / 2;
   const { top, bottom } = FELT_GREEN_RADIUS[density];
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -117,10 +118,18 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
             {resultDoc === null && (
               <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
                 {model.green !== null && (
-                  <div data-felt-green aria-hidden="true" style={{ borderRadius: `${top}px ${top}px ${bottom}px ${bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-0.5" : "p-2"} text-center leading-tight text-card-green-text`}>
+                  <div data-felt-green aria-hidden="true" style={{ borderRadius: `${top}px ${top}px ${bottom}px ${bottom}px` }} className={`flex h-full w-full items-center justify-center border-[3px] border-card-edge bg-card-green ${density === "full" ? "p-0.5" : "p-2"} text-center leading-tight text-card-green-text`}>
                     <span style={{ fontSize: feltGreenFontPx(model.green.text, density), hyphens: "auto", letterSpacing: "-.04em" }} className="[overflow-wrap:anywhere]">{model.green.text}</span>
                   </div>
                 )}
+              </div>
+            )}
+            {/* #231: the decorative face-down deck beside the standalone green card; no deck in lobby/writing, hidden with the result frame. */}
+            {resultDoc === null && model.green !== null && (
+              <div data-area="deck" aria-hidden="true" style={{ width: DECK_BOX_PX.w, height: DECK_BOX_PX.h, top: `calc(${GREEN_TOP[density] * 100}% + ${DECK_SHIFT_PX[density]}px)`, left: `calc(50% + ${deckLeft}px)` }} className="absolute -translate-x-1/2 -translate-y-1/2">
+                {Array.from({ length: DECK_BACKS }, (_, i) => (
+                  <span key={i} className="absolute h-9 w-6 rounded-md border border-card-red-text bg-card-red" style={{ left: i * DECK_STEP_PX, top: (DECK_BACKS - 1 - i) * DECK_STEP_PX }} />
+                ))}
               </div>
             )}
             <div data-area="pool" style={{ top: `${(resultDoc !== null ? RESULT_TOP[density] : POOL_TOP[density]) * 100}%`, width: resultDoc !== null ? "100%" : `${POOL_WIDTH[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">

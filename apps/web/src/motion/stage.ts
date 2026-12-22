@@ -66,6 +66,8 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
   };
   const green = d.root.querySelector("[data-area='green']");
   const greenBox = green === null ? null : d.rect(green);
+  const deck = d.root.querySelector("[data-area='deck']");
+  const deckBox = deck === null ? null : d.rect(deck);
   const poolArea = d.root.querySelector("[data-area='pool']");
   const poolBox = poolArea === null ? null : d.rect(poolArea);
   // The pool in DOM order: face-down cards while submitting, then the reveal cards in reveal order. The arrival index below is
@@ -130,17 +132,17 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         if (greenBox === null || !SHOWN(greenBox)) continue;
         // Same density-proportionate rule as the rendered mini card (#190), from the green area's measured width.
         const radius = feltGreenRadius(greenBox.width);
-        const node = flight("motion", "green-flip", greenBox, "bg-card-green");
+        const node = flight("motion", "green-flip", greenBox, "bg-card-green border-[3px] border-card-edge");
         node.style.borderRadius = `${radius.top}px ${radius.top}px ${radius.bottom}px ${radius.bottom}px`;
         tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "deal") {
         const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
-        // #199: the node is the 24x36 face-down pool-card back centred in the measured green area (or just above the card when
-        // the green area has no box), then grows transform-only to cover the measured hand-card box. It sits small over the
-        // green area through the ~650 ms before the deal step (250 ms scene fade + 400 ms green flip; visible from plan start)
-        // during its backwards fill (Q3 accepted). No layout property is tweened (A5).
-        const from = greenBox !== null && SHOWN(greenBox) ? centre(greenBox) : { x: centre(box).x, y: box.top - 80 };
+        // #199/#231: the node is the 24x36 face-down pool-card back centred in the measured deck box (or just above the card
+        // when the deck is missing or has no box), then grows transform-only to cover the measured hand-card box. It sits
+        // small over the deck through the ~650 ms before the deal step (250 ms scene fade + 400 ms green flip; visible from
+        // plan start) during its backwards fill (Q3 accepted). No layout property is tweened (A5).
+        const from = deckBox !== null && SHOWN(deckBox) ? centre(deckBox) : { x: centre(box).x, y: box.top - 80 };
         const to = centre(box);
         const node = flight("flight", "deal", { left: from.x - DEAL_BACK.w / 2, top: from.y - DEAL_BACK.h / 2, width: DEAL_BACK.w, height: DEAL_BACK.h }, DEAL_BACK.className);
         const grow = `translate(${round3(to.x - from.x)}px, ${round3(to.y - from.y)}px) scale(${round3(box.width / DEAL_BACK.w)}, ${round3(box.height / DEAL_BACK.h)})`;
