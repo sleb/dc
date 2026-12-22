@@ -1,17 +1,15 @@
 // Judge reveal (LLD 7 sections 7.4, E10 and WC5): exactly `round.reveal` order, keyed by submissionId, no owner anywhere.
-import { Link } from "wouter";
-import { useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { useRovingRadios } from "../ui/roving";
-import { Button, Loading, Screen, Title } from "../ui/kit";
+import { Button, Loading, Screen } from "../ui/kit";
+import { SceneHeading } from "../ui/SceneHeading";
 import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { GreenCard, JudgeLine, useLiveView } from "./roundUi";
 import { useSelection } from "./selection";
 
 export function JudgeReveal() {
-  const game = useGameSession();
   const view = useLiveView();
   const player = view?.audience === "player" ? view : null;
   const round = player?.round ?? null;
@@ -35,10 +33,7 @@ export function JudgeReveal() {
 
   return (
     <Screen id="judgeReveal" round={round.number}>
-      <header className="flex items-start justify-between gap-2">
-        <Title>{t("round.judging", { n: round.number })}</Title>
-        <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
-      </header>
+      <SceneHeading screen="judgeReveal" title={t("round.heading", { n: round.number })} subtitle={t("scene.youJudging")} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{t("round.cardsIn", { n: reveal.length })}</p>

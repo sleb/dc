@@ -158,7 +158,7 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
 
     for (const p of pages) {
       await expect(screen(p, "over")).toBeVisible();
-      await expect(p.getByRole("heading", { name: /Finished/ })).toBeVisible();
+      await expect(p.locator("[data-scene-bar] [data-scene-subtitle]")).toHaveText("Finished");
       // #192: header is strip-only; the ranked final standings and winning card are in the in-scene result presentation.
       await expect(p.locator("[data-standings] [data-scores]")).toHaveCount(0);
       await expect(p.locator("[data-standings] summary")).toHaveCount(0);

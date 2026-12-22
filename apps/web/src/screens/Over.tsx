@@ -8,7 +8,8 @@ import { useGame, useGameSession } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
-import { Screen, Title } from "../ui/kit";
+import { Screen } from "../ui/kit";
+import { SceneHeading } from "../ui/SceneHeading";
 import { playerName, useLiveView } from "./roundUi";
 
 export function Over() {
@@ -32,14 +33,8 @@ export function Over() {
 
   return (
     <Screen id="over">
-      <header className="flex items-start justify-between gap-2">
-        <Title>{t("over.title")}</Title>
-        <span className="flex gap-3">
-          <Link href={`/g/${game.gameId}/history`} className="inline-flex min-h-11 items-center underline">{h("history.link")}</Link>
-          <Link href={`/g/${game.gameId}/me`} className="inline-flex min-h-11 items-center underline">{t("screen.me")}</Link>
-        </span>
-      </header>
-      <h2 className="text-xl font-semibold">{h(ended ? "over.ended" : "over.finished")}</h2>
+      <SceneHeading screen="over" title={t("over.title")} subtitle={h(ended ? "over.ended" : "over.finished")} />
+      <Link href={`/g/${game.gameId}/history`} className="inline-flex min-h-11 items-center self-start underline">{h("history.link")}</Link>
       {ended && <p>{t("over.endedBody")}</p>}
       {choice.length > 0 && (
         <>

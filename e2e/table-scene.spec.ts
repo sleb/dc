@@ -8,7 +8,7 @@ import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, 
 import { reachHand, reachJudging } from "./support/fold";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
-import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH } from "../apps/web/src/table/slots";
+import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -746,8 +746,9 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
   expect(read.bandLeft!).toBeGreaterThanOrEqual(8);
   expect(read.felt).not.toBeNull();
   expect(read.surface).not.toBeNull();
-  expect(Math.abs(read.felt!.width - 360)).toBeLessThanOrEqual(1);
-  expect(Math.abs((read.width - read.felt!.right) - 16), "landscape right gutter").toBeLessThanOrEqual(1);
+  // #242: the 360 px layout box is painted at .911 (327.96 px) about its top centre, so the 16 px scene gutter gains 16 px of centring.
+  expect(Math.abs(read.felt!.width - 328)).toBeLessThanOrEqual(1);
+  expect(Math.abs((read.width - read.felt!.right) - 32), "landscape right gutter").toBeLessThanOrEqual(1);
   for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
     expect(box.left, `${nameOf} left`).toBeGreaterThanOrEqual(8);
     expect(read.width - box.right, `${nameOf} right`).toBeGreaterThanOrEqual(8);
@@ -905,7 +906,7 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
 
 // #206 E5 (LLD 7 section 7.1a): the short-landscape rule `(orientation: landscape) and (max-height: 500px)` must not
 // apply at 1280x720. The desktop layout stays untouched: the header spans both columns above the 360 px table column,
-// the table top remains the measured header position (44 px; the status row is empty live and the #229 offline note is a
+// the table top remains the measured header position plus the clearance (the 88 px header cell and 12 px; the status row is empty live and the #229 offline note is a
 // fixed overlay that adds no height), and the bottom region remains the stacked 192 px bar with pitch + Play. Runs on the
 // desktop project; a loosened media rule (bare landscape) fails this control.
 test("E5 desktop negative control 1280x720: the short-landscape rule is inactive, header spans both columns and the stacked 192 px bar stays", async ({ page, device }, testInfo) => {
@@ -950,12 +951,12 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
   const at = JSON.stringify(read);
   expect(read.felt, `table column present ${at}`).not.toBeNull();
   expect(Math.abs(read.felt!.width - 360), `desktop table column width ${at}`).toBeLessThanOrEqual(1);
-  // The table sits on the header cell's bottom edge (the short-landscape rule would pull it up to row 1), and that edge is the 44 px
-  // standings row plus the 36 px status row only while the connection chip or a notice shows: a steady live player has no status
-  // row, so the measured 80 is the upper bound and 44 the floor (#219: CI read 44 for a live player).
-  expect(Math.abs(read.felt!.top - read.header!.bottom), `desktop table top on the header's bottom edge ${at}`).toBeLessThanOrEqual(1);
-  expect(read.felt!.top, `desktop table top no higher than the standings row ${at}`).toBeGreaterThanOrEqual(MEASURED_1280x720.header - 36 - 1);
-  expect(read.felt!.top, `desktop table top no lower than the measured header ${at}`).toBeLessThanOrEqual(MEASURED_1280x720.header + 1);
+  // The table sits `TABLE_CLEARANCE_PX` (#224) below the header cell's bottom edge (the short-landscape rule would pull it up to row 1),
+  // and that edge is the 44 px standings row plus the 36 px status row only while the connection chip or a notice shows: a steady
+  // live player has no status row, so the measured 80 is the upper bound and 44 the floor (#219: CI read 44 for a live player).
+  expect(Math.abs(read.felt!.top - (read.header!.bottom + TABLE_CLEARANCE_PX)), `desktop table top the clearance below the header's bottom edge ${at}`).toBeLessThanOrEqual(1);
+  expect(read.felt!.top, `desktop table top no higher than the standings row ${at}`).toBeGreaterThanOrEqual(MEASURED_1280x720.header + TABLE_CLEARANCE_PX - 36 - 1);
+  expect(read.felt!.top, `desktop table top no lower than the measured header ${at}`).toBeLessThanOrEqual(MEASURED_1280x720.header + TABLE_CLEARANCE_PX + 1);
   expect(read.columns.length, `two landscape columns ${at}`).toBe(2);
   expect(read.header!.left, `header starts at the scene left ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
   expect(read.header!.right, `header spans both columns across the table ${at}`).toBeGreaterThanOrEqual(read.felt!.right - 0.5);
@@ -969,8 +970,8 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
 });
 
 // #206 review (LLD 7 section 7.1a): at 844x390 the Spectating banner sits in its own row in column 1 between the header cell
-// and the screen, clear of both the screen and the table column, and the table top stays at the header cell's top (row 1).
-test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top keeps row 1", async ({ page, device }, testInfo) => {
+// and the screen, clear of both the screen and the table column, and the table column spans rows 1 to 3 (the seat list shares its top); since #242 that top is 56 px below the header cell's top, under the band and its clearance.
+test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top sits under the band", async ({ page, device }, testInfo) => {
   test.skip(testInfo.project.name !== "pixel", "the short-landscape phone check runs on the pixel project");
   test.slow();
   await signInAsHost(page);
@@ -1019,7 +1020,8 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
   expect(read.banner!.right, `banner clear of the table column ${at}`).toBeLessThanOrEqual(read.felt!.left + 0.5);
   expect(read.banner!.right, `banner clear of the seat list ${at}`).toBeLessThanOrEqual(read.seats!.left + 0.5);
   // The dedicated banner row does not move the table column off the top of the grid.
-  expect(Math.abs(read.felt!.top - read.header!.top), `table top stays at the header row ${at}`).toBeLessThanOrEqual(1);
+  // #242: the column starts under the 44 px band plus the 12 px clearance (it was 0 when the band covered column 1 only).
+  expect(Math.abs(read.felt!.top - read.header!.top - 56), `table top is 56 px under the header top ${at}`).toBeLessThanOrEqual(1);
   expect(Math.abs(read.seats!.top - read.felt!.top), `seat list shares the table top ${at}`).toBeLessThanOrEqual(1);
   // The top chrome still shares the strip's 16 px gutter in short landscape (no double padding).
   expect(read.bandLeft, `standings band present ${at}`).not.toBeNull();

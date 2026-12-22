@@ -13,7 +13,8 @@ import { focusScreenHeadingWhenReady } from "./focus";
 // remote change does not; the first mount never focuses anything.
 beforeEach(resetSessions);
 
-const h1 = (v: { container: HTMLElement }, key: string) => v.container.querySelector<HTMLElement>(`[data-screen="${key}"] h1`);
+// The heading lives in the table scene's header bar (#228), found by its screen key.
+const h1 = (v: { container: HTMLElement }, key: string) => v.container.querySelector<HTMLElement>(`[data-scene-bar] h1[data-heading-for="${key}"]`);
 
 async function playCard(v: Awaited<ReturnType<typeof renderGame>>) {
   await act(async () => v.getAllByRole("radio")[0]!.click());
@@ -30,6 +31,19 @@ describe("focus on screen change (A3, LLD 7 section 9.2)", () => {
     await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted");
     expect(document.activeElement).not.toBe(h1({ container: document.body }, "hand"));
     expect(document.activeElement?.tagName).not.toBe("H1");
+  });
+
+  test("SH7 a remote change into a new screen swaps the header heading without taking focus", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted");
+    expect(h1(v, "hand")).not.toBeNull();
+    await act(async () => {
+      const view = parsed("submitting__player-submitted").view!;
+      v.f.listener().next({ exists: true, data: { ...parsed("submitting__player-submitted"), view: { ...view, version: 20 } }, fromCache: false });
+      await flush();
+    });
+    expect(h1(v, "hand")).toBeNull();
+    expect(h1(v, "submitted")).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
   });
 
   test("an own confirm that changes the screen focuses the new heading", async () => {
@@ -72,10 +86,10 @@ describe("focus on screen change (A3, LLD 7 section 9.2)", () => {
 // runs; the move waits for it, once, until it is cancelled (the next own move or the unmount).
 describe("focusScreenHeadingWhenReady (lazy screens, #219)", () => {
   const mount = (key: string) => {
-    const screen = document.createElement("main");
-    screen.dataset["screen"] = key;
+    const screen = document.createElement("header");
     const heading = document.createElement("h1");
     heading.tabIndex = -1;
+    heading.dataset["headingFor"] = key;
     screen.append(heading);
     document.body.append(screen);
     return { screen, heading };

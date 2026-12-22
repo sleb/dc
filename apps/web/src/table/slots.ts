@@ -106,11 +106,27 @@ export const seatHeightCss = (density: Density = "full"): string => rem(density 
  * `narrow` are portrait phones (390 and 360 px wide), `tablet` a 768 px portrait viewport capped at 480, and `column` the
  * 22.5 rem (360 px) table column beside the screen at 1280x720 (`TableScene`). One set of lists serves every box: a column
  * of this width reuses the proven 360 px geometry, and a 360 px square table sits above the 720 px viewport's fold with the
- * header (see `MEASURED_1280x720`).
+ * header (see `MEASURED_1280x720`). Every table cell takes the `.tbl` rule's top margin, `TABLE_CLEARANCE_PX` (the CSS
+ * literal `.75rem`, #224), so the felt's rim and the top seat clear the header cell; a landscape column sizes against it
+ * rather than adding a second margin.
  */
 export const TABLE_BOX_CELL = "tbl col-start-1 row-start-3 justify-self-center landscape:col-start-2";
 /** The same cell under the screen (#201): on the judging screens the plays come first in portrait; landscape keeps the table column. */
 export const TABLE_BOX_CELL_BELOW = "tbl col-start-1 row-start-4 justify-self-center landscape:col-start-2 landscape:row-start-3";
+/** The felt's outward rim and outline reach this far beyond the table box (`[data-felt-surface]` box-shadow, pinned by `clearance.test.ts`). */
+export const TABLE_RIM_PX = 6;
+/** The gap between the header cell and the table box: the rim plus a 6 px visible gap (the `.tbl` rule's top margin, `.75rem`, pinned by `clearance.test.ts`). */
+export const TABLE_CLEARANCE_PX = 12;
+/** The standings band (the header slot) is 44 px tall; the 44 px bar above it makes the 88 px header cell (`MEASURED_*.header`). */
+export const SCENE_BAND_PX = 44;
+/** The short-landscape design height (#206, 844x390): the viewport the column is sized for. */
+export const SHORT_VIEWPORT_H = 390;
+/**
+ * Short landscape paints the unchanged 360 px layout box at this uniform scale (`scale` about the top, #242), so the felt
+ * is 328 px = `SHORT_VIEWPORT_H - SCENE_BAND_PX - TABLE_CLEARANCE_PX - TABLE_RIM_PX` (the clearance under the band above, the rim below).
+ * Seat lists, result-card calibration and the G/FS/W geometry stay on the 360 px box.
+ */
+export const TABLE_SHORT_SCALE = 0.911;
 export const TABLE_BOX_PX = { phone: { w: 360, h: 360 }, narrow: { w: 360, h: 360 }, tablet: { w: 480, h: 480 }, column: { w: 360, h: 360 } } as const;
 /**
  * The green card on the felt (#163): a mini card centred in the table box. At compact density (N 6 to 10) no seat of any viewer
@@ -146,19 +162,20 @@ export const POOL_WIDTH = { full: 0.46, compact: 0.72 } as const;
 /** A pool card's height (`h-9`), used by G6's arithmetic. */
 export const POOL_CARD_PX = 36;
 /**
- * Measured, not estimated (#179; re-measured for #205 on the M6 branch with the talk trigger in the header, #204; corrected
- * for #229): Chromium through the real app at the result screen of a non-host seat, reading `getBoundingClientRect` of the
- * scene header, the table, the screen's green line (`[data-green-line]`) and the #115 result toast. `header` is the table's
- * top: the 44 px standings header (strip and talk trigger); the status row is empty at a live connection, and the #229
- * offline-ready note is a fixed overlay outside flow, so neither adds height. At 1280x720 the green line sits 116 px below
- * it (title, judge line and gaps first) and is one 24 px line (160 to 184); the 360 px square table column runs 44 to 404 px.
- * The result toast (with a round doc) is 214 px tall and rides above the 192 px confirm bar (inset 208 px), so its top is
- * 298 px from the viewport top: the green line ends 114 px above it.
- * At 390x844 the table is 360 px square with 15 px gutters (#195; 44 to 404), so the green line is at 520 to 544 and the
- * toast 494 to 708 above the 136 px sticky confirm region (dock plus Play, inset 136, #237): at scroll 0 the toast covers the
- * whole line. The invariant is that the line can be scrolled clear: scrolled to the top of the viewport it is 0 to 24 px, above
- * the toast (#179, #206).
+ * Measured, not estimated (#179): Chromium through the real app, reading `getBoundingClientRect` of the scene header, the
+ * table, the screen's green line (`[data-green-line]`) and the #115 result toast. `header` is the header cell's height: the
+ * 44 px header bar (#228) above the 44 px standings header (strip and talk trigger); the status row is empty at a live
+ * connection, and the #229 offline-ready note is a fixed overlay outside flow, so neither adds height. The table starts
+ * `TABLE_CLEARANCE_PX` below it (#224). At 1280x720 the screen sits beside the table column, so the green line is 56 px below
+ * the header (144 to 168, one 24 px line) and the 360 px square table column runs 100 to 460. The result toast (with a round
+ * doc) is 214 px tall and rides above the 192 px confirm bar (inset 208 px), so its top is 298 px from the viewport top: the
+ * green line ends 130 px above it. At 390x844 the table is 360 px square with 15 px gutters (#195; 100 to 460), so the green
+ * line is at 516 to 540 and the toast 494 to 708 above the 136 px sticky confirm region (dock plus Play, inset 136, #237): at
+ * scroll 0 the toast covers the whole line. The invariant is that the line can be scrolled clear: scrolled to the top of the
+ * viewport it is 0 to 24 px, above the toast (#179, #206).
  */
-export const MEASURED_1280x720 = { header: 44, lineOffset: 116, lineH: 24, toastTop: 298, viewportH: 720 } as const;
-/** The same 390x844 measurement: table top 44 px, the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the 136 px sticky confirm region, dock plus Play, #237). */
-export const MEASURED_390x844 = { header: 44, lineTop: 520, lineBottom: 544, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;
+export const MEASURED_1280x720 = { header: 88, lineOffset: 56, lineH: 24, toastTop: 298, viewportH: 720 } as const;
+/** The same 390x844 measurement: the screen's green line in page coordinates, the fixed toast in viewport coordinates, and the toast's inset from the viewport bottom (the 136 px sticky confirm region, dock plus Play, #237). */
+export const MEASURED_390x844 = { header: 88, lineTop: 516, lineBottom: 540, toastTop: 494, toastBottom: 708, toastInset: 136, viewportH: 844 } as const;
+/** The 844x390 column (#242): the felt starts under the band and its clearance, and the scaled box ends 6 px above the viewport bottom (the rim). */
+export const MEASURED_844x390 = { tableTop: 56, tableBottom: 384, viewportH: 390 } as const;

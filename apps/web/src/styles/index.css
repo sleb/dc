@@ -101,9 +101,12 @@
   [data-standings-slot="you"] b {
     color: var(--color-hud-score);
   }
-  /* The square table box width (#195, LLD 7 section 7.1a): floor 360 px, cap 480 px, 16 px preferred side gutters. */
+  /* The square table box width (#195, LLD 7 section 7.1a): floor 360 px, cap 480 px, 16 px preferred side gutters. The top
+     margin (#224) is the clearance under the header cell: the felt's 6 px outward rim plus a 6 px visible gap, mirrored by
+     `TABLE_CLEARANCE_PX` in slots.ts. */
   .tbl {
     width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem));
+    margin-top: 0.75rem;
   }
   /* Felt surface (#210, LLD 7 sections 7.1a and 9.1): decorative only. Subtle 6 px diagonal stripe bands drawn as a
      background-image (never `background`, so the bg-felt fill still wins), a wood rim and a thin outline ring outside the
@@ -282,6 +285,13 @@
   [data-table-scene] > [data-scene-header] {
     grid-column: 1;
     grid-row: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  /* #242: the band (the header slot) comes first and spans both columns: the 22.5 rem table column plus the scene's pr-4. */
+  [data-table-scene] > [data-scene-header] > [data-scene-header-slot] {
+    order: -1;
+    margin-right: -23.5rem;
   }
   [data-table-scene] > [data-banner="spectating"] {
     grid-column: 1;
@@ -292,13 +302,14 @@
     grid-row: 3;
   }
   [data-table-scene] > .tbl {
+    margin: 3.5rem 0 -2rem;
     grid-column: 2;
     grid-row: 1 / span 3;
-    align-self: start;
+    scale: .911;
+    transform-origin: top;
   }
   [data-update-banner] {
-    padding-top: 2px;
-    padding-bottom: 2px;
+    padding-block: 2px;
   }
   [data-table-scene] [data-screen] {
     padding: 0.25rem;

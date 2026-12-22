@@ -12,6 +12,8 @@ import { AnnounceContext, ClearContext, useAnnounce, useAnnouncer } from "../ui/
 import { ConnectionChip } from "../ui/ConnectionChip";
 import { Loading, Screen, Title } from "../ui/kit";
 import { LiveRegion } from "../ui/LiveRegion";
+import { SceneHeader } from "../ui/SceneHeader";
+import { SceneHeaderContext } from "../ui/SceneHeading";
 import { Hand } from "./Hand";
 import { Ready } from "./Ready";
 import { Submitted } from "./Submitted";
@@ -23,16 +25,12 @@ import { Standings } from "./standings";
 import { useOpenSession } from "./useOpenSession";
 import { Write } from "./Write";
 
-function GameStatus({ showHostConsole = true }: { showHostConsole?: boolean }) {
+function GameStatus() {
   const conn = useGame((s) => s.conn);
   const updateNeeded = useGame((s) => s.updateNeeded);
-  const view = useGame((s) => s.view);
-  const game = useContext(GameContext);
-  const host = view?.kind === "live" && (view.audience === "host" || (view.audience === "player" && view.you.isHost));
   return (
     <div data-game-status className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4">
       <ConnectionChip conn={conn} />
-      {host && showHostConsole && game && <Link href={`/g/${game.gameId}/host`} className="inline-flex min-h-11 items-center underline">{t("screen.hostConsole")}</Link>}
       {updateNeeded && <p role="alert">{t("update.needed")}</p>}
     </div>
   );
@@ -177,11 +175,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       <p role="alert">{t("update.needed")}</p>
     </Screen>
   ) : (
-    <Screen id={key}>
-      <Title>{t("game.started")}</Title>
-      <p>{t("game.notBuilt")}</p>
-      {view?.audience === "player" && <Link href={`/g/${gameId}/me`} className="underline">{t("screen.me")}</Link>}
-    </Screen>
+    <Screen id={key}>{null}</Screen>
   );
   // The standings strip is the table's header (#159, #171, #192): one mount for every live scene (strip only; Over's
   // ranked list is in the table scene's ResultScene). A view with no live record (loading, departed, unknown) gets none.
@@ -200,18 +194,27 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   // non-table screens keep them standalone before the scene wrapper.
   const chrome = (
     <>
-      <GameStatus showHostConsole={key !== "lobby"} />
+      <GameStatus />
       <Suspense fallback={null}><CommandNotice gameId={gameId} /></Suspense>
       <Suspense fallback={null}><DepartureNotice gameId={gameId} /></Suspense>
     </>
   );
+  // #228: the header bar carries the screen's heading (portalled into its slot) and the icon links: My seat for a seated
+  // player, Host console for the host (seated or not). A scene without a table has no bar, so its headings render in place.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const live = view?.kind === "live" ? view : null;
+  const seatHref = live?.audience === "player" ? `/g/${gameId}/me` : undefined;
+  const hostHref = live !== null && (live.audience === "host" || (live.audience === "player" && live.you.isHost)) ? `/g/${gameId}/host` : undefined;
+  const bar = <SceneHeader slotRef={setSlot} seatHref={seatHref} hostHref={hostHref} />;
   return (
+    <SceneHeaderContext value={table && view !== null ? slot : undefined}>
     <div className={fill ? `flex flex-col ${room ? "min-h-[calc(100dvh+min(45dvh,22rem))]" : "min-h-dvh"}` : undefined}>
       {!table && chrome}
       <div hidden ref={barAnchor} />
-      <TableScene header={header} chrome={table ? chrome : undefined} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
+      <TableScene header={header} chrome={table ? chrome : undefined} bar={table ? bar : undefined} table={table} playsFirst={key === "judgeReveal" || key === "judgingWait"}>{body}</TableScene>
       {key !== null && PANEL_KEYS.has(key) && <Suspense fallback={null}><ResultPanel bottomInset={barInset} onShown={onShown} /></Suspense>}
     </div>
+    </SceneHeaderContext>
   );
 }
 

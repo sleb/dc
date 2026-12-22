@@ -255,7 +255,7 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
   await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
 
   const structure = await paused.evaluate((main) => {
-    const line = [...main.querySelectorAll("p")].find((p) => p.textContent === "Game paused") ?? null;
+    const line = [...document.querySelectorAll("[data-scene-subtitle]")].find((p) => p.textContent === "Game paused") ?? null;
     const banner = main.querySelector<HTMLElement>("[data-pause-banner]");
     const glyph = banner?.querySelector("[data-pause-glyph]") ?? null;
     const first = banner?.querySelector("p") ?? null;

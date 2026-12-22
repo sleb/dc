@@ -24,6 +24,8 @@ const chipRow = (v: View) => v.container.querySelector<HTMLElement>("[data-chips
 const chips = (v: View) => [...(chipRow(v)?.children ?? [])].map((el) => el.textContent);
 const start = (v: View) => v.getByRole("button", { name: "Start game" }) as HTMLButtonElement;
 const host = () => renderGame(<Lobby />, "lobby__host", { kind: "host" });
+/** The host's lobby inside the scene, where the header bar carries the Host console icon (#228). */
+const hostScene = () => renderGame(<GameBody gameId={G} />, "lobby__host", { kind: "host" });
 /** A lobby with the first `n` players only. */
 const withPlayers = (name: string, n: number, version: number): ViewDocLoose => {
   const doc = parsed(name);
@@ -34,7 +36,7 @@ const withPlayers = (name: string, n: number, version: number): ViewDocLoose => 
 // T8 (LLD 7 section 7.2).
 describe("Lobby", () => {
   test("T8 a seated player sees the seats, chips, room code and waiting line, with no Players roster or host controls", async () => {
-    const v = await renderGame(<GameBody gameId="g" />, "lobby__player");
+    const v = await renderGame(<GameBody gameId={G} />, "lobby__player");
     expect(names(v)).toEqual(["Name0", "Name1", "Name2"]);
     const seats = [...v.container.querySelectorAll("ol[aria-label='Seats at the table'] > li")];
     expect(seats).toHaveLength(3);
@@ -44,7 +46,9 @@ describe("Lobby", () => {
     expect(v.queryByRole("list", { name: "Players" })).toBeNull();
     expect(chips(v)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
     const lobby = v.container.querySelector("[data-screen='lobby']")!;
-    expect(lobby.textContent).toContain("BCDF");
+    // #228: the room code is the header bar's subtitle, not the screen's.
+    expect(v.container.querySelector("[data-scene-bar] [data-scene-subtitle]")!.textContent).toBe("Room BCDF · works 72 h");
+    expect(lobby.textContent).not.toContain("BCDF");
     expect(lobby.textContent).toContain("Waiting for the host to start");
     expect(lobby.textContent).not.toContain("First to 8 points");
     expect(lobby.textContent).not.toContain("Content pack:");
@@ -55,8 +59,9 @@ describe("Lobby", () => {
   });
 
   test("T8/H1 the host sees the console link from the lobby; a player does not", async () => {
-    const v = await host();
+    const v = await hostScene();
     expect(v.getByRole("link", { name: "Host console" }).getAttribute("href")).toBe(`/g/${G}/host`);
+    expect(v.container.querySelector('[data-screen="lobby"] a')).toBeNull();
   });
 
   test("T8 the pack is a read-only chip, with no picker", async () => {

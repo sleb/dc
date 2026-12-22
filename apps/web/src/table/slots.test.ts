@@ -6,7 +6,7 @@ import { t } from "../i18n/t";
 import { tableViewOf, pid } from "../../test/tableFixtures";
 import { BUBBLE_PX, bubblePlacement, MARKER_ZONE } from "./bubbles";
 import * as slotsModule from "./slots";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_BOX_PX, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -400,17 +400,17 @@ describe("geometry (V7, #179)", () => {
     expect(m.lineH).toBeGreaterThan(0);
     expect(m.lineH).toBeLessThanOrEqual(ONE_LINE_PX);
     expect(m.header + m.lineOffset + m.lineH).toBeLessThan(m.toastTop);
-    expect(m.header + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
+    expect(m.header + TABLE_CLEARANCE_PX + TABLE_BOX_PX.column.h).toBeLessThanOrEqual(m.viewportH);
   });
-  test("#229 the table top is the 44 px standings header: the status row is empty live and the fixed offline note adds no height", () => {
-    expect(MEASURED_1280x720.header).toBe(44);
-    expect(MEASURED_390x844.header).toBe(44);
-    expect(MEASURED_1280x720.header + TABLE_BOX_PX.column.h).toBe(404);
-    expect(MEASURED_390x844.header + TABLE_BOX_PX.phone.h).toBe(404);
-    expect(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset).toBe(160);
-    expect(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset + MEASURED_1280x720.lineH).toBe(184);
-    expect(MEASURED_390x844.lineTop).toBe(520);
-    expect(MEASURED_390x844.lineBottom).toBe(544);
+  test("#229, #228, #224 the table top is the 44 px header bar plus the 44 px standings header plus the clearance: the status row is empty live and the fixed offline note adds no height", () => {
+    expect<number>(MEASURED_1280x720.header).toBe(88);
+    expect<number>(MEASURED_390x844.header).toBe(88);
+    expect<number>(MEASURED_1280x720.header + TABLE_CLEARANCE_PX + TABLE_BOX_PX.column.h).toBe(460);
+    expect<number>(MEASURED_390x844.header + TABLE_CLEARANCE_PX + TABLE_BOX_PX.phone.h).toBe(460);
+    expect<number>(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset).toBe(144);
+    expect<number>(MEASURED_1280x720.header + MEASURED_1280x720.lineOffset + MEASURED_1280x720.lineH).toBe(168);
+    expect<number>(MEASURED_390x844.lineTop).toBe(516);
+    expect<number>(MEASURED_390x844.lineBottom).toBe(540);
   });
   // #179 (owner's decision): at 390x844 the toast is fixed above the sticky bar, so the invariant is that the green copy can be
   // scrolled clear of it: at the top of the viewport it ends above the toast's top. This also fails if the copy outgrew the room.
@@ -432,7 +432,7 @@ describe("geometry (V7, #179)", () => {
     return problems;
   };
   test("at 390x844 the green line sits under the table and, scrolled to the top, ends above the toast", () => {
-    // The 44 px standings header (with the talk trigger, #204) sits above the 360 px table; the status row is empty at a live
+    // The 44 px header bar and the 44 px standings header (with the talk trigger, #204) sit above the 360 px table; the status row is empty at a live
     // connection and the #229 offline note is a fixed overlay that adds no height.
     expect<number>(TABLE_BOX_PX.phone.h).toBe(360);
     expect(c4At390(MEASURED_390x844)).toEqual([]);
@@ -1329,14 +1329,14 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     else {
       if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+22\.5rem/s.test(short)) p.push("short-landscape scene columns");
       if (!/\[data-table-scene\][^{]*\{[^}]*grid-template-rows:\s*auto\s+auto\s+1fr/s.test(short)) p.push("short-landscape scene rows");
-      if (!/\[data-scene-header\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*1/s.test(short)) p.push("short-landscape header cell");
+      if (!/\[data-scene-header\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*1[^}]*display:\s*flex[^}]*flex-direction:\s*column/s.test(short)) p.push("short-landscape header cell");
       if (!/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*2/s.test(short)) p.push("short-landscape spectator banner row");
       if (!/\[data-screen-wrap\][^{]*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*3/s.test(short)) p.push("short-landscape screen cell");
       if (!/\[data-table-scene\]\s*>\s*\.tbl[^{]*\{[^}]*grid-column:\s*2[^}]*grid-row:\s*1\s*\/\s*span\s*3/s.test(short)) p.push("short-landscape table top");
       if (/\[data-screen\]\s*\{[^}]*padding:\s*0\.25rem/s.test(short.replace(/\[data-table-scene\]\s*\[data-screen\]/g, ""))) p.push("unscoped short-landscape screen spacing");
       if (!/\[data-table-scene\]\s+\[data-screen\][^{]*\{[^}]*padding:\s*0\.25rem[^}]*gap:\s*0\.25rem/s.test(short)) p.push("short-landscape screen spacing");
       if (!/\[data-pitch-dock\][^{]*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/s.test(short)) p.push("short-landscape pitch line");
-      if (!/\[data-update-banner\][^{]*\{[^}]*padding-top:\s*2px/s.test(short)) p.push("short-landscape banner compact");
+      if (!/\[data-update-banner\][^{]*\{[^}]*padding-block:\s*2px/s.test(short)) p.push("short-landscape banner compact");
     }
     if (!/\.tbl\s*\{[^}]*width:\s*min\(100%,\s*clamp\(22\.5rem,\s*100%\s*-\s*2rem,\s*30rem\)\)/s.test(source)) p.push(".tbl width");
     if (TABLE_BOX_PX.phone.w !== 360 || TABLE_BOX_PX.phone.h !== 360 || TABLE_BOX_PX.narrow.w !== 360 || TABLE_BOX_PX.narrow.h !== 360 || TABLE_BOX_PX.tablet.w !== 480 || TABLE_BOX_PX.tablet.h !== 480 || TABLE_BOX_PX.column.w !== 360 || TABLE_BOX_PX.column.h !== 360) p.push("TABLE_BOX_PX");
@@ -1359,6 +1359,8 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     expect(problems(oldRule)).toEqual(expect.arrayContaining(["confirm region display: contents"]));
     expect(problems(source.replace(`@media ${COMPACT} {`, `@media ${COMPACT}-removed {`))).toContain("compact media rule");
     expect(problems(source.replace("padding-top: 8px;\n    gap: 4px;", "padding-top: 12px;"))).toContain("compact confirm region trim");
+    // Planted control (#242): the header cell must be a flex column so the slot can be ordered above the bar.
+    expect(problems(source.replace(/(\[data-scene-header\] \{[^}]*?)display:\s*flex;/s, "$1"))).toContain("short-landscape header cell");
     // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
     const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
     expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");

@@ -799,7 +799,7 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
     expect(result.querySelector("[data-winner-owner]")!.textContent).toContain("Name2");
     expect(v.container.textContent).toContain("History");
-    expect(v.container.textContent).toContain("My seat");
+    expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe(`/g/${G}/me`);
   });
 });
 
@@ -1020,8 +1020,10 @@ describe("the pause banner (#208 PA1)", () => {
     await v.settle();
     expect(screen(v)).toBe("paused");
     const main = v.container.querySelector('[data-screen="paused"]')!;
-    const pausedLine = [...main.querySelectorAll("p")].find((p) => p.textContent === "Game paused")!;
-    expect(pausedLine).toBeDefined();
+    // #228: "Game paused" is the header bar's subtitle, above the banner; the screen repeats nothing.
+    const pausedLine = v.container.querySelector<HTMLElement>("[data-scene-bar] [data-scene-subtitle]")!;
+    expect(pausedLine.textContent).toBe("Game paused");
+    expect([...main.querySelectorAll("p")].some((p) => p.textContent === "Game paused")).toBe(false);
     expect(pausedLine.closest("[data-pause-banner]")).toBeNull();
     const banner = main.querySelector<HTMLElement>("[data-pause-banner]")!;
     expect(banner).not.toBeNull();
@@ -1052,7 +1054,7 @@ describe("the pause banner (#208 PA1)", () => {
     expect(share.closest("[data-pause-banner]")).toBe(banner);
     expect(lines[1]!.compareDocumentPosition(share) & FOLLOWING).toBeTruthy();
     // The header Share is gone: the banner action is the only share control on Paused.
-    expect(main.querySelector("header")!.querySelectorAll("button")).toHaveLength(0);
+    expect(v.container.querySelector("[data-scene-bar]")!.querySelectorAll("button")).toHaveLength(0);
     expect([...main.querySelectorAll<HTMLElement>("button")].filter((b) => /share/i.test(b.textContent ?? ""))).toEqual([share]);
     await click(share);
     await v.settle();

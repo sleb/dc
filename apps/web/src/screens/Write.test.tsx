@@ -109,10 +109,10 @@ describe("Write", () => {
     const saved = v.getByRole("status");
     expect(saved.hasAttribute("data-save")).toBe(true);
     expect(saved.textContent).toBe("Saved");
-    expect(saved.closest("header")).not.toBeNull();
-    expect(saved.closest("header")!.contains(v.getByRole("heading", { name: "Write your cards" }))).toBe(true);
+    // Standalone (no scene), the chip shares a row with the heading (#228: in the scene it is in the header bar).
+    expect(saved.parentElement!.contains(v.getByRole("heading", { name: "Write your cards" }))).toBe(true);
     expect(v.getAllByRole("status")).toHaveLength(1);
-    // One Still to go line, in the sticky confirm region's inner bar under Finish.
+    // One Still to go line (#228): the header subtitle, not the sticky confirm region.
     const region = v.container.querySelector<HTMLElement>("[data-confirm-region]")!;
     const bar = region.querySelector<HTMLElement>("[data-confirm-bar]")!;
     expect(region.className).toContain("sticky");
@@ -124,14 +124,26 @@ describe("Write", () => {
     const still = v.getAllByText(/^Still to go:/);
     expect(still).toHaveLength(1);
     expect(still[0]!.textContent).toBe("Still to go: 10 red");
-    expect(bar.contains(still[0]!)).toBe(true);
-    expect(finish.compareDocumentPosition(still[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(still[0]!.hasAttribute("data-scene-subtitle")).toBe(true);
+    expect(region.contains(still[0]!)).toBe(false);
     expect(v.getByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".')).toBeDefined();
     expect(v.getByText('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".')).toBeDefined();
     expect(v.getByLabelText("Red card 1")).toBeDefined();
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.getByRole("button", { name: "Add a card" })).toBeDefined();
-    expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
+    expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
+  });
+
+  test("SH9 in the table scene the Saved chip is in the header bar and the screen holds no status of its own", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null);
+    await v.push(packGame("writing__player-writer"));
+    const bar = v.container.querySelector("[data-scene-bar]")!;
+    const chip = bar.querySelector("[data-save]")!;
+    expect(chip.getAttribute("role")).toBe("status");
+    expect(chip.textContent).toBe("Saved");
+    expect(bar.querySelector("h1")!.textContent).toBe("Write your cards");
+    expect(v.container.querySelector('[data-screen="write"] [data-save], [data-screen="write"] [role="status"]')).toBeNull();
+    expect(v.container.querySelector('[data-screen="write"]')!.textContent).not.toContain("Still to go");
   });
 
   test("W1 typing updates the draft and status chip, hides the short unfocused counter, and shows it on focus against the 80-code-point limit", async () => {
@@ -145,7 +157,6 @@ describe("Write", () => {
     expect(input.hasAttribute("aria-describedby")).toBe(false);
     const chip = v.getByRole("status");
     expect(chip.textContent).toBe("Not saved");
-    expect(chip.closest("header")).not.toBeNull();
     await focus(v, "Red card 1");
     const count = v.getByText("12 of 80 characters");
     expect(input.getAttribute("aria-describedby")).toBe(count.id);
@@ -238,6 +249,8 @@ describe("Write", () => {
   test("W1 empty lists offer red examples only, loaded lazily", async () => {
     const clock = manualDraft();
     const v = await write(clock.runtime);
+    // The button rides the lazy Sheets chunk (entry budget, #228), so it appears once that resolves.
+    await v.findByRole("button", { name: "Need ideas? Show examples" });
     await click(v, "Need ideas? Show examples");
     expect(await v.findByRole("list", { name: "Examples" })).toBeDefined();
     const buttons = v.getAllByRole("button", { name: /^Use example:/ });
@@ -254,7 +267,7 @@ describe("Write", () => {
     await type(v, "Red card 1", "My first car");
     const chip = () => v.container.querySelector<HTMLElement>("[data-save]")!;
     expect(chip().textContent).toBe("Not saved");
-    expect(chip().closest("header")).not.toBeNull();
+    expect(chip().parentElement!.contains(v.getByRole("heading", { name: "Write your cards" }))).toBe(true);
     await act(async () => clock.advance(1500));
     expect(chip().textContent).toBe("Saving...");
     expect(v.sent()).toEqual([["saveDraft", { red: ["My first car"], green: [] }]]);
@@ -349,7 +362,7 @@ describe("Write", () => {
   test("W6 a pre-pack game (green target above 0) is unsupported, with no green field, no Finish and no sticky bar", async () => {
     const clock = manualDraft();
     const v = await renderGame(<Write draft={clock.runtime} />, "writing__player-writer");
-    expect(v.getByText(/This game predates the card pack/)).toBeDefined();
+    expect(await v.findByText(/This game predates the card pack/)).toBeDefined(); // lazy copy (entry budget, #228)
     expect(v.getByText(/The host must end it/)).toBeDefined();
     expect(v.queryByRole("textbox")).toBeNull();
     expect(v.queryByRole("button", { name: "Finish writing" })).toBeNull();
@@ -357,7 +370,8 @@ describe("Write", () => {
     expect(v.queryByText(/^Red cards are nouns you write/)).toBeNull();
     expect(v.queryByText(/^Green cards are adjectives or adjective phrases from the pack/)).toBeNull();
     expect(v.container.querySelector("[data-confirm-region], [data-confirm-bar], [data-save]")).toBeNull();
-    expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe("/g/AbCdEfGhIjKlMnOpQrSt/me");
+    expect(v.getByRole("heading", { name: "Write your cards" })).toBeDefined();
+    expect(v.queryByRole("link", { name: "My seat" })).toBeNull();
   });
 
   test("W1 Finish is enabled only on a clean 0/0 draft and sends finishWriting", async () => {
@@ -386,7 +400,7 @@ describe("Write", () => {
     expect(region.contains(finish())).toBe(true);
     expect(prompt.compareDocumentPosition(finish()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bar.contains(finish())).toBe(true);
-    expect(bar.contains(v.getByText("Still to go: 0 red"))).toBe(true);
+    expect(v.getByText("Still to go: 0 red").hasAttribute("data-scene-subtitle")).toBe(true);
     expect(finish().disabled).toBe(false);
     await click(v, "Finish writing");
     expect(v.sent()).toEqual([["finishWriting", {}]]);

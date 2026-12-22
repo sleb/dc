@@ -6,9 +6,12 @@ export function shouldMoveFocus(previous: string | null, next: string | null, ca
   return previous !== null && next !== null && previous !== next && cause === "own";
 }
 
-/** Finds the screen's heading inside the main that owns this screen key. Null when the screen has no heading. */
-export function focusScreenHeading(key: string, doc: Document = document): void {
-  const heading = document.querySelector<HTMLElement>(`[data-screen="${key}"] h1[tabindex="-1"]`);
+/** The screen's heading, which lives in the table scene's header bar (#228), found by its screen key. */
+const headingFor = (key: string): HTMLElement | null => document.querySelector<HTMLElement>(`h1[data-heading-for="${key}"]`);
+
+/** Focuses the screen's heading. Does nothing when the screen has no heading. */
+export function focusScreenHeading(key: string): void {
+  const heading = headingFor(key);
   heading?.focus();
 }
 
@@ -18,7 +21,7 @@ export function focusScreenHeading(key: string, doc: Document = document): void 
  */
 export function focusScreenHeadingWhenReady(key: string): () => void {
   const go = () => {
-    const heading = document.querySelector<HTMLElement>(`[data-screen="${key}"] h1[tabindex="-1"]`);
+    const heading = headingFor(key);
     heading?.focus();
     return heading;
   };

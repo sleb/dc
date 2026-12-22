@@ -6,8 +6,9 @@ import { Link } from "wouter";
 import { useGame } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
-import { Note, Screen, Title } from "../ui/kit";
-import { GreenCard, JudgeLine, PauseReason, useLiveView } from "./roundUi";
+import { Note, Screen } from "../ui/kit";
+import { SceneHeading } from "../ui/SceneHeading";
+import { GreenCard, JudgeLine, judgeSubtitle, PauseReason, useLiveView } from "./roundUi";
 import { SettingsChips } from "./SettingsChips";
 
 export function Board() {
@@ -16,12 +17,11 @@ export function Board() {
   if (!view && !unavailable) return null;
   return (
     <Screen id="board">
-      <Title>{h("round.spectating")}</Title>
+      <SceneHeading screen="board" title={h("round.spectating")} subtitle={view === null ? null : view.paused ? h("round.paused") : judgeSubtitle(view)} />
       {unavailable && <p role="status">{h("round.spectatorOff")}</p>}
       {view && (
         <>
           {view.phase === "LOBBY" && <SettingsChips view={view} />}
-          {view.paused && <p>{h("round.paused")}</p>}
           <PauseReason view={view} writer={false} />
           {view.round && (
             <>

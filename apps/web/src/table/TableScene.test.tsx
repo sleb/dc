@@ -1885,8 +1885,10 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     expect(v.container.querySelector("[data-felt]")).toBeNull();
     expect(v.container.querySelector("[data-seat-list]")).toBeNull();
     const main = v.container.querySelector("main")!;
-    expect(main.querySelector("h1")!.textContent).toBe("Final results");
-    expect(main.querySelector("h2")!.textContent).toBe("Ended");
+    // #228: the title and the Ended subtitle are in the header bar; the screen holds no heading of its own.
+    expect(v.container.querySelector("[data-scene-bar] h1")!.textContent).toBe("Final results");
+    expect(v.container.querySelector("[data-scene-bar] [data-scene-subtitle]")!.textContent).toBe("Ended");
+    expect(main.querySelector("h1, h2")).toBeNull();
     expect(main.textContent).toContain("The host ended this game");
     expect(main.textContent).not.toContain("Winner:");
     v.unmount();

@@ -65,7 +65,7 @@ export function PastGames() {
 
   const rows = new Map<string, Row>();
   for (const g of remembered) {
-    if (g.finalPhase) rows.set(g.gameId, { gameId: g.gameId, label: [rememberedLabel(g), t(g.finalPhase === "ENDED" ? "phase.ended" : "phase.finished")].join(" · "), at: g.lastOpenedAt });
+    if (g.finalPhase) rows.set(g.gameId, { gameId: g.gameId, label: [rememberedLabel(g), h(g.finalPhase === "ENDED" ? "phase.ended" : "phase.finished")].join(" · "), at: g.lastOpenedAt });
   }
   for (const g of hosted ?? []) {
     // The host list knows more about a hosted game than the registry does; a seat entry keeps the player's name.
