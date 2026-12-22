@@ -27,6 +27,7 @@ The page accepts query parameters, so a single frame can be screenshotted or lin
 
 Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing`,
 `host-sign-in`, `host-email-sent`, `host-finish`, `host-games`, `create-game`, `share-game`, `hand`,
+`hand-10`, `hand-landscape`, `hand-landscape-10`, `hand-wide`, `hand-wide-10`,
 `submitted`, `judge-waiting`, `judge-reveal`, `judging-wait`, `result`, `sit-out`, `paused`, `over`,
 `history`, `spectator`, `host`, `me`, `departed`.
 
@@ -87,7 +88,8 @@ lobby, writing (with the #150 primer), deal and green-card flip, hand with the #
 submitted, judging as a player and as the judge, winner and score tick, pause and departure, game over,
 a ten-seat spectator, table talk (#147), the host pitch switch (6.5a), a landscape frame, the 3/4/10
 seat layouts (#145) and the view-diff motion map (#144). Same tokens, mock data and `?theme=dark` /
-`?screen=<id>` parameters as `game-ui.html`; ids: `lobby`, `writing`, `deal`, `hand`, `submitted`,
+`?screen=<id>` parameters as `game-ui.html`; ids: `lobby`, `writing`, `deal`, `hand`, `hand-10`,
+`hand-landscape`, `hand-landscape-10`, `hand-wide`, `hand-wide-10`, `submitted`,
 `judging`, `judge-pick`, `result`, `pause`, `over`, `spectator-10`, `talk`, `host-pitch`, `landscape`,
 `layouts`, `motion`. Previews: `preview/m6-table-ui-{light,dark}.png`. These are proposals; the pixel
 style is not taken from the #53 playtest screenshot, and LLD 7 wins on any disagreement.
@@ -187,3 +189,6 @@ the e2e `expectPlayers` contract. The mockup explainer and Copy link bar are def
 **Writing primer (#234).** Production draws the primer as a bordered panel above the red list, with the heading, a numbered ordered list of three steps, three green-to-red example chip rows (visible `GREEN`/`RED` labels at 14 px plus the green arched / red rounded shapes on the existing card tokens) and the reworded "Examples only. Your round's green cards come from the game." note. The `m6-table-ui.html` writing frame and `preview/m6-table-ui-*.png` renders predate this build: they still show 11 px chips with no visible `GREEN`/`RED` labels and the "from the pack" wording; LLD 7 wins on any disagreement.
 
 **Compact writing screen (#235).** Production now draws the writing screen with numbered rows (visible `aria-hidden` 1..N), the Saved/Saving.../Not saved chip in the table header bar beside the title and the "Still to go: N red" subtitle (#228), no red-count heading or Others writing list, a per-row counter only on focus or from 70 of 80 code points, and a sticky confirm region holding the form error, full-draft prompt and Finish writing. The header bar also carries the My seat icon and, for the host, the Host console icon on every table screen. The `m6-table-ui.html` writing frame and `preview/m6-table-ui-*.png` renders predate this build and still show the earlier header/count/list layout; LLD 7 wins on any disagreement.
+
+
+**Wrapped hand (#221).** Both `game-ui.html` and `m6-table-ui.html` draw the hand as 144 px compact cards in wrapping rows (2 across at 390 px, 3 across in short landscape and in the 1280 px screen column), never a sideways-scrolling strip: the `hand`, `hand-10`, `hand-landscape`, `hand-landscape-10`, `hand-wide` and `hand-wide-10` frames in each file show 7 and 10 cards at 390×844, 844×390 and 1280×720 with the pitch dock after the hand and Play after the dock, and the selected card's raise and focus outline unclipped in every row and column. The chosen layout grows vertically and the page scrolls vertically: with 7 or 10 cards the whole hand can sit past the fold at scroll 0, so reaching the lower rows takes vertical page scroll, never a sideways scroll. The preview PNGs predate this change; LLD 7 wins on any disagreement.
