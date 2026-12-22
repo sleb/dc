@@ -2,7 +2,7 @@
  * #226: the live round result frame (LLD 7 section 7.1a, Scene result). One pure layout model in CSS px drives
  * `ResultFrame.tsx` (in the lazy Sheets chunk) and the geometry tests: a gold-framed, tilted, lifted winning card, a paired
  * green mini card with a fitted font, an owner caption under the pair (the 24-code-point name worst case wraps to two lines
- * at the conservative 1.0em mono advance) and seven 6 px sparkles around the rotated card box (shared offsets from slots.ts).
+ * at the conservative 1.0em mono advance) and seven 6 px sparkles around the rotated card box (shared offsets in this module).
  * The group is centred on the box's x axis at RESULT_TOP and proven inside the table box with at least 2 px clearance from
  * every seat (hard shadow included) for N 3 to 10, every viewer slot and every TABLE_BOX_PX width plus the 390 px square.
  *
@@ -11,8 +11,22 @@
  * and the 2 px seat/box clearances hold at N=3 to 10 on 360 px. The positions stay in one shared table so reduced motion
  * and the animated burst land on the same pixels.
  */
-import { RESULT_SPARKLES, type Density, type ResultSparkle } from "./slots";
-export type { ResultSparkle, ResultSparkleColour } from "./slots";
+import type { Density } from "./slots";
+
+/** #190: proportional felt green radii (top 14%, bottom 7%, whole px), shared by the lazy ResultFrame and stage. */
+export const feltGreenRadius = (width: number) => ({ top: Math.round(width * 0.14), bottom: Math.round(width * 0.07) });
+/** #226: the seven result sparkle offsets as percentages of the measured rotated card box, shared by the static reduced-motion frame and the animated burst. */
+export type ResultSparkleColour = "gold" | "red" | "green" | "blue";
+export type ResultSparkle = { colour: ResultSparkleColour; leftPct: number; topPct: number };
+export const RESULT_SPARKLES: readonly ResultSparkle[] = [
+  { colour: "gold", leftPct: 6, topPct: 10 },
+  { colour: "red", leftPct: 92, topPct: 8 },
+  { colour: "green", leftPct: 12, topPct: 68 },
+  { colour: "gold", leftPct: 86, topPct: 64 },
+  { colour: "blue", leftPct: 48, topPct: 4 },
+  { colour: "red", leftPct: 70, topPct: 8 },
+  { colour: "gold", leftPct: 26, topPct: 6 },
+];
 export type ResultLayout = {
   card: { w: number; h: number; framePx: number; padPx: number; fontPx: number; leadingPx: number; tiltDeg: number; liftPx: number; shadowPx: number };
   green: { w: number; h: number; minFontPx: number; maxFontPx: number; padPx: number };

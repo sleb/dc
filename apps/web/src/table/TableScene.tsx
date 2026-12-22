@@ -38,20 +38,33 @@ const BOX_BELOW = `relative aspect-square ${TABLE_BOX_CELL_BELOW}`;
  */
 export function TableScene({ header, chrome, bar, table = true, playsFirst = false, children }: { header?: ReactNode; chrome?: ReactNode; /** The header bar (#228): title, subtitle and the My seat and Host console icons, between the chrome and the standings. */ bar?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; playsFirst?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
+  const viewsRev = useGame((s) => s.viewsRev);
   const model = useMemo(() => (view === null || !table ? null : selectTable(view)), [view, table]);
   const over = model?.base === "over";
   // #226: the live result frame reads rounds/{resolved} once for the felt result frame, the paired green (standalone green
-  // hidden while drawn), the pool position and the winner/judge seat states; #241 expires the card after RESULT_TOAST_MS.
+  // hidden while drawn), the pool position and the winner/judge seat states; a newer view (changed version/viewsRev) clears
+  // it, and #241 expires the card after RESULT_TOAST_MS as the fallback.
   const liveResolved = model === null || model.ended ? 0 : model.resolved;
   const roundDoc = useGame((s) => (liveResolved === 0 ? null : s.rounds.get(liveResolved) ?? null));
   const poolEmpty = model !== null && model.pool.faceUp.length === 0 && model.pool.own === null && model.pool.faceDown === 0;
-  const resultDrawn = model !== null && !over && roundDoc !== null && poolEmpty;
+  const viewKey = view === null ? "" : `${view.version}:${viewsRev}`;
+  const resultCandidate = model !== null && !over && !model.ended && liveResolved > 0 && poolEmpty;
+  const resultView = useRef<{ resolved: number; key: string | null } | null>(null);
+  const heldResult = resultView.current;
+  const resultEligible = resultCandidate && (heldResult === null || heldResult.resolved !== liveResolved || heldResult.key === viewKey);
+  const resultDrawn = resultEligible && roundDoc !== null;
   const [expired, setExpired] = useState(0);
   useEffect(() => {
     if (!resultDrawn) return;
     const id = setTimeout(() => setExpired(liveResolved), RESULT_TOAST_MS);
     return () => clearTimeout(id);
   }, [resultDrawn, liveResolved]);
+  useLayoutEffect(() => {
+    if (!resultCandidate) return;
+    const cur = resultView.current;
+    if (cur === null || cur.resolved !== liveResolved) resultView.current = { resolved: liveResolved, key: viewKey };
+    else if (cur.key !== viewKey) resultView.current = { resolved: liveResolved, key: null };
+  }, [resultCandidate, liveResolved, viewKey]);
   const resultDoc = resultDrawn && expired !== liveResolved ? roundDoc : null;
   const winningPlay = resultDoc === null ? null : resultDoc.plays.find((p) => p.cardId === resultDoc.winnerCardId) ?? null;
   const winnerId = winningPlay?.playerId ?? resultDoc?.winnerId ?? null;

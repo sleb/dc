@@ -86,5 +86,6 @@ export { NeedsLink } from "../screens/NeedsLink";
 export { PasteLink } from "../screens/PasteLink";
 export { TalkBubbles } from "../table/TalkBubbles";
 export { ResultFrame } from "../table/ResultFrame";
+export { feltGreenRadius, RESULT_SPARKLES } from "../table/resultLayout";
 export { ResultScene } from "../table/ResultScene";
 export { UpdateBanner } from "../app/UpdateBanner";

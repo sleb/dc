@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { POOL_CARD_PX } from "../table/box";
-import { RESULT_SPARKLES } from "../table/slots";
+import { RESULT_SPARKLES } from "../table/resultLayout";
 import { playPlan, type Anim, type Box } from "./stage";
 import { capPlan, type Motion, type Plan } from "./plan";
 
@@ -727,6 +727,31 @@ describe("stage plays, reveal and result", () => {
     expect(tick[0]!.keyframes.map((k) => k["transform"])).toEqual(["scale(1)", "scale(1.2)", "scale(1)"]);
     expect(tick[0]!.options.delay).toBe(500);
     expect(tick[0]!.options.duration).toBe(250);
+  });
+
+  test("winnerLift composes the card's inline tilt/lift into both keyframes so it rises tilted and never snaps; a plain card lifts 28 px", () => {
+    const framed = el(`<div data-result-card="c_framed" style="transform: translateY(-2px) rotate(-3deg)"></div>`, root);
+    playPlan([{ step: "result", motions: [{ kind: "winnerLift", submissionId: "c_framed", delay: 0, duration: 500, easing: "ease-out" }] }], deps());
+    const call = calls.find((c) => c.el === framed)!;
+    expect(call.keyframes.map((k) => k["transform"])).toEqual([
+      "translateY(26px) rotate(-3deg) scale(0.92)",
+      "translateY(-2px) rotate(-3deg) scale(1)",
+    ]);
+    expect(String(call.keyframes.at(-1)!["transform"])).toContain(framed.style.transform);
+    calls.length = 0;
+    const compact = el(`<div data-result-card="c_compact" style="transform: translateY(-4px) rotate(-3deg)"></div>`, root);
+    playPlan([{ step: "result", motions: [{ kind: "winnerLift", submissionId: "c_compact", delay: 0, duration: 500, easing: "ease-out" }] }], deps());
+    expect(calls.find((c) => c.el === compact)!.keyframes.map((k) => k["transform"])).toEqual([
+      "translateY(24px) rotate(-3deg) scale(0.92)",
+      "translateY(-4px) rotate(-3deg) scale(1)",
+    ]);
+    calls.length = 0;
+    const plain = el(`<div data-result-card="c_plain"></div>`, root);
+    playPlan([{ step: "result", motions: [{ kind: "winnerLift", submissionId: "c_plain", delay: 0, duration: 500, easing: "ease-out" }] }], deps());
+    expect(calls.find((c) => c.el === plain)!.keyframes.map((k) => k["transform"])).toEqual([
+      "translateY(28px) rotate(0deg) scale(0.92)",
+      "translateY(0px) rotate(0deg) scale(1)",
+    ]);
   });
 
   test("a departure fades the avatar's opacity into the committed grey and a withdrawn card dissolves in the pool, never toward a seat", () => {

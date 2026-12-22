@@ -10,7 +10,7 @@
 // Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
 // animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
 // has neither WAAPI nor layout. This file rides the lazy `stage` chunk and reuses existing class tokens, so it adds nothing to the entry.
-import { feltGreenRadius, RESULT_SPARKLES, type ResultSparkleColour } from "../table/slots";
+import { feltGreenRadius, RESULT_SPARKLES, type ResultSparkleColour } from "../ui/Sheets";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
 export type Box = { left: number; top: number; width: number; height: number };
@@ -180,7 +180,16 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "winnerLift") {
         const card = d.root.querySelector(q("data-result-card", m.submissionId));
-        if (card !== null) tween(card, [{ transform: "translateY(28px) scale(0.92)" }, { transform: "translateY(0) scale(1)" }], offset, m);
+        if (card !== null) {
+          // #226 review: compose the card's inline RESULT_LAYOUT tilt/lift into both keyframes so the framed card rises
+          // tilted and lifted and the end frame matches its inline transform without a snap; a plain over card uses 0/0.
+          const base = /translateY\((-?[\d.]+)px\)\s*rotate\((-?[\d.]+)deg\)/.exec((card as HTMLElement).style.transform);
+          const [lift, tilt] = base === null ? [0, 0] : [Number(base[1]), Number(base[2])];
+          tween(card, [
+            { transform: `translateY(${round3(lift + 28)}px) rotate(${tilt}deg) scale(0.92)` },
+            { transform: `translateY(${round3(lift)}px) rotate(${tilt}deg) scale(1)` },
+          ], offset, m);
+        }
       } else if (m.kind === "winnerOwner") {
         // #192/#226: the owner line rises and fades in on the felt caption or ResultScene; its text is always in the DOM.
         const owner = d.root.querySelector("[data-result-owner], [data-winner-owner]");

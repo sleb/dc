@@ -8,8 +8,8 @@ import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, 
 import { reachHand, reachJudging } from "./support/fold";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
-import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, RESULT_SPARKLES, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
-import { RESULT_LAYOUT } from "../apps/web/src/table/resultLayout";
+import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
+import { RESULT_LAYOUT, RESULT_SPARKLES } from "../apps/web/src/table/resultLayout";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -1911,12 +1911,13 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
   expect(lift.attr, `${label} winnerLift target`).toBe(await winner.getAttribute("data-result-card"));
   expect(lift.duration, `${label} winnerLift duration`).toBe(500);
   const transforms = lift.keyframes.map((frame) => String(frame["transform"] ?? ""));
-  expect(transforms[0], `${label} winnerLift translateY start`).toContain("translateY");
-  expect(transforms.at(-1) ?? "", `${label} winnerLift translateY end`).toContain("translateY(0)");
   // The mock-like frame on the felt: framed/tilted/hard-shadowed card derived from RESULT_LAYOUT, paired green, owner
   // caption and seat states.
   const density = n < 6 ? "full" : "compact";
   const layout = RESULT_LAYOUT[density];
+  expect(transforms[0], `${label} winnerLift composed start`).toBe(`translateY(${28 - layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg) scale(0.92)`);
+  expect(transforms.at(-1) ?? "", `${label} winnerLift composed end`).toBe(`translateY(-${layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg) scale(1)`);
+  expect(transforms.at(-1) ?? "", `${label} winnerLift end contains inline tilt/lift`).toContain(`translateY(-${layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg)`);
   expect((await winner.getAttribute("class")) ?? "", `${label} card gold token`).toContain("bg-result-gold");
   const cardStyle = await winner.evaluate((el) => ({ transform: el.style.transform, padding: el.style.padding, boxShadow: el.style.boxShadow }));
   expect(cardStyle.transform, `${label} card tilt/lift from layout`).toContain(`translateY(-${layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg)`);
@@ -1944,7 +1945,8 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
   const judgedBubble = judgedSeat.locator("[data-seat-bubble='judged']");
   await expect(judgedBubble).toHaveText("judged");
   await expect(judgedBubble).toHaveAttribute("aria-hidden", "true");
-  for (const p of pages) await dismissResult(p);
+  // #226 review: switch reduced motion and capture the static result frame before dismissing toasts sequentially, so this
+  // read cannot race the #241 3 s result lifetime; the toasts are dismissed in parallel afterwards.
   await judge!.emulateMedia({ reducedMotion: "reduce" });
   await settled(judge!);
   await judge!.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
@@ -1985,6 +1987,7 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
       seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
     };
   });
+  await Promise.all(pages.map((p) => dismissResult(p)));
   expect(read, `${label} round result frame present`).not.toBeNull();
   const r = read!;
   expect(r.text, `${label} full winning text`).toBe(LONG_WINNER_WORD);

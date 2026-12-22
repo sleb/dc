@@ -1183,7 +1183,7 @@ describe("round result frame geometry and wrap (#226)", () => {
       expect(L[density].caption).toMatchObject({ fontPx: 7, leadingPx: 7, borderPx: 2, padXPx: 4, gapPx: 2 });
       expect(L[density].sparklePx, density).toBe(6);
       expect(L[density].sparkles, density).toHaveLength(7);
-      expect(L[density].sparkles as unknown, `${density} shared sparkle table`).toBe((slotsModule as unknown as { RESULT_SPARKLES?: unknown }).RESULT_SPARKLES);
+      expect(L[density].sparkles as unknown, `${density} shared sparkle table`).toBe((resultLayoutModule as unknown as { RESULT_SPARKLES?: unknown }).RESULT_SPARKLES);
       const colours = new Set(L[density].sparkles.map((s) => s.colour));
       expect([...colours].sort(), density).toEqual(["blue", "gold", "green", "red"]);
       for (const s of L[density].sparkles) {

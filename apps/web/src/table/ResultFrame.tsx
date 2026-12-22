@@ -3,8 +3,8 @@
 // winning card wrapping the calibrated text, the paired green mini card, the owner caption and (under reduced motion) seven
 // static coloured sparkles. Decorative: the felt is aria-hidden; the screens' reveal and the result toast carry the words.
 import { h } from "../i18n/lazyCopy";
-import { RESULT_LAYOUT, resultGreenFontPx, type ResultSparkleColour } from "./resultLayout";
-import { feltGreenRadius, type Density } from "./slots";
+import { feltGreenRadius, RESULT_LAYOUT, resultGreenFontPx, type ResultSparkleColour } from "./resultLayout";
+import type { Density } from "./slots";
 import { useReducedMotion } from "./useReducedMotion";
 
 type FrameDoc = { winnerCardId: string; green: { text: string | null }; plays: ReadonlyArray<{ playerId: string; cardId: string; text: string | null }> };

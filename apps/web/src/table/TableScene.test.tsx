@@ -2228,7 +2228,7 @@ describe("winning result card on the felt (#198)", () => {
       expect(calls.some((c) => c.el.getAttribute("data-motion") === "winner-burst"), "coloured sparkle burst nodes").toBe(true);
       expect(lifts[0]!.options.duration, "500 ms lift").toBe(500);
       expect(lifts[0]!.options.easing).toBe("cubic-bezier(.2,.7,.2,1)");
-      expect(lifts[0]!.keyframes.map((k) => k.transform)).toEqual(["translateY(28px) scale(0.92)", "translateY(0) scale(1)"]);
+      expect(lifts[0]!.keyframes.map((k) => k.transform)).toEqual(["translateY(26px) rotate(-3deg) scale(0.92)", "translateY(-2px) rotate(-3deg) scale(1)"]);
       const liveTicks = calls.filter((c) => c.el === score && !c.cancelled);
       expect(liveTicks, "the late result step's tick actually runs").toHaveLength(1);
       expect(liveTicks[0]!.options.delay, "tick starts at the 500 ms mark").toBe(500);
@@ -2413,6 +2413,40 @@ describe("round result frame on the felt (#226)", () => {
       expect(v.container.querySelector("[data-result-green]")).toBeNull();
       expect(v.container.querySelector("[data-area='green']"), `N=${n} green restored`).not.toBeNull();
       expect(v.container.querySelectorAll("[data-seat-result], [data-seat-bubble]"), `N=${n} seat states cleared`).toHaveLength(0);
+      v.unmount();
+    }
+  });
+
+  test("the result frame, paired green, seat result states and bubbles clear on the next live view, restoring round 2's green and hand", async () => {
+    for (const n of [4, 6]) {
+      const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+      const round2 = (version: number, green: string): ViewDocLoose => {
+        const next = tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], green });
+        return { ...next, version, view: { ...next.view!, version } } as ViewDocLoose;
+      };
+      const first = round2(10, "Fresh green");
+      await v.push(first);
+      await pushDoc(v, docOf({ green: { id: "c_0000000g01", text: "Sticky" }, plays: [{ playerId: pid(2), cardId: winId, text: "A melted popsicle", pitch: null }] }));
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`), `N=${n} result card shown`).not.toBeNull());
+      expect(v.container.querySelector("[data-area='green']"), `N=${n} standalone green hidden while result drawn`).toBeNull();
+      expect(v.container.querySelector("[data-result-green]")!.textContent, `N=${n} paired green`).toBe("Sticky");
+      expect(v.container.querySelectorAll("[data-seat-result]"), `N=${n} seat result states`).toHaveLength(2);
+      expect(v.container.querySelectorAll("[data-seat-bubble]"), `N=${n} seat bubbles`).toHaveLength(2);
+      expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("true");
+      // An equal-pair view object echo (same version/viewsRev) is not a new view and keeps the frame (the doc offer may echo).
+      await v.push({ ...first, view: { ...(first.view as object) } } as ViewDocLoose);
+      expect(v.container.querySelector(`[data-result-card="${winId}"]`), `N=${n} equal-pair echo keeps frame`).not.toBeNull();
+      // The next newer view clears everything immediately, without waiting for expiry or a first play.
+      await v.push(round2(11, "Fresh green"));
+      await waitFor(() => expect(v.container.querySelector("[data-result-card]"), `N=${n} card cleared on next view`).toBeNull());
+      expect(v.container.querySelector("[data-result-owner]")).toBeNull();
+      expect(v.container.querySelector("[data-result-green]")).toBeNull();
+      expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("false");
+      expect(v.container.querySelectorAll("[data-seat-result], [data-seat-bubble]"), `N=${n} seat states cleared`).toHaveLength(0);
+      const green = v.container.querySelector("[data-area='green'] [data-felt-green]");
+      expect(green, `N=${n} round 2 standalone green restored`).not.toBeNull();
+      expect(green!.textContent, `N=${n} new green text`).toBe("Fresh green");
+      expect(v.container.querySelector("[data-pool-card]"), `N=${n} empty hand pool`).toBeNull();
       v.unmount();
     }
   });
