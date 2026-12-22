@@ -34,7 +34,9 @@ export const violations = (text: string, file: string): string[] => {
   if (leaksOwnSubmission(clean, file)) found.push(String(YOUR_SUBMISSION));
   if (file !== "selectTable.ts" && VIEW_TALK.test(clean)) found.push(String(VIEW_TALK));
   if (!SEAT_MODEL_TALK_FILES.has(file) && TALK_WORD.test(clean)) found.push(String(TALK_WORD));
-  if (file !== "selectTable.ts" && VIEW_WINNER.test(clean)) found.push(String(VIEW_WINNER));
+  // #226: resultView.ts reads roundDoc.winnerId (the resolved round doc's own field) as the tile fallback; it never imports
+  // the view contract or game store (checked below), so the view.winnerId projection stays selectTable-only.
+  if (file !== "selectTable.ts" && file !== "resultView.ts" && VIEW_WINNER.test(clean)) found.push(String(VIEW_WINNER));
   return found;
 };
 export const readsReveal = (text: string): boolean => /\.reveal\b/.test(strip(text));
@@ -87,6 +89,8 @@ describe("table privacy guard (V5)", () => {
     expect(violations("view.winnerId", "selectTable.ts")).toEqual([]);
     expect(violations("view.winnerId", "ResultScene.tsx")).not.toEqual([]);
     expect(violations("view.winnerId", "TableScene.tsx")).not.toEqual([]);
+    expect(violations("doc.winnerId", "resultView.ts")).toEqual([]);
+    expect(violations("doc.winnerId", "Pool.tsx")).not.toEqual([]);
     expect(readsReveal("round.reveal.map((c) => c.submissionId)")).toBe(true);
     expect(readsReveal("[data-pool-card]")).toBe(false);
   });

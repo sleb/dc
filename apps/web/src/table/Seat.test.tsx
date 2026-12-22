@@ -637,7 +637,7 @@ describe("result seat states (#226)", () => {
       expect(avatar.className.split(/\s+/)).not.toContain("bg-result-gold");
       expect(plain.getAttribute("data-seat-result")).toBeNull();
       expect(plain.querySelector("[data-seat-bubble]")).toBeNull();
-      expect(tileClasses).not.toContain("bg-result-gold");
+      expect(plain.querySelector<HTMLElement>("[data-seat-tile]")!.className.split(/\s+/)).not.toContain("bg-result-gold");
     }
   });
 
