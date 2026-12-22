@@ -53,10 +53,11 @@ export function Hand() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <h2 className="text-lg font-medium">{t("round.hand", { n: player.you.hand.length })}</h2>
-      {/* One compact row that scrolls sideways inside itself (#202, LLD 7 section 7.3). `overflow-x-auto` clips vertically too, so
-          the padding keeps the selected card's raise and its focus outline inside the row, at the ends too. `Card` always
-          emits `w-full`, which the built CSS orders after `w-36`, so the width needs `!`. */}
-      <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex gap-2 overflow-x-auto px-1.5 pt-3 pb-2 [contain:inline-size]">
+      {/* Compact 144 px cards wrap into rows with no sideways scroll (#221, LLD 7 section 7.3): the hand grows vertically and the
+          page scrolls vertically. The 12 px row gap, 8 px column gap and padding keep the selected card's 4 px raise and 5 px
+          focus outline clear of the row above, the sides and the top/bottom. `Card` always emits `w-full`, which the built
+          CSS orders after `w-36`, so the width needs `!`. */}
+      <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex flex-wrap gap-x-2 gap-y-3 px-1.5 pt-3 pb-2">
         {player.you.hand.map((card, i) => (
           <Card key={card.id} cardId={card.id} kind="red" text={card.text} compact style={{ fontSize: fitFontPx(card.text, 200, 18, 11) }} className="!w-36 shrink-0" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
         ))}

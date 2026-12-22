@@ -189,7 +189,11 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
     await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(0);
     await expect(result).toContainText(/Winner: /);
     await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
+    await expect(result.locator("[data-result-podium] [data-result-step]")).toHaveCount(3);
+    await expect(result.locator("[data-result-winning]")).toContainText(/Winning card · round \d+/);
+    await expect(result.locator("[data-result-standings]")).toContainText(/\d+ rounds? played/);
     await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
+    await expect(result.locator("[data-result-row] [data-result-bar]")).toHaveCount(3);
     await expect(result).toContainText(/\d+ rounds? played/);
     await expect(result.locator("[data-result-card]")).toBeVisible();
     await expect(result.locator("[data-winner-owner]")).toContainText(/^Winning card by /);
@@ -213,7 +217,7 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
     await expect(ended).toBeVisible();
     await expect(ended).toContainText("The host ended this game");
     await expect(ended).not.toContainText("Winner:");
-    await expect(ended.locator("[data-result-card], [data-winner-owner], [data-card]")).toHaveCount(0);
+    await expect(ended.locator("[data-result-card], [data-winner-owner], [data-card], [data-result-winning]")).toHaveCount(0);
     await expect(p.locator("main").getByText(/^Winner: /)).toHaveCount(0);
     await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
     await expect(ended).toContainText(/\d+ rounds? played/);

@@ -6,7 +6,7 @@ import { fakeServices, G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import { resetUi } from "../lib/uiStore";
 import { resetSessions } from "../session/sessionStore";
-import { resetCommandNotice } from "./commandUi";
+import { resetCommandNotice } from "./CommandNotice";
 import { Game, GameBody } from "./Game";
 
 // #126 (LLD 7 sections 7.1, 7.4, 9.2): when a player leaves or is removed mid-round, the remaining players and spectators

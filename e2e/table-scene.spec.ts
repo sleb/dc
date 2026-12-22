@@ -9,6 +9,7 @@ import { reachHand, reachJudging } from "./support/fold";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
 import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
+import { RESULT_LAYOUT, RESULT_SPARKLES } from "../apps/web/src/table/resultLayout";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -569,10 +570,153 @@ test("G2/G3 felt green card at 390x844 N=4: radii, unclipped text, the one-line 
   await assertFeltGreenAt390x844(page, testInfo, "full", "N4");
 });
 
-// #192: the over base on a real browser is the single-layer result scene in the table box: no felt/seats, ended note,
-// aria-hidden podium, accessible ranked list, no horizontal overflow and axe in both schemes (the FINISHED path with the
-// winning card and owner is covered by scenes MO25; this ENDED case needs no judged round).
-test("over result scene fits at 390x844 and passes axe in both schemes (#192)", async ({ page, device }, testInfo) => {
+// #192/#227: the over base on a real browser is the single-layer result scene in one centred max-w-xl column beside Over's
+// main (no felt/seats, no `.tbl` table box, no raw Card), ended note, aria-hidden pixel podium, accessible ranked list,
+// no horizontal overflow and axe in both schemes (the FINISHED path with the styled panels and mini cards is covered by the
+// #227 case below; this ENDED case needs no judged round).
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+type OverMeasure = {
+  vw: number;
+  scrollWidth: number;
+  result: Box;
+  main: Box;
+  header: Box;
+  podium: Box;
+  winning: Box;
+  standings: Box;
+  stepHeights: { gold: number; silver: number; bronze: number };
+  winner: { text: string; weight: number };
+  bars: Array<{ score: number; ratio: number }>;
+  cards: Array<{
+    kind: string; text: string; left: number; right: number; top: number; bottom: number;
+    scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number; lineBoxes: number;
+    className: string; overflowWrap: string; hyphens: string; overflow: string; minHeight: string; resultHook: boolean;
+  }>;
+  winningText: string;
+  arrow: string | null;
+  ownerText: string | null;
+  panelOverflow: string[];
+  resultHeadings: number;
+  resultRegions: number;
+  routeRegions: number;
+  firstHeading: string;
+  history: Box | null;
+  seat: Box | null;
+};
+
+async function readOverLayout(page: Page): Promise<OverMeasure> {
+  return page.evaluate(() => {
+    const box = (el: Element | null): Box => {
+      if (el === null) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const result = document.querySelector<HTMLElement>('[data-result-scene][data-phase="finished"]') ?? document.querySelector<HTMLElement>("[data-result-scene]");
+    const main = document.querySelector<HTMLElement>('main[data-screen="over"]');
+    const header = document.querySelector<HTMLElement>("[data-scene-header]");
+    const podiumEl = result?.querySelector<HTMLElement>("[data-result-podium]") ?? null;
+    const winningEl = result?.querySelector<HTMLElement>("[data-result-winning]") ?? null;
+    const standingsEl = result?.querySelector<HTMLElement>("[data-result-standings]") ?? null;
+    const stepHeight = (medal: string) => result?.querySelector<HTMLElement>(`[data-result-step='${medal}'] [data-result-step-slot]`)?.getBoundingClientRect().height ?? 0;
+    const winnerEl = result?.querySelector<HTMLElement>("[data-result-winner]") ?? null;
+    const bars = [...(result?.querySelectorAll<HTMLElement>("[data-result-row]") ?? [])].map((row) => {
+      const score = Number.parseInt(/\d+/.exec(row.querySelector("[data-score]")?.textContent ?? "")?.[0] ?? "0", 10);
+      const bar = row.querySelector<HTMLElement>("[data-result-bar]");
+      const track = bar?.parentElement ?? null;
+      if (bar === null || track === null) return { score, ratio: -1 };
+      const ratio = track.getBoundingClientRect().width > 0 ? bar.getBoundingClientRect().width / track.getBoundingClientRect().width : 0;
+      return { score, ratio };
+    });
+    const cardHost = winningEl ?? result;
+    const cards = [...(cardHost?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].map((el) => {
+      const b = box(el);
+      const cs = getComputedStyle(el);
+      const textSpan = el.querySelector<HTMLElement>("[data-card-text]");
+      return {
+        kind: el.getAttribute("data-kind") ?? "", text: el.textContent ?? "",
+        left: b.left, right: b.right, top: b.top, bottom: b.bottom,
+        scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+        lineBoxes: textSpan?.getClientRects().length ?? 0,
+        className: el.className, overflowWrap: cs.overflowWrap, hyphens: cs.hyphens, overflow: cs.overflow, minHeight: cs.minHeight,
+        resultHook: el.hasAttribute("data-result-card"),
+      };
+    });
+    const panelOverflow: string[] = [];
+    const panels: Array<[string, HTMLElement | null]> = [["result", result], ["podium", podiumEl], ["winning", winningEl], ["standings", standingsEl], ["main", main], ["header", header]];
+    for (const [name, el] of panels) {
+      if (el === null) continue;
+      if (el.scrollWidth > el.clientWidth + 1) panelOverflow.push(`${name} scrollWidth ${el.scrollWidth} > ${el.clientWidth}`);
+      const b = box(el);
+      if (b.left < -1 || b.right > window.innerWidth + 1) panelOverflow.push(`${name} outside viewport ${b.left.toFixed(1)}..${b.right.toFixed(1)}`);
+    }
+    if (winningEl === null) panelOverflow.push("missing data-result-winning panel");
+    if (standingsEl === null) panelOverflow.push("missing data-result-standings panel");
+    const arrow = winningEl?.querySelector<HTMLElement>("[aria-hidden='true']");
+    return {
+      vw: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      result: box(result), main: box(main), header: box(header), podium: box(podiumEl), winning: box(winningEl), standings: box(standingsEl),
+      stepHeights: { gold: stepHeight("gold"), silver: stepHeight("silver"), bronze: stepHeight("bronze") },
+      winner: { text: winnerEl?.textContent ?? "", weight: winnerEl ? Number.parseFloat(getComputedStyle(winnerEl).fontWeight) : 0 },
+      bars, cards,
+      winningText: winningEl?.textContent ?? "",
+      arrow: arrow?.textContent ?? null,
+      ownerText: winningEl?.querySelector("[data-winner-owner]")?.textContent ?? null,
+      panelOverflow,
+      resultHeadings: result?.querySelectorAll("h1, h2, h3, h4, h5, h6").length ?? 0,
+      resultRegions: result?.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']").length ?? 0,
+      routeRegions: document.querySelectorAll("div[aria-live='polite'].sr-only").length,
+      firstHeading: document.querySelector("h1, h2, h3, h4, h5, h6")?.textContent ?? "",
+      history: document.querySelector('main[data-screen="over"] a[href$="/history"]') ? box(document.querySelector('main[data-screen="over"] a[href$="/history"]')) : null,
+      seat: document.querySelector("a[data-scene-seat]") ? box(document.querySelector("a[data-scene-seat]")) : null,
+    };
+  });
+}
+
+/** #227: the over FINISHED layout predicate; shared by the real page and the planted old-layout/raw-Card controls. */
+function overProblems(m: OverMeasure): string[] {
+  const p: string[] = [];
+  if (m.scrollWidth > m.vw) p.push("sideways page scroll");
+  const sameColumn = (a: Box, b: Box) => Math.abs(a.left - b.left) <= 1 && Math.abs(a.width - b.width) <= 1;
+  if (!(sameColumn(m.result, m.main) && sameColumn(m.header, m.result))) p.push("result and Over not in one shared column");
+  if (m.result.width > 577) p.push(`column ${m.result.width} wider than max-w-xl`);
+  if (Math.abs(m.result.left + m.result.width / 2 - m.vw / 2) > 1.5) p.push("column not centred");
+  if (!(m.podium.bottom <= m.winning.top + 1.5 && m.winning.bottom <= m.standings.top + 1.5 && m.standings.bottom <= m.main.top + 1.5)) p.push("panel order or split layout");
+  if (!(m.stepHeights.gold > m.stepHeights.silver && m.stepHeights.silver > m.stepHeights.bronze)) p.push("podium heights not gold > silver > bronze");
+  if (Math.abs(m.stepHeights.gold - 90) > 1 || Math.abs(m.stepHeights.silver - 66) > 1 || Math.abs(m.stepHeights.bronze - 48) > 1) p.push("podium exact heights");
+  if (!/^Winner: /.test(m.winner.text) || m.winner.weight < 600) p.push("winner line styling");
+  const top = Math.max(0, ...m.bars.map((b) => b.score));
+  for (const b of m.bars) {
+    const expected = top > 0 ? b.score / top : 0;
+    if (Math.abs(b.ratio - expected) > 0.02) p.push(`bar width ${b.ratio} for score ${b.score}/${top}`);
+  }
+  if (m.cards.length !== 2) p.push(`mini card count ${m.cards.length}`);
+  const kinds = m.cards.map((c) => c.kind).sort().join(",");
+  if (kinds !== "green,red") p.push("missing green->red mini cards");
+  if (!m.cards.some((c) => c.kind === "red" && c.resultHook)) p.push("data-result-card missing on red mini card");
+  if (!/Winning card · round \d+/.test(m.winningText)) p.push("winning round label");
+  if (m.arrow !== "→") p.push("green->red arrow");
+  if (!/^Winning card by /.test(m.ownerText ?? "")) p.push("winner owner line");
+  for (const c of m.cards) {
+    if (c.left < m.winning.left - 1 || c.right > m.winning.right + 1 || c.top < m.winning.top - 1 || c.bottom > m.winning.bottom + 1) p.push(`mini card outside panel (${c.kind})`);
+    if (c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1) p.push(`mini card clipped (${c.kind})`);
+    if (c.overflow === "hidden") p.push(`mini card overflow hidden (${c.kind})`);
+    if (c.overflowWrap !== "anywhere" || c.hyphens !== "auto") p.push(`mini card wrap (${c.kind})`);
+    if (!c.text.trim()) p.push(`mini card text missing (${c.kind})`);
+    if (c.className.includes("min-h-[88px]") || c.minHeight === "88px") p.push(`raw full-size card (${c.kind})`);
+  }
+  p.push(...m.panelOverflow);
+  if (m.resultHeadings !== 0) p.push("heading inside ResultScene");
+  if (m.resultRegions !== 0) p.push("live region inside ResultScene");
+  if (m.routeRegions !== 1) p.push(`route live regions ${m.routeRegions}`);
+  if (m.firstHeading !== "Final results") p.push("heading order");
+  for (const [name, b] of [["History", m.history], ["My seat", m.seat]] as const) {
+    if (b === null || b.width < 44 || b.height < 44) p.push(`${name} under 44x44`);
+  }
+  return p;
+}
+
+test("over result scene fits at 390x844 and passes axe in both schemes (#192, #227)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the observed seat to 390x844");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -595,17 +739,28 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   await expect(result).toBeVisible();
   await expect(result).toContainText("The host ended this game");
   await expect(result).not.toContainText("Winner:");
-  await expect(result.locator("[data-result-card], [data-winner-owner], [data-card]")).toHaveCount(0);
+  await expect(result.locator("[data-result-card], [data-winner-owner], [data-card], [data-result-winning]")).toHaveCount(0);
   await expect(ana.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
   expect(await ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal scroll on the over result").toBe(true);
   await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
+  await expect(result.locator("[data-result-podium] [data-result-step]")).toHaveCount(3);
   await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
   await expect(result.locator("[data-result-row] [data-score]")).toHaveCount(3);
-  // #195: ResultScene sits in the same 360 px cell at 390x844, leaving 15 px side gutters, and the strip keeps its 16 px padding.
-  const resultBox = (await result.boundingBox())!;
-  expect(Math.abs(resultBox.width - 360), `over result cell width ${resultBox.width}`).toBeLessThanOrEqual(1);
-  expect(resultBox.x, "over result left gutter").toBeGreaterThanOrEqual(8);
-  expect(390 - (resultBox.x + resultBox.width), "over result right gutter").toBeGreaterThanOrEqual(8);
+  await expect(result.locator("[data-result-standings]")).toContainText(/\d+ rounds? played/);
+  // #227: the result section is no longer the 360 px `.tbl` cell; it and Over's main share one full 390 px column with 16 px padding.
+  const [resultBox, mainBox, padding] = await ana.evaluate(() => {
+    const r = document.querySelector<HTMLElement>('[data-result-scene][data-phase="ended"]')!;
+    const m = document.querySelector<HTMLElement>('main[data-screen="over"]')!;
+    const rb = r.getBoundingClientRect();
+    const mb = m.getBoundingClientRect();
+    const cs = getComputedStyle(r);
+    return [{ x: rb.x, width: rb.width }, { x: mb.x, width: mb.width }, { left: cs.paddingLeft, right: cs.paddingRight }];
+  });
+  expect(await result.evaluate((el) => el.classList.contains("tbl")), "result is not the `.tbl` box").toBe(false);
+  expect(Math.abs(resultBox.x - mainBox.x), "result and Over share a column").toBeLessThanOrEqual(1);
+  expect(Math.abs(resultBox.width - mainBox.width), "result and Over share a width").toBeLessThanOrEqual(1);
+  expect(Math.abs(resultBox.width - 390), `over column width ${resultBox.width}`).toBeLessThanOrEqual(1);
+  expect(padding).toEqual({ left: "16px", right: "16px" });
   await expect(ana.locator("[data-standings-hud]")).toBeVisible();
   const bandLeft = await ana.evaluate(() => document.querySelector<HTMLElement>("[data-standings]")?.getBoundingClientRect().left ?? null);
   expect(bandLeft, "over standings band").not.toBeNull();
@@ -614,6 +769,162 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   const shot = testInfo.outputPath("over-result-390x844.png");
   await ana.screenshot({ path: shot });
   await testInfo.attach("over result scene at 390x844", { path: shot, contentType: "image/png" });
+});
+
+// #227 (LLD 7 sections 7.1a Scene over, 7.2 Over, 11.2 and 11.3): the FINISHED over page at 390x844 and 1280x800 in light
+// and dark: ResultScene and Over in one centred max-w-xl column, podium wrap -> winning-card panel -> standings panel with
+// rounds played -> Over sections, no overflow, gold > silver > bronze heights, proportional bars, wrapped mini cards,
+// 44 px History/My seat targets, no new heading/live region, axe green, screenshots attached, and planted old-layout/raw-Card
+// controls failing the same predicate.
+test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test sets both explicit viewports itself");
+  test.setTimeout(300_000);
+  const pages: Page[] = [page];
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const [ana, sam] = [await device(), await device()];
+  pages.push(ana, sam);
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  const over = async (p: Page): Promise<boolean> => {
+    await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+    return p.locator('[data-screen="over"]').isVisible().catch(() => false);
+  };
+  for (let round = 1; round <= 6; round++) {
+    if (await over(ana)) break;
+    for (const p of pages) await dismissResult(p);
+    const liveScreens = ["hand", "judgeReveal", "judgeWait", "judgingWait", "submitted", "over"];
+    for (const p of pages) {
+      await expect
+        .poll(async () => {
+          for (const name of liveScreens) if (await p.locator(`[data-screen="${name}"]`).isVisible().catch(() => false)) return true;
+          return false;
+        }, { timeout: 30_000 })
+        .toBe(true);
+      if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+      await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+      await p.getByRole("button", { name: /^Play "/ }).click();
+      await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    }
+    let judge: Page | undefined;
+    await expect
+      .poll(async () => {
+        for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+        return false;
+      }, { timeout: 30_000 })
+      .toBe(true);
+    await dismissResult(judge!);
+    const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+    await expect(card).toBeEnabled({ timeout: 30_000 });
+    await card.click();
+    const pick = judge!.getByRole("button", { name: /^Pick "/ });
+    await expect(pick).toBeEnabled({ timeout: 30_000 });
+    await pick.click();
+    await expect(judge!.locator('[data-screen="judgeReveal"]')).toHaveCount(0, { timeout: 30_000 });
+  }
+  await expect(ana.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
+  const result = ana.locator('[data-result-scene][data-phase="finished"]');
+  await expect(result).toBeVisible();
+  await expect(result.locator("[data-result-card]")).toBeVisible();
+  await expect(result.locator("[data-winner-owner]")).toContainText(/^Winning card by /);
+  await expect(ana.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
+  const sizes = [{ width: 390, height: 844 }, { width: 1280, height: 800 }] as const;
+  for (const size of sizes) {
+    await ana.setViewportSize(size);
+    for (const scheme of ["light", "dark"] as const) {
+      await ana.evaluate((theme) => {
+        document.documentElement.dataset["theme"] = theme;
+      }, scheme);
+      await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      const measure = await readOverLayout(ana);
+      expect(overProblems(measure), `over FINISHED ${size.width}x${size.height} ${scheme}`).toEqual([]);
+      const shot = testInfo.outputPath(`over-finished-${scheme}-${size.width}x${size.height}.png`);
+      await ana.screenshot({ path: shot });
+      await testInfo.attach(`over FINISHED ${scheme} ${size.width}x${size.height}`, { path: shot, contentType: "image/png" });
+    }
+    await scan(ana, `#227 over FINISHED ${size.width}x${size.height}`);
+    await expect
+      .poll(() => ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), { timeout: 5_000 })
+      .toBe(true);
+  }
+  // #227 review: inject the 80-code-point worst case into the mini green and red cards in the real browser and require them
+  // to fit the winning panel and wrap (multiple line boxes, no clip/overflow) at both viewports and both schemes.
+  const LONG_GREEN = "G".repeat(80);
+  const LONG_RED = "W".repeat(80);
+  await ana.evaluate(({ green, red }) => {
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-result-winning] [data-card]")];
+    const set = (kind: string, value: string) => {
+      const card = cards.find((c) => c.getAttribute("data-kind") === kind);
+      const span = card?.querySelector<HTMLElement>("[data-card-text]");
+      if (!span) throw new Error(`mini ${kind} card text span missing`);
+      span.textContent = value;
+    };
+    set("green", green);
+    set("red", red);
+    document.documentElement.dataset["theme"] = "light";
+  }, { green: LONG_GREEN, red: LONG_RED });
+  for (const size of sizes) {
+    await ana.setViewportSize(size);
+    for (const scheme of ["light", "dark"] as const) {
+      await ana.evaluate((theme) => {
+        document.documentElement.dataset["theme"] = theme;
+      }, scheme);
+      await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      const measure = await readOverLayout(ana);
+      expect(overProblems(measure), `80-code-point mini cards ${size.width}x${size.height} ${scheme}`).toEqual([]);
+      expect(measure.cards.map((c) => c.text), `mini card texts ${size.width}x${size.height} ${scheme}`).toEqual([LONG_GREEN, LONG_RED]);
+      for (const card of measure.cards) {
+        expect([...card.text].length, `${card.kind} text length`).toBe(80);
+        expect(card.scrollWidth, `${card.kind} horizontal clip`).toBeLessThanOrEqual(card.clientWidth + 1);
+        expect(card.scrollHeight, `${card.kind} vertical clip`).toBeLessThanOrEqual(card.clientHeight + 1);
+        expect(card.lineBoxes, `${card.kind} wraps to multiple line boxes`).toBeGreaterThan(1);
+      }
+    }
+  }
+  // Planted old-layout control: put ResultScene back beside the screen in a 360 px side column; the same predicate fails.
+  await ana.setViewportSize({ width: 390, height: 844 });
+  await ana.evaluate(() => {
+    document.documentElement.dataset["theme"] = "light";
+    const root = document.querySelector<HTMLElement>("[data-table-scene]")!;
+    const result = document.querySelector<HTMLElement>('[data-result-scene][data-phase="finished"]')!;
+    const header = document.querySelector<HTMLElement>("[data-scene-header]")!;
+    const wrap = document.querySelector<HTMLElement>("[data-screen-wrap]")!;
+    root.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) 360px;max-width:none;";
+    header.style.cssText = "grid-column:1 / -1;grid-row:1;";
+    result.style.cssText = "grid-column:2;grid-row:2;width:360px;padding:0;";
+    wrap.style.cssText = "grid-column:1;grid-row:2;";
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual(expect.arrayContaining(["result and Over not in one shared column", "panel order or split layout"]));
+  // Planted raw Card control: append a full-size confirmation Card in the winning panel; the same predicate fails.
+  await ana.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("[data-table-scene]")!;
+    const result = document.querySelector<HTMLElement>('[data-result-scene][data-phase="finished"]')!;
+    const header = document.querySelector<HTMLElement>("[data-scene-header]")!;
+    const wrap = document.querySelector<HTMLElement>("[data-screen-wrap]")!;
+    for (const el of [root, result, header, wrap]) el.style.cssText = "";
+    const raw = document.createElement("div");
+    raw.setAttribute("data-card", "");
+    raw.setAttribute("data-kind", "red");
+    raw.setAttribute("data-planted", "");
+    raw.className = "min-h-[88px] p-4";
+    raw.textContent = "raw";
+    document.querySelector("[data-result-winning]")!.appendChild(raw);
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const plantedRaw = overProblems(await readOverLayout(ana));
+  expect(plantedRaw).toEqual(expect.arrayContaining(["mini card count 3", "raw full-size card (red)"]));
+  await ana.evaluate(() => {
+    document.querySelector("[data-planted]")?.remove();
+    delete document.documentElement.dataset["theme"];
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual([]);
 });
 
 test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, the one-line green copy, screenshots and axe", async ({ page, device }, testInfo) => {
@@ -1506,20 +1817,22 @@ test("submitted own play is face-up with a Yours tag at 390x844 for N=10 compact
   await assertSubmittedOwnPlayAt390x844(page, device, 10, testInfo);
 });
 
-// #198 (LLD 7 sections 7.1a, 9.1 and 11.3): the winning result card at 390x844 after a real judge pick renders the full
-// 80-codepoint winning word wrapped inside its density-specific box, centred on the pool on both axes, clear of every seat
-// and inside the table box. A normal-motion run records the 500 ms translateY winnerLift WAAPI call on [data-result-card]
-// itself (the round doc arrives after the raised view in this real flow); then reduced motion settles the table for the
-// geometry reads, the wide/emoji and ordinary multi-word text controls, light/dark 390x844 viewport and card close-up
-// screenshots for the slice-gate human eye check (no pixel-diff gate) and axe in both schemes. Written red at the base
-// (the old left-aligned 56x80 clamped card clips the text, sits off-centre and overlaps a seat); Chromium is the slice gate.
+// #226 (LLD 7 sections 7.1a, 9.1 and 11.3; #198 superseded): a real judge pick at 390x844 (N=4 full, N=6 compact) and
+// on the desktop project renders the round result frame: the gold-framed tilted lifted winning card wrapping the full
+// 80-codepoint word unclipped, the paired green card, the owner caption, the 7 coloured 6 px sparkles (motion-layer nodes
+// removed after the result step; static in the result DOM under reduced motion with zero WAAPI calls), the winner's +1
+// bubble/lifted gold tile and the judge's judged state, all inside the table box and clear of every seat. Light/dark
+// viewport and group close-up screenshots attach for the eye check and axe passes in both schemes.
 const LONG_WINNER_WORD = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
 const LONG_WINNER_TOKENS = Array.from({ length: 10 }, () => LONG_WINNER_WORD);
 const WIDE_WINNER_WORD = "😀".repeat(80);
 const ORDINARY_WINNER_WORD = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
+const BURST_COLOURS = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"] as const;
+type BurstRecord = { width: string; height: string; className: string; text: string | null; attrs: string[]; inLayer: boolean };
 
-async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo, viewport: { width: number; height: number } | null): Promise<void> {
   expect(LONG_WINNER_WORD.length).toBe(80);
+  const label = `${n} at ${viewport ? `${viewport.width}x${viewport.height}` : "desktop"}`;
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
@@ -1530,7 +1843,7 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
     others.push(p);
   }
   const pages = [page, ...others];
-  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  if (viewport) for (const p of pages) await p.setViewportSize(viewport);
   await expectPlayers(page, ["Maya", ...names]);
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of pages) await writeLongCards(p, LONG_WINNER_TOKENS);
@@ -1556,10 +1869,14 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
   await card.click();
   const pick = judge!.getByRole("button", { name: /^Pick "/ });
   await expect(pick).toBeEnabled({ timeout: 30_000 });
-  // Record the normal-motion WAAPI calls whose target is the winning card; the lift is the 500 ms translateY tween.
+  // Record the winnerLift WAAPI calls on the card and every motion-layer sparkle node added when the result plays.
   await judge!.evaluate(() => {
-    const w = window as unknown as { __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }> };
+    const w = window as unknown as {
+      __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }>;
+      __dcBursts?: BurstRecord[];
+    };
     w.__dcLifts = [];
+    w.__dcBursts = [];
     const proto = Element.prototype as unknown as { animate: (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) => Animation };
     const original = proto.animate;
     proto.animate = function (this: Element, keyframes, options) {
@@ -1573,21 +1890,63 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
       }
       return original.call(this, keyframes, options);
     };
+    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((node) => {
+      if (!(node instanceof Element)) return;
+      if (node.getAttribute("data-motion") !== "winner-burst") return;
+      const el = node as HTMLElement;
+      w.__dcBursts!.push({
+        width: el.style.width, height: el.style.height, className: el.className, text: el.textContent,
+        attrs: el.getAttributeNames(), inLayer: el.closest("[aria-hidden='true']")?.hasAttribute("data-motion-layer") ?? false,
+      });
+    }))).observe(document, { childList: true, subtree: true });
   });
   await pick.click();
   const winner = judge!.locator("[data-result-card]");
   await expect(winner).toBeVisible({ timeout: 30_000 });
+  await expect(winner).toContainText(LONG_WINNER_WORD, { timeout: 30_000 });
   await expect.poll(async () => judge!.evaluate(() => (window as unknown as { __dcLifts?: Array<{ attr: string | null }> }).__dcLifts?.length ?? 0), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   const lifts = await judge!.evaluate(() => (window as unknown as { __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }> }).__dcLifts ?? []);
-  expect(lifts, `N=${n} winnerLift calls`).toHaveLength(1);
+  expect(lifts, `${label} winnerLift calls`).toHaveLength(1);
   const lift = lifts[0]!;
-  expect(lift.attr, `N=${n} winnerLift target`).toBe(await winner.getAttribute("data-result-card"));
-  expect(lift.duration, `N=${n} winnerLift duration`).toBe(500);
+  expect(lift.attr, `${label} winnerLift target`).toBe(await winner.getAttribute("data-result-card"));
+  expect(lift.duration, `${label} winnerLift duration`).toBe(500);
   const transforms = lift.keyframes.map((frame) => String(frame["transform"] ?? ""));
-  expect(transforms[0], `N=${n} winnerLift translateY start`).toContain("translateY");
-  expect(transforms.at(-1), `N=${n} winnerLift translateY end`).toContain("translateY(0)");
-  await expect(winner).toContainText(LONG_WINNER_WORD);
-  for (const p of pages) await dismissResult(p);
+  // The mock-like frame on the felt: framed/tilted/hard-shadowed card derived from RESULT_LAYOUT, paired green, owner
+  // caption and seat states.
+  const density = n < 6 ? "full" : "compact";
+  const layout = RESULT_LAYOUT[density];
+  expect(transforms[0], `${label} winnerLift composed start`).toBe(`translateY(${28 - layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg) scale(0.92)`);
+  expect(transforms.at(-1) ?? "", `${label} winnerLift composed end`).toBe(`translateY(-${layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg) scale(1)`);
+  expect(transforms.at(-1) ?? "", `${label} winnerLift end contains inline tilt/lift`).toContain(`translateY(-${layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg)`);
+  expect((await winner.getAttribute("class")) ?? "", `${label} card gold token`).toContain("bg-result-gold");
+  const cardStyle = await winner.evaluate((el) => ({ transform: el.style.transform, padding: el.style.padding, boxShadow: el.style.boxShadow }));
+  expect(cardStyle.transform, `${label} card tilt/lift from layout`).toContain(`translateY(-${layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg)`);
+  expect(cardStyle.padding, `${label} card frame from layout`).toBe(`${layout.card.framePx}px`);
+  expect(cardStyle.boxShadow, `${label} card shadow from layout`).toContain(`0 ${layout.card.shadowPx}px 0`);
+  const green = judge!.locator("[data-result-green]");
+  await expect(green).toHaveCount(1);
+  await expect(green).toBeVisible();
+  const owner = judge!.locator("[data-result-owner]");
+  await expect(owner).toHaveCount(1);
+  await expect(owner).toBeVisible();
+  await expect(owner).toContainText(/ played this$/);
+  await expect(judge!.locator("[data-result-sparkle]")).toHaveCount(0);
+  const winnerSeat = judge!.locator("[data-seat-result='winner']");
+  await expect(winnerSeat).toHaveCount(1);
+  const winnerPlus = winnerSeat.locator("[data-seat-bubble='plus']");
+  await expect(winnerPlus).toHaveCount(1);
+  await expect(winnerPlus).toHaveText("+1");
+  await expect(winnerPlus).toHaveAttribute("aria-hidden", "true");
+  const winnerTileClass = (await winnerSeat.locator("[data-seat-tile]").getAttribute("class")) ?? "";
+  expect(winnerTileClass, `${label} winner tile gold`).toContain("bg-result-gold");
+  expect(winnerTileClass, `${label} winner tile lift`).toContain("-translate-y-1");
+  const judgedSeat = judge!.locator("[data-seat-result='judged']");
+  await expect(judgedSeat).toHaveCount(1);
+  const judgedBubble = judgedSeat.locator("[data-seat-bubble='judged']");
+  await expect(judgedBubble).toHaveText("judged");
+  await expect(judgedBubble).toHaveAttribute("aria-hidden", "true");
+  // #226 review: switch reduced motion and capture the static result frame before dismissing toasts sequentially, so this
+  // read cannot race the #241 3 s result lifetime; the toasts are dismissed in parallel afterwards.
   await judge!.emulateMedia({ reducedMotion: "reduce" });
   await settled(judge!);
   await judge!.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
@@ -1598,9 +1957,11 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
     };
     const cardEl = document.querySelector<HTMLElement>("[data-result-card]");
     const spanEl = cardEl?.querySelector<HTMLElement>("span") ?? null;
-    const poolEl = document.querySelector<HTMLElement>("[data-area='pool']");
+    const groupEl = document.querySelector<HTMLElement>("[data-result-group]");
+    const greenEl = document.querySelector<HTMLElement>("[data-result-green]");
+    const ownerEl = document.querySelector<HTMLElement>("[data-result-owner]");
     const feltEl = document.querySelector<HTMLElement>("[data-felt]");
-    if (cardEl === null || spanEl === null || poolEl === null || feltEl === null) return null;
+    if (cardEl === null || spanEl === null || groupEl === null || greenEl === null || ownerEl === null || feltEl === null) return null;
     const cs = getComputedStyle(cardEl);
     const ss = getComputedStyle(spanEl);
     return {
@@ -1617,44 +1978,93 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
       },
       cardWrap: cs.overflowWrap,
       cardOverflow: cs.overflow,
-      pool: box(poolEl),
+      group: box(groupEl),
+      green: box(greenEl),
+      owner: box(ownerEl),
+      sparkles: [...document.querySelectorAll<HTMLElement>("[data-result-sparkle]")].map((el) => ({ box: box(el), width: el.style.width, height: el.style.height, className: el.className, ariaHidden: el.getAttribute("aria-hidden") })),
+      bubbles: [...document.querySelectorAll<HTMLElement>("[data-seat-bubble]")].map((el) => ({ kind: el.getAttribute("data-seat-bubble"), box: box(el), seat: box(el.closest("[data-seat-id]")!), ariaHidden: el.getAttribute("aria-hidden") })),
       felt: box(feltEl),
       seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
     };
   });
-  expect(read, `N=${n} winning result card present`).not.toBeNull();
+  await Promise.all(pages.map((p) => dismissResult(p)));
+  expect(read, `${label} round result frame present`).not.toBeNull();
   const r = read!;
-  expect(r.text, `N=${n} full winning text`).toBe(LONG_WINNER_WORD);
-  expect(r.span.wrap, `N=${n} span overflow-wrap`).toBe("anywhere");
-  expect(r.span.wordBreak, `N=${n} span word-break normal`).toBe("normal");
-  expect(r.cardWrap, `N=${n} card overflow-wrap`).toBe("anywhere");
-  expect(r.cardOverflow, `N=${n} card overflow`).not.toBe("hidden");
-  const centre = (b: { left: number; top: number; right: number; bottom: number }) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
-  const cc = centre(r.card.box);
-  const pc = centre(r.pool);
-  const fc = centre(r.felt);
-  expect(Math.abs(cc.x - pc.x), `N=${n} result card centred on pool x`).toBeLessThanOrEqual(1);
-  expect(Math.abs(cc.y - pc.y), `N=${n} result card centred on pool y`).toBeLessThanOrEqual(1);
-  expect(Math.abs(cc.x - fc.x), `N=${n} result card centred on table x`).toBeLessThanOrEqual(1);
-  expect(r.card.clip.scrollWidth, `N=${n} card width clip`).toBeLessThanOrEqual(r.card.clip.clientWidth);
-  expect(r.card.clip.scrollHeight, `N=${n} card height clip`).toBeLessThanOrEqual(r.card.clip.clientHeight);
-  expect(r.span.clip.scrollWidth, `N=${n} span width clip`).toBeLessThanOrEqual(r.span.clip.clientWidth);
-  expect(r.span.clip.scrollHeight, `N=${n} span height clip`).toBeLessThanOrEqual(r.span.clip.clientHeight);
-  expect(r.seats, `N=${n} seats measured`).toHaveLength(n);
+  expect(r.text, `${label} full winning text`).toBe(LONG_WINNER_WORD);
+  expect(r.span.wrap, `${label} span overflow-wrap`).toBe("anywhere");
+  expect(r.span.wordBreak, `${label} span word-break normal`).toBe("normal");
+  expect(r.cardWrap, `${label} card overflow-wrap`).toBe("anywhere");
+  expect(r.cardOverflow, `${label} card overflow`).not.toBe("hidden");
   const overlaps = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) =>
     a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-  for (const [i, seat] of r.seats.entries()) expect(overlaps(r.card.box, seat), `N=${n} result card clears seat ${i}`).toBe(false);
-  expect(r.card.box.left, `N=${n} result card inside table box left`).toBeGreaterThanOrEqual(r.felt.left - 1);
-  expect(r.card.box.top, `N=${n} result card inside table box top`).toBeGreaterThanOrEqual(r.felt.top - 1);
-  expect(r.card.box.right, `N=${n} result card inside table box right`).toBeLessThanOrEqual(r.felt.right + 1);
-  expect(r.card.box.bottom, `N=${n} result card inside table box bottom`).toBeLessThanOrEqual(r.felt.bottom + 1);
-  expect(r.card.box.left, `N=${n} result card inside pool left`).toBeGreaterThanOrEqual(r.pool.left - 1);
-  expect(r.card.box.top, `N=${n} result card inside pool top`).toBeGreaterThanOrEqual(r.pool.top - 1);
-  expect(r.card.box.right, `N=${n} result card inside pool right`).toBeLessThanOrEqual(r.pool.right + 1);
-  expect(r.card.box.bottom, `N=${n} result card inside pool bottom`).toBeLessThanOrEqual(r.pool.bottom + 1);
+  const inside = (inner: { left: number; top: number; right: number; bottom: number }, outer: { left: number; top: number; right: number; bottom: number }) =>
+    inner.left >= outer.left - 1 && inner.top >= outer.top - 1 && inner.right <= outer.right + 1 && inner.bottom <= outer.bottom + 1;
+  expect(r.seats, `${label} seats measured`).toHaveLength(n);
+  expect(r.card.clip.scrollWidth, `${label} card width clip`).toBeLessThanOrEqual(r.card.clip.clientWidth);
+  expect(r.card.clip.scrollHeight, `${label} card height clip`).toBeLessThanOrEqual(r.card.clip.clientHeight);
+  expect(r.span.clip.scrollWidth, `${label} span width clip`).toBeLessThanOrEqual(r.span.clip.clientWidth);
+  expect(r.span.clip.scrollHeight, `${label} span height clip`).toBeLessThanOrEqual(r.span.clip.clientHeight);
+  expect(inside(r.card.box, r.felt), `${label} card inside table box`).toBe(true);
+  expect(inside(r.group, r.felt), `${label} result group inside table box`).toBe(true);
+  expect(inside(r.green, r.felt), `${label} paired green inside table box`).toBe(true);
+  expect(inside(r.owner, r.felt), `${label} owner caption inside table box`).toBe(true);
+  expect(Math.abs((r.group.left + r.group.right) / 2 - (r.felt.left + r.felt.right) / 2), `${label} group centred on table x`).toBeLessThanOrEqual(1);
+  const gapOf = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) =>
+    Math.max(Math.max(b.left - a.right, a.left - b.right), Math.max(b.top - a.bottom, a.top - b.bottom));
+  for (const [name, rect] of [["card", r.card.box], ["green", r.green], ["owner", r.owner]] as const) {
+    for (const [i, seat] of r.seats.entries()) {
+      expect(overlaps(rect, seat), `${label} ${name} clears seat ${i}`).toBe(false);
+      expect(gapOf(rect, seat), `${label} ${name} seat ${i} real clearance`).toBeGreaterThanOrEqual(1);
+    }
+  }
+  // Seat result bubbles (+1 and judged) stay inside their own seat and the table box, clear of the result frame pieces.
+  expect(r.bubbles.map((b) => b.kind).sort(), `${label} bubble kinds`).toEqual(["judged", "plus"]);
+  const bubblePieces = [r.card.box, r.green, r.owner, r.group];
+  for (const b of r.bubbles) {
+    expect(b.ariaHidden, `${label} ${b.kind} bubble aria-hidden`).toBe("true");
+    expect(inside(b.box, r.felt), `${label} ${b.kind} bubble inside table box`).toBe(true);
+    expect(inside(b.box, b.seat), `${label} ${b.kind} bubble inside own seat`).toBe(true);
+    for (const piece of bubblePieces) expect(overlaps(b.box, piece), `${label} ${b.kind} bubble clears result frame`).toBe(false);
+    for (const seat of r.seats) if (!inside(b.box, seat)) expect(overlaps(b.box, seat), `${label} ${b.kind} bubble clears other seats`).toBe(false);
+  }
+  // Reduced motion draws the 7 static coloured 6 px sparkles in the result DOM with no motion-layer burst nodes.
+  expect(r.sparkles, `${label} static sparkles`).toHaveLength(7);
+  const seenColours = new Set<string>();
+  for (const sp of r.sparkles) {
+    expect(sp.width, `${label} sparkle width`).toBe("6px");
+    expect(sp.height, `${label} sparkle height`).toBe("6px");
+    expect(sp.ariaHidden, `${label} sparkle aria-hidden`).toBe("true");
+    const found = BURST_COLOURS.filter((c) => sp.className.split(/\s+/).includes(c));
+    expect(found, `${label} sparkle colour`).toHaveLength(1);
+    seenColours.add(found[0]!);
+    expect(inside(sp.box, r.felt), `${label} sparkle inside table box`).toBe(true);
+    for (const [i, seat] of r.seats.entries()) {
+      expect(overlaps(sp.box, seat), `${label} sparkle clears seat ${i}`).toBe(false);
+      expect(gapOf(sp.box, seat), `${label} sparkle seat ${i} real clearance`).toBeGreaterThanOrEqual(1);
+    }
+    const sx = (sp.box.left + sp.box.right) / 2;
+    const sy = (sp.box.top + sp.box.bottom) / 2;
+    const shared = RESULT_SPARKLES[r.sparkles.indexOf(sp)]!;
+    expect(Math.abs(sx - (r.card.box.left + (shared.leftPct / 100) * r.card.box.width)), `${label} sparkle ${r.sparkles.indexOf(sp)} static x matches card-box contract`).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(sy - (r.card.box.top + (shared.topPct / 100) * r.card.box.height)), `${label} sparkle ${r.sparkles.indexOf(sp)} static y matches card-box contract`).toBeLessThanOrEqual(1.5);
+  }
+  expect([...seenColours].sort(), `${label} all four colours`).toEqual(["bg-card-green", "bg-card-red", "bg-result-gold", "bg-sparkle-blue"]);
+  await expect(judge!.locator("[data-motion='winner-burst'], [data-flight]")).toHaveCount(0, { timeout: 5000 });
+  const bursts = await judge!.evaluate(() => (window as unknown as { __dcBursts?: BurstRecord[] }).__dcBursts ?? []);
+  expect(bursts, `${label} motion-layer burst nodes`).toHaveLength(7);
+  const burstColours = new Set<string>();
+  for (const b of bursts) {
+    expect([b.width, b.height], `${label} burst size`).toEqual(["6px", "6px"]);
+    expect(b.text, `${label} burst text`).toBe("");
+    expect(b.inLayer, `${label} burst on aria-hidden layer`).toBe(true);
+    expect(b.attrs.filter((a) => /seat|player|owner|submission|card/i.test(a)), `${label} burst attrs`).toEqual([]);
+    const found = BURST_COLOURS.filter((c) => b.className.split(/\s+/).includes(c));
+    expect(found, `${label} burst colour`).toHaveLength(1);
+    burstColours.add(found[0]!);
+  }
+  expect([...burstColours].sort(), `${label} burst colours`).toEqual(["bg-card-green", "bg-card-red", "bg-result-gold", "bg-sparkle-blue"]);
   // #198 review controls: swap only the span text to the allowed wide/emoji and ordinary multi-word cases and measure the
-  // real box. The emoji case must not clip/spill; ordinary words stay whole (word-break normal, no break-all) with
-  // overflow-wrap:anywhere kept. Restore the real winning text before screenshots and axe.
+  // real box. Restore the real winning text before screenshots and axe.
   const control = (text: string) =>
     judge!.evaluate((value) => {
       const box = (el: Element) => {
@@ -1681,43 +2091,33 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
         text: spanEl.textContent ?? "",
         wrap: ss.overflowWrap,
         wordBreak: ss.wordBreak,
-        card: {
-          scrollWidth: cardEl.scrollWidth,
-          clientWidth: cardEl.clientWidth,
-          scrollHeight: cardEl.scrollHeight,
-          clientHeight: cardEl.clientHeight,
-        },
-        span: {
-          scrollWidth: spanEl.scrollWidth,
-          clientWidth: spanEl.clientWidth,
-          scrollHeight: spanEl.scrollHeight,
-          clientHeight: spanEl.clientHeight,
-        },
+        card: { scrollWidth: cardEl.scrollWidth, clientWidth: cardEl.clientWidth, scrollHeight: cardEl.scrollHeight, clientHeight: cardEl.clientHeight },
+        span: { scrollWidth: spanEl.scrollWidth, clientWidth: spanEl.clientWidth, scrollHeight: spanEl.scrollHeight, clientHeight: spanEl.clientHeight },
         cardBox: box(cardEl),
         spanBox: box(spanEl),
         wordRects,
       };
     }, text);
   const emoji = await control(WIDE_WINNER_WORD);
-  expect(emoji, `N=${n} emoji control present`).not.toBeNull();
+  expect(emoji, `${label} emoji control present`).not.toBeNull();
   expect(emoji!.text).toBe(WIDE_WINNER_WORD);
-  expect(emoji!.wrap, `N=${n} emoji overflow-wrap`).toBe("anywhere");
-  expect(emoji!.card.scrollWidth, `N=${n} emoji card width clip`).toBeLessThanOrEqual(emoji!.card.clientWidth);
-  expect(emoji!.card.scrollHeight, `N=${n} emoji card height clip`).toBeLessThanOrEqual(emoji!.card.clientHeight);
-  expect(emoji!.span.scrollWidth, `N=${n} emoji span width clip`).toBeLessThanOrEqual(emoji!.span.clientWidth);
-  expect(emoji!.spanBox.left, `N=${n} emoji span inside card left`).toBeGreaterThanOrEqual(emoji!.cardBox.left);
-  expect(emoji!.spanBox.right, `N=${n} emoji span inside card right`).toBeLessThanOrEqual(emoji!.cardBox.right);
-  expect(emoji!.spanBox.top, `N=${n} emoji span inside card top`).toBeGreaterThanOrEqual(emoji!.cardBox.top);
-  expect(emoji!.spanBox.bottom, `N=${n} emoji span inside card bottom`).toBeLessThanOrEqual(emoji!.cardBox.bottom);
+  expect(emoji!.wrap, `${label} emoji overflow-wrap`).toBe("anywhere");
+  expect(emoji!.card.scrollWidth, `${label} emoji card width clip`).toBeLessThanOrEqual(emoji!.card.clientWidth);
+  expect(emoji!.card.scrollHeight, `${label} emoji card height clip`).toBeLessThanOrEqual(emoji!.card.clientHeight);
+  expect(emoji!.span.scrollWidth, `${label} emoji span width clip`).toBeLessThanOrEqual(emoji!.span.clientWidth);
+  expect(emoji!.spanBox.left, `${label} emoji span inside card left`).toBeGreaterThanOrEqual(emoji!.cardBox.left);
+  expect(emoji!.spanBox.right, `${label} emoji span inside card right`).toBeLessThanOrEqual(emoji!.cardBox.right);
+  expect(emoji!.spanBox.top, `${label} emoji span inside card top`).toBeGreaterThanOrEqual(emoji!.cardBox.top);
+  expect(emoji!.spanBox.bottom, `${label} emoji span inside card bottom`).toBeLessThanOrEqual(emoji!.cardBox.bottom);
   const ordinary = await control(ORDINARY_WINNER_WORD);
-  expect(ordinary, `N=${n} ordinary control present`).not.toBeNull();
+  expect(ordinary, `${label} ordinary control present`).not.toBeNull();
   expect(ordinary!.text).toBe(ORDINARY_WINNER_WORD);
-  expect(ordinary!.wrap, `N=${n} ordinary overflow-wrap`).toBe("anywhere");
-  expect(ordinary!.wordBreak, `N=${n} ordinary word-break normal`).toBe("normal");
-  expect(ordinary!.wordRects.every((count) => count === 1), `N=${n} ordinary words stay whole`).toBe(true);
-  expect(ordinary!.card.scrollWidth, `N=${n} ordinary card width clip`).toBeLessThanOrEqual(ordinary!.card.clientWidth);
-  expect(ordinary!.card.scrollHeight, `N=${n} ordinary card height clip`).toBeLessThanOrEqual(ordinary!.card.clientHeight);
-  expect(ordinary!.span.scrollWidth, `N=${n} ordinary span width clip`).toBeLessThanOrEqual(ordinary!.span.clientWidth);
+  expect(ordinary!.wrap, `${label} ordinary overflow-wrap`).toBe("anywhere");
+  expect(ordinary!.wordBreak, `${label} ordinary word-break normal`).toBe("normal");
+  expect(ordinary!.wordRects.every((count) => count === 1), `${label} ordinary words stay whole`).toBe(true);
+  expect(ordinary!.card.scrollWidth, `${label} ordinary card width clip`).toBeLessThanOrEqual(ordinary!.card.clientWidth);
+  expect(ordinary!.card.scrollHeight, `${label} ordinary card height clip`).toBeLessThanOrEqual(ordinary!.card.clientHeight);
+  expect(ordinary!.span.scrollWidth, `${label} ordinary span width clip`).toBeLessThanOrEqual(ordinary!.span.clientWidth);
   await judge!.evaluate((value) => {
     const spanEl = document.querySelector<HTMLElement>("[data-result-card] span");
     if (spanEl !== null) spanEl.textContent = value;
@@ -1725,29 +2125,43 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
   await expect(winner).toContainText(LONG_WINNER_WORD);
   for (const scheme of ["light", "dark"] as const) {
     await judge!.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const shot = testInfo.outputPath(`winning-card-${n}-${scheme}-390x844.png`);
+    const shot = testInfo.outputPath(`round-result-${n}-${scheme}-${viewport ? `${viewport.width}x${viewport.height}` : "desktop"}.png`);
     await judge!.screenshot({ path: shot });
-    await testInfo.attach(`winning result card ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-    const closeup = testInfo.outputPath(`winning-card-${n}-${scheme}-closeup.png`);
-    await winner.screenshot({ path: closeup });
-    await testInfo.attach(`winning result card ${n} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
+    await testInfo.attach(`round result frame ${label} ${scheme}`, { path: shot, contentType: "image/png" });
+    const closeup = testInfo.outputPath(`round-result-${n}-${scheme}-closeup.png`);
+    await judge!.locator("[data-result-group]").screenshot({ path: closeup });
+    await testInfo.attach(`round result frame ${label} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
   }
   await judge!.evaluate(() => { delete document.documentElement.dataset["theme"]; });
-  await scan(judge!, `winning result card N=${n} at 390x844`);
+  await scan(judge!, `round result frame ${label}`);
 }
 
-test("winning result card is centred, wrapped and clear of seats at 390x844 for N=4 full with lift, screenshots and axe (#198)", async ({ page, device }, testInfo) => {
+test("round result frame at 390x844 for N=4 full with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertWinningCardAt390x844(page, device, 4, testInfo);
+  await assertRoundResultFrame(page, device, 4, testInfo, { width: 390, height: 844 });
 });
 
-test("winning result card is centred, wrapped and clear of seats at 390x844 for N=6 compact with lift, screenshots and axe (#198)", async ({ page, device }, testInfo) => {
+test("round result frame at 390x844 for N=6 compact with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertWinningCardAt390x844(page, device, 6, testInfo);
+  await assertRoundResultFrame(page, device, 6, testInfo, { width: 390, height: 844 });
+});
+
+test("round result frame at 360x640 for N=3 full checks 2 px clearances in the browser with bubbles, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins the layout box to 360 px");
+  test.slow();
+  test.setTimeout(300_000);
+  await assertRoundResultFrame(page, device, 3, testInfo, { width: 360, height: 640 });
+});
+
+test("round result frame on the desktop project at N=4 with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "desktop 1280x720 project viewport");
+  test.slow();
+  test.setTimeout(300_000);
+  await assertRoundResultFrame(page, device, 4, testInfo, null);
 });
 
 // #212 AV2 (LLD 7 section 7.1a): the six avatar shapes, rendered by the real `Avatar` into the running app page at both tile

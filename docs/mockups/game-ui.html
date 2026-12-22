@@ -438,6 +438,51 @@
   @media (prefers-reduced-motion: no-preference) {
     .phone { transition: box-shadow .2s ease; }
   }
+
+  /* Hand wrap design (#221): 144 px compact cards in wrapping rows, no sideways scroll. */
+  .hframe { position:relative; display:flex; flex-direction:column; max-width:100%; background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:18px; overflow:hidden; font-size:16px; line-height:1.35; }
+  .hframe.f390 { width:390px; height:844px; border-radius:46px; }
+  .hframe.f844 { width:844px; height:390px; border-radius:14px; }
+  .hframe.f1280 { width:1280px; height:720px; border-radius:14px; }
+  .hframe-head { flex:none; padding:6px 16px; display:flex; align-items:baseline; justify-content:space-between; gap:8px; border-bottom:1px solid var(--line); }
+  .hframe-head b { font-size:17px; } .hframe-head span { font-size:12px; color:var(--muted); }
+  .hframe-hud { flex:none; display:flex; gap:10px; padding:6px 16px; background:var(--soft); border-bottom:1px solid var(--line); font:700 11px ui-monospace, Menlo, monospace; color:var(--muted); letter-spacing:.04em; }
+  .hframe-hud b { color:var(--text); font-size:13px; }
+  .hframe-main { flex:1; min-height:0; display:flex; }
+  .hframe-screen { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  .hframe.f1280 .hframe-screen { max-width:576px; padding:0 16px; }
+  .hframe-scroll { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding:12px 16px; display:flex; flex-direction:column; gap:10px; }
+  .hframe.f844 .hframe-scroll { padding:6px 4px; gap:4px; }
+  .hframe-table { flex:none; width:360px; height:360px; margin:12px 16px 0 0; border-radius:50%; background:var(--green); color:#fff; display:grid; place-items:center; font:700 13px ui-monospace, Menlo, monospace; text-align:center; box-shadow: inset 0 0 0 4px rgba(0,0,0,.25); align-self:flex-start; }
+  .hframe.f844 .hframe-table { width:328px; height:328px; margin:0 8px 0 0; }
+  .hframe-table.portrait { width:100%; height:280px; margin:0; align-self:stretch; }
+  .hgreen-line { font-size:15px; font-weight:600; }
+  .hhand-head { display:flex; justify-content:space-between; align-items:baseline; }
+  .hhand-head b { font-size:16px; } .hhand-head span { font-size:12px; color:var(--muted); }
+  .handwrap { display:flex; flex-wrap:wrap; gap:12px 8px; padding:12px 6px 8px; }
+  .hcard { flex:none; width:144px; min-height:44px; margin:0; border:0; border-radius:8px; background:var(--red); color:#fff; padding:4px 12px; font:550 18px/1.3 ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif; text-align:left; white-space:normal; overflow-wrap:anywhere; hyphens:auto; display:flex; flex-direction:column; justify-content:center; cursor:pointer; }
+  .hcard.sel { transform:translateY(-4px); outline:3px solid var(--focus); outline-offset:2px; }
+  .hframe-confirm { flex:none; border-top:1px solid var(--line); background:var(--surface); padding:10px 16px max(12px, env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; }
+  .hframe.f844 .hframe-confirm { padding:6px 4px; gap:4px; }
+  .hpitch { display:flex; flex-direction:column; gap:4px; }
+  .hpitch-line { display:flex; align-items:baseline; gap:8px; font-size:13px; font-weight:650; }
+  .hpitch-line span { flex:1; } .hpitch-line em { font:700 11px ui-monospace, Menlo, monospace; color:var(--muted); font-style:normal; }
+  .hpitch input { width:100%; min-height:44px; border:1px solid var(--muted); border-radius:8px; background:var(--bg); color:var(--text); padding:8px 12px; font:inherit; font-size:15px; }
+  .hpitch-hint { font-size:13px; color:var(--muted); }
+  .hframe.f844 .hpitch { flex-direction:row; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+  .hframe.f844 .hpitch-line { flex:0 0 auto; } .hframe.f844 .hpitch-line span { flex:none; }
+  .hframe.f844 .hpitch input { flex:1 1 140px; min-width:0; }
+  .hframe.f844 .hpitch-hint { display:none; }
+  .hplay { width:100%; min-height:44px; border:0; border-radius:10px; background:var(--ink); color:var(--ink-text); font:650 16px ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif; padding:8px 14px; text-align:center; overflow-wrap:anywhere; }
+  .handfig.wide { grid-column:1 / -1; width:100%; max-width:none; }
+  .handfig.wide .hframe { margin:0 auto; }
+  body.solo { padding:0; background:var(--surface); }
+  body.solo .page-head, body.solo .legend { display:none; }
+  body.solo main { max-width:none; padding-top:0 !important; }
+  body.solo .grid, body.solo .group { display:block; margin:0; padding:0; }
+  body.solo figure.mock { width:auto; max-width:none; margin:0; }
+  body.solo figure.mock figcaption { padding:10px 16px; margin-top:0; }
+
 </style>
 </head>
 <body>
@@ -879,43 +924,213 @@
   <div class="grid">
 
     <!-- ============ HAND ============ -->
-    <figure class="mock" id="hand">
-      <div class="phone">
-        <div class="statusbar"><span>9:41</span><span class="right">
-          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
-          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
-          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
-        </span></div>
-        <div class="appbar">
-          <span class="title">Round 4 <small>Maya is judging</small></span>
-          <span class="chip live"><span class="dot"></span>Live</span>
-        </div>
-        <div class="body tight">
-          <div class="standings-line"><span>You 2 of 6 · Round 4</span></div>
-          <div class="green-wrap">
-            <div class="green-meta"><span>Green card</span><span>First to 6</span></div>
-            <div class="card green"><span class="kind"><span class="glyph"></span>Green · Adjective</span><span class="cardtext">Sticky</span></div>
-          </div>
-          <div class="hand-head"><span>Your hand</span><span>7 cards</span></div>
-          <div class="hand">
-            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">The DMV</span></button>
-            <button class="card red selected" aria-checked="true" role="radio">
-              <span class="check"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>
-              <span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Pizza</span>
-            </button>
-            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Tax Day</span></button>
-            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">My first car</span></button>
-            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">The Moon</span></button>
-            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Taco Tuesday</span></button>
-            <button class="card red"><span class="kind"><span class="glyph"></span>Red · Noun</span><span class="cardtext">Airport pickup</span></button>
+    <figure class="mock handfig" id="hand">
+      <div class="hframe f390" data-frame="390x844">
+      <div class="hframe-head"><b>Round 4</b><span>Maya is judging</span></div>
+      <div class="hframe-hud"><span>ROUND <b>4</b></span><span>First to <b>6</b></span><span>You <b>3</b> of 6</span></div>
+      <div class="hframe-screen">
+        <div class="hframe-scroll">
+          <div class="hframe-table portrait" aria-hidden="true">Table<br>360 × 360</div>
+          <div class="hgreen-line">Green: Sticky</div>
+          <div class="hhand-head"><b>Your hand (7)</b><span>Pick one</span></div>
+          <div class="handwrap" role="radiogroup" aria-label="Your hand (7)" data-hand>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The DMV</button>
+          <button class="hcard sel" type="button" role="radio" aria-checked="true" tabindex="0">A suspiciously friendly goose</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Tax Day</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Pizza</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">My first car</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The Moon</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Airport pickup</button>
           </div>
         </div>
-        <div class="bottombar">
-          <button class="btn primary">Play “Pizza”</button>
-          <div class="row between"><button class="textlink" style="color:var(--muted)">Redraw hand (once)</button><span class="sub">One tap plays it</span></div>
+      <div class="hframe-confirm" data-confirm-region>
+        <div class="hpitch" data-pitch-dock>
+          <div class="hpitch-line"><span>Pitch it (optional)</span><em>36 / 140</em></div>
+          <input value="Peels off the seat when you stand up." placeholder="Don't say whose card it is" readonly aria-label="Pitch it (optional)">
+          <span class="hpitch-hint">Don't say whose card it is</span>
         </div>
+        <button class="hplay" type="button">Play “A suspiciously friendly goose”</button>
       </div>
-      <figcaption><strong>Hand (play a card)</strong><span><code>you.turn = submit</code> · select is local, Confirm is the only command. Green card always on top; who has played is on the seats, not a separate panel (#172). the strip alone sits above the green card; the seat plates carry each score; the hand and the confirm bar stay above the fold.</span></figcaption>
+      </div>
+      </div>
+      <figcaption><strong>Hand · 7 cards · 390 × 844</strong><span>The hand wraps 144 px compact cards in wrapping rows (2 across at 390 px) with no sideways scroll; the page scrolls vertically. Vertical growth is the trade-off: with 7 cards the wrapped hand can run past the fold at scroll 0, so reading the whole hand takes vertical page scroll, never a sideways scroll. The pitch dock sits after the hand and the Play button after the dock; the selected card's raise and focus outline stay unclipped in every row and column.</span></figcaption>
+    </figure>
+
+    <figure class="mock handfig" id="hand-10">
+      <div class="hframe f390" data-frame="390x844">
+      <div class="hframe-head"><b>Round 4</b><span>Maya is judging</span></div>
+      <div class="hframe-hud"><span>ROUND <b>4</b></span><span>First to <b>6</b></span><span>You <b>3</b> of 6</span></div>
+      <div class="hframe-screen">
+        <div class="hframe-scroll">
+          <div class="hframe-table portrait" aria-hidden="true">Table<br>360 × 360</div>
+          <div class="hgreen-line">Green: Sticky</div>
+          <div class="hhand-head"><b>Your hand (10)</b><span>Pick one</span></div>
+          <div class="handwrap" role="radiogroup" aria-label="Your hand (10)" data-hand>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The DMV</button>
+          <button class="hcard sel" type="button" role="radio" aria-checked="true" tabindex="0">A suspiciously friendly goose</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Tax Day</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Pizza</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">My first car</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The Moon</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Airport pickup</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Taco Tuesday</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Grandma's casserole</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">A haunted Roomba</button>
+          </div>
+        </div>
+      <div class="hframe-confirm" data-confirm-region>
+        <div class="hpitch" data-pitch-dock>
+          <div class="hpitch-line"><span>Pitch it (optional)</span><em>36 / 140</em></div>
+          <input value="Peels off the seat when you stand up." placeholder="Don't say whose card it is" readonly aria-label="Pitch it (optional)">
+          <span class="hpitch-hint">Don't say whose card it is</span>
+        </div>
+        <button class="hplay" type="button">Play “A suspiciously friendly goose”</button>
+      </div>
+      </div>
+      </div>
+      <figcaption><strong>Hand · 10 cards · 390 × 844</strong><span>The hand wraps 144 px compact cards in wrapping rows (2 across at 390 px) with no sideways scroll; the page scrolls vertically. Vertical growth is the trade-off: with 10 cards the wrapped hand can run past the fold at scroll 0, so reading the whole hand takes vertical page scroll, never a sideways scroll. The pitch dock sits after the hand and the Play button after the dock; the selected card's raise and focus outline stay unclipped in every row and column.</span></figcaption>
+    </figure>
+
+    <figure class="mock wide handfig" id="hand-landscape">
+      <div class="hframe f844" data-frame="844x390">
+      <div class="hframe-head"><b>Round 4</b><span>Maya is judging</span></div>
+      <div class="hframe-hud"><span>ROUND <b>4</b></span><span>First to <b>6</b></span><span>You <b>3</b> of 6</span></div>
+      <div class="hframe-main">
+        <div class="hframe-screen">
+          <div class="hframe-scroll">
+            <div class="hgreen-line">Green: Sticky</div>
+            <div class="hhand-head"><b>Your hand (7)</b><span>Pick one</span></div>
+            <div class="handwrap" role="radiogroup" aria-label="Your hand (7)" data-hand>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The DMV</button>
+          <button class="hcard sel" type="button" role="radio" aria-checked="true" tabindex="0">A suspiciously friendly goose</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Tax Day</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Pizza</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">My first car</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The Moon</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Airport pickup</button>
+            </div>
+          </div>
+      <div class="hframe-confirm" data-confirm-region>
+        <div class="hpitch" data-pitch-dock>
+          <div class="hpitch-line"><span>Pitch it (optional)</span><em>36 / 140</em></div>
+          <input value="Peels off the seat when you stand up." placeholder="Don't say whose card it is" readonly aria-label="Pitch it (optional)">
+          <span class="hpitch-hint">Don't say whose card it is</span>
+        </div>
+        <button class="hplay" type="button">Play “A suspiciously friendly goose”</button>
+      </div>
+        </div>
+        <div class="hframe-table" aria-hidden="true">Table<br>360 × 360</div>
+      </div>
+      </div>
+      <figcaption><strong>Hand · 7 cards · 844 × 390</strong><span>The hand wraps 144 px compact cards in wrapping rows (3 across in short landscape) with no sideways scroll; the page scrolls vertically. Vertical growth is the trade-off: with 7 cards the wrapped hand can run past the fold at scroll 0, so reading the whole hand takes vertical page scroll, never a sideways scroll. The pitch dock sits after the hand and the Play button after the dock; the selected card's raise and focus outline stay unclipped in every row and column.</span></figcaption>
+    </figure>
+
+    <figure class="mock wide handfig" id="hand-landscape-10">
+      <div class="hframe f844" data-frame="844x390">
+      <div class="hframe-head"><b>Round 4</b><span>Maya is judging</span></div>
+      <div class="hframe-hud"><span>ROUND <b>4</b></span><span>First to <b>6</b></span><span>You <b>3</b> of 6</span></div>
+      <div class="hframe-main">
+        <div class="hframe-screen">
+          <div class="hframe-scroll">
+            <div class="hgreen-line">Green: Sticky</div>
+            <div class="hhand-head"><b>Your hand (10)</b><span>Pick one</span></div>
+            <div class="handwrap" role="radiogroup" aria-label="Your hand (10)" data-hand>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The DMV</button>
+          <button class="hcard sel" type="button" role="radio" aria-checked="true" tabindex="0">A suspiciously friendly goose</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Tax Day</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Pizza</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">My first car</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The Moon</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Airport pickup</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Taco Tuesday</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Grandma's casserole</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">A haunted Roomba</button>
+            </div>
+          </div>
+      <div class="hframe-confirm" data-confirm-region>
+        <div class="hpitch" data-pitch-dock>
+          <div class="hpitch-line"><span>Pitch it (optional)</span><em>36 / 140</em></div>
+          <input value="Peels off the seat when you stand up." placeholder="Don't say whose card it is" readonly aria-label="Pitch it (optional)">
+          <span class="hpitch-hint">Don't say whose card it is</span>
+        </div>
+        <button class="hplay" type="button">Play “A suspiciously friendly goose”</button>
+      </div>
+        </div>
+        <div class="hframe-table" aria-hidden="true">Table<br>360 × 360</div>
+      </div>
+      </div>
+      <figcaption><strong>Hand · 10 cards · 844 × 390</strong><span>The hand wraps 144 px compact cards in wrapping rows (3 across in short landscape) with no sideways scroll; the page scrolls vertically. Vertical growth is the trade-off: with 10 cards the wrapped hand can run past the fold at scroll 0, so reading the whole hand takes vertical page scroll, never a sideways scroll. The pitch dock sits after the hand and the Play button after the dock; the selected card's raise and focus outline stay unclipped in every row and column.</span></figcaption>
+    </figure>
+
+    <figure class="mock wide handfig" id="hand-wide">
+      <div class="hframe f1280" data-frame="1280x720">
+      <div class="hframe-head"><b>Round 4</b><span>Maya is judging</span></div>
+      <div class="hframe-hud"><span>ROUND <b>4</b></span><span>First to <b>6</b></span><span>You <b>3</b> of 6</span></div>
+      <div class="hframe-main">
+        <div class="hframe-screen">
+          <div class="hframe-scroll">
+            <div class="hgreen-line">Green: Sticky</div>
+            <div class="hhand-head"><b>Your hand (7)</b><span>Pick one</span></div>
+            <div class="handwrap" role="radiogroup" aria-label="Your hand (7)" data-hand>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The DMV</button>
+          <button class="hcard sel" type="button" role="radio" aria-checked="true" tabindex="0">A suspiciously friendly goose</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Tax Day</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Pizza</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">My first car</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The Moon</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Airport pickup</button>
+            </div>
+          </div>
+      <div class="hframe-confirm" data-confirm-region>
+        <div class="hpitch" data-pitch-dock>
+          <div class="hpitch-line"><span>Pitch it (optional)</span><em>36 / 140</em></div>
+          <input value="Peels off the seat when you stand up." placeholder="Don't say whose card it is" readonly aria-label="Pitch it (optional)">
+          <span class="hpitch-hint">Don't say whose card it is</span>
+        </div>
+        <button class="hplay" type="button">Play “A suspiciously friendly goose”</button>
+      </div>
+        </div>
+        <div class="hframe-table" aria-hidden="true">Table<br>360 × 360</div>
+      </div>
+      </div>
+      <figcaption><strong>Hand · 7 cards · 1280 × 720</strong><span>The hand wraps 144 px compact cards in wrapping rows (3 across in the 1280 px screen column) with no sideways scroll; the page scrolls vertically. Vertical growth is the trade-off: with 7 cards the wrapped hand can run past the fold at scroll 0, so reading the whole hand takes vertical page scroll, never a sideways scroll. The pitch dock sits after the hand and the Play button after the dock; the selected card's raise and focus outline stay unclipped in every row and column.</span></figcaption>
+    </figure>
+
+    <figure class="mock wide handfig" id="hand-wide-10">
+      <div class="hframe f1280" data-frame="1280x720">
+      <div class="hframe-head"><b>Round 4</b><span>Maya is judging</span></div>
+      <div class="hframe-hud"><span>ROUND <b>4</b></span><span>First to <b>6</b></span><span>You <b>3</b> of 6</span></div>
+      <div class="hframe-main">
+        <div class="hframe-screen">
+          <div class="hframe-scroll">
+            <div class="hgreen-line">Green: Sticky</div>
+            <div class="hhand-head"><b>Your hand (10)</b><span>Pick one</span></div>
+            <div class="handwrap" role="radiogroup" aria-label="Your hand (10)" data-hand>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The DMV</button>
+          <button class="hcard sel" type="button" role="radio" aria-checked="true" tabindex="0">A suspiciously friendly goose</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Tax Day</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Pizza</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">My first car</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">The Moon</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Airport pickup</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Taco Tuesday</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">Grandma's casserole</button>
+          <button class="hcard" type="button" role="radio" aria-checked="false" tabindex="-1">A haunted Roomba</button>
+            </div>
+          </div>
+      <div class="hframe-confirm" data-confirm-region>
+        <div class="hpitch" data-pitch-dock>
+          <div class="hpitch-line"><span>Pitch it (optional)</span><em>36 / 140</em></div>
+          <input value="Peels off the seat when you stand up." placeholder="Don't say whose card it is" readonly aria-label="Pitch it (optional)">
+          <span class="hpitch-hint">Don't say whose card it is</span>
+        </div>
+        <button class="hplay" type="button">Play “A suspiciously friendly goose”</button>
+      </div>
+        </div>
+        <div class="hframe-table" aria-hidden="true">Table<br>360 × 360</div>
+      </div>
+      </div>
+      <figcaption><strong>Hand · 10 cards · 1280 × 720</strong><span>The hand wraps 144 px compact cards in wrapping rows (3 across in the 1280 px screen column) with no sideways scroll; the page scrolls vertically. Vertical growth is the trade-off: with 10 cards the wrapped hand can run past the fold at scroll 0, so reading the whole hand takes vertical page scroll, never a sideways scroll. The pitch dock sits after the hand and the Play button after the dock; the selected card's raise and focus outline stay unclipped in every row and column.</span></figcaption>
     </figure>
 
     <!-- ============ SUBMITTED ============ -->
@@ -1399,6 +1614,7 @@
   if (screen) {
     const target = document.getElementById(screen);
     if (target) {
+      document.body.classList.add('solo');
       let keep;
       if (target.classList.contains('mock')) {
         keep = target.parentElement;

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { fakeLocation } from "../../test/fakes/fakeLocation";
-import { captureBoot, clearPendingRejoin, getPendingRejoin, parsePastedLink, parseRejoinLink, reloadOnRejoinLink } from "./boot";
+import { captureBoot, clearPendingRejoin, getPendingRejoin, parseRejoinLink, reloadOnRejoinLink } from "./boot";
+import { parsePastedLink } from "../screens/PasteLink";
 
 const G = "AbCdEfGhIjKlMnOpQrSt";
 const K = "abcdefghij_klmnopq-rst".slice(0, 22);

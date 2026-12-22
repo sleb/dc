@@ -54,12 +54,12 @@ function HistoryLive({ gameId }: { gameId: string }) {
           {docs.map((round) => (
             <li key={round.round} data-history-round={round.round} className="flex flex-col gap-2">
               <h2 className="text-xl font-semibold">{h("history.round", { n: round.round })}</h2>
-              <p>{h("history.green", { text: round.green.text ?? t("result.cardRemoved") })}</p>
+              <p>{h("history.green", { text: round.green.text ?? h("result.cardRemoved") })}</p>
               <p>{h("history.winner", { name: playerName(live, round.winnerId) ?? "" })}</p>
               <ul aria-label={h("history.title")} className="flex flex-col gap-1">
                 {round.plays.map((play) => (
                   <li key={play.cardId} className="flex min-h-11 items-center justify-between gap-2">
-                    <span>{h("history.play", { name: playerName(live, play.playerId) ?? "", text: play.text ?? t("result.cardRemoved") })}</span>
+                    <span>{h("history.play", { name: playerName(live, play.playerId) ?? "", text: play.text ?? h("result.cardRemoved") })}</span>
                     {removable && play.text !== null && (
                       <Button look="danger" disabled={locked} aria-label={h("host.removeCard", { text: play.text })} onClick={() => setRemoving({ cardId: play.cardId, text: play.text! })}>
                         {h("host.removeCardAction")}

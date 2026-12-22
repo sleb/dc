@@ -1,8 +1,8 @@
 // The stage (LLD 7 section 7.1a, Timing and Skip; #163, #192, #199): turns a plan into Web Animations on the DOM that React has
 // already rendered in its end state. In-place motions (fades, the writing meter, the seat glide, the winner lift, owner naming
 // and the score tick's scale) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the
-// winner pixel burst are faceless, text-free shapes on the `aria-hidden` layer (the one text node is the decorative `+1` the score tick draws over a rising live seat, #211, with a faint highlight behind it), drawn above boxes that are already in their final
-// places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px borderless solid-red face-down back
+// winner coloured sparkle burst (#226: 7 6 px pixels with no text node; the decorative +1 lives on the Seat result state) are
+// faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px borderless solid-red face-down back
 // centred in the measured green area (or the above-card fallback) and grow transform-only to cover the measured hand-card box;
 // the scaled node carries `bg-card-red` with no border/rounded classes (Q2 amended in review, so end-scale distortion is gone),
 // and because nodes are created at plan start with `fill: "backwards"`, they sit small over the green area through the ~650 ms
@@ -10,7 +10,7 @@
 // Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
 // animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
 // has neither WAAPI nor layout. This file rides the lazy `stage` chunk and reuses existing class tokens, so it adds nothing to the entry.
-import { feltGreenRadius } from "../table/slots";
+import { feltGreenRadius, RESULT_SPARKLES, type ResultSparkleColour } from "../ui/Sheets";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
 export type Box = { left: number; top: number; width: number; height: number };
@@ -82,7 +82,6 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     else if (m.kind === "poolArrive") measured.set(m, [boxOf(d.root.querySelector(q("data-seat-id", m.id))), boxOf(poolCards[m.index] ?? null)]);
     else if (m.kind === "revealFlip") measured.set(m, [boxOf(d.root.querySelector(q("data-pool-card", m.submissionId)))]);
     else if (m.kind === "winnerBurst") measured.set(m, [boxOf(d.root.querySelector(q("data-result-card", m.submissionId)))]);
-    else if (m.kind === "scoreTick") measured.set(m, [boxOf(d.root.querySelector(`${q("data-seat-id", m.id)} [data-score]`))]);
   }
 
   const boxAt = (m: Motion, i = 0): Box | null => measured.get(m)?.[i] ?? null;
@@ -181,42 +180,35 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         tween(node, [{ transform: "perspective(400px) rotateY(90deg)" }, { transform: "perspective(400px) rotateY(0deg)" }], offset, m).onfinish = () => node.remove();
       } else if (m.kind === "winnerLift") {
         const card = d.root.querySelector(q("data-result-card", m.submissionId));
-        if (card !== null) tween(card, [{ transform: "translateY(28px) scale(0.92)" }, { transform: "translateY(0) scale(1)" }], offset, m);
+        if (card !== null) {
+          // #226 review: compose the card's inline RESULT_LAYOUT tilt/lift into both keyframes so the framed card rises
+          // tilted and lifted and the end frame matches its inline transform without a snap; a plain over card uses 0/0.
+          const base = /translateY\((-?[\d.]+)px\)\s*rotate\((-?[\d.]+)deg\)/.exec((card as HTMLElement).style.transform);
+          const [lift, tilt] = base === null ? [0, 0] : [Number(base[1]), Number(base[2])];
+          tween(card, [
+            { transform: `translateY(${round3(lift + 28)}px) rotate(${tilt}deg) scale(0.92)` },
+            { transform: `translateY(${round3(lift)}px) rotate(${tilt}deg) scale(1)` },
+          ], offset, m);
+        }
       } else if (m.kind === "winnerOwner") {
-        // #192: the owner line rises and fades in; its text is always in the DOM, so reduced motion shows the final frame.
-        const owner = d.root.querySelector("[data-winner-owner]");
+        // #192/#226: the owner line rises and fades in on the felt caption or ResultScene; its text is always in the DOM.
+        const owner = d.root.querySelector("[data-result-owner], [data-winner-owner]");
         if (owner !== null) tween(owner, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "translateY(0)" }], offset, m);
       } else if (m.kind === "winnerBurst") {
-        // #192: empty decorative pixels fly out from the measured winning-card box on the aria-hidden layer (no ids, no text).
+        // #226: seven coloured 6 px pixel sparkles around the measured winning-card box on the aria-hidden layer (no ids, no text).
         const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
-        const cx = box.left + box.width / 2;
-        const cy = box.top + box.height / 2;
-        const distance = Math.max(box.width, box.height) * 0.65 + 8;
-        const count = 8;
-        for (let i = 0; i < count; i++) {
-          const angle = (2 * Math.PI * i) / count;
-          const node = flight("motion", "winner-burst", { left: cx - 2, top: cy - 2, width: 4, height: 4 }, "rounded-[1px] bg-fg");
-          const dx = Math.round(Math.cos(angle) * distance);
-          const dy = Math.round(Math.sin(angle) * distance);
+        const SPARKLE_COLOUR: Record<ResultSparkleColour, string> = { gold: "bg-result-gold", red: "bg-card-red", green: "bg-card-green", blue: "bg-sparkle-blue" };
+        for (const s of RESULT_SPARKLES) {
+          const node = flight("motion", "winner-burst", { left: box.left + (s.leftPct / 100) * box.width - 3, top: box.top + (s.topPct / 100) * box.height - 3, width: 6, height: 6 }, SPARKLE_COLOUR[s.colour]);
+          const dx = Math.round((s.leftPct - 50) * 0.16);
+          const dy = Math.round((s.topPct - 50) * 0.16);
           tween(node, [{ opacity: 1, transform: "translate(0px, 0px) scale(1)" }, { opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(0.6)` }], offset, m).onfinish = () => node.remove();
         }
       } else if (m.kind === "scoreTick") {
-        // The live seat plate's score, or the over result row's score (#192): never both on one screen.
+        // The live seat plate's score, or the over result row's score (#192): scale only; the decorative +1 is a Seat bubble (#226).
         const score = d.root.querySelector(`${q("data-seat-id", m.id)} [data-score], ${q("data-result-row", m.id)} [data-score]`);
         if (score !== null) tween(score, [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], offset, m);
-        // #211: a decorative `+1` and a faint highlight over the rising live seat's measured score (a result row has no box here,
-        // so it keeps the scale tick only). Both ride the tick's own timing, so `capPlan` rescales them with it.
-        const scoreBox = boxAt(m);
-        if (scoreBox !== null && SHOWN(scoreBox)) {
-          // Both start invisible: `fill: "backwards"` holds the first keyframe through the delay, so a visible first frame
-          // would show the `+1` before the score ticks.
-          const glow = flight("motion", "score-glow", scoreBox, "rounded-[2px] bg-fg");
-          tween(glow, [{ opacity: 0 }, { opacity: 0.3, offset: 0.2 }, { opacity: 0 }], offset, m).onfinish = () => glow.remove();
-          const plus = flight("motion", "score-plus", scoreBox, "flex items-center justify-center text-[10px] font-bold text-fg");
-          plus.textContent = "+1";
-          tween(plus, [{ opacity: 0, transform: "translateY(0px)" }, { opacity: 1, offset: 0.2 }, { opacity: 0, transform: "translateY(-14px)" }], offset, m).onfinish = () => plus.remove();
-        }
       }
     }
     offset += stepMs(step);

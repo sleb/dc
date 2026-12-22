@@ -1,4 +1,5 @@
 // Judge reveal (LLD 7 sections 7.4, E10 and WC5): exactly `round.reveal` order, keyed by submissionId, no owner anywhere.
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Card } from "../ui/Card";
 import { useRovingRadios } from "../ui/roving";
@@ -33,12 +34,12 @@ export function JudgeReveal() {
 
   return (
     <Screen id="judgeReveal" round={round.number}>
-      <SceneHeading screen="judgeReveal" title={t("round.heading", { n: round.number })} subtitle={t("scene.youJudging")} />
+      <SceneHeading screen="judgeReveal" title={t("round.heading", { n: round.number })} subtitle={h("scene.youJudging")} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
-      <p>{t("round.cardsIn", { n: reveal.length })}</p>
+      <p>{h("round.cardsIn", { n: reveal.length })}</p>
       {/* Compact rows (#201, #239): each pitch quote sits outside its 44 px radio and describes it. */}
-      <div role="radiogroup" aria-label={t("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
+      <div role="radiogroup" aria-label={h("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
         {reveal.map((card, i) => {
           const pitch = player.settings.variants.pitch ? card.pitch : null;
           return (
@@ -65,7 +66,7 @@ export function JudgeReveal() {
       {error}
       <div data-confirm-bar className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
         <Button className="[overflow-wrap:anywhere]" disabled={selected === null || locked} onClick={() => void pick()}>
-          {selected ? t("round.confirmPick", { text: selected.text }) : t("round.pickPrompt")}
+          {selected ? h("round.confirmPick", { text: selected.text }) : h("round.pickPrompt")}
         </Button>
         <SlotStatus slot="pick" />
       </div>

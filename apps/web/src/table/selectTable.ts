@@ -63,6 +63,8 @@ export type TableModel = {
   ended: boolean;
   /** The over result presentation (#192): winner from winnerId, all players ranked for the final standings. */
   result: ResultModel;
+  /** #226: public player names by id for the felt result owner caption (`players[].name`), never card text or private fields. */
+  names: Record<string, string>;
 };
 
 const baseOf = (phase: string, roundPhase: string | undefined): Base =>
@@ -122,11 +124,12 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     .map((p) => ({ id: p.id, name: p.name, score: p.score, joinOrder: p.joinOrder, isViewer: p.id === viewerId }))
     .sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
   const result: ResultModel = { ended, winnerId, winnerName: rows.find((r) => r.id === winnerId)?.name ?? null, rows };
+  const names: Record<string, string> = Object.fromEntries(view.players.map((p) => [p.id, p.name]));
   return {
     base, layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
-    green: view.round?.green ?? null, pool, ended, result,
+    green: view.round?.green ?? null, pool, ended, result, names,
   };
 }
 

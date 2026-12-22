@@ -14,7 +14,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { SCREEN_MAP, screenFor } from "../game/screenFor";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Game, GameBody } from "./Game";
-import { resetCommandNotice } from "./commandUi";
+import { resetCommandNotice } from "./CommandNotice";
 
 beforeEach(() => (resetSessions(), resetUi(), resetCommandNotice()));
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");

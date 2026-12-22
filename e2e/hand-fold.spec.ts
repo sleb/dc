@@ -1,16 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import { ADULT_RED } from "../packages/engine/src/content/adult";
 import { FAMILY_RED } from "../packages/engine/src/content/family";
 import { fitFontPx } from "../apps/web/src/table/slots";
-import { CONFIRM_BAR, expectAboveConfirmBar, PHONE, reachHand } from "./support/fold";
+import { CONFIRM_BAR, PHONE, reachHand } from "./support/fold";
 
-// #202 (LLD 7 sections 7.1a, 7.3 and 11.2): the hand is one compact row of cards that scrolls sideways inside itself, under
-// the table and above the sticky confirm bar. The fold is a phone measure at 390x844, so the spec runs on the Pixel project
-// only (the desktop project would repeat the same viewport without touch).
+// #221 (LLD 7 sections 7.1a, 7.3 and 11.2): the hand is 144 px compact cards in wrapping rows, under the table and above
+// the sticky confirm bar, with no sideways scroll inside the hand or on the page. The phone measure is the Pixel project at
+// 390x844; the 1280x720 desktop case runs on the desktop project, and each test gates its own project explicitly.
 test.slow();
-test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the fold is measured on the phone project"));
 
 const ROW = '[data-screen="hand"] [role="radiogroup"]';
 const DOCK = "[data-pitch-dock]";
@@ -21,25 +20,12 @@ const OUTLINE = 5;
 const CARD_WIDTH = 144;
 
 type Box = { top: number; bottom: number; left: number; right: number };
-const clientBox = (row: Locator): Promise<Box> => row.evaluate((el) => {
-  const box = el.getBoundingClientRect();
-  return { top: box.top + el.clientTop, bottom: box.top + el.clientTop + el.clientHeight, left: box.left + el.clientLeft, right: box.left + el.clientLeft + el.clientWidth };
-});
 const boxOf = (el: Locator): Promise<Box> => el.evaluate((e) => {
   const box = e.getBoundingClientRect();
   return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
 });
 
-/** E2/E3: scroll the page so the row's bottom meets the confirm bar's top (or the page top, if the row is already above it). */
-async function scrollRowToBar(page: Page): Promise<void> {
-  await page.evaluate(({ row, bar }) => {
-    window.scrollTo(0, 0);
-    const delta = document.querySelector(row)!.getBoundingClientRect().bottom - document.querySelector(bar)!.getBoundingClientRect().top;
-    if (delta > 0) window.scrollBy(0, delta);
-  }, { row: ROW, bar: CONFIRM_BAR });
-}
-
-/** E4: scroll the page so the hand row's bottom sits clear above the sticky confirm region (dock plus Play), #237. */
+/** Scroll the page so the hand's bottom sits clear above the sticky confirm region (dock plus Play), #237. */
 async function scrollRowClearOfRegion(page: Page): Promise<void> {
   await page.evaluate(({ row, region }) => {
     window.scrollTo(0, 0);
@@ -48,135 +34,206 @@ async function scrollRowClearOfRegion(page: Page): Promise<void> {
   }, { row: ROW, region: "[data-confirm-region]" });
 }
 
-test("E1-E4 at 390x844 with Pitch on, the seven cards are one row that scrolls inside itself, each reachable above the bar", async ({ page, device }) => {
-  const { players } = await reachHand(page, device, 4);
-  const p = players[0]!;
+/**
+ * #221 E1-E4: the seven-card wrapped hand has no sideways scroll (inside or on the page), every card is horizontal inside
+ * the hand and viewport and in multiple wrapped rows, the dock and Play follow the hand, and every card is reachable by
+ * vertical page scroll and selectable with its 4 px raise and 5 px outline (3 px outline at 2 px offset) unclipped and
+ * clear of every other card at every column and row. Axe runs in light and dark at the page's viewport.
+ */
+async function expectWrappedHand(p: Page, width: number, label: string): Promise<void> {
   await p.evaluate(() => window.scrollTo(0, 0));
   const row = p.locator(ROW);
   const cards = p.locator(CARDS);
   await expect(cards).toHaveCount(7);
   await expect(p.getByLabel(/^pitch/i)).toBeVisible();
-
-  // E1: one row (every top within 1 px), 44 px targets, and the page itself never scrolls sideways.
-  const boxes = await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((b) => ({ top: b.top, height: b.height })));
-  const tops = boxes.map((b) => b.top);
-  expect(Math.max(...tops) - Math.min(...tops), `card tops ${tops.map(Math.round).join(", ")}`).toBeLessThanOrEqual(1);
-  for (const b of boxes) expect(b.height).toBeGreaterThanOrEqual(44);
-  expect(await p.evaluate(() => document.scrollingElement!.scrollWidth), "page scroll width").toBeLessThanOrEqual(PHONE.width);
-  expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth), "the row scrolls sideways inside itself").toBe(true);
-  // Compact cards are 144 px (`w-36`), so more than two show across the row, never one full-width card per row width.
-  const rowWidth = await row.evaluate((el) => el.clientWidth);
-  for (const w of await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
-    expect(w, "card width").toBeLessThanOrEqual(CARD_WIDTH + 0.5);
-    expect(w, "card width").toBeLessThan(rowWidth / 2);
+  const initial = await cards.evaluateAll((els) => els.map((el) => {
+    const b = el.getBoundingClientRect();
+    return { docTop: b.top + window.scrollY, left: b.left, right: b.right, width: b.width, height: b.height };
+  }));
+  const rowStart = await row.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, left: b.left, right: b.right };
+  });
+  const pageSW = await p.evaluate(() => document.scrollingElement!.scrollWidth);
+  expect(pageSW, `page scroll width (${label})`).toBeLessThanOrEqual(width);
+  expect(rowStart.scrollWidth, `hand scroll width against its client width (${label})`).toBeLessThanOrEqual(rowStart.clientWidth);
+  const tops = initial.map((b) => b.docTop);
+  const rows = tops.filter((t, i) => tops.findIndex((u) => Math.abs(u - t) <= 1) === i);
+  expect(rows.length, `wrapped rows (${label})`).toBeGreaterThanOrEqual(2);
+  for (const [i, b] of initial.entries()) {
+    expect(b.height, `card ${i} height (${label})`).toBeGreaterThanOrEqual(44);
+    expect(b.width, `card ${i} width (${label})`).toBeLessThanOrEqual(CARD_WIDTH + 0.5);
+    expect(b.left, `card ${i} left inside the hand (${label})`).toBeGreaterThanOrEqual(rowStart.left - 0.5);
+    expect(b.right, `card ${i} right inside the hand (${label})`).toBeLessThanOrEqual(rowStart.right + 0.5);
+    expect(b.left, `card ${i} left inside the viewport (${label})`).toBeGreaterThanOrEqual(-0.5);
+    expect(b.right, `card ${i} right inside the viewport (${label})`).toBeLessThanOrEqual(width + 0.5);
   }
 
-  // E4: the pitch field, hint and counter live in the dock after the hand row; the Play-only bar holds Play and the slot
-  // status. Scrolled so the row sits clear above the sticky region, the whole row is inside the viewport and above the bar,
-  // the row is clear of the pitch dock, and the pitch, counter and Play are all in the viewport at once.
+  // E4: the pitch field and counter live in the dock after the hand; Play-only bar holds Play and slot status. Scrolled clear
+  // of the sticky confirm region, the whole wrapped hand, the dock's input/counter and Play are inside the viewport.
   await expect(p.locator(DOCK), "pitch dock present").toHaveCount(1);
   await scrollRowClearOfRegion(p);
-  await expectAboveConfirmBar(p, row);
+  const cleared = await p.evaluate(({ rowSel, regionSel }) => {
+    const r = document.querySelector(rowSel)!.getBoundingClientRect();
+    const reg = document.querySelector(regionSel)!.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, regionTop: reg.top, h: window.innerHeight };
+  }, { rowSel: ROW, regionSel: "[data-confirm-region]" });
+  const clearedAt = JSON.stringify(Object.fromEntries(Object.entries(cleared).map(([k, v]) => [k, Math.round(v)])));
+  expect(cleared.top, `hand top in the viewport after scrolling clear (${label}) ${clearedAt}`).toBeGreaterThanOrEqual(-0.5);
+  expect(cleared.bottom, `hand bottom clear above the confirm region (${label}) ${clearedAt}`).toBeLessThanOrEqual(cleared.regionTop + 0.5);
   expect(await p.locator(`${DOCK} input, ${DOCK} [data-pitch-count], ${DOCK} label`).count(), "pitch dock contents").toBe(3);
   expect(await p.locator(`${CONFIRM_BAR} input, ${CONFIRM_BAR} [data-pitch-count], ${CONFIRM_BAR} label`).count(), "Play bar is Play-only").toBe(0);
-  const together = await p.evaluate(({ rowSel, dockSel, barSel }) => {
-    const r = document.querySelector(rowSel)!.getBoundingClientRect();
-    const dock = document.querySelector(dockSel)!.getBoundingClientRect();
-    const pitch = document.querySelector(`${dockSel} input`)!.getBoundingClientRect();
-    const counter = document.querySelector(`${dockSel} [data-pitch-count]`)!.getBoundingClientRect();
-    const bar = document.querySelector(barSel)!.getBoundingClientRect();
-    const play = Array.from(document.querySelectorAll(`${barSel} button`)).find((b) => b.textContent!.startsWith("Play"))!.getBoundingClientRect();
+  const together = await p.evaluate(({ dockSel, barSel, regionSel }) => {
+    const rect = (el: Element) => el.getBoundingClientRect();
+    const dock = rect(document.querySelector(dockSel)!);
+    const pitch = rect(document.querySelector(`${dockSel} input`)!);
+    const counter = rect(document.querySelector(`${dockSel} [data-pitch-count]`)!);
+    const bar = rect(document.querySelector(barSel)!);
+    const play = rect(Array.from(document.querySelectorAll(`${barSel} button`)).find((b) => b.textContent!.startsWith("Play"))!);
+    const region = rect(document.querySelector(regionSel)!);
     return {
-      rowTop: r.top, rowBottom: r.bottom, dockTop: dock.top, dockBottom: dock.bottom,
+      dockTop: dock.top, dockBottom: dock.bottom, regionTop: region.top,
       pitchTop: pitch.top, pitchBottom: pitch.bottom, counterTop: counter.top, counterBottom: counter.bottom,
       barTop: bar.top, playTop: play.top, playBottom: play.bottom, h: window.innerHeight,
     };
-  }, { rowSel: ROW, dockSel: DOCK, barSel: CONFIRM_BAR });
+  }, { dockSel: DOCK, barSel: CONFIRM_BAR, regionSel: "[data-confirm-region]" });
   const at = JSON.stringify(Object.fromEntries(Object.entries(together).map(([k, v]) => [k, Math.round(v)])));
-  expect(together.rowTop, `row top in the viewport ${at}`).toBeGreaterThanOrEqual(0);
-  expect(together.rowBottom, `row bottom above the bar ${at}`).toBeLessThanOrEqual(together.barTop + 0.5);
-  expect(together.dockTop, `row clear of the pitch dock ${at}`).toBeGreaterThanOrEqual(together.rowBottom - 0.5);
-  expect(together.dockBottom, `dock clear above the Play bar ${at}`).toBeLessThanOrEqual(together.barTop + 0.5);
+  expect(together.dockTop, `dock clear of the hand above it (${label}) ${at}`).toBeGreaterThanOrEqual(cleared.bottom - 0.5);
+  expect(together.dockBottom, `dock clear above the Play bar (${label}) ${at}`).toBeLessThanOrEqual(together.barTop + 0.5);
   for (const [name, top, bottom] of [["pitch", together.pitchTop, together.pitchBottom], ["counter", together.counterTop, together.counterBottom], ["Play", together.playTop, together.playBottom]] as const) {
-    expect(top, `${name} inside the viewport ${at}`).toBeGreaterThanOrEqual(-0.5);
-    expect(bottom, `${name} inside the viewport ${at}`).toBeLessThanOrEqual(together.h + 0.5);
+    expect(top, `${name} inside the viewport (${label}) ${at}`).toBeGreaterThanOrEqual(-0.5);
+    expect(bottom, `${name} inside the viewport (${label}) ${at}`).toBeLessThanOrEqual(together.h + 0.5);
   }
 
-  // E2: each card, brought into view inside the row, is fully above the bar and inside the row's client box.
+  // E2/E3: every card is reachable by vertical page scroll, selectable, raised 4 px with its 3 px outline at a 2 px offset
+  // (5 px outside the card) unclipped by the hand or viewport, and the outline never overlaps another card in any row/column.
   for (let i = 0; i < 7; i++) {
-    await cards.nth(i).evaluate((el) => el.scrollIntoView({ block: "nearest", inline: "nearest" }));
-    await expectAboveConfirmBar(p, cards.nth(i));
-    const [card, client] = await Promise.all([boxOf(cards.nth(i)), clientBox(row)]);
-    expect(card.left, `card ${i} left`).toBeGreaterThanOrEqual(client.left - 0.5);
-    expect(card.right, `card ${i} right`).toBeLessThanOrEqual(client.right + 0.5);
-    expect(card.top, `card ${i} top`).toBeGreaterThanOrEqual(client.top - 0.5);
-    expect(card.bottom, `card ${i} bottom`).toBeLessThanOrEqual(client.bottom + 0.5);
+    const card = cards.nth(i);
+    await card.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    const reach = await card.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const reg = document.querySelector("[data-confirm-region]")!.getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom, regTop: reg.top };
+    });
+    expect(reach.top, `card ${i} reachable inside the viewport (${label})`).toBeGreaterThanOrEqual(-0.5);
+    expect(reach.bottom, `card ${i} reachable above the confirm region (${label})`).toBeLessThanOrEqual(reach.regTop + 0.5);
+    await card.click();
+    await expect(card).toHaveAttribute("aria-checked", "true");
+    await card.focus();
+    await card.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    const [box, rowBox, others, style, region, docTop] = await Promise.all([
+      boxOf(card),
+      boxOf(row),
+      cards.evaluateAll((els, idx) => els.filter((_, j) => j !== idx).map((el) => {
+        const b = el.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
+      }), i),
+      card.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { style: s.outlineStyle, width: s.outlineWidth, offset: s.outlineOffset };
+      }),
+      p.evaluate(() => {
+        const r = document.querySelector("[data-confirm-region]")!.getBoundingClientRect();
+        return { top: r.top, h: window.innerHeight };
+      }),
+      card.evaluate((el) => el.getBoundingClientRect().top + window.scrollY),
+    ]);
+    expect(box.top, `card ${i} visible top (${label})`).toBeGreaterThanOrEqual(-0.5);
+    expect(box.bottom, `card ${i} visible above the confirm region (${label})`).toBeLessThanOrEqual(region.top + 0.5);
+    expect(style.style, `card ${i} focus outline style (${label})`).not.toBe("none");
+    expect(style.width, `card ${i} focus outline width (${label})`).toBe("3px");
+    expect(style.offset, `card ${i} focus outline offset (${label})`).toBe("2px");
+    expect(Math.abs(docTop - (initial[i]!.docTop - 4)), `card ${i} raise (${label})`).toBeLessThanOrEqual(0.6);
+    const outline = { top: box.top - OUTLINE, bottom: box.bottom + OUTLINE, left: box.left - OUTLINE, right: box.right + OUTLINE };
+    expect(outline.left, `card ${i} outline left inside the hand (${label})`).toBeGreaterThanOrEqual(rowBox.left - 0.5);
+    expect(outline.right, `card ${i} outline right inside the hand (${label})`).toBeLessThanOrEqual(rowBox.right + 0.5);
+    expect(outline.top, `card ${i} outline top inside the hand (${label})`).toBeGreaterThanOrEqual(rowBox.top - 0.5);
+    expect(outline.bottom, `card ${i} outline bottom inside the hand (${label})`).toBeLessThanOrEqual(rowBox.bottom + 0.5);
+    expect(outline.left, `card ${i} outline left inside the viewport (${label})`).toBeGreaterThanOrEqual(-0.5);
+    expect(outline.right, `card ${i} outline right inside the viewport (${label})`).toBeLessThanOrEqual(width + 0.5);
+    for (const [j, o] of others.entries()) {
+      const overlaps = outline.left < o.right - 0.5 && outline.right > o.left + 0.5 && outline.top < o.bottom - 0.5 && outline.bottom > o.top + 0.5;
+      expect(overlaps, `card ${i} outline overlaps card ${j === i ? -1 : j} (${label})`).toBe(false);
+    }
   }
+  await scan(p, label);
+}
 
-  // E3: a selected, focused card's raise and focus outline are not clipped by the row, top or bottom.
-  const pick = cards.nth(3);
-  await pick.click();
-  await expect(pick).toHaveAttribute("aria-checked", "true");
-  await pick.focus();
-  await scrollRowToBar(p);
-  await pick.evaluate((el) => el.scrollIntoView({ block: "nearest", inline: "nearest" }));
-  const [card, client] = await Promise.all([boxOf(pick), clientBox(row)]);
-  expect(card.top - OUTLINE, "selected card's outline top").toBeGreaterThanOrEqual(client.top - 0.5);
-  expect(card.bottom + OUTLINE, "selected card's outline bottom").toBeLessThanOrEqual(client.bottom + 0.5);
-  await expect(p.getByRole("button", { name: /^Play "/ })).toBeInViewport({ ratio: 1 });
-
-  // E3 at the row's ends: the first card's outline at scroll start and the last card's at scroll end are not clipped sideways.
-  for (const [i, edge] of [[0, "start"], [6, "end"]] as const) {
-    const end = cards.nth(i);
-    await end.click();
-    await expect(end).toHaveAttribute("aria-checked", "true");
-    await end.focus();
-    await row.evaluate((el, e) => { el.scrollLeft = e === "start" ? 0 : el.scrollWidth; }, edge);
-    const [box, inner] = await Promise.all([boxOf(end), clientBox(row)]);
-    if (edge === "start") expect(box.left - OUTLINE, "first card's outline left at scroll start").toBeGreaterThanOrEqual(inner.left - 0.5);
-    else expect(box.right + OUTLINE, "last card's outline right at scroll end").toBeLessThanOrEqual(inner.right + 0.5);
-  }
-
-  await scan(p, "hand fold");
+test("E1-E4 at 390x844 with Pitch on, the seven cards wrap without sideways scroll, each reachable and selectable with its raise and outline unclipped", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
+  const { players } = await reachHand(page, device, 4);
+  await expectWrappedHand(players[0]!, PHONE.width, "hand fold 390x844");
 });
 
-// E5, the strict fold: at scroll 0 the whole row sits above the Play-only bar, for every non-judge seat (so the host too,
-// with its "Host console" row, whenever the host is not the judge; the first judge is random). The compact bar puts the
-// pitch in the dock and Play alone in the sticky bar.
-test("E5 at 390x844 with Pitch on, every non-judge seat's whole hand row sits above the Play-only bar at scroll 0", async ({ page, device }) => {
+// #221 E5: at 390x844 with Pitch on, every non-judge seat's wrapped hand has no sideways scroll (inside or on the page),
+// sits in multiple rows with every card horizontal inside the hand and viewport, and every card is reachable by vertical
+// page scroll and clear of the sticky confirm region — the old strict scroll-0 whole-hand fold traded for vertical reach.
+test("E5 at 390x844 with Pitch on, every non-judge seat's wrapped hand has no sideways scroll and every card is reachable by vertical page scroll", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4);
   expect(players).toHaveLength(3);
   for (const p of players) {
     await p.evaluate(() => window.scrollTo(0, 0));
-    await expect(p.locator(CARDS)).toHaveCount(7);
-    await expectAboveConfirmBar(p, p.locator(ROW));
-    // #237: the whole confirm region (dock plus Play) is the sticky bar and the hand row's bottom reaches under its top at
-    // scroll 0 (the 360 px table above it is fixed): the row's top stays above the region, and one short scroll (at most
-    // the dock's height) brings the whole row clear of it, then back.
-    const region = await p.evaluate((rowSel) => {
-      const row = document.querySelector(rowSel)!.getBoundingClientRect();
-      const top = document.querySelector("[data-confirm-region]")!.getBoundingClientRect().top;
-      return { rowTop: row.top, rowBottom: row.bottom, regionTop: top, overlap: Math.max(0, row.bottom - top) };
-    }, ROW);
-    expect(region.rowTop, `row top above the confirm region top ${JSON.stringify(region)}`).toBeLessThan(region.regionTop);
-    expect(region.overlap, `row under the region at scroll 0 ${JSON.stringify(region)}`).toBeLessThanOrEqual(64);
-    await scrollRowClearOfRegion(p);
-    const cleared = await p.evaluate((rowSel) => ({ bottom: document.querySelector(rowSel)!.getBoundingClientRect().bottom, top: document.querySelector("[data-confirm-region]")!.getBoundingClientRect().top }), ROW);
-    expect(cleared.bottom, `row clear of the region after scrolling ${JSON.stringify(cleared)}`).toBeLessThanOrEqual(cleared.top + 0.5);
-    await p.evaluate(() => window.scrollTo(0, 0));
-    const boxes = await p.evaluate((rowSel) => {
-      const r = document.querySelector(rowSel)!.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom, h: window.innerHeight };
-    }, ROW);
-    expect(boxes.top, "row top in the viewport").toBeGreaterThanOrEqual(0);
-    expect(boxes.bottom, "row bottom inside the viewport").toBeLessThanOrEqual(boxes.h + 0.5);
+    const row = p.locator(ROW);
+    const cards = p.locator(CARDS);
+    await expect(cards).toHaveCount(7);
+    const read = await row.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const boxes = [...el.querySelectorAll<HTMLElement>("[role='radio']")].map((c) => {
+        const b = c.getBoundingClientRect();
+        return { top: b.top, left: b.left, right: b.right };
+      });
+      return {
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        left: r.left,
+        right: r.right,
+        docWidth: document.documentElement.scrollWidth,
+        w: window.innerWidth,
+        boxes,
+      };
+    });
+    expect(read.scrollWidth, "hand has no sideways scroll").toBeLessThanOrEqual(read.clientWidth);
+    expect(read.docWidth, "page has no sideways scroll").toBeLessThanOrEqual(PHONE.width);
+    const tops = read.boxes.map((b) => Math.round(b.top));
+    expect(new Set(tops).size, `wrapped rows ${tops.join(", ")}`).toBeGreaterThanOrEqual(2);
+    for (const [i, b] of read.boxes.entries()) {
+      expect(b.left, `card ${i} left inside the hand`).toBeGreaterThanOrEqual(read.left - 0.5);
+      expect(b.right, `card ${i} right inside the hand`).toBeLessThanOrEqual(read.right + 0.5);
+      expect(b.left, `card ${i} left inside the viewport`).toBeGreaterThanOrEqual(-0.5);
+      expect(b.right, `card ${i} right inside the viewport`).toBeLessThanOrEqual(PHONE.width + 0.5);
+    }
+    for (let i = 0; i < 7; i++) {
+      const card = cards.nth(i);
+      await card.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+      const reach = await card.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        const reg = document.querySelector("[data-confirm-region]")!.getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, regTop: reg.top, left: b.left, right: b.right, h: window.innerHeight };
+      });
+      const at = JSON.stringify(Object.fromEntries(Object.entries(reach).map(([k, v]) => [k, Math.round(v)])));
+      expect(reach.top, `card ${i} top inside the viewport ${at}`).toBeGreaterThanOrEqual(-0.5);
+      expect(reach.bottom, `card ${i} reachable above the confirm region ${at}`).toBeLessThanOrEqual(reach.regTop + 0.5);
+      expect(reach.left, `card ${i} left inside the viewport ${at}`).toBeGreaterThanOrEqual(-0.5);
+      expect(reach.right, `card ${i} right inside the viewport ${at}`).toBeLessThanOrEqual(PHONE.width + 0.5);
+    }
   }
+});
+
+// #221 W1 desktop (LLD 7 section 7.1a): at 1280x720 with Pitch on, the seven cards wrap in multiple rows with no sideways
+// scroll inside the hand or on the page, every card is horizontal inside the hand and viewport, and every card is reachable
+// by vertical page scroll and selectable with its raise and outline unclipped at every column and row; axe light and dark.
+test("W1 at 1280x720 (desktop) with Pitch on, the wrapped hand has no sideways scroll, every card is reachable and selectable with its raise and outline unclipped", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the desktop hand layout is measured on the desktop project at 1280x720");
+  const { players } = await reachHand(page, device, 4, { width: 1280, height: 720 });
+  await expectWrappedHand(players[0]!, 1280, "hand desktop 1280x720");
 });
 
 // #206 L1 (LLD 7 section 7.1a): at 844x390 with Pitch on, every non-judge seat (the host too when not the judge) has its
 // own seat box fully inside the viewport and at least one hand card fully inside the viewport and above the Play-only bar
 // at scroll 0, the page has no sideways scroll, the table holds no focusable element, and axe is green.
-test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand card fit above the Play-only bar, with axe green", async ({ page, device }) => {
+test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand card fit above the Play-only bar, with axe green", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
   expect(players).toHaveLength(3);
   for (const p of players) {
@@ -217,7 +274,8 @@ test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand ca
 
 // #206 E4 short-landscape pitch line (LLD 7 section 7.1a): at 844x390 with Pitch on, the dock's label, input and counter
 // sit on one line, the input is still described by the hint and the counter, and Play is the only button in the sticky bar.
-test("E4 short landscape 844x390: the pitch label, input and counter sit on one line, hint and counter stay described, and Play is alone in the bar", async ({ page, device }) => {
+test("E4 short landscape 844x390: the pitch label, input and counter sit on one line, hint and counter stay described, and Play is alone in the bar", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
   expect(players).toHaveLength(3);
   for (const p of players) {
@@ -298,19 +356,22 @@ async function dockVisibleClearOfPlay(page: Page, label: string): Promise<void> 
   }
 }
 
-test("H1 at 390x844 with Pitch on, the pitch label, input and counter (the hint is described, visually hidden) sit above the Play bar at scroll 0", async ({ page, device }) => {
+test("H1 at 390x844 with Pitch on, the pitch label, input and counter (the hint is described, visually hidden) sit above the Play bar at scroll 0", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4);
   for (const p of players) await dockVisibleClearOfPlay(p, "390x844");
 });
 
-test("H2 at 844x390 with Pitch on, the pitch label, input and counter sit above the Play bar at scroll 0", async ({ page, device }) => {
+test("H2 at 844x390 with Pitch on, the pitch label, input and counter sit above the Play bar at scroll 0", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
   for (const p of players) await dockVisibleClearOfPlay(p, "844x390");
 });
 
 // #237 F1: keyboard focus on the last hand card never leaves it under the sticky confirm region: `scroll-padding-bottom`
 // follows the measured region, so the browser scrolls the page just far enough, and the card's centre is what is painted there.
-test("F1 at 390x844 focusing the last hand card leaves it painted above the confirm region", async ({ page, device }) => {
+test("F1 at 390x844 focusing the last hand card leaves it painted above the confirm region", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4);
   for (const p of players) {
     await p.evaluate(() => window.scrollTo(0, 0));
@@ -335,7 +396,8 @@ test("F1 at 390x844 focusing the last hand card leaves it painted above the conf
 const longestRed = (pack: readonly string[]): string => [...pack].sort((a, b) => Math.max(...b.split(/[ -]/).map((w) => w.length)) - Math.max(...a.split(/[ -]/).map((w) => w.length)))[0]!;
 const HAND_SAMPLES = ["A suspiciously friendly goose", longestRed(FAMILY_RED), longestRed(ADULT_RED)];
 
-test("W6 at 390x844 no hand card text breaks inside a word, live or for the longest-word red cards of both packs (#225)", async ({ page, device }) => {
+test("W6 at 390x844 no hand card text breaks inside a word, live or for the longest-word red cards of both packs (#225)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4);
   const p = players[0]!;
   await expect(p.locator(CARDS)).toHaveCount(7);

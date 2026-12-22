@@ -7,7 +7,7 @@ import { parsed } from "../../test/fixtures";
 import { resetUi } from "../lib/uiStore";
 import { resetSessions } from "../session/sessionStore";
 import { GameBody } from "./Game";
-import { resetCommandNotice } from "./commandUi";
+import { resetCommandNotice } from "./CommandNotice";
 
 beforeEach(() => (resetSessions(), resetUi(), resetCommandNotice()));
 const screen = (v: { container: HTMLElement }) => v.container.querySelector("[data-screen]")?.getAttribute("data-screen");

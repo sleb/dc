@@ -6,13 +6,19 @@ import { readFileSync } from "node:fs";
 const game = readFileSync(new URL("./Game.tsx", import.meta.url), "utf8");
 const app = readFileSync(new URL("../app/App.tsx", import.meta.url), "utf8");
 const sheets = readFileSync(new URL("../ui/Sheets.tsx", import.meta.url), "utf8");
-const MOVED = ["Over", "Gone", "Departed", "Board", "SitOut", "Paused", "JudgeWait", "JudgingWait", "NeedsLink", "DepartureNotice", "CommandNotice"];
+const MOVED = ["Over", "Gone", "Departed", "Board", "SitOut", "Paused", "JudgeReveal", "JudgeWait", "JudgingWait", "NeedsLink", "DepartureNotice", "CommandNotice"];
 
 describe("lazy game screens (#219 entry budget)", () => {
   test("Game.tsx imports none of the moved screens statically, and loads each from the Sheets chunk", () => {
     for (const name of MOVED) {
       expect(game, `${name} statically imported`).not.toMatch(new RegExp(`^import \\{[^}]*\\b${name}\\b[^}]*\\} from "\\./`, "m"));
       expect(game, `${name} lazy`).toContain(`const ${name} = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.${name} })));`);
+    }
+  });
+  test("Sheets re-exports every moved screen and Game mounts each behind a Suspense fallback", () => {
+    for (const name of MOVED) {
+      expect(sheets, `${name} not re-exported by Sheets`).toMatch(new RegExp(`^export \\{[^}]*\\b${name}\\b[^}]*\\} from "`, "m"));
+      expect(game, `${name} not mounted behind Suspense`).toMatch(new RegExp(`<Suspense fallback=\\{(?:LOADING|null)\\}><${name}(?=\\s|/|>)`));
     }
   });
   test("negative control: a static import would be caught", () => {

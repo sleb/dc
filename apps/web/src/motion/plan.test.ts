@@ -272,11 +272,13 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
       { kind: "departFade", id: pid(3), delay: 0, duration: 250, easing: "ease-out" },
       { kind: "dissolve", delay: 0, duration: 250, easing: "ease-out" },
       { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
+      { kind: "winnerBurst", submissionId: won, delay: 0, duration: 300, easing: "ease-out" },
       { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
     ]);
-    // A mid-game round result keeps the lift and tick only: owner naming and the pixel burst are the final FINISHED result.
-    expect(kinds(plan)).not.toContain("winnerOwner");
-    expect(kinds(plan)).not.toContain("winnerBurst");
+    // #226: every mid-game round result names its owner and plays the coloured sparkle burst, not only FINISHED.
+    expect(kinds(plan)).toContain("winnerOwner");
+    expect(kinds(plan)).toContain("winnerBurst");
     // Seat 3 fell from 3 to 0 (its points left with it): a fall is never a win and never ticks.
     expect(all(plan).some((m) => m.kind === "scoreTick" && (m as { id: string }).id === pid(3))).toBe(false);
     expect(all(plan).some((m) => m.kind === "scoreTick" && (m as { id: string }).id === judge)).toBe(false);
@@ -284,13 +286,16 @@ describe("winner lift and score tick (MO21, V4, V5)", () => {
   test("no round doc yet: the lift is skipped and the tick still plays", () => {
     expect(all(planMotion(prev, next)).filter((m) => m.kind === "scoreTick")).toEqual([{ kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" }]);
   });
-  test("lateResultMotion carries the full deferred mid-game result step (lift and the rising seat's tick) when the doc arrives after the view", () => {
+  test("lateResultMotion carries the full deferred mid-game result step (lift, owner, burst and the rising seat's tick) when the doc arrives after the view", () => {
     const plan = lateResultMotion(prev, next, doc(won));
     expect(plan.map((s) => s.step)).toEqual(["result"]);
     expect(all(plan)).toEqual([
       { kind: "winnerLift", submissionId: won, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
+      { kind: "winnerBurst", submissionId: won, delay: 0, duration: 300, easing: "ease-out" },
       { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
     ]);
+    expect(stepMs(plan[0]!)).toBe(750);
   });
   test("lateResultMotion is empty without a doc, a resolved rise or a live previous view; an unmatched winner still carries the tick", () => {
     expect(lateResultMotion(prev, next, null)).toEqual([]);

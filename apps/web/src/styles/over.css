@@ -1,0 +1,178 @@
+/* #227 (LLD 7 sections 7.1a Scene over, 7.2 Over, 7.3 wireframes, 9.1 tokens): imported by the lazy ResultScene, so the
+   over layout and result presentation styles ride the existing lazy Sheets chunk and stay out of the entry CSS budget
+   (LLD 7 section 10.1). Every colour comes from a §9.1 token; no raw hex lives here. */
+
+/* On the over base ResultScene and Over's main share one centred max-w-xl (36 rem) column in DOM order (header, result
+   scene, Over main), with no table-box or side-column treatment. */
+[data-table-scene][data-base="over"] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 36rem;
+  padding-right: 0;
+}
+[data-table-scene][data-base="over"] > [data-scene-header],
+[data-table-scene][data-base="over"] > [data-result-scene],
+[data-table-scene][data-base="over"] > [data-screen-wrap] {
+  width: 100%;
+  min-width: 0;
+}
+/* Short landscape (#206/#242) overrides: the standings band stays in the header bar with no negative table-column margin. */
+[data-table-scene][data-base="over"] > [data-scene-header] > [data-scene-header-slot] {
+  order: 0;
+  margin-right: 0;
+}
+
+.result-scene {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  min-width: 0;
+  padding-inline: 1rem;
+}
+.result-winner {
+  text-align: center;
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+.result-ended,
+.result-label,
+.result-owner,
+.result-rounds {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--color-muted);
+}
+.result-owner {
+  color: var(--color-fg);
+}
+.result-podium-wrap {
+  background: var(--color-tile);
+  border-radius: 1rem;
+  padding: 0.875rem 0.625rem 0;
+}
+.result-podium {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.375rem;
+}
+.result-step {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+.result-place {
+  font: 800 11px ui-monospace, Menlo, monospace;
+  letter-spacing: 0.1em;
+  color: var(--color-muted);
+}
+.result-step-name {
+  max-width: 100%;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 700;
+}
+.result-slot {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid var(--color-tile-frame);
+  border-radius: 10px 10px 4px 4px;
+  color: var(--color-bg);
+  font: 800 20px ui-monospace, Menlo, monospace;
+}
+[data-result-step="gold"] .result-slot {
+  background: var(--color-podium-gold);
+}
+[data-result-step="silver"] .result-slot {
+  background: var(--color-podium-silver);
+}
+[data-result-step="bronze"] .result-slot {
+  background: var(--color-podium-bronze);
+}
+.result-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-radius: 1rem;
+  padding: 0.75rem;
+}
+.result-winning {
+  background: var(--color-tile);
+}
+.result-standings {
+  border: 1px solid var(--color-muted);
+  background: var(--color-seat);
+}
+.result-cards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.result-mini {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.375rem 0.625rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+}
+.result-mini-green {
+  border-radius: 12px 12px 6px 6px;
+}
+.result-mini-red {
+  border-radius: 0.375rem;
+}
+.result-arrow {
+  font-weight: 700;
+  color: var(--color-fg);
+}
+.result-rows {
+  display: flex;
+  flex-direction: column;
+}
+.result-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+}
+.result-rank {
+  flex: none;
+  width: 1.5rem;
+  font: 700 0.75rem/1rem ui-monospace, Menlo, monospace;
+  color: var(--color-muted);
+}
+.result-row-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+.result-bar-track {
+  flex: 1;
+  min-width: 2rem;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-tile);
+}
+.result-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-hud-score);
+}
+.result-score {
+  flex: none;
+  font: 700 0.875rem/1.25rem ui-monospace, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}

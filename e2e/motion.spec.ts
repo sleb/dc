@@ -10,7 +10,7 @@ test.slow();
 
 const COUNTERS = `(() => {
   const w = window;
-  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [] };
+  w.__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [], waapi: 0, burst: 0, burstBad: 0 };
   const count = (node) => {
     if (!(node instanceof Element)) return;
     const hit = (el, sel) => el.matches(sel) ? 1 : 0;
@@ -18,6 +18,13 @@ const COUNTERS = `(() => {
     w.__motion.flip += hit(node, '[data-motion="green-flip"]') + node.querySelectorAll('[data-motion="green-flip"]').length;
     w.__motion.pool += hit(node, '[data-flight="pool"]') + node.querySelectorAll('[data-flight="pool"]').length;
     w.__motion.reveal += hit(node, '[data-motion="reveal-flip"]') + node.querySelectorAll('[data-motion="reveal-flip"]').length;
+    for (const burst of [hit(node, '[data-motion="winner-burst"]') ? node : null, ...node.querySelectorAll('[data-motion="winner-burst"]')]) {
+      if (!burst) continue;
+      w.__motion.burst += 1;
+      const classes = String(burst.className).split(/\\s+/);
+      const colours = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"].filter((c) => classes.includes(c));
+      if (burst.textContent !== "" || burst.getAttributeNames().some((a) => /seat|player|owner|submission|card/i.test(a)) || burst.style.width !== "6px" || burst.style.height !== "6px" || colours.length !== 1) w.__motion.burstBad += 1;
+    }
     for (const flight of [hit(node, '[data-flight="pool"]') ? node : null, ...node.querySelectorAll('[data-flight="pool"]')]) {
       if (!flight) continue;
       if (flight.getAttributeNames().some((a) => /seat|player|owner|slot|name/i.test(a)) || flight.textContent !== "") w.__motion.bad += 1;
@@ -31,13 +38,19 @@ const COUNTERS = `(() => {
     w.__motion.tossSeats.push(seat?.getAttribute("data-seat-id") ?? null);
   });
   const start = () => {
+    const proto = Element.prototype;
+    const originalAnimate = proto.animate;
+    proto.animate = function (...args) {
+      w.__motion.waapi += 1;
+      return originalAnimate.apply(this, args);
+    };
     new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
     new MutationObserver(toss).observe(document, { attributes: true, attributeFilter: ["class"], attributeOldValue: true, subtree: true });
   };
   start();
 })();`;
 
-type Counts = { deal: number; flip: number; pool: number; reveal: number; bad: number; toss: number; tossSeats: Array<string | null> };
+type Counts = { deal: number; flip: number; pool: number; reveal: number; bad: number; toss: number; tossSeats: Array<string | null>; waapi: number; burst: number; burstBad: number };
 const counts = (page: Page): Promise<Counts> => page.evaluate(() => (window as unknown as { __motion: Counts }).__motion);
 
 async function arm(page: Page, reduced: boolean): Promise<void> {
@@ -253,7 +266,7 @@ const PHONE = { width: 390, height: 844 };
 const NAMES = ["Maya", "Ana", "Sam", "Lee"];
 
 const reset = (page: Page): Promise<void> => page.evaluate(() => {
-  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [] };
+  (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [], waapi: 0, burst: 0, burstBad: 0 };
 });
 
 async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
@@ -348,6 +361,52 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   }
   await reveal.locator('[role="radio"]').first().click();
   await judge.getByRole("button", { name: /^Pick "/ }).click();
+  // #226: the round result frame on the felt shows the framed tilted card with paired green, owner caption, coloured
+  // sparkles (static under reduced motion), winner +1 and judge judged before the 3 s result-card window can expire.
+  await expect(judge.locator("[data-result-card]")).toBeVisible({ timeout: 30_000 });
+  const frame = await judge.evaluate(() => {
+    const card = document.querySelector<HTMLElement>("[data-result-card]");
+    const green = document.querySelector<HTMLElement>("[data-result-green]");
+    const owner = document.querySelector<HTMLElement>("[data-result-owner]");
+    const winner = document.querySelector<HTMLElement>("[data-seat-result='winner']");
+    const judged = document.querySelector<HTMLElement>("[data-seat-result='judged']");
+    const plus = winner?.querySelector<HTMLElement>("[data-seat-bubble='plus']");
+    const judgedBubble = judged?.querySelector<HTMLElement>("[data-seat-bubble='judged']");
+    return {
+      cardClass: card?.className ?? "",
+      cardTransform: card?.style.transform ?? "",
+      cardShadow: card?.style.boxShadow ?? "",
+      cardText: card?.textContent ?? "",
+      green: green !== null,
+      greenText: green?.textContent ?? "",
+      owner: owner?.textContent ?? "",
+      sparkles: document.querySelectorAll("[data-result-sparkle]").length,
+      sparkleSize: [...document.querySelectorAll<HTMLElement>("[data-result-sparkle]")].every((s) => s.style.width === "6px" && s.style.height === "6px"),
+      winnerTile: winner?.querySelector<HTMLElement>("[data-seat-tile]")?.className ?? "",
+      plus: plus?.textContent ?? null,
+      plusHidden: plus?.getAttribute("aria-hidden") ?? null,
+      judged: judgedBubble?.textContent ?? null,
+      judgedHidden: judgedBubble?.getAttribute("aria-hidden") ?? null,
+      plusCount: document.querySelectorAll("[data-seat-bubble='plus']").length,
+    };
+  });
+  expect(frame.cardClass, "result card gold frame").toContain("bg-result-gold");
+  expect(frame.cardTransform, "result card tilt/lift from layout").toContain("rotate(-3deg)");
+  expect(frame.cardTransform, "result card lift from layout").toMatch(/translateY\(-\d+px\)/);
+  expect(frame.cardShadow, "result card hard shadow from layout").toContain("3px 0");
+  expect(frame.cardText.length, "result card text").toBeGreaterThan(0);
+  expect(frame.green, "paired green card").toBe(true);
+  expect(frame.greenText.length).toBeGreaterThan(0);
+  expect(frame.owner, "owner caption").toMatch(/ played this$/);
+  expect(frame.sparkles, "static sparkles under reduced motion").toBe(reduced ? 7 : 0);
+  expect(frame.sparkleSize, "static sparkle size").toBe(true);
+  expect(frame.winnerTile, "winner gold tile").toContain("bg-result-gold");
+  expect(frame.winnerTile, "winner lift").toContain("-translate-y-1");
+  expect(frame.plus, "one decorative +1").toBe("+1");
+  expect(frame.plusHidden).toBe("true");
+  expect(frame.plusCount).toBe(1);
+  expect(frame.judged).toBe("judged");
+  expect(frame.judgedHidden).toBe("true");
   // The result: the round doc arrives, every page's toast names the round and no card names an author. Hold each page's
   // toast with focus inside as soon as it appears while the checks run so the 3 s auto-dismiss (#191) cannot race them.
   const panels = new Map<Page, Locator>();
@@ -370,6 +429,16 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   for (const p of pages) {
     await expectQuiet(p, reduced);
     await expect(p.locator(".avatar-toss")).toHaveCount(0);
+    const seen = await counts(p);
+    if (reduced) {
+      expect(seen.waapi, "zero WAAPI calls under reduced motion").toBe(0);
+      expect([seen.burst, seen.burstBad], "no motion-layer sparkle nodes under reduced motion").toEqual([0, 0]);
+      await expect(p.locator("[data-motion='winner-burst']")).toHaveCount(0);
+    } else {
+      expect(seen.waapi, "normal motion played the result WAAPI tweens").toBeGreaterThan(0);
+      expect([seen.burst, seen.burstBad], "7 coloured 6 px motion-layer sparkles removed after the result step").toEqual([7, 0]);
+      await expect(p.locator("[data-motion='winner-burst']")).toHaveCount(0, { timeout: 10_000 });
+    }
   }
 }
 

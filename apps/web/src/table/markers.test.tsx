@@ -4,7 +4,8 @@ import { pid } from "../../test/tableFixtures";
 import { MARKER_ZONE, bubblePlacement, BUBBLE_PX } from "./bubbles";
 import { Seat } from "./Seat";
 import type { SeatModel } from "./selectTable";
-import { layoutFor, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_TILE_PX, TABLE_BOX_PX } from "./slots";
+import { TABLE_BOX_PX } from "./box";
+import { layoutFor, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_TILE_PX } from "./slots";
 
 // #219 M3 and M4 (B1 style): the compact plate's leader, host and late-joiner chip row sits inside `MARKER_ZONE.bottom`, clear of
 // every other plate, every other chip row and every talk bubble, from the styles `Seat` really renders. The plate's border is 1 px.

@@ -77,20 +77,30 @@ describe("Hand roving tabindex (HT1, HT2)", () => {
   });
 });
 
-describe("Hand as a compact row (H1, #202)", () => {
-  test("H1 the hand is one row that scrolls sideways, of compact cards with the full text at 18 px and never clamped", async () => {
+describe("Hand wraps without sideways scroll (H1, #221)", () => {
+  test("H1 the hand is a wrapping radiogroup of compact cards with the full text at 18 px and never clamped", async () => {
     const v = await open();
     const group = v.container.querySelector("[role='radiogroup']")!;
     const cls = ` ${group.className} `;
     expect(cls).toContain(" flex ");
-    expect(cls).toContain(" overflow-x-auto ");
+    expect(cls).toContain(" flex-wrap ");
+    expect(cls, "the hand does not scroll sideways inside itself").not.toContain(" overflow-x-auto ");
+    expect(cls, "no inline-size containment; the wrapping hand stays in the scene column").not.toContain("[contain:inline-size]");
     expect(cls).not.toContain(" flex-col ");
+    // Row gap 12 px and side padding 6 px / top padding 12 px keep the 4 px raise and 5 px outline clear of the row
+    // above, the hand's sides and its top (#221, LLD 7 section 7.1a Hand).
+    expect(cls).toContain(" gap-x-2 ");
+    expect(cls).toContain(" gap-y-3 ");
+    expect(cls).toContain(" px-1.5 ");
+    expect(cls).toContain(" pt-3 ");
+    expect(cls).toContain(" pb-2 ");
     const view = parsed(FIXTURE).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
     expect(radios(v).map((r) => r.querySelector("[data-card-text]")?.textContent)).toEqual(view.you.hand.map((c) => c.text));
     const clamp = /(^|\s)(truncate|line-clamp-\S+|text-ellipsis|overflow-hidden)(\s|$)/;
     for (const r of radios(v)) {
       expect(` ${r.className} `).toContain(" min-h-11 ");
       expect(` ${r.className} `).toContain(" text-lg ");
+      expect(` ${r.className} `).toContain(" !w-36 ");
       expect(r.className, "hand card hyphenates before it breaks anywhere").toContain("[hyphens:auto]");
       const text = r.querySelector("[data-card-text]")!.textContent ?? "";
       expect(r.style.fontSize, "hand card text shrinks to its longest word").toBe(`${fitFontPx(text, 200, 18, 11)}px`);

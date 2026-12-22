@@ -1,4 +1,5 @@
 // Judge waiting (LLD 7 section 7.2): the judge line and the green card; who has played is on the seats; closing early is the host's alone (#114).
+import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { Loading, Screen } from "../ui/kit";
 import { SceneHeading } from "../ui/SceneHeading";
@@ -12,7 +13,7 @@ export function JudgeWait() {
   if (!round) return <Screen id="judgeWait"><Loading rows={3} /></Screen>;
   return (
     <Screen id="judgeWait" round={round.number}>
-      <SceneHeading screen="judgeWait" title={t("round.heading", { n: round.number })} subtitle={t("scene.youJudging")} />
+      <SceneHeading screen="judgeWait" title={t("round.heading", { n: round.number })} subtitle={h("scene.youJudging")} />
       <JudgeLine view={player} />
       <GreenCard view={player} />
     </Screen>

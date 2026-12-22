@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { POOL_CARD_PX } from "../table/slots";
+import { POOL_CARD_PX } from "../table/box";
+import { RESULT_SPARKLES } from "../table/resultLayout";
 import { playPlan, type Anim, type Box } from "./stage";
 import { capPlan, type Motion, type Plan } from "./plan";
 
@@ -504,7 +505,7 @@ describe("result scene motion (V4, R2)", () => {
     boxes.set(resultCard(), { left: 40, top: 20, width: 200, height: 90 });
   });
 
-  test("owner naming rises and fades in the 250 ms slot, transform and opacity only; missing target skips it", () => {
+  test("owner naming rises and fades in the 250 ms slot on ResultScene or the felt caption, transform and opacity only; missing target skips it", () => {
     playPlan([{ step: "result", motions: [{ kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" }] }], deps());
     const call = calls.find((c) => c.el === owner())!;
     expect(call).toBeDefined();
@@ -518,25 +519,55 @@ describe("result scene motion (V4, R2)", () => {
     owner().remove();
     playPlan([{ step: "result", motions: [{ kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" }] }], deps());
     expect(calls).toHaveLength(0);
+    // #226: the live felt result names its owner with [data-result-owner]; winnerOwner targets that hook too.
+    const alive = el(`<span data-result-owner>Kit played this</span>`);
+    playPlan([{ step: "result", motions: [{ kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" }] }], deps());
+    const feltCall = calls.find((c) => c.el === alive)!;
+    expect(feltCall).toBeDefined();
+    expect(feltCall.options.delay).toBe(250);
+    expect(feltCall.keyframes.some((frame) => "transform" in frame) && feltCall.keyframes.some((frame) => "opacity" in frame)).toBe(true);
   });
 
-  test("the pixel burst draws empty aria-hidden nodes around the measured result card, never named after a seat or card, and removes them on finish/end", () => {
+  test("the pixel burst draws 7 coloured 6 px sparkles around the measured result card, never named after a seat or card, and removes them on finish/end", () => {
     const handle = playPlan([{ step: "result", motions: [{ kind: "winnerBurst", submissionId: "c_w", delay: 0, duration: 300, easing: "ease-out" }] }], deps());
     const nodes = burstNodes();
-    expect(nodes.length).toBeGreaterThanOrEqual(4);
+    const COLOURS = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"];
+    const burstProblems = (list: HTMLElement[]): string[] => {
+      const problems: string[] = [];
+      if (list.length !== 7) problems.push(`count:${list.length}`);
+      const seen = new Set<string>();
+      for (const node of list) {
+        if (node.textContent !== "") problems.push("text");
+        if (node.closest("[aria-hidden='true']") !== layer) problems.push("aria");
+        if (node.getAttribute("data-motion") !== "winner-burst") problems.push("hook");
+        if (node.getAttributeNames().filter((a) => /seat|player|owner|submission|card/i.test(a)).length > 0) problems.push("leak");
+        if (node.getAttributeNames().some((a) => !["class", "data-motion", "style"].includes(a))) problems.push("extra-attr");
+        const classes = node.className.split(/\s+/);
+        const colour = COLOURS.filter((c) => classes.includes(c));
+        if (colour.length !== 1) problems.push(`colour:${colour.join(",")}`);
+        else seen.add(colour[0]!);
+        if (parseFloat(node.style.width) !== 6 || parseFloat(node.style.height) !== 6) problems.push("size");
+        const box = { left: parseFloat(node.style.left), top: parseFloat(node.style.top) };
+        if (!Number.isFinite(box.left) || !Number.isFinite(box.top)) problems.push("pos");
+        if (box.left + 6 <= 0) problems.push("off");
+      }
+      for (const c of COLOURS) if (!seen.has(c)) problems.push(`missing:${c}`);
+      return problems;
+    };
+    expect(burstProblems(nodes)).toEqual([]);
+    const cardBox = { left: 40, top: 20, width: 200, height: 90 };
+    expect(nodes, "burst node order follows the shared sparkle table").toHaveLength(RESULT_SPARKLES.length);
+    for (const [i, node] of nodes.entries()) {
+      const [leftPct, topPct] = [RESULT_SPARKLES[i]!.leftPct, RESULT_SPARKLES[i]!.topPct];
+      expect(parseFloat(node.style.left) + 3, `sparkle ${i} x from card box`).toBeCloseTo(cardBox.left + (leftPct / 100) * cardBox.width, 5);
+      expect(parseFloat(node.style.top) + 3, `sparkle ${i} y from card box`).toBeCloseTo(cardBox.top + (topPct / 100) * cardBox.height, 5);
+    }
     expect(layer.getAttribute("aria-hidden")).toBe("true");
     for (const node of nodes) {
-      expect(node.textContent).toBe("");
-      expect(node.closest("[aria-hidden='true']")).toBe(layer);
-      expect(node.getAttribute("data-motion")).toBe("winner-burst");
-      expect(node.getAttributeNames().filter((a) => /seat|player|owner|submission|card/i.test(a))).toEqual([]);
       const call = calls.find((c) => c.el === node)!;
       expect(call.options.duration).toBe(300);
       expect(call.options.fill).toBe("backwards");
       for (const frame of call.keyframes) for (const key of Object.keys(frame)) expect(["transform", "opacity"]).toContain(key);
-      const box = { left: parseFloat(node.style.left), top: parseFloat(node.style.top) };
-      expect(Number.isFinite(box.left) && Number.isFinite(box.top)).toBe(true);
-      expect(box.left + parseFloat(node.style.width)).toBeGreaterThan(0);
     }
     // One node removes itself when its animation ends; finish() cancels every animation and removes the rest, safely repeated.
     calls.find((c) => c.el === nodes[0])!.anim.onfinish!();
@@ -545,6 +576,15 @@ describe("result scene motion (V4, R2)", () => {
     handle.finish();
     expect(burstNodes()).toHaveLength(0);
     expect(calls.every((c) => c.anim.cancelled)).toBe(true);
+    // Planted control: the old grey 4x4 burst fails the same helper.
+    const planted = nodes[0]!.cloneNode(true) as HTMLElement;
+    planted.className = "absolute rounded-[1px] bg-fg";
+    planted.style.width = "4px";
+    planted.style.height = "4px";
+    planted.setAttribute("data-motion", "winner-burst");
+    layer.append(planted);
+    expect(burstProblems([planted])).toEqual(expect.arrayContaining(["count:1", "colour:", "size"]));
+    planted.remove();
   });
 
   test("a burst on a missing or zero-box result card draws nothing", () => {
@@ -689,6 +729,31 @@ describe("stage plays, reveal and result", () => {
     expect(tick[0]!.options.duration).toBe(250);
   });
 
+  test("winnerLift composes the card's inline tilt/lift into both keyframes so it rises tilted and never snaps; a plain card lifts 28 px", () => {
+    const framed = el(`<div data-result-card="c_framed" style="transform: translateY(-2px) rotate(-3deg)"></div>`, root);
+    playPlan([{ step: "result", motions: [{ kind: "winnerLift", submissionId: "c_framed", delay: 0, duration: 500, easing: "ease-out" }] }], deps());
+    const call = calls.find((c) => c.el === framed)!;
+    expect(call.keyframes.map((k) => k["transform"])).toEqual([
+      "translateY(26px) rotate(-3deg) scale(0.92)",
+      "translateY(-2px) rotate(-3deg) scale(1)",
+    ]);
+    expect(String(call.keyframes.at(-1)!["transform"])).toContain(framed.style.transform);
+    calls.length = 0;
+    const compact = el(`<div data-result-card="c_compact" style="transform: translateY(-4px) rotate(-3deg)"></div>`, root);
+    playPlan([{ step: "result", motions: [{ kind: "winnerLift", submissionId: "c_compact", delay: 0, duration: 500, easing: "ease-out" }] }], deps());
+    expect(calls.find((c) => c.el === compact)!.keyframes.map((k) => k["transform"])).toEqual([
+      "translateY(24px) rotate(-3deg) scale(0.92)",
+      "translateY(-4px) rotate(-3deg) scale(1)",
+    ]);
+    calls.length = 0;
+    const plain = el(`<div data-result-card="c_plain"></div>`, root);
+    playPlan([{ step: "result", motions: [{ kind: "winnerLift", submissionId: "c_plain", delay: 0, duration: 500, easing: "ease-out" }] }], deps());
+    expect(calls.find((c) => c.el === plain)!.keyframes.map((k) => k["transform"])).toEqual([
+      "translateY(28px) rotate(0deg) scale(0.92)",
+      "translateY(0px) rotate(0deg) scale(1)",
+    ]);
+  });
+
   test("a departure fades the avatar's opacity into the committed grey and a withdrawn card dissolves in the pool, never toward a seat", () => {
     const gone = seat("p_c", { left: 0, top: 0, width: 90, height: 120 });
     poolArea();
@@ -793,9 +858,8 @@ describe("avatar toss coordinated with pool arrival (#181)", () => {
   });
 });
 
-// #211 (LLD 7 section 7.1a, Result layer): a score rise draws a decorative `+1` over the rising live seat's score and a faint
-// highlight behind it, both on the aria-hidden layer, inside the existing scoreTick window. Over result rows keep the scale tick.
-describe("score marker on the rising seat (#211)", () => {
+// #226 supersedes #211's motion-layer +1/highlight: scoreTick keeps only the score scale tween (the felt Seat draws the one decorative +1 bubble).
+describe("score tick scale only (#226 supersedes #211)", () => {
   const tick: Motion = { kind: "scoreTick", id: "p_a", delay: 500, duration: 250, easing: "ease-out" };
   const SCORE_BOX: Box = { left: 40, top: 700, width: 30, height: 14 };
   const liveSeat = (id: string, box: Box | null) => {
@@ -804,109 +868,50 @@ describe("score marker on the rising seat (#211)", () => {
     if (box !== null) boxes.set(score, box);
     return { seat, score };
   };
-  const plus = () => [...layer.querySelectorAll<HTMLElement>("[data-motion='score-plus']")];
-  const glow = () => [...layer.querySelectorAll<HTMLElement>("[data-motion='score-glow']")];
+  const markers = () => [...layer.querySelectorAll<HTMLElement>("[data-motion='score-plus'], [data-motion='score-glow']")];
   const play = (plan: Plan = [{ step: "result", motions: [tick] }], extra: Partial<Parameters<typeof playPlan>[1]> = {}) => playPlan(plan, deps(extra));
 
-  test("V1 a scoreTick draws one +1 node over the measured score box", () => {
-    liveSeat("p_a", SCORE_BOX);
-    play();
-    expect(plus()).toHaveLength(1);
-    expect(plus()[0]!.textContent).toBe("+1");
-    expect([plus()[0]!.style.left, plus()[0]!.style.top, plus()[0]!.style.width, plus()[0]!.style.height]).toEqual(["40px", "700px", "30px", "14px"]);
-    expect(glow()).toHaveLength(1);
-    expect(glow()[0]!.textContent).toBe("");
-  });
-
-  test("V2 only the ticked seat gets a marker", () => {
-    liveSeat("p_a", SCORE_BOX);
-    liveSeat("p_b", { left: 140, top: 700, width: 30, height: 14 });
-    play();
-    expect(plus()).toHaveLength(1);
-    expect(plus()[0]!.style.left).toBe("40px");
-  });
-
-  test("V4 reduced motion never calls animate and draws no marker", () => {
-    liveSeat("p_a", SCORE_BOX);
-    const handle = play(undefined, { reduced: true });
-    expect(calls).toHaveLength(0);
-    expect(plus()).toHaveLength(0);
-    expect(glow()).toHaveLength(0);
-    handle.finish();
-  });
-
-  test("V5 the nodes sit on the aria-hidden layer with no seat or score attributes, and are removed on finish and on finish()", () => {
-    liveSeat("p_a", SCORE_BOX);
-    const handle = play();
-    const nodes = [...plus(), ...glow()];
-    expect(nodes).toHaveLength(2);
-    for (const n of nodes) {
-      expect(n.parentElement).toBe(layer);
-      expect(n.closest("[data-seat]")).toBeNull();
-      expect(n.getAttributeNames().sort()).toEqual(["class", "data-motion", "style"]);
-    }
-    for (const c of calls.filter((x) => nodes.includes(x.el as HTMLElement))) c.anim.onfinish!();
-    expect(layer.children).toHaveLength(0);
-    const second = play();
-    expect(layer.children).toHaveLength(2);
-    second.finish();
-    expect(layer.children).toHaveLength(0);
-    handle.finish();
-  });
-
-  test("V6 the +1 tweens transform and opacity only with the step offset plus the motion delay, and fill backwards", () => {
-    liveSeat("p_a", SCORE_BOX);
-    play([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }, { step: "result", motions: [tick] }]);
-    expect(plus()).toHaveLength(1);
-    const mark = calls.find((c) => c.el === plus()[0])!;
-    expect([mark.options.delay, mark.options.duration, mark.options.fill]).toEqual([750, 250, "backwards"]);
-    expect(mark.keyframes.some((f) => String(f["transform"] ?? "").includes("translateY(-14px)"))).toBe(true);
-    for (const f of [...mark.keyframes, ...calls.find((c) => c.el === glow()[0])!.keyframes]) {
-      expect(Object.keys(f).filter((k) => k !== "offset" && k !== "easing" && k !== "transform" && k !== "opacity")).toEqual([]);
-    }
-    const hl = calls.find((c) => c.el === glow()[0])!;
-    expect(hl.keyframes.every((f) => !("transform" in f))).toBe(true);
-    expect([hl.options.delay, hl.options.duration, hl.options.fill]).toEqual([750, 250, "backwards"]);
-    // fill: "backwards" holds the first keyframe through the delay, so both must start invisible (review finding, #211).
-    expect(mark.keyframes[0]!["opacity"]).toBe(0);
-    expect(hl.keyframes[0]!["opacity"]).toBe(0);
-    expect(mark.keyframes.at(-1)!["opacity"]).toBe(0);
-    expect(hl.keyframes.at(-1)!["opacity"]).toBe(0);
-  });
-
-  test("V7 the position follows the injected rect (compact plate), and a missing or zero box draws nothing", () => {
-    liveSeat("p_a", { left: 12, top: 33, width: 20, height: 10 });
-    play();
-    expect([plus()[0]!.style.left, plus()[0]!.style.top]).toEqual(["12px", "33px"]);
-    layer.innerHTML = "";
-    document.querySelectorAll("[data-seat-id='p_a'] [data-score]").forEach((n) => boxes.set(n, { left: 0, top: 0, width: 0, height: 0 }));
-    play();
-    expect(plus()).toHaveLength(0);
-    expect(glow()).toHaveLength(0);
-    play([{ step: "result", motions: [{ ...tick, id: "p_gone" }] }]);
-    expect(layer.children).toHaveLength(0);
-  });
-
-  test("V7 the score rect is read before the first animation is scheduled", () => {
+  test("a scoreTick scales the live seat's score and draws no +1 or glow node on the motion layer", () => {
     const { score } = liveSeat("p_a", SCORE_BOX);
-    const log: string[] = [];
-    play([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }, { step: "result", motions: [tick] }], {
-      rect: (n) => { if (n === score) log.push("rect-score"); return rect(n); },
-      animate: (n, k, o) => { log.push("animate"); return animate(n, k, o); },
-    });
-    expect(log.indexOf("rect-score")).toBeGreaterThanOrEqual(0);
-    expect(log.indexOf("rect-score")).toBeLessThan(log.indexOf("animate"));
+    play();
+    const call = calls.find((c) => c.el === score)!;
+    expect(call).toBeDefined();
+    expect(call.keyframes.map((k) => k["transform"])).toEqual(["scale(1)", "scale(1.2)", "scale(1)"]);
+    expect(call.options.delay).toBe(500);
+    expect(call.options.duration).toBe(250);
+    expect(layer.children).toHaveLength(0);
+    expect(markers()).toHaveLength(0);
   });
 
-  test("V8 an over result row keeps the scale tick and gets no marker", () => {
-    const row = el(`<div data-result-row="p_a"><span data-score>Score 1</span></div>`);
-    boxes.set(row.querySelector("[data-score]")!, SCORE_BOX);
+  test("only the ticked seat is scaled, with no marker for either seat; reduced motion never calls animate", () => {
+    const a = liveSeat("p_a", SCORE_BOX);
+    const b = liveSeat("p_b", { left: 140, top: 700, width: 30, height: 14 });
     play();
+    expect(calls.map((c) => c.el)).toEqual([a.score]);
+    expect(calls.some((c) => c.el === b.score)).toBe(false);
+    expect(markers()).toHaveLength(0);
+    const before = calls.length;
+    const handle = play(undefined, { reduced: true });
+    expect(calls).toHaveLength(before);
+    expect(markers()).toHaveLength(0);
+    handle.finish();
+  });
+
+  test("the motion layer stays empty after finish, and scoreTick schedules only the score scale tween", () => {
+    const { score } = liveSeat("p_a", SCORE_BOX);
+    const handle = play([{ step: "scene", motions: [{ kind: "fade", delay: 0, duration: 250, easing: "ease-out" }] }, { step: "result", motions: [tick] }]);
+    expect(calls.map((c) => c.el)).toEqual([root.querySelector("[data-screen-wrap]")!, score]);
+    expect(layer.children).toHaveLength(0);
+    handle.finish();
+    expect(layer.children).toHaveLength(0);
+  });
+
+  test("an over result row keeps the scale tick and gets no marker; a capped plan rescales the tick", () => {
+    const row = el(`<div data-result-row="p_row"><span data-score>Score 1</span></div>`);
+    boxes.set(row.querySelector("[data-score]")!, SCORE_BOX);
+    play([{ step: "result", motions: [{ ...tick, id: "p_row" }] }]);
     expect(calls.find((c) => c.el === row.querySelector("[data-score]"))).toBeDefined();
     expect(layer.children).toHaveLength(0);
-  });
-
-  test("V9 a capped plan rescales the marker with the tick", () => {
     const { score } = liveSeat("p_a", SCORE_BOX);
     const raw: Plan = [
       { step: "scene", motions: [{ kind: "fade", delay: 0, duration: 800, easing: "ease-out" }] },
@@ -917,8 +922,6 @@ describe("score marker on the rising seat (#211)", () => {
     expect(capped).not.toEqual(raw);
     play(capped);
     const scoreTween = calls.find((c) => c.el === score)!;
-    expect(plus()).toHaveLength(1);
-    const mark = calls.find((c) => c.el === plus()[0])!;
-    expect([mark.options.delay, mark.options.duration]).toEqual([scoreTween.options.delay, scoreTween.options.duration]);
+    expect([scoreTween.options.delay, scoreTween.options.duration]).toEqual([(800 + 900) * (1800 / 3200), 600 * (1800 / 3200)]);
   });
 });

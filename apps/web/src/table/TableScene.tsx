@@ -1,19 +1,20 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useGame } from "../game/GameSession";
 import { t } from "../i18n/t";
 import { useMotion } from "../motion/useMotion";
 import { TableContext } from "../ui/TableContext";
 import { avatarStatesFor } from "./avatarState";
 import { Pool } from "./Pool";
+import { RESULT_TOAST_MS } from "../lib/resultToast";
 import { Seat } from "./Seat";
-import { ResultScene } from "./ResultScene";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
-import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
+import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, RESULT_TOP, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
 
 // The compact talk bubbles ride the existing lazy Sheets chunk (no new dynamic entry) behind a null fallback, like the talk picker (#203, LLD 7 section 10.1).
 const TalkBubbles = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkBubbles })));
+const ResultScene = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ResultScene })));
 
 /** The square table box (#179, #195): fluid 360 to 480 px (the shared `.tbl` cell), so 390 px leaves 15 px side gutters; the felt and the seat list share it. */
 const BOX = `relative aspect-square ${TABLE_BOX_CELL}`;
@@ -26,7 +27,7 @@ const BOX_BELOW = `relative aspect-square ${TABLE_BOX_CELL_BELOW}`;
  * then the seats. The grid places them: the header and banner on top, the felt and seats sharing the table row, the screen
  * under it, or, in landscape, beside it (a 22.5 rem table column on the right), so a short wide viewport keeps the screen's
  * first block above the result toast (measured in `slots.ts`). #192: the over base is single-layer: `ResultScene` replaces the
- * felt and seat list in the table-box cell (reading order: header, result scene, screen). With no table (no live view, or
+ * felt and seat list in the over's shared centred column with Over's main (reading order: header, result scene, screen). With no table (no live view, or
  * `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. #206: the
  * header cell holds the top chrome slot (status row and notices) above the header slot, and the short-landscape media rule
  * moves the cell to column 1 row 1 with the screen below it and the 360 px table cell anchored at the top of column 2. The felt's
@@ -37,7 +38,37 @@ const BOX_BELOW = `relative aspect-square ${TABLE_BOX_CELL_BELOW}`;
  */
 export function TableScene({ header, chrome, bar, table = true, playsFirst = false, children }: { header?: ReactNode; chrome?: ReactNode; /** The header bar (#228): title, subtitle and the My seat and Host console icons, between the chrome and the standings. */ bar?: ReactNode; /** False for a screen with no table (unknown); the scene then draws the children alone. */ table?: boolean; playsFirst?: boolean; children: ReactNode }) {
   const view = useGame((s) => s.view);
+  const viewsRev = useGame((s) => s.viewsRev);
   const model = useMemo(() => (view === null || !table ? null : selectTable(view)), [view, table]);
+  const over = model?.base === "over";
+  // #226: the live result frame reads rounds/{resolved} once for the felt result frame, the paired green (standalone green
+  // hidden while drawn), the pool position and the winner/judge seat states; a newer view (changed version/viewsRev) clears
+  // it, and #241 expires the card after RESULT_TOAST_MS as the fallback.
+  const liveResolved = model === null || model.ended ? 0 : model.resolved;
+  const roundDoc = useGame((s) => (liveResolved === 0 ? null : s.rounds.get(liveResolved) ?? null));
+  const poolEmpty = model !== null && model.pool.faceUp.length === 0 && model.pool.own === null && model.pool.faceDown === 0;
+  const viewKey = view === null ? "" : `${view.version}:${viewsRev}`;
+  const resultCandidate = model !== null && !over && !model.ended && liveResolved > 0 && poolEmpty;
+  const resultView = useRef<{ resolved: number; key: string | null } | null>(null);
+  const heldResult = resultView.current;
+  const resultEligible = resultCandidate && (heldResult === null || heldResult.resolved !== liveResolved || heldResult.key === viewKey);
+  const resultDrawn = resultEligible && roundDoc !== null;
+  const [expired, setExpired] = useState(0);
+  useEffect(() => {
+    if (!resultDrawn) return;
+    const id = setTimeout(() => setExpired(liveResolved), RESULT_TOAST_MS);
+    return () => clearTimeout(id);
+  }, [resultDrawn, liveResolved]);
+  useLayoutEffect(() => {
+    if (!resultCandidate) return;
+    const cur = resultView.current;
+    if (cur === null || cur.resolved !== liveResolved) resultView.current = { resolved: liveResolved, key: viewKey };
+    else if (cur.key !== viewKey) resultView.current = { resolved: liveResolved, key: null };
+  }, [resultCandidate, liveResolved, viewKey]);
+  const resultDoc = resultDrawn && expired !== liveResolved ? roundDoc : null;
+  const winningPlay = resultDoc === null ? null : resultDoc.plays.find((p) => p.cardId === resultDoc.winnerCardId) ?? null;
+  const winnerId = winningPlay?.playerId ?? resultDoc?.winnerId ?? null;
+  const judgeId = resultDoc?.judgeId ?? null;
   const density = densityFor(model?.n ?? 0);
   const layout = model === null ? [] : layoutFor(model.n, model.viewerSlot);
   // 6.9's G6: at full density the green card is smaller and higher so the pool below it clears the viewer seat; compact keeps 6.6's.
@@ -59,9 +90,8 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
     if (snapshot !== previousAvatars.current) previousAvatars.current = snapshot;
   }, [snapshot]);
   // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause). On the single-layer over base
-  // (#192) there is no felt or seat list: ResultScene fills the table-box grid cell instead.
+  // (#192) there is no felt or seat list: ResultScene sits in the over's centred column instead.
   const paused = model?.layers.includes("pause") ?? false;
-  const over = model?.base === "over";
   const box = playsFirst ? BOX_BELOW : BOX;
   // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;
   // only the siblings around the screen come and go.
@@ -75,22 +105,26 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
             {header !== undefined && <div data-scene-header-slot className="px-4">{header}</div>}
           </div>
         )}
-        {model !== null && over && <ResultScene model={model} />}
+        {model !== null && over && <Suspense fallback={null}><ResultScene model={model} active /></Suspense>}
+        {model !== null && !over && <Suspense fallback={null}><ResultScene model={model} active={false} /></Suspense>}
         {model !== null && !over && (
           <div data-felt aria-hidden="true" className={box}>
             {/* The felt's surface and edge are the decorative part, so the pause dims only this layer (6.9 ruling 1); the green
                 card (its text must not composite below 4.5:1) and the pool below keep full opacity (#197: pool cards are text-free). */}
             <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt ${paused ? "opacity-50" : ""}`} />
-            {/* The green card, small and decorative: the screen's one-line green copy (`GreenCard`, #205) is the accessible one. */}
-            <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
-              {model.green !== null && (
-                <div data-felt-green aria-hidden="true" style={{ borderRadius: `${top}px ${top}px ${bottom}px ${bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-0.5" : "p-2"} text-center leading-tight text-card-green-text`}>
-                  <span style={{ fontSize: feltGreenFontPx(model.green.text, density), hyphens: "auto", letterSpacing: "-.04em" }} className="[overflow-wrap:anywhere]">{model.green.text}</span>
-                </div>
-              )}
-            </div>
-            <div data-area="pool" style={{ top: `${POOL_TOP[density] * 100}%`, width: `${POOL_WIDTH[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
-              <Pool cards={model.pool.faceUp} own={model.pool.own} faceDown={model.pool.faceDown} resolved={model.ended ? 0 : model.resolved} density={density} />
+            {/* The green card, small and decorative: the screen's one-line green copy (`GreenCard`, #205) is the accessible one.
+                #226: the result branch owns the green pairing, so the standalone felt green hides while the result frame is drawn. */}
+            {resultDoc === null && (
+              <div data-area="green" style={{ width: greenArea.w, height: greenArea.h, top: `${GREEN_TOP[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
+                {model.green !== null && (
+                  <div data-felt-green aria-hidden="true" style={{ borderRadius: `${top}px ${top}px ${bottom}px ${bottom}px` }} className={`flex h-full w-full items-center justify-center bg-card-green ${density === "full" ? "p-0.5" : "p-2"} text-center leading-tight text-card-green-text`}>
+                    <span style={{ fontSize: feltGreenFontPx(model.green.text, density), hyphens: "auto", letterSpacing: "-.04em" }} className="[overflow-wrap:anywhere]">{model.green.text}</span>
+                  </div>
+                )}
+              </div>
+            )}
+            <div data-area="pool" style={{ top: `${(resultDoc !== null ? RESULT_TOP[density] : POOL_TOP[density]) * 100}%`, width: resultDoc !== null ? "100%" : `${POOL_WIDTH[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
+              <Pool cards={model.pool.faceUp} own={model.pool.own} faceDown={model.pool.faceDown} density={density} resultDoc={resultDoc} names={model.names} />
             </div>
           </div>
         )}
@@ -101,7 +135,16 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
         {model !== null && !over && (
           <ol aria-label={t("table.players")} data-seat-list className={box}>
             {model.seats.map((seat) => (
-              <Seat key={seat.id} seat={seat} base={model.base} at={layout[seat.slot]!} density={density} dimmed={paused} avatar={avatarStates?.get(seat.id)} />
+              <Seat
+                key={seat.id}
+                seat={seat}
+                base={model.base}
+                at={layout[seat.slot]!}
+                density={density}
+                dimmed={paused}
+                avatar={avatarStates?.get(seat.id)}
+                result={resultDoc === null ? undefined : seat.id === winnerId ? "winner" : seat.id === judgeId ? "judged" : undefined}
+              />
             ))}
           </ol>
         )}

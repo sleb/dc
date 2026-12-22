@@ -767,6 +767,12 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     const result = v.container.querySelector("[data-result-scene]")!;
     expect(result.textContent).toContain("Winner: Name2");
     expect(v.container.textContent).toContain("3 rounds played");
+    // #227: the styled result panels (podium, winning-card label, standings with rounds and bars) sit inside ResultScene.
+    expect(result.querySelector("[data-result-podium]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(result.querySelector("[data-result-winning]")!.textContent).toContain("Winning card · round 3");
+    const standingsPanel = result.querySelector("[data-result-standings]")!;
+    expect(standingsPanel.textContent).toContain("3 rounds played");
+    expect(standingsPanel.querySelectorAll("[data-result-row] [data-result-bar]")).toHaveLength(view.players.length);
   });
 
   test("ended says the host ended it and shows ENDED copy in Over and the scene", async () => {
@@ -779,6 +785,9 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(result.textContent).toContain("The host ended this game");
     expect(result.textContent).not.toContain("Winner:");
     expect(result.querySelector("[data-card], [data-result-card], [data-winner-owner]")).toBeNull();
+    expect(result.querySelector("[data-result-winning]")).toBeNull();
+    expect([...result.querySelectorAll("[data-result-podium] > [data-result-step]")].map((e) => e.getAttribute("data-result-step"))).toEqual(["silver", "gold", "bronze"]);
+    expect(result.querySelectorAll("[data-result-row] [data-result-bar]")).toHaveLength(4);
     expect(v.container.querySelector('main[data-screen="over"]')!.textContent).not.toContain("Winner:");
   });
 
@@ -794,9 +803,17 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.querySelector("details")).toBeNull();
     expect(v.container.textContent).not.toContain("Also played");
     const result = v.container.querySelector("[data-result-scene]")!;
-    const card = result.querySelector("[data-result-card='c_0000000w03']")!;
+    const winning = result.querySelector<HTMLElement>("[data-result-winning]")!;
+    expect(winning.textContent).toContain("Winning card · round 3");
+    const card = result.querySelector<HTMLElement>("[data-result-card='c_0000000w03']")!;
     expect(card.textContent).toContain("Winning 3");
-    expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
+    const greenCard = result.querySelector<HTMLElement>("[data-card][data-kind='green']")!;
+    expect(greenCard.textContent).toContain("Green 3");
+    for (const el of [card, greenCard]) {
+      expect(el.className).toMatch(/bg-card-(red|green)/);
+      expect(el.className).toContain("[overflow-wrap:anywhere]");
+      expect(el.className).not.toContain("min-h-[88px]");
+    }
     expect(result.querySelector("[data-winner-owner]")!.textContent).toContain("Name2");
     expect(v.container.textContent).toContain("History");
     expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe(`/g/${G}/me`);

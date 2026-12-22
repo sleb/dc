@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { MEASURED_1280x720, MEASURED_390x844, MEASURED_844x390, SCENE_BAND_PX, SHORT_VIEWPORT_H, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW, TABLE_BOX_PX, TABLE_CLEARANCE_PX, TABLE_RIM_PX, TABLE_SHORT_SCALE } from "./slots";
+import { TABLE_BOX_PX } from "./box";
+import { MEASURED_1280x720, MEASURED_390x844, MEASURED_844x390, SCENE_BAND_PX, SHORT_VIEWPORT_H, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW, TABLE_CLEARANCE_PX, TABLE_RIM_PX, TABLE_SHORT_SCALE } from "./slots";
 
 // #224 (LLD 7 section 7.1a Layout): one clearance between the header cell and the table box, the `.tbl` top margin, mirrored
 // here so the landscape column (#242) can read it, and pinned against the CSS so the two cannot drift.

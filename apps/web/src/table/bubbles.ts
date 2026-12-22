@@ -1,6 +1,7 @@
 // The compact plate's talk bubble placement (#203, LLD 7 section 7.1a). Pure and kept out of `slots.ts` so the entry chunk does not carry it:
 // only the lazy `TalkBubbles` (through the `Sheets` chunk) imports it.
-import { GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_CARD_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_PX } from "./slots";
+import { POOL_CARD_PX } from "./box";
+import { GREEN_AREA_PX, GREEN_TOP, layoutFor, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_PX } from "./slots";
 
 /** The compact plate's visible talk bubble (#203): one line of the raw emote text, 64 by 16 px (the longest emote, "Good luck", is about 46 px at 10 px type). */
 export const BUBBLE_PX = { w: 64, h: 16 } as const;

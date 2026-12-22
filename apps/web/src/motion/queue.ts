@@ -38,7 +38,7 @@ export function createMotionQueue(play: (plan: Plan) => Handle) {
         if (v < lv || (v === lv && r < lr)) return [];
         if (v === lv && r === lr) {
           // Deferred result step (#198 review): the raised view arrived first with roundDoc null; this equal-pair offer
-          // brings the doc. Emit the full result step (lift, tick, owner/burst on FINISHED) for that same resolved rise, once.
+          // brings the doc. Emit the full result step (lift, owner, burst and tick) for that same resolved rise, once.
           if (offer.roundDoc != null && last.roundDoc == null && deferred !== null && deferred.next === last.view) {
             const plan = capPlan(lateResultMotion(deferred.prev, deferred.next, offer.roundDoc));
             last = { ...last, roundDoc: offer.roundDoc, confirmed: offer.confirmed, conn: offer.conn };

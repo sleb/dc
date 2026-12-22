@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { h } from "../i18n/lazyCopy";
-import { applyUpdate, dismissSv, requestRegistrationUpdate, setNeedRefresh, setOfflineReady, useVersionState } from "./version";
+import { useStore } from "../lib/store";
+import { applyUpdate, dismissSv, requestRegistrationUpdate, setNeedRefresh, setOfflineReady, versionStore } from "./version";
 
 /**
  * The one non-blocking banner (LLD 7 sections 8.4-8.5): the service worker's update prompt, the soft `sv` warning and the
@@ -17,7 +18,7 @@ export function UpdateBanner({
   /** How long the non-blocking "Ready to work offline" note stays up (LLD 7 section 8.4). */
   offlineNoteMs?: number;
 }) {
-  const { soft, needRefresh, offlineReady } = useVersionState();
+  const { soft, needRefresh, offlineReady } = useStore(versionStore, (s) => s);
 
   useEffect(() => {
     if (soft !== null) void check();

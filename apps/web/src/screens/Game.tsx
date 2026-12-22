@@ -18,7 +18,6 @@ import { Hand } from "./Hand";
 import { Ready } from "./Ready";
 import { Submitted } from "./Submitted";
 import { Join } from "./Join";
-import { JudgeReveal } from "./JudgeReveal";
 import { Lobby } from "./Lobby";
 import { SwitchSeat } from "./SwitchSeat";
 import { Standings } from "./standings";
@@ -107,17 +106,29 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
       return;
     }
     let observer: ResizeObserver | null = null;
+    let watcher: MutationObserver | null = null;
     let measure = () => {};
+    let bound: HTMLElement | null = null;
     const bind = () => {
+      const bar = activeConfirmBar(anchor);
+      if (bar === bound && bar !== null) return;
       observer?.disconnect();
       observer = null;
       removeEventListener("scroll", measure);
       measure = () => {};
-      const bar = activeConfirmBar(anchor);
+      bound = bar;
       if (bar === null) {
         setBarInset(0);
+        // A lazy screen (JudgeReveal in the Sheets chunk) suspends on first render, so the Loading fallback commits without
+        // a confirm bar; watch the screen container and bind when the real screen mounts its bar (#221 review).
+        if (watcher === null) {
+          watcher = new MutationObserver(() => bind());
+          watcher.observe(anchor, { childList: true, subtree: true });
+        }
         return;
       }
+      watcher?.disconnect();
+      watcher = null;
       // The inset is the distance from the viewport's bottom edge to the bar's real top (#216 review): that covers the
       // screen's bottom padding under a short screen's bar and the in-flow bar of a plays-first screen, which is not on the
       // bottom edge and moves on scroll. A bar scrolled into the top half leaves the toast on the bottom edge (its cap is
@@ -135,6 +146,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
     bind();
     return () => {
       observer?.disconnect();
+      watcher?.disconnect();
       removeEventListener("scroll", measure);
     };
   }, [key]);
@@ -159,7 +171,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   ) : key === "judgeWait" ? (
     <Suspense fallback={LOADING}><JudgeWait /></Suspense>
   ) : key === "judgeReveal" ? (
-    <JudgeReveal />
+    <Suspense fallback={LOADING}><JudgeReveal /></Suspense>
   ) : key === "judgingWait" ? (
     <Suspense fallback={LOADING}><JudgingWait /></Suspense>
   ) : key === "sitOut" ? (
@@ -260,6 +272,7 @@ export function Game({ gameId }: { gameId: string }) {
 /** The Loading screen the lazy table screens show until the Sheets chunk resolves (one element, shared: the fallbacks are the same). */
 const LOADING = <Screen id="loading"><Loading /></Screen>;
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
+const JudgeReveal = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.JudgeReveal })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 // The leave toast (null fallback) and the needs-link screen (the Loading screen as fallback) are rare and after first paint, so they ride the same chunk (#203, entry budget).
 const DepartureNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.DepartureNotice })));

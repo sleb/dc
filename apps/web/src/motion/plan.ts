@@ -59,24 +59,22 @@ type Live = Extract<GameViewLoose, { kind: "live" }>;
 const liveOf = (v: GameViewLoose | null): Live | null => (v !== null && v.kind === "live" ? v : null);
 const handIds = (v: Live): string[] => (v.audience === "player" ? v.you.hand.map((c) => c.id) : []);
 
-/** The doc-dependent part of the result step: the winner lift, plus owner naming and pixel burst on FINISHED, read from the
- *  winning card in the previous view's reveal. A missing doc (or no matching reveal card) emits nothing here. */
+/** The doc-dependent part of the result step: the winner lift, owner naming and coloured sparkle burst on every resolving
+ *  rise, read from the winning card in the previous view's reveal. A missing doc (or no matching reveal card) emits nothing here. */
 function liftMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): Motion[] {
   if (next.resolved <= prev.resolved) return [];
   const motions: Motion[] = [];
   const won = roundDoc === null ? null : (prev.round?.reveal ?? []).find((c) => c.submissionId === roundDoc.winnerCardId) ?? null;
   if (won !== null) {
     motions.push({ kind: "winnerLift", submissionId: won.submissionId, ...out(0, RESULT.lift) });
-    if (next.phase === "FINISHED") {
-      motions.push({ kind: "winnerOwner", ...out(RESULT.ownerDelay, RESULT.owner) });
-      motions.push({ kind: "winnerBurst", submissionId: won.submissionId, ...out(0, RESULT.burst) });
-    }
+    motions.push({ kind: "winnerOwner", ...out(RESULT.ownerDelay, RESULT.owner) });
+    motions.push({ kind: "winnerBurst", submissionId: won.submissionId, ...out(0, RESULT.burst) });
   }
   return motions;
 }
 
-/** The result step (LLD 7 Timing, Scenes result and over): the lift, owner and pixel burst need the round doc and the
- *  previous reveal; the tick needs only the scores. Owner naming and the burst are the final FINISHED result only. */
+/** The result step (LLD 7 Timing, Scenes result and over): the lift, owner and sparkle burst need the round doc and the
+ *  previous reveal; the tick needs only the scores. Every round result plays the full step (#226). */
 function resultMotions(prev: Live, next: Live, roundDoc: RoundDocLoose | null): Motion[] {
   if (next.resolved <= prev.resolved) return [];
   const motions = liftMotions(prev, next, roundDoc);
@@ -186,8 +184,8 @@ export function planMotion(prevView: GameViewLoose | null, nextView: GameViewLoo
 }
 
 
-/** #198 review: the round doc can arrive after the raised view, as an equal-pair offer for the same resolved rise. Emits
- *  the full deferred result step (lift, tick, plus owner and burst on FINISHED), never the other diffed steps. */
+/** #198 review, #226: the round doc can arrive after the raised view, as an equal-pair offer for the same resolved rise.
+ *  Emits the full deferred result step (lift, owner, burst and tick), never the other diffed steps. */
 export function lateResultMotion(prevView: GameViewLoose | null, nextView: GameViewLoose | null, roundDoc?: RoundDocLoose | null): Plan {
   const prev = liveOf(prevView);
   const next = liveOf(nextView);
