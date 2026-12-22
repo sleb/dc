@@ -505,6 +505,9 @@
   /* dock */
   .dock { display:flex; flex-direction:column; gap:7px; }
   .dockhead { display:flex; justify-content:space-between; align-items:baseline; } .dockhead b { font-size:14px; } .dockhead span { font-size:12px; color: var(--muted); }
+  .handrow { display:flex; gap:8px; overflow:hidden; padding:8px 2px 4px; }
+  .handrow .pc { flex:none; width:88px; height:70px; } .handrow .pc > i { font-size:11px; font-family: ui-sans-serif, -apple-system, Inter, sans-serif; font-weight:650; }
+  .handrow .pc.sel { transform: translateY(-8px); filter: drop-shadow(0 0 0 var(--focus)); outline: 3px solid var(--focus); outline-offset: 2px; clip-path:none; }
   .pitchf { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; } .pitchf span { font-size:13px; font-weight:650; flex:1; } .pitchf span i { font-weight:400; color:var(--muted); font-style:normal; }
   .pitchf em { font: 700 11px ui-monospace, Menlo, monospace; color: var(--muted); font-style:normal; }
   .pitchf input { flex-basis:100%; font:inherit; font-size:15px; background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-height:44px; }
