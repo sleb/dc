@@ -18,7 +18,6 @@ import { Hand } from "./Hand";
 import { Ready } from "./Ready";
 import { Submitted } from "./Submitted";
 import { Join } from "./Join";
-import { JudgeReveal } from "./JudgeReveal";
 import { Lobby } from "./Lobby";
 import { SwitchSeat } from "./SwitchSeat";
 import { Standings } from "./standings";
@@ -159,7 +158,7 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   ) : key === "judgeWait" ? (
     <Suspense fallback={LOADING}><JudgeWait /></Suspense>
   ) : key === "judgeReveal" ? (
-    <JudgeReveal />
+    <Suspense fallback={LOADING}><JudgeReveal /></Suspense>
   ) : key === "judgingWait" ? (
     <Suspense fallback={LOADING}><JudgingWait /></Suspense>
   ) : key === "sitOut" ? (
@@ -260,6 +259,7 @@ export function Game({ gameId }: { gameId: string }) {
 /** The Loading screen the lazy table screens show until the Sheets chunk resolves (one element, shared: the fallbacks are the same). */
 const LOADING = <Screen id="loading"><Loading /></Screen>;
 const GameSheets = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.GameSheets })));
+const JudgeReveal = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.JudgeReveal })));
 const ResultPanel = lazy(() => import("./Me").then((m) => ({ default: m.ResultPanel })));
 // The leave toast (null fallback) and the needs-link screen (the Loading screen as fallback) are rare and after first paint, so they ride the same chunk (#203, entry budget).
 const DepartureNotice = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.DepartureNotice })));

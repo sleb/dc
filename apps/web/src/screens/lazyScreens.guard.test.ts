@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 const game = readFileSync(new URL("./Game.tsx", import.meta.url), "utf8");
 const app = readFileSync(new URL("../app/App.tsx", import.meta.url), "utf8");
 const sheets = readFileSync(new URL("../ui/Sheets.tsx", import.meta.url), "utf8");
-const MOVED = ["Over", "Gone", "Departed", "Board", "SitOut", "Paused", "JudgeWait", "JudgingWait", "NeedsLink", "DepartureNotice", "CommandNotice"];
+const MOVED = ["Over", "Gone", "Departed", "Board", "SitOut", "Paused", "JudgeReveal", "JudgeWait", "JudgingWait", "NeedsLink", "DepartureNotice", "CommandNotice"];
 
 describe("lazy game screens (#219 entry budget)", () => {
   test("Game.tsx imports none of the moved screens statically, and loads each from the Sheets chunk", () => {

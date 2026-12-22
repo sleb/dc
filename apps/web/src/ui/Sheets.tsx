@@ -71,6 +71,7 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
 export { WritingPrimer } from "../screens/writingPrimer";
 export { WriteExamples, WriteLegacy } from "../screens/writeExtras";
 export { TalkPicker } from "../screens/TalkPicker";
+export { JudgeReveal } from "../screens/JudgeReveal";
 export { JudgeWait } from "../screens/JudgeWait";
 export { JudgingWait } from "../screens/JudgingWait";
 export { CommandNotice } from "../screens/CommandNotice";
