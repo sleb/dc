@@ -589,7 +589,7 @@ type OverMeasure = {
   bars: Array<{ score: number; ratio: number }>;
   cards: Array<{
     kind: string; text: string; left: number; right: number; top: number; bottom: number;
-    scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number;
+    scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number; lineBoxes: number;
     className: string; overflowWrap: string; hyphens: string; overflow: string; minHeight: string; resultHook: boolean;
   }>;
   winningText: string;
@@ -631,10 +631,12 @@ async function readOverLayout(page: Page): Promise<OverMeasure> {
     const cards = [...(cardHost?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].map((el) => {
       const b = box(el);
       const cs = getComputedStyle(el);
+      const textSpan = el.querySelector<HTMLElement>("[data-card-text]");
       return {
         kind: el.getAttribute("data-kind") ?? "", text: el.textContent ?? "",
         left: b.left, right: b.right, top: b.top, bottom: b.bottom,
         scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+        lineBoxes: textSpan?.getClientRects().length ?? 0,
         className: el.className, overflowWrap: cs.overflowWrap, hyphens: cs.hyphens, overflow: cs.overflow, minHeight: cs.minHeight,
         resultHook: el.hasAttribute("data-result-card"),
       };
@@ -849,6 +851,40 @@ test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", 
     await expect
       .poll(() => ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), { timeout: 5_000 })
       .toBe(true);
+  }
+  // #227 review: inject the 80-code-point worst case into the mini green and red cards in the real browser and require them
+  // to fit the winning panel and wrap (multiple line boxes, no clip/overflow) at both viewports and both schemes.
+  const LONG_GREEN = "G".repeat(80);
+  const LONG_RED = "W".repeat(80);
+  await ana.evaluate(({ green, red }) => {
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-result-winning] [data-card]")];
+    const set = (kind: string, value: string) => {
+      const card = cards.find((c) => c.getAttribute("data-kind") === kind);
+      const span = card?.querySelector<HTMLElement>("[data-card-text]");
+      if (!span) throw new Error(`mini ${kind} card text span missing`);
+      span.textContent = value;
+    };
+    set("green", green);
+    set("red", red);
+    document.documentElement.dataset["theme"] = "light";
+  }, { green: LONG_GREEN, red: LONG_RED });
+  for (const size of sizes) {
+    await ana.setViewportSize(size);
+    for (const scheme of ["light", "dark"] as const) {
+      await ana.evaluate((theme) => {
+        document.documentElement.dataset["theme"] = theme;
+      }, scheme);
+      await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      const measure = await readOverLayout(ana);
+      expect(overProblems(measure), `80-code-point mini cards ${size.width}x${size.height} ${scheme}`).toEqual([]);
+      expect(measure.cards.map((c) => c.text), `mini card texts ${size.width}x${size.height} ${scheme}`).toEqual([LONG_GREEN, LONG_RED]);
+      for (const card of measure.cards) {
+        expect([...card.text].length, `${card.kind} text length`).toBe(80);
+        expect(card.scrollWidth, `${card.kind} horizontal clip`).toBeLessThanOrEqual(card.clientWidth + 1);
+        expect(card.scrollHeight, `${card.kind} vertical clip`).toBeLessThanOrEqual(card.clientHeight + 1);
+        expect(card.lineBoxes, `${card.kind} wraps to multiple line boxes`).toBeGreaterThan(1);
+      }
+    }
   }
   // Planted old-layout control: put ResultScene back beside the screen in a 360 px side column; the same predicate fails.
   await ana.setViewportSize({ width: 390, height: 844 });

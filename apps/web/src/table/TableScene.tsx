@@ -27,7 +27,7 @@ const BOX_BELOW = `relative aspect-square ${TABLE_BOX_CELL_BELOW}`;
  * then the seats. The grid places them: the header and banner on top, the felt and seats sharing the table row, the screen
  * under it, or, in landscape, beside it (a 22.5 rem table column on the right), so a short wide viewport keeps the screen's
  * first block above the result toast (measured in `slots.ts`). #192: the over base is single-layer: `ResultScene` replaces the
- * felt and seat list in the table-box cell (reading order: header, result scene, screen). With no table (no live view, or
+ * felt and seat list in the over's shared centred column with Over's main (reading order: header, result scene, screen). With no table (no live view, or
  * `table` false) the wrappers are `display: contents`, so the tree is the same and the screen lays out as if bare. #206: the
  * header cell holds the top chrome slot (status row and notices) above the header slot, and the short-landscape media rule
  * moves the cell to column 1 row 1 with the screen below it and the 360 px table cell anchored at the top of column 2. The felt's
@@ -77,7 +77,7 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
     if (snapshot !== previousAvatars.current) previousAvatars.current = snapshot;
   }, [snapshot]);
   // The pause dims the felt, each avatar and each played outline by opacity only (Scene pause). On the single-layer over base
-  // (#192) there is no felt or seat list: ResultScene fills the table-box grid cell instead.
+  // (#192) there is no felt or seat list: ResultScene sits in the over's centred column instead.
   const paused = model?.layers.includes("pause") ?? false;
   const box = playsFirst ? BOX_BELOW : BOX;
   // `GameBody` always mounts this, so the scene wrapper (and any child of the same type) keeps its tree position across keys;

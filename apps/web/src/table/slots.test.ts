@@ -1574,13 +1574,21 @@ describe("over result scene source guard (#227)", () => {
     const overCss = readFileSync(new URL("../styles/over.css", import.meta.url), "utf8");
     const cssProblems = (text: string): string[] => {
       const q: string[] = [];
-      for (const medal of ["gold", "silver", "bronze"]) if (!text.includes(`--color-podium-${medal}`)) q.push(`missing podium-${medal} token`);
+      const norm = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/\s+/g, " ");
+      for (const medal of ["gold", "silver", "bronze"]) {
+        const rule = new RegExp(`\\[data-result-step="${medal}"\\] \\.result-slot \\{ background: var\\(--color-podium-([a-z]+)\\); \\}`).exec(norm);
+        if (rule === null) q.push(`${medal} podium rule missing`);
+        else if (rule[1] !== medal) q.push(`${medal} step uses ${rule[1]} token`);
+      }
       if (!/border:\s*3px\s+solid\s+var\(--color-tile-frame\)/.test(text)) q.push("podium border 3px ink");
       if (/#[0-9a-f]{3,8}\b/i.test(text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""))) q.push("raw hex in over css");
       return q;
     };
     expect(cssProblems(overCss)).toEqual([]);
-    expect(cssProblems(overCss.replace(/--color-podium-bronze/g, "--color-seat"))).toContain("missing podium-bronze token");
+    expect(cssProblems(overCss.replace(/--color-podium-bronze/g, "--color-seat"))).toContain("bronze podium rule missing");
+    // Planted swap control: wiring gold to the silver token and silver to the gold token must fail the exact per-step rules.
+    const swapped = overCss.replace(/--color-podium-gold/g, "--color-podium-swap").replace(/--color-podium-silver/g, "--color-podium-gold").replace(/--color-podium-swap/g, "--color-podium-silver");
+    expect(cssProblems(swapped)).toEqual(expect.arrayContaining(["gold step uses silver token", "silver step uses gold token"]));
     expect(cssProblems(`${overCss}\n.x { background: #b87333; }`)).toContain("raw hex in over css");
   });
 
