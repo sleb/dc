@@ -142,7 +142,7 @@ describe("sprite (A1, #180)", () => {
   });
 
   test("the table and tile tokens exist in light and dark, and the system-dark block matches the explicit dark block", () => {
-    for (const token of ["seat", "seat-you", "felt", "felt-edge", "felt-stripe", "felt-rim", "felt-outline", "tile", "tile-frame", "ring-v", "ring-j", "hud-score"]) {
+    for (const token of ["seat", "seat-you", "felt", "felt-edge", "felt-stripe", "felt-rim", "felt-outline", "tile", "tile-frame", "ring-v", "ring-j", "hud-score", "result-gold", "sparkle-blue"]) {
       expect(light[token], `light ${token}`).toBeDefined();
       expect(dark[token], `dark ${token}`).toBeDefined();
       expect(darkMedia[token], `media dark ${token}`).toBe(dark[token]!);
@@ -151,6 +151,9 @@ describe("sprite (A1, #180)", () => {
     expect(dark["seat-you"]).not.toBe(light["seat-you"]);
     expect(dark["tile"]).not.toBe(light["tile"]);
     expect(dark["hud-score"]).not.toBe(light["hud-score"]);
+    expect(dark["result-gold"]).not.toBe(light["result-gold"]);
+    expect(light["sparkle-blue"]).toBe("#2c6e8f");
+    expect(dark["sparkle-blue"]).toBe("#2c6e8f");
   });
 
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
@@ -178,7 +181,7 @@ describe("sprite (A1, #180)", () => {
 });
 
 /** The colour-utility class tokens the token guards police; longest spellings first so `border-ring-v` and `bg-seat-you` stay one token. */
-const TOKEN_CLASS = /\b(?:text|ring|border|bg)-(?:card-red-text|card-green-text|felt-stripe|felt-edge|tile-frame|ring-v|ring-j|card-red|card-green|felt|tile|fg|muted|focus|seat-you|seat|bg|danger|v|j)\b/g;
+const TOKEN_CLASS = /\b(?:text|ring|border|bg)-(?:card-red-text|card-green-text|result-gold|sparkle-blue|felt-stripe|felt-edge|tile-frame|ring-v|ring-j|card-red|card-green|felt|tile|fg|muted|focus|seat-you|seat|bg|danger|v|j)\b/g;
 const colourClasses = (source: string): string[] => [...new Set([...source.matchAll(TOKEN_CLASS)].map((m) => m[0]))].sort();
 
 // #179 C6: the compact seat (LLD 7 section 7.1a) draws 10 px text, a crown and check glyph and a played outline on the seat
@@ -196,7 +199,7 @@ describe("compact seat contrast (C6)", () => {
   test("the compact plate uses only fg, muted, seat, seat-you, bg, ring-v and card-red colour tokens; it has no focus token, outer ring or coloured ring border (#222, #230)", () => {
     expect(compactSource.length).toBeGreaterThan(0);
     const used = colourClasses(compactSource);
-    const allowed = new Set(["border-muted", "bg-seat", "bg-seat-you", "bg-muted", "bg-fg", "text-bg", "text-fg", "text-muted", "ring-v", "border-card-red-text", "bg-card-red"]);
+    const allowed = new Set(["border-muted", "bg-seat", "bg-seat-you", "bg-result-gold", "bg-card-green", "text-card-green-text", "bg-muted", "bg-fg", "text-bg", "text-fg", "text-muted", "ring-v", "border-card-red-text", "bg-card-red"]);
     for (const c of used) expect(allowed.has(c), c).toBe(true);
     for (const required of ["text-fg", "bg-seat-you", "ring-v"]) expect(used, required).toContain(required);
     for (const banned of ["ring-focus", "border-focus", "border-fg", "ring-fg", "ring-j", "border-ring-v", "border-ring-j"]) expect(used, banned).not.toContain(banned);
@@ -220,7 +223,7 @@ describe("full seat contrast and token guard (#196, V5)", () => {
   test("the full seat uses fg, muted, seat, seat-you and ring-v tokens only and paints bg-seat on each of its three visible text blocks; no wrapper ring (#222, #230)", () => {
     expect(fullSource.length).toBeGreaterThan(0);
     const used = colourClasses(fullSource);
-    const allowed = new Set(["text-fg", "text-muted", "bg-seat", "bg-seat-you", "bg-muted", "ring-v"]);
+    const allowed = new Set(["text-fg", "text-muted", "bg-seat", "bg-seat-you", "bg-result-gold", "bg-card-green", "text-card-green-text", "bg-muted", "ring-v"]);
     for (const c of used) expect(allowed.has(c), c).toBe(true);
     expect(used).toContain("bg-seat");
     expect(used).toContain("bg-seat-you");
@@ -233,6 +236,25 @@ describe("full seat contrast and token guard (#196, V5)", () => {
     expect(fullSource).not.toContain("line-clamp-" + "3");
     // Planted stray-colour control: a token outside the guard's allow-list trips it.
     expect(colourClasses(`${fullSource}\n<span className="bg-card-green-text text-danger" />`).filter((c) => !allowed.has(c))).toEqual(expect.arrayContaining(["bg-card-green-text", "text-danger"]));
+  });
+});
+
+// #226 (LLD 7 section 7.1a, Scene result): the winner tile's gold highlight sits on the seat tile wrapper, never as the
+// avatar's own matte: several sprite backgrounds fall under 3:1 on the light gold, so the matte stays bg-tile and a planted
+// gold matte on Avatar fails the same token guard.
+describe("winner gold highlight keeps the avatar tile matte (#226)", () => {
+  const avatarSource = readFileSync(new URL("./Avatar.tsx", import.meta.url), "utf8");
+  const allowed = new Set(["border-ring-v", "border-ring-j", "border-tile-frame", "bg-tile"]);
+  test("Avatar.tsx keeps bg-tile and no gold/sparkle colour token; a planted gold matte fails both the token guard and contrast", () => {
+    const used = colourClasses(avatarSource);
+    for (const c of used) expect(allowed.has(c), c).toBe(true);
+    expect(used).toContain("bg-tile");
+    const planted = avatarSource.replace("bg-tile", "bg-result-gold");
+    expect(planted).not.toBe(avatarSource);
+    expect(colourClasses(planted).filter((c) => !allowed.has(c))).toContain("bg-result-gold");
+    // The planted gold matte really breaks sprite contrast: at least one palette background falls below 3:1 on the light gold.
+    const lightGold = light["result-gold"]!;
+    expect(Math.min(...PALETTE.map((p) => contrast(p.bg, lightGold)))).toBeLessThan(3);
   });
 });
 

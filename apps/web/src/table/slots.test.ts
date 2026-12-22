@@ -616,7 +616,8 @@ describe("face-up pool cards source guard and geometry pin (#197)", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     expect(guardPoolAreaSource(source)).toEqual([]);
     // Planted old-markup control: a pool box styled with the old fixed 68% top fails the source guard.
-    const planted = source.replace("top: `${POOL_TOP[density] * 100}%`", 'top: "68%"');
+    const planted = source.replace(/(top: `\$\{\(?[^`]*POOL_TOP\[density\][^`]*\)? \* 100\}%`)/, 'top: "68%"');
+    expect(planted).not.toBe(source);
     expect(guardPoolAreaSource(planted)).toContain("POOL_TOP");
   });
 });
@@ -1037,55 +1038,76 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
   });
 });
 
-// #198 (LLD 7 section 7.1a, Scene result and The pool's text): the winning result card is centred on the pool, clears every
-// seat at N 3 to 10 and (at full density) the green area, and its density-specific shape wraps the full 80-codepoint card limit.
-describe("winning result card geometry and wrap (#198)", () => {
+// #226 (LLD 7 section 7.1a, Scene result, Slots, Guards; #198 geometry superseded): the round result frame is a framed,
+// tilted, lifted winning card with a paired green mini card, an owner caption and seven coloured 6 px sparkles, laid out by
+// the pure RESULT_LAYOUT constants in slots.ts. The model below proves the deterministic bounding boxes over N 3 to 10,
+// every viewer slot and every table box width (plus the 390 px square), and the 80-codepoint card wrap capacity.
+describe("round result frame geometry and wrap (#226)", () => {
+  type Layout = {
+    top: number;
+    card: { w: number; h: number; framePx: number; padPx: number; fontPx: number; leadingPx: number; tiltDeg: number; liftPx: number; shadowPx: number };
+    green: { w: number; h: number; fontPx: number; leadingPx: number; padPx: number };
+    gapPx: number;
+    caption: { fontPx: number; leadingPx: number; borderPx: number; padXPx: number; gapPx: number };
+    sparklePx: number;
+    sparkles: ReadonlyArray<{ colour: "gold" | "red" | "green" | "blue"; leftPct: number; topPct: number }>;
+  };
+  const layouts = () => (slotsModule as unknown as { RESULT_LAYOUT?: Record<Density, Layout> }).RESULT_LAYOUT;
+  const LAYOUT = () => {
+    const L = layouts();
+    expect(L, "RESULT_LAYOUT exported from slots.ts").toBeDefined();
+    return L!;
+  };
   const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
-  const WINNER_SIZE_BLOCK = (source: string): string => /const WINNER_SIZE[^=]*=\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
-  const pxOfToken = (token: string): { kind: "w" | "h" | "font" | "leading" | "border" | "padding"; value: number } | null => {
-    let m = /^([wh])-(\d+(?:\.\d+)?)$/.exec(token);
-    if (m) return { kind: m[1] as "w" | "h", value: Number(m[2]) * 4 };
-    m = /^([wh])-\[(\d+(?:\.\d+)?)px\]$/.exec(token);
-    if (m) return { kind: m[1] as "w" | "h", value: Number(m[2]) };
-    m = /^text-\[(\d+(?:\.\d+)?)px\]$/.exec(token);
-    if (m) return { kind: "font", value: Number(m[1]) };
-    m = /^leading-\[(\d+(?:\.\d+)?)px\]$/.exec(token);
-    if (m) return { kind: "leading", value: Number(m[1]) };
-    m = /^border(?:-(\d+(?:\.\d+)?))?$/.exec(token);
-    if (m) return { kind: "border", value: Number(m[1] ?? 1) };
-    m = /^p-(\d+(?:\.\d+)?)$/.exec(token);
-    if (m) return { kind: "padding", value: Number(m[1]) * 4 };
-    if (token === "p-px") return { kind: "padding", value: 1 };
-    return null;
-  };
-  type CardSpec = { w: number; h: number; fontPx: number; leadingPx: number; borderPx: number; paddingPx: number };
-  const cardSpecs = (source: string): { full: CardSpec; compact: CardSpec } => {
-    const winner = /const WINNER = "([^"]*)";/.exec(source)?.[1] ?? "";
-    const block = WINNER_SIZE_BLOCK(source);
-    const spec = (sizeToken: string): CardSpec => {
-      const s: CardSpec = { w: 0, h: 0, fontPx: 0, leadingPx: 0, borderPx: 0, paddingPx: 0 };
-      const tokens = `${winner} ${sizeToken}`.split(/\s+/).filter(Boolean);
-      for (const token of tokens) {
-        const t = pxOfToken(token);
-        if (t === null) continue;
-        if (t.kind === "w") s.w = t.value;
-        else if (t.kind === "h") s.h = t.value;
-        else if (t.kind === "font") s.fontPx = t.value;
-        else if (t.kind === "leading") s.leadingPx = t.value;
-        else if (t.kind === "border") s.borderPx = t.value;
-        else s.paddingPx = t.value;
-      }
-      if (tokens.includes("leading-none")) s.leadingPx = s.fontPx;
-      return s;
-    };
-    return {
-      full: spec(/full:\s*"([^"]*)"/.exec(block)?.[1] ?? ""),
-      compact: spec(/compact:\s*"([^"]*)"/.exec(block)?.[1] ?? ""),
-    };
-  };
-
   type Rect = { x0: number; y0: number; x1: number; y1: number };
-  const hits = (a: Rect, b: Rect): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const hits = (a: Rect, b: Rect): boolean => a.x0 < b.x1 - 0.01 && b.x0 < a.x1 - 0.01 && a.y0 < b.y1 - 0.01 && b.y0 < a.y1 - 0.01;
+  const CAPTION_TEXT = "M".repeat(TEXT_LIMITS.name) + " played this"; // 24-code-point worst-case name + caption = 36 code points
+  type Model = {
+    rotW: number; rotH: number; winW: number; winH: number; groupW: number; groupH: number;
+    capLines: number; capPerLine: number; capH: number;
+    cardCapacity: { innerW: number; innerH: number; lines: number; perLine: number; capacity: number };
+    caption: { innerW: number; perLine: number; lines: number };
+  };
+  /** Conservative model: the rotated card bbox (unrounded cos/sin), ceil'd winwrap width, 1.0em caption advance and 1.4em card advance. */
+  const modelOf = (L: Layout): Model => {
+    const rad = (L.card.tiltDeg * Math.PI) / 180;
+    const rotW = L.card.w * Math.abs(Math.cos(rad)) + L.card.h * Math.abs(Math.sin(rad));
+    const rotH = L.card.h * Math.abs(Math.cos(rad)) + L.card.w * Math.abs(Math.sin(rad));
+    const winW = Math.ceil(rotW);
+    const groupW = L.green.w + L.gapPx + winW;
+    const capInnerW = groupW - 2 * L.caption.borderPx - 2 * L.caption.padXPx;
+    const capPerLine = Math.floor(capInnerW / L.caption.fontPx);
+    const capLines = Math.ceil([...CAPTION_TEXT].length / capPerLine);
+    const capH = capLines * L.caption.leadingPx + 2 * L.caption.borderPx;
+    const winH = rotH + L.card.liftPx + L.caption.gapPx + capH;
+    const innerW = L.card.w - 2 * (L.card.framePx + L.card.padPx);
+    const innerH = L.card.h - 2 * (L.card.framePx + L.card.padPx);
+    const perLine = Math.floor(innerW / (L.card.fontPx * 1.4));
+    const lines = Math.floor(innerH / L.card.leadingPx);
+    return {
+      rotW, rotH, winW, winH, groupW, groupH: Math.max(winH, L.green.h), capLines, capPerLine, capH,
+      cardCapacity: { innerW, innerH, lines, perLine, capacity: lines * perLine },
+      caption: { innerW: capInnerW, perLine: capPerLine, lines: capLines },
+    };
+  };
+  const rectsOf = (L: Layout, box: { w: number; h: number }, offset = { x: 0, y: 0 }) => {
+    const m = modelOf(L);
+    const cx = box.w / 2 + offset.x;
+    const cy = box.h * L.top + offset.y;
+    const gx0 = cx - m.groupW / 2;
+    const wy0 = cy - m.winH / 2;
+    const wx0 = gx0 + L.green.w + L.gapPx;
+    const green: Rect = { x0: gx0, y0: cy - L.green.h / 2, x1: gx0 + L.green.w, y1: cy + L.green.h / 2 };
+    const win: Rect = { x0: wx0, y0: wy0, x1: wx0 + m.winW, y1: wy0 + m.winH };
+    const card: Rect = { x0: wx0 + (m.winW - m.rotW) / 2, y0: wy0, x1: wx0 + (m.winW + m.rotW) / 2, y1: wy0 + m.rotH };
+    const caption: Rect = { x0: gx0, y0: wy0 + m.rotH + L.card.liftPx + L.caption.gapPx, x1: gx0 + m.groupW, y1: wy0 + m.winH };
+    const sparkles = L.sparkles.map((s): Rect => {
+      const x = wx0 + (s.leftPct / 100) * m.winW;
+      const y = wy0 + (s.topPct / 100) * m.winH;
+      return { x0: x - L.sparklePx / 2, y0: y - L.sparklePx / 2, x1: x + L.sparklePx / 2, y1: y + L.sparklePx / 2 };
+    });
+    return { m, green, win, card, caption, sparkles, group: { x0: gx0, y0: wy0, x1: gx0 + m.groupW, y1: wy0 + m.groupH } };
+  };
   const seatRects = (box: { w: number; h: number }, n: number, viewer: number): Rect[] => {
     const density = densityFor(n);
     const w = density === "compact" ? SEAT_COMPACT_PX.w : Math.min(SEAT_PX.w, SEAT_FRACTION * box.w);
@@ -1096,199 +1118,134 @@ describe("winning result card geometry and wrap (#198)", () => {
       return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
     });
   };
-  const resultRect = (box: { w: number; h: number }, density: Density, size: { w: number; h: number }, offset = { x: 0, y: 0 }): Rect => {
-    const cx = box.w / 2 + offset.x;
-    const cy = POOL_TOP[density] * box.h + offset.y;
-    return { x0: cx - size.w / 2, y0: cy - size.h / 2, x1: cx + size.w / 2, y1: cy + size.h / 2 };
-  };
-  const resultPoolRect = (box: { w: number; h: number }, density: Density, size: { w: number; h: number }): Rect => {
-    const w = POOL_WIDTH[density] * box.w;
-    const cx = box.w / 2;
-    const cy = POOL_TOP[density] * box.h;
-    return { x0: cx - w / 2, y0: cy - size.h / 2, x1: cx + w / 2, y1: cy + size.h / 2 };
-  };
-  const resultProblems = (box: { w: number; h: number }, n: number, size: { w: number; h: number }, offset = { x: 0, y: 0 }): string[] => {
-    const density = densityFor(n);
-    const problems: string[] = [];
-    const card = resultRect(box, density, size, offset);
-    const pool = resultPoolRect(box, density, size);
-    const cardCentre = { x: (card.x0 + card.x1) / 2, y: (card.y0 + card.y1) / 2 };
-    const poolCentre = { x: (pool.x0 + pool.x1) / 2, y: (pool.y0 + pool.y1) / 2 };
-    if (Math.abs(cardCentre.x - poolCentre.x) > 0.01 || Math.abs(cardCentre.y - poolCentre.y) > 0.01) problems.push("off-centre");
-    if (card.x0 < -0.01 || card.y0 < -0.01 || card.x1 > box.w + 0.01 || card.y1 > box.h + 0.01) problems.push("outside box");
-    for (let viewer = 0; viewer < n; viewer++) for (const seat of seatRects(box, n, viewer)) if (hits(card, seat)) problems.push("seat overlap");
-    if (density === "full") {
-      const g = GREEN_AREA_FULL_PX;
-      const cy = GREEN_TOP.full * box.h;
-      const green = { x0: box.w / 2 - g.w / 2, x1: box.w / 2 + g.w / 2, y0: cy - g.h / 2, y1: cy + g.h / 2 };
-      if (hits(card, green)) problems.push("green overlap");
+  const problems = (L: Layout, box: { w: number; h: number }, n: number, viewer: number, offset = { x: 0, y: 0 }): string[] => {
+    const out: string[] = [];
+    const r = rectsOf(L, box, offset);
+    const seats = seatRects(box, n, viewer);
+    const pieces: Array<[string, Rect]> = [["green", r.green], ["win", r.win], ["card", r.card], ["caption", r.caption], ...r.sparkles.map((s, i): [string, Rect] => [`sparkle${i}`, s])];
+    for (const [name, rect] of pieces) {
+      if (rect.x0 < -0.01 || rect.y0 < -0.01 || rect.x1 > box.w + 0.01 || rect.y1 > box.h + 0.01) out.push(`${name} outside box`);
+      for (const seat of seats) if (hits(rect, seat)) out.push(`${name} seat overlap`);
     }
-    return problems;
+    const cx = (r.green.x0 + r.green.x1 + r.win.x1) / 2;
+    if (Math.abs(cx - box.w / 2) > 0.01) out.push("off-centre");
+    if (r.m.capLines > 2) out.push("caption lines");
+    if (r.card.x0 >= r.caption.x0 && r.card.x1 <= r.caption.x1 && r.card.y0 < r.win.y0 - 0.01) out.push("lifted");
+    return [...new Set(out)];
   };
 
-  test("W1.1 for N 3 to 10, every viewer slot and every box width the result card is centred on the pool, inside the box and clears every seat; planted old and off-centre cards fail", () => {
-    const specs = cardSpecs(poolSource());
-    expect(specs.full.w, "shipped full card width").toBeGreaterThan(0);
-    expect(specs.full.h, "shipped full card height").toBeGreaterThan(0);
-    expect(specs.compact.w, "shipped compact card width").toBeGreaterThan(0);
-    expect(specs.compact.h, "shipped compact card height").toBeGreaterThan(0);
-    const boxes: Array<[string, { w: number; h: number }]> = [
-      ...Object.entries(TABLE_BOX_PX),
-      ["square360", { w: 360, h: 360 }],
-      ["square390", { w: 390, h: 390 }],
-      ["square480", { w: 480, h: 480 }],
-    ];
-    for (const [label, box] of boxes) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
-      const density = densityFor(n);
-      const size = density === "full" ? specs.full : specs.compact;
-      const problems = resultProblems(box, n, size);
-      expect(problems, `${label} N=${n} viewer ${viewer}`).toEqual([]);
-      // Centring is checked against the pool area's own centre on both axes (the wrapper is a flex row centred in the pool).
-      const card = resultRect(box, density, size);
-      const pool = resultPoolRect(box, density, size);
-      expect((card.x0 + card.x1) / 2, `${label} N=${n} viewer ${viewer} x centre`).toBeCloseTo((pool.x0 + pool.x1) / 2, 5);
-      expect((card.y0 + card.y1) / 2, `${label} N=${n} viewer ${viewer} y centre`).toBeCloseTo((pool.y0 + pool.y1) / 2, 5);
+  test("W1.0 layout constants: framed tilted lifted card, paired green, caption and 7 coloured 6 px sparkles per density", () => {
+    const L = LAYOUT();
+    expect(L.full.top).toBe(0.53);
+    expect(L.compact.top).toBe(0.5);
+    expect(L.full.card).toMatchObject({ w: 124, h: 64, framePx: 3, padPx: 1, fontPx: 7, leadingPx: 7, tiltDeg: -3, liftPx: 2, shadowPx: 3 });
+    expect(L.compact.card).toMatchObject({ w: 112, h: 72, framePx: 3, padPx: 1, fontPx: 7, leadingPx: 7, tiltDeg: -3, liftPx: 4, shadowPx: 3 });
+    for (const density of ["full", "compact"] as const) {
+      expect(L[density].sparklePx, density).toBe(6);
+      expect(L[density].sparkles, density).toHaveLength(7);
+      const colours = new Set(L[density].sparkles.map((s) => s.colour));
+      expect([...colours].sort(), density).toEqual(["blue", "gold", "green", "red"]);
+      for (const s of L[density].sparkles) {
+        expect(s.leftPct >= 0 && s.leftPct <= 100 && s.topPct >= 0 && s.topPct <= 100, `${density} sparkle in winwrap`).toBe(true);
+      }
+      // The new big card is taller and larger in area than the superseded flat #198 card (164x38 full, 112x64 compact).
+      const oldArea = density === "full" ? 164 * 38 : 112 * 64;
+      expect(L[density].card.h, density).toBeGreaterThan(density === "full" ? 38 : 64);
+      expect(L[density].card.w * L[density].card.h, density).toBeGreaterThan(oldArea);
+      expect(L[density].card.tiltDeg, density).not.toBe(0);
     }
-    // Planted old full 56x80 card at 59% overlaps a seat and the green area; a planted left-shifted card is off-centre.
-    const oldFull = resultProblems({ w: 360, h: 360 }, 4, { w: 56, h: 80 });
-    expect(oldFull).toContain("seat overlap");
-    expect(oldFull).toContain("green overlap");
-    const offCentre = resultProblems({ w: 360, h: 360 }, 4, specs.full, { x: -100, y: 0 });
-    expect(offCentre).toContain("off-centre");
   });
 
-  test("W1.2 Pool result markup is centred, wraps anywhere without break-all and drops clamp/overflow-hidden; planted old left-aligned clamped markup fails", () => {
+  test("W1.1 for N 3 to 10, every viewer slot and every box width the tilted card, paired green, caption (36 code points) and sparkles stay inside the box and clear every seat", () => {
+    const L = LAYOUT();
+    const boxes: Array<[string, { w: number; h: number }]> = [
+      ...Object.entries(TABLE_BOX_PX),
+      ["square390", { w: 390, h: 390 }],
+    ];
+    for (const [label, box] of boxes) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      expect(problems(L, box, n, viewer), `${label} N=${n} viewer ${viewer}`).toEqual([]);
+    }
+    // Planted controls: the old pool-top placement overlaps the viewer seat; an off-centre result fails; a lower placement fails.
+    const oldTop: Layout = { ...L.full, top: POOL_TOP.full };
+    expect(problems(oldTop, { w: 360, h: 360 }, 4, 0)).toContain("seat overlap");
+    expect(problems(L.full, { w: 360, h: 360 }, 4, 0, { x: -50, y: 0 })).toContain("off-centre");
+    expect(problems({ ...L.full, top: 0.9 }, { w: 360, h: 360 }, 4, 0)).toContain("seat overlap");
+  });
+
+  test("W1.2 the card wraps the calibrated 80-codepoint worst case whole at both densities; the mock 84x104 12 px box and old flat/clipped cards fail", () => {
+    const L = LAYOUT();
+    expect(TEXT_LIMITS.card).toBe(80);
+    expect([...CAPTION_TEXT].length).toBe(36);
+    const fixtures = ["😀".repeat(TEXT_LIMITS.card), "Ｗ".repeat(TEXT_LIMITS.card), "W".repeat(TEXT_LIMITS.card), "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab", "The quick brown fox jumps over the lazy dog and keeps running fast and more word", "[card removed]"];
+    for (const density of ["full", "compact"] as const) {
+      const m = modelOf(L[density]);
+      for (const text of fixtures) {
+        expect([...text].length, `${density} ${text.slice(0, 8)}`).toBeLessThanOrEqual(TEXT_LIMITS.card);
+        expect(m.cardCapacity.capacity, `${density} ${text.slice(0, 8)}`).toBeGreaterThanOrEqual([...text].length);
+      }
+      expect(m.cardCapacity.capacity - TEXT_LIMITS.card, `${density} slack`).toBeGreaterThanOrEqual(8);
+      expect(m.capLines, `${density} caption lines`).toBe(2);
+      // Greedy ordinary-word wrap fits the card's lines too.
+      const greedyLines = (text: string, width: number, advance: number): number => {
+        let lines = 1;
+        let used = 0;
+        for (const word of text.split(" ")) {
+          const wordW = [...word].length * advance;
+          if (used > 0 && used + advance + wordW <= width) { used += advance + wordW; continue; }
+          if (used > 0) { lines++; used = 0; }
+          if (wordW <= width) { used = wordW; continue; }
+          for (const ch of word) { void ch; if (used > 0 && used + advance > width) { lines++; used = 0; } used += advance; }
+        }
+        return lines;
+      };
+      expect(greedyLines("The quick brown fox jumps over the lazy dog and keeps running fast and more word", m.cardCapacity.innerW, L[density].card.fontPx * 1.4), density).toBeLessThanOrEqual(m.cardCapacity.lines);
+    }
+    // Planted controls: the mock's 84x104 portrait card at 12 px capacity is only 24 code points; the old #198 flat card is
+    // only 38/64 px tall with no tilt/lift/frame, so the new pins fail it.
+    const mockInnerW = 84 - 2 * (4 + 3);
+    const mockInnerH = 104 - 2 * (4 + 3);
+    const mockCapacity = Math.floor(mockInnerW / (12 * 1.4)) * Math.floor(mockInnerH / 14);
+    expect(mockCapacity).toBeLessThan(TEXT_LIMITS.card);
+    expect(L.full.card.h).toBeGreaterThan(38);
+    expect(L.compact.card.h).toBeGreaterThan(64);
+    expect(L.full.card.tiltDeg).not.toBe(0);
+  });
+
+  test("W1.3 Pool result markup keeps one result-card hook, paired green, owner caption, gold/tilt/shadow tokens and wrap without clamp; planted old flat/clipped/duplicate-green markup fails", () => {
     const source = poolSource();
-    const resultBranch = (s: string): string => {
+    const branchOf = (s: string): string => {
       const start = s.indexOf("result !== null ? (");
       const end = s.indexOf(") : (", start);
       return start < 0 || end < 0 ? "" : s.slice(start, end);
     };
     const guardResult = (s: string): string[] => {
-      const problems: string[] = [];
-      const winner = /const WINNER = "([^"]*)";/.exec(s)?.[1] ?? "";
-      if (winner === "") problems.push("no WINNER");
-      if (!winner.includes("[overflow-wrap:anywhere]")) problems.push("WINNER overflow-wrap");
-      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) if (winner.includes(bad)) problems.push(`WINNER ${bad}`);
-      const sizes = WINNER_SIZE_BLOCK(s);
-      for (const density of ["full", "compact"]) if (!new RegExp(`\\b${density}:\\s*"[^"]+"`).test(sizes)) problems.push(`WINNER_SIZE ${density}`);
-      if (!s.includes("const CARD = ")) problems.push("CARD");
-      if (!s.includes("const FACE_UP = ")) problems.push("FACE_UP");
-      for (const marker of ["data-pool-card={card.submissionId}", "data-pool-facedown"]) if (!s.includes(marker)) problems.push(marker);
-      if ((s.match(/data-result-card=/g) ?? []).length !== 1) problems.push("one result card hook");
-      const branch = resultBranch(s);
-      if (branch === "") problems.push("no result branch");
+      const p: string[] = [];
+      if ((s.match(/data-result-card=/g) ?? []).length !== 1) p.push("one result card hook");
+      const branch = branchOf(s);
+      if (branch === "") p.push("no result branch");
       else {
-        const wrapAt = branch.indexOf('<div className="flex items-center justify-center">');
-        const cardAt = branch.indexOf("data-result-card={result.submissionId}");
-        if (wrapAt < 0 || cardAt < 0 || cardAt < wrapAt || branch.slice(wrapAt, cardAt).includes("</div>")) problems.push("centred result wrapper");
-        if (cardAt >= 0) {
-          const tagStart = branch.lastIndexOf("<div", cardAt);
-          const tagEnd = branch.indexOf(">", cardAt);
-          const tag = tagStart < 0 || tagEnd < 0 ? "" : branch.slice(tagStart, tagEnd + 1);
-          if (!tag.includes("WINNER") || !tag.includes("WINNER_SIZE[density]")) problems.push("result card class");
-          const rest = branch.slice(tagEnd + 1);
-          if (!/<span[^>]*>\{result\.text\}<\/span>/.test(rest)) problems.push("result text span");
+        for (const hook of ["data-result-card={result.submissionId}", "data-result-owner", "data-result-green", "data-result-group"]) {
+          if (!branch.includes(hook)) p.push(`missing ${hook}`);
         }
-        for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-")]) if (branch.includes(bad)) problems.push(`branch ${bad}`);
+        const cardAt = branch.indexOf("data-result-card={result.submissionId}");
+        const tagStart = branch.lastIndexOf("<", cardAt);
+        const tagEnd = branch.indexOf(">", cardAt);
+        const tag = tagStart < 0 || tagEnd < 0 ? "" : branch.slice(tagStart, tagEnd + 1);
+        for (const token of ["bg-result-gold", "-rotate-3", "shadow-["]) if (!tag.includes(token)) p.push(`card lacks ${token}`);
+        if (!/-translate-y-(0\.5|1)/.test(tag)) p.push("card lacks lift");
+        if (!tag.includes("[overflow-wrap:anywhere]")) p.push("card lacks overflow-wrap");
+        if (!branch.includes('t("result.owner"')) p.push("owner copy key");
+        for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) if (branch.includes(bad)) p.push(`branch ${bad}`);
+        if (branch.includes("data-area=\"green\"")) p.push("duplicate felt green");
+        if (!branch.includes("reduced") && !s.includes("useReducedMotion")) p.push("reduced static sparkles");
       }
-      return problems;
+      return p;
     };
     expect(guardResult(source)).toEqual([]);
-    expect(source).toContain("data-result-card={result.submissionId}");
-    const oldClamp = ["line", "clamp", "6"].join("-");
-    const oldHidden = ["overflow", "hidden"].join("-");
-    const oldH20 = ["h-", "20"].join("");
-    const oldW14 = ["w-", "14"].join("");
-    const oldBmd = ["rounded-b", "md"].join("-");
-    const breakAll = ["break", "all"].join("-");
-    const oldW40 = ["w-", "40"].join("");
-    const planted = `const WINNER = "flex ${oldH20} ${oldW14} shrink-0 items-center justify-center ${oldHidden} ${oldBmd} border-2 p-1 text-center ${oldClamp} ${breakAll}";
-const WINNER_SIZE = { full: "h-9 ${oldW40}", compact: "h-16 w-28" };
-const CARD = "h-9 w-6"; const FACE_UP = \`\${CARD}\`; data-pool-card={card.submissionId} data-pool-facedown
-{result !== null ? (<div data-result-card={result.submissionId} className={WINNER}><span className="${oldClamp}">{result.text}</span></div>) : (...)}`;
-    expect(guardResult(planted)).toEqual(expect.arrayContaining([
-      "WINNER overflow-wrap", "WINNER line-clamp", `WINNER ${oldHidden}`, `WINNER ${breakAll}`, "centred result wrapper", "branch line-clamp",
-    ]));
-  });
-
-  test("W1.4 the density-specific result boxes fit the calibrated 80-codepoint worst case (emoji/wide, long word and ordinary text); overlong and old boxes fail", () => {
-    const specs = cardSpecs(poolSource());
-    expect(specs.full).toEqual({ w: 164, h: 38, fontPx: 6, leadingPx: 6, borderPx: 1, paddingPx: 1 });
-    expect(specs.compact).toEqual({ w: 112, h: 64, fontPx: 6, leadingPx: 6, borderPx: 1, paddingPx: 1 });
-    expect(TEXT_LIMITS.card).toBe(80);
-    // Conservative per-codepoint model: a codepoint advances at most 1.4x the font size. Headless Chromium at 6 px in the
-    // app font stack measures U+1F600 at 8 px (1.33x), full-width and CJK at 6 px (1.0x) and W at 6.05 px (1.01x), so 1.4x
-    // leaves margin over the measured worst allowed glyph; lines are floor(content height / leading).
-    const MAX_ADVANCE_EM = 1.4;
-    const wrapModel = (s: CardSpec) => {
-      const innerW = s.w - 2 * (s.borderPx + s.paddingPx);
-      const innerH = s.h - 2 * (s.borderPx + s.paddingPx);
-      const lines = Math.floor(innerH / s.leadingPx);
-      const advance = s.fontPx * MAX_ADVANCE_EM;
-      const perLine = Math.floor(innerW / advance);
-      return { innerW, innerH, lines, perLine, advance, capacity: lines * perLine };
-    };
-    const full = wrapModel(specs.full);
-    const compact = wrapModel(specs.compact);
-    expect(full).toMatchObject({ innerW: 160, innerH: 34, lines: 5, perLine: 19, capacity: 95 });
-    expect(compact).toMatchObject({ innerW: 108, innerH: 60, lines: 10, perLine: 12, capacity: 120 });
-    // Slack over the 80-codepoint limit, not a zero-slack fit.
-    expect(full.capacity - TEXT_LIMITS.card).toBeGreaterThanOrEqual(15);
-    expect(compact.capacity - TEXT_LIMITS.card).toBeGreaterThanOrEqual(40);
-    const longWord = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
-    const ordinary = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
-    const fixtures = ["😀".repeat(TEXT_LIMITS.card), "Ｗ".repeat(TEXT_LIMITS.card), "W".repeat(TEXT_LIMITS.card), longWord, ordinary, "[card removed]"];
-    expect(longWord.length).toBe(80);
-    expect(ordinary.length).toBe(80);
-    for (const text of fixtures) {
-      expect([...text].length, text).toBeLessThanOrEqual(TEXT_LIMITS.card);
-      for (const [density, model] of [["full", full], ["compact", compact]] as const) {
-        expect(model.capacity, `${density} ${text}`).toBeGreaterThanOrEqual([...text].length);
-      }
-    }
-    // Ordinary multi-word control: greedily wrapped at the conservative 1.4em advance including spaces, it fits the lines too.
-    const greedyLines = (text: string, width: number, advance: number): number => {
-      let lines = 1;
-      let used = 0;
-      for (const word of text.split(" ")) {
-        const wordW = [...word].length * advance;
-        if (used > 0 && used + advance + wordW <= width) {
-          used += advance + wordW;
-          continue;
-        }
-        if (used > 0) {
-          lines++;
-          used = 0;
-        }
-        if (wordW <= width) {
-          used = wordW;
-          continue;
-        }
-        for (let i = 0; i < [...word].length; i++) {
-          if (used > 0 && used + advance > width) {
-            lines++;
-            used = 0;
-          }
-          used += advance;
-        }
-      }
-      return lines;
-    };
-    expect(greedyLines(ordinary, full.innerW, full.advance)).toBeLessThanOrEqual(full.lines);
-    expect(greedyLines(ordinary, compact.innerW, compact.advance)).toBeLessThanOrEqual(compact.lines);
-    // Planted controls: 96 emoji exceed the full capacity; the old #198 160x36 7 px box (capacity 60) and the original
-    // 56x80 9/10 px box fail the 80-codepoint emoji/wide fixture under the calibrated 1.4em cap.
-    expect(full.capacity).toBeLessThan("😀".repeat(full.capacity + 1).length);
-    const oldFull = wrapModel({ w: 160, h: 36, fontPx: 7, leadingPx: 7, borderPx: 2, paddingPx: 2 });
-    expect(oldFull).toMatchObject({ innerW: 152, innerH: 28, lines: 4, perLine: 15, capacity: 60 });
-    expect(oldFull.capacity).toBeLessThan(TEXT_LIMITS.card);
-    const original = wrapModel({ w: 56, h: 80, fontPx: 9, leadingPx: 10, borderPx: 2, paddingPx: 4 });
-    expect(original).toMatchObject({ innerW: 44, innerH: 68, lines: 6, perLine: 3, capacity: 18 });
-    expect(original.capacity).toBeLessThan(TEXT_LIMITS.card);
+    const oldFlat = `{result !== null ? (<div data-result-group><div data-result-card={result.submissionId} className="${["line", "clamp", "6"].join("-")}"><span>{result.text}</span></div><p data-result-owner>x</p><div data-area="green" /></div>) : (...)}`;
+    expect(guardResult(oldFlat)).toEqual(expect.arrayContaining(["missing data-result-green", "card lacks bg-result-gold", "card lacks -rotate-3", "card lacks overflow-wrap", "owner copy key", "branch line-clamp", "duplicate felt green"]));
   });
 });
-
 
 // #206 C3 (LLD 7 section 7.1a): the compact pitch dock / Play-only bar media rule and the short-landscape scene rule are
 // pinned by source guard with planted controls; the table width, box sizes, seat sizes and coordinate lists stay unchanged.

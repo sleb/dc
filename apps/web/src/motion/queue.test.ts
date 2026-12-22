@@ -152,6 +152,8 @@ describe("deferred result motions on late round doc (#198)", () => {
     expect(late.map((s) => s.step)).toEqual(["result"]);
     expect(late.flatMap((s) => s.motions)).toEqual([
       { kind: "winnerLift", submissionId: won.submissionId, delay: 0, duration: 500, easing: "ease-out" },
+      { kind: "winnerOwner", delay: 250, duration: 250, easing: "ease-out" },
+      { kind: "winnerBurst", submissionId: won.submissionId, delay: 0, duration: 300, easing: "ease-out" },
       { kind: "scoreTick", id: pid(0), delay: 500, duration: 250, easing: "ease-out" },
     ]);
     expect(log).toHaveLength(2);

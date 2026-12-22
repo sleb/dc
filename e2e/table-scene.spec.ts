@@ -1506,20 +1506,22 @@ test("submitted own play is face-up with a Yours tag at 390x844 for N=10 compact
   await assertSubmittedOwnPlayAt390x844(page, device, 10, testInfo);
 });
 
-// #198 (LLD 7 sections 7.1a, 9.1 and 11.3): the winning result card at 390x844 after a real judge pick renders the full
-// 80-codepoint winning word wrapped inside its density-specific box, centred on the pool on both axes, clear of every seat
-// and inside the table box. A normal-motion run records the 500 ms translateY winnerLift WAAPI call on [data-result-card]
-// itself (the round doc arrives after the raised view in this real flow); then reduced motion settles the table for the
-// geometry reads, the wide/emoji and ordinary multi-word text controls, light/dark 390x844 viewport and card close-up
-// screenshots for the slice-gate human eye check (no pixel-diff gate) and axe in both schemes. Written red at the base
-// (the old left-aligned 56x80 clamped card clips the text, sits off-centre and overlaps a seat); Chromium is the slice gate.
+// #226 (LLD 7 sections 7.1a, 9.1 and 11.3; #198 superseded): a real judge pick at 390x844 (N=4 full, N=6 compact) and
+// on the desktop project renders the round result frame: the gold-framed tilted lifted winning card wrapping the full
+// 80-codepoint word unclipped, the paired green card, the owner caption, the 7 coloured 6 px sparkles (motion-layer nodes
+// removed after the result step; static in the result DOM under reduced motion with zero WAAPI calls), the winner's +1
+// bubble/lifted gold tile and the judge's judged state, all inside the table box and clear of every seat. Light/dark
+// viewport and group close-up screenshots attach for the eye check and axe passes in both schemes.
 const LONG_WINNER_WORD = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
 const LONG_WINNER_TOKENS = Array.from({ length: 10 }, () => LONG_WINNER_WORD);
 const WIDE_WINNER_WORD = "😀".repeat(80);
 const ORDINARY_WINNER_WORD = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
+const BURST_COLOURS = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"] as const;
+type BurstRecord = { width: string; height: string; className: string; text: string | null; attrs: string[]; inLayer: boolean };
 
-async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo, viewport: { width: number; height: number } | null): Promise<void> {
   expect(LONG_WINNER_WORD.length).toBe(80);
+  const label = `${n} at ${viewport ? `${viewport.width}x${viewport.height}` : "desktop"}`;
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
@@ -1530,7 +1532,7 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
     others.push(p);
   }
   const pages = [page, ...others];
-  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  if (viewport) for (const p of pages) await p.setViewportSize(viewport);
   await expectPlayers(page, ["Maya", ...names]);
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of pages) await writeLongCards(p, LONG_WINNER_TOKENS);
@@ -1556,10 +1558,14 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
   await card.click();
   const pick = judge!.getByRole("button", { name: /^Pick "/ });
   await expect(pick).toBeEnabled({ timeout: 30_000 });
-  // Record the normal-motion WAAPI calls whose target is the winning card; the lift is the 500 ms translateY tween.
+  // Record the winnerLift WAAPI calls on the card and every motion-layer sparkle node added when the result plays.
   await judge!.evaluate(() => {
-    const w = window as unknown as { __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }> };
+    const w = window as unknown as {
+      __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }>;
+      __dcBursts?: BurstRecord[];
+    };
     w.__dcLifts = [];
+    w.__dcBursts = [];
     const proto = Element.prototype as unknown as { animate: (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) => Animation };
     const original = proto.animate;
     proto.animate = function (this: Element, keyframes, options) {
@@ -1573,20 +1579,54 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
       }
       return original.call(this, keyframes, options);
     };
+    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((node) => {
+      if (!(node instanceof Element)) return;
+      if (node.getAttribute("data-motion") !== "winner-burst") return;
+      const el = node as HTMLElement;
+      w.__dcBursts!.push({
+        width: el.style.width, height: el.style.height, className: el.className, text: el.textContent,
+        attrs: el.getAttributeNames(), inLayer: el.closest("[aria-hidden='true']")?.hasAttribute("data-motion-layer") ?? false,
+      });
+    }))).observe(document, { childList: true, subtree: true });
   });
   await pick.click();
   const winner = judge!.locator("[data-result-card]");
   await expect(winner).toBeVisible({ timeout: 30_000 });
+  await expect(winner).toContainText(LONG_WINNER_WORD, { timeout: 30_000 });
   await expect.poll(async () => judge!.evaluate(() => (window as unknown as { __dcLifts?: Array<{ attr: string | null }> }).__dcLifts?.length ?? 0), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   const lifts = await judge!.evaluate(() => (window as unknown as { __dcLifts?: Array<{ attr: string | null; keyframes: Array<Record<string, unknown>>; duration: number | null }> }).__dcLifts ?? []);
-  expect(lifts, `N=${n} winnerLift calls`).toHaveLength(1);
+  expect(lifts, `${label} winnerLift calls`).toHaveLength(1);
   const lift = lifts[0]!;
-  expect(lift.attr, `N=${n} winnerLift target`).toBe(await winner.getAttribute("data-result-card"));
-  expect(lift.duration, `N=${n} winnerLift duration`).toBe(500);
+  expect(lift.attr, `${label} winnerLift target`).toBe(await winner.getAttribute("data-result-card"));
+  expect(lift.duration, `${label} winnerLift duration`).toBe(500);
   const transforms = lift.keyframes.map((frame) => String(frame["transform"] ?? ""));
-  expect(transforms[0], `N=${n} winnerLift translateY start`).toContain("translateY");
-  expect(transforms.at(-1), `N=${n} winnerLift translateY end`).toContain("translateY(0)");
-  await expect(winner).toContainText(LONG_WINNER_WORD);
+  expect(transforms[0], `${label} winnerLift translateY start`).toContain("translateY");
+  expect(transforms.at(-1) ?? "", `${label} winnerLift translateY end`).toContain("translateY(0)");
+  // The mock-like frame on the felt: framed/tilted/hard-shadowed card, paired green, owner caption and seat states.
+  const cardClasses = (await winner.getAttribute("class")) ?? "";
+  for (const token of ["bg-result-gold", "-rotate-3"]) expect(cardClasses, `${label} card ${token}`).toContain(token);
+  expect(cardClasses, `${label} card hard shadow`).toMatch(/shadow-\[/);
+  expect(cardClasses, `${label} card lift`).toMatch(/-translate-y-(0\.5|1)/);
+  const green = judge!.locator("[data-result-green]");
+  await expect(green).toHaveCount(1);
+  await expect(green).toBeVisible();
+  const owner = judge!.locator("[data-result-owner]");
+  await expect(owner).toHaveCount(1);
+  await expect(owner).toBeVisible();
+  await expect(owner).toContainText(/ played this$/);
+  await expect(judge!.locator("[data-result-sparkle]")).toHaveCount(0);
+  const winnerSeat = judge!.locator("[data-seat-result='winner']");
+  await expect(winnerSeat).toHaveCount(1);
+  const winnerPlus = winnerSeat.locator("[data-seat-bubble='plus']");
+  await expect(winnerPlus).toHaveCount(1);
+  await expect(winnerPlus).toHaveText("+1");
+  await expect(winnerPlus).toHaveAttribute("aria-hidden", "true");
+  expect((await winnerSeat.locator("[data-seat-tile]").getAttribute("class")) ?? "").toMatch(/bg-result-gold.*-translate-y-1/);
+  const judgedSeat = judge!.locator("[data-seat-result='judged']");
+  await expect(judgedSeat).toHaveCount(1);
+  const judgedBubble = judgedSeat.locator("[data-seat-bubble='judged']");
+  await expect(judgedBubble).toHaveText("judged");
+  await expect(judgedBubble).toHaveAttribute("aria-hidden", "true");
   for (const p of pages) await dismissResult(p);
   await judge!.emulateMedia({ reducedMotion: "reduce" });
   await settled(judge!);
@@ -1598,9 +1638,11 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
     };
     const cardEl = document.querySelector<HTMLElement>("[data-result-card]");
     const spanEl = cardEl?.querySelector<HTMLElement>("span") ?? null;
-    const poolEl = document.querySelector<HTMLElement>("[data-area='pool']");
+    const groupEl = document.querySelector<HTMLElement>("[data-result-group]");
+    const greenEl = document.querySelector<HTMLElement>("[data-result-green]");
+    const ownerEl = document.querySelector<HTMLElement>("[data-result-owner]");
     const feltEl = document.querySelector<HTMLElement>("[data-felt]");
-    if (cardEl === null || spanEl === null || poolEl === null || feltEl === null) return null;
+    if (cardEl === null || spanEl === null || groupEl === null || greenEl === null || ownerEl === null || feltEl === null) return null;
     const cs = getComputedStyle(cardEl);
     const ss = getComputedStyle(spanEl);
     return {
@@ -1617,44 +1659,68 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
       },
       cardWrap: cs.overflowWrap,
       cardOverflow: cs.overflow,
-      pool: box(poolEl),
+      group: box(groupEl),
+      green: box(greenEl),
+      owner: box(ownerEl),
+      sparkles: [...document.querySelectorAll<HTMLElement>("[data-result-sparkle]")].map((el) => ({ box: box(el), width: el.style.width, height: el.style.height, className: el.className, ariaHidden: el.getAttribute("aria-hidden") })),
       felt: box(feltEl),
       seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
     };
   });
-  expect(read, `N=${n} winning result card present`).not.toBeNull();
+  expect(read, `${label} round result frame present`).not.toBeNull();
   const r = read!;
-  expect(r.text, `N=${n} full winning text`).toBe(LONG_WINNER_WORD);
-  expect(r.span.wrap, `N=${n} span overflow-wrap`).toBe("anywhere");
-  expect(r.span.wordBreak, `N=${n} span word-break normal`).toBe("normal");
-  expect(r.cardWrap, `N=${n} card overflow-wrap`).toBe("anywhere");
-  expect(r.cardOverflow, `N=${n} card overflow`).not.toBe("hidden");
-  const centre = (b: { left: number; top: number; right: number; bottom: number }) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
-  const cc = centre(r.card.box);
-  const pc = centre(r.pool);
-  const fc = centre(r.felt);
-  expect(Math.abs(cc.x - pc.x), `N=${n} result card centred on pool x`).toBeLessThanOrEqual(1);
-  expect(Math.abs(cc.y - pc.y), `N=${n} result card centred on pool y`).toBeLessThanOrEqual(1);
-  expect(Math.abs(cc.x - fc.x), `N=${n} result card centred on table x`).toBeLessThanOrEqual(1);
-  expect(r.card.clip.scrollWidth, `N=${n} card width clip`).toBeLessThanOrEqual(r.card.clip.clientWidth);
-  expect(r.card.clip.scrollHeight, `N=${n} card height clip`).toBeLessThanOrEqual(r.card.clip.clientHeight);
-  expect(r.span.clip.scrollWidth, `N=${n} span width clip`).toBeLessThanOrEqual(r.span.clip.clientWidth);
-  expect(r.span.clip.scrollHeight, `N=${n} span height clip`).toBeLessThanOrEqual(r.span.clip.clientHeight);
-  expect(r.seats, `N=${n} seats measured`).toHaveLength(n);
+  expect(r.text, `${label} full winning text`).toBe(LONG_WINNER_WORD);
+  expect(r.span.wrap, `${label} span overflow-wrap`).toBe("anywhere");
+  expect(r.span.wordBreak, `${label} span word-break normal`).toBe("normal");
+  expect(r.cardWrap, `${label} card overflow-wrap`).toBe("anywhere");
+  expect(r.cardOverflow, `${label} card overflow`).not.toBe("hidden");
   const overlaps = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) =>
     a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-  for (const [i, seat] of r.seats.entries()) expect(overlaps(r.card.box, seat), `N=${n} result card clears seat ${i}`).toBe(false);
-  expect(r.card.box.left, `N=${n} result card inside table box left`).toBeGreaterThanOrEqual(r.felt.left - 1);
-  expect(r.card.box.top, `N=${n} result card inside table box top`).toBeGreaterThanOrEqual(r.felt.top - 1);
-  expect(r.card.box.right, `N=${n} result card inside table box right`).toBeLessThanOrEqual(r.felt.right + 1);
-  expect(r.card.box.bottom, `N=${n} result card inside table box bottom`).toBeLessThanOrEqual(r.felt.bottom + 1);
-  expect(r.card.box.left, `N=${n} result card inside pool left`).toBeGreaterThanOrEqual(r.pool.left - 1);
-  expect(r.card.box.top, `N=${n} result card inside pool top`).toBeGreaterThanOrEqual(r.pool.top - 1);
-  expect(r.card.box.right, `N=${n} result card inside pool right`).toBeLessThanOrEqual(r.pool.right + 1);
-  expect(r.card.box.bottom, `N=${n} result card inside pool bottom`).toBeLessThanOrEqual(r.pool.bottom + 1);
+  const inside = (inner: { left: number; top: number; right: number; bottom: number }, outer: { left: number; top: number; right: number; bottom: number }) =>
+    inner.left >= outer.left - 1 && inner.top >= outer.top - 1 && inner.right <= outer.right + 1 && inner.bottom <= outer.bottom + 1;
+  expect(r.seats, `${label} seats measured`).toHaveLength(n);
+  expect(r.card.clip.scrollWidth, `${label} card width clip`).toBeLessThanOrEqual(r.card.clip.clientWidth);
+  expect(r.card.clip.scrollHeight, `${label} card height clip`).toBeLessThanOrEqual(r.card.clip.clientHeight);
+  expect(r.span.clip.scrollWidth, `${label} span width clip`).toBeLessThanOrEqual(r.span.clip.clientWidth);
+  expect(r.span.clip.scrollHeight, `${label} span height clip`).toBeLessThanOrEqual(r.span.clip.clientHeight);
+  expect(inside(r.card.box, r.felt), `${label} card inside table box`).toBe(true);
+  expect(inside(r.group, r.felt), `${label} result group inside table box`).toBe(true);
+  expect(inside(r.green, r.felt), `${label} paired green inside table box`).toBe(true);
+  expect(inside(r.owner, r.felt), `${label} owner caption inside table box`).toBe(true);
+  expect(Math.abs((r.group.left + r.group.right) / 2 - (r.felt.left + r.felt.right) / 2), `${label} group centred on table x`).toBeLessThanOrEqual(1);
+  for (const [name, rect] of [["card", r.card.box], ["green", r.green], ["owner", r.owner]] as const) {
+    for (const [i, seat] of r.seats.entries()) expect(overlaps(rect, seat), `${label} ${name} clears seat ${i}`).toBe(false);
+  }
+  // Reduced motion draws the 7 static coloured 6 px sparkles in the result DOM with no motion-layer burst nodes.
+  expect(r.sparkles, `${label} static sparkles`).toHaveLength(7);
+  const seenColours = new Set<string>();
+  for (const sp of r.sparkles) {
+    expect(sp.width, `${label} sparkle width`).toBe("6px");
+    expect(sp.height, `${label} sparkle height`).toBe("6px");
+    expect(sp.ariaHidden, `${label} sparkle aria-hidden`).toBe("true");
+    const found = BURST_COLOURS.filter((c) => sp.className.split(/\s+/).includes(c));
+    expect(found, `${label} sparkle colour`).toHaveLength(1);
+    seenColours.add(found[0]!);
+    expect(inside(sp.box, r.felt), `${label} sparkle inside table box`).toBe(true);
+    for (const [i, seat] of r.seats.entries()) expect(overlaps(sp.box, seat), `${label} sparkle clears seat ${i}`).toBe(false);
+  }
+  expect([...seenColours].sort(), `${label} all four colours`).toEqual(["bg-card-green", "bg-card-red", "bg-result-gold", "bg-sparkle-blue"]);
+  await expect(judge!.locator("[data-motion='winner-burst'], [data-flight]")).toHaveCount(0, { timeout: 5000 });
+  const bursts = await judge!.evaluate(() => (window as unknown as { __dcBursts?: BurstRecord[] }).__dcBursts ?? []);
+  expect(bursts, `${label} motion-layer burst nodes`).toHaveLength(7);
+  const burstColours = new Set<string>();
+  for (const b of bursts) {
+    expect([b.width, b.height], `${label} burst size`).toEqual(["6px", "6px"]);
+    expect(b.text, `${label} burst text`).toBe("");
+    expect(b.inLayer, `${label} burst on aria-hidden layer`).toBe(true);
+    expect(b.attrs.filter((a) => /seat|player|owner|submission|card/i.test(a)), `${label} burst attrs`).toEqual([]);
+    const found = BURST_COLOURS.filter((c) => b.className.split(/\s+/).includes(c));
+    expect(found, `${label} burst colour`).toHaveLength(1);
+    burstColours.add(found[0]!);
+  }
+  expect([...burstColours].sort(), `${label} burst colours`).toEqual(["bg-card-green", "bg-card-red", "bg-result-gold", "bg-sparkle-blue"]);
   // #198 review controls: swap only the span text to the allowed wide/emoji and ordinary multi-word cases and measure the
-  // real box. The emoji case must not clip/spill; ordinary words stay whole (word-break normal, no break-all) with
-  // overflow-wrap:anywhere kept. Restore the real winning text before screenshots and axe.
+  // real box. Restore the real winning text before screenshots and axe.
   const control = (text: string) =>
     judge!.evaluate((value) => {
       const box = (el: Element) => {
@@ -1681,43 +1747,33 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
         text: spanEl.textContent ?? "",
         wrap: ss.overflowWrap,
         wordBreak: ss.wordBreak,
-        card: {
-          scrollWidth: cardEl.scrollWidth,
-          clientWidth: cardEl.clientWidth,
-          scrollHeight: cardEl.scrollHeight,
-          clientHeight: cardEl.clientHeight,
-        },
-        span: {
-          scrollWidth: spanEl.scrollWidth,
-          clientWidth: spanEl.clientWidth,
-          scrollHeight: spanEl.scrollHeight,
-          clientHeight: spanEl.clientHeight,
-        },
+        card: { scrollWidth: cardEl.scrollWidth, clientWidth: cardEl.clientWidth, scrollHeight: cardEl.scrollHeight, clientHeight: cardEl.clientHeight },
+        span: { scrollWidth: spanEl.scrollWidth, clientWidth: spanEl.clientWidth, scrollHeight: spanEl.scrollHeight, clientHeight: spanEl.clientHeight },
         cardBox: box(cardEl),
         spanBox: box(spanEl),
         wordRects,
       };
     }, text);
   const emoji = await control(WIDE_WINNER_WORD);
-  expect(emoji, `N=${n} emoji control present`).not.toBeNull();
+  expect(emoji, `${label} emoji control present`).not.toBeNull();
   expect(emoji!.text).toBe(WIDE_WINNER_WORD);
-  expect(emoji!.wrap, `N=${n} emoji overflow-wrap`).toBe("anywhere");
-  expect(emoji!.card.scrollWidth, `N=${n} emoji card width clip`).toBeLessThanOrEqual(emoji!.card.clientWidth);
-  expect(emoji!.card.scrollHeight, `N=${n} emoji card height clip`).toBeLessThanOrEqual(emoji!.card.clientHeight);
-  expect(emoji!.span.scrollWidth, `N=${n} emoji span width clip`).toBeLessThanOrEqual(emoji!.span.clientWidth);
-  expect(emoji!.spanBox.left, `N=${n} emoji span inside card left`).toBeGreaterThanOrEqual(emoji!.cardBox.left);
-  expect(emoji!.spanBox.right, `N=${n} emoji span inside card right`).toBeLessThanOrEqual(emoji!.cardBox.right);
-  expect(emoji!.spanBox.top, `N=${n} emoji span inside card top`).toBeGreaterThanOrEqual(emoji!.cardBox.top);
-  expect(emoji!.spanBox.bottom, `N=${n} emoji span inside card bottom`).toBeLessThanOrEqual(emoji!.cardBox.bottom);
+  expect(emoji!.wrap, `${label} emoji overflow-wrap`).toBe("anywhere");
+  expect(emoji!.card.scrollWidth, `${label} emoji card width clip`).toBeLessThanOrEqual(emoji!.card.clientWidth);
+  expect(emoji!.card.scrollHeight, `${label} emoji card height clip`).toBeLessThanOrEqual(emoji!.card.clientHeight);
+  expect(emoji!.span.scrollWidth, `${label} emoji span width clip`).toBeLessThanOrEqual(emoji!.span.clientWidth);
+  expect(emoji!.spanBox.left, `${label} emoji span inside card left`).toBeGreaterThanOrEqual(emoji!.cardBox.left);
+  expect(emoji!.spanBox.right, `${label} emoji span inside card right`).toBeLessThanOrEqual(emoji!.cardBox.right);
+  expect(emoji!.spanBox.top, `${label} emoji span inside card top`).toBeGreaterThanOrEqual(emoji!.cardBox.top);
+  expect(emoji!.spanBox.bottom, `${label} emoji span inside card bottom`).toBeLessThanOrEqual(emoji!.cardBox.bottom);
   const ordinary = await control(ORDINARY_WINNER_WORD);
-  expect(ordinary, `N=${n} ordinary control present`).not.toBeNull();
+  expect(ordinary, `${label} ordinary control present`).not.toBeNull();
   expect(ordinary!.text).toBe(ORDINARY_WINNER_WORD);
-  expect(ordinary!.wrap, `N=${n} ordinary overflow-wrap`).toBe("anywhere");
-  expect(ordinary!.wordBreak, `N=${n} ordinary word-break normal`).toBe("normal");
-  expect(ordinary!.wordRects.every((count) => count === 1), `N=${n} ordinary words stay whole`).toBe(true);
-  expect(ordinary!.card.scrollWidth, `N=${n} ordinary card width clip`).toBeLessThanOrEqual(ordinary!.card.clientWidth);
-  expect(ordinary!.card.scrollHeight, `N=${n} ordinary card height clip`).toBeLessThanOrEqual(ordinary!.card.clientHeight);
-  expect(ordinary!.span.scrollWidth, `N=${n} ordinary span width clip`).toBeLessThanOrEqual(ordinary!.span.clientWidth);
+  expect(ordinary!.wrap, `${label} ordinary overflow-wrap`).toBe("anywhere");
+  expect(ordinary!.wordBreak, `${label} ordinary word-break normal`).toBe("normal");
+  expect(ordinary!.wordRects.every((count) => count === 1), `${label} ordinary words stay whole`).toBe(true);
+  expect(ordinary!.card.scrollWidth, `${label} ordinary card width clip`).toBeLessThanOrEqual(ordinary!.card.clientWidth);
+  expect(ordinary!.card.scrollHeight, `${label} ordinary card height clip`).toBeLessThanOrEqual(ordinary!.card.clientHeight);
+  expect(ordinary!.span.scrollWidth, `${label} ordinary span width clip`).toBeLessThanOrEqual(ordinary!.span.clientWidth);
   await judge!.evaluate((value) => {
     const spanEl = document.querySelector<HTMLElement>("[data-result-card] span");
     if (spanEl !== null) spanEl.textContent = value;
@@ -1725,29 +1781,36 @@ async function assertWinningCardAt390x844(page: Page, device: () => Promise<Page
   await expect(winner).toContainText(LONG_WINNER_WORD);
   for (const scheme of ["light", "dark"] as const) {
     await judge!.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const shot = testInfo.outputPath(`winning-card-${n}-${scheme}-390x844.png`);
+    const shot = testInfo.outputPath(`round-result-${n}-${scheme}-${viewport ? `${viewport.width}x${viewport.height}` : "desktop"}.png`);
     await judge!.screenshot({ path: shot });
-    await testInfo.attach(`winning result card ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-    const closeup = testInfo.outputPath(`winning-card-${n}-${scheme}-closeup.png`);
-    await winner.screenshot({ path: closeup });
-    await testInfo.attach(`winning result card ${n} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
+    await testInfo.attach(`round result frame ${label} ${scheme}`, { path: shot, contentType: "image/png" });
+    const closeup = testInfo.outputPath(`round-result-${n}-${scheme}-closeup.png`);
+    await judge!.locator("[data-result-group]").screenshot({ path: closeup });
+    await testInfo.attach(`round result frame ${label} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
   }
   await judge!.evaluate(() => { delete document.documentElement.dataset["theme"]; });
-  await scan(judge!, `winning result card N=${n} at 390x844`);
+  await scan(judge!, `round result frame ${label}`);
 }
 
-test("winning result card is centred, wrapped and clear of seats at 390x844 for N=4 full with lift, screenshots and axe (#198)", async ({ page, device }, testInfo) => {
+test("round result frame at 390x844 for N=4 full with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertWinningCardAt390x844(page, device, 4, testInfo);
+  await assertRoundResultFrame(page, device, 4, testInfo, { width: 390, height: 844 });
 });
 
-test("winning result card is centred, wrapped and clear of seats at 390x844 for N=6 compact with lift, screenshots and axe (#198)", async ({ page, device }, testInfo) => {
+test("round result frame at 390x844 for N=6 compact with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertWinningCardAt390x844(page, device, 6, testInfo);
+  await assertRoundResultFrame(page, device, 6, testInfo, { width: 390, height: 844 });
+});
+
+test("round result frame on the desktop project at N=4 with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "desktop 1280x720 project viewport");
+  test.slow();
+  test.setTimeout(300_000);
+  await assertRoundResultFrame(page, device, 4, testInfo, null);
 });
 
 // #212 AV2 (LLD 7 section 7.1a): the six avatar shapes, rendered by the real `Avatar` into the running app page at both tile

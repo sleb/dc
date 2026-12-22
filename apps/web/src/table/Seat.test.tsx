@@ -589,3 +589,77 @@ describe("played marker, viewer plate and caption slot (#230)", () => {
     for (const base of ["lobby", "submitting", "judging"] as const) expect(slot(fullSeat(model(), base)).style.height, base).toBe("28px");
   });
 });
+
+// #226 (LLD 7 section 7.1a, Scene result, Judge and Seat model): while the result is drawn the winning seat carries the
+// gold-highlighted lifted tile and one decorative aria-hidden green +1 bubble, and the round doc's judge seat shows
+// judged; captions, names, titles and the compact title stay unchanged and the bubbles are decoration only.
+describe("result seat states (#226)", () => {
+  const renderSeat = (seat: SeatModel, density: "full" | "compact", result?: "winner" | "judged") => {
+    const props = { seat, base: "submitting" as Base, at: { x: 50, y: 83 }, density, ...(result !== undefined ? { result } : {}) };
+    const { container } = render(<ol><Seat {...(props as never)} /></ol>);
+    return container.querySelector<HTMLElement>("li[data-seat]")!;
+  };
+  const texts = (li: HTMLElement) => ({
+    name: li.querySelector("[data-seat-name]")!.textContent,
+    score: li.querySelector("[data-score]")!.textContent,
+    caption: li.querySelector("[data-caption]")!.textContent,
+    title: li.getAttribute("title"),
+  });
+
+  test("winner seat at both densities: gold-highlighted lifted tile with hard shadow and one aria-hidden green +1 bubble; captions, names and titles unchanged", () => {
+    for (const density of ["full", "compact"] as const) {
+      const winnerModel = model({ score: 4, played: true, isViewer: true });
+      const plain = renderSeat(winnerModel, density);
+      const before = texts(plain);
+      const winner = renderSeat(winnerModel, density, "winner");
+      expect(winner.getAttribute("data-seat-result"), density).toBe("winner");
+      const tile = winner.querySelector<HTMLElement>("[data-seat-tile]")!;
+      const tileClasses = tile.className.split(/\s+/);
+      expect(tileClasses, `${density} gold`).toContain("bg-result-gold");
+      expect(tileClasses, `${density} lift`).toContain("-translate-y-1");
+      expect(tile.className, `${density} hard shadow`).toContain("shadow-[0_4px_0_var(--color-tile-frame)]");
+      const bubbles = [...winner.querySelectorAll<HTMLElement>("[data-seat-bubble]")];
+      expect(bubbles, `${density} one bubble`).toHaveLength(1);
+      expect(bubbles[0]!.getAttribute("data-seat-bubble")).toBe("plus");
+      expect(bubbles[0]!.textContent).toBe("+1");
+      expect(bubbles[0]!.getAttribute("aria-hidden")).toBe("true");
+      expect(bubbles[0]!.className).toContain("bg-card-green");
+      expect(bubbles[0]!.className).toContain("text-card-green-text");
+      // Accessible state text stays the unchanged caption, name/score and (compact) title; the bubble is not in them.
+      expect(texts(winner), `${density} texts`).toEqual(before);
+      if (density === "compact") {
+        expect(winner.getAttribute("title")).not.toContain("+1");
+        expect(winner.getAttribute("title")).not.toContain("Winner");
+      }
+      // The avatar matte stays bg-tile; the gold sits behind it on the wrapper (#226 tokens).
+      const avatar = winner.querySelector<HTMLElement>("[data-avatar]")!;
+      expect(avatar.className.split(/\s+/)).toContain("bg-tile");
+      expect(avatar.className.split(/\s+/)).not.toContain("bg-result-gold");
+      expect(plain.getAttribute("data-seat-result")).toBeNull();
+      expect(plain.querySelector("[data-seat-bubble]")).toBeNull();
+      expect(tileClasses).not.toContain("bg-result-gold");
+    }
+  });
+
+  test("judge seat at both densities: judged bubble, decorative aria-hidden, tile not lifted/gold; captions, names and titles unchanged", () => {
+    for (const density of ["full", "compact"] as const) {
+      const judgeModel = model({ isJudge: true });
+      const plain = renderSeat(judgeModel, density);
+      const before = texts(plain);
+      const judged = renderSeat(judgeModel, density, "judged");
+      expect(judged.getAttribute("data-seat-result"), density).toBe("judged");
+      const bubbles = [...judged.querySelectorAll<HTMLElement>("[data-seat-bubble]")];
+      expect(bubbles, `${density} one bubble`).toHaveLength(1);
+      expect(bubbles[0]!.getAttribute("data-seat-bubble")).toBe("judged");
+      expect(bubbles[0]!.textContent).toBe("judged");
+      expect(bubbles[0]!.getAttribute("aria-hidden")).toBe("true");
+      expect(bubbles[0]!.className).toContain("bg-seat");
+      expect(bubbles[0]!.className).toContain("text-fg");
+      const tile = judged.querySelector<HTMLElement>("[data-seat-tile]")!;
+      expect(tile.className.split(/\s+/)).not.toContain("bg-result-gold");
+      expect(tile.className).not.toContain("-translate-y-1");
+      expect(texts(judged), `${density} texts`).toEqual(before);
+      if (density === "compact") expect(judged.getAttribute("title")).not.toContain("judged");
+    }
+  });
+});

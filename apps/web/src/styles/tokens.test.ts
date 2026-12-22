@@ -142,6 +142,32 @@ describe("felt rim, stripe and outline tokens (#210, FR1a)", () => {
   });
 });
 
+
+// #226 (LLD 7 section 9.1): the round result's gold frame/tile highlight is its own scheme-aware token (seat-you dark is too
+// dark on the felt), and the sparkle blue token is pinned in both schemes. The decorative sparkle colours are aria-hidden
+// decoration like the felt, so only the gold frame/tile highlight carries a 3:1 pair against the felt and its stripe.
+describe("round result gold and sparkle tokens (#226)", () => {
+  const PINNED = { light: { "result-gold": "#f5c26b", "sparkle-blue": "#2c6e8f" }, dark: { "result-gold": "#f0c060", "sparkle-blue": "#2c6e8f" } } as const;
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${scheme}: result-gold and sparkle-blue exist with their pinned values`, () => {
+      for (const [name, hex] of Object.entries(PINNED[scheme])) expect(tokens.get(name), `${scheme} ${name}`).toBe(hex);
+    });
+    test(`${scheme}: result-gold meets 3:1 on the felt and the felt stripe`, () => {
+      for (const bg of ["felt", "felt-stripe"]) {
+        expect(contrast(token(tokens, "result-gold"), token(tokens, bg)), `${scheme} result-gold on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+  test("result-gold is scheme-aware while sparkle-blue is the same #2c6e8f decoration in both", () => {
+    expect(light.get("result-gold")).not.toBe(dark.get("result-gold"));
+    expect(light.get("sparkle-blue")).toBe("#2c6e8f");
+    expect(dark.get("sparkle-blue")).toBe("#2c6e8f");
+  });
+  test("planted low-contrast control: the dark seat-you amber as the gold frame fails 3:1 on the dark felt", () => {
+    expect(contrast(token(dark, "seat-you"), token(dark, "felt"))).toBeLessThan(3);
+  });
+});
+
 describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
     for (const [fg, bg] of TEXT_PAIRS) {

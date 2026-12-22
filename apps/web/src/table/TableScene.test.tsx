@@ -16,6 +16,7 @@ import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
 import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
+import * as slotsModule from "./slots";
 
 // V4 (LLD 7 section 7.1a): the shell draws every base scene and layer at N = 3, 4, 5, 7 and 10 from public fields only.
 beforeEach(resetSessions);
@@ -2030,10 +2031,13 @@ describe("winning result card on the felt (#198)", () => {
       expect(card.className, `N=${n} overflow-wrap`).toContain("[overflow-wrap:anywhere]");
       for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) expect(card.className, `N=${n} ${bad}`).not.toContain(bad);
       const classes = card.className.split(/\s+/);
-      expect(classes, `N=${n} size`).toEqual(expect.arrayContaining(density === "full" ? ["h-[38px]", "w-[164px]"] : ["h-16", "w-28"]));
-      const wrapper = card.parentElement!;
-      expect(wrapper.className.split(/\s+/), `N=${n} centred wrapper`).toEqual(expect.arrayContaining(["flex", "items-center", "justify-center"]));
-      expect(wrapper.hasAttribute("data-result-card"), `N=${n} hook on the card, not the wrapper`).toBe(false);
+      const layout = (slotsModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number } }> }).RESULT_LAYOUT;
+      expect(layout, `N=${n} result layout constants`).toBeDefined();
+      expect([card.style.width, card.style.height], `N=${n} result layout size`).toEqual([`${layout![density].card.w}px`, `${layout![density].card.h}px`]);
+      const group = card.closest<HTMLElement>("[data-result-group]")!;
+      expect(group, `N=${n} result group wrapper`).not.toBeNull();
+      expect(group.hasAttribute("data-result-card"), `N=${n} hook on the card, not the wrapper`).toBe(false);
+      expect(group.querySelector("[data-result-green]"), `N=${n} paired green card`).not.toBeNull();
       expect(leaks(card), `N=${n} no seat fields`).toEqual([]);
       expect(v.container.querySelector("[data-layer='result']")!.getAttribute("data-active")).toBe("true");
       expect(v.container.querySelector("[data-felt]")!.getAttribute("aria-hidden")).toBe("true");
@@ -2115,6 +2119,11 @@ describe("winning result card on the felt (#198)", () => {
       expect(lifts[0]!.cancelled).toBe(false);
       expect(card.hasAttribute("data-result-card"), "animated target carries the hook itself").toBe(true);
       expect(calls.some((c) => c.el === card.parentElement), "wrapper is not animated").toBe(false);
+      const ownerEl = v.container.querySelector<HTMLElement>("[data-result-owner]")!;
+      expect(ownerEl, "owner caption on the felt").not.toBeNull();
+      expect(ownerEl.textContent).toBe("Name0 played this");
+      await waitFor(() => expect(calls.some((c) => c.el === ownerEl && !c.cancelled)).toBe(true));
+      expect(calls.some((c) => c.el.getAttribute("data-motion") === "winner-burst"), "coloured sparkle burst nodes").toBe(true);
       expect(lifts[0]!.options.duration, "500 ms lift").toBe(500);
       expect(lifts[0]!.options.easing).toBe("cubic-bezier(.2,.7,.2,1)");
       expect(lifts[0]!.keyframes.map((k) => k.transform)).toEqual(["translateY(28px) scale(0.92)", "translateY(0) scale(1)"]);
@@ -2143,6 +2152,8 @@ describe("winning result card on the felt (#198)", () => {
       await waitFor(() => expect(r.container.querySelector(`[data-result-card="${won.submissionId}"]`)).not.toBeNull());
       expect(reducedCalls).toHaveLength(0);
       expect(r.container.querySelector(`[data-result-card="${won.submissionId}"]`)!.textContent).toBe("Winning 2");
+      expect(r.container.querySelectorAll("[data-result-sparkle]")).toHaveLength(7);
+      expect(r.container.querySelector("[data-motion='winner-burst']")).toBeNull();
       r.unmount();
     } finally {
       setReduceMotion(false);
@@ -2189,6 +2200,223 @@ describe("winning result card on the felt (#198)", () => {
       v.unmount();
     } finally {
       setReduceMotion(false);
+    }
+  });
+});
+
+
+// #226 (LLD 7 section 7.1a, Scene result, Judge, Transitions, Accessibility): the live round result frame matches the
+// mockup on every resolved rise: framed tilted hard-shadowed winning card with paired green, owner caption from the round
+// doc's winning play, coloured sparkles (static under reduced motion), hidden standalone felt green, and winner/judge seat
+// states for the result lifetime.
+describe("round result frame on the felt (#226)", () => {
+  const winId = "c_0000000w01";
+  const LONG_WINNING = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
+  const layout = () => (slotsModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number }; green: { w: number; h: number }; sparklePx: number; sparkles: readonly unknown[] }> }).RESULT_LAYOUT;
+  const docOf = (o: Partial<Parameters<typeof roundDoc>[1]> = {}) => roundDoc(1, { winnerCardId: winId, winnerId: pid(2), judgeId: pid(1), ...o });
+  const pushDoc = async (v: Awaited<ReturnType<typeof renderGame>>, doc: unknown) => {
+    await act(async () => {
+      v.f.listener("rounds").next(snap(doc));
+      await flush();
+    });
+  };
+  const pushRound = (v: Awaited<ReturnType<typeof renderGame>>, n: number, played: number[] = [], version = 10) => {
+    const next = tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", played });
+    return v.push({ ...next, version, view: { ...next.view!, version } } as ViewDocLoose);
+  };
+  const bumped = (doc: ViewDocLoose, version: number): ViewDocLoose => ({ ...doc, version, view: { ...doc.view!, version } }) as ViewDocLoose;
+
+  test("mid-game resolved rise with the round doc renders the framed tilted card, paired green, owner caption and coloured sparkles; standalone green hides; seat winner/judge states show at both densities", async () => {
+    for (const n of [4, 6]) {
+      const density = n < 6 ? "full" : "compact";
+      const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+      await pushRound(v, n);
+      expect(v.container.querySelector("[data-result-card]"), `N=${n} pre-doc card`).toBeNull();
+      expect(v.container.querySelector("[data-result-owner]"), `N=${n} pre-doc owner`).toBeNull();
+      expect(v.container.querySelector("[data-area='green']"), `N=${n} standalone felt green before result`).not.toBeNull();
+      const before = [...v.container.querySelectorAll<HTMLElement>("[data-seat]")].map((li) => ({
+        id: li.dataset["seatId"],
+        caption: li.querySelector("[data-caption]")!.textContent,
+        name: li.querySelector("[data-seat-name]")!.textContent,
+        score: li.querySelector("[data-score]")!.textContent,
+        title: li.getAttribute("title"),
+      }));
+      await pushDoc(v, docOf({ green: { id: "c_0000000g01", text: "Sticky" }, plays: [{ playerId: pid(2), cardId: winId, text: "A melted popsicle", pitch: null }] }));
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`), `N=${n} card`).not.toBeNull());
+      const L = layout();
+      expect(L, `N=${n} layout constants`).toBeDefined();
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${winId}"]`)!;
+      const classes = card.className.split(/\s+/);
+      expect(classes, `N=${n} gold frame`).toContain("bg-result-gold");
+      expect(classes, `N=${n} tilt`).toContain("-rotate-3");
+      expect(classes, `N=${n} lift`).toContain(density === "full" ? "-translate-y-0.5" : "-translate-y-1");
+      expect(card.className, `N=${n} hard shadow`).toMatch(/shadow-\[/);
+      expect(card.className, `N=${n} wrap`).toContain("[overflow-wrap:anywhere]");
+      for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) {
+        expect(card.className, `N=${n} card ${bad}`).not.toContain(bad);
+        expect(card.innerHTML, `N=${n} markup ${bad}`).not.toContain(bad);
+      }
+      expect([card.style.width, card.style.height], `N=${n} card size`).toEqual([`${L![density].card.w}px`, `${L![density].card.h}px`]);
+      expect(card.textContent, `N=${n} card text`).toBe("A melted popsicle");
+      // Paired green mini card beside it, with its text; no duplicate standalone felt green.
+      const green = v.container.querySelector<HTMLElement>("[data-result-green]")!;
+      expect(green, `N=${n} paired green`).not.toBeNull();
+      expect(green.textContent, `N=${n} paired green text`).toBe("Sticky");
+      expect([green.style.width, green.style.height], `N=${n} green size`).toEqual([`${L![density].green.w}px`, `${L![density].green.h}px`]);
+      expect(v.container.querySelector("[data-area='green']"), `N=${n} standalone felt green hidden`).toBeNull();
+      expect(v.container.querySelector("[data-felt]")!.getAttribute("aria-hidden")).toBe("true");
+      // Owner caption from the winning play's playerId mapped through players[].name.
+      const owner = v.container.querySelector<HTMLElement>("[data-result-owner]")!;
+      expect(owner, `N=${n} owner caption`).not.toBeNull();
+      expect(owner.textContent, `N=${n} owner text`).toBe("Name2 played this");
+      // Static sparkles only under reduced motion; normal motion has no static sparkles in the result DOM.
+      expect(v.container.querySelectorAll("[data-result-sparkle]"), `N=${n} normal static sparkles`).toHaveLength(0);
+      // No new live region and the toast keeps the accessible copy naming the owner.
+      expect(v.container.querySelectorAll("[data-table-scene] [aria-live], [data-table-scene] [role='status'], [data-table-scene] [role='alert'], [data-table-scene] [role='log']")).toHaveLength(0);
+      await waitFor(() => expect(v.container.querySelector("[data-result]")?.textContent ?? "").toContain("Name2"));
+      // Winner seat: gold-highlighted lifted tile, hard shadow and the one decorative aria-hidden green +1 bubble.
+      const winnerSeat = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(2)}']`)!;
+      expect(winnerSeat.getAttribute("data-seat-result"), `N=${n} winner hook`).toBe("winner");
+      expect(winnerSeat.querySelector("[data-seat-tile]")!.className.split(/\s+/), `N=${n} winner gold`).toContain("bg-result-gold");
+      expect(winnerSeat.querySelector("[data-seat-tile]")!.className, `N=${n} winner lift/shadow`).toContain("-translate-y-1");
+      expect(winnerSeat.querySelector("[data-seat-tile]")!.className, `N=${n} winner shadow`).toContain("shadow-[0_4px_0_var(--color-tile-frame)]");
+      const plus = [...v.container.querySelectorAll<HTMLElement>("[data-seat-bubble='plus']")];
+      expect(plus, `N=${n} one +1 bubble`).toHaveLength(1);
+      expect(plus[0]!.textContent).toBe("+1");
+      expect(plus[0]!.getAttribute("aria-hidden")).toBe("true");
+      expect(plus[0]!.closest("[data-seat-id]")!.getAttribute("data-seat-id")).toBe(pid(2));
+      expect(v.container.querySelectorAll("[data-motion='score-plus'], [data-motion='score-glow']"), `N=${n} no stage +1`).toHaveLength(0);
+      // Judge seat: judged bubble, decorative aria-hidden.
+      const judgeSeat = v.container.querySelector<HTMLElement>(`[data-seat-id='${pid(1)}']`)!;
+      expect(judgeSeat.getAttribute("data-seat-result"), `N=${n} judged hook`).toBe("judged");
+      const judged = judgeSeat.querySelector<HTMLElement>("[data-seat-bubble='judged']")!;
+      expect(judged, `N=${n} judged bubble`).not.toBeNull();
+      expect(judged.textContent).toBe("judged");
+      expect(judged.getAttribute("aria-hidden")).toBe("true");
+      // Captions, names, scores and titles are unchanged (decoration only).
+      const after = [...v.container.querySelectorAll<HTMLElement>("[data-seat]")].map((li) => ({
+        id: li.dataset["seatId"],
+        caption: li.querySelector("[data-caption]")!.textContent,
+        name: li.querySelector("[data-seat-name]")!.textContent,
+        score: li.querySelector("[data-score]")!.textContent,
+        title: li.getAttribute("title"),
+      }));
+      expect(after, `N=${n} accessible texts unchanged`).toEqual(before);
+      // The first play replaces the result: seat states and bubbles clear and the standalone green returns.
+      await pushRound(v, n, [0], 11);
+      await waitFor(() => expect(v.container.querySelector("[data-result-card]"), `N=${n} card cleared`).toBeNull());
+      expect(v.container.querySelector("[data-result-owner]")).toBeNull();
+      expect(v.container.querySelector("[data-result-green]")).toBeNull();
+      expect(v.container.querySelector("[data-area='green']"), `N=${n} green restored`).not.toBeNull();
+      expect(v.container.querySelectorAll("[data-seat-result], [data-seat-bubble]"), `N=${n} seat states cleared`).toHaveLength(0);
+      v.unmount();
+    }
+  });
+
+  test("owner is omitted without a matching winning play and the tile falls back to winnerId; redacted winning play shows [card removed] and still names its owner", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+    await pushRound(v, 4);
+    await pushDoc(v, docOf({ plays: [] }));
+    await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
+    expect(v.container.querySelector("[data-result-card]")!.textContent).toBe("[card removed]");
+    expect(v.container.querySelector("[data-result-owner]")).toBeNull();
+    expect(v.container.querySelector(`[data-seat-id='${pid(2)}']`)!.getAttribute("data-seat-result")).toBe("winner");
+    v.unmount();
+
+    const r = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+    await pushRound(r, 4);
+    await pushDoc(r, docOf({ plays: [{ playerId: pid(2), cardId: winId, text: null, pitch: null }] }));
+    await waitFor(() => expect(r.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
+    expect(r.container.querySelector("[data-result-card]")!.textContent).toBe("[card removed]");
+    expect(r.container.querySelector("[data-result-owner]")!.textContent).toBe("Name2 played this");
+    r.unmount();
+  });
+
+  test("the full 80-codepoint winning text wraps whole on the framed card in both densities", async () => {
+    expect(LONG_WINNING.length).toBe(TEXT_LIMITS.card);
+    for (const n of [4, 6]) {
+      const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+      await pushRound(v, n);
+      await pushDoc(v, docOf({ plays: [{ playerId: pid(2), cardId: winId, text: LONG_WINNING, pitch: null }] }));
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${winId}"]`)!;
+      expect(card.textContent, `N=${n} full text`).toBe(LONG_WINNING);
+      const span = card.querySelector<HTMLElement>("span")!;
+      expect(span.className, `N=${n} span wrap`).toContain("[overflow-wrap:anywhere]");
+      expect(span.className, `N=${n} span no clamp`).not.toMatch(/line-clamp|truncate|overflow-hidden|break-all/);
+      expect(card.className, `N=${n} card no clamp`).not.toMatch(/line-clamp|truncate|overflow-hidden|break-all/);
+      v.unmount();
+    }
+  });
+
+  test("reduced motion renders the static final frame (tilted card, caption, 7 static sparkles) with zero animate calls and the same seat end state", async () => {
+    setReduceMotion(true);
+    let animateCalls = 0;
+    const animate = () => {
+      animateCalls += 1;
+      return { cancel() {}, onfinish: null };
+    };
+    const rect = () => ({ left: 0, top: 0, width: 100, height: 60 });
+    try {
+      const v = await renderGame(<MotionDepsContext value={{ animate, rect }}><GameBody gameId="g" /></MotionDepsContext>, null, { fake: fakeSeen(0) });
+      await pushRound(v, 4);
+      await pushDoc(v, docOf({ plays: [{ playerId: pid(2), cardId: winId, text: "Winning 2", pitch: null }] }));
+      await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
+      expect(animateCalls).toBe(0);
+      const sparkles = [...v.container.querySelectorAll<HTMLElement>("[data-result-sparkle]")];
+      const L = layout()!;
+      expect(sparkles).toHaveLength(7);
+      const COLOURS = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"];
+      const seen = new Set<string>();
+      for (const s of sparkles) {
+        expect(s.getAttribute("aria-hidden")).toBe("true");
+        const classes = s.className.split(/\s+/);
+        const colour = COLOURS.filter((c) => classes.includes(c));
+        expect(colour).toHaveLength(1);
+        seen.add(colour[0]!);
+        expect(s.style.width).toBe(`${L.sparklePx}px`);
+        expect(s.style.height).toBe(`${L.sparklePx}px`);
+      }
+      for (const c of COLOURS) expect(seen.has(c), c).toBe(true);
+      expect(v.container.querySelectorAll("[data-motion='winner-burst'], [data-flight]")).toHaveLength(0);
+      expect(v.container.querySelector("[data-motion-layer]")!.children).toHaveLength(0);
+      const card = v.container.querySelector<HTMLElement>(`[data-result-card="${winId}"]`)!;
+      expect(card.className).toContain("-rotate-3");
+      expect(v.container.querySelector("[data-result-owner]")!.textContent).toBe("Name2 played this");
+      expect(v.container.querySelector(`[data-seat-id='${pid(2)}']`)!.getAttribute("data-seat-result")).toBe("winner");
+      expect(v.container.querySelector(`[data-seat-id='${pid(1)}']`)!.getAttribute("data-seat-result")).toBe("judged");
+      v.unmount();
+    } finally {
+      setReduceMotion(false);
+    }
+  });
+
+  test("#241 expiry clears the result card, the owner caption, the static sparkles, the seat winner/judge states and restores the standalone green", async () => {
+    for (const reduced of [false, true]) {
+      setReduceMotion(reduced);
+      const clock = fakeClock();
+      try {
+        const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+        await pushRound(v, 4);
+        await pushDoc(v, docOf({ plays: [{ playerId: pid(2), cardId: winId, text: "Winning 1", pitch: null }] }));
+        await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
+        expect(v.container.querySelector(`[data-seat-id='${pid(2)}']`)!.getAttribute("data-seat-result")).toBe("winner");
+        expect(v.container.querySelector(`[data-seat-id='${pid(1)}']`)!.getAttribute("data-seat-result")).toBe("judged");
+        await act(async () => clock.advance(RESULT_TOAST_MS - 1));
+        expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull();
+        expect(v.container.querySelector(`[data-seat-id='${pid(2)}']`)!.getAttribute("data-seat-result")).toBe("winner");
+        await act(async () => clock.advance(1));
+        expect(v.container.querySelector("[data-result-card]")).toBeNull();
+        expect(v.container.querySelector("[data-result-owner]")).toBeNull();
+        expect(v.container.querySelector("[data-result-green]")).toBeNull();
+        expect(v.container.querySelectorAll("[data-result-sparkle]")).toHaveLength(0);
+        expect(v.container.querySelectorAll("[data-seat-result], [data-seat-bubble]")).toHaveLength(0);
+        expect(v.container.querySelector("[data-area='green']")).not.toBeNull();
+        v.unmount();
+      } finally {
+        clock.restore();
+        setReduceMotion(false);
+      }
     }
   });
 });
