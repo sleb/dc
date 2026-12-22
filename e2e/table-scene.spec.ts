@@ -947,6 +947,102 @@ test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, the 
   await assertFeltGreenAt390x844(page, testInfo, "compact", "N10");
 });
 
+// #231 (LLD 7 sections 7.1a, 9.1, 11.2 and 11.3): the felt green card carries the 3 px dark card-edge token in both densities,
+// and the decorative face-down deck [data-area="deck"] sits beside it inside the table box, clear of every seat and the pool.
+// Computed edge checks and real bounding boxes in light and dark at 390x844 for N=4 and N=6, with viewport and close-up
+// screenshots attached for the eye check (no pixel-diff gate) and axe in both schemes.
+test("#231 felt green card edge and face-down deck at 390x844 N=4 and N=6 in light and dark", async ({ device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(300_000);
+  const TOKENS = { light: { hex: "#1a1a1a", rgb: "rgb(26, 26, 26)" }, dark: { hex: "#050505", rgb: "rgb(5, 5, 5)" } } as const;
+  const overlaps = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) =>
+    a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  for (const n of [4, 6]) {
+    const host = await device();
+    const { players } = await reachHand(host, device, n);
+    const p = players[0]!;
+    await expect(p.locator(FELT_GREEN)).toBeVisible({ timeout: 30_000 });
+    await expect.poll(async () => p.locator("[data-motion-layer] > *").count(), { timeout: 10_000 }).toBe(0);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    for (const scheme of ["light", "dark"] as const) {
+      await p.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+      const read = await p.evaluate(() => {
+        const card = document.querySelector<HTMLElement>("[data-felt-green]");
+        const deck = document.querySelector<HTMLElement>("[data-area='deck']");
+        const felt = document.querySelector<HTMLElement>("[data-felt]");
+        const pool = document.querySelector<HTMLElement>("[data-area='pool']");
+        const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li")];
+        const box = (el: Element | null) => {
+          if (el === null) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const style = card === null ? null : getComputedStyle(card);
+        const rootStyle = getComputedStyle(document.documentElement);
+        const tokenHex = rootStyle.getPropertyValue("--color-card-edge").trim();
+        const probe = document.createElement("span");
+        probe.style.borderColor = tokenHex;
+        document.body.append(probe);
+        const tokenRgb = getComputedStyle(probe).borderTopColor;
+        probe.remove();
+        const focusable = "button, a[href], input, select, textarea, [tabindex], [contenteditable]";
+        return {
+          edge: style === null ? null : { width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor, tokenHex, tokenRgb },
+          deck: box(deck),
+          deckAriaHidden: deck?.getAttribute("aria-hidden") ?? null,
+          deckText: deck?.textContent ?? null,
+          deckFocusable: deck === null ? -1 : deck.querySelectorAll(focusable).length,
+          deckParents: deck?.closest("[aria-hidden='true']") !== null,
+          felt: box(felt),
+          pool: box(pool),
+          seats: seats.map((s) => box(s)!),
+          tableFocusable: document.querySelectorAll(`[data-table-scene] [data-felt] ${focusable.replaceAll(", ", ", [data-table-scene] [data-felt] ")}`).length,
+        };
+      });
+      expect(read.edge, `N=${n} ${scheme} felt green edge`).not.toBeNull();
+      expect(read.edge!.width, `N=${n} ${scheme} computed border width`).toBe("3px");
+      expect(read.edge!.style, `N=${n} ${scheme} computed border style`).toBe("solid");
+      expect(read.edge!.tokenHex.toLowerCase(), `N=${n} ${scheme} --color-card-edge hex`).toBe(TOKENS[scheme].hex);
+      expect(read.edge!.tokenRgb, `N=${n} ${scheme} resolved token colour`).toBe(TOKENS[scheme].rgb);
+      expect(read.edge!.color, `N=${n} ${scheme} computed border colour`).toBe(TOKENS[scheme].rgb);
+      expect(read.deck, `N=${n} ${scheme} deck present`).not.toBeNull();
+      expect(read.deck!.width, `N=${n} ${scheme} deck width`).toBeGreaterThan(0);
+      expect(read.deck!.height, `N=${n} ${scheme} deck height`).toBeGreaterThan(0);
+      expect(read.deckAriaHidden, `N=${n} ${scheme} deck aria-hidden`).toBe("true");
+      expect(read.deckParents, `N=${n} ${scheme} deck inside the aria-hidden felt`).toBe(true);
+      expect(read.deckText, `N=${n} ${scheme} deck text-free`).toBe("");
+      expect(read.deckFocusable, `N=${n} ${scheme} deck focusable descendants`).toBe(0);
+      expect(read.tableFocusable, `N=${n} ${scheme} table focusable elements`).toBe(0);
+      expect(read.felt, `N=${n} ${scheme} table box`).not.toBeNull();
+      expect(read.deck!.left, `N=${n} ${scheme} deck inside table left`).toBeGreaterThanOrEqual(read.felt!.left - 0.5);
+      expect(read.deck!.top, `N=${n} ${scheme} deck inside table top`).toBeGreaterThanOrEqual(read.felt!.top - 0.5);
+      expect(read.deck!.right, `N=${n} ${scheme} deck inside table right`).toBeLessThanOrEqual(read.felt!.right + 0.5);
+      expect(read.deck!.bottom, `N=${n} ${scheme} deck inside table bottom`).toBeLessThanOrEqual(read.felt!.bottom + 0.5);
+      expect(read.pool, `N=${n} ${scheme} pool area`).not.toBeNull();
+      expect(overlaps(read.deck!, read.pool!), `N=${n} ${scheme} deck clear of the pool`).toBe(false);
+      expect(read.seats.length, `N=${n} ${scheme} seats measured`).toBe(n);
+      for (const [i, seat] of read.seats.entries()) expect(overlaps(read.deck!, seat), `N=${n} ${scheme} deck clear of seat ${i}`).toBe(false);
+      const shot = testInfo.outputPath(`felt-deck-${n}-${scheme}-390x844.png`);
+      await p.screenshot({ path: shot });
+      await testInfo.attach(`felt green edge and deck N=${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+      const greenBox = (await p.locator("[data-area='green']").boundingBox())!;
+      const union = {
+        left: Math.max(0, Math.min(greenBox.x, read.deck!.left) - 6),
+        top: Math.max(0, Math.min(greenBox.y, read.deck!.top) - 6),
+        right: Math.min(390, Math.max(greenBox.x + greenBox.width, read.deck!.right) + 6),
+        bottom: Math.max(greenBox.y + greenBox.height, read.deck!.bottom) + 6,
+      };
+      const closeShot = testInfo.outputPath(`felt-deck-${n}-${scheme}-closeup.png`);
+      await p.screenshot({ path: closeShot, clip: { x: union.left, y: union.top, width: union.right - union.left, height: union.bottom - union.top } });
+      await testInfo.attach(`felt green edge and deck N=${n} ${scheme} close-up`, { path: closeShot, contentType: "image/png" });
+    }
+    await p.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+    await scan(p, `felt green edge and deck N=${n} at 390x844`);
+  }
+});
+
 // #195 (LLD 7 section 7.1a): at 390x844 the scene box is 360 px square, so the strip text (16 px padding), the felt and every
 // seat of N 3 to 10 keep at least 8 px side gutters with no sideways scroll; the fluid width is 360 at 390 and 360, 480 at 768.
 test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ page, device }, testInfo) => {

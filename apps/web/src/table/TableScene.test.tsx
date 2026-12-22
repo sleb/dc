@@ -2087,6 +2087,27 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
     }
   });
 
+  test("#231 V2 both densities draw the 3 px dark card edge on the felt green card without changing its radii, padding or wrap rules", async () => {
+    for (const n of [4, 10]) {
+      const density = n >= 6 ? "compact" : "full";
+      const v = await scene({ n, ...playing, green: "Forbidden" });
+      const card = v.container.querySelector<HTMLElement>("[data-felt-green]")!;
+      expect(card, `N=${n}`).not.toBeNull();
+      const tokens = card.className.split(/\s+/);
+      expect(tokens, `N=${n} border width class`).toContain("border-[3px]");
+      expect(tokens, `N=${n} card edge token class`).toContain("border-card-edge");
+      expect(card.style.borderRadius, `N=${n} radii unchanged`).toBe(`${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].top}px ${FELT_GREEN_RADIUS[density].bottom}px ${FELT_GREEN_RADIUS[density].bottom}px`);
+      expect(tokens, `N=${n} padding unchanged`).toContain(density === "full" ? "p-0.5" : "p-2");
+      expect(card.className, `N=${n} wrap unchanged`).toContain("leading-tight");
+      const span = card.querySelector<HTMLElement>("span")!;
+      expect(span.className, `N=${n} overflow wrap`).toContain("[overflow-wrap:anywhere]");
+      expect(span.className, `N=${n} no clamp`).not.toMatch(/line-clamp|truncate|overflow-hidden/);
+      expect(span.style.fontSize, `N=${n} recalibrated font`).toBe(`${feltGreenFontPx(span.textContent ?? "", density)}px`);
+      expect(tokens.some((c) => /^border-\[(?!3px)/.test(c)), `N=${n} no other border width`).toBe(false);
+      v.unmount();
+    }
+  });
+
   test("G2 long shipped greens render whole at both densities with no clamp, ellipsis or hidden lines", async () => {
     for (const n of [4, 10]) for (const phrase of LONG) {
       const v = await scene({ n, ...playing, green: phrase });
@@ -2099,6 +2120,68 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
       expect(span.className, `N=${n} ${phrase}`).not.toMatch(/line-clamp|truncate|overflow-hidden/);
       v.unmount();
     }
+  });
+});
+
+// #231 (LLD 7 section 7.1a, Scenes submitting/judging/result, Mount, Accessibility): the decorative face-down deck
+// [data-area="deck"] renders beside the felt green card whenever the standalone green is drawn (submitting/judging, hand
+// included), hides with it while the result frame is drawn, and is absent in lobby, writing and over. It is aria-hidden,
+// text-free and holds no focusable descendant, and the table holds no focusable element.
+describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
+  const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex], [contenteditable]";
+  const deckOf = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-area='deck']");
+  test("deck renders beside the standalone green in submitting and judging at both densities, aria-hidden, text-free and with no focusable descendants", async () => {
+    const bases: Array<[string, TableViewOptions]> = [
+      ["submitting", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" }],
+      ["submitting-hand", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" }],
+      ["judging", { n: 4, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1], green: "Sticky" }],
+    ];
+    for (const [label, base] of bases) for (const n of [4, 6]) {
+      const v = await scene({ ...base, n });
+      const felt = v.container.querySelector("[data-felt]")!;
+      const green = felt.querySelector("[data-area='green']")!;
+      const deck = deckOf(v.container)!;
+      expect(deck, `${label} N=${n} deck`).not.toBeNull();
+      expect(deck.getAttribute("aria-hidden"), `${label} N=${n} aria-hidden`).toBe("true");
+      expect(deck.textContent, `${label} N=${n} text-free`).toBe("");
+      expect(deck.querySelectorAll(FOCUSABLE).length, `${label} N=${n} no focusable descendants`).toBe(0);
+      expect(felt.querySelectorAll("[data-area='deck']"), `${label} N=${n} one deck`).toHaveLength(1);
+      expect(deck.parentElement, `${label} N=${n} sibling of green area`).toBe(green.parentElement);
+      expect(before(green, deck), `${label} N=${n} deck after green in DOM order`).toBe(true);
+      expect(deck.closest("[aria-hidden='true']"), `${label} N=${n} inside the aria-hidden felt`).not.toBeNull();
+      expect(v.container.querySelectorAll(`[data-felt] ${FOCUSABLE.replaceAll(", ", ", [data-felt] ")}`).length, `${label} N=${n} table has no focusable element`).toBe(0);
+      v.unmount();
+    }
+  });
+  test("deck is absent in lobby, writing and over; the result frame hides the deck with the standalone green and clearing restores it", async () => {
+    for (const [label, base] of [["lobby", { n: 4, phase: "LOBBY" }], ["writing", { n: 4, phase: "WRITING" }], ["over", { n: 4, phase: "FINISHED" }]] as Array<[string, TableViewOptions]>) {
+      const v = await scene(base);
+      expect(deckOf(v.container), `${label} has no deck`).toBeNull();
+      v.unmount();
+    }
+    const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+    const round = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], green: "Sticky" });
+    await v.push(round);
+    expect(deckOf(v.container), "deck before the result").not.toBeNull();
+    expect(v.container.querySelector("[data-area='green'] [data-felt-green]"), "standalone green before the result").not.toBeNull();
+    await act(async () => {
+      v.f.listener("rounds").next(snap(roundDoc(1, {
+        winnerCardId: "c_0000000w01", winnerId: pid(2), judgeId: pid(1),
+        green: { id: "c_0000000g01", text: "Sticky" },
+        plays: [{ playerId: pid(2), cardId: "c_0000000w01", text: "Winning 1", pitch: null }],
+      })));
+      await flush();
+    });
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+    expect(v.container.querySelector("[data-result-green]"), "result frame paired green").not.toBeNull();
+    expect(v.container.querySelector("[data-area='green']"), "standalone green hidden with the result frame").toBeNull();
+    expect(deckOf(v.container), "deck hidden with the result frame").toBeNull();
+    const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], green: "Fresh green" });
+    await v.push({ ...next, version: 11, view: { ...next.view!, version: 11 } } as ViewDocLoose);
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).toBeNull());
+    expect(deckOf(v.container), "deck restored on the newer view").not.toBeNull();
+    expect(v.container.querySelector("[data-area='green'] [data-felt-green]"), "standalone green restored").not.toBeNull();
+    v.unmount();
   });
 });
 
