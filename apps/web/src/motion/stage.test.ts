@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { POOL_CARD_PX } from "../table/slots";
+import { POOL_CARD_PX, RESULT_SPARKLES } from "../table/slots";
 import { playPlan, type Anim, type Box } from "./stage";
 import { capPlan, type Motion, type Plan } from "./plan";
 
@@ -554,6 +554,13 @@ describe("result scene motion (V4, R2)", () => {
       return problems;
     };
     expect(burstProblems(nodes)).toEqual([]);
+    const cardBox = { left: 40, top: 20, width: 200, height: 90 };
+    expect(nodes, "burst node order follows the shared sparkle table").toHaveLength(RESULT_SPARKLES.length);
+    for (const [i, node] of nodes.entries()) {
+      const [leftPct, topPct] = [RESULT_SPARKLES[i]!.leftPct, RESULT_SPARKLES[i]!.topPct];
+      expect(parseFloat(node.style.left) + 3, `sparkle ${i} x from card box`).toBeCloseTo(cardBox.left + (leftPct / 100) * cardBox.width, 5);
+      expect(parseFloat(node.style.top) + 3, `sparkle ${i} y from card box`).toBeCloseTo(cardBox.top + (topPct / 100) * cardBox.height, 5);
+    }
     expect(layer.getAttribute("aria-hidden")).toBe("true");
     for (const node of nodes) {
       const call = calls.find((c) => c.el === node)!;

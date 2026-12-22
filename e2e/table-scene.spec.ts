@@ -8,7 +8,8 @@ import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, 
 import { reachHand, reachJudging } from "./support/fold";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
-import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
+import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, RESULT_SPARKLES, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
+import { RESULT_LAYOUT } from "../apps/web/src/table/resultLayout";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
 test.slow();
@@ -1602,11 +1603,15 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
   const transforms = lift.keyframes.map((frame) => String(frame["transform"] ?? ""));
   expect(transforms[0], `${label} winnerLift translateY start`).toContain("translateY");
   expect(transforms.at(-1) ?? "", `${label} winnerLift translateY end`).toContain("translateY(0)");
-  // The mock-like frame on the felt: framed/tilted/hard-shadowed card, paired green, owner caption and seat states.
-  const cardClasses = (await winner.getAttribute("class")) ?? "";
-  for (const token of ["bg-result-gold", "-rotate-3"]) expect(cardClasses, `${label} card ${token}`).toContain(token);
-  expect(cardClasses, `${label} card hard shadow`).toMatch(/shadow-\[/);
-  expect(cardClasses, `${label} card lift`).toMatch(/-translate-y-(0\.5|1)/);
+  // The mock-like frame on the felt: framed/tilted/hard-shadowed card derived from RESULT_LAYOUT, paired green, owner
+  // caption and seat states.
+  const density = n < 6 ? "full" : "compact";
+  const layout = RESULT_LAYOUT[density];
+  expect((await winner.getAttribute("class")) ?? "", `${label} card gold token`).toContain("bg-result-gold");
+  const cardStyle = await winner.evaluate((el) => ({ transform: el.style.transform, padding: el.style.padding, boxShadow: el.style.boxShadow }));
+  expect(cardStyle.transform, `${label} card tilt/lift from layout`).toContain(`translateY(-${layout.card.liftPx}px) rotate(${layout.card.tiltDeg}deg)`);
+  expect(cardStyle.padding, `${label} card frame from layout`).toBe(`${layout.card.framePx}px`);
+  expect(cardStyle.boxShadow, `${label} card shadow from layout`).toContain(`0 ${layout.card.shadowPx}px 0`);
   const green = judge!.locator("[data-result-green]");
   await expect(green).toHaveCount(1);
   await expect(green).toBeVisible();
@@ -1665,6 +1670,7 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
       green: box(greenEl),
       owner: box(ownerEl),
       sparkles: [...document.querySelectorAll<HTMLElement>("[data-result-sparkle]")].map((el) => ({ box: box(el), width: el.style.width, height: el.style.height, className: el.className, ariaHidden: el.getAttribute("aria-hidden") })),
+      bubbles: [...document.querySelectorAll<HTMLElement>("[data-seat-bubble]")].map((el) => ({ kind: el.getAttribute("data-seat-bubble"), box: box(el), seat: box(el.closest("[data-seat-id]")!), ariaHidden: el.getAttribute("aria-hidden") })),
       felt: box(feltEl),
       seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map(box),
     };
@@ -1690,8 +1696,23 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
   expect(inside(r.green, r.felt), `${label} paired green inside table box`).toBe(true);
   expect(inside(r.owner, r.felt), `${label} owner caption inside table box`).toBe(true);
   expect(Math.abs((r.group.left + r.group.right) / 2 - (r.felt.left + r.felt.right) / 2), `${label} group centred on table x`).toBeLessThanOrEqual(1);
+  const gapOf = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) =>
+    Math.max(Math.max(b.left - a.right, a.left - b.right), Math.max(b.top - a.bottom, a.top - b.bottom));
   for (const [name, rect] of [["card", r.card.box], ["green", r.green], ["owner", r.owner]] as const) {
-    for (const [i, seat] of r.seats.entries()) expect(overlaps(rect, seat), `${label} ${name} clears seat ${i}`).toBe(false);
+    for (const [i, seat] of r.seats.entries()) {
+      expect(overlaps(rect, seat), `${label} ${name} clears seat ${i}`).toBe(false);
+      expect(gapOf(rect, seat), `${label} ${name} seat ${i} real clearance`).toBeGreaterThanOrEqual(1);
+    }
+  }
+  // Seat result bubbles (+1 and judged) stay inside their own seat and the table box, clear of the result frame pieces.
+  expect(r.bubbles.map((b) => b.kind).sort(), `${label} bubble kinds`).toEqual(["judged", "plus"]);
+  const bubblePieces = [r.card.box, r.green, r.owner, r.group];
+  for (const b of r.bubbles) {
+    expect(b.ariaHidden, `${label} ${b.kind} bubble aria-hidden`).toBe("true");
+    expect(inside(b.box, r.felt), `${label} ${b.kind} bubble inside table box`).toBe(true);
+    expect(inside(b.box, b.seat), `${label} ${b.kind} bubble inside own seat`).toBe(true);
+    for (const piece of bubblePieces) expect(overlaps(b.box, piece), `${label} ${b.kind} bubble clears result frame`).toBe(false);
+    for (const seat of r.seats) if (!inside(b.box, seat)) expect(overlaps(b.box, seat), `${label} ${b.kind} bubble clears other seats`).toBe(false);
   }
   // Reduced motion draws the 7 static coloured 6 px sparkles in the result DOM with no motion-layer burst nodes.
   expect(r.sparkles, `${label} static sparkles`).toHaveLength(7);
@@ -1704,7 +1725,15 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
     expect(found, `${label} sparkle colour`).toHaveLength(1);
     seenColours.add(found[0]!);
     expect(inside(sp.box, r.felt), `${label} sparkle inside table box`).toBe(true);
-    for (const [i, seat] of r.seats.entries()) expect(overlaps(sp.box, seat), `${label} sparkle clears seat ${i}`).toBe(false);
+    for (const [i, seat] of r.seats.entries()) {
+      expect(overlaps(sp.box, seat), `${label} sparkle clears seat ${i}`).toBe(false);
+      expect(gapOf(sp.box, seat), `${label} sparkle seat ${i} real clearance`).toBeGreaterThanOrEqual(1);
+    }
+    const sx = (sp.box.left + sp.box.right) / 2;
+    const sy = (sp.box.top + sp.box.bottom) / 2;
+    const shared = RESULT_SPARKLES[r.sparkles.indexOf(sp)]!;
+    expect(Math.abs(sx - (r.card.box.left + (shared.leftPct / 100) * r.card.box.width)), `${label} sparkle ${r.sparkles.indexOf(sp)} static x matches card-box contract`).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(sy - (r.card.box.top + (shared.topPct / 100) * r.card.box.height)), `${label} sparkle ${r.sparkles.indexOf(sp)} static y matches card-box contract`).toBeLessThanOrEqual(1.5);
   }
   expect([...seenColours].sort(), `${label} all four colours`).toEqual(["bg-card-green", "bg-card-red", "bg-result-gold", "bg-sparkle-blue"]);
   await expect(judge!.locator("[data-motion='winner-burst'], [data-flight]")).toHaveCount(0, { timeout: 5000 });
@@ -1806,6 +1835,13 @@ test("round result frame at 390x844 for N=6 compact with lift, sparkles, seat st
   test.slow();
   test.setTimeout(300_000);
   await assertRoundResultFrame(page, device, 6, testInfo, { width: 390, height: 844 });
+});
+
+test("round result frame at 360x640 for N=3 full checks 2 px clearances in the browser with bubbles, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins the layout box to 360 px");
+  test.slow();
+  test.setTimeout(300_000);
+  await assertRoundResultFrame(page, device, 3, testInfo, { width: 360, height: 640 });
 });
 
 test("round result frame on the desktop project at N=4 with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {

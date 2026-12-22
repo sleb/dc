@@ -374,6 +374,8 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     const judgedBubble = judged?.querySelector<HTMLElement>("[data-seat-bubble='judged']");
     return {
       cardClass: card?.className ?? "",
+      cardTransform: card?.style.transform ?? "",
+      cardShadow: card?.style.boxShadow ?? "",
       cardText: card?.textContent ?? "",
       green: green !== null,
       greenText: green?.textContent ?? "",
@@ -389,8 +391,9 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     };
   });
   expect(frame.cardClass, "result card gold frame").toContain("bg-result-gold");
-  expect(frame.cardClass, "result card tilt").toContain("-rotate-3");
-  expect(frame.cardClass, "result card hard shadow").toMatch(/shadow-\[/);
+  expect(frame.cardTransform, "result card tilt/lift from layout").toContain("rotate(-3deg)");
+  expect(frame.cardTransform, "result card lift from layout").toMatch(/translateY\(-\d+px\)/);
+  expect(frame.cardShadow, "result card hard shadow from layout").toContain("3px 0");
   expect(frame.cardText.length, "result card text").toBeGreaterThan(0);
   expect(frame.green, "paired green card").toBe(true);
   expect(frame.greenText.length).toBeGreaterThan(0);

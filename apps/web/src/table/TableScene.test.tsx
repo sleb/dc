@@ -2213,7 +2213,7 @@ describe("winning result card on the felt (#198)", () => {
 describe("round result frame on the felt (#226)", () => {
   const winId = "c_0000000w01";
   const LONG_WINNING = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
-  const layout = () => (resultLayoutModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number }; green: { w: number; h: number }; sparklePx: number; sparkles: readonly unknown[] }> }).RESULT_LAYOUT;
+  const layout = () => (resultLayoutModule as unknown as { RESULT_LAYOUT?: Record<"full" | "compact", { card: { w: number; h: number; liftPx: number; tiltDeg: number; framePx: number; shadowPx: number; padPx: number }; green: { w: number; h: number }; sparklePx: number; sparkles: ReadonlyArray<{ leftPct: number; topPct: number }> }> }).RESULT_LAYOUT;
   const docOf = (o: Partial<Parameters<typeof roundDoc>[1]> = {}) => roundDoc(1, { winnerCardId: winId, winnerId: pid(2), judgeId: pid(1), ...o });
   const pushDoc = async (v: Awaited<ReturnType<typeof renderGame>>, doc: unknown) => {
     await act(async () => {
@@ -2249,9 +2249,11 @@ describe("round result frame on the felt (#226)", () => {
       const card = v.container.querySelector<HTMLElement>(`[data-result-card="${winId}"]`)!;
       const classes = card.className.split(/\s+/);
       expect(classes, `N=${n} gold frame`).toContain("bg-result-gold");
-      expect(classes, `N=${n} tilt`).toContain("-rotate-3");
-      expect(classes, `N=${n} lift`).toContain(density === "full" ? "-translate-y-0.5" : "-translate-y-1");
-      expect(card.className, `N=${n} hard shadow`).toMatch(/shadow-\[/);
+      expect(classes, `N=${n} no hard-coded tilt/lift`).not.toContain("-rotate-3");
+      expect(card.className, `N=${n} gold token`).toContain("bg-result-gold");
+      expect(card.style.transform, `N=${n} tilt/lift from layout`).toContain(`translateY(-${L![density].card.liftPx}px) rotate(${L![density].card.tiltDeg}deg)`);
+      expect(card.style.padding, `N=${n} frame padding from layout`).toBe(`${L![density].card.framePx}px`);
+      expect(card.style.boxShadow, `N=${n} hard shadow from layout`).toContain(`0 ${L![density].card.shadowPx}px 0`);
       expect(card.className, `N=${n} wrap`).toContain("[overflow-wrap:anywhere]");
       for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) {
         expect(card.className, `N=${n} card ${bad}`).not.toContain(bad);
@@ -2350,6 +2352,26 @@ describe("round result frame on the felt (#226)", () => {
     }
   });
 
+  test("a long 80-code-point green text shrinks to fit the paired green mini card whole without clamp or overflow classes at both densities", async () => {
+    const LONG_GREEN = "😀".repeat(TEXT_LIMITS.card);
+    const greenFont = (resultLayoutModule as unknown as { resultGreenFontPx?: (text: string, density: "full" | "compact") => number }).resultGreenFontPx!;
+    for (const n of [4, 6]) {
+      const density = n < 6 ? "full" : "compact";
+      const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+      await pushRound(v, n);
+      await pushDoc(v, docOf({ green: { id: "c_0000000g01", text: LONG_GREEN }, plays: [{ playerId: pid(2), cardId: winId, text: "Winning 1", pitch: null }] }));
+      await waitFor(() => expect(v.container.querySelector("[data-result-green]")).not.toBeNull());
+      const green = v.container.querySelector<HTMLElement>("[data-result-green]")!;
+      expect(green.textContent, `N=${n} long green text`).toBe(LONG_GREEN);
+      expect(green.querySelector("span")!.textContent).toBe(LONG_GREEN);
+      expect(green.style.fontSize, `N=${n} green fitted font`).toBe(`${greenFont(LONG_GREEN, density)}px`);
+      expect(green.className, `N=${n} green wrap`).toContain("[overflow-wrap:anywhere]");
+      expect(green.className, `N=${n} green no clamp`).not.toMatch(/line-clamp|truncate|overflow-hidden|break-all/);
+      expect(green.innerHTML, `N=${n} green markup`).not.toMatch(/line-clamp|truncate|overflow-hidden|break-all/);
+      v.unmount();
+    }
+  });
+
   test("reduced motion renders the static final frame (tilted card, caption, 7 static sparkles) with zero animate calls and the same seat end state", async () => {
     setReduceMotion(true);
     let animateCalls = 0;
@@ -2370,7 +2392,7 @@ describe("round result frame on the felt (#226)", () => {
       expect(sparkles).toHaveLength(7);
       const COLOURS = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"];
       const seen = new Set<string>();
-      for (const s of sparkles) {
+      for (const [i, s] of sparkles.entries()) {
         expect(s.getAttribute("aria-hidden")).toBe("true");
         const classes = s.className.split(/\s+/);
         const colour = COLOURS.filter((c) => classes.includes(c));
@@ -2378,12 +2400,19 @@ describe("round result frame on the felt (#226)", () => {
         seen.add(colour[0]!);
         expect(s.style.width).toBe(`${L.sparklePx}px`);
         expect(s.style.height).toBe(`${L.sparklePx}px`);
+        expect([s.style.left, s.style.top]).toEqual([`${L.sparkles[i]!.leftPct}%`, `${L.sparkles[i]!.topPct}%`]);
       }
+      const sparkleBox = sparkles[0]!.parentElement!;
+      const rotW = L.card.w * Math.cos((3 * Math.PI) / 180) + L.card.h * Math.sin((3 * Math.PI) / 180);
+      const rotH = L.card.h * Math.cos((3 * Math.PI) / 180) + L.card.w * Math.sin((3 * Math.PI) / 180);
+      expect(parseFloat(sparkleBox.style.width)).toBeCloseTo(rotW, 3);
+      expect(parseFloat(sparkleBox.style.height)).toBeCloseTo(rotH, 3);
+      expect(sparkleBox.style.left).not.toBe("0px");
       for (const c of COLOURS) expect(seen.has(c), c).toBe(true);
       expect(v.container.querySelectorAll("[data-motion='winner-burst'], [data-flight]")).toHaveLength(0);
       expect(v.container.querySelector("[data-motion-layer]")!.children).toHaveLength(0);
       const card = v.container.querySelector<HTMLElement>(`[data-result-card="${winId}"]`)!;
-      expect(card.className).toContain("-rotate-3");
+      expect(card.style.transform).toContain("rotate(-3deg)");
       expect(v.container.querySelector("[data-result-owner]")!.textContent).toBe("Name2 played this");
       expect(v.container.querySelector(`[data-seat-id='${pid(2)}']`)!.getAttribute("data-seat-result")).toBe("winner");
       expect(v.container.querySelector(`[data-seat-id='${pid(1)}']`)!.getAttribute("data-seat-result")).toBe("judged");

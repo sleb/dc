@@ -624,6 +624,10 @@ describe("result seat states (#226)", () => {
       expect(bubbles[0]!.getAttribute("aria-hidden")).toBe("true");
       expect(bubbles[0]!.className).toContain("bg-card-green");
       expect(bubbles[0]!.className).toContain("text-card-green-text");
+      expect(bubbles[0]!.className.split(/\s+/), `${density} bubble top inside seat`).toContain("top-1");
+      expect(bubbles[0]!.className, `${density} bubble not above seat`).not.toContain("bottom-full");
+      expect(bubbles[0]!.parentElement, `${density} bubble on the seat, not the lifted tile`).toBe(winner);
+      expect(bubbles[0]!.getAttribute("title")).toBeNull();
       // Accessible state text stays the unchanged caption, name/score and (compact) title; the bubble is not in them.
       expect(texts(winner), `${density} texts`).toEqual(before);
       if (density === "compact") {
@@ -654,6 +658,9 @@ describe("result seat states (#226)", () => {
       expect(bubbles[0]!.getAttribute("aria-hidden")).toBe("true");
       expect(bubbles[0]!.className).toContain("bg-seat");
       expect(bubbles[0]!.className).toContain("text-fg");
+      expect(bubbles[0]!.className.split(/\s+/), `${density} judged bubble top inside seat`).toContain("top-1");
+      expect(bubbles[0]!.className, `${density} judged bubble not above seat`).not.toContain("bottom-full");
+      expect(bubbles[0]!.parentElement, `${density} judged bubble on the seat`).toBe(judged);
       const tile = judged.querySelector<HTMLElement>("[data-seat-tile]")!;
       expect(tile.className.split(/\s+/)).not.toContain("bg-result-gold");
       expect(tile.className).not.toContain("-translate-y-1");
