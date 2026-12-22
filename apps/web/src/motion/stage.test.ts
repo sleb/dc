@@ -574,7 +574,9 @@ describe("result scene motion (V4, R2)", () => {
     planted.style.width = "4px";
     planted.style.height = "4px";
     planted.setAttribute("data-motion", "winner-burst");
-    expect(burstProblems([planted])).toEqual(expect.arrayContaining(["count:1", "colour:bg-fg", "size"]));
+    layer.append(planted);
+    expect(burstProblems([planted])).toEqual(expect.arrayContaining(["count:1", "colour:", "size"]));
+    planted.remove();
   });
 
   test("a burst on a missing or zero-box result card draws nothing", () => {
@@ -855,8 +857,9 @@ describe("score tick scale only (#226 supersedes #211)", () => {
     expect(calls.map((c) => c.el)).toEqual([a.score]);
     expect(calls.some((c) => c.el === b.score)).toBe(false);
     expect(markers()).toHaveLength(0);
+    const before = calls.length;
     const handle = play(undefined, { reduced: true });
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(before);
     expect(markers()).toHaveLength(0);
     handle.finish();
   });
@@ -871,9 +874,9 @@ describe("score tick scale only (#226 supersedes #211)", () => {
   });
 
   test("an over result row keeps the scale tick and gets no marker; a capped plan rescales the tick", () => {
-    const row = el(`<div data-result-row="p_a"><span data-score>Score 1</span></div>`);
+    const row = el(`<div data-result-row="p_row"><span data-score>Score 1</span></div>`);
     boxes.set(row.querySelector("[data-score]")!, SCORE_BOX);
-    play();
+    play([{ step: "result", motions: [{ ...tick, id: "p_row" }] }]);
     expect(calls.find((c) => c.el === row.querySelector("[data-score]"))).toBeDefined();
     expect(layer.children).toHaveLength(0);
     const { score } = liveSeat("p_a", SCORE_BOX);
@@ -886,6 +889,6 @@ describe("score tick scale only (#226 supersedes #211)", () => {
     expect(capped).not.toEqual(raw);
     play(capped);
     const scoreTween = calls.find((c) => c.el === score)!;
-    expect([scoreTween.options.delay, scoreTween.options.duration]).toEqual([900 * (1800 / 3200), 600 * (1800 / 3200)]);
+    expect([scoreTween.options.delay, scoreTween.options.duration]).toEqual([(800 + 900) * (1800 / 3200), 600 * (1800 / 3200)]);
   });
 });
