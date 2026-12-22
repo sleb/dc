@@ -1127,7 +1127,7 @@ describe("round result frame geometry and wrap (#226)", () => {
       if (rect.x0 < -0.01 || rect.y0 < -0.01 || rect.x1 > box.w + 0.01 || rect.y1 > box.h + 0.01) out.push(`${name} outside box`);
       for (const seat of seats) if (hits(rect, seat)) out.push(`${name} seat overlap`);
     }
-    const cx = (r.green.x0 + r.green.x1 + r.win.x1) / 2;
+    const cx = (r.green.x0 + r.win.x1) / 2;
     if (Math.abs(cx - box.w / 2) > 0.01) out.push("off-centre");
     if (r.m.capLines > 2) out.push("caption lines");
     if (r.card.x0 >= r.caption.x0 && r.card.x1 <= r.caption.x1 && r.card.y0 < r.win.y0 - 0.01) out.push("lifted");
@@ -1138,8 +1138,8 @@ describe("round result frame geometry and wrap (#226)", () => {
     const L = LAYOUT();
     expect(L.full.top).toBe(0.53);
     expect(L.compact.top).toBe(0.5);
-    expect(L.full.card).toMatchObject({ w: 124, h: 64, framePx: 3, padPx: 1, fontPx: 7, leadingPx: 7, tiltDeg: -3, liftPx: 2, shadowPx: 3 });
-    expect(L.compact.card).toMatchObject({ w: 112, h: 72, framePx: 3, padPx: 1, fontPx: 7, leadingPx: 7, tiltDeg: -3, liftPx: 4, shadowPx: 3 });
+    expect(L.full.card).toMatchObject({ w: 124, h: 64, framePx: 3, padPx: 1, fontPx: 6.5, leadingPx: 7, tiltDeg: -3, liftPx: 2, shadowPx: 3 });
+    expect(L.compact.card).toMatchObject({ w: 112, h: 72, framePx: 3, padPx: 1, fontPx: 6.5, leadingPx: 7, tiltDeg: -3, liftPx: 4, shadowPx: 3 });
     for (const density of ["full", "compact"] as const) {
       expect(L[density].sparklePx, density).toBe(6);
       expect(L[density].sparkles, density).toHaveLength(7);
@@ -1163,13 +1163,13 @@ describe("round result frame geometry and wrap (#226)", () => {
       ["square390", { w: 390, h: 390 }],
     ];
     for (const [label, box] of boxes) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
-      expect(problems(L, box, n, viewer), `${label} N=${n} viewer ${viewer}`).toEqual([]);
+      expect(problems(L[densityFor(n)], box, n, viewer), `${label} N=${n} viewer ${viewer}`).toEqual([]);
     }
     // Planted controls: the old pool-top placement overlaps the viewer seat; an off-centre result fails; a lower placement fails.
     const oldTop: Layout = { ...L.full, top: POOL_TOP.full };
-    expect(problems(oldTop, { w: 360, h: 360 }, 4, 0)).toContain("seat overlap");
+    expect(problems(oldTop, { w: 360, h: 360 }, 4, 0).some((x) => x.includes("seat overlap"))).toBe(true);
     expect(problems(L.full, { w: 360, h: 360 }, 4, 0, { x: -50, y: 0 })).toContain("off-centre");
-    expect(problems({ ...L.full, top: 0.9 }, { w: 360, h: 360 }, 4, 0)).toContain("seat overlap");
+    expect(problems({ ...L.full, top: 0.9 }, { w: 360, h: 360 }, 4, 0).some((x) => x.includes("seat overlap"))).toBe(true);
   });
 
   test("W1.2 the card wraps the calibrated 80-codepoint worst case whole at both densities; the mock 84x104 12 px box and old flat/clipped cards fail", () => {

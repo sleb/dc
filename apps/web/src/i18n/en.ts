@@ -175,6 +175,7 @@ export const en = {
   "over.rank": "#{rank}",
   "result.dismiss": "Dismiss",
   "result.cardRemoved": "[card removed]",
+  "result.owner": "{name} played this",
   "write.title": "Write your cards",
   "write.stillToGo": "Still to go: {red} red",
   "write.redWhat": "Red cards are nouns you write: a person, place, thing, event or idea. For example, \"The DMV\".",
