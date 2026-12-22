@@ -15,6 +15,12 @@ describe("lazy game screens (#219 entry budget)", () => {
       expect(game, `${name} lazy`).toContain(`const ${name} = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.${name} })));`);
     }
   });
+  test("Sheets re-exports every moved screen and Game mounts each behind a Suspense fallback", () => {
+    for (const name of MOVED) {
+      expect(sheets, `${name} not re-exported by Sheets`).toMatch(new RegExp(`^export \\{[^}]*\\b${name}\\b[^}]*\\} from "`, "m"));
+      expect(game, `${name} not mounted behind Suspense`).toMatch(new RegExp(`<Suspense fallback=\\{(?:LOADING|null)\\}><${name}(?=\\s|/|>)`));
+    }
+  });
   test("negative control: a static import would be caught", () => {
     expect('import { Over } from "./Over";').toMatch(new RegExp(`^import \\{[^}]*\\bOver\\b[^}]*\\} from "\\./`, "m"));
   });
