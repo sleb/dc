@@ -9,7 +9,6 @@ import firebaseConfig from "../../../../firebase.json";
 import { authOf } from "./auth";
 
 const HOST = "127.0.0.1";
-const EMULATOR_PORTS = firebaseConfig.emulators;
 const NEVER = 4_102_444_800; // 2100-01-01, in seconds
 
 const base64url = (value: object): string => btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -44,8 +43,8 @@ const realDeps = (): EmulatorDeps => ({
 /** Once per app, after its persistent cache is set up and before its first use. Returns the app's App Check. */
 export function connectEmulators(app: FirebaseApp, region: string, deps: EmulatorDeps = realDeps()): AppCheck {
   const check = deps.appCheck(app, new CustomProvider({ getToken: async () => ({ token: fakeAppCheckToken, expireTimeMillis: NEVER * 1000 }) }));
-  deps.connectAuth(deps.auth(app), `http://${HOST}:${EMULATOR_PORTS.auth.port}`);
-  deps.connectFirestore(deps.firestore(app), HOST, EMULATOR_PORTS.firestore.port);
-  deps.connectFunctions(deps.functions(app, region), HOST, EMULATOR_PORTS.functions.port);
+  deps.connectAuth(deps.auth(app), `http://${HOST}:${firebaseConfig.emulators.auth.port}`);
+  deps.connectFirestore(deps.firestore(app), HOST, firebaseConfig.emulators.firestore.port);
+  deps.connectFunctions(deps.functions(app, region), HOST, firebaseConfig.emulators.functions.port);
   return check;
 }
