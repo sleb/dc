@@ -163,6 +163,18 @@ export const POOL_WIDTH = { full: 0.46, compact: 0.72 } as const;
 export const POOL_CARD_PX = 36;
 /** #226: the live round result frame's group top fraction by density; the rest of the pure layout model lives in the lazy-chunk-friendly `resultLayout.ts` (entry budget, LLD 7 section 10.1). */
 export const RESULT_TOP = { full: 0.53, compact: 0.5 } as const;
+/** #226: the seven result sparkle offsets as percentages of the measured rotated card box, shared by the static reduced-motion frame and the animated burst. */
+export type ResultSparkleColour = "gold" | "red" | "green" | "blue";
+export type ResultSparkle = { colour: ResultSparkleColour; leftPct: number; topPct: number };
+export const RESULT_SPARKLES: readonly ResultSparkle[] = [
+  { colour: "gold", leftPct: 6, topPct: 10 },
+  { colour: "red", leftPct: 92, topPct: 8 },
+  { colour: "green", leftPct: 12, topPct: 68 },
+  { colour: "gold", leftPct: 86, topPct: 64 },
+  { colour: "blue", leftPct: 48, topPct: 4 },
+  { colour: "red", leftPct: 70, topPct: 8 },
+  { colour: "gold", leftPct: 26, topPct: 6 },
+];
 /**
  * Measured, not estimated (#179): Chromium through the real app, reading `getBoundingClientRect` of the scene header, the
  * table, the screen's green line (`[data-green-line]`) and the #115 result toast. `header` is the header cell's height: the

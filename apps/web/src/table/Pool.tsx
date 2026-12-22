@@ -1,18 +1,16 @@
-// The felt's central pool (#164; LLD 7 section 7.1a, Scenes submitting, judging and result): a seat-less row of cards, face down
-// while submitting with the viewer's own play face-up (CARD/FACE_UP shape + Yours tag, #238), face-up in reveal order while judging,
-// or the round result frame: the gold-framed, tilted, lifted winning card with the paired green mini card, the owner caption and
-// seven coloured sparkles (#226). Decorative: the felt is aria-hidden, so nothing here is read out. Face-up cards are text-free red
-// shapes with an empty CSS-only mark; the screen's reveal list and Submitted callout carry the words. The result layout comes from
-// `RESULT_LAYOUT` in slots.ts, wraps the full 80-codepoint text with [overflow-wrap:anywhere] alone (no break-all, clamp, truncate
-// or overflow-hidden), keeps [data-result-card] on the winning red card and [data-result-group]/[data-result-green]/
-// [data-result-owner] hooks. It stays inside the entry: a lazy split measured 2 KB worse (Vite de-merged shared chunks and
-// modulepreloaded them), and the entry sits under the 300 KB cap (LLD 7 section 10.1). `Pool.tsx` and `ResultScene.tsx` are the
-// two allowlisted parts of `table/` that read the game store, and only for `rounds/{resolved}`.
+// The felt's central pool (#164; LLD 7 section 7.1a, Scenes submitting, judging and result): a pure view of props, a seat-less
+// row of cards face down while submitting with the viewer's own play face-up (CARD/FACE_UP shape + Yours tag, #238), face-up
+// in reveal order while judging, or the round result frame lazily mounted from the existing `Sheets` chunk (#226: the
+// gold-framed tilted winning card, paired green mini card, owner caption and sparkles, with layout in `resultLayout.ts`).
+// Decorative: the felt is aria-hidden, so nothing here is read out. Face-up cards are text-free red shapes with an empty
+// CSS-only mark; the screen's reveal list and Submitted callout carry the words. `TableScene.tsx` is the live reader of
+// `rounds/{resolved}` and passes the resolved doc and public player names here; `ResultFrame.tsx` keeps
+// [data-result-card], [data-result-group], [data-result-green] and [data-result-owner], wraps the full text with
+// [overflow-wrap:anywhere] alone and never clamps, truncates or hides overflow.
 import { lazy, Suspense } from "react";
 import { t } from "../i18n/t";
 import type { PoolCard, PoolOwn } from "./selectTable";
 import type { Density } from "./slots";
-
 
 const ResultFrame = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ResultFrame })));
 

@@ -10,7 +10,7 @@
 // Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
 // animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
 // has neither WAAPI nor layout. This file rides the lazy `stage` chunk and reuses existing class tokens, so it adds nothing to the entry.
-import { feltGreenRadius } from "../table/slots";
+import { feltGreenRadius, RESULT_SPARKLES, type ResultSparkleColour } from "../table/slots";
 import { stepMs, type Easing, type Motion, type Plan } from "./plan";
 
 export type Box = { left: number; top: number; width: number; height: number };
@@ -189,14 +189,11 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
         // #226: seven coloured 6 px pixel sparkles around the measured winning-card box on the aria-hidden layer (no ids, no text).
         const box = boxAt(m);
         if (box === null || !SHOWN(box)) continue;
-        const SPARKLES = [
-          [6, 10, "bg-result-gold"], [92, 8, "bg-card-red"], [12, 68, "bg-card-green"], [86, 64, "bg-result-gold"],
-          [48, 4, "bg-sparkle-blue"], [70, 8, "bg-card-red"], [26, 6, "bg-result-gold"],
-        ] as const;
-        for (const [leftPct, topPct, colour] of SPARKLES) {
-          const node = flight("motion", "winner-burst", { left: box.left + (leftPct / 100) * box.width - 3, top: box.top + (topPct / 100) * box.height - 3, width: 6, height: 6 }, colour);
-          const dx = Math.round((leftPct - 50) * 0.16);
-          const dy = Math.round((topPct - 50) * 0.16);
+        const SPARKLE_COLOUR: Record<ResultSparkleColour, string> = { gold: "bg-result-gold", red: "bg-card-red", green: "bg-card-green", blue: "bg-sparkle-blue" };
+        for (const s of RESULT_SPARKLES) {
+          const node = flight("motion", "winner-burst", { left: box.left + (s.leftPct / 100) * box.width - 3, top: box.top + (s.topPct / 100) * box.height - 3, width: 6, height: 6 }, SPARKLE_COLOUR[s.colour]);
+          const dx = Math.round((s.leftPct - 50) * 0.16);
+          const dy = Math.round((s.topPct - 50) * 0.16);
           tween(node, [{ opacity: 1, transform: "translate(0px, 0px) scale(1)" }, { opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(0.6)` }], offset, m).onfinish = () => node.remove();
         }
       } else if (m.kind === "scoreTick") {

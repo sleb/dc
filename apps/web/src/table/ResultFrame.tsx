@@ -3,7 +3,7 @@
 // winning card wrapping the calibrated text, the paired green mini card, the owner caption and (under reduced motion) seven
 // static coloured sparkles. Decorative: the felt is aria-hidden; the screens' reveal and the result toast carry the words.
 import { h } from "../i18n/lazyCopy";
-import { RESULT_LAYOUT, type ResultSparkleColour } from "./resultLayout";
+import { RESULT_LAYOUT, resultGreenFontPx, type ResultSparkleColour } from "./resultLayout";
 import { feltGreenRadius, type Density } from "./slots";
 import { useReducedMotion } from "./useReducedMotion";
 
@@ -32,18 +32,19 @@ export function ResultFrame({ doc, names, density }: { doc: FrameDoc | null; nam
   const cardTop = L.card.liftPx + (rotH - L.card.h) / 2;
   const captionTop = rotH + L.card.liftPx + L.caption.gapPx;
   const greenRadius = feltGreenRadius(L.green.w);
+  const greenFont = resultGreenFontPx(result.greenText, density);
   return (
     <div data-result-group style={{ width: groupW, height: winH }} className="relative mx-auto">
       <div
         data-result-green
         aria-hidden="true"
-        style={{ width: L.green.w, height: L.green.h, left: 0, top: (winH - L.green.h) / 2, borderRadius: `${greenRadius.top}px ${greenRadius.top}px ${greenRadius.bottom}px ${greenRadius.bottom}px`, padding: L.green.padPx, fontSize: L.green.fontPx, lineHeight: `${L.green.leadingPx}px` }}
+        style={{ width: L.green.w, height: L.green.h, left: 0, top: (winH - L.green.h) / 2, borderRadius: `${greenRadius.top}px ${greenRadius.top}px ${greenRadius.bottom}px ${greenRadius.bottom}px`, padding: L.green.padPx, fontSize: greenFont, lineHeight: `${greenFont + 1}px` }}
         className="absolute flex items-center justify-center bg-card-green text-center text-card-green-text [overflow-wrap:anywhere]"
       >
-        <span>{result.greenText}</span>
+        <span className="[overflow-wrap:anywhere]">{result.greenText}</span>
       </div>
       {reduced && (
-        <div aria-hidden="true" style={{ left: L.green.w + L.gapPx, top: 0, width: winW, height: winH }} className="pointer-events-none absolute">
+        <div aria-hidden="true" style={{ left: L.green.w + L.gapPx + (winW - rotW) / 2, top: 0, width: rotW, height: rotH }} className="pointer-events-none absolute">
           {L.sparkles.map((s, i) => (
             <span
               key={i}
@@ -57,8 +58,8 @@ export function ResultFrame({ doc, names, density }: { doc: FrameDoc | null; nam
       )}
       <div
         data-result-card={result.submissionId}
-        style={{ width: L.card.w, height: L.card.h, left: cardLeft, top: cardTop }}
-        className={`absolute flex items-center justify-center rounded-md bg-result-gold p-[3px] [overflow-wrap:anywhere] -rotate-3 ${L.card.liftPx <= 2 ? "-translate-y-0.5" : "-translate-y-1"} shadow-[0_3px_0_var(--color-tile-frame)]`}
+        style={{ width: L.card.w, height: L.card.h, left: cardLeft, top: cardTop, padding: L.card.framePx, transform: `translateY(-${L.card.liftPx}px) rotate(${L.card.tiltDeg}deg)`, boxShadow: `0 ${L.card.shadowPx}px 0 var(--color-tile-frame)` }}
+        className="absolute flex items-center justify-center rounded-md bg-result-gold [overflow-wrap:anywhere]"
       >
         <span
           style={{ padding: L.card.padPx, fontSize: L.card.fontPx, lineHeight: `${L.card.leadingPx}px` }}
