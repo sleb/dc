@@ -142,7 +142,7 @@ describe("sprite (A1, #180)", () => {
   });
 
   test("the table and tile tokens exist in light and dark, and the system-dark block matches the explicit dark block", () => {
-    for (const token of ["seat", "seat-you", "felt", "felt-edge", "felt-stripe", "felt-rim", "felt-outline", "tile", "tile-frame", "ring-v", "ring-j", "hud-score", "result-gold", "sparkle-blue"]) {
+    for (const token of ["seat", "seat-you", "felt", "felt-edge", "felt-stripe", "felt-rim", "felt-outline", "tile", "tile-frame", "ring-v", "ring-j", "hud-score", "result-gold", "sparkle-blue", "podium-gold", "podium-silver", "podium-bronze", "podium-ink"]) {
       expect(light[token], `light ${token}`).toBeDefined();
       expect(dark[token], `dark ${token}`).toBeDefined();
       expect(darkMedia[token], `media dark ${token}`).toBe(dark[token]!);
@@ -152,6 +152,7 @@ describe("sprite (A1, #180)", () => {
     expect(dark["tile"]).not.toBe(light["tile"]);
     expect(dark["hud-score"]).not.toBe(light["hud-score"]);
     expect(dark["result-gold"]).not.toBe(light["result-gold"]);
+    for (const token of ["podium-gold", "podium-silver", "podium-bronze", "podium-ink"]) expect(dark[token], token).not.toBe(light[token]);
     expect(light["sparkle-blue"]).toBe("#2c6e8f");
     expect(dark["sparkle-blue"]).toBe("#2c6e8f");
   });

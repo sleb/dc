@@ -570,10 +570,151 @@ test("G2/G3 felt green card at 390x844 N=4: radii, unclipped text, the one-line 
   await assertFeltGreenAt390x844(page, testInfo, "full", "N4");
 });
 
-// #192: the over base on a real browser is the single-layer result scene in the table box: no felt/seats, ended note,
-// aria-hidden podium, accessible ranked list, no horizontal overflow and axe in both schemes (the FINISHED path with the
-// winning card and owner is covered by scenes MO25; this ENDED case needs no judged round).
-test("over result scene fits at 390x844 and passes axe in both schemes (#192)", async ({ page, device }, testInfo) => {
+// #192/#227: the over base on a real browser is the single-layer result scene in one centred max-w-xl column beside Over's
+// main (no felt/seats, no `.tbl` table box, no raw Card), ended note, aria-hidden pixel podium, accessible ranked list,
+// no horizontal overflow and axe in both schemes (the FINISHED path with the styled panels and mini cards is covered by the
+// #227 case below; this ENDED case needs no judged round).
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+type OverMeasure = {
+  vw: number;
+  scrollWidth: number;
+  result: Box;
+  main: Box;
+  header: Box;
+  podium: Box;
+  winning: Box;
+  standings: Box;
+  stepHeights: { gold: number; silver: number; bronze: number };
+  winner: { text: string; weight: number };
+  bars: Array<{ score: number; ratio: number }>;
+  cards: Array<{
+    kind: string; text: string; left: number; right: number; top: number; bottom: number;
+    scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number;
+    className: string; overflowWrap: string; hyphens: string; overflow: string; minHeight: string; resultHook: boolean;
+  }>;
+  winningText: string;
+  arrow: string | null;
+  ownerText: string | null;
+  panelOverflow: string[];
+  resultHeadings: number;
+  resultRegions: number;
+  routeRegions: number;
+  firstHeading: string;
+  history: Box | null;
+  seat: Box | null;
+};
+
+async function readOverLayout(page: Page): Promise<OverMeasure> {
+  return page.evaluate(() => {
+    const box = (el: Element | null): Box => {
+      if (el === null) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const result = document.querySelector<HTMLElement>('[data-result-scene][data-phase="finished"]') ?? document.querySelector<HTMLElement>("[data-result-scene]");
+    const main = document.querySelector<HTMLElement>('main[data-screen="over"]');
+    const header = document.querySelector<HTMLElement>("[data-scene-header]");
+    const podiumEl = result?.querySelector<HTMLElement>("[data-result-podium]") ?? null;
+    const winningEl = result?.querySelector<HTMLElement>("[data-result-winning]") ?? null;
+    const standingsEl = result?.querySelector<HTMLElement>("[data-result-standings]") ?? null;
+    const stepHeight = (medal: string) => result?.querySelector<HTMLElement>(`[data-result-step='${medal}'] [data-result-step-slot]`)?.getBoundingClientRect().height ?? 0;
+    const winnerEl = result?.querySelector<HTMLElement>("[data-result-winner]") ?? null;
+    const bars = [...(result?.querySelectorAll<HTMLElement>("[data-result-row]") ?? [])].map((row) => {
+      const score = Number.parseInt(/\d+/.exec(row.querySelector("[data-score]")?.textContent ?? "")?.[0] ?? "0", 10);
+      const bar = row.querySelector<HTMLElement>("[data-result-bar]");
+      const track = bar?.parentElement ?? null;
+      if (bar === null || track === null) return { score, ratio: -1 };
+      const ratio = track.getBoundingClientRect().width > 0 ? bar.getBoundingClientRect().width / track.getBoundingClientRect().width : 0;
+      return { score, ratio };
+    });
+    const cardHost = winningEl ?? result;
+    const cards = [...(cardHost?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].map((el) => {
+      const b = box(el);
+      const cs = getComputedStyle(el);
+      return {
+        kind: el.getAttribute("data-kind") ?? "", text: el.textContent ?? "",
+        left: b.left, right: b.right, top: b.top, bottom: b.bottom,
+        scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+        className: el.className, overflowWrap: cs.overflowWrap, hyphens: cs.hyphens, overflow: cs.overflow, minHeight: cs.minHeight,
+        resultHook: el.hasAttribute("data-result-card"),
+      };
+    });
+    const panelOverflow: string[] = [];
+    const panels: Array<[string, HTMLElement | null]> = [["result", result], ["podium", podiumEl], ["winning", winningEl], ["standings", standingsEl], ["main", main], ["header", header]];
+    for (const [name, el] of panels) {
+      if (el === null) continue;
+      if (el.scrollWidth > el.clientWidth + 1) panelOverflow.push(`${name} scrollWidth ${el.scrollWidth} > ${el.clientWidth}`);
+      const b = box(el);
+      if (b.left < -1 || b.right > window.innerWidth + 1) panelOverflow.push(`${name} outside viewport ${b.left.toFixed(1)}..${b.right.toFixed(1)}`);
+    }
+    if (winningEl === null) panelOverflow.push("missing data-result-winning panel");
+    if (standingsEl === null) panelOverflow.push("missing data-result-standings panel");
+    const arrow = winningEl?.querySelector<HTMLElement>("[aria-hidden='true']");
+    return {
+      vw: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      result: box(result), main: box(main), header: box(header), podium: box(podiumEl), winning: box(winningEl), standings: box(standingsEl),
+      stepHeights: { gold: stepHeight("gold"), silver: stepHeight("silver"), bronze: stepHeight("bronze") },
+      winner: { text: winnerEl?.textContent ?? "", weight: winnerEl ? Number.parseFloat(getComputedStyle(winnerEl).fontWeight) : 0 },
+      bars, cards,
+      winningText: winningEl?.textContent ?? "",
+      arrow: arrow?.textContent ?? null,
+      ownerText: winningEl?.querySelector("[data-winner-owner]")?.textContent ?? null,
+      panelOverflow,
+      resultHeadings: result?.querySelectorAll("h1, h2, h3, h4, h5, h6").length ?? 0,
+      resultRegions: result?.querySelectorAll("[aria-live], [role='status'], [role='alert'], [role='log']").length ?? 0,
+      routeRegions: document.querySelectorAll("div[aria-live='polite'].sr-only").length,
+      firstHeading: document.querySelector("h1, h2, h3, h4, h5, h6")?.textContent ?? "",
+      history: document.querySelector('main[data-screen="over"] a[href$="/history"]') ? box(document.querySelector('main[data-screen="over"] a[href$="/history"]')) : null,
+      seat: document.querySelector("a[data-scene-seat]") ? box(document.querySelector("a[data-scene-seat]")) : null,
+    };
+  });
+}
+
+/** #227: the over FINISHED layout predicate; shared by the real page and the planted old-layout/raw-Card controls. */
+function overProblems(m: OverMeasure): string[] {
+  const p: string[] = [];
+  if (m.scrollWidth > m.vw) p.push("sideways page scroll");
+  const sameColumn = (a: Box, b: Box) => Math.abs(a.left - b.left) <= 1 && Math.abs(a.width - b.width) <= 1;
+  if (!(sameColumn(m.result, m.main) && sameColumn(m.header, m.result))) p.push("result and Over not in one shared column");
+  if (m.result.width > 577) p.push(`column ${m.result.width} wider than max-w-xl`);
+  if (Math.abs(m.result.left + m.result.width / 2 - m.vw / 2) > 1.5) p.push("column not centred");
+  if (!(m.podium.bottom <= m.winning.top + 1.5 && m.winning.bottom <= m.standings.top + 1.5 && m.standings.bottom <= m.main.top + 1.5)) p.push("panel order or split layout");
+  if (!(m.stepHeights.gold > m.stepHeights.silver && m.stepHeights.silver > m.stepHeights.bronze)) p.push("podium heights not gold > silver > bronze");
+  if (Math.abs(m.stepHeights.gold - 90) > 1 || Math.abs(m.stepHeights.silver - 66) > 1 || Math.abs(m.stepHeights.bronze - 48) > 1) p.push("podium exact heights");
+  if (!/^Winner: /.test(m.winner.text) || m.winner.weight < 600) p.push("winner line styling");
+  const top = Math.max(0, ...m.bars.map((b) => b.score));
+  for (const b of m.bars) {
+    const expected = top > 0 ? b.score / top : 0;
+    if (Math.abs(b.ratio - expected) > 0.02) p.push(`bar width ${b.ratio} for score ${b.score}/${top}`);
+  }
+  if (m.cards.length !== 2) p.push(`mini card count ${m.cards.length}`);
+  const kinds = m.cards.map((c) => c.kind).sort().join(",");
+  if (kinds !== "green,red") p.push("missing green->red mini cards");
+  if (!m.cards.some((c) => c.kind === "red" && c.resultHook)) p.push("data-result-card missing on red mini card");
+  if (!/Winning card · round \d+/.test(m.winningText)) p.push("winning round label");
+  if (m.arrow !== "→") p.push("green->red arrow");
+  if (!/^Winning card by /.test(m.ownerText ?? "")) p.push("winner owner line");
+  for (const c of m.cards) {
+    if (c.left < m.winning.left - 1 || c.right > m.winning.right + 1 || c.top < m.winning.top - 1 || c.bottom > m.winning.bottom + 1) p.push(`mini card outside panel (${c.kind})`);
+    if (c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1) p.push(`mini card clipped (${c.kind})`);
+    if (c.overflow === "hidden") p.push(`mini card overflow hidden (${c.kind})`);
+    if (c.overflowWrap !== "anywhere" || c.hyphens !== "auto") p.push(`mini card wrap (${c.kind})`);
+    if (!c.text.trim()) p.push(`mini card text missing (${c.kind})`);
+    if (c.className.includes("min-h-[88px]") || c.minHeight === "88px") p.push(`raw full-size card (${c.kind})`);
+  }
+  p.push(...m.panelOverflow);
+  if (m.resultHeadings !== 0) p.push("heading inside ResultScene");
+  if (m.resultRegions !== 0) p.push("live region inside ResultScene");
+  if (m.routeRegions !== 1) p.push(`route live regions ${m.routeRegions}`);
+  if (m.firstHeading !== "Final results") p.push("heading order");
+  for (const [name, b] of [["History", m.history], ["My seat", m.seat]] as const) {
+    if (b === null || b.width < 44 || b.height < 44) p.push(`${name} under 44x44`);
+  }
+  return p;
+}
+
+test("over result scene fits at 390x844 and passes axe in both schemes (#192, #227)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the observed seat to 390x844");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -596,17 +737,28 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   await expect(result).toBeVisible();
   await expect(result).toContainText("The host ended this game");
   await expect(result).not.toContainText("Winner:");
-  await expect(result.locator("[data-result-card], [data-winner-owner], [data-card]")).toHaveCount(0);
+  await expect(result.locator("[data-result-card], [data-winner-owner], [data-card], [data-result-winning]")).toHaveCount(0);
   await expect(ana.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
   expect(await ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal scroll on the over result").toBe(true);
   await expect(result.locator("[data-result-podium]")).toHaveAttribute("aria-hidden", "true");
+  await expect(result.locator("[data-result-podium] [data-result-step]")).toHaveCount(3);
   await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
   await expect(result.locator("[data-result-row] [data-score]")).toHaveCount(3);
-  // #195: ResultScene sits in the same 360 px cell at 390x844, leaving 15 px side gutters, and the strip keeps its 16 px padding.
-  const resultBox = (await result.boundingBox())!;
-  expect(Math.abs(resultBox.width - 360), `over result cell width ${resultBox.width}`).toBeLessThanOrEqual(1);
-  expect(resultBox.x, "over result left gutter").toBeGreaterThanOrEqual(8);
-  expect(390 - (resultBox.x + resultBox.width), "over result right gutter").toBeGreaterThanOrEqual(8);
+  await expect(result.locator("[data-result-standings]")).toContainText(/\d+ rounds? played/);
+  // #227: the result section is no longer the 360 px `.tbl` cell; it and Over's main share one full 390 px column with 16 px padding.
+  const [resultBox, mainBox, padding] = await ana.evaluate(() => {
+    const r = document.querySelector<HTMLElement>('[data-result-scene][data-phase="ended"]')!;
+    const m = document.querySelector<HTMLElement>('main[data-screen="over"]')!;
+    const rb = r.getBoundingClientRect();
+    const mb = m.getBoundingClientRect();
+    const cs = getComputedStyle(r);
+    return [{ x: rb.x, width: rb.width }, { x: mb.x, width: mb.width }, { left: cs.paddingLeft, right: cs.paddingRight }];
+  });
+  expect(await result.evaluate((el) => el.classList.contains("tbl")), "result is not the `.tbl` box").toBe(false);
+  expect(Math.abs(resultBox.x - mainBox.x), "result and Over share a column").toBeLessThanOrEqual(1);
+  expect(Math.abs(resultBox.width - mainBox.width), "result and Over share a width").toBeLessThanOrEqual(1);
+  expect(Math.abs(resultBox.width - 390), `over column width ${resultBox.width}`).toBeLessThanOrEqual(1);
+  expect(padding).toEqual({ left: "16px", right: "16px" });
   await expect(ana.locator("[data-standings-hud]")).toBeVisible();
   const bandLeft = await ana.evaluate(() => document.querySelector<HTMLElement>("[data-standings]")?.getBoundingClientRect().left ?? null);
   expect(bandLeft, "over standings band").not.toBeNull();
@@ -615,6 +767,127 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192)", 
   const shot = testInfo.outputPath("over-result-390x844.png");
   await ana.screenshot({ path: shot });
   await testInfo.attach("over result scene at 390x844", { path: shot, contentType: "image/png" });
+});
+
+// #227 (LLD 7 sections 7.1a Scene over, 7.2 Over, 11.2 and 11.3): the FINISHED over page at 390x844 and 1280x800 in light
+// and dark: ResultScene and Over in one centred max-w-xl column, podium wrap -> winning-card panel -> standings panel with
+// rounds played -> Over sections, no overflow, gold > silver > bronze heights, proportional bars, wrapped mini cards,
+// 44 px History/My seat targets, no new heading/live region, axe green, screenshots attached, and planted old-layout/raw-Card
+// controls failing the same predicate.
+test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test sets both explicit viewports itself");
+  test.setTimeout(300_000);
+  const pages: Page[] = [page];
+  await signInAsHost(page);
+  const game = await createGame(page, "Maya", { target: 2 });
+  const [ana, sam] = [await device(), await device()];
+  pages.push(ana, sam);
+  await joinByCode(ana, game.code, "Ana");
+  await joinByCode(sam, game.code, "Sam");
+  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
+  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Start game" }).click();
+  for (const p of pages) await writeCards(p);
+  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  const over = async (p: Page): Promise<boolean> => {
+    await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+    return p.locator('[data-screen="over"]').isVisible().catch(() => false);
+  };
+  for (let round = 1; round <= 6; round++) {
+    if (await over(ana)) break;
+    for (const p of pages) await dismissResult(p);
+    const liveScreens = ["hand", "judgeReveal", "judgeWait", "judgingWait", "submitted", "over"];
+    for (const p of pages) {
+      await expect
+        .poll(async () => {
+          for (const name of liveScreens) if (await p.locator(`[data-screen="${name}"]`).isVisible().catch(() => false)) return true;
+          return false;
+        }, { timeout: 30_000 })
+        .toBe(true);
+      if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
+      await p.locator('[data-screen="hand"] [role="radio"]').first().click();
+      await p.getByRole("button", { name: /^Play "/ }).click();
+      await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    }
+    let judge: Page | undefined;
+    await expect
+      .poll(async () => {
+        for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
+        return false;
+      }, { timeout: 30_000 })
+      .toBe(true);
+    await dismissResult(judge!);
+    const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
+    await expect(card).toBeEnabled({ timeout: 30_000 });
+    await card.click();
+    const pick = judge!.getByRole("button", { name: /^Pick "/ });
+    await expect(pick).toBeEnabled({ timeout: 30_000 });
+    await pick.click();
+    await expect(judge!.locator('[data-screen="judgeReveal"]')).toHaveCount(0, { timeout: 30_000 });
+  }
+  await expect(ana.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
+  const result = ana.locator('[data-result-scene][data-phase="finished"]');
+  await expect(result).toBeVisible();
+  await expect(result.locator("[data-result-card]")).toBeVisible();
+  await expect(result.locator("[data-winner-owner]")).toContainText(/^Winning card by /);
+  await expect(ana.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
+  const sizes = [{ width: 390, height: 844 }, { width: 1280, height: 800 }] as const;
+  for (const size of sizes) {
+    await ana.setViewportSize(size);
+    for (const scheme of ["light", "dark"] as const) {
+      await ana.evaluate((theme) => {
+        document.documentElement.dataset["theme"] = theme;
+      }, scheme);
+      await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      const measure = await readOverLayout(ana);
+      expect(overProblems(measure), `over FINISHED ${size.width}x${size.height} ${scheme}`).toEqual([]);
+      const shot = testInfo.outputPath(`over-finished-${scheme}-${size.width}x${size.height}.png`);
+      await ana.screenshot({ path: shot });
+      await testInfo.attach(`over FINISHED ${scheme} ${size.width}x${size.height}`, { path: shot, contentType: "image/png" });
+    }
+    await scan(ana, `#227 over FINISHED ${size.width}x${size.height}`);
+    await expect
+      .poll(() => ana.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), { timeout: 5_000 })
+      .toBe(true);
+  }
+  // Planted old-layout control: put ResultScene back beside the screen in a 360 px side column; the same predicate fails.
+  await ana.setViewportSize({ width: 390, height: 844 });
+  await ana.evaluate(() => {
+    document.documentElement.dataset["theme"] = "light";
+    const root = document.querySelector<HTMLElement>("[data-table-scene]")!;
+    const result = document.querySelector<HTMLElement>('[data-result-scene][data-phase="finished"]')!;
+    const header = document.querySelector<HTMLElement>("[data-scene-header]")!;
+    const wrap = document.querySelector<HTMLElement>("[data-screen-wrap]")!;
+    root.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) 360px;max-width:none;";
+    header.style.cssText = "grid-column:1 / -1;grid-row:1;";
+    result.style.cssText = "grid-column:2;grid-row:2;width:360px;padding:0;";
+    wrap.style.cssText = "grid-column:1;grid-row:2;";
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual(expect.arrayContaining(["result and Over not in one shared column", "panel order or split layout"]));
+  // Planted raw Card control: append a full-size confirmation Card in the winning panel; the same predicate fails.
+  await ana.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("[data-table-scene]")!;
+    const result = document.querySelector<HTMLElement>('[data-result-scene][data-phase="finished"]')!;
+    const header = document.querySelector<HTMLElement>("[data-scene-header]")!;
+    const wrap = document.querySelector<HTMLElement>("[data-screen-wrap]")!;
+    for (const el of [root, result, header, wrap]) el.style.cssText = "";
+    const raw = document.createElement("div");
+    raw.setAttribute("data-card", "");
+    raw.setAttribute("data-kind", "red");
+    raw.className = "min-h-[88px] p-4";
+    raw.textContent = "raw";
+    document.querySelector("[data-result-winning]")!.appendChild(raw);
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  const plantedRaw = overProblems(await readOverLayout(ana));
+  expect(plantedRaw).toEqual(expect.arrayContaining(["mini card count 3", "raw full-size card (red)"]));
+  await ana.evaluate(() => {
+    document.querySelector("[data-result-winning] [data-card]:last-child")?.remove();
+    delete document.documentElement.dataset["theme"];
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual([]);
 });
 
 test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, the one-line green copy, screenshots and axe", async ({ page, device }, testInfo) => {

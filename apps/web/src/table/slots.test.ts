@@ -238,8 +238,14 @@ describe("geometry (V7, #179)", () => {
     expect(css).toContain("width: min(100%, clamp(22.5rem, 100% - 2rem, 30rem))");
     expect(scene).toContain("TABLE_BOX_CELL");
     expect(scene).not.toContain(oldCap);
-    expect(result).toContain("TABLE_BOX_CELL");
+    // #227: the over result scene is no longer the `.tbl` table-box cell; it sits in the centred over column.
+    expect(result).not.toContain("TABLE_BOX_CELL");
+    expect(result).not.toContain("col-start-1 row-start-3");
+    expect(result).not.toContain("tbl");
     expect(result).not.toContain(oldCap);
+    expect(css).toContain('[data-table-scene][data-base="over"]');
+    // Planted control: restoring the old table-box cell on ResultScene trips the pin.
+    expect(`${result}\nconst CELL = TABLE_BOX_CELL;`).toContain("TABLE_BOX_CELL");
     const headerLine = scene.split("\n").find((line) => line.includes("data-scene-header ")) ?? "";
     expect(headerLine).not.toContain("px-4");
     const slotLine = scene.split("\n").find((line) => line.includes("data-scene-header-slot")) ?? "";
@@ -1528,5 +1534,64 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     expect(violations(10, 0, 360, onPool).some((v) => v.includes("pool"))).toBe(true);
     const intoZone = real.map((s, i) => (i === 0 ? { ...s, dx: 12 + 4, dy: -(SEAT_COMPACT_PX.h / 2) } : s));
     expect(violations(10, 0, 360, intoZone).some((v) => v.includes("marker zone"))).toBe(true);
+  });
+});
+
+// #227 (LLD 7 section 7.1a Scene over, 9.1 tokens, 11.2): the over result scene is styled from the podium/card/status tokens,
+// uses inline mini winning cards (no full-size Card), has no raw hex, no headings and no live region, and sits in the centred
+// over column rather than the `.tbl` table box. Planted old-layout/raw-Card/raw-hex/wrong-bar controls fail the same guard.
+describe("over result scene source guard (#227)", () => {
+  const source = readFileSync(new URL("./ResultScene.tsx", import.meta.url), "utf8");
+  const stripped = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const resultSceneProblems = (text: string): string[] => {
+    const s = stripped(text);
+    const p: string[] = [];
+    for (const hook of [
+      "data-result-scene", "data-phase", "data-result-podium", "data-result-step", "data-result-step-slot", "data-result-winning",
+      "data-result-standings", "data-result-row", "data-result-name", "data-result-bar", "data-score", "data-result-card=", "data-winner-owner",
+      "data-result-winner", "over.winningCardRound", "bg-podium-gold", "bg-podium-silver", "bg-podium-bronze", "text-podium-ink",
+      "bg-card-green", "text-card-green-text", "bg-card-red", "text-card-red-text", "[overflow-wrap:anywhere]", "[hyphens:auto]",
+    ]) if (!s.includes(hook)) p.push(`missing ${hook}`);
+    if (/#[0-9a-f]{3,8}\b/i.test(s)) p.push("raw hex");
+    if (/<Card\b/.test(s) || /from "\.\.\/ui\/Card"/.test(s)) p.push("raw Card");
+    if (/\bTABLE_BOX_CELL\b/.test(s) || /\btbl\b/.test(s) || /landscape:col-start-2/.test(s)) p.push("old table-box/landscape cell");
+    if (/<h[1-6]\b/.test(s)) p.push("heading inside ResultScene");
+    for (const bad of [["line", "clamp"].join("-"), "truncate", ["overflow", "hidden"].join("-"), ["break", "all"].join("-")]) if (s.includes(bad)) p.push(`clip ${bad}`);
+    if (/\baria-live\b|\brole=["'](?:status|alert|log)["']/.test(s)) p.push("live region");
+    if (!/90\b/.test(s) || !/66\b/.test(s) || !/48\b/.test(s)) p.push("podium step heights");
+    return [...new Set(p)];
+  };
+  test("ResultScene.tsx uses the podium/card tokens, inline mini cards, bars and the centred column; planted old controls fail", () => {
+    expect(resultSceneProblems(source)).toEqual([]);
+    const oldFlat = `<div data-result-podium aria-hidden="true"><div>#2 Name · Score 3</div></div><Card kind="red" text={x} />`;
+    expect(resultSceneProblems(oldFlat)).toEqual(expect.arrayContaining(["missing data-result-winning", "missing data-result-bar", "missing bg-podium-gold", "raw Card", "podium step heights"]));
+    expect(resultSceneProblems(`${source}\nconst x = "#b87333";`)).toContain("raw hex");
+    expect(resultSceneProblems(`${source}\nconst CELL = TABLE_BOX_CELL;`)).toContain("old table-box/landscape cell");
+    expect(resultSceneProblems(`${source}\n<h2>Standings</h2>`)).toContain("heading inside ResultScene");
+    expect(resultSceneProblems(source.replace(/data-result-bar/g, "data-bar"))).toContain("missing data-result-bar");
+    expect(resultSceneProblems(source.replace(/bg-podium-bronze/g, "bg-seat"))).toContain("missing bg-podium-bronze");
+  });
+
+  test("the over layout CSS puts the result scene and Over in one centred max-w-xl column, with planted side-column/missing-rule controls failing", () => {
+    const css = readFileSync(new URL("../styles/index.css", import.meta.url), "utf8");
+    const overRule = (text: string): string => {
+      const at = text.indexOf('[data-table-scene][data-base="over"] {');
+      return at < 0 ? "" : text.slice(at, text.indexOf("}", at));
+    };
+    const problems = (text: string): string[] => {
+      const p: string[] = [];
+      const rule = overRule(text);
+      if (rule === "") return ["over layout rule"];
+      if (!/display:\s*flex/.test(rule)) p.push("over flex column");
+      if (!/flex-direction:\s*column/.test(rule)) p.push("over flex direction");
+      if (!/max-width:\s*36rem/.test(rule)) p.push("over max-w-xl");
+      if (!/padding-right:\s*0/.test(rule)) p.push("over no landscape right padding");
+      if (!text.includes('[data-table-scene][data-base="over"] > [data-scene-header] > [data-scene-header-slot]')) p.push("over header slot reset");
+      return p;
+    };
+    expect(problems(css)).toEqual([]);
+    expect(problems(css.replace(/\[data-table-scene\]\[data-base="over"\]\s*\{[^}]*\}/, ""))).toContain("over layout rule");
+    expect(problems(css.replace(/(\[data-table-scene\]\[data-base="over"\]\s*\{[^}]*?)display:\s*flex/, "$1display: grid"))).toContain("over flex column");
+    expect(problems(css.replace(/(\[data-table-scene\]\[data-base="over"\]\s*\{[^}]*?)max-width:\s*36rem/, "$1max-width: 72rem"))).toContain("over max-w-xl");
   });
 });

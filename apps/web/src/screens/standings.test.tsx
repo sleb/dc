@@ -174,8 +174,25 @@ describe("the ranked rows on Over and live leaders (S3, N2)", () => {
       expect(r.textContent).toContain(expected[i]!.name);
     });
     expect(rowsNow.map((r) => r.querySelector("[data-score]")!.textContent)).toEqual(expected.map((p) => `Score ${p.score}`));
+    // #227: styled rows with decorative score bars width = score / topScore (top row full), wrapped names and rounds in the panel.
+    const top = Math.max(...expected.map((p) => p.score));
+    const bars = rowsNow.map((r) => r.querySelector<HTMLElement>("[data-result-bar]")!);
+    expect(bars.map((b) => b.closest("[aria-hidden='true']") !== null)).toEqual([true, true, true, true]);
+    bars.forEach((bar, i) => expect(parseFloat(bar.style.width), `bar ${i}`).toBeCloseTo(top > 0 ? (expected[i]!.score / top) * 100 : 0, 5));
+    expect(bars[0]!.style.width).toBe("100%");
+    for (const row of rowsNow) expect(row.querySelector<HTMLElement>("[data-result-name]")!.className).toContain("[overflow-wrap:anywhere]");
+    const panel = v.container.querySelector("[data-result-standings]")!;
+    expect(panel.querySelector("ol[aria-label='Final standings']")).not.toBeNull();
+    expect(panel.textContent).toContain("3 rounds played");
     expect(leaders(v)).toEqual([]);
     expect(block(v)!.querySelectorAll("[data-leader]")).toHaveLength(0);
+  });
+
+  test("the over result scene bars are 0 wide when every score is 0", async () => {
+    const v = await render("ended__player");
+    const bars = [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row] [data-result-bar]")];
+    expect(bars).toHaveLength(4);
+    for (const bar of bars) expect(bar.style.width).toBe("0%");
   });
 });
 

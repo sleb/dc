@@ -1731,7 +1731,7 @@ describe("sit out and spectator scenes (V5)", () => {
   });
 });
 
-describe("over result scene (V1, V2, V3, V6, #192)", () => {
+describe("over result scene (V1, V2, V3, V6, #192, #227)", () => {
   const resultScene = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-result-scene]");
   const pushDoc = async (v: Awaited<ReturnType<typeof renderGame>>, doc: unknown) => {
     await act(async () => {
@@ -1739,8 +1739,11 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
       await flush();
     });
   };
+  const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const step = (result: HTMLElement, medal: string) => result.querySelector<HTMLElement>(`[data-result-podium] [data-result-step='${medal}']`)!;
+  const slotOf = (result: HTMLElement, medal: string) => step(result, medal).querySelector<HTMLElement>("[data-result-step-slot]")!;
 
-  test("FINISHED renders the single-layer result scene in the table box: winner, podium, ranked standings, rounds and winning cards", async () => {
+  test("FINISHED renders the styled result scene in one column: styled winner, 2-1-3 pixel podium, standings bars, rounds and mini winning cards", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
     await pushDoc(v, roundDoc(3));
     await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
@@ -1748,10 +1751,14 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     const result = resultScene(v.container)!;
     expect(result).not.toBeNull();
     expect(result.getAttribute("data-phase")).toBe("finished");
+    expect(scene.getAttribute("data-base")).toBe("over");
     expect(scene.contains(result)).toBe(true);
-    expect(result.className).toContain("col-start-1");
-    expect(result.className).toContain("row-start-3");
+    // #227: the result scene is no longer the `.tbl` table-box cell; it is a padded column panel block.
+    expect(result.className.split(/\s+/)).not.toContain("tbl");
+    expect(result.className).not.toContain("col-start-1");
+    expect(result.className).not.toContain("row-start-3");
     expect(result.className).not.toContain("aspect-square");
+    expect(result.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex", "w-full", "min-w-0", "flex-col", "px-4"]));
     // No felt, no seat list, no hidden table layer.
     expect(v.container.querySelector("[data-felt]")).toBeNull();
     expect(v.container.querySelector("[data-seat-list]")).toBeNull();
@@ -1762,11 +1769,21 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     expect(header.querySelector("[data-scores]")).toBeNull();
     expect(header.textContent).not.toContain("Scores");
     expect(header.querySelector("[data-standings-played]")).toBeNull();
-    // Winner line is in the scene; the Over screen keeps no duplicate Winner line.
-    expect(result.textContent).toContain("Winner: Name2");
+    // Styled winner line in the scene; the Over screen keeps no duplicate Winner line.
+    const winner = result.querySelector<HTMLElement>("[data-result-winner]")!;
+    expect(winner.textContent).toBe("Winner: Name2");
+    expect(winner.className).toContain("font-semibold");
     expect(v.container.querySelector("main")!.textContent).not.toContain("Winner:");
-    // Podium is decorative (aria-hidden), top 3 in 2-1-3 order with avatar, name, score and rank.
-    const podium = result.querySelector("[data-result-podium]")!;
+    // Panels in the new order: podium wrap -> winning-card panel -> standings panel with rounds played, before Over's main.
+    const podium = result.querySelector<HTMLElement>("[data-result-podium]")!;
+    const winning = result.querySelector<HTMLElement>("[data-result-winning]")!;
+    const standingsPanel = result.querySelector<HTMLElement>("[data-result-standings]")!;
+    const main = v.container.querySelector("main")!;
+    expect(podium && winning && standingsPanel).not.toBeNull();
+    expect(before(podium, winning)).toBe(true);
+    expect(before(winning, standingsPanel)).toBe(true);
+    expect(before(standingsPanel, main)).toBe(true);
+    // 2-1-3 decorative podium: aria-hidden, three token-based medal steps, avatars 40/34/34, mono names, numeric score slots.
     expect(podium.getAttribute("aria-hidden")).toBe("true");
     const entries = [...podium.children] as HTMLElement[];
     expect(entries).toHaveLength(3);
@@ -1778,11 +1795,21 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     expect(entries[0]!.textContent).toContain("#2");
     expect(entries[1]!.textContent).toContain("#1");
     expect(entries[2]!.textContent).toContain("#3");
-    expect(podium.textContent).toContain("Score 3");
+    expect(entries.map((e) => e.getAttribute("data-result-step"))).toEqual(["silver", "gold", "bronze"]);
+    expect(podium.textContent).not.toContain("Score ");
+    expect(["silver", "gold", "bronze"].map((medal) => slotOf(result, medal).textContent)).toEqual(["1", "3", "0"]);
+    expect(["silver", "gold", "bronze"].map((medal) => slotOf(result, medal).style.height)).toEqual(["66px", "90px", "48px"]);
+    expect(slotOf(result, "silver").className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-podium-silver", "text-podium-ink", "border-[3px]", "border-tile-frame"]));
+    expect(slotOf(result, "gold").className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-podium-gold", "text-podium-ink", "border-[3px]", "border-tile-frame"]));
+    expect(slotOf(result, "bronze").className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-podium-bronze", "text-podium-ink", "border-[3px]", "border-tile-frame"]));
+    expect(["silver", "gold", "bronze"].map((medal) => step(result, medal).querySelector<HTMLElement>("[data-avatar]")!.style.width)).toEqual(["34px", "40px", "34px"]);
+    expect(["silver", "gold", "bronze"].map((medal) => step(result, medal).querySelector<HTMLElement>("[data-avatar]")!.style.height)).toEqual(["34px", "40px", "34px"]);
+    expect(step(result, "gold").querySelector("b")!.className).toContain("font-mono");
     expect(podium.querySelectorAll("[data-avatar]").length).toBe(3);
-    // Full ranked standings are the single accessible copy: rank, name, viewer marker and score for every player.
+    // Full ranked standings are the single accessible copy: rank, name, viewer marker, score and a decorative proportional bar for every player.
     const standings = v.getByRole("list", { name: "Final standings" });
     expect(result.contains(standings)).toBe(true);
+    expect(standingsPanel.contains(standings)).toBe(true);
     const rows = [...standings.querySelectorAll<HTMLElement>("[data-result-row]")];
     expect(rows.map((r) => r.getAttribute("data-result-row"))).toEqual([pid(2), pid(3), pid(0), pid(1)]);
     ["Name2", "Name3", "Name0", "Name1"].forEach((name, i) => {
@@ -1792,14 +1819,33 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     expect(rows.map((r) => r.querySelector("[data-score]")!.textContent)).toEqual(["Score 3", "Score 1", "Score 0", "Score 0"]);
     expect(rows[1]!.textContent).toContain("(you)");
     expect(rows[0]!.textContent).not.toContain("(you)");
-    expect(result.textContent).toContain("3 rounds played");
-    // Winning card block: green + winning red card and owner from rounds/{resolved}.
-    expect(result.textContent).toContain("Winning card");
-    expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
-    const card = result.querySelector<HTMLElement>("[data-result-card]")!;
+    for (const [i, row] of rows.entries()) {
+      const bar = row.querySelector<HTMLElement>("[data-result-bar]")!;
+      expect(bar, `row ${i} bar`).not.toBeNull();
+      expect(bar.closest("[aria-hidden='true']")).not.toBeNull();
+      expect(parseFloat(bar.style.width), `row ${i} width`).toBeCloseTo([100, 100 / 3, 0, 0][i]!, 5);
+      expect(row.querySelector<HTMLElement>("[data-result-name]")!.className).toContain("[overflow-wrap:anywhere]");
+    }
+    expect(standingsPanel.textContent).toContain("3 rounds played");
+    // Winning-card panel: compact label, inline mini green -> red cards on the card tokens and owner from rounds/{resolved}.
+    expect(winning.textContent).toContain("Winning card · round 3");
+    const greenCard = winning.querySelector<HTMLElement>("[data-card][data-kind='green']")!;
+    expect(greenCard.textContent).toContain("Green 3");
+    expect(greenCard.className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-card-green", "text-card-green-text", "[overflow-wrap:anywhere]", "[hyphens:auto]"]));
+    const card = winning.querySelector<HTMLElement>("[data-result-card]")!;
     expect(card.getAttribute("data-result-card")).toBe("c_0000000w03");
     expect(card.textContent).toContain("Winning 3");
-    expect(result.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name2");
+    expect(card.className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-card-red", "text-card-red-text", "[overflow-wrap:anywhere]", "[hyphens:auto]"]));
+    expect(winning.querySelector("[aria-hidden='true']")!.textContent).toBe("→");
+    expect(winning.querySelector("[data-winner-owner]")!.textContent).toBe("Winning card by Name2");
+    // No full-size confirmation Card block, and no clamp/truncate/overflow-hidden in the result scene.
+    const cardEls = [...result.querySelectorAll<HTMLElement>("[data-card]")];
+    expect(cardEls).toHaveLength(2);
+    for (const el of cardEls) {
+      expect(el.className).not.toContain("min-h-[88px]");
+      expect(el.className).not.toMatch(/(^|\s)p-4(\s|$)/);
+    }
+    for (const bad of ["line-clamp", "truncate", "overflow-hidden"]) expect(result.innerHTML, bad).not.toContain(bad);
     // No headings before Over's h1 and no card text or ids in labels/titles.
     expect(result.querySelectorAll("h1, h2, h3, h4, h5, h6")).toHaveLength(0);
     expect(v.container.querySelector("h1, h2, h3, h4, h5, h6")!.tagName).toBe("H1");
@@ -1820,6 +1866,18 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     v.unmount();
   });
 
+  test("score bars are width = score / topScore, full for the top row and zero when every score is 0", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
+    const bars = () => [...v.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row] [data-result-bar]")].map((el) => el.style.width);
+    expect(bars()).toEqual(["100%", `${100 / 3}%`, "0%", "0%"]);
+    v.unmount();
+    const zero = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
+    await zero.push(tableView({ n: 4, phase: "FINISHED", scores: { 0: 0, 1: 0, 2: 0, 3: 0 } }));
+    const zeroBars = [...zero.container.querySelectorAll<HTMLElement>("[data-result-scene] [data-result-row] [data-result-bar]")].map((el) => el.style.width);
+    expect(zeroBars).toEqual(["0%", "0%", "0%", "0%"]);
+    zero.unmount();
+  });
+
   test("when the resolved doc has no matching winning play, the owner falls back to the projected winner name", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
     await pushDoc(v, roundDoc(3, { plays: [] }));
@@ -1831,10 +1889,11 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     v.unmount();
   });
 
-  test("before rounds/{resolved} arrives the winning-card block is a neutral placeholder; when it arrives owner and cards appear", async () => {
+  test("before rounds/{resolved} arrives the winning-card panel shows only its neutral round label; when it arrives owner and mini cards appear", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
     const result = resultScene(v.container)!;
-    expect(result.textContent).toContain("Winning card");
+    const winning = result.querySelector<HTMLElement>("[data-result-winning]")!;
+    expect(winning.textContent).toContain("Winning card · round 3");
     expect(result.textContent).not.toContain("Winning 3");
     expect(result.textContent).not.toContain("Green 3");
     expect(result.querySelector("[data-result-card]")).toBeNull();
@@ -1842,6 +1901,7 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     expect(result.querySelector("[data-winner-owner]")).toBeNull();
     await pushDoc(v, roundDoc(3));
     await waitFor(() => expect(result.querySelector("[data-result-card]")).not.toBeNull());
+    expect(winning.textContent).toContain("Winning card · round 3");
     expect(result.textContent).toContain("Winning 3");
     expect(result.querySelector("[data-card][data-kind='green']")!.textContent).toContain("Green 3");
     expect(result.querySelector("[data-winner-owner]")!.textContent).toContain("Name2");
@@ -1861,29 +1921,68 @@ describe("over result scene (V1, V2, V3, V6, #192)", () => {
     v.unmount();
   });
 
-  test("a podium with fewer than three players renders the available steps", async () => {
-    const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
-    await v.push(tableView({ n: 2, phase: "FINISHED" }));
-    const podium = v.container.querySelector("[data-result-podium]")!;
-    expect(podium.children).toHaveLength(2);
-    expect(podium.getAttribute("aria-hidden")).toBe("true");
-    expect(v.container.querySelectorAll("[data-result-row]")).toHaveLength(2);
+  test("the 80-code-point winning and green texts stay whole in the wrapped mini cards with no clamp or overflow-hidden", async () => {
+    const LONG_RED = "W".repeat(TEXT_LIMITS.card);
+    const LONG_GREEN = "G".repeat(TEXT_LIMITS.card);
+    const v = await renderGame(<GameBody gameId={G} />, "finished__player", { fake: fakeSeen() });
+    await pushDoc(v, roundDoc(3, {
+      green: { id: "c_0000000g03", text: LONG_GREEN },
+      plays: [{ playerId: "p_aaaaaaac", cardId: "c_0000000w03", text: LONG_RED, pitch: null }],
+    }));
+    await waitFor(() => expect(v.container.querySelector("[data-result-card]")).not.toBeNull());
+    const result = resultScene(v.container)!;
+    const green = result.querySelector<HTMLElement>("[data-card][data-kind='green']")!;
+    const card = result.querySelector<HTMLElement>("[data-result-card]")!;
+    expect(green.textContent).toBe(LONG_GREEN);
+    expect(card.textContent).toBe(LONG_RED);
+    for (const el of [green, card]) {
+      expect(el.className).toContain("[overflow-wrap:anywhere]");
+      expect(el.className).toMatch(/\[hyphens:auto\]/);
+      expect(el.className).not.toMatch(/line-clamp|truncate|overflow-hidden|break-all/);
+    }
     v.unmount();
   });
 
-  test("ENDED renders the same scene with the ended note, no winner line/winning card and no result motion", async () => {
+  test("a podium with fewer than three players renders the available token-based steps only", async () => {
+    const v = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
+    await v.push(tableView({ n: 2, phase: "FINISHED" }));
+    const podium = v.container.querySelector<HTMLElement>("[data-result-podium]")!;
+    expect(podium.children).toHaveLength(2);
+    expect(podium.getAttribute("aria-hidden")).toBe("true");
+    expect([...podium.children].map((e) => e.getAttribute("data-result-step"))).toEqual(["silver", "gold"]);
+    const result = resultScene(v.container)!;
+    expect(slotOf(result, "silver").style.height).toBe("66px");
+    expect(slotOf(result, "gold").style.height).toBe("90px");
+    expect(result.querySelectorAll("[data-result-row]")).toHaveLength(2);
+    v.unmount();
+    const one = await renderGame(<GameBody gameId={G} />, null, { fake: fakeSeen() });
+    await one.push(tableView({ n: 1, phase: "FINISHED" }));
+    const solo = one.container.querySelector<HTMLElement>("[data-result-podium]")!;
+    expect([...solo.children].map((e) => e.getAttribute("data-result-step"))).toEqual(["gold"]);
+    expect(solo.querySelector<HTMLElement>("[data-avatar]")!.style.width).toBe("40px");
+    one.unmount();
+  });
+
+  test("ENDED renders the styled podium and standings with the ended note, no winner line/winning-card panel and no result motion", async () => {
     const v = await renderGame(<GameBody gameId={G} />, "ended__player", { fake: fakeSeen() });
     await pushDoc(v, roundDoc(1));
     const result = resultScene(v.container)!;
     expect(result.getAttribute("data-phase")).toBe("ended");
     expect(result.textContent).toContain("The host ended this game");
     expect(result.textContent).not.toContain("Winner:");
+    expect(result.querySelector("[data-result-winner]")).toBeNull();
+    expect(result.querySelector("[data-result-winning]")).toBeNull();
     expect(result.querySelector("[data-card]")).toBeNull();
     expect(result.querySelector("[data-result-card]")).toBeNull();
     expect(result.querySelector("[data-winner-owner]")).toBeNull();
-    expect(result.querySelector("[data-result-podium]")).not.toBeNull();
-    expect(v.container.querySelectorAll("[data-result-row]")).toHaveLength(4);
-    expect(result.textContent).toContain("1 round played");
+    const podium = result.querySelector<HTMLElement>("[data-result-podium]")!;
+    expect(podium).not.toBeNull();
+    expect(podium.getAttribute("aria-hidden")).toBe("true");
+    expect([...podium.children].map((e) => e.getAttribute("data-result-step"))).toEqual(["gold", "silver", "bronze"]);
+    const standingsPanel = result.querySelector<HTMLElement>("[data-result-standings]")!;
+    expect(standingsPanel.querySelectorAll("[data-result-row]")).toHaveLength(4);
+    expect(standingsPanel.textContent).toContain("1 round played");
+    for (const bar of standingsPanel.querySelectorAll<HTMLElement>("[data-result-bar]")) expect(bar.style.width).toBe("0%");
     expect(v.container.querySelector("[data-felt]")).toBeNull();
     expect(v.container.querySelector("[data-seat-list]")).toBeNull();
     const main = v.container.querySelector("main")!;
