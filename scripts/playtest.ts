@@ -59,6 +59,7 @@ import { GameIdSchema } from "../packages/contracts/src/ids";
 import { RoundDocLooseSchema, RoundDocSchema, ViewDocLooseSchema, ViewDocSchema } from "../packages/contracts/src/view";
 import type { RoundDocLoose } from "../packages/contracts/src/view";
 import { messageOf, objectOf, parseFlags, stringOf } from "./cli";
+import { emulatorHost } from "./emulator-ports";
 import { formatBrief, isGameOver, waitTurnOf } from "./playtest-brief";
 import type { WaitSighting } from "./playtest-brief";
 import type { FlagSpec } from "./cli";
@@ -1172,9 +1173,9 @@ async function postJson(url: string, headers: Record<string, string>, body: stri
 /** The real dependencies. Constructing them touches nothing; only the calls do. A `demo-*` project means the emulators. */
 export function realDeps(project: string): PlaytestDeps {
   const emulator = project.startsWith("demo-");
-  const authHost = process.env["FIREBASE_AUTH_EMULATOR_HOST"] ?? "127.0.0.1:9099";
-  const firestoreHost = process.env["FIRESTORE_EMULATOR_HOST"] ?? "127.0.0.1:8080";
-  const functionsHost = process.env["FUNCTIONS_EMULATOR_HOST"] ?? "127.0.0.1:5001";
+  const authHost = process.env["FIREBASE_AUTH_EMULATOR_HOST"] ?? emulatorHost("auth");
+  const firestoreHost = process.env["FIRESTORE_EMULATOR_HOST"] ?? emulatorHost("firestore");
+  const functionsHost = process.env["FUNCTIONS_EMULATOR_HOST"] ?? emulatorHost("functions");
   const identity = emulator ? `http://${authHost}/identitytoolkit.googleapis.com/v1` : IDENTITY_API;
   const secureToken = emulator ? `http://${authHost}/securetoken.googleapis.com/v1/token` : "https://securetoken.googleapis.com/v1/token";
   const firestore = emulator ? `http://${firestoreHost}/v1` : "https://firestore.googleapis.com/v1";

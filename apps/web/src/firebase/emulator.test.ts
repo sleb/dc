@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import type { FirebaseApp } from "firebase/app";
+import firebaseConfig from "../../../../firebase.json";
 import { connectEmulators, fakeAppCheckToken, type EmulatorDeps } from "./emulator";
 
 const APP = { name: "game-g1" } as FirebaseApp;
+const PORTS = firebaseConfig.emulators;
 
 test("T2 App Check first, with a custom provider, then Auth, Firestore and Functions are pointed at the emulators", async () => {
   const log: unknown[][] = [];
@@ -23,10 +25,10 @@ test("T2 App Check first, with a custom provider, then Auth, Firestore and Funct
   expect(check as unknown).toEqual({ check: true });
   expect(log).toEqual([
     ["appCheck", "game-g1"],
-    ["auth", true, "http://127.0.0.1:9099"],
-    ["firestore", true, "127.0.0.1", 8080],
+    ["auth", true, `http://127.0.0.1:${PORTS.auth.port}`],
+    ["firestore", true, "127.0.0.1", PORTS.firestore.port],
     ["getFunctions", "us-central1"],
-    ["functions", true, "127.0.0.1", 5001],
+    ["functions", true, "127.0.0.1", PORTS.functions.port],
   ]);
   expect((await provider!.getToken()).token).toBe(fakeAppCheckToken);
 });

@@ -2,7 +2,9 @@ import { spawn as spawnProcess } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { PORT } from "./emulator-ports";
 import { writeEmulatorSecrets } from "./write-emulator-secrets";
+export { PORT };
 
 // The persistent emulator harness for the gate ladder (`dc-ship-milestone`): the Firebase Auth, Firestore and
 // Functions emulators start once per slice; a step's red/green integration check runs a named file against them
@@ -10,9 +12,6 @@ import { writeEmulatorSecrets } from "./write-emulator-secrets";
 // clean, isolated slice gate and CI path.
 
 export const PROJECT = "demo-deepcuts";
-
-/** The ports in `firebase.json`; the test asserts they stay in step with that file. */
-export const PORT: { auth: number; firestore: number; functions: number } = { auth: 9099, firestore: 8080, functions: 5001 };
 
 export const READY = "All emulators ready!";
 const RELOAD = "Loaded functions definitions";

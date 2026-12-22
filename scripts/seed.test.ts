@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { harnessProject } from "../functions/test-integration/store/support/fixture-names";
+import { emulatorHost } from "./emulator-ports";
 import { checkSeedEnv, parseSeedArgs, SeedUsageError } from "./seed";
+
+const FIRESTORE_HOST = emulatorHost("firestore");
 
 // V2, V10 (LLD 0 P1, LLD 3 section 10.1): the seed CLI's pure checks. The emulator half (exit codes, a replaying second --all)
 // is functions/test-integration/store/fixtures.test.ts, which has the emulators to talk to.
@@ -42,11 +45,11 @@ describe("harnessProject", () => {
 
 describe("checkSeedEnv", () => {
   test("accepts a demo- project with the Firestore emulator host set", () => {
-    expect(checkSeedEnv({ GCLOUD_PROJECT: "demo-deepcuts", FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" })).toEqual({ ok: true });
+    expect(checkSeedEnv({ GCLOUD_PROJECT: "demo-deepcuts", FIRESTORE_EMULATOR_HOST: FIRESTORE_HOST })).toEqual({ ok: true });
   });
 
   test("refuses a real project: the script must never seed outside demo- (LLD 0 P1)", () => {
-    const r = checkSeedEnv({ GCLOUD_PROJECT: "deepcuts-staging", FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" });
+    const r = checkSeedEnv({ GCLOUD_PROJECT: "deepcuts-staging", FIRESTORE_EMULATOR_HOST: FIRESTORE_HOST });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain("GCLOUD_PROJECT");
   });

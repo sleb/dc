@@ -8,7 +8,7 @@ A Bun workspace: a pure game engine, shared contracts, Firebase Cloud Functions 
 - `firebase-tools` 15.37.0 (a devDependency, run as `bunx firebase` or through the scripts; Java 21 or newer for the Firestore emulator; developed with a newer JDK, CI pins temurin 21)
 - `betterleaks` 1.10.1 and `actionlint` 1.7.12 for the secret scan and the workflow lint (`brew install betterleaks actionlint`, or `scripts/install-betterleaks.sh <dir>`); `jq` for the preview step
 - Chromium for the end-to-end suite: `bunx playwright install chromium` (once per Playwright version)
-- Node 22 and npm (the Functions runtime; `build:functions` runs `npm install` in `functions/dist`; developed with Node 22.23 and npm 10.9)
+- Node 22 and npm (the Functions runtime; `.tool-versions` pins Node 22 for mise and asdf; `build:functions` runs `npm install` in `functions/dist`; developed with Node 22.23 and npm 10.9)
 
 ## Setup and checks
 

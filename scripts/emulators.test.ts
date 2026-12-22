@@ -91,8 +91,8 @@ test("E2 the env points the Firebase clients at the emulator ports the repo conf
   expect(PORT.functions).toBe(firebase.emulators.functions.port);
   expect(emulatorEnv({ HOME: "/tmp/home" }, PROJECT)).toMatchObject({
     HOME: "/tmp/home",
-    FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080",
-    FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
+    FIRESTORE_EMULATOR_HOST: `127.0.0.1:${firebase.emulators.firestore.port}`,
+    FIREBASE_AUTH_EMULATOR_HOST: `127.0.0.1:${firebase.emulators.auth.port}`,
     GCLOUD_PROJECT: PROJECT,
     FIREBASE_CONFIG: JSON.stringify({ projectId: PROJECT }),
   });
@@ -120,7 +120,7 @@ test("E3 start is ready and idempotent; exec inherits the emulator environment; 
 
     const exec = run(["exec", "--", "sh", "-c", 'printf %s "$FIRESTORE_EMULATOR_HOST"'], f.env);
     expect(exec.exitCode).toBe(0);
-    expect(exec.stdout.toString()).toBe("127.0.0.1:8080");
+    expect(exec.stdout.toString()).toBe(`127.0.0.1:${PORT.firestore}`);
 
     const stopped = run(["stop"], f.env);
     expect(stopped.exitCode).toBe(0);

@@ -38,7 +38,7 @@ jobs:
           bun-version-file: .bun-version
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
       # P13: pinned, checksum-verified betterleaks over the source tree, before anything is built.
       - name: Install betterleaks
@@ -73,7 +73,7 @@ jobs:
           bun-version-file: .bun-version
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .tool-versions
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -105,7 +105,7 @@ jobs:
           bun-version-file: .bun-version
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .tool-versions
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -199,7 +199,7 @@ jobs:
           bun-version-file: .bun-version
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
       - uses: google-github-actions/auth@v3
         with:

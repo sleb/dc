@@ -25,7 +25,7 @@ test("F2 firebase.json has an emulators block with the LLD 0 section 5 ports (au
   const config = await Bun.file(join(import.meta.dir, "../../firebase.json")).json();
   expect(config.emulators).toEqual({
     auth: { port: 9099 },
-    firestore: { port: 8080 },
+    firestore: { port: 8181 },
     functions: { port: 5001 },
     hosting: { port: 5002 },
     ui: { enabled: true, port: 4000 },

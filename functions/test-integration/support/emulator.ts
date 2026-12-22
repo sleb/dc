@@ -9,13 +9,15 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/
 import { getApps, initializeApp as adminInit } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { HOST, PORT, emulatorHost, emulatorOrigin } from "../../../scripts/emulator-ports";
 
 export const PROJECT = "demo-deepcuts";
-/** The emulator origin: keep in step with `APP_ORIGIN` in `functions/.env.demo-deepcuts` (hosting port 5002). */
-export const APP_ORIGIN = "http://127.0.0.1:5002";
-export const AUTH_EMULATOR = "http://127.0.0.1:9099";
-export const FUNCTIONS_HOST = "127.0.0.1";
-export const FUNCTIONS_PORT = 5001;
+/** The emulator origin: keep in step with `APP_ORIGIN` in `functions/.env.demo-deepcuts`. */
+export const APP_ORIGIN = emulatorOrigin("hosting");
+export const AUTH_EMULATOR = emulatorOrigin("auth");
+export const FUNCTIONS_HOST = HOST;
+export const FUNCTIONS_PORT = PORT.functions;
+export const FIRESTORE_HOST = emulatorHost("firestore");
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 /** `exp` is 2100-01-01; the emulator checks presence, not the signature. */

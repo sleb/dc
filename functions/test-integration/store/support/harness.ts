@@ -3,7 +3,7 @@
 import { initializeApp } from "firebase/app";
 import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/functions";
-import { fakeAppCheck, FUNCTIONS_HOST, FUNCTIONS_PORT } from "../../support/emulator";
+import { FIRESTORE_HOST, fakeAppCheck, FUNCTIONS_HOST, FUNCTIONS_PORT } from "../../support/emulator";
 import { getApps, initializeApp as adminInit } from "firebase-admin/app";
 import type { App } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
@@ -149,7 +149,7 @@ export async function runError(req: RunRequest): Promise<{ code: string; kind: s
 
 /** Empties the Firestore emulator (between files; every suite also uses fresh game ids). */
 export async function clear(): Promise<void> {
-  const host = process.env["FIRESTORE_EMULATOR_HOST"] ?? "127.0.0.1:8080";
+  const host = process.env["FIRESTORE_EMULATOR_HOST"] ?? FIRESTORE_HOST;
   const res = await fetch(`http://${host}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: "DELETE" });
   if (!res.ok) throw new Error(`clear: ${res.status}`);
 }

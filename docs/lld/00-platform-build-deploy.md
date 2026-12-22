@@ -232,7 +232,7 @@ The Firebase CLI uploads the `source` directory and runs `npm install` in Cloud 
     ]
   },
   "emulators": {
-    "auth": { "port": 9099 }, "functions": { "port": 5001 }, "firestore": { "port": 8080 },
+    "auth": { "port": 9099 }, "functions": { "port": 5001 }, "firestore": { "port": 8181 },
     "hosting": { "port": 5002 }, "ui": { "enabled": true, "port": 4000 }, "singleProjectMode": true
   }
 }
@@ -242,7 +242,7 @@ The Firebase CLI uploads the `source` directory and runs `npm install` in Cloud 
 
 Cache headers match the request path, not the rewrite destination, so `/` and deep links such as `/g/{id}` are not covered by a rule naming `index.html`. The `**` no-cache rule therefore comes first and `/assets/**` immutable after it; when rules overlap the later one wins (shown on the emulator in #14, `hosting-test`). 
 
-The `Referrer-Policy: no-referrer` header keeps the rejoin URL (and any path carrying a game id) from leaking in `Referer` (LLD 4, LLD 7 conflict 12). The SPA rewrite needs no `/__/` exclusion: `/__/*` (Firebase Auth helper paths) is a reserved Hosting namespace that wins over rewrites, shown on the Hosting emulator (`hosting-test`) and on live Hosting. The Hosting emulator port is 5002, not Firebase's default 5000, because macOS AirPlay Receiver listens on 5000. The service worker is the single `/sw.js` (vite-plugin-pwa `injectManifest`). Today it precaches the shell and carries no push code; M7 adds the FCM background handler to the same worker. There is no `/firebase-messaging-sw.js`.
+The `Referrer-Policy: no-referrer` header keeps the rejoin URL (and any path carrying a game id) from leaking in `Referer` (LLD 4, LLD 7 conflict 12). The SPA rewrite needs no `/__/` exclusion: `/__/*` (Firebase Auth helper paths) is a reserved Hosting namespace that wins over rewrites, shown on the Hosting emulator (`hosting-test`) and on live Hosting. The Hosting emulator port is 5002, not Firebase's default 5000, because macOS AirPlay Receiver listens on 5000. The Firestore emulator port is 8181, not Firebase's default 8080, because the S2 Sprite runtime and some other agent sandboxes bind their own HTTP service to 8080. The service worker is the single `/sw.js` (vite-plugin-pwa `injectManifest`). Today it precaches the shell and carries no push code; M7 adds the FCM background handler to the same worker. There is no `/firebase-messaging-sw.js`.
 
 The Functions emulator reads `source` from `firebase.json`, so it runs the same `functions/dist` bundle that deploys (P9). A `--no-install`-style shortcut does not exist: `build:functions` is a prerequisite of every emulator script.
 

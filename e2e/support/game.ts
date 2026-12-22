@@ -1,5 +1,6 @@
 // What the specs do with the app, by what a person sees. The emulators' REST APIs stand in for the inbox and a clean slate.
 import { expect, type Locator, type Page } from "@playwright/test";
+import { emulatorHost } from "../../scripts/emulator-ports";
 
 const PROJECT = "demo-deepcuts";
 export const LOBBY = '[data-screen="lobby"]';
@@ -9,7 +10,7 @@ export const JOIN_BUDGET_MS = 10_000;
 
 /** Every document, so that rate-limit counters (the sign-in email one is per IP) do not build up on a long-running emulator. */
 export async function clearFirestore(): Promise<void> {
-  const res = await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: "DELETE" });
+  const res = await fetch(`http://${emulatorHost("firestore")}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: "DELETE" });
   if (!res.ok) throw new Error(`clearing Firestore: ${res.status}`);
 }
 
@@ -19,7 +20,7 @@ async function signInLink(email: string): Promise<string> {
   let link: string | undefined;
   await expect
     .poll(async () => {
-      const res = await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/oobCodes`);
+      const res = await fetch(`http://${emulatorHost("auth")}/emulator/v1/projects/${PROJECT}/oobCodes`);
       const { oobCodes } = (await res.json()) as { oobCodes: OobCode[] };
       return (link = oobCodes.findLast((c) => c.email === email && c.requestType === "EMAIL_SIGNIN")?.oobLink);
     })

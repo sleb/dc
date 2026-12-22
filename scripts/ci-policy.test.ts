@@ -299,7 +299,17 @@ describe("C8 verify (P7, P8, P13)", () => {
     const bun = steps("verify").find((s) => s.uses?.startsWith("oven-sh/setup-bun@"));
     expect(bun?.with?.["bun-version-file"]).toBe(".bun-version");
     const node = steps("verify").find((s) => s.uses?.startsWith("actions/setup-node@"));
-    expect(String(node?.with?.["node-version"])).toBe("22");
+    expect(node?.with?.["node-version-file"]).toBe(".tool-versions");
+    expect(node?.with?.["node-version"]).toBeUndefined();
+  });
+  test("every setup-node step reads the pinned Node version from .tool-versions", () => {
+    expect(readFileSync(join(ROOT, ".tool-versions"), "utf8").trim()).toBe("nodejs 22");
+    const nodeSteps = jobNames.flatMap((n) => steps(n)).filter((s) => s.uses?.startsWith("actions/setup-node@"));
+    expect(nodeSteps.length).toBeGreaterThanOrEqual(4);
+    for (const s of nodeSteps) {
+      expect(s.with?.["node-version-file"]).toBe(".tool-versions");
+      expect(s.with?.["node-version"]).toBeUndefined();
+    }
   });
   test("the secret scan is the pinned, checksummed betterleaks over the source tree and runs before the web build", () => {
     const install = indexOfRun("verify", "scripts/install-betterleaks.sh");
@@ -383,7 +393,8 @@ describe("C10b e2e shards", () => {
     const bun = e().find((s) => s.uses?.startsWith("oven-sh/setup-bun@"));
     expect(bun?.with?.["bun-version-file"]).toBe(".bun-version");
     const node = e().find((s) => s.uses?.startsWith("actions/setup-node@"));
-    expect(String(node?.with?.["node-version"])).toBe("22");
+    expect(node?.with?.["node-version-file"]).toBe(".tool-versions");
+    expect(node?.with?.["node-version"]).toBeUndefined();
   });
   test("the Playwright report is uploaded only when a shard failed, under a per-shard name", () => {
     const upload = e().filter((s) => s.uses?.startsWith("actions/upload-artifact@"));
