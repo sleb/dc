@@ -2130,7 +2130,16 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
 describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
   const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex], [contenteditable]";
   const deckOf = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-area='deck']");
-  test("deck renders beside the standalone green in submitting and judging at both densities, aria-hidden, text-free and with no focusable descendants", async () => {
+  const deckProblems = (deck: Element | null): string[] => {
+    if (deck === null) return ["missing deck"];
+    const problems: string[] = [];
+    if (deck.getAttribute("aria-hidden") !== "true") problems.push("aria-hidden");
+    if (deck.textContent !== "") problems.push("text");
+    if (deck.querySelectorAll(FOCUSABLE).length !== 0) problems.push("focusable descendant");
+    if (deck.closest("[aria-hidden='true']") === null) problems.push("outside aria-hidden");
+    return problems;
+  };
+  test("deck renders beside the standalone green in submitting and judging at both densities, aria-hidden, text-free and with no focusable descendants (planted controls fail)", async () => {
     const bases: Array<[string, TableViewOptions]> = [
       ["submitting", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" }],
       ["submitting-hand", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" }],
@@ -2142,9 +2151,20 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
       const green = felt.querySelector("[data-area='green']")!;
       const deck = deckOf(v.container)!;
       expect(deck, `${label} N=${n} deck`).not.toBeNull();
+      expect(deckProblems(deck), `${label} N=${n} deck accessibility`).toEqual([]);
       expect(deck.getAttribute("aria-hidden"), `${label} N=${n} aria-hidden`).toBe("true");
       expect(deck.textContent, `${label} N=${n} text-free`).toBe("");
       expect(deck.querySelectorAll(FOCUSABLE).length, `${label} N=${n} no focusable descendants`).toBe(0);
+      // Planted controls: a deck missing aria-hidden or holding a focusable child fails the same helper.
+      const missingAria = deck.cloneNode(true) as HTMLElement;
+      missingAria.removeAttribute("aria-hidden");
+      expect(deckProblems(missingAria)).toContain("aria-hidden");
+      const focusableChild = deck.cloneNode(true) as HTMLElement;
+      focusableChild.append(document.createElement("button"));
+      expect(deckProblems(focusableChild)).toContain("focusable descendant");
+      const withText = deck.cloneNode(true) as HTMLElement;
+      withText.textContent = "GREEN";
+      expect(deckProblems(withText)).toContain("text");
       expect(felt.querySelectorAll("[data-area='deck']"), `${label} N=${n} one deck`).toHaveLength(1);
       expect(deck.parentElement, `${label} N=${n} sibling of green area`).toBe(green.parentElement);
       expect(before(green, deck), `${label} N=${n} deck after green in DOM order`).toBe(true);
