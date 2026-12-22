@@ -2364,7 +2364,8 @@ describe("round result frame on the felt (#226)", () => {
       await waitFor(() => expect(v.container.querySelector(`[data-result-card="${winId}"]`)).not.toBeNull());
       expect(animateCalls).toBe(0);
       const sparkles = [...v.container.querySelectorAll<HTMLElement>("[data-result-sparkle]")];
-      const L = layout()!;
+      const L = layout()!.full;
+      expect(L.sparklePx, "result layout sparklePx").toBe(6);
       expect(sparkles).toHaveLength(7);
       const COLOURS = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"];
       const seen = new Set<string>();
