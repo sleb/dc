@@ -152,7 +152,7 @@ describe("the Board and Over are strip-only (S2)", () => {
   test("a non-lobby Board with no round omits the round segment; an unseated host reads the same strip", async () => {
     const writing = await render("writing__spectator");
     expect(screen(writing)).toBe("board");
-    expect(strip(writing)).toBe("First to 8 points");
+    expect(strip(writing)).toBe("First to 3 points");
     noList(writing);
     writing.unmount();
     const host = await render("submitting__unseatedHost");

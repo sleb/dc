@@ -189,10 +189,11 @@ export function GameBody({ gameId, slowAfterMs }: { gameId: string; slowAfterMs?
   ) : (
     <Screen id={key}>{null}</Screen>
   );
-  // The standings strip is the table's header (#159, #171, #192): one mount for every live scene (strip only; Over's
-  // ranked list is in the table scene's ResultScene). A view with no live record (loading, departed, unknown) gets none.
-  // #204: the talk trigger shares the strip's row, after it in DOM and Tab order; TalkPicker renders nothing where talk is off.
-  const header = view?.kind === "live" ? (
+  // The standings strip is the table's header (#159, #171, #192): one mount for every non-lobby live scene (strip only;
+  // Over's ranked list is in the table scene's ResultScene; #233: phase LOBBY has no band or header slot). A view with no
+  // live record (loading, departed, unknown) gets none. #204: the talk trigger shares the strip's row, after it in DOM and
+  // Tab order; TalkPicker renders nothing where talk is off.
+  const header = view?.kind === "live" && view.phase !== "LOBBY" ? (
     <div className="flex flex-wrap items-center justify-between gap-x-2">
       <Standings view={view} className="flex-1 min-w-0" />
       <Suspense fallback={null}><TalkPicker key={`${key}:${talkKey}`} /></Suspense>

@@ -114,7 +114,7 @@ export const en = {
   "table.you": "(you)",
   "table.judge": "Judge",
   "table.host": "Host",
-  "table.joined": "Joined",
+  "table.here": "here",
   "table.writing": "Writing",
   "table.writingCount": "Writing {saved} of {target}",
   "table.writingDone": "{done} of {total} done",
