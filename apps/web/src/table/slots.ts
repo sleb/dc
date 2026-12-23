@@ -166,6 +166,26 @@ export const DECK_STEP_PX = 2;
 export const DECK_BOX_PX = { w: DECK_CARD_PX.w + (DECK_BACKS - 1) * DECK_STEP_PX, h: DECK_CARD_PX.h + (DECK_BACKS - 1) * DECK_STEP_PX } as const;
 export const DECK_GAP_PX = 8;
 export const DECK_SHIFT_PX = { full: 10, compact: 0 } as const;
+/** #232: the felt centre label's box (68 by 96 px) and centre as a fraction of the box height; clear of every seat and the deck by at least 2 px at N 3 to 10, every viewer slot and 360/390/480 px. */
+export const LABEL_BOX_PX = { w: 68, h: 96 } as const;
+export const LABEL_TOP = 0.5;
+export type LabelSeat = { status: string };
+export type CentreLabel =
+  | { kind: "lobby"; roomCode: string | null; waiting: boolean }
+  | { kind: "writing"; done: number; total: number };
+/** The decorative centre label for lobby (room code, and a waiting line for non-host viewers) and writing (ready seats of present seats); null in every other base. */
+export function centreLabelOf(base: string, seats: readonly LabelSeat[], roomCode: string | null, viewerIsHost: boolean): CentreLabel | null {
+  if (base === "lobby") return { kind: "lobby", roomCode, waiting: !viewerIsHost };
+  if (base !== "writing") return null;
+  let done = 0;
+  let total = 0;
+  for (const seat of seats) {
+    if (seat.status === "left" || seat.status === "removed") continue;
+    total++;
+    if (seat.status === "ready") done++;
+  }
+  return { kind: "writing", done, total };
+}
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
 export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
 export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;

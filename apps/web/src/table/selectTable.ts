@@ -65,6 +65,10 @@ export type TableModel = {
   result: ResultModel;
   /** #226: public player names by id for the felt result owner caption (`players[].name`), never card text or private fields. */
   names: Record<string, string>;
+  /** #232: the room code from `you.roomCode` or `host.roomCode` only; null for a broadcast spectator. */
+  roomCode: string | null;
+  /** #232: whether the viewer is the host (audience host or a host seat), for the lobby label's waiting line. */
+  viewerIsHost: boolean;
 };
 
 const baseOf = (phase: string, roundPhase: string | undefined): Base =>
@@ -125,11 +129,14 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     .sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
   const result: ResultModel = { ended, winnerId, winnerName: rows.find((r) => r.id === winnerId)?.name ?? null, rows };
   const names: Record<string, string> = Object.fromEntries(view.players.map((p) => [p.id, p.name]));
+  // #232: the room code is public (the viewer's own or the host panel's); a broadcast spectator has neither.
+  const roomCode = view.audience === "player" ? view.you.roomCode : view.audience === "host" ? view.host.roomCode : null;
+  const viewerIsHost = view.audience === "host" || seats.some((s) => s.isViewer && s.isHost);
   return {
     base, layers, seats, viewerSlot: viewerSlotOf(view), n, judgeId,
     target: view.target, resolved: view.resolved,
     round: view.round === null ? null : { number: view.round.number, phase: view.round.phase },
-    green: view.round?.green ?? null, pool, ended, result, names,
+    green: view.round?.green ?? null, pool, ended, result, names, roomCode, viewerIsHost,
   };
 }
 

@@ -2334,7 +2334,7 @@ describe("felt centre label (#232, L4/L5)", () => {
       for (const required of ['aria-hidden="true"', "text-tile", "font-mono", "uppercase"]) if (!tag.includes(required)) p.push(`missing ${required}`);
       if (/shadow|drop-shadow/.test(tag)) p.push("shadow");
       const next = text.indexOf('data-area="green"', at);
-      const block = text.slice(at, next > at ? next : text.length);
+      const block = text.slice(at, next > at ? next : text.length).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
       if (/#[0-9a-f]{3,8}\b/i.test(block)) p.push("raw hex");
       for (const key of ['t("lobby.waiting")', 't("table.writing")', 't("table.writingDone"']) {
         if (!block.includes(key)) p.push(`missing ${key}`);
@@ -2343,8 +2343,8 @@ describe("felt centre label (#232, L4/L5)", () => {
     };
     expect(guard(source)).toEqual([]);
     expect(guard(source.replace("text-tile", "text-danger"))).toContain("missing text-tile");
-    expect(guard(source.replace('aria-hidden="true"', ""))).toContain('missing aria-hidden="true"');
-    expect(guard(source.replace("font-mono uppercase", "font-mono uppercase shadow-lg"))).toContain("shadow");
+    expect(guard(source.replace('data-label={label.kind} aria-hidden="true"', "data-label={label.kind}"))).toContain('missing aria-hidden="true"');
+    expect(guard(source.replace("font-bold uppercase", "font-bold uppercase shadow-lg"))).toContain("shadow");
     expect(guard(source.replace("text-tile", "text-[#fff]"))).toEqual(expect.arrayContaining(["missing text-tile", "raw hex"]));
     expect(guard(source.replace(/t\("lobby\.waiting"\)/g, 't("table.players")'))).toContain('missing t("lobby.waiting")');
   });

@@ -117,6 +117,7 @@ export const en = {
   "table.joined": "Joined",
   "table.writing": "Writing",
   "table.writingCount": "Writing {saved} of {target}",
+  "table.writingDone": "{done} of {total} done",
   "table.finished": "Finished writing",
   "table.meterName": "{name}: cards written",
   "table.judging": "Judging",

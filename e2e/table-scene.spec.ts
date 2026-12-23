@@ -326,8 +326,11 @@ for (const n of [3, 6, 10] as const) {
       await scan(viewer, `centre label ${phase} N=${n} at 390x844`);
     };
     await expectPlayers(viewer, joined);
+    await expectPlayers(page, joined);
     await check("lobby", "lobby");
-    await page.getByRole("button", { name: "Start game" }).click();
+    const start = page.getByRole("button", { name: "Start game" });
+    await expect(start).toBeEnabled({ timeout: 30_000 });
+    await start.click();
     await check("writing", "write");
   });
 }

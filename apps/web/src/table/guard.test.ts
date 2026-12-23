@@ -20,7 +20,7 @@ const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /myVotes/, /powerUsage/, /cardsLeft/,
 const YOUR_SUBMISSION = /yourSubmission/;
 // #232: the room code is public (the viewer's own `you.roomCode` or the host panel's `host.roomCode`), read only by
 // selectTable.ts, which projects it into the model; a planted read in any other table file is caught.
-const ROOM_CODE = /\.roomCode\b/;
+const ROOM_CODE = /\.(?:you|host)\??\.roomCode\b/;
 const OWN_CARD_ID = /yourSubmission\??\.cardId\b/g;
 const leaksOwnSubmission = (text: string, file: string): boolean => {
   if (file !== "selectTable.ts") return YOUR_SUBMISSION.test(text);
