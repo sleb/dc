@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { renderGame } from "../../test/game";
@@ -11,6 +12,7 @@ import { TEXT_LIMITS, ViewDocLooseSchema, type GameViewLoose, type ViewDocLoose 
 import { parsed, roundDoc } from "../../test/fixtures";
 import { GameBody } from "../screens/Game";
 import { RESULT_TOAST_MS } from "../screens/ResultPanel";
+import { t } from "../i18n/t";
 import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
@@ -2224,6 +2226,127 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
     await waitFor(() => expect(deckOf(v.container), "deck restored on the newer view").not.toBeNull());
     expect(v.container.querySelector("[data-area='green'] [data-felt-green]"), "standalone green restored").not.toBeNull();
     v.unmount();
+  });
+});
+
+// #232 (LLD 7 section 7.1a, Scenes lobby/writing): the decorative aria-hidden felt centre label. Lobby shows the room code
+// plus lobby.waiting for non-host viewers and the room code alone for the host; writing shows "Writing" and "N of M done"
+// from status/progress only, counting present seats with status ready as done; the label is present only in lobby/writing,
+// holds no focusable descendant or tab stop, and no deck renders in lobby/writing. Planted missing-aria-hidden,
+// focusable-child and stale-count controls fail the same helper; the styling guard pins text-tile and no shadow/new CSS.
+describe("felt centre label (#232, L4/L5)", () => {
+  const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+  const labelOf = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-area='label']");
+  const tableFocusable = (c: HTMLElement): Element[] => [...c.querySelectorAll("[data-felt], ol[aria-label='Seats at the table']")]
+    .flatMap((el) => [...el.querySelectorAll(FOCUSABLE)]);
+  type Want = { room?: string | null; waiting?: boolean; title?: boolean; count?: string };
+  const problems = (label: Element | null, want: Want): string[] => {
+    if (label === null) return ["missing"];
+    const out: string[] = [];
+    if (label.getAttribute("aria-hidden") !== "true") out.push("aria-hidden");
+    if (label.closest("[aria-hidden='true']") === null) out.push("outside aria-hidden");
+    if (label.querySelectorAll(FOCUSABLE).length !== 0) out.push("focusable descendant");
+    if (want.room !== undefined) {
+      const room = label.querySelector("[data-label-room]")?.textContent ?? null;
+      if (room !== want.room) out.push(`room ${room}`);
+    }
+    if (want.waiting !== undefined) {
+      const waiting = label.querySelector("[data-label-waiting]")?.textContent ?? null;
+      if (want.waiting ? waiting !== t("lobby.waiting") : waiting !== null) out.push(`waiting ${waiting}`);
+    }
+    if (want.title === true && (label.querySelector("[data-label-title]")?.textContent ?? null) !== t("table.writing")) out.push("title");
+    if (want.count !== undefined && (label.querySelector("[data-label-count]")?.textContent ?? null) !== want.count) out.push(`count ${label.querySelector("[data-label-count]")?.textContent ?? null}`);
+    return out;
+  };
+  test("lobby shows the room code and lobby.waiting for a non-host viewer, the room code alone for the host, with no deck or tab stop; planted controls fail", async () => {
+    const v = await scene({ n: 4, phase: "LOBBY" });
+    const label = labelOf(v.container);
+    expect(problems(label, { room: "BCDF", waiting: true })).toEqual([]);
+    expect(label!.textContent, "non-host lobby text").toContain("BCDF");
+    expect(label!.textContent, "non-host lobby waiting line").toContain(t("lobby.waiting"));
+    expect(v.container.querySelector("[data-area='deck']")).toBeNull();
+    expect(tableFocusable(v.container), "table has no focusable element").toEqual([]);
+    // Planted controls: missing aria-hidden, a focusable child and a stale/absent room fail the same helper.
+    const missingAria = label!.cloneNode(true) as HTMLElement;
+    missingAria.removeAttribute("aria-hidden");
+    expect(problems(missingAria, { room: "BCDF", waiting: true })).toContain("aria-hidden");
+    const focusable = label!.cloneNode(true) as HTMLElement;
+    focusable.append(document.createElement("button"));
+    expect(problems(focusable, { room: "BCDF", waiting: true })).toContain("focusable descendant");
+    expect(problems(label, { room: "KQBD", waiting: true })).toContain("room BCDF");
+    v.unmount();
+
+    for (const [o, fixture] of [
+      [{ n: 4, phase: "LOBBY", viewerIndex: 0 }, "seated host"],
+      [{ n: 4, phase: "LOBBY", audience: "host" }, "unseated host"],
+    ] as const) {
+      const host = await scene(o);
+      expect(problems(labelOf(host.container), { room: "BCDF", waiting: false }), fixture).toEqual([]);
+      expect(labelOf(host.container)!.textContent, fixture).toContain("BCDF");
+      expect(labelOf(host.container)!.textContent, fixture).not.toContain(t("lobby.waiting"));
+      host.unmount();
+    }
+  });
+  test("writing shows Writing and N of M done from status only, updates as a seat becomes ready, excludes departed seats and ignores progress; planted stale count fails", async () => {
+    const v = await scene({ n: 5, phase: "WRITING", ready: [0], departed: [3], readyKeepsProgress: true });
+    const label = labelOf(v.container);
+    expect(problems(label, { title: true, count: "1 of 4 done" })).toEqual([]);
+    expect(label!.textContent).toContain(t("table.writing"));
+    expect(label!.textContent).toContain("1 of 4 done");
+    expect(v.container.querySelector("[data-area='deck']")).toBeNull();
+    expect(tableFocusable(v.container), "table has no focusable element").toEqual([]);
+    // Seat 4 has progress saved 10 of 10 but status writing: progress never decides done. Seats 0-2 ready: 3 of 4 done.
+    const next = tableView({ n: 5, phase: "WRITING", ready: [0, 1, 2], departed: [3], saved: { 4: 10 }, readyKeepsProgress: true });
+    await v.push({ ...next, version: 10, view: { ...next.view!, version: 10 } } as ViewDocLoose);
+    expect(problems(labelOf(v.container), { title: true, count: "3 of 4 done" })).toEqual([]);
+    // Planted stale-count control: the old copy fails the same predicate.
+    const stale = labelOf(v.container)!.cloneNode(true) as HTMLElement;
+    stale.querySelector("[data-label-count]")!.textContent = "1 of 4 done";
+    expect(problems(stale, { title: true, count: "3 of 4 done" })).toContain("count 1 of 4 done");
+    v.unmount();
+  });
+  test("the centre label is absent in submitting, judging and over; no deck renders in lobby or writing", async () => {
+    for (const [label, o] of [
+      ["submitting", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" }],
+      ["judging", { n: 4, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1] }],
+      ["over", { n: 4, phase: "FINISHED" }],
+    ] as Array<[string, TableViewOptions]>) {
+      const v = await scene(o);
+      expect(labelOf(v.container), `${label} has no label`).toBeNull();
+      v.unmount();
+    }
+    for (const o of [{ n: 4, phase: "LOBBY" }, { n: 4, phase: "WRITING" }] as TableViewOptions[]) {
+      const v = await scene(o);
+      expect(labelOf(v.container), `${o.phase} label present`).not.toBeNull();
+      expect(v.container.querySelector("[data-area='deck']"), `${o.phase} has no deck`).toBeNull();
+      v.unmount();
+    }
+  });
+  test("styling uses existing text-tile and existing text classes only, no shadow, raw hex or new CSS; planted broken classes fail", () => {
+    const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
+    const guard = (text: string): string[] => {
+      const p: string[] = [];
+      const at = text.indexOf('data-area="label"');
+      if (at < 0) return ["missing label"];
+      const start = text.lastIndexOf("<", at);
+      const end = text.indexOf(">", at);
+      const tag = start < 0 || end < 0 ? "" : text.slice(start, end + 1);
+      for (const required of ['aria-hidden="true"', "text-tile", "font-mono", "uppercase"]) if (!tag.includes(required)) p.push(`missing ${required}`);
+      if (/shadow|drop-shadow/.test(tag)) p.push("shadow");
+      const next = text.indexOf('data-area="green"', at);
+      const block = text.slice(at, next > at ? next : text.length);
+      if (/#[0-9a-f]{3,8}\b/i.test(block)) p.push("raw hex");
+      for (const key of ['t("lobby.waiting")', 't("table.writing")', 't("table.writingDone"']) {
+        if (!block.includes(key)) p.push(`missing ${key}`);
+      }
+      return [...new Set(p)];
+    };
+    expect(guard(source)).toEqual([]);
+    expect(guard(source.replace("text-tile", "text-danger"))).toContain("missing text-tile");
+    expect(guard(source.replace('aria-hidden="true"', ""))).toContain('missing aria-hidden="true"');
+    expect(guard(source.replace("font-mono uppercase", "font-mono uppercase shadow-lg"))).toContain("shadow");
+    expect(guard(source.replace("text-tile", "text-[#fff]"))).toEqual(expect.arrayContaining(["missing text-tile", "raw hex"]));
+    expect(guard(source.replace(/t\("lobby\.waiting"\)/g, 't("table.players")'))).toContain('missing t("lobby.waiting")');
   });
 });
 

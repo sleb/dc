@@ -629,6 +629,91 @@ describe("felt green card deck geometry (#231, V4)", () => {
   });
 });
 
+// #232 (LLD 7 section 7.1a, Scenes lobby/writing): the pure centre label model and its geometry. Only lobby and writing
+// have a label; the writing count is present seats with status `ready`, never `progress`; the label box is centred in the
+// felt and at least 2 px clear of every seat, the deck and the box edges at N 3 to 10, every viewer slot and 360/390/480.
+describe("felt centre label model (#232, L1)", () => {
+  type Label = { kind: "lobby"; roomCode: string | null; waiting: boolean } | { kind: "writing"; done: number; total: number };
+  type Fn = (base: string, seats: readonly { status: string; progress?: unknown }[], roomCode: string | null, viewerIsHost: boolean) => Label | null;
+  const fn = (): Fn => {
+    const f = (slotsModule as unknown as { centreLabelOf?: Fn }).centreLabelOf;
+    expect(f, "centreLabelOf exported from slots.ts").toBeDefined();
+    return f!;
+  };
+  const seats = (...statuses: string[]) => statuses.map((status) => ({ status }));
+  test("only lobby and writing have a centre label; the lobby wait line is for non-host viewers only", () => {
+    const f = fn();
+    for (const base of ["submitting", "judging", "over"]) expect(f(base, seats("writing"), "BCDF", false)).toBeNull();
+    expect(f("lobby", seats("active"), "BCDF", false)).toEqual({ kind: "lobby", roomCode: "BCDF", waiting: true });
+    expect(f("lobby", seats("active"), "BCDF", true)).toEqual({ kind: "lobby", roomCode: "BCDF", waiting: false });
+    expect(f("lobby", seats("active"), null, false)).toEqual({ kind: "lobby", roomCode: null, waiting: true });
+  });
+  test("writing counts present seats only (left/removed excluded), done = status ready, progress never decides done", () => {
+    const f = fn();
+    expect(f("writing", seats("writing", "ready", "writing", "left", "removed"), "BCDF", false)).toEqual({ kind: "writing", done: 1, total: 3 });
+    const withProgress = [
+      { status: "writing", progress: { saved: { red: 10, green: 0 }, target: { red: 10, green: 0 } } },
+      { status: "ready", progress: { saved: { red: 0, green: 0 }, target: { red: 10, green: 0 } } },
+      { status: "writing", progress: null },
+    ];
+    expect(f("writing", withProgress, "BCDF", false)).toEqual({ kind: "writing", done: 1, total: 3 });
+    expect(f("writing", seats(), "BCDF", false)).toEqual({ kind: "writing", done: 0, total: 0 });
+  });
+});
+
+describe("felt centre label geometry (#232, L2)", () => {
+  type R = { x0: number; y0: number; x1: number; y1: number };
+  type C = { LABEL_BOX_PX?: { w: number; h: number }; LABEL_TOP?: number };
+  const constants = () => {
+    const m = slotsModule as unknown as C;
+    expect(m.LABEL_BOX_PX, "LABEL_BOX_PX exported from slots.ts").toEqual({ w: 68, h: 96 });
+    expect(m.LABEL_TOP, "LABEL_TOP exported from slots.ts").toBe(0.5);
+    return { box: m.LABEL_BOX_PX!, top: m.LABEL_TOP! };
+  };
+  const around = (cx: number, cy: number, w: number, h: number): R => ({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 });
+  const gap = (a: R, b: R) => Math.max(b.x0 - a.x1, a.x0 - b.x1, b.y0 - a.y1, a.y0 - b.y1);
+  const seatR = (density: Density, n: number, viewer: number, k: number, side: number): R => {
+    const p = layoutFor(n, viewer)[k]!;
+    const w = density === "compact" ? SEAT_COMPACT_PX.w : Math.min(SEAT_PX.w, SEAT_FRACTION * side);
+    const h = density === "compact" ? SEAT_COMPACT_PX.h : SEAT_PX.h;
+    return around((p.x / 100) * side, (p.y / 100) * side, w, h);
+  };
+  const deckR = (D: DeckConsts, density: Density, side: number): R => {
+    const g = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+    return around(side / 2 + g.w / 2 + D.DECK_GAP_PX + D.DECK_BOX_PX.w / 2, GREEN_TOP[density] * side + D.DECK_SHIFT_PX[density], D.DECK_BOX_PX.w, D.DECK_BOX_PX.h);
+  };
+  const problems = (labelOf: (side: number) => R): string[] => {
+    const D = deckConstants();
+    const out: string[] = [];
+    for (const side of [360, 390, 480]) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const density = densityFor(n);
+      const tag = `side ${side} N=${n} viewer ${viewer}`;
+      const label = labelOf(side);
+      const deck = deckR(D, density, side);
+      const seats = Array.from({ length: n }, (_, k) => seatR(density, n, viewer, k, side));
+      const edge = Math.min(label.x0, label.y0, side - label.x1, side - label.y1);
+      if (edge < 2 - 1e-9) out.push(`${tag} label box clearance ${edge.toFixed(2)}`);
+      if (Math.abs((label.x0 + label.x1) / 2 - side / 2) > 0.01 || Math.abs((label.y0 + label.y1) / 2 - side / 2) > 0.01) out.push(`${tag} off-centre`);
+      if (gap(label, deck) < 2 - 1e-9) out.push(`${tag} label overlaps deck`);
+      for (const [i, seat] of seats.entries()) if (gap(label, seat) < 2 - 1e-9) out.push(`${tag} label overlaps seat ${i}`);
+    }
+    return [...new Set(out)];
+  };
+  test("the label box is centred and at least 2 px clear of every seat, the deck and the box edges for N 3-10, every viewer slot and 360/390/480 px", () => {
+    const { box, top } = constants();
+    expect(problems((side) => around(side / 2, top * side, box.w, box.h))).toEqual([]);
+  });
+  test("planted controls fail: a label over a seat, over the deck, outside the box and off-centre", () => {
+    const { box, top } = constants();
+    const real = (side: number) => around(side / 2, top * side, box.w, box.h);
+    expect(problems((side) => around(side / 2, top * side, 240, box.h)).some((p) => p.includes("overlaps seat"))).toBe(true);
+    expect(problems((side) => around(side / 2, top * side, 92, box.h)).some((p) => p.includes("overlaps deck"))).toBe(true);
+    expect(problems((side) => around(side / 2, 0.1 * side, box.w, box.h)).some((p) => p.includes("box clearance"))).toBe(true);
+    expect(problems((side) => around(side / 2 - 10, top * side, box.w, box.h)).some((p) => p.includes("off-centre"))).toBe(true);
+    expect(problems(real)).toEqual([]);
+  });
+});
+
 // #197 (LLD 7 section 7.1a): face-up felt pool cards are text-free red shapes; the pool/green/box geometry stays pinned.
 describe("face-up pool cards source guard and geometry pin (#197)", () => {
   // Composed rather than spelled literally so Tailwind's scanner does not emit dead utility rules into the entry CSS (#197 review).

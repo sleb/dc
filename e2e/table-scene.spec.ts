@@ -253,6 +253,85 @@ test("felt surface renders the felt tokens at 390x844 for N=3, 6 and 10 in light
   await check(10);
 });
 
+// #232 (LLD 7 section 7.1a, Scenes lobby/writing): at 390x844 with 3, 6 and 10 seats the aria-hidden decorative centre
+// label [data-area="label"] is visible and clear of every seat in both lobby and writing, no deck renders, the whole table
+// (felt plus seat list) has zero tab stops, and axe passes in light and dark with viewport screenshots attached.
+for (const n of [3, 6, 10] as const) {
+  test(`#232 felt centre label at 390x844 with ${n} seats in lobby and writing`, async ({ page, device }, testInfo) => {
+    onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
+    test.slow();
+    test.setTimeout(240_000);
+    await signInAsHost(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const game = await createGame(page, "Maya", { target: 2 });
+    const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+    const joined = ["Maya"];
+    let viewer = page;
+    for (const name of names.slice(0, n - 1)) {
+      const p = await device();
+      await p.setViewportSize({ width: 390, height: 844 });
+      await joinByCode(p, game.code, name);
+      joined.push(name);
+      viewer = p;
+    }
+    const check = async (phase: "lobby" | "writing", screen: string) => {
+      await expect(viewer.locator(`[data-screen="${screen}"]`)).toBeVisible({ timeout: 30_000 });
+      const label = viewer.locator("[data-area='label']");
+      await expect(label, `${phase} N=${n} label`).toBeVisible();
+      await expect(label, `${phase} N=${n} aria-hidden`).toHaveAttribute("aria-hidden", "true");
+      expect(await viewer.locator("[data-area='deck']").count(), `${phase} N=${n} deck absent`).toBe(0);
+      const read = await viewer.evaluate(() => {
+        const box = (el: Element | null) => {
+          if (el === null) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        const labelEl = document.querySelector("[data-area='label']");
+        const felt = document.querySelector("[data-felt]");
+        const seatList = document.querySelector("ol[aria-label='Seats at the table']");
+        const focusable = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+        const table = [felt, seatList];
+        return {
+          label: box(labelEl),
+          felt: box(felt),
+          seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map((el) => box(el)!),
+          focusable: table.reduce((count, el) => count + (el === null ? 0 : el.querySelectorAll(focusable).length), 0),
+          text: labelEl?.textContent ?? null,
+          parentHidden: labelEl?.closest("[aria-hidden='true']") !== null,
+        };
+      });
+      expect(read.label, `${phase} N=${n} label box`).not.toBeNull();
+      expect(read.felt, `${phase} N=${n} felt box`).not.toBeNull();
+      expect(read.label!.left, `${phase} N=${n} label inside felt left`).toBeGreaterThanOrEqual(read.felt!.left - 0.5);
+      expect(read.label!.top, `${phase} N=${n} label inside felt top`).toBeGreaterThanOrEqual(read.felt!.top - 0.5);
+      expect(read.label!.right, `${phase} N=${n} label inside felt right`).toBeLessThanOrEqual(read.felt!.right + 0.5);
+      expect(read.label!.bottom, `${phase} N=${n} label inside felt bottom`).toBeLessThanOrEqual(read.felt!.bottom + 0.5);
+      expect(read.parentHidden, `${phase} N=${n} inside aria-hidden felt`).toBe(true);
+      expect(read.focusable, `${phase} N=${n} table focusable`).toBe(0);
+      expect(read.seats.length, `${phase} N=${n} seats`).toBe(n);
+      for (const [i, seat] of read.seats.entries()) {
+        const overlap = read.label!.left < seat.right - 0.5 && seat.left < read.label!.right - 0.5 && read.label!.top < seat.bottom - 0.5 && seat.top < read.label!.bottom - 0.5;
+        expect(overlap, `${phase} N=${n} label overlaps seat ${i}`).toBe(false);
+      }
+      if (phase === "lobby") {
+        expect(read.text, `lobby N=${n} room code`).toContain(game.code);
+        expect(read.text, `lobby N=${n} waiting line`).toContain("Waiting for the host to start.");
+      } else {
+        expect(read.text, `writing N=${n} title`).toContain("Writing");
+        expect(read.text, `writing N=${n} count`).toContain(`0 of ${n} done`);
+      }
+      const shot = testInfo.outputPath(`centre-label-${phase}-${n}-390x844.png`);
+      await viewer.screenshot({ path: shot });
+      await testInfo.attach(`centre label ${phase} N=${n} at 390x844`, { path: shot, contentType: "image/png" });
+      await scan(viewer, `centre label ${phase} N=${n} at 390x844`);
+    };
+    await expectPlayers(viewer, joined);
+    await check("lobby", "lobby");
+    await page.getByRole("button", { name: "Start game" }).click();
+    await check("writing", "write");
+  });
+}
+
 // #210 (LLD 7 sections 7.1a, 9.1, 11.3): the felt's rim, stripe and shadow at 390x844 in light, dark and paused. The shots are
 // attached for the human eye check (no pixel diff, ruling Q4a); the test asserts the surface draws a stripe and a shadow, and
 // that nothing overflows horizontally. The pause is the surface's `opacity-50` (the real pause is walked by table-a11y).
