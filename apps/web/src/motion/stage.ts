@@ -1,12 +1,12 @@
-// The stage (LLD 7 section 7.1a, Timing and Skip; #163, #192, #199): turns a plan into Web Animations on the DOM that React has
+// The stage (LLD 7 section 7.1a, Timing and Skip; #163, #192, #199, #231): turns a plan into Web Animations on the DOM that React has
 // already rendered in its end state. In-place motions (fades, the writing meter, the seat glide, the winner lift, owner naming
 // and the score tick's scale) tween an element from its previous look to its final one; deal flights, the green flip, reveal flips and the
 // winner coloured sparkle burst (#226: 7 6 px pixels with no text node; the decorative +1 lives on the Seat result state) are
-// faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final places, so a tap never lands on a moving target. #199 deal flights start as the 24x36 px borderless solid-red face-down back
-// centred in the measured green area (or the above-card fallback) and grow transform-only to cover the measured hand-card box;
-// the scaled node carries `bg-card-red` with no border/rounded classes (Q2 amended in review, so end-scale distortion is gone),
-// and because nodes are created at plan start with `fill: "backwards"`, they sit small over the green area through the ~650 ms
-// from plan start (250 ms scene fade + 400 ms green flip; visible from plan start, 250 ms before the flip starts; Q3 accepted).
+// faceless, text-free shapes on the `aria-hidden` layer, drawn above boxes that are already in their final places, so a tap never lands on a moving target. #199/#231 deal flights start as the 24x36 px borderless solid-red face-down back
+// centred in the measured deck box (above-card fallback when the deck is missing or has no shown box) and grow transform-only to
+// cover the measured hand-card box; the scaled node carries `bg-card-red` with no border/rounded classes (Q2 amended in review, so
+// end-scale distortion is gone), and because nodes are created at plan start with `fill: "backwards"`, they sit small over the
+// deck through the ~650 ms from plan start (250 ms scene fade + 400 ms green flip; visible from plan start, 250 ms before the flip starts; Q3 accepted).
 // Every tween uses `fill: "backwards"` and an absolute delay (the step offset plus the motion's own), so a cancelled or finished
 // animation always leaves the element as React drew it. `finish()` is a cancel. `animate` and `rect` are injected: happy-dom
 // has neither WAAPI nor layout. This file rides the lazy `stage` chunk and reuses existing class tokens, so it adds nothing to the entry.

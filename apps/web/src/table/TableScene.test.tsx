@@ -2128,8 +2128,11 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
 // included), hides with it while the result frame is drawn, and is absent in lobby, writing and over. It is aria-hidden,
 // text-free and holds no focusable descendant, and the table holds no focusable element.
 describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
-  const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex], [contenteditable]";
+  // The hand-fold table definition: the whole table is the felt plus the seat list, and a focusable in either is a tab stop.
+  const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
   const deckOf = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-area='deck']");
+  const tableFocusable = (c: HTMLElement): Element[] => [...c.querySelectorAll("[data-felt], ol[aria-label='Seats at the table']")]
+    .flatMap((el) => [...el.querySelectorAll(FOCUSABLE)]);
   const deckProblems = (deck: Element | null): string[] => {
     if (deck === null) return ["missing deck"];
     const problems: string[] = [];
@@ -2142,11 +2145,11 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
   test("deck renders beside the standalone green in submitting and judging at both densities, aria-hidden, text-free and with no focusable descendants (planted controls fail)", async () => {
     const bases: Array<[string, TableViewOptions]> = [
       ["submitting", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" }],
-      ["submitting-hand", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" }],
       ["judging", { n: 4, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 1], green: "Sticky" }],
     ];
     for (const [label, base] of bases) for (const n of [4, 6]) {
       const v = await scene({ ...base, n });
+      await waitFor(() => expect(deckOf(v.container), `${label} N=${n} deck`).not.toBeNull());
       const felt = v.container.querySelector("[data-felt]")!;
       const green = felt.querySelector("[data-area='green']")!;
       const deck = deckOf(v.container)!;
@@ -2169,7 +2172,26 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
       expect(deck.parentElement, `${label} N=${n} sibling of green area`).toBe(green.parentElement);
       expect(before(green, deck), `${label} N=${n} deck after green in DOM order`).toBe(true);
       expect(deck.closest("[aria-hidden='true']"), `${label} N=${n} inside the aria-hidden felt`).not.toBeNull();
-      expect(v.container.querySelectorAll(`[data-felt] ${FOCUSABLE.replaceAll(", ", ", [data-felt] ")}`).length, `${label} N=${n} table has no focusable element`).toBe(0);
+      expect(tableFocusable(v.container), `${label} N=${n} table has no focusable element`).toEqual([]);
+      // Planted control: a focusable added to the seat list is caught by the same whole-table predicate.
+      const seatList = v.container.querySelector("ol[aria-label='Seats at the table']")!;
+      const plantedButton = document.createElement("button");
+      seatList.append(plantedButton);
+      expect(tableFocusable(v.container), `${label} N=${n} planted seat-list focusable`).toContain(plantedButton);
+      plantedButton.remove();
+      expect(tableFocusable(v.container), `${label} N=${n} table clean after removing the planted button`).toEqual([]);
+      v.unmount();
+    }
+  });
+  test("deck renders beside the green on the viewer's Hand screen at both densities", async () => {
+    for (const n of [4, 6]) {
+      const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
+      await v.push(tableView({ n, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" }));
+      expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen"), `N=${n} screen`).toBe("hand");
+      await waitFor(() => expect(deckOf(v.container), `N=${n} hand deck`).not.toBeNull());
+      expect(deckProblems(deckOf(v.container)), `N=${n} hand deck accessibility`).toEqual([]);
+      expect(v.container.querySelector("[data-area='green'] [data-felt-green]"), `N=${n} hand green`).not.toBeNull();
+      expect(tableFocusable(v.container), `N=${n} hand table has no focusable element`).toEqual([]);
       v.unmount();
     }
   });
@@ -2182,7 +2204,7 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
     const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
     const round = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], green: "Sticky" });
     await v.push(round);
-    expect(deckOf(v.container), "deck before the result").not.toBeNull();
+    await waitFor(() => expect(deckOf(v.container), "deck before the result").not.toBeNull());
     expect(v.container.querySelector("[data-area='green'] [data-felt-green]"), "standalone green before the result").not.toBeNull();
     await act(async () => {
       v.f.listener("rounds").next(snap(roundDoc(1, {
@@ -2199,7 +2221,7 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
     const next = tableView({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", played: [], green: "Fresh green" });
     await v.push({ ...next, version: 11, view: { ...next.view!, version: 11 } } as ViewDocLoose);
     await waitFor(() => expect(v.container.querySelector("[data-result-card]")).toBeNull());
-    expect(deckOf(v.container), "deck restored on the newer view").not.toBeNull();
+    await waitFor(() => expect(deckOf(v.container), "deck restored on the newer view").not.toBeNull());
     expect(v.container.querySelector("[data-area='green'] [data-felt-green]"), "standalone green restored").not.toBeNull();
     v.unmount();
   });

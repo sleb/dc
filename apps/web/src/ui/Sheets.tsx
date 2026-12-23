@@ -5,7 +5,8 @@ import { t } from "../i18n/t";
 import { useStore } from "../lib/store";
 import { uiStore } from "../lib/uiStore";
 import { CopyButton } from "./CopyButton";
-import { Button, Dialog, Note } from "./kit";
+import { Dialog } from "./dialog";
+import { Button, Note } from "./kit";
 
 // The close/read helpers live in this lazy chunk so the entry keeps only the shared store and openSheet (LLD 7 section 10.1).
 const closeSheet = (): void => uiStore.set({ sheet: null });
@@ -85,6 +86,7 @@ export { DepartureNotice } from "../screens/DepartureNotice";
 export { NeedsLink } from "../screens/NeedsLink";
 export { PasteLink } from "../screens/PasteLink";
 export { TalkBubbles } from "../table/TalkBubbles";
+export { Confirm, Dialog } from "./dialog";
 export { ResultFrame } from "../table/ResultFrame";
 export { feltGreenRadius, RESULT_SPARKLES, type ResultSparkleColour } from "../table/resultLayout";
 export { ResultScene } from "../table/ResultScene";

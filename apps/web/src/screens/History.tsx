@@ -7,7 +7,8 @@ import { Link, Redirect } from "wouter";
 import { GameContext, useGame, useGameSession } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
-import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
+import { Button, Loading, Note, Screen, Title } from "../ui/kit";
+import { Confirm } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { useOpenSession } from "./useOpenSession";
 

@@ -8,7 +8,8 @@ import { readReduceMotion, setReduceMotion, subscribeReduceMotion } from "../lib
 import { applyTheme, readTheme, type ThemeChoice } from "../lib/theme";
 import { AnnounceContext, ClearContext, useAnnouncer } from "../ui/announce";
 import { CopyButton } from "../ui/CopyButton";
-import { Button, Confirm, Loading, Note, Screen, Title } from "../ui/kit";
+import { Button, Loading, Note, Screen, Title } from "../ui/kit";
+import { Confirm } from "../ui/Sheets";
 import { LiveRegion } from "../ui/LiveRegion";
 import { usePersonalLink } from "../ui/Sheets";
 import { Standings } from "./standings";

@@ -110,10 +110,10 @@ describe("stage flights (MO13, MO10)", () => {
   });
 });
 
-// #199 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the face-down pool card's 24x36
-// back centred in the measured green area (or the existing above-card fallback), then grows transform-only to cover the
-// measured [data-card-id] hand-card box. Review amendment to Q2: the scaled node is borderless/radius-free with the solid
-// bg-card-red fill, so non-uniform end scale cannot distort a border or corner radius.
+// #199/#231 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the face-down pool card's
+// 24x36 back centred in the measured deck box (above-card fallback when the deck is missing or has no shown box), then grows
+// transform-only to cover the measured [data-card-id] hand-card box. Review amendment to Q2: the scaled node is
+// borderless/radius-free with the solid bg-card-red fill, so non-uniform end scale cannot distort a border or corner radius.
 describe("deal flights start as pool-card backs and grow to hand cards (#199)", () => {
   const DEAL_BACK = { w: 24, h: 36 };
   const DEAL_CLASSES = ["bg-card-red"];

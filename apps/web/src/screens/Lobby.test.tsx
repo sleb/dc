@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
-import { act, fireEvent, within } from "@testing-library/react";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
@@ -132,9 +132,11 @@ describe("Lobby", () => {
     expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
     await press(v, "Remove Name1");
     expect(v.sent()).toEqual([]);
-    await press(v, "Cancel");
+    await waitFor(() => expect(v.getByRole("dialog")).toBeDefined());
+    await click(within(v.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     await press(v, "Remove Name1");
-    await press(v, "Remove");
+    await waitFor(() => expect(v.getByRole("dialog")).toBeDefined());
+    await click(within(v.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(v.sent()).toEqual([["removePlayer", { playerId: "p_aaaaaaab" }]]);
     await v.reply(rejection("NOT_FOUND"));
     expect(v.getByRole("alert").textContent).toBe("That player is no longer in the game.");

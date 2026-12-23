@@ -987,7 +987,8 @@ test("#231 felt green card edge and face-down deck at 390x844 N=4 and N=6 in lig
         document.body.append(probe);
         const tokenRgb = getComputedStyle(probe).borderTopColor;
         probe.remove();
-        const focusable = "button, a[href], input, select, textarea, [tabindex], [contenteditable]";
+        const focusable = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+        const table = [document.querySelector("[data-felt]"), document.querySelector("ol[aria-label='Seats at the table']")];
         return {
           edge: style === null ? null : { width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor, tokenHex, tokenRgb },
           deck: box(deck),
@@ -998,7 +999,7 @@ test("#231 felt green card edge and face-down deck at 390x844 N=4 and N=6 in lig
           felt: box(felt),
           pool: box(pool),
           seats: seats.map((s) => box(s)!),
-          tableFocusable: document.querySelectorAll(`[data-table-scene] [data-felt] ${focusable.replaceAll(", ", ", [data-table-scene] [data-felt] ")}`).length,
+          tableFocusable: table.reduce((count, el) => count + (el === null ? 0 : el.querySelectorAll(focusable).length), 0),
         };
       });
       expect(read.edge, `N=${n} ${scheme} felt green edge`).not.toBeNull();

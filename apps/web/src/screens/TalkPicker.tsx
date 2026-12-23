@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { useGame } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
-import { Button, Dialog } from "../ui/kit";
+import { Button } from "../ui/kit";
+import { Dialog } from "../ui/dialog";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 
 /**

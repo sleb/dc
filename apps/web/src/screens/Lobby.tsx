@@ -2,13 +2,14 @@ import type { GameViewLoose } from "@dc/contracts";
 import { lazy, Suspense, useState } from "react";
 import { useGame, useGameSession } from "../game/GameSession";
 import { t } from "../i18n/t";
-import { Button, Confirm, Note, Screen } from "../ui/kit";
+import { Button, Note, Screen } from "../ui/kit";
 import { PitchSwitch } from "../ui/PitchSwitch";
 import { SceneHeading } from "../ui/SceneHeading";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { SettingsChips } from "./SettingsChips";
 
 const ShareSheet = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ShareSheet })));
+const Confirm = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Confirm })));
 
 /** The Engine's minimum to start (gameplay.md); the server refuses below it whatever the client shows. */
 const MIN_PLAYERS = 3;
@@ -83,13 +84,15 @@ export function Lobby() {
       )}
       {sharing && <Suspense fallback={null}><ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} /></Suspense>}
       {removing && (
-        <Confirm
-          title={t("lobby.removeName", { name: removing.name })}
-          body={t("lobby.removeBody")}
-          action={t("lobby.remove")}
-          onConfirm={() => void send("removePlayer", { playerId: removing.id })}
-          onClose={() => setRemoving(null)}
-        />
+        <Suspense fallback={null}>
+          <Confirm
+            title={t("lobby.removeName", { name: removing.name })}
+            body={t("lobby.removeBody")}
+            action={t("lobby.remove")}
+            onConfirm={() => void send("removePlayer", { playerId: removing.id })}
+            onClose={() => setRemoving(null)}
+          />
+        </Suspense>
       )}
     </Screen>
   );
