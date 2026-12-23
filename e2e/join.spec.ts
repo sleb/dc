@@ -185,7 +185,7 @@ test("#233 lobby layout at 390x844: no standings, sticky host Start, settings on
   await expect(ana.getByLabel("Score target")).toHaveCount(0);
   await expect(ana.getByRole("checkbox")).toHaveCount(0);
   await expectChipRow(ana, ["Target 8", "Filter on", "Pitch on", "Family pack"], "seated-player lobby");
-  await expect(ana.getByText("Waiting for the host to start.")).toBeVisible();
+  await expect(ana.locator('main[data-screen="lobby"]').getByText("Waiting for the host to start.")).toBeVisible();
   const seatRead = await ana.evaluate(() => ({
     scrollY: window.scrollY,
     sideways: document.documentElement.scrollWidth - window.innerWidth,
