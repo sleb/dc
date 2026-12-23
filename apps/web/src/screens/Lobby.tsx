@@ -39,7 +39,7 @@ export function Lobby() {
       <SceneHeading screen="lobby" title={t("scene.lobby")} subtitle={t("scene.lobbySub", { code: roomCode })} />
       <Button look="ghost" className="self-start" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
       {isHost ? <PackChip view={view} /> : <SettingsChips view={view} />}
-      {isHost && (
+      {isHost ? (
         <>
           <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
             {seated.map((p) => (
@@ -82,8 +82,9 @@ export function Lobby() {
             </div>
           </div>
         </>
+      ) : (
+        <Note>{t("lobby.waiting")}</Note>
       )}
-      {!isHost && <Note>{t("lobby.waiting")}</Note>}
       {sharing && <Suspense fallback={null}><ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} /></Suspense>}
       {removing && (
         <Suspense fallback={null}>

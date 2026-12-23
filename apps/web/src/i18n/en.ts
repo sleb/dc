@@ -62,7 +62,6 @@ export const en = {
   "reject.invalidArgument": "That value isn't allowed. Check it and try again.",
   "reject.variant": "That option is off in this game, or you've already used it.",
   "reject.voteCap": "This game has reached its voting limit.",
-  cancel: "Cancel",
   "loading.slow": "This is taking a while.",
   "switch.title": "Switch to this link?",
   "switch.body": "This device is signed in as {name} in this game. Switch to this link?",

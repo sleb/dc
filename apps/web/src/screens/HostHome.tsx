@@ -97,7 +97,7 @@ function SignIn() {
         <Field label={h("host.link")} value={link} onChange={(e) => setLink(e.target.value)} />
         {alert}
         <Button type="submit" disabled={busy || !email.trim() || !link.trim()}>{h("host.signIn")}</Button>
-        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{t("cancel")}</Button>
+        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{h("cancel")}</Button>
       </form>
     );
   }

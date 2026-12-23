@@ -1,7 +1,7 @@
 // Lazy-only modal primitives (LLD 7 sections 9.2 and 10.1): the lazy screens and sheets use them, and Lobby loads `Confirm`
 // through the existing lazy `Sheets` chunk, so the entry pays for neither Dialog nor Confirm.
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { t } from "../i18n/t";
+import { h } from "../i18n/lazyCopy";
 import { AnnounceContext, useAnnouncer, useClear } from "./announce";
 import { Button } from "./kit";
 import { LiveRegion } from "./LiveRegion";
@@ -43,7 +43,7 @@ export function Confirm({ title, body, action, onConfirm, onClose }: { title: st
     <Dialog title={title} onClose={onClose}>
       <p>{body}</p>
       <Button look="danger" onClick={() => (onClose(), onConfirm())}>{action}</Button>
-      <Button look="ghost" onClick={onClose}>{t("cancel")}</Button>
+      <Button look="ghost" onClick={onClose}>{h("cancel")}</Button>
     </Dialog>
   );
 }

@@ -274,7 +274,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
           <p>{h("host.deleteBody")}</p>
           <Field label={t("home.code")} hint={h("host.deleteCode")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
           <Button look="danger" disabled={code.trim().toUpperCase() !== roomCode || deleting} onClick={() => (close(), remove())}>{h("host.deleteAction")}</Button>
-          <Button look="ghost" onClick={close}>{t("cancel")}</Button>
+          <Button look="ghost" onClick={close}>{h("cancel")}</Button>
         </Dialog>
       )}
     </Screen>
