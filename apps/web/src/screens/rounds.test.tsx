@@ -638,6 +638,8 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
       const view = live(name);
       // #209: only the lobby spectator Board shows the read-only chip row; later Board phases show neither chips nor a pack line.
       expect(v.container.querySelectorAll("[data-chips]")).toHaveLength(name === "lobby__spectator" ? 1 : 0);
+      // #233 V1: the lobby spectator Board has no standings band; every later Board keeps it.
+      expect(v.container.querySelectorAll("[data-standings]")).toHaveLength(name === "lobby__spectator" ? 0 : 1);
       expect(v.container.textContent).not.toContain("Content pack:");
       // #171/#192: the Board header is the strip alone; live plates carry each score, the over result scene its ranked list.
       expect(v.queryByRole("list", { name: "Scores" })).toBeNull();

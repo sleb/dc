@@ -1152,7 +1152,8 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
     }
     await expectPlayers(page, joined);
     await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
-    await expect(page.locator("[data-standings-hud]")).toBeVisible();
+    await expect(page.locator("[data-standings]")).toHaveCount(0); // #233: no standings band or header slot in the lobby.
+    await expect(page.locator("[data-scene-header-slot]")).toHaveCount(0);
     const read = await page.evaluate(() => {
       const band = document.querySelector<HTMLElement>("[data-standings]");
       const bandLeft = band === null ? null : band.getBoundingClientRect().left;
@@ -1175,12 +1176,10 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
       };
     });
     expect(read.scrollWidth, `N=${count} no sideways scroll`).toBeLessThanOrEqual(read.width);
-    expect(read.bandLeft, `N=${count} standings band`).not.toBeNull();
-    expect(read.bandLeft!, `N=${count} standings band left`).toBeGreaterThanOrEqual(8);
-    // #206 review / #207: the status row's 16 px gutter is not doubled by the scene header cell: its content aligns with
-    // the visible band's outer edge (the band's inner gutter is inside the tint).
+    expect(read.bandLeft, `N=${count} no lobby standings band`).toBeNull();
+    // #206 review / #207: the status row keeps its 16 px gutter (the status row cell adds no padding).
     expect(read.statusLeft, `N=${count} status content`).not.toBeNull();
-    expect(Math.abs(read.statusLeft! - read.bandLeft!), `N=${count} status and standings band share one 16 px gutter (status ${read.statusLeft}, band ${read.bandLeft})`).toBeLessThanOrEqual(1);
+    expect(read.statusLeft!, `N=${count} status content gutter`).toBeGreaterThanOrEqual(8);
     expect(read.felt, `N=${count} felt`).not.toBeNull();
     expect(read.surface, `N=${count} surface`).not.toBeNull();
     for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
@@ -1211,7 +1210,8 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
   await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(4);
-  await expect(page.locator("[data-standings-hud]")).toBeVisible();
+  await expect(page.locator("[data-standings]")).toHaveCount(0); // #233: no standings band or header slot in the lobby.
+  await expect(page.locator("[data-scene-header-slot]")).toHaveCount(0);
   const read = await page.evaluate(() => {
     const band = document.querySelector<HTMLElement>("[data-standings]");
     const bandLeft = band === null ? null : band.getBoundingClientRect().left;
@@ -1232,8 +1232,7 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
     };
   });
   expect(read.scrollWidth).toBeLessThanOrEqual(read.width);
-  expect(read.bandLeft).not.toBeNull();
-  expect(read.bandLeft!).toBeGreaterThanOrEqual(8);
+  expect(read.bandLeft, "no standings band in the lobby").toBeNull();
   expect(read.felt).not.toBeNull();
   expect(read.surface).not.toBeNull();
   // #242: the 360 px layout box is painted at .911 (327.96 px) about its top centre, so the 16 px scene gutter gains 16 px of centring.
@@ -1549,7 +1548,7 @@ test("#206 short landscape 844x390 scopes the 4 px screen spacing to the table s
 
 // #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a
 // transparent 80x120 stack with a 40 px framed avatar tile, leaves the felt clear at the midpoints between adjacent seat
-// centres, shows the Joined caption and Host badge as visible text, attaches six viewport screenshots for the slice-gate
+// centres, shows the here caption and Host badge as visible text, attaches six viewport screenshots for the slice-gate
 // human eye check (no pixel-diff gate, Q4a) and passes axe in both schemes. Written red at the base; Chromium is the slice gate.
 test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent outer, 40 px avatar, felt between seats, text, screenshots and axe (#196)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
@@ -1624,7 +1623,7 @@ test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent oute
       }
       expect(read.midpointsCoveredBySurface, `${count} seats ${scheme} felt clear between seats`).toBe(0);
       expect(read.midpointsCoveredBySeat, `${count} seats ${scheme} no seat at midpoints`).toBe(0);
-      expect(read.captions).toEqual(Array.from({ length: count }, () => "Joined"));
+      expect(read.captions).toEqual(Array.from({ length: count }, () => "here"));
       await expect(page.locator("[data-seat] [data-badge='host']")).toHaveText("Host");
       await expect(page.locator("[data-seat] [data-badge='host']")).toBeVisible();
       await expect(page.locator("[data-seat] [data-caption]").first()).toBeVisible();

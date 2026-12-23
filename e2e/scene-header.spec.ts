@@ -11,7 +11,7 @@ test.slow();
 
 const LANDSCAPE = { width: 844, height: 390 } as const;
 
-type Expected = { title: string | RegExp; subtitle?: string | RegExp; host: boolean; seat?: boolean };
+type Expected = { title: string | RegExp; subtitle?: string | RegExp; host: boolean; seat?: boolean; band?: boolean };
 
 /** The bar's content, order and geometry on one page, plus what must not repeat inside the screen. */
 async function expectBar(page: Page, want: Expected, at: string): Promise<void> {
@@ -23,14 +23,17 @@ async function expectBar(page: Page, want: Expected, at: string): Promise<void> 
   await expect(bar.getByRole("link", { name: "Host console" }), at).toHaveCount(want.host ? 1 : 0);
   const read = await page.evaluate(() => {
     const barBox = document.querySelector("[data-scene-bar]")!.getBoundingClientRect();
-    const band = document.querySelector("[data-standings]")!.getBoundingClientRect();
+    const bandEl = document.querySelector("[data-standings]");
+    const band = bandEl?.getBoundingClientRect() ?? null;
     const screen = document.querySelector("[data-screen]");
     return {
       barTop: barBox.top,
       barBottom: barBox.bottom,
-      bandBottom: band.bottom,
+      bandCount: document.querySelectorAll("[data-standings]").length,
+      bandBottom: band?.bottom ?? null,
       barHeight: barBox.height,
-      bandTop: band.top,
+      bandTop: band?.top ?? null,
+      headerSlot: document.querySelector("[data-scene-header-slot]") !== null,
       h1: document.querySelectorAll("h1").length,
       screenH1: screen?.querySelectorAll("h1").length ?? -1,
       screenLinks: [...(screen?.querySelectorAll("a") ?? [])].filter((a) => /\/(me|host)$/.test(a.getAttribute("href") ?? "")).length,
@@ -38,10 +41,17 @@ async function expectBar(page: Page, want: Expected, at: string): Promise<void> 
     };
   });
   const report = `${at}: ${JSON.stringify(read)}`;
-  // #242: at 844x390 the band spans both columns at the top and the bar sits under it in column 1; elsewhere the bar is above.
-  const size = page.viewportSize()!;
-  if (size.width > size.height && size.height <= 500) expect(read.barTop, `bar under the full-width standings band ${report}`).toBeGreaterThanOrEqual(read.bandBottom - 0.5);
-  else expect(read.barBottom, `bar above the standings band ${report}`).toBeLessThanOrEqual(read.bandTop + 0.5);
+  // #233: the lobby has no standings band or header slot on any audience.
+  if (want.band === false) {
+    expect(read.bandCount, `no standings band in the lobby ${report}`).toBe(0);
+    expect(read.headerSlot, `no empty standings header slot in the lobby ${report}`).toBe(false);
+  } else {
+    expect(read.bandCount, `one standings band outside the lobby ${report}`).toBe(1);
+    const size = page.viewportSize()!;
+    // #242: at 844x390 the band spans both columns at the top and the bar sits under it in column 1; elsewhere the bar is above.
+    if (size.width > size.height && size.height <= 500) expect(read.barTop, `bar under the full-width standings band ${report}`).toBeGreaterThanOrEqual(read.bandBottom! - 0.5);
+    else expect(read.barBottom, `bar above the standings band ${report}`).toBeLessThanOrEqual(read.bandTop! + 0.5);
+  }
   expect(Math.abs(read.barHeight - 44), `bar is one 44 px row ${report}`).toBeLessThanOrEqual(1);
   expect(read.h1, `one h1 on the page ${report}`).toBe(1);
   expect(read.screenH1, `no h1 inside the screen ${report}`).toBe(0);
@@ -64,8 +74,8 @@ test("SH11 lobby, write and ready carry their title and subtitle in the bar, hos
   await joinByCode(ana, game.code, "Ana");
   await joinByCode(sam, game.code, "Sam");
   const room = new RegExp(`^Room ${game.code} · works 72 h$`);
-  await expectBar(page, { title: "Lobby", subtitle: room, host: true }, "lobby host");
-  await expectBar(ana, { title: "Lobby", subtitle: room, host: false }, "lobby player");
+  await expectBar(page, { title: "Lobby", subtitle: room, host: true, band: false }, "lobby host");
+  await expectBar(ana, { title: "Lobby", subtitle: room, host: false, band: false }, "lobby player");
   await expect(page.locator('[data-screen="lobby"] h1')).toHaveCount(0);
 
   await page.getByRole("button", { name: "Start game" }).click();
@@ -138,7 +148,7 @@ test("SH11 the Board of a seatless host shows Spectating with Host console and n
   await page.getByRole("button", { name: "Leave game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
   await expect(page.locator('[data-screen="lobby"]')).toBeVisible();
-  await expectBar(page, { title: "Lobby", subtitle: new RegExp(`^Room ${game.code}`), host: true, seat: false }, "lobby, seatless host");
+  await expectBar(page, { title: "Lobby", subtitle: new RegExp(`^Room ${game.code}`), host: true, seat: false, band: false }, "lobby, seatless host");
   await page.getByRole("button", { name: "Start game" }).click();
   await expect(page.locator('[data-screen="board"]')).toBeVisible({ timeout: 30_000 });
   await expectBar(page, { title: "Spectating", host: true, seat: false }, "board");

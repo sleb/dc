@@ -413,6 +413,22 @@ describe("GameBody", () => {
     expect(v.getByRole("alert").textContent).toContain("Update needed");
   });
 
+  // #233 V1: the lobby has no standings band or empty header slot on any audience; non-lobby live screens keep theirs.
+  test("V1 lobby view bodies draw no standings band or header slot, while non-lobby live screens keep them", async () => {
+    for (const name of ["lobby__host", "lobby__player", "lobby__spectator", "lobby__unseatedHost"]) {
+      const v = await renderGame(<GameBody gameId="g" />, name, { kind: name === "lobby__unseatedHost" ? "host" : "seat" });
+      expect([name, v.container.querySelectorAll("[data-standings]").length]).toEqual([name, 0]);
+      expect([name, v.container.querySelector("[data-scene-header-slot]") !== null]).toEqual([name, false]);
+      v.unmount();
+    }
+    for (const name of ["submitting__spectator", "finished__player"]) {
+      const v = await renderGame(<GameBody gameId="g" />, name);
+      expect([name, v.container.querySelectorAll("[data-standings]").length]).toEqual([name, 1]);
+      expect([name, v.container.querySelector("[data-scene-header-slot]") !== null]).toEqual([name, true]);
+      v.unmount();
+    }
+  });
+
   // A host who leaves the seat in LOBBY has a host-audience view (lobby__unseatedHost): the lobby must keep its controls.
   test("T8 a host-audience LOBBY renders the lobby and its host controls", async () => {
     const v = await renderGame(<GameBody gameId="g" />, "lobby__unseatedHost", { kind: "host" });

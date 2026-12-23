@@ -64,7 +64,7 @@ describe("TableScene (V4)", () => {
       expect(list.length).toBe(n);
       // #196 review: full seats carry visible caption text and visible chip text (never sr-only) in every base.
       const fullCaption = (i: number): string =>
-        label === "lobby" ? "Joined"
+        label === "lobby" ? "here"
         : label === "writing" ? "Writing 3 of 10"
         : label === "submitting" ? (i === 1 ? "Judging" : i === 2 ? "\u2713 Played" : "Choosing")
         : i === 1 ? "Judging" : "Waiting";
@@ -366,6 +366,24 @@ describe("TableScene (V4)", () => {
     expect(seat.querySelector("[data-caption]")!.className).toContain("sr-only");
     expect(seat.getAttribute("title")).toContain("Hurry up");
     expect(seat.querySelector("[data-talk]")).not.toBeNull();
+    compact.unmount();
+  });
+
+  // #233 V4: lobby captions read "here" at both densities, with talk and Left/Removed precedence intact.
+  test("lobby seats read here in the full caption and the compact title/sr-only text; talk and Left/Removed still win", async () => {
+    const full = await scene({ n: 4, phase: "LOBBY" });
+    expect(seats(full.container).map((li) => li.querySelector("[data-caption]")!.textContent)).toEqual(["here", "here", "here", "here"]);
+    full.unmount();
+    const compact = await scene({ n: 6, phase: "LOBBY", talk: { 1: "Nice" }, departed: [4] });
+    const list = seats(compact.container);
+    expect(list[0]!.dataset["density"]).toBe("compact");
+    expect(list[0]!.querySelector("[data-caption]")!.textContent).toBe("here");
+    expect(list[0]!.querySelector("[data-caption]")!.className).toContain("sr-only");
+    expect(list[0]!.getAttribute("title")).toBe("Name0, Host, here");
+    expect(list[1]!.querySelector("[data-caption]")!.textContent).toBe("Nice");
+    expect(list[1]!.getAttribute("title")).toContain("Nice");
+    expect(list[4]!.querySelector("[data-caption]")!.textContent).toBe("Left");
+    expect(list[4]!.getAttribute("title")).toContain("Left");
     compact.unmount();
   });
 

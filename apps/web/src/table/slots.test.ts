@@ -1138,7 +1138,7 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
   };
   // Real shaped phrase widths from the same Chromium measurement, used to prove the glyph model never undercounts them.
   const MEASURED_PHRASE_PX: Record<string, number> = {
-    "Joined": 32.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
+    "here": 22.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
     "\u2713 Finished writing": 87.9248046875, "Judging": 38.671875, "\u2713 Played": 43.71875, "Played": 31.9970703125, "Choosing": 45.4296875,
     "Waiting": 36.0302734375, "Dealt in next round": 91.240234375, "Left": 18.8671875, "Removed": 44.4140625,
     "Left, card withdrawn": 98.7890625, "Removed, card withdrawn": 124.3359375, "Ha!": 16.4013671875, "Nice": 21.669921875,
@@ -1179,7 +1179,7 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
   const bubbleInner = Math.min(SEAT_PX.w, SEAT_FRACTION * 360); // 79.2 px: the caption bubble has no horizontal padding
   const OLD_BUBBLE_INNER = bubbleInner - 8; // the old px-1 on both sides
   const captions = [
-    t("table.joined"),
+    t("table.here"),
     t("table.writing"),
     t("table.writingCount", { saved: 10, target: 10 }),
     t("table.finished"),
