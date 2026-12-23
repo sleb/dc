@@ -59,6 +59,29 @@ async function expectPackChip(page: Page, expected: string, label: string): Prom
   const box = (await chip.boundingBox())!;
   expect(box.x, `${label}: pack chip left`).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width, `${label}: pack chip right`).toBeLessThanOrEqual(391);
+  const layout = await chip.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const main = el.closest("main")!;
+    const roster = document.querySelector('ul[aria-label="Players"]')!;
+    const pitch = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Pitch"))!;
+    return {
+      className: el.className,
+      width: r.width,
+      mainWidth: main.getBoundingClientRect().width,
+      chipTop: r.top,
+      rosterBottom: roster.getBoundingClientRect().bottom,
+      pitchBottom: pitch.getBoundingClientRect().bottom,
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    };
+  });
+  const at = JSON.stringify(layout);
+  expect(layout.className, `${label}: pack chip self-start ${at}`).toContain("self-start");
+  expect(layout.width, `${label}: pack chip pill width ${at}`).toBeLessThan(150);
+  expect(layout.width, `${label}: pack chip not stretched to column ${at}`).toBeLessThan(layout.mainWidth / 2);
+  expect(layout.scrollWidth, `${label}: pack chip no clip ${at}`).toBeLessThanOrEqual(layout.clientWidth + 1);
+  expect(layout.chipTop, `${label}: pack chip below the roster ${at}`).toBeGreaterThanOrEqual(layout.rosterBottom - 0.5);
+  expect(layout.chipTop, `${label}: pack chip beside the controls ${at}`).toBeGreaterThanOrEqual(layout.pitchBottom - 0.5);
 }
 
 test("LC2 lobby settings chips, host-only roster, 390 no sideways scroll and axe in light and dark (#209)", async ({ page, device }, testInfo) => {
@@ -134,6 +157,7 @@ test("#233 lobby layout at 390x844: no standings, sticky host Start, settings on
   await expect(page.locator(CHIP_ROW)).toHaveCount(0);
   await expect(page.locator("[data-pack-chip]")).toHaveText("Family pack");
   await expect(page.locator("[data-pack-chip]")).toHaveCount(1);
+  await expectPackChip(page, "Family pack", "host lobby (#233)");
   await expect(page.getByLabel("Score target")).toHaveCount(1);
   await expect(page.getByLabel("Profanity filter")).toHaveCount(1);
   await expect(page.getByLabel("Pitch")).toHaveCount(1);

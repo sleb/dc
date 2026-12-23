@@ -665,6 +665,8 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
     expect(screen(lobby)).toBe("board");
     expect(chips(lobby)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
     const row = lobby.container.querySelector<HTMLElement>("[data-chips]")!;
+    expect(lobby.container.querySelector("[data-pack-chip]")).toBeNull();
+    expect(row.querySelectorAll("[data-pack-chip]")).toHaveLength(0);
     expect(row.className).toContain("flex-wrap");
     expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     for (const chip of [...row.children] as HTMLElement[]) {
@@ -709,6 +711,8 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
           expect(screen(v)).toBe("board");
           expect(chips(v)).toEqual([`Target ${target}`, filter === "on" ? "Filter on" : "Filter off", pitch ? "Pitch on" : "Pitch off", packText(pack)]);
           const row = v.container.querySelector<HTMLElement>("[data-chips]")!;
+          expect(v.container.querySelector("[data-pack-chip]")).toBeNull();
+          expect(row.querySelectorAll("[data-pack-chip]")).toHaveLength(0);
           expect(row.className).toContain("flex-wrap");
           expect(row.className).toContain("gap-2");
           expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);

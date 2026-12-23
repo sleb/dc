@@ -38,7 +38,6 @@ export function Lobby() {
     <Screen id="lobby">
       <SceneHeading screen="lobby" title={t("scene.lobby")} subtitle={t("scene.lobbySub", { code: roomCode })} />
       <Button look="ghost" className="self-start" onClick={() => setSharing(true)}>{t("lobby.share")}</Button>
-      {isHost ? <PackChip view={view} /> : <SettingsChips view={view} />}
       {isHost ? (
         <>
           <ul aria-label={t("lobby.players")} className="flex flex-col gap-2">
@@ -72,6 +71,7 @@ export function Lobby() {
             <input type="checkbox" className="size-6" checked={view.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: e.target.checked ? { profanity: "on", pack: "family" } : { profanity: "off" } })} />
           </label>
           <PitchSwitch variants={view.settings.variants} disabled={hostLocked} send={send} />
+          <PackChip view={view} />
           <div data-confirm-region className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
             {short > 0 && <p>{t("lobby.needMore", { n: short })}</p>}
             <SlotStatus slot="host" />
@@ -83,7 +83,10 @@ export function Lobby() {
           </div>
         </>
       ) : (
-        <Note>{t("lobby.waiting")}</Note>
+        <>
+          <SettingsChips view={view} />
+          <Note>{t("lobby.waiting")}</Note>
+        </>
       )}
       {sharing && <Suspense fallback={null}><ShareSheet gameId={game.gameId} roomCode={roomCode} onClose={() => setSharing(false)} /></Suspense>}
       {removing && (

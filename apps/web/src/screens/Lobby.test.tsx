@@ -74,6 +74,8 @@ describe("Lobby", () => {
   test("T8 the pack is a read-only chip, with no picker", async () => {
     const player = await renderGame(<Lobby />, "lobby__player");
     expect(chips(player)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
+    expect(packChip(player)).toBeNull();
+    expect(chipRow(player)!.querySelector("[data-pack-chip]")).toBeNull();
     expect(chipRow(player)!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     expect(player.queryByRole("radiogroup")).toBeNull();
     expect(player.queryByRole("radio")).toBeNull();
@@ -83,6 +85,9 @@ describe("Lobby", () => {
     expect(chipRow(hostView)).toBeNull();
     expect(packChip(hostView)!.textContent).toBe("Family pack");
     expect(packChip(hostView)!.tagName).toBe("SPAN");
+    expect(packChip(hostView)!.className).toContain("self-start");
+    expect(Boolean(hostView.getByLabelText("Pitch").compareDocumentPosition(packChip(hostView)!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(packChip(hostView)!.compareDocumentPosition(confirmRegion(hostView)!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(packChip(hostView)!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     expect(hostView.queryByRole("radio")).toBeNull();
     expect(hostView.queryByRole("combobox", { name: /pack/i })).toBeNull();
@@ -243,6 +248,8 @@ describe("Lobby settings chips (LC1)", () => {
     expect(chips(v)).toEqual(expected);
     const row = chipRow(v);
     expect(row).not.toBeNull();
+    expect(packChip(v), "pack marker is host-standalone only").toBeNull();
+    expect(row!.querySelectorAll("[data-pack-chip]")).toHaveLength(0);
     expect(row!.className).toContain("flex-wrap");
     expect(row!.className).toContain("gap-2");
     expect(row!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
@@ -278,6 +285,8 @@ describe("Lobby settings chips (LC1)", () => {
           expect(chip.className).toContain("rounded-full");
           expect(chip.className).toContain("bg-tile");
           expect(chip.className).toContain("text-fg");
+          expect(chip.className).toContain("self-start");
+          expect(Boolean(v.getByLabelText("Pitch").compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
           expect(chip.tabIndex).toBeLessThan(0);
           expect(chip.getAttribute("role")).toBeNull();
           expect(chip.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
