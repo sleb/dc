@@ -21,7 +21,12 @@ export function Board() {
       {unavailable && <p role="status">{h("round.spectatorOff")}</p>}
       {view && (
         <>
-          {view.phase === "LOBBY" && <SettingsChips view={view} />}
+          {view.phase === "LOBBY" && (
+            <>
+              <SettingsChips view={view} />
+              <Note>{t("lobby.waiting")}</Note>
+            </>
+          )}
           <PauseReason view={view} writer={false} />
           {view.round && (
             <>

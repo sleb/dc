@@ -1,7 +1,8 @@
 // The only place under table/ that reads the view (LLD 7 section 7.1a). It names exactly the #144 whitelist and the named
 // additions: phase, paused, audience, target, resolved, winnerId (#192 over result), round.number / phase / judgeId / submittedBy / reveal,
-// and per player id, name, score, status, joinOrder, isHost, departure, progress, talk, plus the viewer's own id and turn (6.8's sit-out seat). Nothing private is read, so
-// nothing private can reach a seat (the source guard in guard.test.ts enforces it).
+// per player id, name, score, status, joinOrder, isHost, departure, progress and talk, plus the viewer's own id, turn (6.8's sit-out seat)
+// and room code: own-only `you.roomCode` for a player and the host panel's `host.roomCode` for the host (LLD 2 section 4.2; a
+// broadcast spectator has neither). Nothing private is read, so nothing private can reach a seat (the source guard in guard.test.ts enforces it).
 import type { GameViewLoose } from "@dc/contracts";
 import { isLeader, topScore } from "../game/leaders";
 import type { AvatarTable } from "./avatarState";
@@ -129,7 +130,7 @@ export function selectTable(view: GameViewLoose): TableModel | null {
     .sort((a, b) => b.score - a.score || a.joinOrder - b.joinOrder);
   const result: ResultModel = { ended, winnerId, winnerName: rows.find((r) => r.id === winnerId)?.name ?? null, rows };
   const names: Record<string, string> = Object.fromEntries(view.players.map((p) => [p.id, p.name]));
-  // #232: the room code is public (the viewer's own or the host panel's); a broadcast spectator has neither.
+  // #232: own-only `you.roomCode` for a player or the host panel's `host.roomCode` for the host; a broadcast spectator has neither.
   const roomCode = view.audience === "player" ? view.you.roomCode : view.audience === "host" ? view.host.roomCode : null;
   const viewerIsHost = view.audience === "host" || seats.some((s) => s.isViewer && s.isHost);
   return {

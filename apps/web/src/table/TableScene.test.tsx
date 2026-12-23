@@ -2305,6 +2305,21 @@ describe("felt centre label (#232, L4/L5)", () => {
     expect(problems(stale, { title: true, count: "3 of 4 done" })).toContain("count 1 of 4 done");
     v.unmount();
   });
+  test("spectator lobby keeps the waiting line in the decorative label with no room code, and the Board carries it accessibly", async () => {
+    const v = await scene({ n: 4, phase: "LOBBY", audience: "spectator" });
+    const label = labelOf(v.container);
+    expect(problems(label, { room: null, waiting: true })).toEqual([]);
+    expect(label!.querySelector("[data-label-room]")).toBeNull();
+    expect(label!.textContent).toContain(t("lobby.waiting"));
+    v.unmount();
+    const board = await renderGame(<GameBody gameId={G} />, "lobby__spectator");
+    const screen = board.container.querySelector("[data-screen='board']")!;
+    expect(screen.textContent).toContain(t("lobby.waiting"));
+    const wait = [...screen.querySelectorAll("p")].find((p) => p.textContent === t("lobby.waiting"));
+    expect(wait, "Board carries the lobby waiting line accessibly").toBeDefined();
+    expect(wait!.closest("[aria-hidden='true']")).toBeNull();
+    board.unmount();
+  });
   test("the centre label is absent in submitting, judging and over; no deck renders in lobby or writing", async () => {
     for (const [label, o] of [
       ["submitting", { n: 4, phase: "PLAYING", roundPhase: "SUBMITTING" }],
