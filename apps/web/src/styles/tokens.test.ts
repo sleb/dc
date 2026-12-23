@@ -52,6 +52,8 @@ const token = (scheme: Map<string, string>, name: string): string => {
 const TEXT_PAIRS = [
   ["fg", "bg"], ["muted", "bg"], ["danger", "bg"],
   ["fg", "seat"], ["muted", "seat"], ["fg", "seat-you"], ["card-red-text", "card-red"], ["card-green-text", "card-green"],
+  // #232: the decorative lobby/writing centre label paints the existing white card-green-text token on the felt.
+  ["card-green-text", "felt"],
 ] as const;
 /** Non-text: 3:1. Focus, the viewer ring, the judge ring, glyphs and the played outline (`fg`), badge borders (`muted`). */
 const UI_PAIRS = [

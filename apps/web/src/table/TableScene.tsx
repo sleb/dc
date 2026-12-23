@@ -116,7 +116,7 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
             <div data-felt-surface className={`absolute inset-0 rounded-full border-4 border-felt-edge bg-felt ${paused ? "opacity-50" : ""}`} />
             {/* #232: the decorative centre label in lobby/writing only (aria-hidden, no tab stop); the screen's text is accessible. */}
             {label !== null && (
-              <div data-area="label" data-label={label.kind} aria-hidden="true" style={{ width: LABEL_BOX_PX.w, height: LABEL_BOX_PX.h, top: `${LABEL_TOP * 100}%` }} className="absolute left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 text-center font-mono font-bold uppercase text-tile">
+              <div data-area="label" aria-hidden="true" style={{ width: LABEL_BOX_PX.w, height: LABEL_BOX_PX.h, top: `${LABEL_TOP * 100}%` }} className="absolute left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 text-center font-mono font-bold uppercase text-card-green-text">
                 {label.kind === "lobby" ? (
                   <>
                     {label.roomCode !== null && <span data-label-room className="whitespace-nowrap text-2xl leading-none tracking-widest">{label.roomCode}</span>}

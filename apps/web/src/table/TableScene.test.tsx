@@ -2233,7 +2233,7 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
 // plus lobby.waiting for non-host viewers and the room code alone for the host; writing shows "Writing" and "N of M done"
 // from status/progress only, counting present seats with status ready as done; the label is present only in lobby/writing,
 // holds no focusable descendant or tab stop, and no deck renders in lobby/writing. Planted missing-aria-hidden,
-// focusable-child and stale-count controls fail the same helper; the styling guard pins text-tile and no shadow/new CSS.
+// focusable-child and stale-count controls fail the same helper; the styling guard pins the existing white token and no shadow/new CSS.
 describe("felt centre label (#232, L4/L5)", () => {
   const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
   const labelOf = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-area='label']");
@@ -2322,7 +2322,7 @@ describe("felt centre label (#232, L4/L5)", () => {
       v.unmount();
     }
   });
-  test("styling uses existing text-tile and existing text classes only, no shadow, raw hex or new CSS; planted broken classes fail", () => {
+  test("styling uses the existing contrast-pinned card-green-text token and existing text classes only, no shadow, raw hex or new CSS; planted broken classes fail", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
     const guard = (text: string): string[] => {
       const p: string[] = [];
@@ -2331,7 +2331,7 @@ describe("felt centre label (#232, L4/L5)", () => {
       const start = text.lastIndexOf("<", at);
       const end = text.indexOf(">", at);
       const tag = start < 0 || end < 0 ? "" : text.slice(start, end + 1);
-      for (const required of ['aria-hidden="true"', "text-tile", "font-mono", "uppercase"]) if (!tag.includes(required)) p.push(`missing ${required}`);
+      for (const required of ['aria-hidden="true"', "text-card-green-text", "font-mono", "uppercase"]) if (!tag.includes(required)) p.push(`missing ${required}`);
       if (/shadow|drop-shadow/.test(tag)) p.push("shadow");
       const next = text.indexOf('data-area="green"', at);
       const block = text.slice(at, next > at ? next : text.length).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -2342,10 +2342,12 @@ describe("felt centre label (#232, L4/L5)", () => {
       return [...new Set(p)];
     };
     expect(guard(source)).toEqual([]);
-    expect(guard(source.replace("text-tile", "text-danger"))).toContain("missing text-tile");
-    expect(guard(source.replace('data-label={label.kind} aria-hidden="true"', "data-label={label.kind}"))).toContain('missing aria-hidden="true"');
+    expect(guard(source.replace("text-card-green-text", "text-danger"))).toContain("missing text-card-green-text");
+    expect(guard(source.replace('data-area="label" aria-hidden="true"', 'data-area="label"'))).toContain('missing aria-hidden="true"');
     expect(guard(source.replace("font-bold uppercase", "font-bold uppercase shadow-lg"))).toContain("shadow");
-    expect(guard(source.replace("text-tile", "text-[#fff]"))).toEqual(expect.arrayContaining(["missing text-tile", "raw hex"]));
+    // Composed so Tailwind's scanner does not emit dead utility rules from this planted control into the entry CSS.
+    const plantedHex = ["text-[", "#", "fff]"].join("");
+    expect(guard(source.replace("text-card-green-text", plantedHex))).toEqual(expect.arrayContaining(["missing text-card-green-text", "raw hex"]));
     expect(guard(source.replace(/t\("lobby\.waiting"\)/g, 't("table.players")'))).toContain('missing t("lobby.waiting")');
   });
 });
