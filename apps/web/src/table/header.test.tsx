@@ -39,7 +39,6 @@ const tokens = (el: Element | null) => el?.className.split(/\s+/).filter(Boolean
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 const SCENES: Array<[string, string]> = [
-  ["lobby", "lobby__player"],
   ["writing", "writing__player-writer"],
   ["submitting", "submitting__player-unsubmitted"],
   ["judging", "judging__judge"],
@@ -48,8 +47,18 @@ const SCENES: Array<[string, string]> = [
   ["over", "finished__player"],
 ];
 
-// H1: one mount, in the header, on every live scene, strip only (#192: the over result scene owns the ranked list).
+// H1: one mount, in the header, on every non-lobby live scene, strip only (#192: the over result scene owns the ranked list;
+// #233: phase LOBBY has no band or header slot).
 describe("one standings mount in the header (H1)", () => {
+  test("lobby screens have no standings band or header slot (#233 V1)", async () => {
+    for (const name of ["lobby__host", "lobby__player", "lobby__spectator", "lobby__unseatedHost"]) {
+      const v = await render(name);
+      expect([name, blocks(v.container).length]).toEqual([name, 0]);
+      expect([name, v.container.querySelector("[data-scene-header-slot]") !== null]).toEqual([name, false]);
+      v.unmount();
+    }
+  });
+
   for (const [label, name] of SCENES) {
     test(`${label}: exactly one block, in the header, before the felt/result scene and outside the screen`, async () => {
       const v = await render(name);
@@ -156,10 +165,10 @@ describe("the HUD band extent in the header (#207, V2)", () => {
 
 // H2: what the header shows per scene.
 describe("the header per scene (H2)", () => {
-  test("the lobby shows the strip with no round segment and no list", async () => {
+  test("the lobby shows no strip, no list and no header slot (#233 V1)", async () => {
     const v = await render("lobby__player");
-    expect(strip(v.container)).toBe("You 0 of 8");
-    expect(v.container.querySelector("details, [data-scores]")).toBeNull();
+    expect(blocks(v.container)).toHaveLength(0);
+    expect(v.container.querySelector("details, [data-scores], [data-scene-header-slot]")).toBeNull();
   });
 
   test("the round segment appears exactly when round is not null", async () => {

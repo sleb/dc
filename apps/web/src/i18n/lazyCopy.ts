@@ -6,6 +6,7 @@
 import { format } from "./t";
 
 const COPY = {
+  cancel: "Cancel",
   "app.name": "Deep Cuts",
   "host.title": "Host a game",
   "host.listError": "Couldn't load your games.",

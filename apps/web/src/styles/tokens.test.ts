@@ -52,6 +52,8 @@ const token = (scheme: Map<string, string>, name: string): string => {
 const TEXT_PAIRS = [
   ["fg", "bg"], ["muted", "bg"], ["danger", "bg"],
   ["fg", "seat"], ["muted", "seat"], ["fg", "seat-you"], ["card-red-text", "card-red"], ["card-green-text", "card-green"],
+  // #232: the decorative lobby/writing centre label paints the existing white card-green-text token on the felt.
+  ["card-green-text", "felt"],
 ] as const;
 /** Non-text: 3:1. Focus, the viewer ring, the judge ring, glyphs and the played outline (`fg`), badge borders (`muted`). */
 const UI_PAIRS = [
@@ -142,6 +144,36 @@ describe("felt rim, stripe and outline tokens (#210, FR1a)", () => {
   });
 });
 
+
+// #231 (LLD 7 section 9.1): the felt green card's dark pixel edge token, matching the mockup's --pix; pinned light/dark
+// values, distinct from card green and felt in both schemes, with a planted wrong-value control.
+describe("felt green card edge token (#231, V1)", () => {
+  const PINNED = { light: "#1a1a1a", dark: "#050505" } as const;
+  const edgeProblems = (scheme: "light" | "dark", tokens: Map<string, string>): string[] => {
+    const problems: string[] = [];
+    const value = tokens.get("card-edge");
+    if (value === undefined) return ["missing card-edge"];
+    if (value !== PINNED[scheme]) problems.push(`pinned ${value}`);
+    for (const other of ["card-green", "felt"]) {
+      const o = tokens.get(other);
+      if (o !== undefined && o.toLowerCase() === value.toLowerCase()) problems.push(`same as ${other}`);
+    }
+    return problems;
+  };
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${scheme}: --color-card-edge is the pinned dark pixel edge, distinct from card green and felt`, () => {
+      expect(token(tokens, "card-edge")).toBe(PINNED[scheme]);
+      expect(edgeProblems(scheme, tokens)).toEqual([]);
+      expect(token(tokens, "card-edge")).not.toBe(token(tokens, "card-green"));
+      expect(token(tokens, "card-edge")).not.toBe(token(tokens, "felt"));
+    });
+  }
+  test("planted wrong-value control: the card green hex as the edge fails the distinctness helper", () => {
+    const planted = new Map(light);
+    planted.set("card-edge", light.get("card-green")!);
+    expect(edgeProblems("light", planted)).toContain("same as card-green");
+  });
+});
 
 // #226 (LLD 7 section 9.1): the round result's gold frame/tile highlight is its own scheme-aware token (seat-you dark is too
 // dark on the felt), and the sparkle blue token is pinned in both schemes. The decorative sparkle colours are aria-hidden

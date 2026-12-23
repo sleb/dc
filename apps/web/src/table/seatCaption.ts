@@ -17,7 +17,7 @@ export function seatCaption(seat: Pick<SeatModel, "status" | "isJudge" | "played
   if (talk !== null) return talk;
   if (seat.sittingOut) return t("table.dealtNext");
   switch (base) {
-    case "lobby": return t("table.joined");
+    case "lobby": return t("table.here");
     case "writing":
       if (seat.status === "ready") return t("table.finished");
       return seat.progress === null ? t("table.writing") : t("table.writingCount", { saved: seat.progress.saved.red, target: seat.progress.target.red });

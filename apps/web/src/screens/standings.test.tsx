@@ -149,14 +149,46 @@ describe("the Board and Over are strip-only (S2)", () => {
     expect(v.container.querySelector("[data-result-scene]")!.textContent).toContain("3 rounds played");
   });
 
-  test("a Board with no round omits the round segment; an unseated host reads the same strip", async () => {
-    const lobby = await render("lobby__spectator");
-    expect(strip(lobby)).toBe("First to 8 points");
-    noList(lobby);
-    lobby.unmount();
+  test("a non-lobby Board with no round omits the round segment; an unseated host reads the same strip", async () => {
+    const writing = await render("writing__spectator");
+    expect(screen(writing)).toBe("board");
+    expect(strip(writing)).toBe("First to 3 points");
+    noList(writing);
+    writing.unmount();
     const host = await render("submitting__unseatedHost");
     expect(strip(host)).toBe("First to 8 points · Round 2");
     noList(host);
+  });
+});
+
+// V1 (#233): no standings band or empty header slot on any phase === "LOBBY" view; live non-lobby screens keep theirs.
+describe("the lobby has no standings band or header slot (#233, V1)", () => {
+  test("lobby host, seated player, unseated host and spectator Board render no standings, header slot or talk trigger", async () => {
+    for (const [name, expectedScreen] of [["lobby__host", "lobby"], ["lobby__player", "lobby"], ["lobby__unseatedHost", "lobby"], ["lobby__spectator", "board"]] as const) {
+      const v = await render(name);
+      expect([name, screen(v)]).toEqual([name, expectedScreen]);
+      expect([name, v.container.querySelectorAll("[data-standings]").length]).toEqual([name, 0]);
+      expect([name, v.container.querySelectorAll("[data-standings-hud]").length]).toEqual([name, 0]);
+      expect([name, v.container.querySelectorAll("[data-standings-strip]").length]).toEqual([name, 0]);
+      expect([name, v.container.querySelector("[data-scene-header-slot]") !== null]).toEqual([name, false]);
+      expect([name, v.container.querySelector("[data-talk-picker]") !== null]).toEqual([name, false]);
+      v.unmount();
+    }
+  });
+
+  test("non-lobby live screens, including the playing Board and Over, keep the standings band", async () => {
+    for (const [name, expectedScreen, expectedStrip] of [
+      ["writing__spectator", "board", "First to 3 points"],
+      ["submitting__spectator", "board", "First to 8 points · Round 2"],
+      ["finished__player", "over", "You 1 of 3"],
+    ] as const) {
+      const v = await render(name);
+      expect([name, screen(v)]).toEqual([name, expectedScreen]);
+      expect([name, v.container.querySelectorAll("[data-standings]").length]).toEqual([name, 1]);
+      expect([name, strip(v)]).toEqual([name, expectedStrip]);
+      expect([name, v.container.querySelector("[data-scene-header-slot]") !== null]).toEqual([name, true]);
+      v.unmount();
+    }
   });
 });
 
@@ -322,7 +354,7 @@ describe("the accessible strip and visible HUD band (#207, V1)", () => {
   });
 
   test("spectators and unseated hosts show Watching while the accessible line keeps the exact spectator copy", async () => {
-    for (const name of ["submitting__spectator", "submitting__unseatedHost", "lobby__spectator"] as const) {
+    for (const name of ["submitting__spectator", "submitting__unseatedHost", "writing__spectator"] as const) {
       const v = await render(name);
       const view = live(name);
       const tail = view.round === null ? "" : ` · Round ${view.round.number}`;

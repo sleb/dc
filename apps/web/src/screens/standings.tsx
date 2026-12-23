@@ -1,5 +1,5 @@
 // The live standings block (#142, #171, #192, #207; LLD 7 sections 7.1a, 7.2, 7.3 and 9.2): one compact band in the table
-// header on every live scene, the Board, Over and Me. The screen-reader line stays the exact one-line sr-only
+// header on every non-lobby live scene, the Board, Over and Me (#233: no band in phase LOBBY). The screen-reader line stays the exact one-line sr-only
 // `[data-standings-strip]`, while the tinted visible band is an aria-hidden three-slot HUD (`Round {n}` only when a round
 // exists, `First to {target}`, and `You {score} of {target}` or `Watching`). The seat plates are the live score display and
 // the over ResultScene owns the ranked final standings. It reads only what LLD 2 section 4.2 already publishes (players[]

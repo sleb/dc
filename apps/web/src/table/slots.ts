@@ -153,8 +153,39 @@ export const FELT_GREEN_RADIUS = {
  */
 export const fitFontPx = (text: string, k: number, max: number, min: number): number =>
   Math.max(min, Math.min(max, (k / Math.max(...text.split(/[ -]/).map((w) => w.length + 1))) | 0));
-/** The felt green phrase's size in px: 11 shrunk to an 8 px floor to fit the card's padded content width of 52 (full) or 64 (compact) px at 0.5 em a glyph. */
-export const feltGreenFontPx = (text: string, density: Density): number => fitFontPx(text, density === "full" ? 104 : 128, 11, 8);
+/** The felt green phrase's size in px: 11 shrunk to an 8 px floor to fit the card's padded content width inside the 3 px card edge, 46 (full) or 58 (compact) px at 0.5 em a glyph. */
+export const feltGreenFontPx = (text: string, density: Density): number => fitFontPx(text, density === "full" ? 92 : 116, 11, 8);
+/**
+ * The felt's face-down deck beside the green card (#231): three 24x36 red backs stacked with a 2 px step (a 28x40 box), 8 px to
+ * the right of the green card and shifted down from its centre by `DECK_SHIFT_PX` so the deck clears every seat, the green
+ * card and the pool at N 3 to 10, every viewer slot and box widths 360, 390 and 480.
+ */
+export const DECK_CARD_PX = { w: 24, h: 36 } as const;
+export const DECK_BACKS = 3;
+export const DECK_STEP_PX = 2;
+export const DECK_BOX_PX = { w: DECK_CARD_PX.w + (DECK_BACKS - 1) * DECK_STEP_PX, h: DECK_CARD_PX.h + (DECK_BACKS - 1) * DECK_STEP_PX } as const;
+export const DECK_GAP_PX = 8;
+export const DECK_SHIFT_PX = { full: 10, compact: 0 } as const;
+/** #232: the felt centre label's box (68 by 96 px) and centre as a fraction of the box height; clear of every seat and the deck by at least 2 px at N 3 to 10, every viewer slot and 360/390/480 px. */
+export const LABEL_BOX_PX = { w: 68, h: 96 } as const;
+export const LABEL_TOP = 0.5;
+export type LabelSeat = { status: string };
+export type CentreLabel =
+  | { kind: "lobby"; roomCode: string | null; waiting: boolean }
+  | { kind: "writing"; done: number; total: number };
+/** The decorative centre label for lobby (room code, and a waiting line for non-host viewers) and writing (ready seats of present seats); null in every other base. */
+export function centreLabelOf(base: string, seats: readonly LabelSeat[], roomCode: string | null, viewerIsHost: boolean): CentreLabel | null {
+  if (base === "lobby") return { kind: "lobby", roomCode, waiting: !viewerIsHost };
+  if (base !== "writing") return null;
+  let done = 0;
+  let total = 0;
+  for (const seat of seats) {
+    if (seat.status === "left" || seat.status === "removed") continue;
+    total++;
+    if (seat.status === "ready") done++;
+  }
+  return { kind: "writing", done, total };
+}
 /** The green area's centre as a fraction of the box height, and the pool's, by density (6.9's G6). */
 export const GREEN_TOP = { full: 0.44, compact: 0.5 } as const;
 export const POOL_TOP = { full: 0.59, compact: 0.68 } as const;

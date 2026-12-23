@@ -638,6 +638,8 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
       const view = live(name);
       // #209: only the lobby spectator Board shows the read-only chip row; later Board phases show neither chips nor a pack line.
       expect(v.container.querySelectorAll("[data-chips]")).toHaveLength(name === "lobby__spectator" ? 1 : 0);
+      // #233 V1: the lobby spectator Board has no standings band; every later Board keeps it.
+      expect(v.container.querySelectorAll("[data-standings]")).toHaveLength(name === "lobby__spectator" ? 0 : 1);
       expect(v.container.textContent).not.toContain("Content pack:");
       // #171/#192: the Board header is the strip alone; live plates carry each score, the over result scene its ranked list.
       expect(v.queryByRole("list", { name: "Scores" })).toBeNull();
@@ -663,6 +665,8 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
     expect(screen(lobby)).toBe("board");
     expect(chips(lobby)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
     const row = lobby.container.querySelector<HTMLElement>("[data-chips]")!;
+    expect(lobby.container.querySelector("[data-pack-chip]")).toBeNull();
+    expect(row.querySelectorAll("[data-pack-chip]")).toHaveLength(0);
     expect(row.className).toContain("flex-wrap");
     expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     for (const chip of [...row.children] as HTMLElement[]) {
@@ -707,6 +711,8 @@ describe("the read-only Board (R8, LLD 7 sections 7.1, 7.2)", () => {
           expect(screen(v)).toBe("board");
           expect(chips(v)).toEqual([`Target ${target}`, filter === "on" ? "Filter on" : "Filter off", pitch ? "Pitch on" : "Pitch off", packText(pack)]);
           const row = v.container.querySelector<HTMLElement>("[data-chips]")!;
+          expect(v.container.querySelector("[data-pack-chip]")).toBeNull();
+          expect(row.querySelectorAll("[data-pack-chip]")).toHaveLength(0);
           expect(row.className).toContain("flex-wrap");
           expect(row.className).toContain("gap-2");
           expect(row.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);

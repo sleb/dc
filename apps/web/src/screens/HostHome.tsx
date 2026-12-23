@@ -1,7 +1,8 @@
 import { TEXT_LIMITS, type PackId } from "@dc/contracts";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
-import { useHostUser, useServices, type HostUser } from "../app/services";
+import { useHostUser } from "../app/hostUser";
+import { useServices, type HostUser } from "../app/services";
 import { errorCopy } from "../commands/errorCopy";
 import { CallError, type CallResponse } from "../firebase/callable";
 import type { MessageKey } from "../i18n/en";
@@ -97,7 +98,7 @@ function SignIn() {
         <Field label={h("host.link")} value={link} onChange={(e) => setLink(e.target.value)} />
         {alert}
         <Button type="submit" disabled={busy || !email.trim() || !link.trim()}>{h("host.signIn")}</Button>
-        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{t("cancel")}</Button>
+        <Button look="ghost" onClick={() => (setError(null), setMode("form"))}>{h("cancel")}</Button>
       </form>
     );
   }

@@ -12,7 +12,8 @@ import { GameContext, useGame } from "../game/GameSession";
 import { h, packLabel } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import { CopyButton } from "../ui/CopyButton";
-import { Button, Confirm, Dialog, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
+import { Button, ErrorText, Field, Loading, Screen, Title } from "../ui/kit";
+import { Confirm, Dialog } from "../ui/Sheets";
 import { PitchSwitch } from "../ui/PitchSwitch";
 import { ShareSheet } from "../ui/Sheets";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
@@ -273,7 +274,7 @@ function HostConsoleLive({ gameId }: { gameId: string }) {
           <p>{h("host.deleteBody")}</p>
           <Field label={t("home.code")} hint={h("host.deleteCode")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
           <Button look="danger" disabled={code.trim().toUpperCase() !== roomCode || deleting} onClick={() => (close(), remove())}>{h("host.deleteAction")}</Button>
-          <Button look="ghost" onClick={close}>{t("cancel")}</Button>
+          <Button look="ghost" onClick={close}>{h("cancel")}</Button>
         </Dialog>
       )}
     </Screen>

@@ -9,9 +9,16 @@ const seat = (over: Partial<SeatModel> = {}): SeatModel => ({
 });
 
 describe("seatCaption", () => {
-  test("lobby, writing and ready", () => {
-    expect(seatCaption(seat(), "lobby")).toBe("Joined");
+  test("lobby, writing and ready (#233: lobby reads here)", () => {
+    expect(seatCaption(seat(), "lobby")).toBe("here");
     expect(seatCaption(seat({ status: "writing" }), "writing")).toBe("Writing");
+  });
+  // #233 V4: lobby's here caption keeps talk, Left and Removed precedence.
+  test("lobby keeps talk, Left and Removed precedence over here", () => {
+    expect(seatCaption(seat({ talk: "Nice" }), "lobby")).toBe("Nice");
+    expect(seatCaption(seat({ status: "left", departure: { round: 2, withdrawn: false } }), "lobby")).toBe("Left");
+    expect(seatCaption(seat({ status: "removed", departure: { round: 2, withdrawn: true } }), "lobby")).toBe("Removed, card withdrawn");
+    expect(seatCaption(seat({ status: "left", departure: { round: 2, withdrawn: true } }), "lobby")).toBe("Left, card withdrawn");
   });
   // #160 W1: the writing caption is the saved red count against the target, from `progress` alone (never `cardsLeft`, never a draft).
   test.each([

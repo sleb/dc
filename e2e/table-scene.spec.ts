@@ -253,6 +253,88 @@ test("felt surface renders the felt tokens at 390x844 for N=3, 6 and 10 in light
   await check(10);
 });
 
+// #232 (LLD 7 section 7.1a, Scenes lobby/writing): at 390x844 with 3, 6 and 10 seats the aria-hidden decorative centre
+// label [data-area="label"] is visible and clear of every seat in both lobby and writing, no deck renders, the whole table
+// (felt plus seat list) has zero tab stops, and axe passes in light and dark with viewport screenshots attached.
+for (const n of [3, 6, 10] as const) {
+  test(`#232 felt centre label at 390x844 with ${n} seats in lobby and writing`, async ({ page, device }, testInfo) => {
+    onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
+    test.slow();
+    test.setTimeout(240_000);
+    await signInAsHost(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const game = await createGame(page, "Maya", { target: 2 });
+    const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
+    const joined = ["Maya"];
+    let viewer = page;
+    for (const name of names.slice(0, n - 1)) {
+      const p = await device();
+      await p.setViewportSize({ width: 390, height: 844 });
+      await joinByCode(p, game.code, name);
+      joined.push(name);
+      viewer = p;
+    }
+    const check = async (phase: "lobby" | "writing", screen: string) => {
+      await expect(viewer.locator(`[data-screen="${screen}"]`)).toBeVisible({ timeout: 30_000 });
+      const label = viewer.locator("[data-area='label']");
+      await expect(label, `${phase} N=${n} label`).toBeVisible();
+      await expect(label, `${phase} N=${n} aria-hidden`).toHaveAttribute("aria-hidden", "true");
+      expect(await viewer.locator("[data-area='deck']").count(), `${phase} N=${n} deck absent`).toBe(0);
+      const read = await viewer.evaluate(() => {
+        const box = (el: Element | null) => {
+          if (el === null) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        };
+        const labelEl = document.querySelector("[data-area='label']");
+        const felt = document.querySelector("[data-felt]");
+        const seatList = document.querySelector("ol[aria-label='Seats at the table']");
+        const focusable = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+        const table = [felt, seatList];
+        return {
+          label: box(labelEl),
+          felt: box(felt),
+          seats: [...document.querySelectorAll("ol[aria-label='Seats at the table'] > li")].map((el) => box(el)!),
+          focusable: table.reduce((count, el) => count + (el === null ? 0 : el.querySelectorAll(focusable).length), 0),
+          text: labelEl?.textContent ?? null,
+          parentHidden: labelEl?.closest("[aria-hidden='true']") !== null,
+        };
+      });
+      expect(read.label, `${phase} N=${n} label box`).not.toBeNull();
+      expect(read.felt, `${phase} N=${n} felt box`).not.toBeNull();
+      expect(read.label!.left, `${phase} N=${n} label inside felt left`).toBeGreaterThanOrEqual(read.felt!.left - 0.5);
+      expect(read.label!.top, `${phase} N=${n} label inside felt top`).toBeGreaterThanOrEqual(read.felt!.top - 0.5);
+      expect(read.label!.right, `${phase} N=${n} label inside felt right`).toBeLessThanOrEqual(read.felt!.right + 0.5);
+      expect(read.label!.bottom, `${phase} N=${n} label inside felt bottom`).toBeLessThanOrEqual(read.felt!.bottom + 0.5);
+      expect(read.parentHidden, `${phase} N=${n} inside aria-hidden felt`).toBe(true);
+      expect(read.focusable, `${phase} N=${n} table focusable`).toBe(0);
+      expect(read.seats.length, `${phase} N=${n} seats`).toBe(n);
+      for (const [i, seat] of read.seats.entries()) {
+        const overlap = read.label!.left < seat.right - 0.5 && seat.left < read.label!.right - 0.5 && read.label!.top < seat.bottom - 0.5 && seat.top < read.label!.bottom - 0.5;
+        expect(overlap, `${phase} N=${n} label overlaps seat ${i}`).toBe(false);
+      }
+      if (phase === "lobby") {
+        expect(read.text, `lobby N=${n} room code`).toContain(game.code);
+        expect(read.text, `lobby N=${n} waiting line`).toContain("Waiting for the host to start.");
+      } else {
+        expect(read.text, `writing N=${n} title`).toContain("Writing");
+        expect(read.text, `writing N=${n} count`).toContain(`0 of ${n} done`);
+      }
+      const shot = testInfo.outputPath(`centre-label-${phase}-${n}-390x844.png`);
+      await viewer.screenshot({ path: shot });
+      await testInfo.attach(`centre label ${phase} N=${n} at 390x844`, { path: shot, contentType: "image/png" });
+      await scan(viewer, `centre label ${phase} N=${n} at 390x844`);
+    };
+    await expectPlayers(viewer, joined);
+    await expectPlayers(page, joined);
+    await check("lobby", "lobby");
+    const start = page.getByRole("button", { name: "Start game" });
+    await expect(start).toBeEnabled({ timeout: 30_000 });
+    await start.click();
+    await check("writing", "write");
+  });
+}
+
 // #210 (LLD 7 sections 7.1a, 9.1, 11.3): the felt's rim, stripe and shadow at 390x844 in light, dark and paused. The shots are
 // attached for the human eye check (no pixel diff, ruling Q4a); the test asserts the surface draws a stripe and a shadow, and
 // that nothing overflows horizontally. The pause is the surface's `opacity-50` (the real pause is walked by table-a11y).
@@ -947,6 +1029,103 @@ test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, the 
   await assertFeltGreenAt390x844(page, testInfo, "compact", "N10");
 });
 
+// #231 (LLD 7 sections 7.1a, 9.1, 11.2 and 11.3): the felt green card carries the 3 px dark card-edge token in both densities,
+// and the decorative face-down deck [data-area="deck"] sits beside it inside the table box, clear of every seat and the pool.
+// Computed edge checks and real bounding boxes in light and dark at 390x844 for N=4 and N=6, with viewport and close-up
+// screenshots attached for the eye check (no pixel-diff gate) and axe in both schemes.
+test("#231 felt green card edge and face-down deck at 390x844 N=4 and N=6 in light and dark", async ({ device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
+  test.slow();
+  test.setTimeout(300_000);
+  const TOKENS = { light: { hex: "#1a1a1a", rgb: "rgb(26, 26, 26)" }, dark: { hex: "#050505", rgb: "rgb(5, 5, 5)" } } as const;
+  const overlaps = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) =>
+    a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  for (const n of [4, 6]) {
+    const host = await device();
+    const { players } = await reachHand(host, device, n);
+    const p = players[0]!;
+    await expect(p.locator(FELT_GREEN)).toBeVisible({ timeout: 30_000 });
+    await expect.poll(async () => p.locator("[data-motion-layer] > *").count(), { timeout: 10_000 }).toBe(0);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await p.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    for (const scheme of ["light", "dark"] as const) {
+      await p.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
+      const read = await p.evaluate(() => {
+        const card = document.querySelector<HTMLElement>("[data-felt-green]");
+        const deck = document.querySelector<HTMLElement>("[data-area='deck']");
+        const felt = document.querySelector<HTMLElement>("[data-felt]");
+        const pool = document.querySelector<HTMLElement>("[data-area='pool']");
+        const seats = [...document.querySelectorAll<HTMLElement>("ol[aria-label='Seats at the table'] > li")];
+        const box = (el: Element | null) => {
+          if (el === null) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const style = card === null ? null : getComputedStyle(card);
+        const rootStyle = getComputedStyle(document.documentElement);
+        const tokenHex = rootStyle.getPropertyValue("--color-card-edge").trim();
+        const probe = document.createElement("span");
+        probe.style.borderColor = tokenHex;
+        document.body.append(probe);
+        const tokenRgb = getComputedStyle(probe).borderTopColor;
+        probe.remove();
+        const focusable = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+        const table = [document.querySelector("[data-felt]"), document.querySelector("ol[aria-label='Seats at the table']")];
+        return {
+          edge: style === null ? null : { width: style.borderTopWidth, style: style.borderTopStyle, color: style.borderTopColor, tokenHex, tokenRgb },
+          deck: box(deck),
+          deckAriaHidden: deck?.getAttribute("aria-hidden") ?? null,
+          deckText: deck?.textContent ?? null,
+          deckFocusable: deck === null ? -1 : deck.querySelectorAll(focusable).length,
+          deckParents: deck?.closest("[aria-hidden='true']") !== null,
+          felt: box(felt),
+          pool: box(pool),
+          seats: seats.map((s) => box(s)!),
+          tableFocusable: table.reduce((count, el) => count + (el === null ? 0 : el.querySelectorAll(focusable).length), 0),
+        };
+      });
+      expect(read.edge, `N=${n} ${scheme} felt green edge`).not.toBeNull();
+      expect(read.edge!.width, `N=${n} ${scheme} computed border width`).toBe("3px");
+      expect(read.edge!.style, `N=${n} ${scheme} computed border style`).toBe("solid");
+      expect(read.edge!.tokenHex.toLowerCase(), `N=${n} ${scheme} --color-card-edge hex`).toBe(TOKENS[scheme].hex);
+      expect(read.edge!.tokenRgb, `N=${n} ${scheme} resolved token colour`).toBe(TOKENS[scheme].rgb);
+      expect(read.edge!.color, `N=${n} ${scheme} computed border colour`).toBe(TOKENS[scheme].rgb);
+      expect(read.deck, `N=${n} ${scheme} deck present`).not.toBeNull();
+      expect(read.deck!.width, `N=${n} ${scheme} deck width`).toBeGreaterThan(0);
+      expect(read.deck!.height, `N=${n} ${scheme} deck height`).toBeGreaterThan(0);
+      expect(read.deckAriaHidden, `N=${n} ${scheme} deck aria-hidden`).toBe("true");
+      expect(read.deckParents, `N=${n} ${scheme} deck inside the aria-hidden felt`).toBe(true);
+      expect(read.deckText, `N=${n} ${scheme} deck text-free`).toBe("");
+      expect(read.deckFocusable, `N=${n} ${scheme} deck focusable descendants`).toBe(0);
+      expect(read.tableFocusable, `N=${n} ${scheme} table focusable elements`).toBe(0);
+      expect(read.felt, `N=${n} ${scheme} table box`).not.toBeNull();
+      expect(read.deck!.left, `N=${n} ${scheme} deck inside table left`).toBeGreaterThanOrEqual(read.felt!.left - 0.5);
+      expect(read.deck!.top, `N=${n} ${scheme} deck inside table top`).toBeGreaterThanOrEqual(read.felt!.top - 0.5);
+      expect(read.deck!.right, `N=${n} ${scheme} deck inside table right`).toBeLessThanOrEqual(read.felt!.right + 0.5);
+      expect(read.deck!.bottom, `N=${n} ${scheme} deck inside table bottom`).toBeLessThanOrEqual(read.felt!.bottom + 0.5);
+      expect(read.pool, `N=${n} ${scheme} pool area`).not.toBeNull();
+      expect(overlaps(read.deck!, read.pool!), `N=${n} ${scheme} deck clear of the pool`).toBe(false);
+      expect(read.seats.length, `N=${n} ${scheme} seats measured`).toBe(n);
+      for (const [i, seat] of read.seats.entries()) expect(overlaps(read.deck!, seat), `N=${n} ${scheme} deck clear of seat ${i}`).toBe(false);
+      const shot = testInfo.outputPath(`felt-deck-${n}-${scheme}-390x844.png`);
+      await p.screenshot({ path: shot });
+      await testInfo.attach(`felt green edge and deck N=${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
+      const greenBox = (await p.locator("[data-area='green']").boundingBox())!;
+      const union = {
+        left: Math.max(0, Math.min(greenBox.x, read.deck!.left) - 6),
+        top: Math.max(0, Math.min(greenBox.y, read.deck!.top) - 6),
+        right: Math.min(390, Math.max(greenBox.x + greenBox.width, read.deck!.right) + 6),
+        bottom: Math.max(greenBox.y + greenBox.height, read.deck!.bottom) + 6,
+      };
+      const closeShot = testInfo.outputPath(`felt-deck-${n}-${scheme}-closeup.png`);
+      await p.screenshot({ path: closeShot, clip: { x: union.left, y: union.top, width: union.right - union.left, height: union.bottom - union.top } });
+      await testInfo.attach(`felt green edge and deck N=${n} ${scheme} close-up`, { path: closeShot, contentType: "image/png" });
+    }
+    await p.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+    await scan(p, `felt green edge and deck N=${n} at 390x844`);
+  }
+});
+
 // #195 (LLD 7 section 7.1a): at 390x844 the scene box is 360 px square, so the strip text (16 px padding), the felt and every
 // seat of N 3 to 10 keep at least 8 px side gutters with no sideways scroll; the fluid width is 360 at 390 and 360, 480 at 768.
 test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ page, device }, testInfo) => {
@@ -973,7 +1152,8 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
     }
     await expectPlayers(page, joined);
     await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
-    await expect(page.locator("[data-standings-hud]")).toBeVisible();
+    await expect(page.locator("[data-standings]")).toHaveCount(0); // #233: no standings band or header slot in the lobby.
+    await expect(page.locator("[data-scene-header-slot]")).toHaveCount(0);
     const read = await page.evaluate(() => {
       const band = document.querySelector<HTMLElement>("[data-standings]");
       const bandLeft = band === null ? null : band.getBoundingClientRect().left;
@@ -996,12 +1176,10 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
       };
     });
     expect(read.scrollWidth, `N=${count} no sideways scroll`).toBeLessThanOrEqual(read.width);
-    expect(read.bandLeft, `N=${count} standings band`).not.toBeNull();
-    expect(read.bandLeft!, `N=${count} standings band left`).toBeGreaterThanOrEqual(8);
-    // #206 review / #207: the status row's 16 px gutter is not doubled by the scene header cell: its content aligns with
-    // the visible band's outer edge (the band's inner gutter is inside the tint).
+    expect(read.bandLeft, `N=${count} no lobby standings band`).toBeNull();
+    // #206 review / #207: the status row keeps its 16 px gutter (the status row cell adds no padding).
     expect(read.statusLeft, `N=${count} status content`).not.toBeNull();
-    expect(Math.abs(read.statusLeft! - read.bandLeft!), `N=${count} status and standings band share one 16 px gutter (status ${read.statusLeft}, band ${read.bandLeft})`).toBeLessThanOrEqual(1);
+    expect(read.statusLeft!, `N=${count} status content gutter`).toBeGreaterThanOrEqual(8);
     expect(read.felt, `N=${count} felt`).not.toBeNull();
     expect(read.surface, `N=${count} surface`).not.toBeNull();
     for (const [nameOf, box] of [["felt", read.felt!], ["surface", read.surface!]] as const) {
@@ -1032,7 +1210,8 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
   await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(4);
-  await expect(page.locator("[data-standings-hud]")).toBeVisible();
+  await expect(page.locator("[data-standings]")).toHaveCount(0); // #233: no standings band or header slot in the lobby.
+  await expect(page.locator("[data-scene-header-slot]")).toHaveCount(0);
   const read = await page.evaluate(() => {
     const band = document.querySelector<HTMLElement>("[data-standings]");
     const bandLeft = band === null ? null : band.getBoundingClientRect().left;
@@ -1053,8 +1232,7 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
     };
   });
   expect(read.scrollWidth).toBeLessThanOrEqual(read.width);
-  expect(read.bandLeft).not.toBeNull();
-  expect(read.bandLeft!).toBeGreaterThanOrEqual(8);
+  expect(read.bandLeft, "no standings band in the lobby").toBeNull();
   expect(read.felt).not.toBeNull();
   expect(read.surface).not.toBeNull();
   // #242: the 360 px layout box is painted at .911 (327.96 px) about its top centre, so the 16 px scene gutter gains 16 px of centring.
@@ -1370,7 +1548,7 @@ test("#206 short landscape 844x390 scopes the 4 px screen spacing to the table s
 
 // #196 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is a
 // transparent 80x120 stack with a 40 px framed avatar tile, leaves the felt clear at the midpoints between adjacent seat
-// centres, shows the Joined caption and Host badge as visible text, attaches six viewport screenshots for the slice-gate
+// centres, shows the here caption and Host badge as visible text, attaches six viewport screenshots for the slice-gate
 // human eye check (no pixel-diff gate, Q4a) and passes axe in both schemes. Written red at the base; Chromium is the slice gate.
 test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent outer, 40 px avatar, felt between seats, text, screenshots and axe (#196)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
@@ -1445,7 +1623,7 @@ test("full seats at 390x844 for N=3, 4 and 5 in light and dark: transparent oute
       }
       expect(read.midpointsCoveredBySurface, `${count} seats ${scheme} felt clear between seats`).toBe(0);
       expect(read.midpointsCoveredBySeat, `${count} seats ${scheme} no seat at midpoints`).toBe(0);
-      expect(read.captions).toEqual(Array.from({ length: count }, () => "Joined"));
+      expect(read.captions).toEqual(Array.from({ length: count }, () => "here"));
       await expect(page.locator("[data-seat] [data-badge='host']")).toHaveText("Host");
       await expect(page.locator("[data-seat] [data-badge='host']")).toBeVisible();
       await expect(page.locator("[data-seat] [data-caption]").first()).toBeVisible();

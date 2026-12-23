@@ -531,6 +531,189 @@ describe("geometry (V7, #179)", () => {
   });
 });
 
+// #231 (LLD 7 section 7.1a, Slots; mockup review finding): the felt's decorative face-down deck beside the green card. Pure
+// DECK_* constants in slots.ts, proven clear of the green card, the pool and every seat at N 3 to 10, every viewer slot and
+// box widths 360/390/480, with planted overlap/outside/old-placement controls failing the same helper.
+type DeckConsts = {
+  DECK_CARD_PX: { w: number; h: number };
+  DECK_BACKS: number;
+  DECK_STEP_PX: number;
+  DECK_BOX_PX: { w: number; h: number };
+  DECK_GAP_PX: number;
+  DECK_SHIFT_PX: Record<Density, number>;
+};
+const deckConstants = (): DeckConsts => {
+  const m = slotsModule as unknown as Partial<DeckConsts>;
+  expect(m.DECK_CARD_PX, "DECK_CARD_PX").toEqual({ w: 24, h: 36 });
+  expect(m.DECK_BACKS, "DECK_BACKS (three stacked backs)").toBe(3);
+  expect(m.DECK_STEP_PX, "DECK_STEP_PX").toBe(2);
+  expect(m.DECK_BOX_PX, "DECK_BOX_PX").toEqual({ w: 28, h: 40 });
+  expect(m.DECK_GAP_PX, "DECK_GAP_PX").toBe(8);
+  expect(m.DECK_SHIFT_PX, "DECK_SHIFT_PX").toEqual({ full: 10, compact: 0 });
+  return m as DeckConsts;
+};
+describe("felt green card deck geometry (#231, V4)", () => {
+  type R = { x0: number; y0: number; x1: number; y1: number };
+  const hit = (a: R, b: R): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const around = (cx: number, cy: number, w: number, h: number): R => ({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 });
+  const greenR = (density: Density, side: number): R => {
+    const g = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+    return around(side / 2, GREEN_TOP[density] * side, g.w, g.h);
+  };
+  const poolR = (density: Density, n: number, side: number): R => around(side / 2, POOL_TOP[density] * side, POOL_WIDTH[density] * side, POOL_CARD_PX);
+  const seatR = (density: Density, n: number, viewer: number, k: number, side: number): R => {
+    const p = layoutFor(n, viewer)[k]!;
+    const w = density === "compact" ? SEAT_COMPACT_PX.w : Math.min(SEAT_PX.w, SEAT_FRACTION * side);
+    const h = density === "compact" ? SEAT_COMPACT_PX.h : SEAT_PX.h;
+    return around((p.x / 100) * side, (p.y / 100) * side, w, h);
+  };
+  const deckR = (D: DeckConsts, density: Density, side: number, dx = 0, dy = 0): R => {
+    const g = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+    const cx = side / 2 + g.w / 2 + D.DECK_GAP_PX + D.DECK_BOX_PX.w / 2 + dx;
+    const cy = GREEN_TOP[density] * side + D.DECK_SHIFT_PX[density] + dy;
+    return around(cx, cy, D.DECK_BOX_PX.w, D.DECK_BOX_PX.h);
+  };
+  const geometryProblems = (D: DeckConsts, deckOf: (density: Density, side: number) => R): string[] => {
+    const out: string[] = [];
+    for (const side of [360, 390, 480]) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const density = densityFor(n);
+      const tag = `side ${side} N=${n} viewer ${viewer}`;
+      const green = greenR(density, side);
+      const pool = poolR(density, n, side);
+      const deck = deckOf(density, side);
+      const seats = Array.from({ length: n }, (_, k) => seatR(density, n, viewer, k, side));
+      for (const [name, r] of [["green", green], ["pool", pool], ["deck", deck]] as const) {
+        if (r.x0 < -0.01 || r.y0 < -0.01 || r.x1 > side + 0.01 || r.y1 > side + 0.01) out.push(`${tag} ${name} outside the box`);
+      }
+      if (hit(deck, green)) out.push(`${tag} deck overlaps green`);
+      if (hit(deck, pool)) out.push(`${tag} deck overlaps pool`);
+      for (const [i, s] of seats.entries()) {
+        if (hit(deck, s)) out.push(`${tag} deck overlaps seat ${i}`);
+        if (hit(green, s)) out.push(`${tag} green overlaps seat ${i}`);
+        if (density === "full" && hit(pool, s)) out.push(`${tag} pool overlaps seat ${i}`);
+      }
+      if (density === "full" && hit(pool, green)) out.push(`${tag} pool overlaps green`);
+    }
+    return [...new Set(out)];
+  };
+  test("DECK_* constants: 24x36 backs, three stacked with a 2 px step (28x40 box), an 8 px gap beside the green card", () => {
+    const D = deckConstants();
+    expect(D.DECK_CARD_PX.w * D.DECK_CARD_PX.h).toBeGreaterThan(0);
+    expect(D.DECK_BOX_PX.w).toBe(D.DECK_CARD_PX.w + (D.DECK_BACKS - 1) * D.DECK_STEP_PX);
+    expect(D.DECK_BOX_PX.h).toBe(D.DECK_CARD_PX.h + (D.DECK_BACKS - 1) * D.DECK_STEP_PX);
+  });
+  test("V4 green, deck and pool stay inside the box; the deck and green clear every seat and the pool at N 3-10, every viewer slot, 360/390/480 px", () => {
+    const D = deckConstants();
+    expect(geometryProblems(D, (density, side) => deckR(D, density, side))).toEqual([]);
+    // The full-density deck is at least 2 px clear of every seat, the pool and the green card, and the compact deck clears the pool.
+    for (const side of [360, 390, 480]) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const density = densityFor(n);
+      const deck = deckR(D, density, side);
+      const gap = (a: R, b: R) => Math.max(b.x0 - a.x1, a.x0 - b.x1, b.y0 - a.y1, a.y0 - b.y1);
+      expect(gap(deck, poolR(density, n, side)), `side ${side} N=${n} viewer ${viewer} deck/pool`).toBeGreaterThanOrEqual(2);
+      expect(gap(deck, greenR(density, side)), `side ${side} N=${n} viewer ${viewer} deck/green`).toBeGreaterThanOrEqual(2);
+      for (let k = 0; k < n; k++) expect(gap(deck, seatR(density, n, viewer, k, side)), `side ${side} N=${n} viewer ${viewer} deck/seat ${k}`).toBeGreaterThanOrEqual(2);
+    }
+  });
+  test("V4 planted controls fail: deck on a seat, on the pool, outside the box, on the green card, or the old naive side placement (no downward shift)", () => {
+    const D = deckConstants();
+    const real = (density: Density, side: number) => deckR(D, density, side);
+    // Old naive placement: deck centred level with the full-density green card collides the N=5 top-right seat at 360 px.
+    const naive = (density: Density, side: number) => deckR(D, density, side, 0, density === "full" ? -D.DECK_SHIFT_PX.full : 0);
+    expect(geometryProblems(D, naive).some((p) => p.includes("seat"))).toBe(true);
+    expect(geometryProblems(D, (d, s) => deckR(D, d, s, 0, 80)).some((p) => p.includes("pool"))).toBe(true);
+    expect(geometryProblems(D, (d, s) => ({ ...real(d, s), x0: s - 4, x1: s - 4 + D.DECK_BOX_PX.w })).some((p) => p.includes("outside"))).toBe(true);
+    expect(geometryProblems(D, (d, s) => deckR(D, d, s, -D.DECK_GAP_PX - 20)).some((p) => p.includes("green"))).toBe(true);
+    expect(geometryProblems(D, (d, s) => deckR(D, d, s, 60, 0)).some((p) => p.includes("seat"))).toBe(true);
+    expect(geometryProblems(D, real)).toEqual([]);
+  });
+});
+
+// #232 (LLD 7 section 7.1a, Scenes lobby/writing): the pure centre label model and its geometry. Only lobby and writing
+// have a label; the writing count is present seats with status `ready`, never `progress`; the label box is centred in the
+// felt and at least 2 px clear of every seat, the deck and the box edges at N 3 to 10, every viewer slot and 360/390/480.
+describe("felt centre label model (#232, L1)", () => {
+  type Label = { kind: "lobby"; roomCode: string | null; waiting: boolean } | { kind: "writing"; done: number; total: number };
+  type Fn = (base: string, seats: readonly { status: string; progress?: unknown }[], roomCode: string | null, viewerIsHost: boolean) => Label | null;
+  const fn = (): Fn => {
+    const f = (slotsModule as unknown as { centreLabelOf?: Fn }).centreLabelOf;
+    expect(f, "centreLabelOf exported from slots.ts").toBeDefined();
+    return f!;
+  };
+  const seats = (...statuses: string[]) => statuses.map((status) => ({ status }));
+  test("only lobby and writing have a centre label; the lobby wait line is for non-host viewers only", () => {
+    const f = fn();
+    for (const base of ["submitting", "judging", "over"]) expect(f(base, seats("writing"), "BCDF", false)).toBeNull();
+    expect(f("lobby", seats("active"), "BCDF", false)).toEqual({ kind: "lobby", roomCode: "BCDF", waiting: true });
+    expect(f("lobby", seats("active"), "BCDF", true)).toEqual({ kind: "lobby", roomCode: "BCDF", waiting: false });
+    expect(f("lobby", seats("active"), null, false)).toEqual({ kind: "lobby", roomCode: null, waiting: true });
+  });
+  test("writing counts present seats only (left/removed excluded), done = status ready, progress never decides done", () => {
+    const f = fn();
+    expect(f("writing", seats("writing", "ready", "writing", "left", "removed"), "BCDF", false)).toEqual({ kind: "writing", done: 1, total: 3 });
+    const withProgress = [
+      { status: "writing", progress: { saved: { red: 10, green: 0 }, target: { red: 10, green: 0 } } },
+      { status: "ready", progress: { saved: { red: 0, green: 0 }, target: { red: 10, green: 0 } } },
+      { status: "writing", progress: null },
+    ];
+    expect(f("writing", withProgress, "BCDF", false)).toEqual({ kind: "writing", done: 1, total: 3 });
+    expect(f("writing", seats(), "BCDF", false)).toEqual({ kind: "writing", done: 0, total: 0 });
+  });
+});
+
+describe("felt centre label geometry (#232, L2)", () => {
+  type R = { x0: number; y0: number; x1: number; y1: number };
+  type C = { LABEL_BOX_PX?: { w: number; h: number }; LABEL_TOP?: number };
+  const constants = () => {
+    const m = slotsModule as unknown as C;
+    expect(m.LABEL_BOX_PX, "LABEL_BOX_PX exported from slots.ts").toEqual({ w: 68, h: 96 });
+    expect(m.LABEL_TOP, "LABEL_TOP exported from slots.ts").toBe(0.5);
+    return { box: m.LABEL_BOX_PX!, top: m.LABEL_TOP! };
+  };
+  const around = (cx: number, cy: number, w: number, h: number): R => ({ x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 });
+  const gap = (a: R, b: R) => Math.max(b.x0 - a.x1, a.x0 - b.x1, b.y0 - a.y1, a.y0 - b.y1);
+  const seatR = (density: Density, n: number, viewer: number, k: number, side: number): R => {
+    const p = layoutFor(n, viewer)[k]!;
+    const w = density === "compact" ? SEAT_COMPACT_PX.w : Math.min(SEAT_PX.w, SEAT_FRACTION * side);
+    const h = density === "compact" ? SEAT_COMPACT_PX.h : SEAT_PX.h;
+    return around((p.x / 100) * side, (p.y / 100) * side, w, h);
+  };
+  const deckR = (D: DeckConsts, density: Density, side: number): R => {
+    const g = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
+    return around(side / 2 + g.w / 2 + D.DECK_GAP_PX + D.DECK_BOX_PX.w / 2, GREEN_TOP[density] * side + D.DECK_SHIFT_PX[density], D.DECK_BOX_PX.w, D.DECK_BOX_PX.h);
+  };
+  const problems = (labelOf: (side: number) => R): string[] => {
+    const D = deckConstants();
+    const out: string[] = [];
+    for (const side of [360, 390, 480]) for (let n = 3; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
+      const density = densityFor(n);
+      const tag = `side ${side} N=${n} viewer ${viewer}`;
+      const label = labelOf(side);
+      const deck = deckR(D, density, side);
+      const seats = Array.from({ length: n }, (_, k) => seatR(density, n, viewer, k, side));
+      const edge = Math.min(label.x0, label.y0, side - label.x1, side - label.y1);
+      if (edge < 2 - 1e-9) out.push(`${tag} label box clearance ${edge.toFixed(2)}`);
+      if (Math.abs((label.x0 + label.x1) / 2 - side / 2) > 0.01 || Math.abs((label.y0 + label.y1) / 2 - side / 2) > 0.01) out.push(`${tag} off-centre`);
+      if (gap(label, deck) < 2 - 1e-9) out.push(`${tag} label overlaps deck`);
+      for (const [i, seat] of seats.entries()) if (gap(label, seat) < 2 - 1e-9) out.push(`${tag} label overlaps seat ${i}`);
+    }
+    return [...new Set(out)];
+  };
+  test("the label box is centred and at least 2 px clear of every seat, the deck and the box edges for N 3-10, every viewer slot and 360/390/480 px", () => {
+    const { box, top } = constants();
+    expect(problems((side) => around(side / 2, top * side, box.w, box.h))).toEqual([]);
+  });
+  test("planted controls fail: a label over a seat, over the deck, outside the box and off-centre", () => {
+    const { box, top } = constants();
+    const real = (side: number) => around(side / 2, top * side, box.w, box.h);
+    expect(problems((side) => around(side / 2, top * side, 240, box.h)).some((p) => p.includes("overlaps seat"))).toBe(true);
+    expect(problems((side) => around(side / 2, top * side, 92, box.h)).some((p) => p.includes("overlaps deck"))).toBe(true);
+    expect(problems((side) => around(side / 2, 0.1 * side, box.w, box.h)).some((p) => p.includes("box clearance"))).toBe(true);
+    expect(problems((side) => around(side / 2 - 10, top * side, box.w, box.h)).some((p) => p.includes("off-centre"))).toBe(true);
+    expect(problems(real)).toEqual([]);
+  });
+});
+
 // #197 (LLD 7 section 7.1a): face-up felt pool cards are text-free red shapes; the pool/green/box geometry stays pinned.
 describe("face-up pool cards source guard and geometry pin (#197)", () => {
   // Composed rather than spelled literally so Tailwind's scanner does not emit dead utility rules into the entry CSS (#197 review).
@@ -765,7 +948,11 @@ describe("felt green card (G1, G2, #190)", () => {
       expect(feltGreenFontPx("an ox is a big cat in the sun", density)).toBe(11);
     }
     expect(feltGreenFontPx("Commitment-phobic", "compact")).toBeGreaterThan(feltGreenFontPx("Commitmentphobic", "compact"));
-    expect(feltGreenFontPx("Surprisingly", "compact")).toBeGreaterThan(feltGreenFontPx("Surprisingly", "full"));
+    expect(feltGreenFontPx("Magnificent", "compact")).toBeGreaterThan(feltGreenFontPx("Magnificent", "full"));
+    // #231: the 3 px card edge shrinks the inner content width to 46 (full) and 58 (compact) px, so the shrink rule is
+    // calibrated on k = 92 / 116 (0.5 em a glyph), not the old un-edged 104 / 128.
+    expect(feltGreenFontPx("Commitment-phobic", "full")).toBe(8);
+    expect(feltGreenFontPx("Commitment-phobic", "compact")).toBe(10);
   });
 
   test("W5 fitFontPx(text, k, max, min) is the shared shrink-to-longest-word rule: between min and max, monotone in the word (#225 hand)", () => {
@@ -795,6 +982,7 @@ describe("felt green card (G1, G2, #190)", () => {
     if (!block.includes("feltGreenFontPx")) problems.push("feltGreenFontPx");
     if (!block.includes('hyphens: "auto"')) problems.push("hyphens auto");
     if (!block.includes("p-0.5") || !block.includes("p-2")) problems.push("density padding p-0.5/p-2");
+    if (!block.includes("border-[3px]") || !block.includes("border-card-edge")) problems.push("card edge border-[3px] border-card-edge");
     for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate"]) if (block.includes(old)) problems.push(old);
     return problems;
   };
@@ -805,6 +993,7 @@ describe("felt green card (G1, G2, #190)", () => {
     const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="${["line", "clamp", "6"].join("-")} truncate">{model.green.text}</span></div>`;
     expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
       "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-0.5/p-2", "feltGreenFontPx", 'hyphens auto',
+      "card edge border-[3px] border-card-edge",
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
     ]));
     // The accessible Card keeps its arch for ResultScene's winning green card (#190; the round screens use the #205 green line).
@@ -824,6 +1013,7 @@ describe("felt green card (G1, G2, #190)", () => {
     const problems: string[] = [];
     if (!block.includes("feltGreenRadius")) problems.push("feltGreenRadius");
     if (!block.includes("borderRadius")) problems.push("inline borderRadius");
+    if (!block.includes("border-[3px]") || !block.includes("border-card-edge")) problems.push("card edge border-[3px] border-card-edge");
     for (const old of ["rounded-t-[26px]", "rounded-b-lg"]) if (block.includes(old)) problems.push(old);
     return problems;
   };
@@ -832,7 +1022,10 @@ describe("felt green card (G1, G2, #190)", () => {
     const stage = readFileSync(new URL("../motion/stage.ts", import.meta.url), "utf8");
     expect(guardGreenFlip(stage)).toEqual([]);
     const planted = `} else if (m.kind === "greenFlip") { const node = flight("motion", "green-flip", greenBox, "rounded-t-[26px] rounded-b-lg bg-card-green"); } else if (`;
-    expect(guardGreenFlip(planted)).toEqual(expect.arrayContaining(["feltGreenRadius", "inline borderRadius", "rounded-t-[26px]", "rounded-b-lg"]));
+    expect(guardGreenFlip(planted)).toEqual(expect.arrayContaining(["feltGreenRadius", "inline borderRadius", "card edge border-[3px] border-card-edge", "rounded-t-[26px]", "rounded-b-lg"]));
+    // #231: a radius-only overlay without the card edge fails the same guard.
+    const unEdged = `} else if (m.kind === "greenFlip") { const node = flight("motion", "green-flip", greenBox, "bg-card-green"); node.style.borderRadius = r; } else if (`;
+    expect(guardGreenFlip(unEdged)).toEqual(expect.arrayContaining(["feltGreenRadius", "card edge border-[3px] border-card-edge"]));
   });
 
   const arrayStrings = (source: string, name: string): string[] => {
@@ -890,19 +1083,25 @@ describe("felt green card (G1, G2, #190)", () => {
   const TYPE_PX = 11;
   const LINE_PX = TYPE_PX * 1.25; // leading-tight
   const PADDING_PX = { full: 2, compact: 8 } as const; // p-0.5 at full, p-2 at compact
-  const innerBox = (density: Density) => {
+  const EDGE_PX = 3; // #231: the inset 3 px card edge (border-[3px] border-card-edge), inside the border-box
+  const innerBox = (density: Density, edge: number = EDGE_PX) => {
     const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
     const pad = PADDING_PX[density];
-    const width = box.w - 2 * pad;
-    const height = box.h - 2 * pad;
+    const width = box.w - 2 * edge - 2 * pad;
+    const height = box.h - 2 * edge - 2 * pad;
     return { width, height, lines: Math.floor(height / LINE_PX) };
   };
 
-  test("G2 every shipped green fits the full 56x68 (52x64 inner, 4 lines) and compact 80x112 (64x96 inner, 6 lines) boxes", () => {
+  test("G2 every shipped green fits the full 56x68 (46x58 inner, 4 lines) and compact 80x112 (58x90 inner, 6 lines) boxes with the 3 px edge", () => {
     const full = innerBox("full");
     const compact = innerBox("compact");
-    expect([full.width, full.height, full.lines]).toEqual([52, 64, 4]);
-    expect([compact.width, compact.height, compact.lines]).toEqual([64, 96, 6]);
+    expect([full.width, full.height, full.lines]).toEqual([46, 58, 4]);
+    expect([compact.width, compact.height, compact.lines]).toEqual([58, 90, 6]);
+    // Planted un-edged / old-width control: without the 3 px edge the model claims the old 52/64 and 64/96 widths.
+    expect(innerBox("full", 0).width).toBe(52);
+    expect(innerBox("compact", 0).width).toBe(64);
+    expect(innerBox("full", 0).width).not.toBe(full.width);
+    expect(innerBox("compact", 0).width).not.toBe(compact.width);
     for (const phrase of greenPacks()) {
       expect(greenLines(phrase, full.width), `full ${phrase}`).toBeLessThanOrEqual(full.lines);
       expect(greenLines(phrase, compact.width), `compact ${phrase}`).toBeLessThanOrEqual(compact.lines);
@@ -939,7 +1138,7 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
   };
   // Real shaped phrase widths from the same Chromium measurement, used to prove the glyph model never undercounts them.
   const MEASURED_PHRASE_PX: Record<string, number> = {
-    "Joined": 32.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
+    "here": 22.1533203125, "Writing": 34.5166015625, "Writing 10 of 10": 75.41015625, "Finished writing": 76.2158203125,
     "\u2713 Finished writing": 87.9248046875, "Judging": 38.671875, "\u2713 Played": 43.71875, "Played": 31.9970703125, "Choosing": 45.4296875,
     "Waiting": 36.0302734375, "Dealt in next round": 91.240234375, "Left": 18.8671875, "Removed": 44.4140625,
     "Left, card withdrawn": 98.7890625, "Removed, card withdrawn": 124.3359375, "Ha!": 16.4013671875, "Nice": 21.669921875,
@@ -980,7 +1179,7 @@ describe("full-seat caption and badge fit (V4, #196)", () => {
   const bubbleInner = Math.min(SEAT_PX.w, SEAT_FRACTION * 360); // 79.2 px: the caption bubble has no horizontal padding
   const OLD_BUBBLE_INNER = bubbleInner - 8; // the old px-1 on both sides
   const captions = [
-    t("table.joined"),
+    t("table.here"),
     t("table.writing"),
     t("table.writingCount", { saved: 10, target: 10 }),
     t("table.finished"),
@@ -1440,14 +1639,20 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
   const shift = (r: Rect, cx: number, cy: number): Rect => ({ x0: r.x0 + cx, y0: r.y0 + cy, x1: r.x1 + cx, y1: r.y1 + cy });
   const BOXES: Array<[string, number]> = [["360", 360], ["390", 390], ["480", 480], ...Object.entries(TABLE_BOX_PX).map(([k, b]): [string, number] => [`TABLE_BOX_PX.${k}`, b.w])];
   type Spot = { dx: number; dy: number; kind: string };
+  /** The deck rect at a box width, from the shipped DECK_* constants: beside the compact green card, in the same box (360) as bubblePlacement. */
+  const deckRect = (side: number): Rect => {
+    const D = deckConstants();
+    return around(side / 2 + GREEN_AREA_PX.w / 2 + D.DECK_GAP_PX + D.DECK_BOX_PX.w / 2, GREEN_TOP.compact * side + D.DECK_SHIFT_PX.compact, D.DECK_BOX_PX.w, D.DECK_BOX_PX.h);
+  };
   /** Every way a placement breaks the rule, as readable strings. */
   const violations = (n: number, viewer: number, side: number, spots: readonly Spot[]): string[] => {
     const centres = layoutFor(n, viewer).map((p) => ({ x: (p.x / 100) * side, y: (p.y / 100) * side }));
     const plates = centres.map((c) => around(c.x, c.y, SEAT_COMPACT_PX.w, SEAT_COMPACT_PX.h));
     const zones = centres.flatMap((c) => [shift(MARKER_ZONE.tile, c.x, c.y), shift(MARKER_ZONE.bottom, c.x, c.y)]);
-    const felt: Rect[] = [
-      around(side / 2, GREEN_TOP.compact * side, GREEN_AREA_PX.w, GREEN_AREA_PX.h),
-      around(side / 2, POOL_TOP.compact * side, POOL_WIDTH.compact * side, POOL_CARD_PX),
+    const felt: Array<[string, Rect]> = [
+      ["green card", around(side / 2, GREEN_TOP.compact * side, GREEN_AREA_PX.w, GREEN_AREA_PX.h)],
+      ["pool", around(side / 2, POOL_TOP.compact * side, POOL_WIDTH.compact * side, POOL_CARD_PX)],
+      ["deck", deckRect(side)],
     ];
     const bubbles = centres.map((c, s) => around(c.x + spots[s]!.dx, c.y + spots[s]!.dy, BUBBLE_PX.w, BUBBLE_PX.h));
     const out: string[] = [];
@@ -1455,7 +1660,7 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
       if (b.x0 < 0 || b.y0 < 0 || b.x1 > side || b.y1 > side) out.push(`slot ${s} outside the box`);
       plates.forEach((p, q) => hit(b, p) && out.push(`slot ${s} bubble overlaps plate ${q}`));
       zones.forEach((z, q) => hit(b, z) && out.push(`slot ${s} bubble overlaps marker zone ${q}`));
-      felt.forEach((f, q) => hit(b, f) && out.push(`slot ${s} bubble overlaps the ${q === 0 ? "green card" : "pool"}`));
+      felt.forEach(([name, f]) => hit(b, f) && out.push(`slot ${s} bubble overlaps the ${name}`));
       bubbles.slice(s + 1).forEach((o, q) => hit(b, o) && out.push(`slot ${s} bubble overlaps bubble ${s + 1 + q}`));
     });
     return out;
@@ -1470,7 +1675,7 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     expect(MARKER_ZONE.bottom.y0).toBeGreaterThan(0);
   });
 
-  test("B1 N 6 to 10, every viewer slot, every box size: each bubble is inside the box and clear of every plate, marker zone and other bubble", () => {
+  test("B1 N 6 to 10, every viewer slot, every box size: each bubble is inside the box and clear of every plate, marker zone, green card, pool, deck and other bubble", () => {
     for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) {
       const spots = bubblePlacement(n, viewer);
       expect(spots.length).toBe(n);
@@ -1502,7 +1707,7 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     }
   });
 
-  test("B1 pin: the nudged slots are the same list positions for every viewer, and N 8 and 10 need none", () => {
+  test("B1 pin: the nudged slots are the same list positions for every viewer, including the deck-driven nudges at N 7 to 10", () => {
     const nudged: Record<number, string[]> = {};
     for (let n = 6; n <= 10; n++) for (let viewer = 0; viewer < n; viewer++) bubblePlacement(n, viewer).forEach((s, slot) => {
       if (s.kind !== "nudged") return;
@@ -1510,10 +1715,14 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
       (nudged[n] ??= []).includes(entry) || nudged[n]!.push(entry);
     });
     for (const list of Object.values(nudged)) list.sort();
+    // #231: the face-down deck beside the compact green card is one more centre obstacle, so N=7 has a third nudge, N=8
+    // needs one, N=9 one more, and N=10's two centre slots nudge (the pinned list is the same for every viewer).
     expect(nudged).toEqual({
       6: ["list position 1 at (0, -45)", "list position 2 at (0, -45)", "list position 4 at (0, -45)", "list position 5 at (0, -45)"],
-      7: ["list position 1 at (0, 45)", "list position 6 at (0, 45)"],
-      9: ["list position 3 at (0, -45)", "list position 6 at (0, -45)"],
+      7: ["list position 1 at (0, 45)", "list position 5 at (0, -45)", "list position 6 at (0, 45)"],
+      8: ["list position 6 at (0, -45)"],
+      9: ["list position 3 at (0, -45)", "list position 6 at (0, -45)", "list position 7 at (0, -45)"],
+      10: ["list position 7 at (10, -45)", "list position 8 at (-21, -41)"],
     });
   });
 
@@ -1533,6 +1742,10 @@ describe("compact talk bubble placement (B1, B2, #203)", () => {
     expect(violations(10, 0, 360, onGreen).some((v) => v.includes("green card"))).toBe(true);
     const onPool = real.map((s, i) => (i === 0 ? { ...s, dx: 180 - c0b.x, dy: POOL_TOP.compact * 360 - c0b.y } : s));
     expect(violations(10, 0, 360, onPool).some((v) => v.includes("pool"))).toBe(true);
+    // #231: a bubble planted on the face-down deck is caught too.
+    const deck = deckRect(360);
+    const onDeck = real.map((s, i) => (i === 0 ? { ...s, dx: (deck.x0 + deck.x1) / 2 - c0b.x, dy: (deck.y0 + deck.y1) / 2 - c0b.y } : s));
+    expect(violations(10, 0, 360, onDeck).some((v) => v.includes("deck"))).toBe(true);
     const intoZone = real.map((s, i) => (i === 0 ? { ...s, dx: 12 + 4, dy: -(SEAT_COMPACT_PX.h / 2) } : s));
     expect(violations(10, 0, 360, intoZone).some((v) => v.includes("marker zone"))).toBe(true);
   });

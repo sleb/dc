@@ -16,8 +16,14 @@ const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\
  *  #168: `players[].talk` is public live data (LLD 2 section 4.2). A `.talk` view read is allowed only in `selectTable.ts`;
  *  the `talk` identifier (including destructuring) is allowed only in `selectTable.ts` and the approved SeatModel consumers
  *  `seatCaption.ts` and `Seat.tsx`. The file argument is required: there is no silent default allowance. */
-const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.you\.(?!playerId\b|turn\b|yourSubmission\b)\w+/];
+const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.you\.(?!playerId\b|turn\b|yourSubmission\b|roomCode\b)\w+/];
 const YOUR_SUBMISSION = /yourSubmission/;
+// #232: room-code reads (own-only `you.roomCode`, host-panel `host.roomCode`) are allowed only in selectTable.ts, which
+// projects it into the model, and the pure label model in slots.ts; every other room-code identifier or word, including
+// destructuring and bracket reads, is caught outside those files, except the projected `model.roomCode`/`label.roomCode`
+// in TableScene.tsx.
+const ROOM_CODE_WORD = /\broomCode\b/;
+const ROOM_CODE_FILES = new Set(["selectTable.ts", "slots.ts"]);
 const OWN_CARD_ID = /yourSubmission\??\.cardId\b/g;
 const leaksOwnSubmission = (text: string, file: string): boolean => {
   if (file !== "selectTable.ts") return YOUR_SUBMISSION.test(text);
@@ -32,6 +38,10 @@ export const violations = (text: string, file: string): string[] => {
   const clean = strip(text);
   const found = FORBIDDEN.filter((re) => re.test(clean)).map(String);
   if (leaksOwnSubmission(clean, file)) found.push(String(YOUR_SUBMISSION));
+  if (!ROOM_CODE_FILES.has(file)) {
+    const roomCodeText = file === "TableScene.tsx" ? clean.replace(/\b(?:model|label)\.roomCode\b/g, "") : clean;
+    if (ROOM_CODE_WORD.test(roomCodeText)) found.push(String(ROOM_CODE_WORD));
+  }
   if (file !== "selectTable.ts" && VIEW_TALK.test(clean)) found.push(String(VIEW_TALK));
   if (!SEAT_MODEL_TALK_FILES.has(file) && TALK_WORD.test(clean)) found.push(String(TALK_WORD));
   // #226: TableScene reads roundDoc.winnerId (the resolved round doc's own field, as `resultDoc?.winnerId`) as the tile
@@ -53,6 +63,25 @@ describe("table privacy guard (V5)", () => {
     expect(violations("round.reveal.map((c) => c.text)", "selectTable.ts")).toEqual([]);
     expect(violations("view.you.turn", "selectTable.ts")).toEqual([]);
     expect(violations("view.you.playerId", "selectTable.ts")).toEqual([]);
+    // #232: roomCode is read only in selectTable.ts, from the viewer or host panel; elsewhere and private reads still fail.
+    expect(violations("view.you.roomCode", "selectTable.ts")).toEqual([]);
+    expect(violations("view.host.roomCode", "selectTable.ts")).toEqual([]);
+    expect(violations("const { roomCode } = view.you;", "selectTable.ts")).toEqual([]);
+    expect(violations("const { roomCode: code } = view.host;", "selectTable.ts")).toEqual([]);
+    expect(violations("view.you.roomCode", "TableScene.tsx")).not.toEqual([]);
+    expect(violations("view.host.roomCode", "Pool.tsx")).not.toEqual([]);
+    expect(violations("const roomCode = view.you.roomCode;", "TableScene.tsx")).not.toEqual([]);
+    // #232 review: destructuring and bracket reads outside selectTable.ts are caught too, including alias destructuring.
+    expect(violations("const { roomCode } = view.you;", "TableScene.tsx")).not.toEqual([]);
+    expect(violations("const { roomCode } = view.host;", "Pool.tsx")).not.toEqual([]);
+    expect(violations("const { roomCode: code } = view.you;", "TableScene.tsx")).not.toEqual([]);
+    expect(violations('const code = view.you["roomCode"];', "TableScene.tsx")).not.toEqual([]);
+    expect(violations("const code = view.host?.['roomCode'];", "Pool.tsx")).not.toEqual([]);
+    expect(violations("const code = model.roomCode;", "TableScene.tsx")).toEqual([]);
+    expect(violations("const code = label.roomCode;", "TableScene.tsx")).toEqual([]);
+    expect(violations("centreLabelOf(base, seats, roomCode, false)", "slots.ts")).toEqual([]);
+    expect(violations("// const { roomCode } = view.you in a comment only", "TableScene.tsx")).toEqual([]);
+    expect(violations("view.you.hand", "selectTable.ts")).not.toEqual([]);
     // #168: view `.talk` is allowed only in selectTable.ts; a planted private read is still caught there and elsewhere.
     expect(violations("view.players[0].talk", "selectTable.ts")).toEqual([]);
     expect(violations("view.players[0].talk", "Seat.tsx")).not.toEqual([]);

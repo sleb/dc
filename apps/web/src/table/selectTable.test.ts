@@ -13,6 +13,24 @@ describe("selectTable", () => {
     expect(selectTable(tableViewOf({ n: 4, phase: "ENDED" }))!.base).toBe("over");
   });
 
+  // #232: the room code is projected from the viewer's own field or the host panel only; a broadcast spectator has none.
+  test("roomCode comes from you.roomCode or host.roomCode only, and viewerIsHost from audience host or a host seat", () => {
+    const player = selectTable(tableViewOf({ n: 4, phase: "LOBBY" }))!;
+    expect(player.roomCode).toBe("BCDF");
+    expect(player.viewerIsHost).toBe(false);
+    const hostSeat = selectTable(tableViewOf({ n: 4, phase: "LOBBY", viewerIndex: 0 }))!;
+    expect(hostSeat.roomCode).toBe("BCDF");
+    expect(hostSeat.viewerIsHost).toBe(true);
+    const hostPanel = selectTable(tableViewOf({ n: 4, phase: "LOBBY", audience: "host" }))!;
+    expect(hostPanel.roomCode).toBe("BCDF");
+    expect(hostPanel.viewerIsHost).toBe(true);
+    const spectator = selectTable(tableViewOf({ n: 4, phase: "LOBBY", audience: "spectator" }))!;
+    expect(spectator.roomCode).toBeNull();
+    expect(spectator.viewerIsHost).toBe(false);
+    expect(selectTable(tableViewOf({ n: 4, phase: "WRITING" }))!.roomCode).toBe("BCDF");
+    expect(JSON.stringify(player)).not.toMatch(/yourSubmission|myVotes|powerUsage|draft/);
+  });
+
   test("a departed view has no table", () => {
     expect(selectTable({ kind: "departed", audience: "departed", gameId: "gameaaaaaaaaaaaaaaaa", version: 1, reason: "left" })).toBeNull();
   });

@@ -99,6 +99,11 @@ async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
     const felt = (await p.locator("[data-felt] [data-felt-green]").textContent())!.trim();
     expect(felt.length).toBeGreaterThan(0);
     await expect(p.locator("[data-screen] [data-green-line]")).toContainText(felt);
+    // #231: the decorative face-down deck sits beside the green card in the end state, with or without reduced motion.
+    const deck = p.locator("[data-area='deck']");
+    await expect(deck).toBeVisible();
+    expect(await deck.getAttribute("aria-hidden"), "deck aria-hidden").toBe("true");
+    expect(await deck.textContent(), "deck text-free").toBe("");
     // The live-region line is not asserted here: it is spoken for a remote change only (LLD 7 section 9.2), so the seat whose own
     // "Finish writing" closed the phase hears nothing, and any later view clears it. `Game.test.tsx` MO15 proves the line is the same with reduced motion on and off.
   }
@@ -116,8 +121,8 @@ test("MO20 reduced motion shows the same end state with no flight and no flip", 
   await roundStart(page, ana, sam, true);
 });
 
-// #199 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the 24x36 borderless
-// solid-red face-down back at the measured green area and grows transform-only to the viewer's hand card. This normal-motion
+// #199/#231 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the 24x36 borderless
+// solid-red face-down back centred in the measured deck box and grows transform-only to the viewer's hand card. This normal-motion
 // 390x844 run records the seven deal WAAPI calls on a hand page (first and last transforms + node box: first-frame width
 // <= 24 px and height ~36 px, non-identity last frame ending on a measured hand-card box, 240 ms, 80 ms stagger, no text or
 // seat identity) and attaches viewport screenshots 150 ms and 500 ms into the deal step for the slice-gate human eye check
@@ -180,7 +185,7 @@ const dealFrameBox = (node: DealBox, transform: string): DealBox | null => {
 };
 const dealBoxNear = (a: DealBox, b: DealBox, tol = 2): boolean => (["left", "top", "width", "height"] as const).every((key) => Math.abs(a[key] - b[key]) <= tol);
 
-test("#199 deal flights start as 24x36 pool-card backs and grow to the hand card at 390x844", async ({ page, device }, testInfo) => {
+test("#199/#231 deal flights start as 24x36 pool-card backs inside the measured deck box and grow to the hand card at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   const [ana, sam] = [await device(), await device()];
   const pages = [page, ana, sam];
@@ -230,14 +235,27 @@ test("#199 deal flights start as 24x36 pool-card backs and grow to the hand card
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   }));
   expect(handBoxes, "seven measured hand card boxes").toHaveLength(7);
+  const deckBox = await hand!.evaluate(() => {
+    const el = document.querySelector<HTMLElement>("[data-area='deck']");
+    if (el === null) return null;
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  });
+  expect(deckBox, "the measured deck box exists on the hand page").not.toBeNull();
   const remaining = [...handBoxes];
   for (const [i, call] of calls.entries()) {
     expect(call.duration, `deal ${i} duration`).toBe(240);
     const first = dealFrameBox(call.node, call.firstTransform);
     expect(first, `deal ${i} first transform`).not.toBeNull();
+    expect(first!.width, `deal ${i} first-frame width 24 px`).toBeCloseTo(24, 0);
     expect(first!.width, `deal ${i} first-frame width`).toBeLessThanOrEqual(24.01);
     expect(first!.width, `deal ${i} first-frame width is positive`).toBeGreaterThan(0);
     expect(Math.abs(first!.height - 36), `deal ${i} first-frame height ~36 px`).toBeLessThanOrEqual(0.5);
+    // #231: the first-frame effective box lies inside the measured [data-area="deck"] box.
+    expect(first!.left, `deal ${i} first-frame left inside deck`).toBeGreaterThanOrEqual(deckBox!.left - 0.5);
+    expect(first!.top, `deal ${i} first-frame top inside deck`).toBeGreaterThanOrEqual(deckBox!.top - 0.5);
+    expect(first!.left + first!.width, `deal ${i} first-frame right inside deck`).toBeLessThanOrEqual(deckBox!.left + deckBox!.width + 0.5);
+    expect(first!.top + first!.height, `deal ${i} first-frame bottom inside deck`).toBeLessThanOrEqual(deckBox!.top + deckBox!.height + 0.5);
     const last = dealFrameBox(call.node, call.lastTransform);
     expect(last, `deal ${i} last transform`).not.toBeNull();
     const lastTransform = parseDealTransform(call.lastTransform)!;

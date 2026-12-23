@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
-import { act, fireEvent, within } from "@testing-library/react";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { G } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
@@ -22,6 +22,9 @@ const names = (v: View) => [...v.container.querySelectorAll("ol[aria-label='Seat
 const rosterNames = (v: View) => within(v.getByRole("list", { name: "Players" })).getAllByRole("listitem").map((li) => li.querySelector("[data-name]")!.textContent);
 const chipRow = (v: View) => v.container.querySelector<HTMLElement>("[data-chips]");
 const chips = (v: View) => [...(chipRow(v)?.children ?? [])].map((el) => el.textContent);
+const packChip = (v: View) => v.container.querySelector<HTMLElement>("[data-pack-chip]");
+const confirmRegion = (v: View) => v.container.querySelector<HTMLElement>("[data-confirm-region]");
+const confirmBar = (v: View) => v.container.querySelector<HTMLElement>("[data-confirm-bar]");
 const start = (v: View) => v.getByRole("button", { name: "Start game" }) as HTMLButtonElement;
 const host = () => renderGame(<Lobby />, "lobby__host", { kind: "host" });
 /** The host's lobby inside the scene, where the header bar carries the Host console icon (#228). */
@@ -45,6 +48,10 @@ describe("Lobby", () => {
     expect(seats[1]!.querySelector("[data-seat-name]")!.textContent).toBe("Name1 (you)");
     expect(v.queryByRole("list", { name: "Players" })).toBeNull();
     expect(chips(v)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
+    expect([...v.container.querySelectorAll("[data-caption]")].map((el) => el.textContent)).toEqual(["here", "here", "here"]);
+    expect(confirmRegion(v)).toBeNull();
+    expect(confirmBar(v)).toBeNull();
+    expect(v.container.textContent).not.toContain("Need ");
     const lobby = v.container.querySelector("[data-screen='lobby']")!;
     // #228: the room code is the header bar's subtitle, not the screen's.
     expect(v.container.querySelector("[data-scene-bar] [data-scene-subtitle]")!.textContent).toBe("Room BCDF · works 72 h");
@@ -67,13 +74,21 @@ describe("Lobby", () => {
   test("T8 the pack is a read-only chip, with no picker", async () => {
     const player = await renderGame(<Lobby />, "lobby__player");
     expect(chips(player)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
+    expect(packChip(player)).toBeNull();
+    expect(chipRow(player)!.querySelector("[data-pack-chip]")).toBeNull();
     expect(chipRow(player)!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     expect(player.queryByRole("radiogroup")).toBeNull();
     expect(player.queryByRole("radio")).toBeNull();
     expect(player.queryByLabelText("Content pack")).toBeNull();
     player.unmount();
     const hostView = await host();
-    expect(chips(hostView)).toEqual(["Target 8", "Filter on", "Pitch off", "Family pack"]);
+    expect(chipRow(hostView)).toBeNull();
+    expect(packChip(hostView)!.textContent).toBe("Family pack");
+    expect(packChip(hostView)!.tagName).toBe("SPAN");
+    expect(packChip(hostView)!.className).toContain("self-start");
+    expect(Boolean(hostView.getByLabelText("Pitch").compareDocumentPosition(packChip(hostView)!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(packChip(hostView)!.compareDocumentPosition(confirmRegion(hostView)!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(packChip(hostView)!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
     expect(hostView.queryByRole("radio")).toBeNull();
     expect(hostView.queryByRole("combobox", { name: /pack/i })).toBeNull();
   });
@@ -121,7 +136,8 @@ describe("Lobby", () => {
     const doc = parsed("lobby__host");
     const view = doc.view as LiveV;
     await v.push({ ...doc, version: doc.version + 1, view: { ...view, version: view.version + 1, settings: { ...view.settings, profanity: "off", pack: "adult" } } });
-    expect(chips(v)).toEqual(["Target 8", "Filter off", "Pitch off", "Adult pack"]);
+    expect(chipRow(v)).toBeNull();
+    expect(packChip(v)!.textContent).toBe("Adult pack");
     await click(v.getByRole("checkbox", { name: "Profanity filter" }));
     expect(v.sent()).toEqual([["updateSettings", { patch: { profanity: "on", pack: "family" } }]]);
   });
@@ -132,9 +148,11 @@ describe("Lobby", () => {
     expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
     await press(v, "Remove Name1");
     expect(v.sent()).toEqual([]);
-    await press(v, "Cancel");
+    await waitFor(() => expect(v.getByRole("dialog")).toBeDefined());
+    await click(within(v.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     await press(v, "Remove Name1");
-    await press(v, "Remove");
+    await waitFor(() => expect(v.getByRole("dialog")).toBeDefined());
+    await click(within(v.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(v.sent()).toEqual([["removePlayer", { playerId: "p_aaaaaaab" }]]);
     await v.reply(rejection("NOT_FOUND"));
     expect(v.getByRole("alert").textContent).toBe("That player is no longer in the game.");
@@ -170,6 +188,43 @@ describe("Lobby", () => {
     expect(start(v).disabled).toBe(true);
     expect((v.getByLabelText("Score target") as HTMLSelectElement).disabled).toBe(true);
   });
+
+  // #233 V3: the host's Start game, need-more, both SlotStatus lines and command errors live in one sticky confirm region/bar.
+  test("V3 host lobby has one sticky confirm region and bar holding Start, need-more, slot statuses and errors; a seated player has none", async () => {
+    const v = await host();
+    const region = confirmRegion(v)!;
+    const bar = confirmBar(v)!;
+    expect(region).not.toBeNull();
+    expect(bar).not.toBeNull();
+    expect(region.className).toContain("sticky");
+    expect(region.className).toContain("bottom-0");
+    expect(region.className).toContain("mt-auto");
+    expect(region.className).toContain("bg-bg");
+    expect(bar.parentElement).toBe(region);
+    expect(bar.contains(start(v))).toBe(true);
+    await v.push(withPlayers("lobby__host", 1, 5));
+    expect(region.textContent).toContain("Need 2 more to start");
+    expect(start(v).disabled).toBe(true);
+    expect(bar.contains(start(v))).toBe(true);
+    await act(async () => void fireEvent.change(v.getByLabelText("Score target"), { target: { value: "5" } }));
+    expect(region.contains(v.getByRole("status"))).toBe(true);
+    expect(v.getByRole("status").textContent).toBe("Sending...");
+    await v.reply(rejection("INVALID_ARGUMENT"));
+    expect(region.contains(v.getByRole("alert"))).toBe(true);
+    await v.push(withPlayers("lobby__host", 3, 6));
+    await press(v, "Start game");
+    expect(region.contains(v.getByRole("status"))).toBe(true);
+    expect(v.getByRole("status").textContent).toBe("Sending...");
+    await v.reply(rejection("NOT_PLAYABLE", "players"));
+    expect(region.contains(v.getByRole("alert"))).toBe(true);
+    expect(region.textContent).not.toContain("Need ");
+    v.unmount();
+    const player = await renderGame(<Lobby />, "lobby__player");
+    expect(confirmRegion(player)).toBeNull();
+    expect(confirmBar(player)).toBeNull();
+    expect(player.queryByRole("button", { name: "Start game" })).toBeNull();
+    player.unmount();
+  });
 });
 
 // LC1 (#209; LLD 7 sections 7.2, 7.4 and 9.1): the shared read-only chip row, its exact copy and the host-only roster.
@@ -193,6 +248,8 @@ describe("Lobby settings chips (LC1)", () => {
     expect(chips(v)).toEqual(expected);
     const row = chipRow(v);
     expect(row).not.toBeNull();
+    expect(packChip(v), "pack marker is host-standalone only").toBeNull();
+    expect(row!.querySelectorAll("[data-pack-chip]")).toHaveLength(0);
     expect(row!.className).toContain("flex-wrap");
     expect(row!.className).toContain("gap-2");
     expect(row!.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
@@ -209,7 +266,8 @@ describe("Lobby settings chips (LC1)", () => {
     expect(v.queryByLabelText("Content pack")).toBeNull();
   };
 
-  test("LC1 host Lobby pins the exact chip text for every filter, pitch and pack state, from the resolved target, with no control or tab stop", async () => {
+  // #233 V2: the host sees editable Target, Filter and Pitch once plus exactly one static pack chip and no duplicate chip row.
+  test("LC1 host Lobby pins the exact pack chip text for every pack state, with the three controls once and no full chip row", async () => {
     const v = await host();
     let version = 100;
     let n = 0;
@@ -219,17 +277,45 @@ describe("Lobby settings chips (LC1)", () => {
           const target = 5 + (n % 6);
           const state = { target, targetOverride: target === 10 ? 9 : target + 1, filter, pitch, pack };
           await v.push(stateDoc("lobby__host", version++, state));
-          assertStaticChipRow(v, [`Target ${target}`, filter === "on" ? "Filter on" : "Filter off", pitch ? "Pitch on" : "Pitch off", packText(pack)]);
-          expect(v.queryByRole("combobox", { name: /pack/i })).toBeNull();
-          expect(v.getByLabelText("Score target")).toBeDefined();
+          expect(chipRow(v)).toBeNull();
+          const chip = packChip(v)!;
+          expect(chip).not.toBeNull();
+          expect(chip.textContent).toBe(packText(pack));
+          expect(chip.tagName).toBe("SPAN");
+          expect(chip.className).toContain("rounded-full");
+          expect(chip.className).toContain("bg-tile");
+          expect(chip.className).toContain("text-fg");
+          expect(chip.className).toContain("self-start");
+          expect(Boolean(v.getByLabelText("Pitch").compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+          expect(chip.tabIndex).toBeLessThan(0);
+          expect(chip.getAttribute("role")).toBeNull();
+          expect(chip.querySelectorAll("button, a, input, select, textarea, [tabindex], [role], [contenteditable]")).toHaveLength(0);
+          expect(v.getAllByLabelText("Score target")).toHaveLength(1);
+          expect(v.getAllByLabelText("Profanity filter")).toHaveLength(1);
+          expect(v.getAllByLabelText("Pitch")).toHaveLength(1);
           expect(v.getAllByRole("checkbox")).toHaveLength(2);
-          expect(v.getByRole("button", { name: "Start game" })).toBeDefined();
+          expect(v.queryByRole("combobox", { name: /pack/i })).toBeNull();
+          expect(v.getAllByRole("button", { name: "Start game" })).toHaveLength(1);
           expect(rosterNames(v)).toEqual(["Name0", "Name1", "Name2"]);
           expect(v.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
           n++;
         }
       }
     }
+  });
+
+  // Cross-step review #233: the host still sees the game's resolved score target, in the Automatic option label.
+  test("LC1 host Lobby shows the resolved score target in the Automatic option and updates it with the view", async () => {
+    const v = await host();
+    const select = () => v.getByLabelText("Score target") as HTMLSelectElement;
+    expect(select().options[0]!.textContent).toBe("Automatic (8)");
+    expect(select().selectedOptions[0]!.textContent).toBe("Automatic (8)");
+    await v.push(stateDoc("lobby__host", 200, { target: 6, targetOverride: null, filter: "on", pitch: true, pack: "family" }));
+    expect(select().options[0]!.textContent).toBe("Automatic (6)");
+    expect(select().selectedOptions[0]!.textContent).toBe("Automatic (6)");
+    await v.push(stateDoc("lobby__host", 201, { target: 6, targetOverride: 5, filter: "on", pitch: true, pack: "family" }));
+    expect(select().options[0]!.textContent).toBe("Automatic (6)");
+    expect(select().value).toBe("5");
   });
 
   test("LC1 seated-player Lobby pins the exact chip text for every filter, pitch and pack state, with no roster and no controls", async () => {
