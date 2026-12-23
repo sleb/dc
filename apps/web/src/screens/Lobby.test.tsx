@@ -304,6 +304,20 @@ describe("Lobby settings chips (LC1)", () => {
     }
   });
 
+  // Cross-step review #233: the host still sees the game's resolved score target, in the Automatic option label.
+  test("LC1 host Lobby shows the resolved score target in the Automatic option and updates it with the view", async () => {
+    const v = await host();
+    const select = () => v.getByLabelText("Score target") as HTMLSelectElement;
+    expect(select().options[0]!.textContent).toBe("Automatic (8)");
+    expect(select().selectedOptions[0]!.textContent).toBe("Automatic (8)");
+    await v.push(stateDoc("lobby__host", 200, { target: 6, targetOverride: null, filter: "on", pitch: true, pack: "family" }));
+    expect(select().options[0]!.textContent).toBe("Automatic (6)");
+    expect(select().selectedOptions[0]!.textContent).toBe("Automatic (6)");
+    await v.push(stateDoc("lobby__host", 201, { target: 6, targetOverride: 5, filter: "on", pitch: true, pack: "family" }));
+    expect(select().options[0]!.textContent).toBe("Automatic (6)");
+    expect(select().value).toBe("5");
+  });
+
   test("LC1 seated-player Lobby pins the exact chip text for every filter, pitch and pack state, with no roster and no controls", async () => {
     const v = await renderGame(<Lobby />, "lobby__player");
     let version = 100;

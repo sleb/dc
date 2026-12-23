@@ -56,6 +56,14 @@ async function expectPackChip(page: Page, expected: string, label: string): Prom
   expect(await chip.evaluate((el) => el.tagName), `${label}: pack chip tag`).toBe("SPAN");
   await expect(page.locator(CHIP_ROW), `${label}: no full chip row`).toHaveCount(0);
   await expect(chip.locator("button, a, input, select, textarea, [tabindex], [role], [contenteditable]"), `${label}: pack controls`).toHaveCount(0);
+  const target = page.getByLabel("Score target");
+  await expect(target, `${label}: one score target control`).toHaveCount(1);
+  const targetRead = await target.evaluate((el) => {
+    const select = el as HTMLSelectElement;
+    return { value: select.value, selected: select.selectedOptions[0]?.textContent ?? "", auto: select.options[0]?.textContent ?? "" };
+  });
+  expect(targetRead.value, `${label}: automatic selected ${JSON.stringify(targetRead)}`).toBe("");
+  expect(targetRead.selected, `${label}: resolved target shown ${JSON.stringify(targetRead)}`).toBe("Automatic (8)");
   const box = (await chip.boundingBox())!;
   expect(box.x, `${label}: pack chip left`).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width, `${label}: pack chip right`).toBeLessThanOrEqual(391);

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { useHostUser, useServices } from "../app/services";
+import { useHostUser } from "../app/hostUser";
+import { useServices } from "../app/services";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
 import type { GameRecord } from "../session/registry";

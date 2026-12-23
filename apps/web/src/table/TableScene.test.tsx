@@ -17,7 +17,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
-import { densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
+import { DECK_BACKS, DECK_CARD_PX, DECK_STEP_PX, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
 import * as slotsModule from "./slots";
 import * as resultLayoutModule from "./resultLayout";
 
@@ -2203,6 +2203,27 @@ describe("felt face-down deck lifetime and accessibility (#231, V3)", () => {
       v.unmount();
     }
   });
+  test("deck renders DECK_BACKS backs at DECK_CARD_PX size with DECK_STEP_PX offsets from the shared constants", async () => {
+    const v = await scene({ n: 4, phase: "PLAYING", roundPhase: "SUBMITTING", green: "Sticky" });
+    await waitFor(() => expect(deckOf(v.container), "deck for back geometry").not.toBeNull());
+    const deck = deckOf(v.container)!;
+    const readBacks = (el: Element) => [...el.children].map((child) => {
+      const back = child as HTMLElement;
+      return { width: back.style.width, height: back.style.height, left: back.style.left, top: back.style.top };
+    });
+    const expected = Array.from({ length: DECK_BACKS }, (_, i) => ({
+      width: `${DECK_CARD_PX.w}px`, height: `${DECK_CARD_PX.h}px`, left: `${i * DECK_STEP_PX}px`, top: `${(DECK_BACKS - 1 - i) * DECK_STEP_PX}px`,
+    }));
+    expect(readBacks(deck)).toEqual(expected);
+    // Planted drift: a hard-coded back size or step fails the same predicate.
+    const drifted = deck.cloneNode(true) as HTMLElement;
+    (drifted.children[0] as HTMLElement).style.width = `${DECK_CARD_PX.w + 2}px`;
+    expect(readBacks(drifted)).not.toEqual(expected);
+    const stepped = deck.cloneNode(true) as HTMLElement;
+    (stepped.children[1] as HTMLElement).style.left = `${DECK_STEP_PX * 2}px`;
+    expect(readBacks(stepped)).not.toEqual(expected);
+    v.unmount();
+  });
   test("deck renders beside the green on the viewer's Hand screen at both densities", async () => {
     for (const n of [4, 6]) {
       const v = await renderGame(<GameBody gameId="g" />, null, { fake: fakeSeen(0) });
@@ -2354,6 +2375,16 @@ describe("felt centre label (#232, L4/L5)", () => {
       expect(v.container.querySelector("[data-area='deck']"), `${o.phase} has no deck`).toBeNull();
       v.unmount();
     }
+  });
+  test("the PLAYING late-joiner Write fixture is on the submitting table: deck renders, no writing centre label, Dealt in next round and no meter", async () => {
+    const v = await renderGame(<GameBody gameId="g" />, "submitting__player-late-joiner-writing", { fake: fakeSeen(0) });
+    expect(v.container.querySelector("[data-screen]")!.getAttribute("data-screen")).toBe("write");
+    await waitFor(() => expect(v.container.querySelector("[data-area='deck']"), "late joiner deck").not.toBeNull());
+    expect(labelOf(v.container), "late joiner has no writing centre label").toBeNull();
+    const viewer = v.container.querySelector("ol[aria-label='Seats at the table'] > li[data-viewer]")!;
+    expect(viewer.querySelector("[data-caption]")!.textContent).toBe("Dealt in next round");
+    expect(viewer.querySelector("[role='meter']")).toBeNull();
+    v.unmount();
   });
   test("styling uses the existing contrast-pinned card-green-text token and existing text classes only, no shadow, raw hex or new CSS; planted broken classes fail", () => {
     const source = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");

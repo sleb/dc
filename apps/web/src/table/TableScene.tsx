@@ -10,7 +10,7 @@ import { Seat } from "./Seat";
 import { avatarTableOf, selectTable } from "./selectTable";
 import { useAvatarClock } from "./useAvatarClock";
 import { useReducedMotion } from "./useReducedMotion";
-import { centreLabelOf, DECK_BACKS, DECK_BOX_PX, DECK_GAP_PX, DECK_SHIFT_PX, DECK_STEP_PX, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, LABEL_BOX_PX, LABEL_TOP, layoutFor, POOL_TOP, POOL_WIDTH, RESULT_TOP, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
+import { centreLabelOf, DECK_BACKS, DECK_BOX_PX, DECK_CARD_PX, DECK_GAP_PX, DECK_SHIFT_PX, DECK_STEP_PX, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, LABEL_BOX_PX, LABEL_TOP, layoutFor, POOL_TOP, POOL_WIDTH, RESULT_TOP, TABLE_BOX_CELL, TABLE_BOX_CELL_BELOW } from "./slots";
 
 // The compact talk bubbles ride the existing lazy Sheets chunk (no new dynamic entry) behind a null fallback, like the talk picker (#203, LLD 7 section 10.1).
 const TalkBubbles = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.TalkBubbles })));
@@ -145,7 +145,7 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
             {resultDoc === null && model.green !== null && (
               <div data-area="deck" aria-hidden="true" style={{ width: DECK_BOX_PX.w, height: DECK_BOX_PX.h, top: `calc(${GREEN_TOP[density] * 100}% + ${DECK_SHIFT_PX[density]}px)`, left: `calc(50% + ${deckLeft}px)` }} className="absolute -translate-x-1/2 -translate-y-1/2">
                 {Array.from({ length: DECK_BACKS }, (_, i) => (
-                  <span key={i} className="absolute h-9 w-6 rounded-md border border-card-red-text bg-card-red" style={{ left: i * DECK_STEP_PX, top: (DECK_BACKS - 1 - i) * DECK_STEP_PX }} />
+                  <span key={i} className="absolute rounded-md border border-card-red-text bg-card-red" style={{ width: DECK_CARD_PX.w, height: DECK_CARD_PX.h, left: i * DECK_STEP_PX, top: (DECK_BACKS - 1 - i) * DECK_STEP_PX }} />
                 ))}
               </div>
             )}

@@ -1,5 +1,5 @@
 // Everything the screens do outside React (LLD 7 section 2.1): `app/live.ts` binds it, tests pass fakes.
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext } from "react";
 import type { CallRequest, CallResponse } from "../firebase/callable";
 import type { SafeStorage } from "../lib/storage";
 import type { JoinDeps } from "../session/join";
@@ -52,10 +52,3 @@ export function useServices(): Services {
   return services;
 }
 
-/** `undefined` until Auth has restored. */
-export function useHostUser(): HostUser | null | undefined {
-  const { auth } = useServices();
-  const [user, setUser] = useState<HostUser | null | undefined>(undefined);
-  useEffect(() => auth.watch(setUser), [auth]);
-  return user;
-}

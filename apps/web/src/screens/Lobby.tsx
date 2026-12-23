@@ -6,7 +6,7 @@ import { Button, Note, Screen } from "../ui/kit";
 import { PitchSwitch } from "../ui/PitchSwitch";
 import { SceneHeading } from "../ui/SceneHeading";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
-import { PackChip, SettingsChips } from "./SettingsChips";
+import { CHIP, packText, SettingsChips } from "./SettingsChips";
 
 const ShareSheet = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.ShareSheet })));
 const Confirm = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Confirm })));
@@ -62,7 +62,7 @@ export function Lobby() {
               onChange={(e) => void send("updateSettings", { patch: { targetOverride: e.target.value ? Number(e.target.value) : null } })}
               className="min-h-11 rounded-lg border border-muted bg-bg px-3"
             >
-              <option value="">{t("settings.targetAuto")}</option>
+              <option value="">{t("settings.targetAuto")} ({view.target})</option>
               {TARGETS.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
@@ -71,7 +71,7 @@ export function Lobby() {
             <input type="checkbox" className="size-6" checked={view.settings.profanity === "on"} disabled={hostLocked} onChange={(e) => void send("updateSettings", { patch: e.target.checked ? { profanity: "on", pack: "family" } : { profanity: "off" } })} />
           </label>
           <PitchSwitch variants={view.settings.variants} disabled={hostLocked} send={send} />
-          <PackChip view={view} />
+          <span data-pack-chip className={CHIP}>{packText(view.settings.pack)}</span>
           <div data-confirm-region className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-bg pt-3 pb-[max(env(safe-area-inset-bottom),12px)]">
             {short > 0 && <p>{t("lobby.needMore", { n: short })}</p>}
             <SlotStatus slot="host" />

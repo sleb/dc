@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useHostUser, useServices } from "../app/services";
+import { useHostUser } from "../app/hostUser";
+import { useServices } from "../app/services";
 import type { CallResponse } from "../firebase/callable";
 import { h } from "../i18n/lazyCopy";
 import { t } from "../i18n/t";
