@@ -822,6 +822,30 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect(v.container.querySelector('main[data-screen="over"]')!.textContent).not.toContain("Winner:");
   });
 
+  // #254 (LLD 7 sections 7.1a, 7.2, 9.2): both terminal Over screens keep a 44 px Home icon link beside History; its
+  // accessible name is the aria-label, its svg is decorative, and activating it returns to `/` in the SPA router.
+  test("finished and ended Over keep a 44 px Home icon link to / beside History", async () => {
+    for (const name of ["finished__player", "ended__player"] as const) {
+      const v = await render(name);
+      expect(screen(v)).toBe("over");
+      const main = v.container.querySelector('main[data-screen="over"]')!;
+      const links = v.getAllByRole("link", { name: "Home" });
+      expect([name, links.length]).toEqual([name, 1]);
+      const home = links[0]!;
+      expect([name, home.getAttribute("href")]).toEqual([name, "/"]);
+      expect([name, home.hasAttribute("data-over-home"), main.contains(home), home.textContent]).toEqual([name, true, true, ""]);
+      expect(home.getAttribute("class")?.split(/\s+/), name).toContain("size-11");
+      const svg = home.querySelector("svg")!;
+      expect([name, svg.getAttribute("aria-hidden"), svg.querySelector("path") !== null]).toEqual([name, "true", true]);
+      expect([name, v.container.querySelector("[data-result-scene]")!.contains(home)]).toEqual([name, false]);
+      const history = v.getByRole("link", { name: "History" });
+      expect([name, history.getAttribute("href"), main.contains(history)]).toEqual([name, `/g/${G}/history`, true]);
+      await act(async () => void fireEvent.click(home));
+      expect([name, v.at()]).toEqual([name, "/"]);
+      v.unmount();
+    }
+  });
+
   // #192: Over keeps h1/h2 and the ended body, links and awards, with no inline ResultPanel or Dismiss button; the last
   // round's bar card pair and owner come from rounds/{resolved} inside the result scene.
   test("the result for the last resolved round is in the scene (cards and owner), with no Over inline result or Dismiss", async () => {

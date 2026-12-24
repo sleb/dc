@@ -685,6 +685,12 @@ type OverMeasure = {
   firstHeading: string;
   history: Box | null;
   seat: Box | null;
+  home: Box | null;
+  homeName: string | null;
+  homeHref: string | null;
+  homeText: string;
+  homeSvgHidden: boolean;
+  homeHousePath: boolean;
 };
 
 async function readOverLayout(page: Page): Promise<OverMeasure> {
@@ -735,6 +741,7 @@ async function readOverLayout(page: Page): Promise<OverMeasure> {
     if (winningEl === null) panelOverflow.push("missing data-result-winning panel");
     if (standingsEl === null) panelOverflow.push("missing data-result-standings panel");
     const arrow = winningEl?.querySelector<HTMLElement>("[aria-hidden='true']");
+    const homeEl = document.querySelector<HTMLElement>('main[data-screen="over"] a[href="/"]');
     return {
       vw: window.innerWidth,
       scrollWidth: document.documentElement.scrollWidth,
@@ -752,6 +759,12 @@ async function readOverLayout(page: Page): Promise<OverMeasure> {
       firstHeading: document.querySelector("h1, h2, h3, h4, h5, h6")?.textContent ?? "",
       history: document.querySelector('main[data-screen="over"] a[href$="/history"]') ? box(document.querySelector('main[data-screen="over"] a[href$="/history"]')) : null,
       seat: document.querySelector("a[data-scene-seat]") ? box(document.querySelector("a[data-scene-seat]")) : null,
+      home: homeEl ? box(homeEl) : null,
+      homeName: homeEl ? (homeEl.getAttribute("aria-label") ?? homeEl.textContent ?? "").trim() || null : null,
+      homeHref: homeEl?.getAttribute("href") ?? null,
+      homeText: homeEl?.textContent ?? "",
+      homeSvgHidden: homeEl?.querySelector("svg")?.getAttribute("aria-hidden") === "true",
+      homeHousePath: (homeEl?.querySelectorAll("svg path").length ?? 0) > 0,
     };
   });
 }
@@ -796,6 +809,12 @@ function overProblems(m: OverMeasure): string[] {
   for (const [name, b] of [["History", m.history], ["My seat", m.seat]] as const) {
     if (b === null || b.width < 44 || b.height < 44) p.push(`${name} under 44x44`);
   }
+  if (m.home === null) p.push("missing Home link");
+  else if (m.home.width < 44 || m.home.height < 44) p.push("Home under 44x44");
+  if (m.homeName !== "Home") p.push("Home accessible name");
+  if (m.homeHref !== "/") p.push("Home href");
+  if (m.homeText !== "") p.push("Home visible text");
+  if (!m.homeSvgHidden || !m.homeHousePath) p.push("Home decorative icon");
   return p;
 }
 
@@ -852,6 +871,19 @@ test("over result scene fits at 390x844 and passes axe in both schemes (#192, #2
   const shot = testInfo.outputPath("over-result-390x844.png");
   await ana.screenshot({ path: shot });
   await testInfo.attach("over result scene at 390x844", { path: shot, contentType: "image/png" });
+  // #254: the terminal Over screen keeps a 44 px Home icon link beside History; activating it opens the Home screen.
+  const home = ana.getByRole("link", { name: "Home" });
+  await expect(home).toBeVisible();
+  await expect(home).toHaveAttribute("href", "/");
+  await expect(home.locator("svg")).toHaveAttribute("aria-hidden", "true");
+  await expect(home).toHaveText("");
+  const homeBox = (await home.boundingBox())!;
+  expect(homeBox.width, "Home width").toBeGreaterThanOrEqual(44);
+  expect(homeBox.height, "Home height").toBeGreaterThanOrEqual(44);
+  await home.click();
+  await expect.poll(() => new URL(ana.url()).pathname).toBe("/");
+  await expect(ana.locator('[data-screen="home"]')).toBeVisible();
+  await expect(ana.getByRole("heading", { name: "Deep Cuts" })).toBeVisible();
 });
 
 // #227 (LLD 7 sections 7.1a Scene over, 7.2 Over, 11.2 and 11.3): the FINISHED over page at 390x844 and 1280x800 in light
@@ -1008,6 +1040,17 @@ test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", 
   });
   await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(overProblems(await readOverLayout(ana))).toEqual([]);
+  // #254: Home sits beside History at both viewports and schemes, and activating it opens the Home screen.
+  const home = ana.getByRole("link", { name: "Home" });
+  await expect(home).toBeVisible();
+  await expect(home).toHaveAttribute("href", "/");
+  const homeBox = (await home.boundingBox())!;
+  expect(homeBox.width, "Home width").toBeGreaterThanOrEqual(44);
+  expect(homeBox.height, "Home height").toBeGreaterThanOrEqual(44);
+  await home.click();
+  await expect.poll(() => new URL(ana.url()).pathname).toBe("/");
+  await expect(ana.locator('[data-screen="home"]')).toBeVisible();
+  await expect(ana.getByRole("heading", { name: "Deep Cuts" })).toBeVisible();
 });
 
 test("G2/G3 felt green card at 390x844 N=10 compact: radii, unclipped text, the one-line green copy, screenshots and axe", async ({ page, device }, testInfo) => {
