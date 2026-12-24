@@ -26,7 +26,7 @@ export function Pool({ cards, faceDown, density, resultDoc, names }: { cards: Po
       <div data-layer="result" data-active={resultDoc !== null} hidden />
       <Suspense fallback={null}><ResultFrame doc={resultDoc} names={names} density={density} /></Suspense>
       {resultDoc === null && (
-        <div className={`flex items-center justify-center ${density === "compact" ? "gap-0.5" : "gap-1"}`}>
+        <div className={`flex items-center justify-center ${faceDown > 0 && density === "compact" ? "gap-0.5" : "gap-1"}`}>
           {cards.length > 0
             ? cards.map((card) => (
                 <div key={card.submissionId} data-pool-card={card.submissionId} className={FACE_UP}>
