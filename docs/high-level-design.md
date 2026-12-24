@@ -489,8 +489,9 @@ Decided: Firebase backend (Firestore, Cloud Functions, Auth, FCM, Hosting) with 
 0. **Platform** (LLD 0): Bun workspace, CI, emulator harness, Firebase projects, rules/indexes/TTL deploy path. Everything below lands on it.
 1. **Engine + Projector + property tests** (no I/O): the whole ruleset, anonymity included, runnable in tests.
 2. **Store + API + Identity** with view-doc listeners: a playable game end to end. (The original "Change Feed (SSE hints)" step is not built; listeners arrive here, LLD 2 section 9.)
-3. **Notifications + Scheduler**: makes async play practical.
-4. **Moderation**, then **variants**, then **spectators / People's Choice**, then **Deck Library**. (The Moderation module ships with the Engine, LLD 1 section 12; the step is wiring and wordlist content.)
+3. **Deck Library** (M10).
+4. **Production launch** (M9), without push notifications or the optional variants other than pitch.
+5. After launch, **Notifications + Scheduler** (M7), which makes async play practical, and **variants** and **spectators / People's Choice** (M8). The two are independent.
 
 ## 10. Decisions and open questions
 
