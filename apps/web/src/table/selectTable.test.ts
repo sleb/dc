@@ -137,7 +137,7 @@ describe("selectTable", () => {
     const problems: string[] = [];
     if (/\bPoolOwn\b/.test(source)) problems.push("PoolOwn");
     if (/type Pool\s*=\s*\{[^}]*\bown\b/.test(source)) problems.push("own in Pool");
-    if (/\bown\s*:\s*PoolOwn/.test(source) || /\bown\s*:\s*base/.test(source)) problems.push("own field");
+    if (/\bown\s*:/.test(source)) problems.push("own field");
     if (/yourSubmission/.test(source)) problems.push("yourSubmission read");
     return problems;
   };
