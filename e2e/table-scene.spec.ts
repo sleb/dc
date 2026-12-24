@@ -1040,6 +1040,23 @@ test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", 
   });
   await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(overProblems(await readOverLayout(ana))).toEqual([]);
+  // #254 planted Home control: strip the accessible name and shrink the box below 44 px; the same predicate fails both.
+  await ana.evaluate(() => {
+    const home = document.querySelector<HTMLElement>('main[data-screen="over"] a[href="/"]')!;
+    home.removeAttribute("aria-label");
+    home.style.width = "30px";
+    home.style.height = "30px";
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual(expect.arrayContaining(["Home under 44x44", "Home accessible name"]));
+  await ana.evaluate(() => {
+    const home = document.querySelector<HTMLElement>('main[data-screen="over"] a[href="/"]')!;
+    home.setAttribute("aria-label", "Home");
+    home.style.width = "";
+    home.style.height = "";
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual([]);
   // #254: Home sits beside History at both viewports and schemes, and activating it opens the Home screen.
   const home = ana.getByRole("link", { name: "Home" });
   await expect(home).toBeVisible();

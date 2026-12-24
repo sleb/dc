@@ -840,6 +840,11 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
       expect([name, v.container.querySelector("[data-result-scene]")!.contains(home)]).toEqual([name, false]);
       const history = v.getByRole("link", { name: "History" });
       expect([name, history.getAttribute("href"), main.contains(history)]).toEqual([name, `/g/${G}/history`, true]);
+      // Planted missing accessible name: the same role query must fail, then restoring the label turns it green.
+      home.removeAttribute("aria-label");
+      expect([name, v.queryByRole("link", { name: "Home" })]).toEqual([name, null]);
+      home.setAttribute("aria-label", "Home");
+      expect(v.getAllByRole("link", { name: "Home" })).toHaveLength(1);
       await act(async () => void fireEvent.click(home));
       expect([name, v.at()]).toEqual([name, "/"]);
       v.unmount();
