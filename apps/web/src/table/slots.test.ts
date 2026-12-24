@@ -855,6 +855,26 @@ describe("submitting pool is back-only with no own/Yours markup (#253)", () => {
     const taggedBack = source.replace('className={CARD} />', 'className={CARD}><span data-yours>Yours</span></div>');
     expect(guardBackOnly(taggedBack)).toEqual(expect.arrayContaining(["Yours hook", "back markup", "back has mark"]));
   });
+  test("P2.3 Pool.tsx applies gap-0.5 only to the compact face-down submitting row and keeps gap-1 for compact face-up judging rows; planted density-only gap fails", () => {
+    const source = poolSource();
+    const exprOf = (s: string): string => /flex items-center justify-center \$\{([^}]+)\}/.exec(s)?.[1] ?? "";
+    const guardGap = (s: string): string[] => {
+      const problems: string[] = [];
+      const expr = exprOf(s);
+      if (expr === "") problems.push("no pool row wrapper");
+      else {
+        const compactBack = 'faceDown > 0 && density === "compact" ? "gap-0.5" : "gap-1"';
+        if (!expr.includes(compactBack)) problems.push("compact back gap condition");
+        if (/density === "compact" \? "gap-0\.5" : "gap-1"/.test(expr) && !expr.includes(compactBack)) problems.push("compact judging tightened");
+      }
+      return problems;
+    };
+    expect(guardGap(source)).toEqual([]);
+    const oldDensityGap = source.replace('faceDown > 0 && density === "compact" ? "gap-0.5" : "gap-1"', 'density === "compact" ? "gap-0.5" : "gap-1"');
+    expect(guardGap(oldDensityGap)).toEqual(expect.arrayContaining(["compact back gap condition", "compact judging tightened"]));
+    const fullOnlyGap = source.replace('faceDown > 0 && density === "compact" ? "gap-0.5" : "gap-1"', '"gap-1"');
+    expect(guardGap(fullOnlyGap)).toContain("compact back gap condition");
+  });
   test("P2.2 back-only rows stay inside POOL_WIDTH and clear seats at full N=4 (2 backs) and compact N=10 (8 backs); planted old tagged row fails", () => {
     const rowWidth = (items: number, gap: number, extra = 0) => items * 24 + (items - 1) * gap + extra;
     const boxLeft = (390 - TABLE_BOX_PX.phone.w) / 2;

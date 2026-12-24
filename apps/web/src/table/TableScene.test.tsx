@@ -820,6 +820,22 @@ describe("submitting pool is all identical backs, including the viewer's own pla
     }
   });
 
+  test("compact submitting back rows use gap-0.5 while compact face-up judging rows keep gap-1", async () => {
+    const row = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-area='pool'] > div.flex.items-center")!;
+    const submitting = await game({ n: 10, ...SUBMITTING, played: [0, 2, 3, 4, 5, 6, 7, 8] });
+    await waitFor(() => expect(poolCards(submitting.container)).toHaveLength(8));
+    expect(poolCards(submitting.container).every((c) => c.hasAttribute("data-pool-facedown"))).toBe(true);
+    expect(row(submitting.container).className.split(/\s+/)).toContain("gap-0.5");
+    expect(row(submitting.container).className.split(/\s+/)).not.toContain("gap-1");
+    submitting.unmount();
+    const judging = await game({ n: 10, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3, 4, 5, 6, 7, 8] });
+    await waitFor(() => expect(poolCards(judging.container)).toHaveLength(8));
+    expect(poolCards(judging.container).every((c) => !c.hasAttribute("data-pool-facedown"))).toBe(true);
+    expect(row(judging.container).className.split(/\s+/)).toContain("gap-1");
+    expect(row(judging.container).className.split(/\s+/)).not.toContain("gap-0.5");
+    judging.unmount();
+  });
+
   test("non-submitters, spectators, the unseated host and judging views stay unchanged with no own card or Yours tag", async () => {
     const cases: Array<[string, TableViewOptions]> = [
       ["unsubmitted player", { n: 5, ...SUBMITTING, viewerIndex: 2, played: [0, 3] }],
