@@ -50,8 +50,8 @@ export type Judging = { judge: Page; others: Page[]; pages: Page[] };
  * (the default): everyone writes the ten `Red card N` texts, then each non-judge plays (`playAll`). Returns the judge (on
  * judgeReveal) and the others (on judgingWait).
  */
-export async function reachJudging(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, pitch?: (i: number) => string): Promise<Judging> {
-  const { judge, players, pages } = await reachHand(page, device, n, viewport);
+export async function reachJudging(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, pitch?: (i: number) => string, cardText?: (i: number) => string): Promise<Judging> {
+  const { judge, players, pages } = await reachHand(page, device, n, viewport, undefined, cardText);
   await playAll(judge, players, pitch);
   return { judge, others: players, pages };
 }
@@ -80,7 +80,7 @@ export type Hands = { judge: Page; players: Page[]; pages: Page[] };
  * default): everyone writes the ten `Red card N` texts. `onWrite`, if given, runs once every seat is on the write screen.
  * Returns the judge (on judgeWait) and the players (on the hand screen, seven cards each).
  */
-export async function reachHand(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, onWrite?: (pages: Page[]) => Promise<void>): Promise<Hands> {
+export async function reachHand(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, onWrite?: (pages: Page[]) => Promise<void>, cardText?: (i: number) => string): Promise<Hands> {
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const joined: Page[] = [];
@@ -98,7 +98,7 @@ export async function reachHand(page: Page, device: () => Promise<Page>, n: numb
     await onWrite(pages);
   }
   // One writer at a time: the seats share one IP, and the per-IP rate buckets with it.
-  for (const p of pages) await writeCards(p);
+  for (const p of pages) await writeCards(p, cardText);
   for (const p of pages) await p.setViewportSize(viewport);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
   let judge: Page | undefined;

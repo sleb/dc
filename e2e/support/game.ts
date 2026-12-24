@@ -100,12 +100,12 @@ export async function personalLink(page: Page, screen = LOBBY): Promise<string> 
 }
 
 /** Write the first round's ten red cards (a pack supplies every green card), then finish (E1/E3 only need the round loop to start). */
-export async function writeCards(page: Page): Promise<void> {
+export async function writeCards(page: Page, text: (i: number) => string = (i) => `Red card ${i}`): Promise<void> {
   await expect(page.locator('[data-screen="write"]')).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(0);
   for (let i = 1; i <= 10; i++) {
     if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
+    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(text(i));
   }
   // The last fill leaves focus in its row, so the blur flush never runs and the final debounce races the previous save.
   // A player leaves the field before tapping Finish; mirror that, then wait for the server count to reach zero.

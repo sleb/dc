@@ -400,6 +400,28 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
   // null pitch draws no quote and leaves no dangling description.
   test("C2 judgeReveal and judgingWait draw compact rows in reveal order with each pitch as a described quote outside its card", async () => {
     for (const name of ["judging__judge", "judging__player-submitter"]) {
+      const widthProblems = (classes: string, pitched: boolean): string[] => {
+        const tokens = classes.split(/\s+/).filter(Boolean);
+        const widthTokens = tokens.filter((t) => /^!?w-/.test(t));
+        const problems: string[] = [];
+        if (widthTokens.some((t) => t !== "w-full" && t !== "!w-36")) problems.push("arbitrary width utility");
+        if (pitched) {
+          if (!widthTokens.includes("!w-36")) problems.push("pitched card is not 144 px");
+          if (!tokens.includes("shrink-0")) problems.push("pitched card can shrink");
+        } else {
+          if (widthTokens.includes("!w-36") || tokens.includes("shrink-0")) problems.push("unpitched card keeps fixed width");
+          if (!widthTokens.includes("w-full")) problems.push("unpitched card is not full width");
+        }
+        return problems;
+      };
+      expect(widthProblems("flex w-full !w-36 shrink-0", false)).toContain("unpitched card keeps fixed width");
+      expect(widthProblems("flex w-full shrink-0", false)).toContain("unpitched card keeps fixed width");
+      expect(widthProblems("flex", false)).toContain("unpitched card is not full width");
+      expect(widthProblems("flex w-full", true)).toContain("pitched card is not 144 px");
+      expect(widthProblems("flex w-full !w-36", true)).toContain("pitched card can shrink");
+      expect(widthProblems("flex w-full !w-[144px] shrink-0", true)).toContain("arbitrary width utility");
+      expect(widthProblems("flex w-full !w-36 shrink-0", true)).toEqual([]);
+      expect(widthProblems("flex w-full", false)).toEqual([]);
       const v = await render(name);
       const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
       const reveal = view.round!.reveal!;
@@ -411,6 +433,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
       for (const [i, card] of rows.entries()) {
         const pitch = reveal[i]!.pitch;
         const row = card.parentElement!;
+        expect([name, i, widthProblems(card.className, pitch !== null)]).toEqual([name, i, []]);
         expect([name, i, row.className.split(" ").includes("flex"), row.className.split(" ").includes("flex-wrap")]).toEqual([name, i, true, true]);
         expect([name, i, row.getAttribute("style")]).toEqual([name, i, null]);
         expect([name, i, card.querySelector("[data-pitch]")]).toEqual([name, i, null]);
@@ -449,12 +472,14 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
       await v.push({ ...parsed(name), version: 10, view: off } as ViewDocLoose);
       expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
       expect([name, revealCards(v).every((r) => r.getAttribute("aria-describedby") === null)]).toEqual([name, true]);
+      for (const [i, card] of revealCards(v).entries()) expect([name, "off", i, widthProblems(card.className, false)]).toEqual([name, "off", i, []]);
       for (const c of reveal) if (c.pitch !== null) expect([name, v.container.textContent!.includes(c.pitch)]).toEqual([name, false]);
 
       const nulls = { ...view, version: 11, round: { ...view.round!, reveal: reveal.map((c) => ({ ...c, pitch: null })) } };
       await v.push({ ...parsed(name), version: 11, view: nulls } as ViewDocLoose);
       expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
       expect([name, revealCards(v).every((r) => r.getAttribute("aria-describedby") === null)]).toEqual([name, true]);
+      for (const [i, card] of revealCards(v).entries()) expect([name, "null", i, widthProblems(card.className, false)]).toEqual([name, "null", i, []]);
       expect([name, v.container.textContent!.includes("PITCH-P3")]).toEqual([name, false]);
       v.unmount();
     }
