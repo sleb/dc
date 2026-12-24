@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf } from "../../test/tableFixtures";
+import { readFileSync } from "node:fs";
+import { HAND_MARKER, SUBMISSION_MARKER, pid, tableView, tableViewOf, type TableViewOptions } from "../../test/tableFixtures";
 import { selectTable } from "./selectTable";
 
 // The one reader of the view for the table (LLD 7 section 7.1a, the #144 whitelist).
@@ -130,45 +131,51 @@ describe("selectTable", () => {
     expect(ended.result.rows).toHaveLength(4);
   });
 
-  // #238: the viewer's own submission is projected into the submitting pool as cardId + submittedBy index only, never text
-  // or pitch; other audiences and bases get no own card and keep the full back count.
-  test("a submitted viewer's own play is projected at its submittedBy index and faceDown drops by one, with no text or pitch", () => {
-    const model = selectTable(tableViewOf({ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0, 2, 3], viewerIndex: 2 }))!;
-    expect(model.base).toBe("submitting");
-    expect(model.pool).toEqual({ faceDown: 2, faceUp: [], own: { cardId: "c_h000000000", index: 1 } });
-    expect(JSON.stringify(model.pool)).not.toContain(SUBMISSION_MARKER);
-    expect(JSON.stringify(model)).not.toMatch(/yourSubmission|myVotes|powerUsage|draft|pitch/);
-    // The own index follows submittedBy order (sorted by joinOrder), not the viewer's slot or player index.
-    const last = selectTable(tableViewOf({ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0, 2, 3], viewerIndex: 3 }))!;
-    expect(last.pool.own).toEqual({ cardId: "c_h000000000", index: 2 });
-    expect(last.pool.faceDown).toBe(2);
-    const first = selectTable(tableViewOf({ n: 4, phase: "PLAYING", viewerSubmitted: true, played: [0, 2], viewerIndex: 0 }))!;
-    expect(first.pool.own).toEqual({ cardId: "c_h000000000", index: 0 });
-    expect(first.pool.faceDown).toBe(1);
-  });
-
-  test("unsubmitted players, a missing submission, spectators, the unseated host and judging get no own card and unchanged counts", () => {
-    const unsubmitted = selectTable(tableViewOf({ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerIndex: 2 }))!;
-    expect(unsubmitted.pool.own).toBeNull();
-    expect(unsubmitted.pool.faceDown).toBe(3);
-    // Viewer in submittedBy but without a private submission: no own card, count unchanged.
-    const noSubmission = selectTable(tableViewOf({ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerIndex: 2, viewerSubmitted: false }))!;
-    expect(noSubmission.pool.own).toBeNull();
-    expect(noSubmission.pool.faceDown).toBe(3);
-    // Viewer submitted but not in submittedBy: no own card, count is the list length.
-    const notPlayed = selectTable(tableViewOf({ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0], viewerIndex: 2 }))!;
-    expect(notPlayed.pool.own).toBeNull();
-    expect(notPlayed.pool.faceDown).toBe(1);
+  // #253: the submitting pool is back-only for every audience, including the viewer's own play; selectTable projects no
+  // `own` field or `PoolOwn` type and never reads `you.yourSubmission`. Judging reveal order is unchanged.
+  const ownPoolProblems = (source: string): string[] => {
+    const problems: string[] = [];
+    if (/\bPoolOwn\b/.test(source)) problems.push("PoolOwn");
+    if (/type Pool\s*=\s*\{[^}]*\bown\b/.test(source)) problems.push("own in Pool");
+    if (/\bown\s*:\s*PoolOwn/.test(source) || /\bown\s*:\s*base/.test(source)) problems.push("own field");
+    if (/yourSubmission/.test(source)) problems.push("yourSubmission read");
+    return problems;
+  };
+  test("submitting pool is identical face-down backs for every audience including the submitted viewer's own play; no own field or PoolOwn type", () => {
+    const viewerCases: Array<[TableViewOptions, number]> = [
+      [{ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0, 2, 3], viewerIndex: 2 }, 3],
+      [{ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0, 2, 3], viewerIndex: 3 }, 3],
+      [{ n: 4, phase: "PLAYING", viewerSubmitted: true, played: [0, 2], viewerIndex: 0 }, 2],
+      [{ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerIndex: 2 }, 3],
+      [{ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerIndex: 2, viewerSubmitted: false }, 3],
+      [{ n: 5, phase: "PLAYING", viewerSubmitted: true, played: [0], viewerIndex: 2 }, 1],
+    ];
+    for (const [o, count] of viewerCases) {
+      const model = selectTable(tableViewOf(o))!;
+      expect(model.base).toBe("submitting");
+      expect(model.pool).toEqual({ faceDown: count, faceUp: [] });
+      expect(JSON.stringify(model.pool)).not.toContain(SUBMISSION_MARKER);
+      expect(JSON.stringify(model)).not.toMatch(/yourSubmission|myVotes|powerUsage|draft|pitch/);
+      expect(Object.keys(model.pool).sort()).toEqual(["faceDown", "faceUp"]);
+    }
     for (const audience of ["spectator", "host"] as const) {
       const m = selectTable(tableViewOf({ n: 5, phase: "PLAYING", played: [0, 2, 3], viewerSubmitted: true, viewerIndex: 2, audience }))!;
-      expect(m.pool.own).toBeNull();
-      expect(m.pool.faceDown).toBe(3);
+      expect(m.pool).toEqual({ faceDown: 3, faceUp: [] });
     }
     const judging = selectTable(tableViewOf({ n: 5, phase: "PLAYING", roundPhase: "JUDGING", played: [0, 2, 3], viewerSubmitted: true, viewerIndex: 2 }))!;
     expect(judging.base).toBe("judging");
-    expect(judging.pool.own).toBeNull();
     expect(judging.pool.faceDown).toBe(0);
     expect(judging.pool.faceUp).toHaveLength(3);
+    expect(Object.keys(judging.pool).sort()).toEqual(["faceDown", "faceUp"]);
+    // Planted control: a reintroduced own field fails the exact pool equality.
+    const planted = { faceDown: 2, faceUp: [], own: { cardId: "c_h000000000", index: 1 } };
+    expect(planted).not.toEqual({ faceDown: 3, faceUp: [] });
+    expect(Object.keys(planted).sort()).not.toEqual(["faceDown", "faceUp"]);
+    // Source guard: no PoolOwn type, own field or yourSubmission read remains in selectTable.ts.
+    const source = readFileSync(new URL("./selectTable.ts", import.meta.url), "utf8");
+    expect(ownPoolProblems(source)).toEqual([]);
+    expect(ownPoolProblems(`${source}\nexport type PoolOwn = { cardId: string; index: number };\nconst p = { own: { cardId, index } };\nconst x = view.you.yourSubmission?.cardId;`))
+      .toEqual(expect.arrayContaining(["PoolOwn", "own field", "yourSubmission read"]));
   });
 
   // #159: the leader mark is derived from players[].score alone (no new view field).

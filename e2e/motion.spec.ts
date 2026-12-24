@@ -277,9 +277,9 @@ test("#199/#231 deal flights start as 24x36 pool-card backs inside the measured 
 // MO21 and MO22 (#164; LLD 7 section 7.1a, Scenes submitting, judging and result; Anonymity): one judged round at 390x844,
 // from the first play to the result. A play flies to the seat-less pool and the judge's reveal flips face-up in reveal order with
 // no author on any card. Reduced motion shows the same end state with no flight or flip. Four phones are needed: a judged
-// round takes MIN_PLAYERS=3 (gameplay.md), and with three seats the first non-judge's own arrival is the skipped face-up own
-// card (#238) while the second play closes the round into judging, so that page would see no pool flight or toss. A fourth
-// seat keeps the round SUBMITTING after the first two plays, so every page observes another seat's arrival.
+// round takes MIN_PLAYERS=3 (gameplay.md), and with three seats the second play closes the round into judging before every
+// page observes another seat's arrival; a fourth seat keeps the round SUBMITTING after the first two plays, so every page
+// observes another seat's arrival.
 const PHONE = { width: 390, height: 844 };
 const NAMES = ["Maya", "Ana", "Sam", "Lee"];
 

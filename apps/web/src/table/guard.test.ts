@@ -3,9 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // V5 (LLD 7 section 7.1a, the privacy mask): the table reads only the #144 whitelist. `selectTable.ts` is the one place
-// that reads the view; no file under table/ names a private field. #238: `you.yourSubmission.cardId` is the one own-card read
-// and only in `selectTable.ts`; every other `yourSubmission` read (text, pitch, destructuring, other files) is caught. A
-// source-read guard, with a planted-read negative control so a guard that matches nothing fails here.
+// that reads the view; no file under table/ names a private field. #253: `yourSubmission` is forbidden anywhere under
+// `table/`, including `selectTable.ts`; a dotted, optional, destructured or other-file read is caught. A source-read guard,
+// with planted-read negative control so a guard that matches nothing fails here.
 const DIR = new URL(".", import.meta.url).pathname;
 const sources = () => readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -16,7 +16,7 @@ const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\
  *  #168: `players[].talk` is public live data (LLD 2 section 4.2). A `.talk` view read is allowed only in `selectTable.ts`;
  *  the `talk` identifier (including destructuring) is allowed only in `selectTable.ts` and the approved SeatModel consumers
  *  `seatCaption.ts` and `Seat.tsx`. The file argument is required: there is no silent default allowance. */
-const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.you\.(?!playerId\b|turn\b|yourSubmission\b|roomCode\b)\w+/];
+const FORBIDDEN = [/\.hand\b/, /\bdraft/i, /myVotes/, /powerUsage/, /cardsLeft/, /writeTarget/, /\.awards\b/, /\.you\.(?!playerId\b|turn\b|roomCode\b)\w+/];
 const YOUR_SUBMISSION = /yourSubmission/;
 // #232: room-code reads (own-only `you.roomCode`, host-panel `host.roomCode`) are allowed only in selectTable.ts, which
 // projects it into the model, and the pure label model in slots.ts; every other room-code identifier or word, including
@@ -24,11 +24,7 @@ const YOUR_SUBMISSION = /yourSubmission/;
 // in TableScene.tsx.
 const ROOM_CODE_WORD = /\broomCode\b/;
 const ROOM_CODE_FILES = new Set(["selectTable.ts", "slots.ts"]);
-const OWN_CARD_ID = /yourSubmission\??\.cardId\b/g;
-const leaksOwnSubmission = (text: string, file: string): boolean => {
-  if (file !== "selectTable.ts") return YOUR_SUBMISSION.test(text);
-  return YOUR_SUBMISSION.test(text.replace(OWN_CARD_ID, ""));
-};
+const leaksOwnSubmission = (text: string): boolean => YOUR_SUBMISSION.test(text);
 const VIEW_TALK = /\.talk\b/;
 const TALK_WORD = /\btalk\b/;
 const VIEW_WINNER = /\.winnerId\b/;
@@ -37,7 +33,7 @@ export const violations = (text: string, file: string): string[] => {
   if (typeof file !== "string" || file === "") throw new Error("violations requires an explicit file name");
   const clean = strip(text);
   const found = FORBIDDEN.filter((re) => re.test(clean)).map(String);
-  if (leaksOwnSubmission(clean, file)) found.push(String(YOUR_SUBMISSION));
+  if (leaksOwnSubmission(clean)) found.push(String(YOUR_SUBMISSION));
   if (!ROOM_CODE_FILES.has(file)) {
     const roomCodeText = file === "TableScene.tsx" ? clean.replace(/\b(?:model|label)\.roomCode\b/g, "") : clean;
     if (ROOM_CODE_WORD.test(roomCodeText)) found.push(String(ROOM_CODE_WORD));
@@ -102,17 +98,17 @@ describe("table privacy guard (V5)", () => {
     expect(mentionsTalk("// const { talk } = seat;")).toBe(false);
     expect(violations("const hand = view.you.hand;", "Seat.tsx")).not.toEqual([]);
     expect(violations("const d = state.draft;", "selectTable.ts")).not.toEqual([]);
-    // #238: you.yourSubmission is read only in selectTable.ts and only its cardId; direct reads elsewhere and text/pitch are caught.
-    expect(violations("view.you.yourSubmission.cardId", "selectTable.ts")).toEqual([]);
-    expect(violations("view.you.yourSubmission?.cardId", "selectTable.ts")).toEqual([]);
-    expect(violations("view.you.yourSubmission", "selectTable.ts")).not.toEqual([]);
-    expect(violations("view.you.yourSubmission.text", "selectTable.ts")).not.toEqual([]);
-    expect(violations("view.you.yourSubmission.pitch", "selectTable.ts")).not.toEqual([]);
-    expect(violations("const { yourSubmission } = view.you;", "selectTable.ts")).not.toEqual([]);
+    // #253: yourSubmission is forbidden anywhere under table/, including selectTable.ts; dotted, optional, destructured and other-file reads fail.
+    for (const file of ["selectTable.ts", "Pool.tsx", "TableScene.tsx"]) {
+      expect(violations("view.you.yourSubmission.cardId", file)).not.toEqual([]);
+      expect(violations("view.you.yourSubmission?.cardId", file)).not.toEqual([]);
+      expect(violations("view.you.yourSubmission", file)).not.toEqual([]);
+      expect(violations("view.you.yourSubmission.text", file)).not.toEqual([]);
+      expect(violations("view.you.yourSubmission.pitch", file)).not.toEqual([]);
+      expect(violations("const { yourSubmission } = view.you;", file)).not.toEqual([]);
+      expect(violations('const s = view.you["yourSubmission"];', file)).not.toEqual([]);
+    }
     expect(violations("view.you.hand", "selectTable.ts")).not.toEqual([]);
-    expect(violations("view.you.yourSubmission.cardId", "Pool.tsx")).not.toEqual([]);
-    expect(violations("view.you.yourSubmission.cardId", "TableScene.tsx")).not.toEqual([]);
-    expect(violations("view.you.yourSubmission.text", "Pool.tsx")).not.toEqual([]);
     // #192: awards stay the Over screen's; view.winnerId is read only in selectTable.ts; the resolved round doc's
     // resultDoc?.winnerId is allowed only in TableScene.tsx, never as view.winnerId or in Pool/ResultScene.
     expect(violations("view.awards.podium", "selectTable.ts")).not.toEqual([]);

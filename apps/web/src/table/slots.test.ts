@@ -812,107 +812,76 @@ describe("face-up pool cards source guard and geometry pin (#197)", () => {
   });
 });
 
-// #238 (LLD 7 sections 7.1a and 7.4): the submitting pool draws the viewer's own play face-up as a text-free red shape with
-// a visible Yours tag at its submittedBy slot, and the tag is density-aware so it stays inside the pool at the tightest state.
-describe("submitted own play and Yours tag source and geometry guards (#238)", () => {
+// #253 (LLD 7 sections 7.1a and 7.4): the submitting pool is back-only: every submittedBy id, including the viewer's own
+// play, is one identical text-free face-down red CARD back. No own shape, own/Yours hook, tag copy or density-specific own
+// branch remains; the back-only row still fits inside POOL_WIDTH and clears seats at the tightest states.
+describe("submitting pool is back-only with no own/Yours markup (#253)", () => {
   const poolSource = () => readFileSync(new URL("./Pool.tsx", import.meta.url), "utf8");
-  const guardOwn = (source: string): string[] => {
+  const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const guardBackOnly = (source: string): string[] => {
     const problems: string[] = [];
-    const yours = /const YOURS = "([^"]*)";/.exec(source)?.[1] ?? "";
-    if (yours === "") problems.push("no YOURS");
-    for (const token of ["rounded-full", "bg-seat", "py-0.5", "font-semibold", "leading-none", "text-fg", "whitespace-nowrap"]) if (!yours.split(/\s+/).includes(token)) problems.push(`YOURS lacks ${token}`);
-    if (!source.includes("own !== null && i === own.index")) problems.push("own index slot");
-    if (!source.includes('data-pool-own')) problems.push("own hook");
-    if (!source.includes('data-pool-card=""')) problems.push("own card hook");
-    if (!source.includes('t("card.yours")')) problems.push("card.yours tag");
-    if (!source.includes("data-yours")) problems.push("tag hook");
-    if (!source.includes("own === null ? 0 : 1")) problems.push("own counted in back loop");
-    const ownTag = /<div[^>]*data-pool-own[^>]*>/.exec(source)?.[0] ?? "";
-    if (ownTag === "") problems.push("own element");
-    else {
-      if (!ownTag.includes("className={FACE_UP}")) problems.push("own FACE_UP");
-      if (ownTag.includes("data-pool-facedown")) problems.push("own facedown");
-      if (!ownTag.includes('data-pool-card=""')) problems.push("own card hook");
-    }
-    const ownBranch = (() => {
-      const start = source.indexOf("own !== null && i === own.index");
-      if (start < 0) return "";
-      const next = source.indexOf(": (", start);
-      return next < 0 ? source.slice(start) : source.slice(start, next);
+    const code = stripComments(source);
+    for (const [label, re] of [
+      ["PoolOwn", /\bPoolOwn\b/],
+      ["own prop", /\bown\b/],
+      ["own hook", /data-pool-own/],
+      ["Yours hook", /data-yours/],
+      ["Yours copy", /card\.yours/],
+      ["Yours markup", /\bYOURS\b/],
+      ["t lookup", /\bt\s*\(/],
+    ] as const) if (re.test(code)) problems.push(label);
+    const backBranch = (() => {
+      const at = code.indexOf("Array.from");
+      if (at < 0) return "";
+      const stop = code.indexOf(")}", at);
+      return stop < 0 ? code.slice(at) : code.slice(at, stop + 2);
     })();
-    if (ownBranch === "") problems.push("no own branch");
+    if (backBranch === "") problems.push("no back loop");
     else {
-      if (!ownBranch.includes("<div data-pool-card=\"\" data-pool-own data-pose=\"card\" className={FACE_UP}>")) problems.push("own markup");
-      if (!/<span[^>]*aria-hidden="true"[^>]*className="[^"]*bg-card-red-text[^"]*"[^>]*\/>/.test(ownBranch)) problems.push("own empty mark");
-      if (/own\.(?!index\b|cardId\b)\w+/.test(ownBranch) || /\b(own|card)\.(text|pitch)\b/.test(ownBranch)) problems.push("own text or private field");
-      if (!ownBranch.includes("data-yours")) problems.push("tag in own branch");
+      if (!backBranch.includes("length: faceDown }")) problems.push("faceDown back count");
+      if (!backBranch.includes('<div key={`back-${i}`} data-pool-card="" data-pool-facedown data-pose="card" className={CARD} />')) problems.push("back markup");
+      if (backBranch.includes("<span")) problems.push("back has mark");
+      if (backBranch.includes("card.submissionId")) problems.push("back carries id");
     }
-    if (!source.includes("density === \"compact\" ? \"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]\" : \"px-2 text-[10px]\"")) problems.push("density tag size");
-    if (!source.includes('className={`flex items-center ${density === "compact" ? "relative" : "gap-1"}`}')) problems.push("own wrapper row");
-    if (!source.includes('own !== null && density === "compact" ? "gap-0.5" : "gap-1"')) problems.push("compact pool gap");
-    if (ownBranch.includes("absolute") && !ownBranch.includes("absolute bottom-0.5 left-1/2 -translate-x-1/2")) problems.push("tag outside own card");
-    if (/flex-col|-bottom-(?!0\.5)|top-full|translate-y|items-start/.test(ownBranch)) problems.push("tag below pool");
     return problems;
   };
-  test("P2.1 Pool.tsx draws the own play at its submittedBy index with a visible Yours tag and no own text; planted old markup fails", () => {
+  test("P2.1 Pool.tsx draws one identical CARD back per faceDown with no own face-up/tag branch; planted old markup fails", () => {
     const source = poolSource();
-    expect(guardOwn(source)).toEqual([]);
-    expect(guardOwn(source.replace("own !== null && i === own.index", "false"))).toEqual(expect.arrayContaining(["own index slot", "no own branch"]));
-    expect(guardOwn(source.replace('data-pool-own data-pose="card"', 'data-pool-own data-pool-facedown data-pose="card"'))).toEqual(expect.arrayContaining(["own facedown", "own markup"]));
-    expect(guardOwn(source.replace('{t("card.yours")}', "{own.cardId}"))).toEqual(expect.arrayContaining(["card.yours tag"]));
-    const inlineTagOld = source.replace("density === \"compact\" ? \"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]\" : \"px-2 text-[10px]\"", "\"px-2 text-[10px]\"");
-    expect(guardOwn(inlineTagOld)).toContain("density tag size");
-    const belowTag = source.replace('"absolute bottom-0.5 left-1/2 -translate-x-1/2 px-0.5 text-[8px]"', '"absolute top-full left-1/2 -translate-x-1/2 px-0.5 text-[8px]"');
-    expect(guardOwn(belowTag)).toContain("tag below pool");
-    const belowRow = source.replace("className={`flex items-center ${density === \"compact\" ? \"relative\" : \"gap-1\"}`}", "className={`flex flex-col items-center ${density === \"compact\" ? \"relative\" : \"gap-1\"}`}");
-    expect(guardOwn(belowRow)).toEqual(expect.arrayContaining(["own wrapper row", "tag below pool"]));
+    expect(guardBackOnly(source)).toEqual([]);
+    const oldOwn = `import type { PoolCard, PoolOwn } from "./selectTable";\nimport { t } from "../i18n/t";\nconst YOURS = "whitespace-nowrap rounded-full bg-seat";\nArray.from({ length: faceDown + (own === null ? 0 : 1) }, (_, i) => own !== null && i === own.index ? (<div data-pool-card="" data-pool-own data-pose="card" className={FACE_UP}><span aria-hidden="true" /><span data-yours>{t("card.yours")}</span></div>) : (<div key={\`back-\${i}\`} data-pool-card="" data-pool-facedown data-pose="card" className={CARD} />))`;
+    expect(guardBackOnly(oldOwn)).toEqual(expect.arrayContaining(["PoolOwn", "own prop", "own hook", "Yours hook", "Yours copy", "Yours markup", "t lookup", "faceDown back count"]));
+    const faceUpBack = source.replace('data-pool-card="" data-pool-facedown data-pose="card" className={CARD}', 'data-pool-card="" data-pose="card" className={FACE_UP}');
+    expect(guardBackOnly(faceUpBack)).toEqual(expect.arrayContaining(["back markup"]));
+    const taggedBack = source.replace('className={CARD} />', 'className={CARD}><span data-yours>Yours</span></div>');
+    expect(guardBackOnly(taggedBack)).toEqual(expect.arrayContaining(["Yours hook", "back markup", "back has mark"]));
   });
-  test("P2.2 compact N=10 (8 items) and full N=4 (2 items) rows stay inside POOL_WIDTH and clear seats while keeping the 36 px height; planted wide tag fails", () => {
-    const conservativeTag = (fontPx: number, horizontalPaddingPx: number) => 5 * 0.7 * fontPx + horizontalPaddingPx;
-    const rowWidth = (items: number, cardW: number, gap: number, extra: number) => items * cardW + (items - 1) * gap + extra;
-    const fullTag = conservativeTag(10, 16);
-    const full = rowWidth(2, 24, 4, 4 + fullTag);
-    const compactTag = conservativeTag(8, 4);
-    const compact = rowWidth(8, 24, 2, 0);
-    expect(full).toBeLessThanOrEqual(POOL_WIDTH.full * TABLE_BOX_PX.phone.w);
-    expect(compact).toBeLessThanOrEqual(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
-    // Full tag height 10 + py-0.5 (4) fits the 36 px row; the pool box keeps its height and the 8.4 px seat gap.
-    expect(10 + 4).toBeLessThanOrEqual(POOL_CARD_PX);
-    expect(8 + 4).toBeLessThanOrEqual(POOL_CARD_PX);
-    const poolBottom = POOL_TOP.full * TABLE_BOX_PX.phone.h + POOL_CARD_PX / 2;
-    const viewerTop = (83 / 100) * TABLE_BOX_PX.phone.h - SEAT_PX.h / 2;
-    expect(viewerTop - poolBottom).toBeGreaterThanOrEqual(8.4);
-    // Compact: the 8-item row (gap-0.5) is centred in the 360 px box; the own card sits at the leftmost or rightmost
-    // submittedBy slot, and its overlaid tag (centred on the own card, width compactTag) must clear both side seats at
-    // 12% and 88% of the box on the left and right edges. A wider tag (10 px / px-2) crosses both, so the control fails.
+  test("P2.2 back-only rows stay inside POOL_WIDTH and clear seats at full N=4 (2 backs) and compact N=10 (8 backs); planted old tagged row fails", () => {
+    const rowWidth = (items: number, gap: number, extra = 0) => items * 24 + (items - 1) * gap + extra;
     const boxLeft = (390 - TABLE_BOX_PX.phone.w) / 2;
-    const rowLeft = boxLeft + TABLE_BOX_PX.phone.w / 2 - compact / 2;
-    const leftSeatRight = boxLeft + 0.12 * TABLE_BOX_PX.phone.w + SEAT_COMPACT_PX.w / 2;
-    const sideSeatLeft = boxLeft + 0.88 * TABLE_BOX_PX.phone.w - SEAT_COMPACT_PX.w / 2;
-    const ownSlotClearance = (tagW: number): string[] => {
+    const sideSeats = {
+      leftRight: boxLeft + 0.12 * TABLE_BOX_PX.phone.w + SEAT_COMPACT_PX.w / 2,
+      rightLeft: boxLeft + 0.88 * TABLE_BOX_PX.phone.w - SEAT_COMPACT_PX.w / 2,
+    };
+    const clearance = (items: number, gap: number, extra = 0): string[] => {
       const problems: string[] = [];
-      const ownCardLeft = rowLeft;
-      const ownCardRight = rowLeft + compact;
-      const tagHalf = tagW / 2;
-      // Leftmost own slot: card left edge at rowLeft, tag centred on the card.
-      const leftTagLeft = ownCardLeft + 12 - tagHalf;
-      // Rightmost own slot: card right edge at rowLeft + compact, tag centred on the card.
-      const rightTagRight = ownCardRight - 12 + tagHalf;
-      if (ownCardLeft < leftSeatRight - 0.01) problems.push(`left own card ${ownCardLeft} < left seat ${leftSeatRight}`);
-      if (ownCardRight > sideSeatLeft) problems.push(`right own card ${ownCardRight} > right seat ${sideSeatLeft}`);
-      if (leftTagLeft < leftSeatRight - 0.01) problems.push(`left tag ${leftTagLeft} < left seat ${leftSeatRight}`);
-      if (rightTagRight > sideSeatLeft) problems.push(`right tag ${rightTagRight} > right seat ${sideSeatLeft}`);
+      const w = rowWidth(items, gap, extra);
+      const left = boxLeft + TABLE_BOX_PX.phone.w / 2 - w / 2;
+      const right = left + w;
+      if (left < sideSeats.leftRight - 0.01) problems.push(`left ${left} < seat ${sideSeats.leftRight}`);
+      if (right > sideSeats.rightLeft + 0.01) problems.push(`right ${right} > seat ${sideSeats.rightLeft}`);
       return problems;
     };
-    expect(ownSlotClearance(compactTag)).toEqual([]);
-    // Planted wide-overlay tag control: both the left and right tag edges cross the side seats.
-    const wideTag = conservativeTag(10, 16);
-    const wide = ownSlotClearance(wideTag);
-    expect(wide.some((p) => p.startsWith("left tag"))).toBe(true);
-    expect(wide.some((p) => p.startsWith("right tag"))).toBe(true);
-    // Planted old compact inline tag at 10 px / px-2 with gap-1: 275 > 259.2, the old row overflows the pool.
-    const oldCompact = rowWidth(8, 24, 4, 4 + conservativeTag(10, 16));
+    const full = rowWidth(2, 4);
+    const compact = rowWidth(8, 2);
+    expect(full).toBeLessThanOrEqual(POOL_WIDTH.full * TABLE_BOX_PX.phone.w);
+    expect(compact).toBeLessThanOrEqual(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
+    expect(POOL_CARD_PX).toBe(36);
+    expect(clearance(2, 4)).toEqual([]);
+    expect(clearance(8, 2)).toEqual([]);
+    // Planted old compact tagged row at 8 items with the old 10 px / px-2 Yours tag and gap-1 overflows the pool and seats.
+    const oldCompact = rowWidth(8, 4, 4 + 5 * 0.7 * 10 + 16);
     expect(oldCompact).toBeGreaterThan(POOL_WIDTH.compact * TABLE_BOX_PX.phone.w);
+    expect(clearance(8, 4, 56).some((p) => p.startsWith("left") || p.startsWith("right"))).toBe(true);
   });
 });
 
@@ -1513,7 +1482,7 @@ describe("round result frame geometry and wrap (#226)", () => {
     expect(L.full.card.tiltDeg).not.toBe(0);
   });
 
-  test("W1.3 result frame source derives geometry from RESULT_LAYOUT, uses shared sparkles/card-box contract, green fit and owner copy without clamp; Pool lazy-mounts it and hides the felt green on an empty own-free pool; planted old/clipped/duplicate/hard-coded markup fails", () => {
+  test("W1.3 result frame source derives geometry from RESULT_LAYOUT, uses shared sparkles/card-box contract, green fit and owner copy without clamp; Pool lazy-mounts it and hides the felt green on an empty back-only pool; planted old/clipped/duplicate/hard-coded markup fails", () => {
     const source = poolSource();
     const frame = frameSource();
     const scene = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
@@ -1545,7 +1514,7 @@ describe("round result frame geometry and wrap (#226)", () => {
     expect(source).toContain("ResultFrame");
     expect(stageSource).toContain("RESULT_SPARKLES");
     expect(stageSource).not.toContain("const SPARKLES");
-    expect(scene).toContain("model.pool.faceUp.length === 0 && model.pool.own === null && model.pool.faceDown === 0");
+    expect(scene).toContain("model.pool.faceUp.length === 0 && model.pool.faceDown === 0");
     expect(scene).toContain("resultDoc === null && (");
     const oldFlat = `<div data-result-group><div data-result-card={result.submissionId} className="${["line", "clamp", "6"].join("-")} -rotate-3"><span>{result.text}</span></div><p data-result-owner>x</p><div data-area="green" /></div>`;
     expect(guardResult(oldFlat)).toEqual(expect.arrayContaining(["missing data-result-green", "card lacks bg-result-gold", "frame lacks L.card.tiltDeg", "hard-coded -rotate-3", "card lacks overflow-wrap", "owner copy key", "branch line-clamp", "duplicate felt green"]));
