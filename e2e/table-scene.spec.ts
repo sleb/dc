@@ -741,7 +741,7 @@ async function readOverLayout(page: Page): Promise<OverMeasure> {
     if (winningEl === null) panelOverflow.push("missing data-result-winning panel");
     if (standingsEl === null) panelOverflow.push("missing data-result-standings panel");
     const arrow = winningEl?.querySelector<HTMLElement>("[aria-hidden='true']");
-    const homeEl = document.querySelector<HTMLElement>('main[data-screen="over"] a[href="/"]');
+    const homeEl = document.querySelector<HTMLElement>('main[data-screen="over"] a[data-over-home]');
     return {
       vw: window.innerWidth,
       scrollWidth: document.documentElement.scrollWidth,
@@ -815,6 +815,12 @@ function overProblems(m: OverMeasure): string[] {
   if (m.homeHref !== "/") p.push("Home href");
   if (m.homeText !== "") p.push("Home visible text");
   if (!m.homeSvgHidden || !m.homeHousePath) p.push("Home decorative icon");
+  if (m.home !== null && m.history !== null) {
+    const verticalOverlap = Math.min(m.home.bottom, m.history.bottom) - Math.max(m.home.top, m.history.top);
+    if (verticalOverlap < 1) p.push("Home not on History row");
+    const gap = Math.max(m.history.left - m.home.right, m.home.left - m.history.right);
+    if (gap < 7.5) p.push("Home-History gap under 8 px");
+  }
   return p;
 }
 
@@ -1042,7 +1048,7 @@ test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", 
   expect(overProblems(await readOverLayout(ana))).toEqual([]);
   // #254 planted Home control: strip the accessible name and shrink the box below 44 px; the same predicate fails both.
   await ana.evaluate(() => {
-    const home = document.querySelector<HTMLElement>('main[data-screen="over"] a[href="/"]')!;
+    const home = document.querySelector<HTMLElement>('main[data-screen="over"] [data-over-home]')!;
     home.removeAttribute("aria-label");
     home.style.width = "30px";
     home.style.height = "30px";
@@ -1050,14 +1056,29 @@ test("#227 styled over FINISHED layout at 390x844 and 1280x800 light and dark", 
   await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(overProblems(await readOverLayout(ana))).toEqual(expect.arrayContaining(["Home under 44x44", "Home accessible name"]));
   await ana.evaluate(() => {
-    const home = document.querySelector<HTMLElement>('main[data-screen="over"] a[href="/"]')!;
+    const home = document.querySelector<HTMLElement>('main[data-screen="over"] [data-over-home]')!;
     home.setAttribute("aria-label", "Home");
     home.style.width = "";
     home.style.height = "";
   });
   await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(overProblems(await readOverLayout(ana))).toEqual([]);
-  // #254: Home sits beside History at both viewports and schemes, and activating it opens the Home screen.
+  // #254 planted position control: move Home off History's row and close the gap; the positional checks fail for both reasons.
+  await ana.evaluate(() => {
+    const home = document.querySelector<HTMLElement>('main[data-screen="over"] [data-over-home]')!;
+    home.style.transform = "translateY(60px)";
+    home.style.marginRight = "-8px";
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual(expect.arrayContaining(["Home not on History row", "Home-History gap under 8 px"]));
+  await ana.evaluate(() => {
+    const home = document.querySelector<HTMLElement>('main[data-screen="over"] [data-over-home]')!;
+    home.style.transform = "";
+    home.style.marginRight = "";
+  });
+  await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(overProblems(await readOverLayout(ana))).toEqual([]);
+  // #254: activation is checked once here at 390x844 light (layout, name, size and href above cover both viewports and schemes).
   const home = ana.getByRole("link", { name: "Home" });
   await expect(home).toBeVisible();
   await expect(home).toHaveAttribute("href", "/");
