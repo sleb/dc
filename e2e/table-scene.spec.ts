@@ -1846,8 +1846,8 @@ test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with f
 
 // #253 (LLD 7 sections 7.1a, 7.2 and 11.3): on Submitted at 390x844 the felt draws every submittedBy id, including the
 // viewer's own play, as the same plain face-down red back; no own/Yours hook or face-up mark exists, and the callout carries
-// the full note with the You played: prefix. N=4 full is the tightest open-round state (2 submitted incl. viewer, 1 back); N=10
-// compact has 8 submitted incl. viewer (7 backs) and one non-judge still choosing. All pool cards stay inside the pool area
+// the full note with the You played: prefix. N=4 full is the tightest open-round state (2 submitted incl. viewer, 2 backs); N=10
+// compact has 8 submitted incl. viewer (8 backs) and one non-judge still choosing. All pool cards stay inside the pool area
 // and table box, clear of every seat; light/dark screenshots and pool close-ups attach, axe passes both schemes.
 async function assertSubmittedBacksAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
   await signInAsHost(page);
