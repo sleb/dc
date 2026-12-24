@@ -38,7 +38,7 @@ export function JudgeReveal() {
       <JudgeLine view={player} />
       <GreenCard view={player} />
       <p>{h("round.cardsIn", { n: reveal.length })}</p>
-      {/* Compact rows (#201, #239): each pitch quote sits outside its 44 px radio and describes it. */}
+      {/* Compact rows (#201, #239, #252): each pitch quote sits outside its 44 px radio and describes it; the card is 144 px only when a quote shares the row, otherwise it fills it. */}
       <div role="radiogroup" aria-label={h("round.cardsIn", { n: reveal.length })} className="flex flex-col gap-3">
         {reveal.map((card, i) => {
           const pitch = player.settings.variants.pitch ? card.pitch : null;
@@ -54,7 +54,7 @@ export function JudgeReveal() {
                 selected={selection.selected === card.submissionId}
                 disabled={locked}
                 onSelect={() => selection.select(card.submissionId)}
-                className="!w-36 shrink-0"
+                className={pitch === null ? undefined : "!w-36 shrink-0"}
                 {...roving.item(i)}
               />
               {pitch !== null && <q id={card.submissionId} data-pitch className="w-36 grow text-sm text-muted [overflow-wrap:anywhere]"><em>{pitch}</em></q>}
