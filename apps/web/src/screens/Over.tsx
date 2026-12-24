@@ -34,7 +34,14 @@ export function Over() {
   return (
     <Screen id="over">
       <SceneHeading screen="over" title={h("over.title")} subtitle={h(ended ? "over.ended" : "over.finished")} />
-      <Link href={`/g/${game.gameId}/history`} className="inline-flex min-h-11 items-center self-start underline">{h("history.link")}</Link>
+      <div className="flex items-center gap-2">
+        <Link href="/" data-over-home="" aria-label={h("over.home")} className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="size-6">
+            <path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-6h5v6" />
+          </svg>
+        </Link>
+        <Link href={`/g/${game.gameId}/history`} className="inline-flex min-h-11 items-center self-start underline">{h("history.link")}</Link>
+      </div>
       {ended && <p>{h("over.endedBody")}</p>}
       {choice.length > 0 && (
         <>
