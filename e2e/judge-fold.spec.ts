@@ -178,6 +178,117 @@ test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit b
   expect(wrapped[0]!.scrollWidth, "no sideways scroll at 320").toBeLessThanOrEqual(320);
 });
 
+// #252 (LLD 7 sections 7.4 and 11.2): Pitch is on but the first non-judge plays with a blank pitch, so their own play has
+// no quote. On both reveal screens that card fills its row instead of sitting at 144 px; on judgingWait the viewer's own
+// long card keeps the Yours chip unshrunk on one line beside wrapped text. Pitched rows keep their 144 px card and quote
+// beside at 390x844 and wrap under at both reveal screens at 320x844, with no sideways scroll and axe green at both widths.
+test("#252 at 390x844 and 320x844 unquoted reveal cards fill the row, Yours stays one line, pitched rows keep the 144 px card and wrap under", async ({ page, device }) => {
+  const cardText = (i: number) => `An apology typed in Notes ${String(i).padStart(2, "0")} that goes on long enough to wrap over several lines`;
+  const { judge, others } = await reachJudging(page, device, 4, PHONE, (i) => (i === 0 ? "" : UNBROKEN_PITCH), cardText);
+  const waiting = others[0]!;
+  const measure = (p: Page, sel: string) => p.evaluate((s) => [...document.querySelectorAll<HTMLElement>(s)].map((card) => {
+    const row = card.parentElement!;
+    const quote = row.querySelector<HTMLElement>("[data-pitch]");
+    const c = card.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    const q = quote?.getBoundingClientRect();
+    const you = card.querySelector<HTMLElement>("[data-you]");
+    const y = you?.getBoundingClientRect();
+    const text = card.querySelector<HTMLElement>("[data-card-text]")!;
+    const describedBy = card.getAttribute("aria-describedby");
+    return {
+      card: { left: c.left, right: c.right, top: c.top, bottom: c.bottom, width: c.width },
+      rowWidth: r.width,
+      quote: q ? { id: quote!.id, left: q.left, right: q.right, top: q.top, bottom: q.bottom } : null,
+      describedBy,
+      described: describedBy !== null && quote !== null && document.getElementById(describedBy) === quote,
+      you: y ? { width: y.width, height: y.height } : null,
+      textWidth: text.getBoundingClientRect().width,
+      textLength: [...(text.textContent ?? "")].length,
+      scrollWidth: document.scrollingElement!.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  }), sel);
+  type Row = Awaited<ReturnType<typeof measure>>[number];
+  const expectFull = (row: Row, label: string) => {
+    expect(row.quote, `${label}: no quote`).toBeNull();
+    expect(row.describedBy, `${label}: raw aria-describedby absent`).toBeNull();
+    expect(row.described, `${label}: no dangling description`).toBe(false);
+    expect(row.card.width, `${label}: card fills the row width`).toBeGreaterThanOrEqual(row.rowWidth - 1);
+    expect(row.textLength, `${label}: 80-code-point text`).toBe(80);
+  };
+  const expectPitchedBeside = (row: Row, label: string) => {
+    expect(row.quote, `${label}: quote box`).not.toBeNull();
+    expect(row.describedBy, `${label}: raw aria-describedby present`).not.toBeNull();
+    expect(row.describedBy, `${label}: raw aria-describedby non-empty`).not.toBe("");
+    expect(row.quote!.id, `${label}: quote id`).not.toBe("");
+    expect(row.describedBy, `${label}: raw aria-describedby names quote`).toBe(row.quote!.id);
+    expect(row.described, `${label}: described by quote`).toBe(true);
+    expect(row.card.width, `${label}: card width`).toBeGreaterThanOrEqual(143.5);
+    expect(row.card.width, `${label}: card width`).toBeLessThanOrEqual(144.5);
+    expect(row.quote!.left, `${label}: quote beside card`).toBeGreaterThanOrEqual(row.card.right - 0.5);
+    expect(row.quote!.right, `${label}: quote inside viewport`).toBeLessThanOrEqual(row.innerWidth + 0.5);
+    expect(row.quote!.top, `${label}: quote shares row band with card`).toBeLessThan(row.card.bottom);
+    expect(row.card.top, `${label}: card shares row band with quote`).toBeLessThan(row.quote!.bottom);
+    expect(row.textLength, `${label}: 80-code-point text`).toBe(80);
+  };
+  const expectWrappedAt320 = (rows: Row[], label: string) => {
+    expect(rows).toHaveLength(3);
+    for (const [i, row] of rows.entries()) {
+      if (row.quote === null) {
+        expectFull(row, `${label} row ${i}`);
+        continue;
+      }
+      expect(row.quote.top, `${label} row ${i}: quote under card`).toBeGreaterThanOrEqual(row.card.bottom - 0.5);
+      expect(row.quote.right, `${label} row ${i}: quote inside viewport`).toBeLessThanOrEqual(320.5);
+      expect(row.card.width, `${label} row ${i}: card still 144 px`).toBeGreaterThanOrEqual(143.5);
+      expect(row.card.width, `${label} row ${i}: card still 144 px`).toBeLessThanOrEqual(144.5);
+      expect(row.describedBy, `${label} row ${i}: aria-describedby still names quote`).toBe(row.quote.id);
+      expect(row.textLength, `${label} row ${i}: 80-code-point text`).toBe(80);
+    }
+    expect(rows[0]!.scrollWidth, `${label}: no sideways scroll at 320`).toBeLessThanOrEqual(320);
+  };
+
+  await top(waiting);
+  const waitRows = await measure(waiting, WAIT_ROWS);
+  expect(waitRows).toHaveLength(3);
+  const own = waitRows.filter((r) => r.you !== null);
+  expect(own).toHaveLength(1);
+  expectFull(own[0]!, "judgingWait own card");
+  expect(own[0]!.you!.height, "Yours chip one line").toBeLessThanOrEqual(32);
+  expect(own[0]!.you!.width, "Yours chip horizontal").toBeGreaterThan(own[0]!.you!.height);
+  expect(own[0]!.textWidth, "own card text not crushed").toBeGreaterThan(180);
+  for (const [i, row] of waitRows.entries()) {
+    if (row.you !== null) continue;
+    expectPitchedBeside(row, `judgingWait row ${i}`);
+  }
+  expect(waitRows[0]!.scrollWidth, "no sideways scroll on judgingWait at 390").toBeLessThanOrEqual(waitRows[0]!.innerWidth);
+  await scan(waiting, "judgingWait unquoted card at 390 (#252)");
+
+  await top(judge);
+  const judgeRows = await measure(judge, REVEAL_ROWS);
+  expect(judgeRows).toHaveLength(3);
+  const fullJudge = judgeRows.filter((r) => r.quote === null);
+  expect(fullJudge).toHaveLength(1);
+  expectFull(fullJudge[0]!, "judgeReveal unpitched card");
+  for (const [i, row] of judgeRows.entries()) {
+    if (row.quote === null) continue;
+    expectPitchedBeside(row, `judgeReveal row ${i}`);
+  }
+  expect(judgeRows[0]!.scrollWidth, "no sideways scroll on judgeReveal at 390").toBeLessThanOrEqual(judgeRows[0]!.innerWidth);
+  await scan(judge, "judgeReveal unquoted card at 390 (#252)");
+
+  await waiting.setViewportSize({ width: 320, height: 844 });
+  await top(waiting);
+  expectWrappedAt320(await measure(waiting, WAIT_ROWS), "narrow judgingWait");
+  await scan(waiting, "judgingWait unquoted card at 320 (#252)");
+
+  await judge.setViewportSize({ width: 320, height: 844 });
+  await top(judge);
+  expectWrappedAt320(await measure(judge, REVEAL_ROWS), "narrow judgeReveal");
+  await scan(judge, "judgeReveal unquoted card at 320 (#252)");
+});
+
 test("E2 at 390x844 with 10 seats, at least 4 of 9 plays sit above the bar at scroll 0 and each scrolls above it", async ({ page, device }) => {
   const { judge } = await reachJudging(page, device, 10);
   await top(judge);

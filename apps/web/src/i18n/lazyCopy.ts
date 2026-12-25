@@ -194,6 +194,7 @@ const COPY = {
   "standings.roundsOne": "1 round played",
   "standings.roundsMany": "{n} rounds played",
   "over.title": "Final results",
+  "over.home": "Home",
   "over.endedBody": "The host ended this game",
   "over.winner": "Winner: {name}",
   "over.winningCard": "Winning card",

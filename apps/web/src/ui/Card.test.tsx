@@ -115,6 +115,42 @@ describe("Card", () => {
     expect(line.contains(still.querySelector("[data-you]"))).toBe(true);
   });
 
+  // #252: the compact card's first line shares the text and Yours chip; the chip must not shrink or wrap ("Y-o-u-r-s")
+  // and the text must be allowed to take the remaining space and wrap inside the flex row (happy-dom has no layout).
+  test("#252 a compact you card keeps the Yours chip inline and unshrunk all on one line beside shrinkable text", () => {
+    const v = render(<Card kind="red" text="An apology typed in Notes" compact you />);
+    const r = card(v);
+    const line = r.querySelector("[data-card-text]")!.parentElement!;
+    const text = r.querySelector("[data-card-text]") as HTMLElement;
+    const chip = r.querySelector("[data-you]") as HTMLElement;
+    expect(line.className.split(" ")).toContain("flex");
+    expect(line.contains(text)).toBe(true);
+    expect(line.contains(chip)).toBe(true);
+    expect(text.className.split(" ")).toContain("min-w-0");
+    expect(chip.className.split(" ")).toContain("shrink-0");
+    expect(chip.className.split(" ")).toContain("whitespace-nowrap");
+    const compactChipProblems = (chipClasses: string, textClasses: string): string[] => {
+      const chipTokens = chipClasses.split(/\s+/).filter(Boolean);
+      const textTokens = textClasses.split(/\s+/).filter(Boolean);
+      const problems: string[] = [];
+      if (!chipTokens.includes("shrink-0")) problems.push("chip can shrink");
+      if (!chipTokens.includes("whitespace-nowrap")) problems.push("chip can wrap");
+      if (!textTokens.includes("min-w-0")) problems.push("text cannot shrink");
+      return problems;
+    };
+    expect(compactChipProblems("rounded-full bg-white/20 px-2 py-0.5", "min-w-0")).toContain("chip can shrink");
+    expect(compactChipProblems("shrink-0 rounded-full bg-white/20 px-2 py-0.5", "min-w-0")).toContain("chip can wrap");
+    expect(compactChipProblems("shrink-0 whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5", "")).toContain("text cannot shrink");
+    expect(compactChipProblems("shrink-0 whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5", "min-w-0")).toEqual([]);
+    // Without you, and the Hand's compact cards: no chip, one text span; the default card keeps the label over the text.
+    const plainCompact = card(render(<Card kind="red" text="Pizza" compact />));
+    expect(plainCompact.querySelector("[data-you]")).toBeNull();
+    expect(plainCompact.querySelectorAll("[data-card-text]")).toHaveLength(1);
+    const plain = card(render(<Card kind="red" text="Pizza" />));
+    expect(plain.querySelectorAll("[data-card-text]")).toHaveLength(1);
+    expect(plain.querySelector("[data-card-text]")!.parentElement!.textContent).toContain("RED");
+  });
+
   test("the default card keeps its 88 px floor and has no pitch slot (the hand, until #202)", () => {
     const r = card(render(<Card kind="red" text="Pizza" interactive />));
     expect(r.className).toContain("min-h-[88px]");

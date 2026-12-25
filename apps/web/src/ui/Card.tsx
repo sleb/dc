@@ -49,8 +49,8 @@ export function Card({ kind, text, interactive = false, selected = false, disabl
   const body = (
     <>
       <span className={compact ? "flex items-start gap-2" : "flex items-center gap-2 text-sm font-semibold tracking-wide"}>
-        {compact ? <span data-card-text>{text}</span> : <span>{t(kind === "red" ? "card.red" : "card.green")}</span>}
-        {you && <span data-you className="rounded-full bg-white/20 px-2 py-0.5">{t("card.yours")}</span>}
+        {compact ? <span data-card-text className="min-w-0">{text}</span> : <span>{t(kind === "red" ? "card.red" : "card.green")}</span>}
+        {you && <span data-you className="shrink-0 whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5">{t("card.yours")}</span>}
       </span>
       {!compact && <span data-card-text className="text-lg">{text}</span>}
     </>

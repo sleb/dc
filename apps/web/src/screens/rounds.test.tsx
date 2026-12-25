@@ -400,6 +400,28 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
   // null pitch draws no quote and leaves no dangling description.
   test("C2 judgeReveal and judgingWait draw compact rows in reveal order with each pitch as a described quote outside its card", async () => {
     for (const name of ["judging__judge", "judging__player-submitter"]) {
+      const widthProblems = (classes: string, pitched: boolean): string[] => {
+        const tokens = classes.split(/\s+/).filter(Boolean);
+        const widthTokens = tokens.filter((t) => /^!?w-/.test(t));
+        const problems: string[] = [];
+        if (widthTokens.some((t) => t !== "w-full" && t !== "!w-36")) problems.push("arbitrary width utility");
+        if (pitched) {
+          if (!widthTokens.includes("!w-36")) problems.push("pitched card is not 144 px");
+          if (!tokens.includes("shrink-0")) problems.push("pitched card can shrink");
+        } else {
+          if (widthTokens.includes("!w-36") || tokens.includes("shrink-0")) problems.push("unpitched card keeps fixed width");
+          if (!widthTokens.includes("w-full")) problems.push("unpitched card is not full width");
+        }
+        return problems;
+      };
+      expect(widthProblems("flex w-full !w-36 shrink-0", false)).toContain("unpitched card keeps fixed width");
+      expect(widthProblems("flex w-full shrink-0", false)).toContain("unpitched card keeps fixed width");
+      expect(widthProblems("flex", false)).toContain("unpitched card is not full width");
+      expect(widthProblems("flex w-full", true)).toContain("pitched card is not 144 px");
+      expect(widthProblems("flex w-full !w-36", true)).toContain("pitched card can shrink");
+      expect(widthProblems("flex w-full !w-[144px] shrink-0", true)).toContain("arbitrary width utility");
+      expect(widthProblems("flex w-full !w-36 shrink-0", true)).toEqual([]);
+      expect(widthProblems("flex w-full", false)).toEqual([]);
       const v = await render(name);
       const view = live(name) as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
       const reveal = view.round!.reveal!;
@@ -411,6 +433,7 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
       for (const [i, card] of rows.entries()) {
         const pitch = reveal[i]!.pitch;
         const row = card.parentElement!;
+        expect([name, i, widthProblems(card.className, pitch !== null)]).toEqual([name, i, []]);
         expect([name, i, row.className.split(" ").includes("flex"), row.className.split(" ").includes("flex-wrap")]).toEqual([name, i, true, true]);
         expect([name, i, row.getAttribute("style")]).toEqual([name, i, null]);
         expect([name, i, card.querySelector("[data-pitch]")]).toEqual([name, i, null]);
@@ -449,12 +472,14 @@ describe("Judging (R5, R6, E10, WC5, LLD 7 section 7.4)", () => {
       await v.push({ ...parsed(name), version: 10, view: off } as ViewDocLoose);
       expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
       expect([name, revealCards(v).every((r) => r.getAttribute("aria-describedby") === null)]).toEqual([name, true]);
+      for (const [i, card] of revealCards(v).entries()) expect([name, "off", i, widthProblems(card.className, false)]).toEqual([name, "off", i, []]);
       for (const c of reveal) if (c.pitch !== null) expect([name, v.container.textContent!.includes(c.pitch)]).toEqual([name, false]);
 
       const nulls = { ...view, version: 11, round: { ...view.round!, reveal: reveal.map((c) => ({ ...c, pitch: null })) } };
       await v.push({ ...parsed(name), version: 11, view: nulls } as ViewDocLoose);
       expect([name, v.container.querySelectorAll("[data-pitch]").length]).toEqual([name, 0]);
       expect([name, revealCards(v).every((r) => r.getAttribute("aria-describedby") === null)]).toEqual([name, true]);
+      for (const [i, card] of revealCards(v).entries()) expect([name, "null", i, widthProblems(card.className, false)]).toEqual([name, "null", i, []]);
       expect([name, v.container.textContent!.includes("PITCH-P3")]).toEqual([name, false]);
       v.unmount();
     }
@@ -795,6 +820,35 @@ describe("Over (R12, LLD 7 sections 4.1, 7.2)", () => {
     expect([...result.querySelectorAll("[data-result-podium] > [data-result-step]")].map((e) => e.getAttribute("data-result-step"))).toEqual(["silver", "gold", "bronze"]);
     expect(result.querySelectorAll("[data-result-row] [data-result-bar]")).toHaveLength(4);
     expect(v.container.querySelector('main[data-screen="over"]')!.textContent).not.toContain("Winner:");
+  });
+
+  // #254 (LLD 7 sections 7.1a, 7.2, 9.2): both terminal Over screens keep a 44 px Home icon link beside History; its
+  // accessible name is the aria-label, its svg is decorative, and activating it returns to `/` in the SPA router.
+  test("finished and ended Over keep a 44 px Home icon link to / beside History", async () => {
+    for (const name of ["finished__player", "ended__player"] as const) {
+      const v = await render(name);
+      expect(screen(v)).toBe("over");
+      const main = v.container.querySelector('main[data-screen="over"]')!;
+      const links = v.getAllByRole("link", { name: "Home" });
+      expect([name, links.length]).toEqual([name, 1]);
+      const home = links[0]!;
+      expect([name, home.getAttribute("href")]).toEqual([name, "/"]);
+      expect([name, home.hasAttribute("data-over-home"), main.contains(home), home.textContent]).toEqual([name, true, true, ""]);
+      expect(home.getAttribute("class")?.split(/\s+/), name).toContain("size-11");
+      const svg = home.querySelector("svg")!;
+      expect([name, svg.getAttribute("aria-hidden"), svg.querySelector("path") !== null]).toEqual([name, "true", true]);
+      expect([name, v.container.querySelector("[data-result-scene]")!.contains(home)]).toEqual([name, false]);
+      const history = v.getByRole("link", { name: "History" });
+      expect([name, history.getAttribute("href"), main.contains(history)]).toEqual([name, `/g/${G}/history`, true]);
+      // Planted missing accessible name: the same role query must fail, then restoring the label turns it green.
+      home.removeAttribute("aria-label");
+      expect([name, v.queryByRole("link", { name: "Home" })]).toEqual([name, null]);
+      home.setAttribute("aria-label", "Home");
+      expect(v.getAllByRole("link", { name: "Home" })).toHaveLength(1);
+      await act(async () => void fireEvent.click(home));
+      expect([name, v.at()]).toEqual([name, "/"]);
+      v.unmount();
+    }
   });
 
   // #192: Over keeps h1/h2 and the ended body, links and awards, with no inline ResultPanel or Dismiss button; the last

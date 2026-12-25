@@ -46,7 +46,7 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
   // it, and #241 expires the card after RESULT_TOAST_MS as the fallback.
   const liveResolved = model === null || model.ended ? 0 : model.resolved;
   const roundDoc = useGame((s) => (liveResolved === 0 ? null : s.rounds.get(liveResolved) ?? null));
-  const poolEmpty = model !== null && model.pool.faceUp.length === 0 && model.pool.own === null && model.pool.faceDown === 0;
+  const poolEmpty = model !== null && model.pool.faceUp.length === 0 && model.pool.faceDown === 0;
   const viewKey = view === null ? "" : `${view.version}:${viewsRev}`;
   const resultCandidate = model !== null && !over && !model.ended && liveResolved > 0 && poolEmpty;
   const resultView = useRef<{ resolved: number; key: string | null } | null>(null);
@@ -150,7 +150,7 @@ export function TableScene({ header, chrome, bar, table = true, playsFirst = fal
               </div>
             )}
             <div data-area="pool" style={{ top: `${(resultDoc !== null ? RESULT_TOP[density] : POOL_TOP[density]) * 100}%`, width: resultDoc !== null ? "100%" : `${POOL_WIDTH[density] * 100}%`, left: "50%" }} className="absolute -translate-x-1/2 -translate-y-1/2">
-              <Pool cards={model.pool.faceUp} own={model.pool.own} faceDown={model.pool.faceDown} density={density} resultDoc={resultDoc} names={model.names} />
+              <Pool cards={model.pool.faceUp} faceDown={model.pool.faceDown} density={density} resultDoc={resultDoc} names={model.names} />
             </div>
           </div>
         )}
