@@ -1,6 +1,6 @@
 # Game UI mockups
 
-`game-ui.html` is a static, self-contained gallery of the 26 core game screens in
+`game-ui.html` is a static, self-contained gallery of the core game screens in
 [LLD 7](../lld/07-web-client.md) §7.2, drawn with the tokens from §9.1. It is a design aid for
 M5.1: hand-written HTML/CSS, not production code, not wired to the app and not a test. Where a
 mockup and the LLD disagree, the LLD wins.
@@ -25,7 +25,7 @@ The page accepts query parameters, so a single frame can be screenshotted or lin
 | `?screen=the-round` | a whole group (`get-in`, `hosting`, `the-round`, `after`, `host-device`) |
 | `?theme=dark` | the gallery in dark mode |
 
-Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing`,
+Figure ids, in order: `home`, `past-games`, `join`, `needs-link`, `blocked`, `lobby`, `writing`,
 `host-sign-in`, `host-email-sent`, `host-finish`, `host-games`, `create-game`, `share-game`, `hand`,
 `hand-10`, `hand-landscape`, `hand-landscape-10`, `hand-wide`, `hand-wide-10`,
 `submitted`, `judge-waiting`, `judge-reveal`, `judging-wait`, `result`, `sit-out`, `paused`, `over`,
@@ -35,7 +35,7 @@ Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing
 
 | Group | Screens |
 |---|---|
-| Get in & recover | Home, Join (invite), Needs link, Blocked / update, Lobby, Writing |
+| Get in & recover | Home, Past games, Join (invite), Needs link, Blocked / update, Lobby, Writing |
 | Hosting | Host sign-in, Sign-in link sent, Finishing the link, Your games, Create a game, Share a new game |
 | The round | Hand, Submitted, Judge waiting, Judge reveal, Judging (non-judge), Round result, Sit out, Paused |
 | After the last round | Over, History, Spectator board |
@@ -201,3 +201,5 @@ the e2e `expectPlayers` contract. The mockup explainer and Copy link bar are def
 **Felt green card edge and deck (#231).** Production draws the felt green card with a 3 px inset dark pixel edge (`--color-card-edge` `#1A1A1A` light / `#050505` dark) rather than the mockup's cut-corner clip-path, and a decorative face-down deck of three stacked 24 by 36 px red backs beside it, shown whenever the standalone green is drawn (submitting or judging, the hand included), hidden with the result frame and absent in lobby and writing; deal flights start from the deck's measured box. The mockup frames and `preview/m6-table-ui-*.png` renders predate this build; `m6-table-ui.html#deal` remains the visual reference and LLD 7 wins on any disagreement.
 
 **Felt centre labels (#232).** Production draws the decorative `aria-hidden` centre label in the lobby and writing phases: a 68 by 96 px box at the centre of the felt carrying the room code and the existing `lobby.waiting` line for non-host viewers (the host sees the room code alone; a broadcast spectator sees the waiting line only), and in writing the two lines `Writing` and `{n} of {m} done` (uppercase via the existing text class) counted from present seats with `status === "ready"` as done, never from `progress`. The label uses the existing white `card-green-text` token on the felt (contrast-pinned in both schemes), the mockup's shadow is dropped, and the label is absent in submitting, judging and over, with no deck in lobby or writing. The lobby spectator Board carries the same `lobby.waiting` line as plain text (a spectator has no room code), so the `aria-hidden` label has an accessible equivalent. The mockup's shorter "Waiting for the host" line and its 90 px label width are proposals: the shipped label reuses `lobby.waiting` and is narrower to stay 2 px clear of the #231 deck box; `m6-table-ui.html` and `preview/m6-table-ui-*.png` predate this build and LLD 7 wins on any disagreement.
+
+**Past games off the start screens (#255).** `game-ui.html` now draws the split from #255: `home` keeps only unfinished games and shows the shared Live / Past games switch (`nav` named "Games", route links styled as tabs, 44 px targets, `aria-current="page"`) once a finished game is known; the new `past-games` frame is `/games` with Past games current, remembered and hosted rows once each with short dates, "Show more" and the "Back to home" link; `host-games` puts `Create a game` first (trimmed to name, target and filter here; the `create-game` frame has the fields), lists only unfinished hosted games, keeps `Show more` while `next` exists, and shows a 44 px "Past games" link only when a loaded hosted page includes a finished or ended game. The `/games` preview PNGs predate this change; LLD 7 wins on any disagreement.

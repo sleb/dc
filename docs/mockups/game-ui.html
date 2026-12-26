@@ -253,6 +253,29 @@
   .divider::before, .divider::after { content: ""; height: 1px; background: var(--line); flex: 1; }
   .textlink { appearance: none; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--focus); text-decoration: none; cursor: pointer; }
 
+  /* Live / Past games switch (#255): route links styled as tabs, 44 px targets. */
+  .gameswitch {
+    display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--soft);
+  }
+  .gameswitch a {
+    flex: 1; display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 0 12px; border-radius: 9px;
+    color: var(--muted); font-size: 14px; font-weight: 650; text-decoration: none;
+  }
+  .gameswitch a[aria-current="page"] {
+    background: var(--raised); color: var(--text);
+    box-shadow: 0 1px 2px rgba(26, 26, 26, .12);
+  }
+  [data-theme="dark"] .gameswitch a[aria-current="page"] { box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+  .past-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    min-height: 44px; padding: 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--raised); color: var(--text); text-decoration: none; font-size: 15px;
+  }
+  .past-row .when { flex: none; font-size: 13px; color: var(--muted); }
+  a.btn { text-decoration: none; }
+
   /* generic rows and panels */
   .panel { border: 1px solid var(--line); background: var(--raised); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
   .panel.soft { background: var(--soft); border-color: transparent; }
@@ -537,6 +560,10 @@
           <button class="btn ghost">Paste a personal link</button>
 
           <h2 class="section">Your games</h2>
+          <nav class="gameswitch" aria-label="Games">
+            <a href="/" aria-current="page">Live</a>
+            <a href="/games">Past games</a>
+          </nav>
           <div class="panel flat" style="padding:0">
             <div class="row" style="padding:8px 0">
               <span class="avatar a5">SF</span>
@@ -544,12 +571,43 @@
               <span class="chip live"><span class="dot"></span>Your turn</span>
             </div>
           </div>
-          <a class="muted small" style="text-decoration:underline">Past games</a>
           <div class="spacer"></div>
           <button class="btn ghost">Host a game</button>
         </div>
       </div>
-      <figcaption><strong>Home</strong><span><code>/</code> · join form, unfinished games on this device, host entry. Finished games leave the list; a "Past games" link (<code>/games</code>) shows once one is known, with no count. Empty state keeps only the three actions.</span></figcaption>
+      <figcaption><strong>Home</strong><span><code>/</code> · join form, the Live / Past games switch and unfinished games on this device, host entry. The switch shows only once a finished game is known (Live current, Past games to <code>/games</code>, no count); with none known the list stands alone. Finished games leave the list; empty state keeps only the three actions.</span></figcaption>
+    </figure>
+
+    <!-- ============ PAST GAMES ============ -->
+    <figure class="mock" id="past-games">
+      <div class="phone">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="appbar">
+          <span class="brand">Deep Cuts</span>
+          <button class="iconbtn" aria-label="Notifications"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></button>
+        </div>
+        <div class="body tight">
+          <h1 class="screen-title">Past games</h1>
+          <nav class="gameswitch" aria-label="Games">
+            <a href="/">Live</a>
+            <a href="/games" aria-current="page">Past games</a>
+          </nav>
+          <div style="display:flex; flex-direction:column; gap:8px">
+            <a class="past-row" href="#"><span>Room M7QX · Finished · 6 players</span><span class="when">Dec 20</span></a>
+            <a class="past-row" href="#"><span>Playing as Ana · Finished</span><span class="when">Dec 18</span></a>
+            <a class="past-row" href="#"><span>Room H4RT · Ended · 4 players</span><span class="when">Dec 16</span></a>
+            <a class="past-row" href="#"><span>Playing as Jo · Finished</span><span class="when">Nov 28</span></a>
+          </div>
+          <button class="btn ghost">Show more</button>
+          <div class="spacer"></div>
+          <a class="muted small" style="text-decoration:underline">Back to home</a>
+        </div>
+      </div>
+      <figcaption><strong>Past games</strong><span><code>/games</code> · the finished games this device remembers plus the signed-in host's, each once, newest first, with a short date. The shared Live / Past games switch is always shown with Past games current. "Show more" follows <code>next</code>; the empty state reads "No finished games."; no winner, standings or count.</span></figcaption>
     </figure>
 
     <!-- ============ JOIN ============ -->
@@ -805,34 +863,39 @@
           <span class="brand">Deep Cuts</span>
           <span class="avatar a1 sm">M</span>
         </div>
-        <div class="body">
+        <div class="body tight">
           <h1 class="screen-title">Your games</h1>
           <p class="copy">Signed in as maya@example.com</p>
-          <div class="panel" style="padding:6px 12px">
-            <div class="list-item">
-              <span class="avatar a5 sm">SF</span>
-              <div class="grow"><div class="name">Sticky Fingers</div><div class="sub">Round 4 · you're judging</div></div>
-              <span class="chip live"><span class="dot"></span>Your move</span>
+          <h2 class="section" style="margin-top:0">Create a game</h2>
+          <label class="field"><span>Host name</span><input value="Maya" readonly></label>
+          <div class="panel" style="padding:2px 12px">
+            <div class="row between" style="min-height:44px">
+              <span class="name" style="font-size:14px">Score target</span>
+              <span class="sub" style="border:1px solid var(--line); border-radius:8px; padding:7px 10px; color:var(--text)">Automatic</span>
             </div>
-            <div class="list-item">
-              <span class="avatar a2 sm">OP</span>
-              <div class="grow"><div class="name">Office Party</div><div class="sub">Finished · Ana won</div></div>
+            <div class="row between" style="min-height:44px">
+              <div class="grow"><span class="name" style="font-size:14px">Profanity filter</span><div class="sub">For family tables</div></div>
+              <span class="toggle" aria-label="On"></span>
+            </div>
+          </div>
+          <button class="btn primary">Create game</button>
+          <div class="panel" style="padding:2px 12px">
+            <a class="list-item" href="#" style="color:inherit; text-decoration:none">
+              <div class="grow"><span class="name" style="font-size:14px">Room KQBD · Playing · 6 players</span></div>
               <span class="sub">›</span>
-            </div>
+            </a>
+            <a class="list-item" href="#" style="color:inherit; text-decoration:none">
+              <div class="grow"><span class="name" style="font-size:14px">Room H4RT · In the lobby · 4 players</span></div>
+              <span class="sub">›</span>
+            </a>
           </div>
-          <button class="btn primary">Create a game</button>
-          <button class="btn ghost">Join a game instead</button>
+          <button class="btn ghost">Show more</button>
+          <a class="btn ghost" href="/games">Past games</a>
           <div class="spacer"></div>
-          <div class="banner">
-            <svg viewBox="0 0 24 24" class="ico"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>
-            <div class="grow"><b>Turn alerts on this device</b>So you know when the table is waiting on you.
-              <div class="actions"><button class="btn primary">Turn on</button><button class="btn ghost">Not now</button></div>
-            </div>
-          </div>
-          <p class="small muted center-text"><button class="textlink" style="font-size:13px">Sign out</button></p>
+          <a class="muted small" style="text-decoration:underline">Back to home</a>
         </div>
       </div>
-      <figcaption><strong>Your games</strong><span><code>/host</code> signed in · <code>listGamesByHost</code>, a live game that needs the host, and the create entry point.</span></figcaption>
+      <figcaption><strong>Your games</strong><span><code>/host</code> signed in · "Create a game" comes first, then only unfinished hosted games (<code>phase</code> not FINISHED or ENDED), with "Show more" while <code>next</code> exists. Finished and ended hosted games live on <code>/games</code>; "Past games" (44 px, no count) appears only once a loaded hosted page includes one. The create form is shown trimmed here; its full fields are in the Create a game frame.</span></figcaption>
     </figure>
 
     <!-- ============ CREATE GAME ============ -->
