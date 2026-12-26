@@ -89,7 +89,7 @@ export const ErrorText = ({ children }: { children: ReactNode }) => (
 
 export const Note = ({ children }: { children: ReactNode }) => <p className="font-mono text-sm text-muted">{children}</p>;
 
-export const Panel = ({ children }: { children: ReactNode }) => <div className={cx("flex flex-col", RAISED)}>{children}</div>;
+export const Panel = ({ children }: { children: ReactNode }) => <div className={cx("flex flex-col divide-y-2 divide-card-edge", RAISED)}>{children}</div>;
 
 const LIST_TEXT = "font-mono text-sm font-bold";
 

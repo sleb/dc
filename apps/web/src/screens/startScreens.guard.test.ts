@@ -42,8 +42,23 @@ const hasHardShadow = (text: string) => text.includes("shadow-[0_3px_0_var(--col
 const hasMonoUpper = (text: string) => text.includes("font-mono") && text.includes("uppercase");
 const hasGoldCurrent = (text: string) => text.includes("bg-result-gold") && text.includes("text-card-edge");
 const hasTouchTarget = (text: string) => /min-h-(?:11|12|\[46px\])/.test(text);
-const hasStars = (text: string) => text.includes('"page"');
 const hasHex = (text: string) => /#[0-9a-fA-F]{3,8}\b/.test(stripComments(text));
+const classList = (el: Element | string): string[] => (typeof el === "string" ? el : el.className).split(/\s+/);
+const hasClass = (el: Element | string, name: string): boolean => classList(el).includes(name);
+const hasInkAndShadow = (el: Element | string): boolean => hasClass(el, "border-[3px]") && hasClass(el, "border-card-edge") && hasClass(el, "shadow-[0_3px_0_var(--color-card-edge)]");
+const hasGoldTab = (el: Element | string): boolean => hasClass(el, "bg-result-gold") && hasClass(el, "text-card-edge");
+const hasRowDivider = (el: Element | string): boolean => hasClass(el, "divide-y-2") && hasClass(el, "divide-card-edge");
+
+/** The GamesSwitch function body after comments are stripped (up to the next top-level export). */
+function switchSource(text: string): string {
+  const clean = stripComments(text);
+  const start = clean.indexOf("export function GamesSwitch");
+  if (start < 0) return "";
+  const rest = clean.slice(start);
+  const next = rest.indexOf("\nexport ");
+  return next < 0 ? rest : rest.slice(0, next);
+}
+const ariaCurrentPage = (text: string): number => (switchSource(text).match(/aria-current=\{[^}]*"page"[^}]*\}/g) ?? []).length;
 
 /** A lazy start screen uses the pixel module and takes no presentation primitive from kit; Loading is still shared. */
 const usesPixel = (text: string) =>
@@ -78,12 +93,23 @@ describe("pixel start-screen presentation guard (#259, LLD 7 section 9.1)", () =
 
   test("the shared Games switch is a nav named Games with route links and aria-current=page on the current tab", () => {
     expect(pixel).toContain('h("games.switch")');
-    expect(pixel).toMatch(/<nav\b[^>]*aria-label=\{h\("games\.switch"\)\}/);
-    expect(pixel).toMatch(/href="\/"/);
-    expect(pixel).toMatch(/href="\/games"/);
-    expect(hasStars(pixel), "page value").toBe(true);
-    expect(pixel).toMatch(/aria-current=\{/);
-    expect(hasStars(pixel.replace(/"page"/g, '"true"')), "planted wrong aria-current value").toBe(false);
+    expect(stripComments(pixel)).toMatch(/<nav\b[^>]*aria-label=\{h\("games\.switch"\)\}/);
+    const block = switchSource(pixel);
+    expect(block, "GamesSwitch block").not.toBe("");
+    expect(block).toMatch(/href="\/"/);
+    expect(block).toMatch(/href="\/games"/);
+    expect(block.match(/aria-current=\{/g) ?? [], "both switch links bind aria-current").toHaveLength(2);
+    expect(ariaCurrentPage(pixel), "aria-current={... \"page\"} on both switch links").toBe(2);
+    const oneWrong = pixel.replace('"page" : undefined', '"true" : undefined');
+    expect(ariaCurrentPage(oneWrong), "planted one wrong aria-current value").toBe(1);
+    // A planted wrong aria-current with a "page" comment inside GamesSwitch still fails after comment stripping.
+    const planted = pixel
+      .replace(/"page"/g, '"true"')
+      .replace(
+        'export function GamesSwitch({ current }: { current: "live" | "past" }) {',
+        'export function GamesSwitch({ current }: { current: "live" | "past" }) {\n    // aria-current={current ? "page" : undefined}',
+      );
+    expect(ariaCurrentPage(planted), "planted wrong aria-current value with page comment").toBe(0);
   });
 
   test("Home, Past games and Host home use ui/pixel and no kit presentation primitives or direct wouter", () => {
@@ -123,7 +149,7 @@ describe("pixel start-screen presentation guard (#259, LLD 7 section 9.1)", () =
     expect(inviteStaysKit(joinForm, '<JoinForm gameId={gameId} ui={PIXEL_JOIN} />'), "planted pixel prop on invite").toBe(false);
   });
 
-  test("rendered primitives give every control a 44 px floor and mono uppercase labels (planted undersized/bare controls fail)", async () => {
+  test("rendered primitives keep 44 px targets, ink borders, hard shadows, mono labels, gold current tab and row dividers", async () => {
     const v = await renderWith(
       createElement(Screen, {
         id: "probe",
@@ -134,7 +160,13 @@ describe("pixel start-screen presentation guard (#259, LLD 7 section 9.1)", () =
           createElement(LinkButton, { key: "link-button", href: "/host", children: "Host" }),
           createElement(Field, { key: "field", label: "Email", defaultValue: "" }),
           createElement(Select, { key: "select", defaultValue: "", children: createElement("option", { value: "" }, "Auto") }),
-          createElement(Panel, { key: "panel", children: createElement(ListRow, { href: "/g/a", children: "Row" }) }),
+          createElement(Panel, {
+            key: "panel",
+            children: [
+              createElement(ListRow, { key: "row-a", href: "/g/a", children: "Row A" }),
+              createElement(ListRow, { key: "row-c", href: "/g/c", children: "Row C" }),
+            ],
+          }),
           createElement(ListLink, { key: "list-link", href: "/g/b", children: "Card" }),
           createElement(BackLink, { key: "back", href: "/", children: "Back" }),
           createElement(GamesSwitch, { key: "switch", current: "live" }),
@@ -146,11 +178,42 @@ describe("pixel start-screen presentation guard (#259, LLD 7 section 9.1)", () =
     const missingTarget = controls.filter((el) => !hasTouchTarget(el.className));
     expect(missingTarget.map((el) => `${el.tagName}:${el.textContent}`)).toEqual([]);
 
-    const labels = [...v.container.querySelectorAll<HTMLElement>("label, button, nav a, h2"), v.getByRole("link", { name: "Back" })];
+    const labels = [...v.container.querySelectorAll<HTMLElement>("label, button, nav a, h2")];
     for (const el of labels) {
       expect(el.className, `${el.tagName} ${el.textContent} mono`).toContain("font-mono");
       expect(el.className, `${el.tagName} ${el.textContent} uppercase`).toContain("uppercase");
     }
+    for (const name of ["Host", "Back"]) {
+      const el = v.getByRole("link", { name });
+      expect(el.className, `${name} mono`).toContain("font-mono");
+      expect(el.className, `${name} uppercase`).toContain("uppercase");
+    }
+
+    const panel = v.getByRole("link", { name: "Row A" }).parentElement!;
+    const listLink = v.getByRole("link", { name: "Card" });
+    const linkButton = v.getByRole("link", { name: "Host" });
+    const switchLinks = [...v.container.querySelectorAll<HTMLElement>("nav a")];
+    const raised: Array<[string, Element | string]> = [
+      ["button", v.container.querySelector("button")!],
+      ["input", v.container.querySelector("input")!],
+      ["select", v.container.querySelector("select")!],
+      ["link button", linkButton],
+      ["list link", listLink],
+      ["panel", panel],
+      ...switchLinks.map((el) => [`switch ${el.textContent}`, el] as [string, Element]),
+    ];
+    for (const [name, el] of raised) expect(hasInkAndShadow(el), `${name} ink border + hard shadow`).toBe(true);
+    for (const name of ["Row A", "Row C", "Card"]) {
+      expect(v.getByRole("link", { name }).className, `${name} mono`).toContain("font-mono");
+    }
+    expect(hasRowDivider(panel), "Panel separates ListRow siblings with an ink divider").toBe(true);
+
+    const switchTab = (root: HTMLElement, name: string) => [...root.querySelectorAll<HTMLElement>("nav a")].find((a) => a.textContent === name)!;
+    expect(hasGoldTab(switchTab(v.container, "Live")), "current Live tab is gold on ink").toBe(true);
+    expect(hasGoldTab(switchTab(v.container, "Past games")), "non-current Past games tab is not gold").toBe(false);
+    const reversed = await renderWith(createElement(GamesSwitch, { current: "past" }));
+    expect(hasGoldTab(switchTab(reversed.container, "Past games")), "current Past games tab is gold on ink").toBe(true);
+    expect(hasGoldTab(switchTab(reversed.container, "Live")), "non-current Live tab is not gold").toBe(false);
 
     const planted = await renderWith(
       createElement(
@@ -159,11 +222,23 @@ describe("pixel start-screen presentation guard (#259, LLD 7 section 9.1)", () =
         createElement("button", { className: "px-2" }, "Small"),
         createElement("label", { className: "font-mono" }, "Bare"),
         createElement("button", { className: "font-mono uppercase min-h-11" }, "Small type"),
+        createElement(
+          "div",
+          { className: "flex flex-col bg-seat" },
+          createElement("a", { className: "flex min-h-11 items-center px-3 py-2 text-fg", href: "/g/z" }, "Borderless"),
+          createElement("a", { className: "flex min-h-11 items-center px-3 py-2 text-fg", href: "/g/y" }, "No mono"),
+        ),
+        createElement("div", { className: "min-h-11 bg-result-gold text-muted" }, "No ink"),
       ),
     );
     const plantedSmall = [...planted.container.querySelectorAll<HTMLElement>("button")].filter((el) => !hasTouchTarget(el.className));
     expect(plantedSmall.map((el) => el.textContent)).toEqual(["Small"]);
     const plantedBare = [...planted.container.querySelectorAll<HTMLElement>("label")].filter((el) => !el.className.includes("uppercase"));
     expect(plantedBare.map((el) => el.textContent)).toEqual(["Bare"]);
+    const borderless = planted.container.querySelector<HTMLElement>('a[href="/g/z"]')!;
+    expect(hasInkAndShadow(borderless), "planted borderless list row").toBe(false);
+    expect(hasRowDivider(borderless.parentElement!), "planted borderless list container").toBe(false);
+    expect([...planted.container.querySelectorAll<HTMLElement>("a")].some((el) => el.className.includes("font-mono")), "planted no-mono list rows").toBe(false);
+    expect(hasGoldTab(planted.getByText("No ink")), "planted gold without ink text").toBe(false);
   });
 });
