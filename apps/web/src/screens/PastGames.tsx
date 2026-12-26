@@ -7,7 +7,8 @@ import { t } from "../i18n/t";
 import { isOutdated } from "../session/redeem";
 import type { GameRecord } from "../session/registry";
 import { blockApp } from "../session/sessionStore";
-import { Button, ErrorText, Link, Loading, Note, Screen, Title } from "../ui/kit";
+import { Loading } from "../ui/kit";
+import { BackLink, Button, ErrorText, GamesSwitch, ListLink, Note, Screen, Title } from "../ui/pixel";
 import { hostGameLabel, isFinalPhase, rememberedLabel } from "./gameLabels";
 
 type Page = Extract<CallResponse<"listGamesByHost">, { ok: true }>;
@@ -62,7 +63,15 @@ export function PastGames() {
     if (user) void load();
   }, [user, load]);
 
-  if (remembered === null || user === undefined || (user && hosted === null && !failed)) return <Screen id="past-games"><Title>{h("past.title")}</Title><Loading /></Screen>;
+  if (remembered === null || user === undefined || (user && hosted === null && !failed)) {
+    return (
+      <Screen id="past-games">
+        <Title>{h("past.title")}</Title>
+        <GamesSwitch current="past" />
+        <Loading />
+      </Screen>
+    );
+  }
 
   const rows = new Map<string, Row>();
   for (const g of remembered) {
@@ -76,6 +85,7 @@ export function PastGames() {
   return (
     <Screen id="past-games">
       <Title>{h("past.title")}</Title>
+      <GamesSwitch current="past" />
       {failed && (
         <>
           <ErrorText>{h("host.listError")}</ErrorText>
@@ -88,16 +98,16 @@ export function PastGames() {
         <ul className="flex flex-col gap-2">
           {sorted.map((row) => (
             <li key={row.gameId}>
-              <Link href={`/g/${row.gameId}`} className="flex min-h-11 items-baseline justify-between gap-3 rounded-lg border border-muted p-3">
+              <ListLink href={`/g/${row.gameId}`}>
                 <span>{row.label}</span>
-                <span className="shrink-0 text-sm text-muted">{date(row.at)}</span>
-              </Link>
+                <span className="shrink-0 text-muted">{date(row.at)}</span>
+              </ListLink>
             </li>
           ))}
         </ul>
       )}
       {next && <Button look="ghost" onClick={() => void load(next)}>{h("host.more")}</Button>}
-      <Link href="/" className="underline">{t("home.back")}</Link>
+      <BackLink href="/">{t("home.back")}</BackLink>
     </Screen>
   );
 }

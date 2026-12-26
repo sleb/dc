@@ -1,5 +1,5 @@
 import { TEXT_LIMITS, type JoinTarget } from "@dc/contracts";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ButtonHTMLAttributes, type FormEvent, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { errorCopy } from "../commands/errorCopy";
 import type { MessageKey } from "../i18n/en";
@@ -10,6 +10,15 @@ import { blockApp } from "../session/sessionStore";
 import { Button, ErrorText, Field, Note } from "../ui/kit";
 
 type Problem = { key: MessageKey; reason?: string };
+
+/** Presentation primitives shared by the invite (kit default) and Home (pixel look); LLD 7 sections 7.2 and 9.1. */
+export type JoinPresentation = {
+  Field: typeof Field;
+  Button: (props: ButtonHTMLAttributes<HTMLButtonElement> & { look?: "primary" | "ghost" }) => ReactNode;
+  ErrorText: typeof ErrorText;
+  Note: typeof Note;
+};
+const KIT_UI: JoinPresentation = { Field, Button, ErrorText, Note };
 
 /** Seconds left until `until`, re-rendering each second while there are any. */
 function useCountdown(until: number, now: () => number): number {
@@ -24,7 +33,7 @@ function useCountdown(until: number, now: () => number): number {
 }
 
 /** Name, and the room code when the game is not already known (`gameId`). The code and name are sent together. */
-export function JoinForm({ gameId, onJoined, onSwitch }: { gameId?: string; onJoined?: (gameId: string) => void; onSwitch: (gameId: string, name: string | null) => Promise<boolean> }) {
+export function JoinForm({ gameId, onJoined, onSwitch, ui = KIT_UI }: { gameId?: string; onJoined?: (gameId: string) => void; onSwitch: (gameId: string, name: string | null) => Promise<boolean>; ui?: JoinPresentation }) {
   const services = useServices();
   // After a reload mid-join, the held attempt comes back, so the next tap sends the same key (LLD 7 section 6.1).
   const [held] = useState(() => {
@@ -66,15 +75,15 @@ export function JoinForm({ gameId, onJoined, onSwitch }: { gameId?: string; onJo
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => void join(e)}>
       {gameId === undefined && (
-        <Field label={t("home.code")} value={code} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+        <ui.Field label={t("home.code")} value={code} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} onChange={(e) => setCode(e.target.value.toUpperCase())} />
       )}
-      <Field label={t("name.label")} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} hint={t("name.count", { n: length, max: TEXT_LIMITS.name })} />
-      {locked > 0 && <ErrorText>{t("reject.rateLimited", { seconds: locked })}</ErrorText>}
-      {problem && <ErrorText>{t(problem.key)}</ErrorText>}
-      {problem?.reason === "NOT_FOUND" && <Note>{t("join.ownLink")}</Note>}
-      <Button type="submit" disabled={!ready}>
+      <ui.Field label={t("name.label")} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} hint={t("name.count", { n: length, max: TEXT_LIMITS.name })} />
+      {locked > 0 && <ui.ErrorText>{t("reject.rateLimited", { seconds: locked })}</ui.ErrorText>}
+      {problem && <ui.ErrorText>{t(problem.key)}</ui.ErrorText>}
+      {problem?.reason === "NOT_FOUND" && <ui.Note>{t("join.ownLink")}</ui.Note>}
+      <ui.Button type="submit" disabled={!ready}>
         {busy ? t("command.sending") : gameId !== undefined && name.trim() ? t("join.as", { name: name.trim() }) : t("home.join")}
-      </Button>
+      </ui.Button>
     </form>
   );
 }

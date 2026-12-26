@@ -1,6 +1,5 @@
 import { TEXT_LIMITS, type PackId } from "@dc/contracts";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation } from "wouter";
 import { useHostUser } from "../app/hostUser";
 import { useServices, type HostUser } from "../app/services";
 import { errorCopy } from "../commands/errorCopy";
@@ -13,8 +12,9 @@ import { openSheet } from "../lib/uiStore";
 import { authErrorKey, recordSend, sendWaitSec, type AuthErrorKey } from "../session/emailLink";
 import { isOutdated } from "../session/redeem";
 import { blockApp } from "../session/sessionStore";
-import { Button, ErrorText, Field, Loading, Note, Screen, Title } from "../ui/kit";
-import { hostGameLabel } from "./gameLabels";
+import { Loading } from "../ui/kit";
+import { BackLink, Button, ErrorText, Field, LinkButton, ListRow, Note, Panel, PIXEL_ROW, Screen, Section, Select, Title, useLocation } from "../ui/pixel";
+import { hostGameLabel, isFinalPhase } from "./gameLabels";
 
 /** `/host` (LLD 7 section 7.2): sign in by email link, or the host's games and a new one. There is no sign-out yet. */
 export function HostHome() {
@@ -22,7 +22,7 @@ export function HostHome() {
   return (
     <Screen id="host-home">
       {user === undefined ? <Loading /> : user === null ? <SignIn /> : <HostGames user={user} />}
-      <Link href="/" className="underline">{t("home.back")}</Link>
+      <BackLink href="/">{t("home.back")}</BackLink>
     </Screen>
   );
 }
@@ -162,9 +162,13 @@ function HostGames({ user }: { user: HostUser }) {
     void load();
   }, [services, user.uid, load]);
 
+  const open = (games ?? []).filter((g) => !isFinalPhase(g.phase));
+  const hasPast = (games ?? []).some((g) => isFinalPhase(g.phase));
+
   return (
     <>
       <Title>{h("host.games")}</Title>
+      <CreateGame />
       {failed && (
         <>
           <ErrorText>{h("host.listError")}</ErrorText>
@@ -173,19 +177,20 @@ function HostGames({ user }: { user: HostUser }) {
       )}
       {games === null ? (
         !failed && <Loading />
-      ) : games.length === 0 ? (
-        <Note>{h("host.noGames")}</Note>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {games.map((g) => (
-            <li key={g.gameId}>
-              <Link href={`/g/${g.gameId}`} className="block min-h-11 rounded-lg border border-muted p-3">{hostGameLabel(g)}</Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          {open.length > 0 && (
+            <Panel>
+              {open.map((g) => (
+                <ListRow key={g.gameId} href={`/g/${g.gameId}`}>{hostGameLabel(g)}</ListRow>
+              ))}
+            </Panel>
+          )}
+          {open.length === 0 && !next && !failed && <Note>{h("host.noGames")}</Note>}
+          {next && <Button look="ghost" onClick={() => void load(next)}>{h("host.more")}</Button>}
+          {hasPast && <LinkButton href="/games">{h("past.title")}</LinkButton>}
+        </>
       )}
-      {next && <Button look="ghost" onClick={() => void load(next)}>{h("host.more")}</Button>}
-      <CreateGame />
     </>
   );
 }
@@ -234,16 +239,16 @@ function CreateGame() {
 
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => void create(e)}>
-      <h2 className="text-xl font-semibold">{h("create.title")}</h2>
+      <Section>{h("create.title")}</Section>
       <Field label={t("name.label")} value={name} onChange={(e) => setName(e.target.value)} hint={t("name.count", { n: length, max: TEXT_LIMITS.name })} />
-      <label className="flex min-h-11 items-center justify-between gap-3">
+      <label className={`${PIXEL_ROW} justify-between`}>
         <span>{t("settings.target")}</span>
-        <select value={target} onChange={(e) => setTarget(e.target.value)} className="min-h-11 rounded-lg border border-muted bg-bg px-3">
+        <Select value={target} onChange={(e) => setTarget(e.target.value)}>
           <option value="">{t("settings.targetAuto")}</option>
           {TARGETS.map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
+        </Select>
       </label>
-      <label className="flex min-h-11 items-center justify-between gap-3">
+      <label className={`${PIXEL_ROW} justify-between`}>
         <span>{t("settings.profanity")}</span>
         <input
           type="checkbox"
@@ -264,9 +269,9 @@ function CreateGame() {
         aria-describedby={filter ? "pack-reason pack-help" : "pack-help"}
         className="flex flex-col gap-2"
       >
-        <span id="pack-label" className="font-medium">{h("settings.pack")}</span>
+        <span id="pack-label" className="font-mono text-sm font-bold uppercase">{h("settings.pack")}</span>
         {(["family", "adult"] as const).map((value) => (
-          <label key={value} className="flex min-h-11 items-center gap-3">
+          <label key={value} className={PIXEL_ROW}>
             <input
               type="radio"
               name="pack"
@@ -280,8 +285,8 @@ function CreateGame() {
             <span>{h(value === "family" ? "settings.packFamily" : "settings.packAdult")}</span>
           </label>
         ))}
-        {filter && <p id="pack-reason" className="text-sm text-muted">{h("settings.packAdultNeedsOff")}</p>}
-        <p id="pack-help" className="text-sm text-muted">{h("settings.packHelp")}</p>
+        {filter && <p id="pack-reason" className="font-mono text-sm text-muted">{h("settings.packAdultNeedsOff")}</p>}
+        <p id="pack-help" className="font-mono text-sm text-muted">{h("settings.packHelp")}</p>
       </div>
       {error && <ErrorText>{t(error.key, { seconds: error.seconds ?? 0 })}</ErrorText>}
       <Button type="submit" disabled={busy || !name.trim() || length > TEXT_LIMITS.name}>{busy ? t("command.sending") : h("create.submit")}</Button>

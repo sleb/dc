@@ -32,7 +32,7 @@ const host = read("screens/HostHome.tsx");
 const kit = read("ui/kit.tsx");
 const joinForm = read("screens/JoinForm.tsx");
 const joinScreen = read("screens/Join.tsx");
-const START = ["screens/Home.tsx", "screens/PastGames.tsx", "screens/HostHome.tsx"];
+const START = ["screens/Home.tsx", "screens/HostHome.tsx", "screens/PastGames.tsx"];
 
 const hasInkBorder = (text: string) => text.includes("border-[3px] border-card-edge");
 const hasHardShadow = (text: string) => text.includes("shadow-[0_3px_0_var(--color-card-edge)]");

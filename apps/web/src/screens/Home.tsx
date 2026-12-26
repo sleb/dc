@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, useLocation } from "wouter";
 import { useHostUser } from "../app/hostUser";
 import { useServices } from "../app/services";
 import { h } from "../i18n/lazyCopy";
@@ -7,7 +6,8 @@ import { t } from "../i18n/t";
 import type { GameRecord } from "../session/registry";
 import { isOutdated } from "../session/redeem";
 import { blockApp } from "../session/sessionStore";
-import { Button, ErrorText, Loading, Screen, Title } from "../ui/kit";
+import { Loading } from "../ui/kit";
+import { Button, ErrorText, GamesSwitch, LinkButton, ListLink, PIXEL_JOIN, Screen, Section, Title, useLocation } from "../ui/pixel";
 import { hostGameLabel, isFinalPhase, rememberedLabel } from "./gameLabels";
 import { JoinForm } from "./JoinForm";
 import { useJoinSwitch } from "./SwitchSeat";
@@ -23,10 +23,10 @@ export function Home() {
   return (
     <Screen id="home">
       <Title>{h("app.name")}</Title>
-      <JoinForm onSwitch={ask} onJoined={(gameId) => navigate(`/g/${gameId}`)} />
+      <JoinForm onSwitch={ask} onJoined={(gameId) => navigate(`/g/${gameId}`)} ui={PIXEL_JOIN} />
       {pasting ? <Suspense fallback={null}><PasteLink /></Suspense> : <Button look="ghost" onClick={() => setPasting(true)}>{t("paste.open")}</Button>}
       <YourGames />
-      <Link href="/host" className="underline">{h("home.host")}</Link>
+      <LinkButton href="/host">{h("home.host")}</LinkButton>
     </Screen>
   );
 }
@@ -80,16 +80,16 @@ function YourGames() {
   if (rows.size === 0 && !failed) return null;
   return (
     <section className="flex flex-col gap-2">
-      {(open.length > 0 || failed) && <h2 className="text-xl font-semibold">{h("home.games")}</h2>}
+      {(open.length > 0 || failed) && <Section>{h("home.games")}</Section>}
       {failed && <ErrorText>{h("host.listError")}</ErrorText>}
+      {done.size > 0 && <GamesSwitch current="live" />}
       <ul className="flex flex-col gap-2">
         {open.map(([gameId, label]) => (
           <li key={gameId}>
-            <Link href={`/g/${gameId}`} className="block min-h-11 rounded-lg border border-muted p-3">{label}</Link>
+            <ListLink href={`/g/${gameId}`}>{label}</ListLink>
           </li>
         ))}
       </ul>
-      {done.size > 0 && <Link href="/games" className="underline">{h("past.title")}</Link>}
     </section>
   );
 }
