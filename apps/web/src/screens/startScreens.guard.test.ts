@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
+import { createElement } from "react";
+import { renderWith } from "../../test/render";
+import { BackLink, Button, Field, GamesSwitch, LinkButton, ListLink, ListRow, Panel, Screen, Section, Select, Title } from "../ui/pixel";
 
 // #259 (LLD 7 section 9.1): the three lazy start screens carry the M6 pixel language through the shared lazy-only
 // ui/pixel.tsx primitives: ink borders, hard offset shadows, monospace uppercase labels, a gold current switch tab,
@@ -118,5 +121,49 @@ describe("pixel start-screen presentation guard (#259, LLD 7 section 9.1)", () =
   test("JoinForm defaults to kit primitives and the invite passes no pixel presentation", () => {
     expect(inviteStaysKit(joinForm, joinScreen), "invite not on the kit default").toBe(true);
     expect(inviteStaysKit(joinForm, '<JoinForm gameId={gameId} ui={PIXEL_JOIN} />'), "planted pixel prop on invite").toBe(false);
+  });
+
+  test("rendered primitives give every control a 44 px floor and mono uppercase labels (planted undersized/bare controls fail)", async () => {
+    const v = await renderWith(
+      createElement(Screen, {
+        id: "probe",
+        children: [
+          createElement(Title, { key: "title", children: "Probe" }),
+          createElement(Section, { key: "section", children: "Section" }),
+          createElement(Button, { key: "button", children: "Go" }),
+          createElement(LinkButton, { key: "link-button", href: "/host", children: "Host" }),
+          createElement(Field, { key: "field", label: "Email", defaultValue: "" }),
+          createElement(Select, { key: "select", defaultValue: "", children: createElement("option", { value: "" }, "Auto") }),
+          createElement(Panel, { key: "panel", children: createElement(ListRow, { href: "/g/a", children: "Row" }) }),
+          createElement(ListLink, { key: "list-link", href: "/g/b", children: "Card" }),
+          createElement(BackLink, { key: "back", href: "/", children: "Back" }),
+          createElement(GamesSwitch, { key: "switch", current: "live" }),
+        ],
+      }),
+    );
+    const controls = [...v.container.querySelectorAll<HTMLElement>("a, button, input, select")];
+    expect(controls.length).toBeGreaterThan(0);
+    const missingTarget = controls.filter((el) => !hasTouchTarget(el.className));
+    expect(missingTarget.map((el) => `${el.tagName}:${el.textContent}`)).toEqual([]);
+
+    const labels = [...v.container.querySelectorAll<HTMLElement>("label, button, nav a, h2"), v.getByRole("link", { name: "Back" })];
+    for (const el of labels) {
+      expect(el.className, `${el.tagName} ${el.textContent} mono`).toContain("font-mono");
+      expect(el.className, `${el.tagName} ${el.textContent} uppercase`).toContain("uppercase");
+    }
+
+    const planted = await renderWith(
+      createElement(
+        "div",
+        null,
+        createElement("button", { className: "px-2" }, "Small"),
+        createElement("label", { className: "font-mono" }, "Bare"),
+        createElement("button", { className: "font-mono uppercase min-h-11" }, "Small type"),
+      ),
+    );
+    const plantedSmall = [...planted.container.querySelectorAll<HTMLElement>("button")].filter((el) => !hasTouchTarget(el.className));
+    expect(plantedSmall.map((el) => el.textContent)).toEqual(["Small"]);
+    const plantedBare = [...planted.container.querySelectorAll<HTMLElement>("label")].filter((el) => !el.className.includes("uppercase"));
+    expect(plantedBare.map((el) => el.textContent)).toEqual(["Bare"]);
   });
 });
