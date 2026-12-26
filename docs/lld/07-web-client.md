@@ -646,7 +646,7 @@ Field names are LLD 2 section 4.2. The table scenes and their motions for these 
 
 ### 7.3 Wireframes
 
-`docs/mockups/game-ui.html` renders the whole inventory above as static proposals (light and dark, with a per-screen preview mode); it is a design aid, not production code, and this section remains the specification.
+`docs/mockups/m6-table-ui.html` renders the live start screens (home, past games, host games) and table scenes as static proposals (light and dark, with a per-screen preview mode); it is a design aid, not production code, and this section remains the specification.
 
 Phone width, one-handed layout: primary actions in the bottom third inside the confirm bar.
 
