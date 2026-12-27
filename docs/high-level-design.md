@@ -14,6 +14,7 @@ Status: draft v0.2. Companion to [gameplay.md](./gameplay.md), the rules source 
 | 5 | [05-command-api-contracts.md](./lld/05-command-api-contracts.md) | `packages/contracts`, callables, `defineCallable`, errors, rate limiter, versioning |
 | 6 | [06-notifications-scheduler.md](./lld/06-notifications-scheduler.md) | FCM push, fan-out, dedupe, reminder sweep, fallback |
 | 7 | [07-web-client.md](./lld/07-web-client.md) | PWA screens, sessions, drafts, service worker |
+| 8 | [08-deck-library.md](./lld/08-deck-library.md) | Personal decks: saving, claiming, sharing red cards (M10) |
 
 ## 1. Design drivers
 
@@ -191,10 +192,7 @@ R_min = 7N + max(2N, 7)             // red: initial deal plus a draw pile of at 
 
 - *Green.* Longest game before `T` is `N(T-1) + 1` rounds; `N × T` is a safe bound. Pack supplies it (`N × T <= 100` at launch); no green written.
 - *Red.* A round draws at most `N-1`; `2N` draw pile lasts ~2 rounds before reshuffle, floor 7 allows Redraw. New game: `10N` written + pack reserve (150 family / 210 adult), above `R_min <= 10N` (`N=3`: 28 vs 30; `N=4`: 36 vs 40; `N=10`: 90 vs 100). Reserve never lowers each player's 10 red writes.
-- *Write counts (Q7).* `existing_red`/`existing_green` come from a reused/imported deck.
-  - New deck: 10 red, 0 green each; pack supplies green.
-  - Reused: each writes `ceil(max(0, R_min - existing_red) / N)` red, cap 10; no green written, pack supplies `G_min`.
-  - If reused deck meets red minimum, host chooses any red count 0–10 whose totals still meet it.
+- *Write counts (Q7).* Each player writes 10 red, 0 green (pack supplies green). Cards shared from saved decks (M10, LLD 8) are added on top and never lower the count.
 - *No-repeat envelope.* Full record with `R = N(T-1)+1` rounds needs `7N+(N-1)R` unique red cards. Written `10N`+150 covers default targets: 3/T8 180/65; 4/T8 190/115; 5/T7 200/159; 6/T6 210/197. At 7/T5 (220/223) no text repeats through round 28, final top-up lands 3 repeats; 8–10 player default records are accepted tail. Raised targets repeat sooner: 5/T10 219/200; 6/T7 227/210.
 - *Late joiners.* Both minimums grow with `N` (target frozen); pack green covers larger table. Late joiner writes configured 10 red, or more to restore `R_min` at new `N`; authored minimum unchanged.
 - *Removals.* Hand to red pool, score pile to green (E17); totals unchanged as `N` shrinks, minimums only get easier.
@@ -215,12 +213,11 @@ execute(gameId, cmd, principal, idempotencyKey) -> CommandResult      // Store.r
 | Command | Actor | Phase | Effect |
 |---|---|---|---|
 | `createGame(settings)` | Host (own callable) | - | New `LOBBY` game, room code. Settings: pack (default `family`; profanity filter gates UI offer only, server accepts `adult` with `profanity: "on"`) and target |
-| `updateSettings(...)` | Host | LOBBY (`profanity` also WRITING, PLAYING) | Target, pack (LOBBY only, frozen at start), profanity, variants, spectators, and (only if reused deck makes playable) per-player write count up to new-deck max. `variants`/`spectators` replaced, not merged |
+| `updateSettings(...)` | Host | LOBBY (`profanity` also WRITING, PLAYING) | Target, pack (LOBBY only, frozen at start), profanity, variants, and spectators. `variants`/`spectators` replaced, not merged |
 | `join(name)` | Anyone (own callable) | any non-ended | Adds player (`LOBBY` or late-join `WRITING`); `ROOM_FULL` at 10 seated or join cap (`join_cap`) |
 | `leave()` | Player | LOBBY, WRITING, PLAYING | See E17 |
 | `removePlayer(id)` | Host | LOBBY, WRITING, PLAYING | See E17 |
 | `removeCard(id)` | Host | LOBBY, WRITING, PLAYING | Only a shown card; else `NOT_FOUND` (hidden cards unprobeable). Refused below playability minimums. See E5 |
-| `importDeck(...)` | Host (server-only; Deck Library) | LOBBY | Adds saved deck cards; never accepted by `command` |
 | `startGame()` | Host | LOBBY | Needs >=3 players; to `WRITING` |
 | `saveDraft(red[], green[])` | Player | WRITING | Replaces private drafts (Moderation-validated); text-only edits change no aggregate |
 | `finishWriting()` | Player | WRITING (or late joiner in PLAYING) | Full counts required; pools cards, drops authorship (E8) |
@@ -361,22 +358,23 @@ unregisterSubscription(uid, gameId, fcmToken) -> void
 check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, reason}
 ```
 
-### 3.11 Deck Library (later phase)
+### 3.11 Deck Library (M10, not built)
 
-**Scope note.** Built-in family/adult packs supply red reserve and green deck; M10 stores saved host decks only. `importDeck` reserved until M10. Pack choice is a settings field and in-repo content, not a library entry.
-
-**Responsibility.** Let a host save a finished game's cards to seed future games.
+**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck.
 
 **Invariants.**
-- D1. Entries are owned by a `Host`, invisible to others.
-- D2. Saved cards retain no authorship (E8) and no game or player ids.
-- D3. Importing never violates E5-E7: imported cards enter pools like written ones; count rules (per-player writes, green sufficiency) hold. Host decides how imported deck combines with new cards; players write only enough for playability, or host-chosen up to new-deck max if deck suffices (Q5, Q7).
+- D1. Decks belong to one account (email-link user), invisible to others.
+- D2. Saved cards carry no authorship or game/player ids. A card held before claiming is private to the saving seat (LLD 8 section 6).
+- D3. Shared cards pool like written ones, max 10 per player, and never reduce writing, so E5-E7 hold.
 
 **Interface.**
 ```
-saveDeck(hostId, gameId) -> DeckId
-listDecks(hostId) -> DeckSummary[]
-importDeck(hostId, deckId, gameId) -> void   // LOBBY only
+saveCard(seat, gameId, text, saved) -> void
+startClaim(seat, gameId) -> Ticket
+previewClaim(account, ticket) -> text[]
+claimCards(account, ticket, adds) -> void
+editDeck(account, op) -> void
+saveDraft(..., shared[]) -> void      // sharing is part of the draft
 ```
 
 ## 4. Cross-cutting contracts
@@ -501,9 +499,9 @@ Resolved decisions (requirements; gameplay.md matches):
 | Q2 | Room lock | None for now; late joins stay open to anyone with the invite. |
 | Q3 | Seat recovery | Personal rejoin link works until removal; host can reissue (rotates old link out). |
 | Q4 | Players who deny push | Acceptable v1; revisit email if insufficient. |
-| Q5 | Saved-deck import vs. writing | Host decides how reused deck combines with new cards (Q7). |
+| Q5 | Saved decks vs. writing | Players write the full count and may share up to 10 saved cards on top (LLD 8). |
 | Q6 | Retention | Games persist until host deletes them. |
-| Q7 | Cards written per player | From game needs for player count. New deck with built-in pack: standard counts (10 red max, no green; pack supplies green). Reused deck: enough red for playability; if it suffices, host chooses per-player red count up to new-deck max. Late joiner may write more red. |
+| Q7 | Cards written per player | 10 red, no green (pack supplies green). Shared saved cards are extra (LLD 8). A late joiner writes 10, or more if minimums need it. |
 | Q8 | Profanity filter changes mid-game | Future writes only (M2). |
 | Q9 | Playability minimum | `G_min = N × T`, `R_min = 7N + max(2N, 7)`; see section 3.4 "Playability minimums". |
 | Q10 | Finished-game access | Readable with history/awards via same links until host deletes; spectators too. |

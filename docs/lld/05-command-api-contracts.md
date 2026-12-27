@@ -13,7 +13,7 @@ Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-desi
 | Version signal | `v` request, `sv` response, `ViewDoc.schema`/`viewsRev` docs | 2.5 |
 | Rate limiter | Fixed window, transactional bucket counter, hashed keys, lockout, TTL | 7 |
 | `consumeAppCheckToken` | Not adopted; `enforceAppCheck: true` every callable | LLD 4 conflict 13 resolved |
-| Deck callables | Names/schemas **reserved**; nothing deployed v1 | Later phase |
+| Deck callables | Designed in [LLD 8](./08-deck-library.md); nothing deployed | M10 |
 
 ## 2. `packages/contracts`
 
@@ -247,7 +247,7 @@ All callables: region `us-central1`, service account `fn-runtime` (both from `se
 
 **Built-in pack.** Settings field: `createGame.settings.pack: "family"|"adult"` (default `"family"`); `updateSettings.patch` LOBBY-only, later non-`profanity` key = `WRONG_PHASE`; frozen at play start; no server pairing `adult` + `profanity:"off"`; views carry `settings.pack`.
 
-**Reserved, not deployed v1** (no `RESERVED_CALLABLES`/guard; absent from `CALLABLES`/`exports.json`): `saveDeck {v, gameId, name}`, `listDecks {v}`, `deleteDeck {v, deckId}`, `importDeck {v, gameId, deckId, idempotencyKey}` (Engine `importDeck` from `hosts/{uid}/decks`, never via `command`), all host. Packs are in-repo `getPack` content.
+**Deck library (M10, not built).** Callables are designed in [LLD 8](./08-deck-library.md) sections 3 and 4; none is in `CALLABLES`/`exports.json`. The server-only `importDeck` type is retired there (section 5.3). Packs are in-repo `getPack` content.
 
 ### 3.2 Runtime settings
 
@@ -649,7 +649,7 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Push schemas | `RegisterPushRequestSchema` boundaries on LLD 6 regexes (`deviceId` 8/40; `fcmToken` 50/4096) |
 | Error closure | Every `DETAIL_BY_CODE` value in `RejectionSchema` enum; every Engine `Rejection.detail` in `DETAIL_BY_CODE[code]` (`reject()` site scan) |
 | No authority fields (A2) | No request `role`/`uid`/`hostId`/`isHost`/`actor`/`isJudge` |
-| Reserved callables (not built) | 3.1 names (`saveDeck`, `listDecks`, `deleteDeck`, `importDeck`) absent from `CALLABLES`/`exports.json`; `RESERVED_CALLABLES` guard future (M10) |
+| Deck callables (not built) | LLD 8 names absent from `CALLABLES`/`exports.json` until M10 |
 | Isolation | Deps exactly `{zod}`; no `node:*`/`bun:*`/`firebase*` imports; browser context (Playwright `evaluate`) |
 
 ### 10.2 Callable integration (Auth + Firestore + Functions emulators against the Node bundle, LLD 0 P9)

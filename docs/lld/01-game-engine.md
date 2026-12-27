@@ -680,11 +680,7 @@ declare function check(text: string, kind: TextKind, mode: "on" | "off"): CheckR
 
 **Built-in packs are not the library.** Family/adult packs are in-repo content behind `getPack`/`PACK_IDS` (2.1), chosen in LOBBY (`settings.pack`, default `family`), frozen at start; `startGame` materialises red reserve + green deck as ordinary authorless cards. M10 saved decks are host-owned written-only user content (no green/reserve); `importDeck` is the single reserved entry, unreachable via `command`; packs create no `DeckDoc`, `hosts/{uid}/decks` row or callable (HLD 3.11). No new selector: `totals` counts all registry cards incl. reserve. `PACK_VERSION` 2: family 150 red/119 green, adult 210/158 (39 extras). Source headers rule no near-synonym greens; `content.test.ts` V9 guards curated `legal` keyword family (<=1 matching green, all named) with planted-pair self-test; other clusters unguarded.
 
-Only seam reserved; later LLD designs library.
-- `importDeck{red[],green[]}` (host, LOBBY, before any card exists): mints ids, registers, appends `redDeck`/`greenDeck`, moderates each text, no authorship/player ids (D2). App (not Engine) reads `hosts/{hostUid}/decks/{deckId}` and builds command; library never touches `Game` (D1).
-- Imported cards ordinary pool cards: obey E5; `startGame` treats pool sizes as `existing` for `writeCounts` (9.3); D3 enforced by same code as written.
-- Host "how it combines" (Q5,Q7) is only `settings.writeCountsOverride` or absence (formula default); richer belongs to library LLD and must reduce to those two.
-- `saveDeck`: `selectors.exportPools(game)` returns `{red:string[],green:string[]}` from `cards` for ids in decks/discards/hands/piles once FINISHED/ENDED.
+[LLD 8](./08-deck-library.md) designs the library and replaces this seam: shared cards arrive in the player's draft, and `importDeck` is retired in M10 step 10.2 (LLD 8 section 5.3). Until then the command is declared, with no handler or caller.
 
 ## 14. Selectors exposed to the Projector (LLD 2) and the app
 
