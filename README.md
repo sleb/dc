@@ -50,7 +50,7 @@ bun scripts/ops-apply.ts --project <id>   # apply and verify the ops/ tree (metr
 
 ### Gate levels
 
-The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest level that proves the change:
+The full suite is a slice/PR gate, not a per-commit gate. Run the narrowest level that proves the change. Where a test belongs is `docs/testing.md`.
 
 | Level | When | What runs |
 |---|---|---|

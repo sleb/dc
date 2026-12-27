@@ -1020,6 +1020,8 @@ Persistent local cache with `persistentMultipleTabManager()`, per app. Implicati
 
 ## 11. Testing
 
+Which tests own which claim: [testing.md](../testing.md).
+
 ### 11.1 Component tests (`bun test apps/web/src`, LLD 0 section 6)
 
 - Runner: `bun test --preload apps/web/test/setup.ts` (happy-dom), `@testing-library/react`, `@testing-library/user-event`. Vite-only imports go through `src/firebase/config.ts` and `test/fakes`. Conflict 10 covers CI.
