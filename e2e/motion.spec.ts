@@ -109,13 +109,15 @@ async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
   }
 }
 
-test("MO19 the round start deals seven cards per player and flips the green card once", async ({ page, device }) => {
+test("MO19 the round start deals seven cards per player and flips the green card once", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "motion counts are viewport-neutral; the 390x844 deal geometry is owned by #199/#231");
   const [ana, sam] = [await device(), await device()];
   for (const p of [page, ana, sam]) await arm(p, false);
   await roundStart(page, ana, sam, false);
 });
 
-test("MO20 reduced motion shows the same end state with no flight and no flip", async ({ page, device }) => {
+test("MO20 reduced motion shows the same end state with no flight and no flip", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "reduced-motion end state is viewport-neutral; the 390x844 judging geometry is owned by MO22");
   const [ana, sam] = [await device(), await device()];
   for (const p of [page, ana, sam]) await arm(p, true);
   await roundStart(page, ana, sam, true);

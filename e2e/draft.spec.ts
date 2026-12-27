@@ -1,11 +1,12 @@
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, joinByCode, personalLink, signInAsHost } from "./support/game";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
 const WRITE = '[data-screen="write"]';
 
-test("E2 two devices on one seat converge on a draft, and a reload restores it", async ({ page, device }) => {
+test("E2 two devices on one seat converge on a draft, and a reload restores it", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "draft convergence is viewport-neutral; the 390x844 writing layout is owned by writing-layout and writing-primer");
   await signInAsHost(page);
   const { code } = await createGame(page, "Maya");
   const [ana, sam, lee] = [await device(), await device(), await device()];

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { scan } from "./support/a11y";
-import { expect, onlyInProject, test } from "./support/fixtures";
+import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, dismissResult, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 
 // MO23 to MO25 (#165; LLD 7 section 7.1a, Scenes lobby, pause, departure, spectator and over): the remaining table scenes in a
@@ -230,6 +230,7 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
 // joiner covers `needed` the count line and Share invite go; no live region, no sideways scroll, axe in light and dark, and
 // viewport screenshots at 390x844 and 1280x800.
 test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share threshold, axe and screenshots (#208)", async ({ page, device }, testInfo) => {
+  bothProjects(testInfo, "the pause banner layout and screenshots are measured at 390x844 on the phone project and 1280x800 on the desktop project; wrap and screenshot framing differ by width");
   test.setTimeout(300_000);
   const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
   const [ana, sam] = [await device(), await device()];

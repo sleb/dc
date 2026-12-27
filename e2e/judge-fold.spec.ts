@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import { holdResult } from "./support/game";
 import { CONFIRM_BAR, expectAboveConfirmBar, PHONE, reachJudging, UNBROKEN_PITCH, visibleAboveBar } from "./support/fold";
@@ -8,7 +8,7 @@ import { CONFIRM_BAR, expectAboveConfirmBar, PHONE, reachJudging, UNBROKEN_PITCH
 // on the page under them. The fold is a phone measure at 390x844, so the spec runs on the Pixel project only (the desktop
 // project would repeat the same viewport without touch).
 test.slow();
-test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the fold is measured on the phone project"));
+test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the fold is measured on the phone project"));
 
 const REVEAL_ROWS = '[data-screen="judgeReveal"] [role="radio"]';
 const WAIT_ROWS = '[data-screen="judgingWait"] [data-card][data-submission-id]';

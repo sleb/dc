@@ -1,4 +1,4 @@
-import { expect, onlyInProject, test } from "./support/fixtures";
+import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import type { Page, TestInfo } from "@playwright/test";
 import { createRequire } from "node:module";
@@ -11,15 +11,17 @@ import { FAMILY_GREEN } from "../packages/engine/src/content/family";
 import { FELT_GREEN_RADIUS, feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
 import { RESULT_LAYOUT, RESULT_SPARKLES } from "../apps/web/src/table/resultLayout";
 
-// V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at the project's viewport (1280x720 desktop, the Pixel 7, and a 360 px phone): every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes.
+// V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at 390x844 and a 360 px phone: every seat inside the table box, nothing wider than the viewport, no private text, and axe in both schemes. Desktop's 360 px table column has the same geometry; table-clearance owns the 1280x720 desktop clearance.
 test.slow();
 
 /** #196: wait until no CSS/WAAPI animation runs (avatars are still under reduced motion), so reads and shots are settled. */
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
 
-test("four seats fit the table at both viewports and pass axe in both schemes", async ({ page, device }) => {
+test("four seats fit the table at 390x844 and 360x800 and pass axe in both schemes", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "390x844 and the 360 px phone cover the full-seat geometry; desktop's 360 px table column has the same geometry and its clearance is owned by table-clearance at 1280x720");
   // #196 slice-gate fix: the 120 px full-seat stack fits exactly, so geometry reads must not race the idle avatar-bob animation.
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const [ana, sam, lee] = [await device(), await device(), await device()];
@@ -30,7 +32,7 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
   const seats = page.locator("ol[aria-label='Seats at the table'] > li");
   await expect(seats).toHaveCount(4);
   await settled(page);
-  // The project's own viewport, then a 360 px phone: the side seats of four must stay inside the box and the page.
+  // The 390x844 phone, then a 360 px phone: the side seats of four must stay inside the box and the page.
   const fits = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const box = (await page.locator("ol[aria-label='Seats at the table']").boundingBox())!;
@@ -58,9 +60,11 @@ test("four seats fit the table at both viewports and pass axe in both schemes", 
   await scan(page, "lobby on the table");
 });
 
-// W10 (#160; LLD 7 section 7.1a): four seats in the WRITING scene at the project's viewport: a meter and a "Writing n of 10" caption on every
-// seat, nothing clipped (the caption slot's inner box included), nothing wider than the viewport, and axe in both schemes.
-test("the writing scene's seat counts and meters fit and pass axe in both schemes", async ({ page, device }) => {
+// W10 (#160; LLD 7 section 7.1a): four seats in the WRITING scene on the phone project: a meter and a "Writing n of 10" caption on every
+// seat, nothing clipped (the caption slot's inner box included), nothing wider than the viewport, and axe in both schemes. Desktop's
+// 360 px table column has the same geometry; a11y owns the both-project axe walk.
+test("the writing scene's seat counts and meters fit and pass axe in both schemes", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the four-seat writing layout runs on the phone project; desktop's 360 px table column has the same geometry and a11y owns the both-project axe walk");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const [ana, sam, lee] = [await device(), await device(), await device()];
@@ -364,7 +368,8 @@ test("felt rim, stripe and shadow at 390x844 in light, dark and paused with no h
 });
 
 // A4 (#180): with reduced motion every avatar is one still frame: no animation class, no one-shot and no running animation.
-test("reduced motion draws every avatar as one still frame and runs no animation", async ({ page }) => {
+test("reduced motion draws every avatar as one still frame and runs no animation", async ({ page }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the reduced-motion avatar markup and animation count are viewport-neutral; phone table geometry is owned by the pixel table-scene tests");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signInAsHost(page);
   await createGame(page, "Maya", { target: 2 });
@@ -382,7 +387,8 @@ test("reduced motion draws every avatar as one still frame and runs no animation
 
 // S4 (#181): reduced motion draws writing, thinking and played-waiting poses as still frames with static accents, schedules
 // zero animations, puts the card in the pool and adds no flight or toss class.
-test("reduced motion keeps thinking and played-waiting poses as still frames with no animation, flight or toss", async ({ page, device }) => {
+test("reduced motion keeps thinking and played-waiting poses as still frames with no animation, flight or toss", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the reduced-motion poses and zero-animation checks are viewport-neutral; phone table geometry is owned by the pixel table-scene tests");
   test.slow();
   const [ana, sam] = [await device(), await device()];
   const pages = [page, ana, sam];
@@ -1338,6 +1344,7 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
 // on one line with no wrapping or overflow at both widths (height bounds, pinned against a planted narrow-band wrap);
 // axe passes both schemes and viewport screenshots attach for the eye check (no pixel-diff gate).
 test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry, screenshots and axe (#207)", async ({ page, device }, testInfo) => {
+  bothProjects(testInfo, "the standings HUD band and status-row geometry are measured at 390x844 on the phone project and 1280x800 on the desktop project; band wrap and gutters differ by width");
   test.slow();
   test.setTimeout(300_000);
   const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
@@ -1481,7 +1488,7 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
 // fixed overlay that adds no height), and the bottom region remains the stacked 192 px bar with pitch + Play. Runs on the
 // desktop project; a loosened media rule (bare landscape) fails this control.
 test("E5 desktop negative control 1280x720: the short-landscape rule is inactive, header spans both columns and the stacked 192 px bar stays", async ({ page, device }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "the desktop negative control runs on the desktop project");
+  onlyInProject(testInfo, "desktop", "the desktop negative control runs on the desktop project");
   test.slow();
   const { players } = await reachHand(page, device, 4, { width: 1280, height: 720 });
   let player: Page | undefined;
@@ -1543,7 +1550,7 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
 // #206 review (LLD 7 section 7.1a): at 844x390 the Spectating banner sits in its own row in column 1 between the header cell
 // and the screen, clear of both the screen and the table column, and the table column spans rows 1 to 3 (the seat list shares its top); since #242 that top is 56 px below the header cell's top, under the band and its clearance.
 test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top sits under the band", async ({ page, device }, testInfo) => {
-  test.skip(testInfo.project.name !== "pixel", "the short-landscape phone check runs on the pixel project");
+  onlyInProject(testInfo, "pixel", "the short-landscape phone check runs on the pixel project");
   test.slow();
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -1602,7 +1609,7 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
 // #206 review (LLD 7 section 7.1a): the short-landscape 4 px screen spacing is scoped to the table scene. At 844x390 the
 // lobby screen inside [data-table-scene] keeps 4 px padding and gap, while a non-table screen (Host console) stays 16 px.
 test("#206 short landscape 844x390 scopes the 4 px screen spacing to the table scene: Host console stays 16 px", async ({ page, device }, testInfo) => {
-  test.skip(testInfo.project.name !== "pixel", "the short-landscape phone check runs on the pixel project");
+  onlyInProject(testInfo, "pixel", "the short-landscape phone check runs on the pixel project");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   await expectPlayers(page, ["Maya"]);
@@ -2412,6 +2419,7 @@ test("round result frame on the desktop project at N=4 with lift, sparkles, seat
 // sizes (40 px full seat, 32 px compact seat) in light and dark, attached as PNGs for the human eye (no pixel diff), plus axe.
 // Needs no game: the markup comes from the component itself, so the shapes and palettes are the shipped ones.
 test("the six avatar shapes read at both tile sizes in light and dark, with screenshots and axe (#212)", async ({ page }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the fixed-size avatar markup and fills are viewport-neutral; no layout depends on the project viewport");
   const web = createRequire(new URL("../apps/web/package.json", import.meta.url));
   const react = web("react") as { createElement: (type: unknown, props: object) => unknown };
   const server = web("react-dom/server") as { renderToStaticMarkup: (el: unknown) => string };
@@ -2576,23 +2584,29 @@ async function checkAvatarRingDensity(
 }
 
 test("R2 avatar ring border at full density in light and dark with axe (#222)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the avatar ring border is measured at 390x844 on the phone project");
   test.slow();
   test.setTimeout(300_000);
-  const viewport = testInfo.project.name === "desktop" ? { width: 1280, height: 720 } : { width: 390, height: 844 };
-  await checkAvatarRingDensity(page, device, 4, viewport);
+  await checkAvatarRingDensity(page, device, 4, { width: 390, height: 844 });
 });
 
 test("R2 avatar ring border at compact density in light and dark with axe (#222)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the avatar ring border is measured at 390x844 on the phone project");
   test.slow();
   test.setTimeout(300_000);
-  const viewport = testInfo.project.name === "desktop" ? { width: 1280, height: 720 } : { width: 390, height: 844 };
-  await checkAvatarRingDensity(page, device, 6, viewport);
+  await checkAvatarRingDensity(page, device, 6, { width: 390, height: 844 });
 });
 
 async function reachAvatarLobby(p: Page, device: () => Promise<Page>, n: 4 | 6): Promise<void> {
+  const viewport = { width: 390, height: 844 };
+  await p.setViewportSize(viewport);
   await signInAsHost(p);
   const game = await createGame(p, "Maya", { target: 2 });
-  for (let i = 1; i < n; i++) await joinByCode(await device(), game.code, `P${i}`);
+  for (let i = 1; i < n; i++) {
+    const other = await device();
+    await other.setViewportSize(viewport);
+    await joinByCode(other, game.code, `P${i}`);
+  }
   await expectPlayers(p, ["Maya", ...Array.from({ length: n - 1 }, (_, i) => `P${i + 1}`)]);
 }
 
@@ -2661,7 +2675,8 @@ async function checkAnimatedRingTarget(p: Page, n: 4 | 6, label: string): Promis
   expect([label, viewers > 0, ordinary > 0], `${label} viewer and ordinary seats`).toEqual([label, true, true]);
 }
 
-test("R2 the avatar ring border moves with the animated avatar at both densities (#222)", async ({ page, device }) => {
+test("R2 the avatar ring border moves with the animated avatar at both densities (#222)", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the animated avatar ring target is measured at 390x844 on the phone project");
   test.slow();
   test.setTimeout(300_000);
   await reachAvatarLobby(page, device, 4);

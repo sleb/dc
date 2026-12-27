@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, dismissResult, joinByCode, registryEntry, signInAsHost, type Created } from "./support/game";
 
 test.slow();
@@ -132,8 +132,9 @@ async function playRound(pages: Page[], round: number): Promise<string> {
   return name;
 }
 
-// E3 (LLD 7 section 11.2): three phones, writing, start, at least two judged rounds and the Over screen.
-test("three players play a full game from the lobby to FINISHED", async ({ page, device }) => {
+// E3 (LLD 7 section 11.2): three players, writing, start, at least two judged rounds and the Over screen.
+test("three players play a full game from the lobby to FINISHED", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the full-game journey is viewport-neutral; table and result-scene geometry is owned by table-scene and scenes, and result-toast geometry by a11y");
   await signInAsHost(page);
   let created!: Created;
   await test.step("create and join", async () => {
@@ -176,7 +177,8 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
 
 // #191 (LLD 7 sections 7.1 and 11.2): a loaded result toast dismisses itself after 3 s through the Dismiss path, so a
 // reload does not replay it. No hover, focus, click or dismiss helper touches the toast before it expires naturally.
-test("the result toast auto-dismisses after 3 s and does not replay after reload", async ({ page, device }) => {
+test("the result toast auto-dismisses after 3 s and does not replay after reload", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the 3 s toast lifetime is viewport-neutral; result-toast geometry at both widths is owned by a11y");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const ana = await device();

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { bothProjects, expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import {
   createGame, expectPlayers, holdResult, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
@@ -37,7 +37,8 @@ async function pollScreen(pages: Page[], name: string): Promise<Page> {
   return found!;
 }
 
-test("every reachable screen passes axe in both schemes", async ({ page, device }) => {
+test("every reachable screen passes axe in both schemes", async ({ page, device }, testInfo) => {
+  bothProjects(testInfo, "the axe screen walk and result-toast geometry cover both the phone and desktop project viewports (LLD 7 section 11.3)");
   await page.goto("/");
   await scan(page, "home");
   await page.goto("/games");

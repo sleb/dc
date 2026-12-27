@@ -1,15 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
 import { TALK_EMOTES } from "@dc/contracts";
-import { expect, test } from "./support/fixtures";
+import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 import { PHONE, playAll, reachHand } from "./support/fold";
 
-// V7 (#168; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3): the table talk picker in a real browser at both projects. One 44 px
+// V7 (#168; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3): the table talk picker in a real browser on the phone project. One 44 px
 // native "Say something" trigger for seated players on every live table screen, the existing Dialog sheet of eight
-// TALK_EMOTES buttons with no text field, keyboard reachability, focus trap/return, axe, touch/pointer selection, the
-// remote announcement and bubble, and the reduced-motion static bubble. Written, typechecked and linted in 6.11; runs at
-// the batch PR's slice gate with the emulator harness.
+// TALK_EMOTES buttons with no text field, keyboard reachability, focus trap/return, axe, both touch and pointer activation,
+// the remote announcement and bubble, and the reduced-motion static bubble. Written, typechecked and linted in 6.11; runs
+// at the batch PR's slice gate with the emulator harness.
 test.slow();
 
 const SEATS = "ol[aria-label='Seats at the table'] > li";
@@ -31,6 +31,7 @@ async function tabTo(page: Page, target: Locator, max = 40): Promise<void> {
 }
 
 test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and announces one remote line", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the talk picker 44 px layout and pointer+touch activation are measured on the phone project");
   const [ana, sam] = [await device(), await device()];
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -125,23 +126,23 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   await expect(sam.locator("[data-flight], [data-motion]")).toHaveCount(0);
   await scan(sam, "table talk bubble");
 
-  // Touch (Pixel project) or pointer (desktop): another seated player opens and picks via the real control.
+  // Touch and pointer both act through the real control on the phone project: the trigger and Cancel are tapped, the emote
+  // is clicked.
   const hostTrigger = page.locator("[data-talk-trigger]");
   await targetBox(hostTrigger, "host talk trigger");
-  const activate = (locator: Locator): Promise<void> => (testInfo.project.name === "pixel" ? locator.tap() : locator.click());
-  await activate(hostTrigger);
+  await hostTrigger.tap();
   const hostDialog = page.getByRole("dialog", { name: "Say something" });
   await expect(hostDialog).toBeVisible({ timeout: 10_000 });
   // Touch users dismiss with the 44 px Cancel button rather than Escape.
   const cancel = hostDialog.getByRole("button", { name: "Cancel", exact: true });
   await targetBox(cancel, "talk cancel");
-  await activate(cancel);
+  await cancel.tap();
   await expect(hostDialog).toHaveCount(0);
   await expect(hostTrigger).toBeEnabled();
   await expect(hostTrigger).toHaveText("Say something");
-  await activate(hostTrigger);
+  await hostTrigger.tap();
   await expect(hostDialog).toBeVisible({ timeout: 10_000 });
-  await activate(hostDialog.getByRole("button", { name: "GG", exact: true }));
+  await hostDialog.getByRole("button", { name: "GG", exact: true }).click();
   await expect(hostDialog).toHaveCount(0);
   await expect(hostTrigger).toBeDisabled({ timeout: 15_000 });
   await expect(hostTrigger).toHaveText("You said: GG");
@@ -151,7 +152,8 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
 // also draw it as a visible aria-hidden one-line bubble inside the table box, clear of every plate, at six and ten seats,
 // with axe clean in both themes and the route's one live region still the only announcement.
 for (const seats of [6, 10]) {
-  test(`V7 compact plates at ${seats} seats carry talk text, title and a visible bubble clear of the plates, and pass axe in both themes`, async ({ page, device }) => {
+  test(`V7 compact plates at ${seats} seats carry talk text, title and a visible bubble clear of the plates, and pass axe in both themes`, async ({ page, device }, testInfo) => {
+    onlyInProject(testInfo, "pixel", "the six- and ten-seat compact plate layout is the tightest phone layout");
     test.setTimeout(seats * 60_000);
     await signInAsHost(page);
     const game = await createGame(page, "Maya", { target: 2 });
@@ -213,6 +215,7 @@ for (const seats of [6, 10]) {
 // the clipped sr-only line). The hand and judgeReveal screenshots at each size are attached to the report for the slice
 // gate's eye check. The round setup is `fold.ts`'s.
 test("E1 the talk trigger is a compact 44 px control on the strip row, above the felt", async ({ page, device }, testInfo) => {
+  bothProjects(testInfo, "the talk trigger strip-row geometry is measured at 390x844 on the phone project and 1280x800 on the desktop project");
   const size = testInfo.project.name === "pixel" ? PHONE : { width: 1280, height: 800 };
   const besideStrip = async (p: Page, label: string): Promise<void> => {
     await p.setViewportSize(size);

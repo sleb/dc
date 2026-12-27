@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import { createGame, expectPlayers, holdResult, joinByCode, signInAsHost, writeCards } from "./support/game";
 
@@ -130,9 +130,11 @@ const pollScreen = async (pages: Page[], name: string): Promise<Page> => {
   return found!;
 };
 
-// X1 and X2: the nine scenes of LLD 7 section 7.1a at N=4, both schemes and both projects. The game is normal (no reduced
-// motion), so the scene is the end state between plans: `scan()` itself emulates reduced motion and sets each scheme.
-test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({ page, device }) => {
+// X1 and X2: the nine scenes of LLD 7 section 7.1a at N=4 in both schemes on the phone project; a11y owns the both-project
+// screen walk. The game is normal (no reduced motion), so the scene is the end state between plans: `scan()` itself
+// emulates reduced motion and sets each scheme.
+test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the densest table layout runs on the phone project; a11y owns the both-project axe walk");
   const [ana, sam, lee] = [await device(), await device(), await device()];
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -249,7 +251,8 @@ async function expectHostChipClear(page: Page): Promise<void> {
 // Writing, submitting, judging, result, departure and over at ten plates are not walked here (ten players writing is the cost
 // the plan's risk note names); the nine-scene walk above is N=4, and 6.12 judges the ten-plate feel by eye. The narrowing is
 // recorded in LLD 7 sections 7.1a and 11.3.
-test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks", async ({ page, device }) => {
+test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "pixel", "the ten-seat densest table sample runs on the phone project; a11y owns the both-project axe walk");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const others: Page[] = [];

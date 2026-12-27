@@ -33,7 +33,8 @@ async function playNonJudges(pages: Page[]): Promise<void> {
 }
 
 // E-1 (E3, E6, E10): the judge stalls after the reveal; the host passes judging and the next judge picks from the same cards.
-test("a stalled judge is passed by the host and the next judge picks", async ({ page, device }) => {
+test("a stalled judge is passed by the host and the next judge picks", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const ana = await device();
@@ -82,7 +83,8 @@ test("a stalled judge is passed by the host and the next judge picks", async ({ 
 // after `revokeRefreshTokens` (LLD 4 section 6.1), so a reload can keep the old session on its cached lobby (LLD 7 section
 // 3.3: a forced refresh that succeeds is not a revocation). The stale `ep` claim is what the server rejects, on the next
 // command: `leave` answers NOT_AUTHORIZED/seat_revoked and the device lands on NeedsLink.
-test("a reissue sends the old device to NeedsLink and shows the new link", async ({ page, device }) => {
+test("a reissue sends the old device to NeedsLink and shows the new link", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
   await signInAsHost(page);
   const game = await createGame(page, "Maya");
   const ana = await device();
@@ -112,7 +114,8 @@ test("a reissue sends the old device to NeedsLink and shows the new link", async
 });
 
 // E-3 (E7, WC15): removal clears that device's four key families and leaves another game's keys alone.
-test("a mid-game removal clears that device's game keys and shows Departed", async ({ page, device }) => {
+test("a mid-game removal clears that device's game keys and shows Departed", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
   await signInAsHost(page);
   const game = await createGame(page, "Maya");
   const ana = await device();
@@ -138,7 +141,8 @@ test("a mid-game removal clears that device's game keys and shows Departed", asy
 });
 
 // E-4 (conflict 23 open-tab half, WC15): delete sends every open device to Gone and drops the host's registry entry.
-test("a delete sends every open device to Gone and clears the host's registry entry", async ({ page, device }) => {
+test("a delete sends every open device to Gone and clears the host's registry entry", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
   await signInAsHost(page);
   const game = await createGame(page, "Maya");
   const ana = await device();
@@ -163,7 +167,8 @@ test("a delete sends every open device to Gone and clears the host's registry en
 
 // E-5 (6.5a, #162): the host turns Pitch off in the lobby and a seat's Hand has no pitch field. The lobby axe scan in
 // a11y.spec.ts (X1) covers the control (it is part of the host lobby). Written here, run at the slice gate.
-test("the host turns Pitch off in the lobby and a seat's hand has no pitch field", async ({ page, device }) => {
+test("the host turns Pitch off in the lobby and a seat's hand has no pitch field", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const ana = await device();

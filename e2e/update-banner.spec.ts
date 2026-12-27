@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { LOBBY, createGame, signInAsHost } from "./support/game";
 
 // #229 (LLD 7 sections 7.1, 8.4, 9.1, 9.2 and 11.2): the offline-ready note is a fixed top-centre toast overlay outside
 // flow that takes no taps, keeps the felt's top edge unchanged before, during and after its 8 s life, and uses the
 // existing toast tokens in light and dark. The spec sets its own two viewports, so one browser project is enough.
 test.slow();
-test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the spec sets its own 390x844 and 844x390 viewports"));
+test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the spec sets its own 390x844 and 844x390 viewports"));
 
 const VIEWPORTS = [
   { width: 390, height: 844 },

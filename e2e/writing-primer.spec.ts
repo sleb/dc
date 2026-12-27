@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { scan } from "./support/a11y";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 
 // #234 (LLD 7 sections 7.2, 9.1 and 11.2): the writing primer is a bordered panel with a heading, an ordered list of three
@@ -8,7 +8,7 @@ import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/g
 // in light and dark the panel and chips fit the viewport with no element or page sideways scroll, and axe is clean.
 // The spec sets its own 390x844 viewport on the Pixel project, matching update-banner.
 test.slow();
-test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the primer spec sets its own 390x844 viewport"));
+test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the primer spec sets its own 390x844 viewport"));
 
 const PHONE = { width: 390, height: 844 };
 const PRIMER = '[data-part="writing-primer"]';

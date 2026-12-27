@@ -1,5 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, joinByCode, signInAsHost } from "./support/game";
 
 // E9/E11 (LLD 7 sections 6.4 and 11.2): the precached shell loads offline with a cached view, commands stay disabled
@@ -155,7 +155,8 @@ async function writeAll(page: Page): Promise<void> {
   await finish.click();
 }
 
-test("offline navigation without the cached shell gets the clean 503 HTML response and no worker failure", async ({ page, browser }) => {
+test("offline navigation without the cached shell gets the clean 503 HTML response and no worker failure", async ({ page, browser }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "offline shell and worker failure checks are viewport-neutral");
   const worker = await watchServiceWorker(browser);
   const consoleErrors: string[] = [];
   watchPageErrors(page, consoleErrors);
@@ -193,7 +194,8 @@ test("offline navigation without the cached shell gets the clean 503 HTML respon
   }
 });
 
-test("offline fetch of an uncached path gets 503 without a worker rejection or a sw.js console error", async ({ page, browser }) => {
+test("offline fetch of an uncached path gets 503 without a worker rejection or a sw.js console error", async ({ page, browser }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "offline fetch and worker failure checks are viewport-neutral");
   const worker = await watchServiceWorker(browser);
   const consoleErrors: string[] = [];
   watchPageErrors(page, consoleErrors);
@@ -226,7 +228,8 @@ test("offline fetch of an uncached path gets 503 without a worker rejection or a
   }
 });
 
-test("the precached shell paints the cached view offline, and reconnect enables commands", async ({ page, device, browser }) => {
+test("the precached shell paints the cached view offline, and reconnect enables commands", async ({ page, device, browser }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the offline shell and reconnect flow are viewport-neutral");
   const worker = await watchServiceWorker(browser);
   const consoleErrors: string[] = [];
   watchPageErrors(page, consoleErrors);
@@ -303,7 +306,8 @@ test("the precached shell paints the cached view offline, and reconnect enables 
   }
 });
 
-test("two tabs on one seat submit exactly one card", async ({ page, device }) => {
+test("two tabs on one seat submit exactly one card", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the two-tab submission race is viewport-neutral");
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const [ana, sam] = [await device(), await device()];

@@ -4,7 +4,8 @@ import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, joinByLink, signInAsHost } from "./support/game";
 
 // E1 (LLD 7 section 11.2).
-test("a host creates a game and three players with no account join by code and by link", async ({ page, device }) => {
+test("a host creates a game and three players with no account join by code and by link", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the join flow is viewport-neutral; 390x844 lobby chips and layout are owned by LC2 and #233");
   await signInAsHost(page);
   const game = await createGame(page, "Maya");
 

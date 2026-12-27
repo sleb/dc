@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { scan } from "./support/a11y";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 
 // #235 (LLD 7 sections 6.3, 7.2, 7.3, 10.1 and 11.2): the compact writing screen keeps Finish writing in the viewport at
@@ -8,7 +8,7 @@ import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/g
 // Saved is the header status chip, the red-count heading and Others writing list are gone, and axe passes in light
 // and dark at 390x844 with viewport screenshots attached for the eye check (no pixel diff).
 test.slow();
-test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the writing layout spec sets its own 390x844 viewport"));
+test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the writing layout spec sets its own 390x844 viewport"));
 
 const PHONE = { width: 390, height: 844 };
 const WRITE = '[data-screen="write"]';
