@@ -1,177 +1,147 @@
 # Deep Cuts: LLD 0, Platform, Build & Deploy
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) and [tech-stack.md](../tech-stack.md); the tech stack is the main source for this document. It covers the Firebase projects, the Bun monorepo, the functions bundling step, lint and TypeScript rules, CI/CD, the emulator test setup, config and secrets, observability, and a step-by-step first staging deploy. It contains no game logic, data model, rules content or UI. "Must" statements are testable and labeled P1 onward.
+Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) and [tech-stack.md](../tech-stack.md) (main source). Covers Firebase projects, Bun monorepo, bundling, lint/TS, CI/CD, emulator tests, config/secrets, observability, first staging deploy. No game logic/data model/rules content/UI. "Must" statements are testable, labeled P1 onward.
 
 ## 1. Environments
 
-| Env | Firebase project | Backend | Web | Deployed by |
+|Env|Firebase project|Backend|Web|Deployed by|
 |---|---|---|---|---|
-| local | `demo-deepcuts` (emulators only) | Emulator Suite, Functions emulator running the Node bundle | `vite dev` or `vite preview` | developer |
-| PR preview | `deepcuts-staging` | Staging functions, Firestore and Auth (shared, not per-PR) | Hosting preview channel `pr-{n}`, 7-day expiry | CI on pull request |
-| staging | `deepcuts-staging` | Staging | Live channel | CI on push to `main` |
-| prod | `deepcuts-prod` | Prod | Live channel | CI on tag `v*.*.*` |
+|local|`demo-deepcuts` (emulators only)|Emulator Suite, Functions emulator on Node bundle|`vite dev`/`vite preview`|developer|
+|PR preview|`deepcuts-staging`|Staging functions, Firestore and Auth (shared)|Hosting preview channel `pr-{n}`, 7-day expiry|CI on pull request|
+|staging|`deepcuts-staging`|Staging|Live channel|CI on push to `main`|
+|prod|`deepcuts-prod`|Prod|Live channel|CI on tag `v*.*.*`|
 
-- P1. The `demo-` project id prefix is used for every emulator run, so tests cannot reach a real project. Test scripts must unset `GOOGLE_APPLICATION_CREDENTIALS` and fail if it is set.
-- P2. Real project ids appear only in `.firebaserc`, the committed per-env web config files and the names of the function param files `functions/.env.<projectId>` (section 7), plus the explicit `--project` flags in CI. Function code reads its project from the runtime (`process.env.GCLOUD_PROJECT`), never from a literal.
-- Region: Firestore `nam5`; functions `us-central1` (co-located; set once in `setGlobalOptions`). Neither can change cheaply, so both are fixed here.
+- P1. Every emulator run uses `demo-` project id prefix so tests cannot reach a real project. Test scripts must unset `GOOGLE_APPLICATION_CREDENTIALS` and fail if set.
+- P2. Real project ids appear only in `.firebaserc`, committed per-env web config files, `functions/.env.<projectId>` filenames (section 7), and CI's explicit `--project` flags. Function code reads `process.env.GCLOUD_PROJECT`, never a literal.
+- Region: Firestore `nam5`; functions `us-central1` (co-located; set once in `setGlobalOptions`). Both are fixed here; neither can change cheaply.
 
 ## 2. Firebase project setup
 
-Done once per project (`deepcuts-staging`, `deepcuts-prod`), by hand in the console or `gcloud`; the first-deploy walkthrough (section 11) sequences it. Nothing here is created by CI.
+Once per project (`deepcuts-staging`, `deepcuts-prod`), by hand in console or `gcloud`; section 11 sequences it; CI creates nothing.
 
-| Item | Setting |
+|Item|Setting|
 |---|---|
-| Plan | Blaze. Budget with alerts at 50%, 90%, 100% of $10/month (staging) and $25/month (prod), emailed to the owner. Budgets alert but do not cap; the alert is the control. |
-| Default GCP resource location | `us-central` (set implicitly by creating Firestore in `nam5`). This also satisfies Cloud Scheduler. |
-| Firestore | Native mode, `nam5`. TTL policies on field `expiresAt` for the six collection groups LLD 3 sections 2 and 4 lists: `idem` (covers `games/*/idem` and `hosts/*/idem`, 7 days), `outbox` (14 days), `notifLog` (30 days), `rateLimits` (two windows), `deletions` (7 days after completion), `joinIdem` (top-level join idempotency records keyed by key hash, 7 days; LLD 4). Declared in `firestore.indexes.json` `fieldOverrides` (`"ttl": true`) and applied by `firebase deploy --only firestore`; the pinned `firebase-tools` 15.37.0 accepts and applies them (decision #5: disabling a group's TTL by hand and redeploying the file brings it back to `CREATING` then `ACTIVE`). Rules and indexes deploy from the repo, never edited in the console; `provision-staging.sh` does not set TTL. |
-| Auth providers | Email link (passwordless) and Anonymous. Password and all others stay off. Authorized domains: the project's `web.app` and `firebaseapp.com` hosts, plus the custom domain once it exists. |
-| Identity Platform | Upgrade Firebase Authentication to Identity Platform (LLD 4 section 13; free tier at this scale, to confirm). Enable automatic cleanup of anonymous accounts (30 days inactive) and App Check enforcement for Auth endpoints; it is also the prerequisite for the `beforeEmailSent` blocking function (LLD 5 8.1). |
-| Hosting | Default site. SPA rewrite and headers from `firebase.json`. |
-| App Check | reCAPTCHA Enterprise provider for the web app. Enforcement ON for Firestore (so nothing client-side bypasses callables) and enforced per callable in code (`enforceAppCheck: true`). A debug token is registered per project for CI smoke tests (section 8). |
-| Web app | One registered web app per project; its config object is public and committed (section 7). |
-| Secret Manager | API enabled; secrets in section 7. |
-| APIs | Besides the section 11 list: `fcm.googleapis.com` and `fcmregistrations.googleapis.com` (LLD 6 push), `identitytoolkit.googleapis.com` (Identity Platform). |
-| Error Reporting, Logging, Monitoring | On by default; used per section 9. |
+|Plan|Blaze. Budget alerts at 50/90/100% of $10/month (staging), $25/month (prod), emailed to owner. Alerts do not cap.|
+|Default GCP resource location|`us-central` (implicit from Firestore `nam5`); satisfies Cloud Scheduler.|
+|Firestore|Native, `nam5`. TTL on `expiresAt` for six groups (LLD 3 sections 2, 4): `idem` (`games/*/idem`, `hosts/*/idem`, 7 days), `outbox` (14), `notifLog` (30), `rateLimits` (two windows), `deletions` (7 days after completion), `joinIdem` (top-level join idempotency by key hash, 7 days; LLD 4). In `firestore.indexes.json` `fieldOverrides` (`"ttl": true`), applied by `firebase deploy --only firestore`; `firebase-tools` 15.37.0 accepts (decision #5: manual disable + redeploy returns `CREATING` then `ACTIVE`). Rules/indexes from repo, never console; `provision-staging.sh` sets no TTL.|
+|Auth providers|Email link (passwordless) and Anonymous only. Authorized domains: `web.app`, `firebaseapp.com`, plus custom domain once it exists.|
+|Identity Platform|Upgrade Firebase Auth to Identity Platform (LLD 4 section 13; first 50,000 MAU free for Tier 1 Email/Anonymous; anonymous excluded with auto-cleanup, issue #9). Auto-cleanup (30 days inactive), App Check enforcement for Auth; prerequisite for `beforeEmailSent` (LLD 5 8.1).|
+|Hosting|Default site. SPA rewrite/headers from `firebase.json`.|
+|App Check|reCAPTCHA Enterprise for web. Enforcement ON for Firestore; per callable in code (`enforceAppCheck: true`). One debug token per project for CI smoke (section 8).|
+|Web app|One registered web app; config object public, committed (section 7).|
+|Secret Manager|API enabled; secrets section 7.|
+|APIs|Besides section 11: `fcm.googleapis.com`, `fcmregistrations.googleapis.com` (LLD 6 push), `identitytoolkit.googleapis.com`.|
+|Error Reporting, Logging, Monitoring|On by default; section 9.|
 
-**IAM.** Three service accounts per project, least privilege, no downloaded keys.
+**IAM.** Three service accounts per project, least privilege, no keys.
 
-| Account | Purpose | Roles |
+|Account|Purpose|Roles|
 |---|---|---|
-| `fn-runtime@{project}.iam.gserviceaccount.com` | Runtime identity for all functions (`serviceAccount` in `setGlobalOptions`) | `roles/datastore.user`, `roles/firebaseauth.admin` (create/delete seat users, revoke tokens), `roles/firebasecloudmessaging.admin`, `roles/secretmanager.secretAccessor`, `roles/logging.logWriter`, `roles/cloudtrace.agent`, `roles/run.invoker` and `roles/eventarc.eventReceiver` (the retry-enabled triggers `identityOutbox` and `deletionRunner` set `serviceAccount: fn-runtime`, so this is the identity Eventarc delivers as; without them creating the triggers is denied `eventarc.events.receiveEvent`), and `roles/iam.serviceAccountTokenCreator` **granted on itself** |
-| `ci-deployer@{project}.iam.gserviceaccount.com` | Used by GitHub Actions via Workload Identity Federation | `roles/firebase.admin`, `roles/cloudfunctions.developer`, `roles/cloudscheduler.admin`, `roles/artifactregistry.writer`, `roles/serviceusage.serviceUsageConsumer`, `roles/iam.serviceAccountUser` on `fn-runtime`, on the App Engine default service account (`<project>@appspot.gserviceaccount.com`; the functions deploy attaches it to the functions it touches) and on the default compute service account (`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`; the functions deploy sets it as the build identity) — three service-account-level bindings, nothing project-wide. ActAs is needed on both default accounts: with the appspot binding alone the deploy fails 403 on the compute account. `roles/secretmanager.viewer` on each of the three secrets (metadata only, so a function's secret can be bound at deploy) — a secret-level binding, not project-wide. Plus monitoring/logging config roles for the `ops` step, and `roles/iam.serviceAccountTokenCreator` on `fn-runtime` — scoped to that one account, so the staging smoke's signer-gated identity probe can have IAM sign a custom token as it; `provision-staging.sh iam` adds it and `verify-staging.sh` V8 asserts it once `SMOKE_IDENTITY_SIGNER_<env>` is set |
-| Default compute SA | Unused by our code; its `Editor` role is removed. 2nd gen function **builds** run as this account, so it keeps the build roles below, and `ci-deployer` must be able to act as it. It also holds the Eventarc receiver and Cloud Run invoker roles (#95); the deployed triggers run as `fn-runtime`, not this account, so whether it still needs them is unverified | `roles/storage.objectViewer`, `roles/artifactregistry.writer`, `roles/logging.logWriter` (build), `roles/run.invoker` and `roles/eventarc.eventReceiver` (#95), plus `roles/iam.serviceAccountUser` held by `ci-deployer` **on this account** |
-| `service-<PROJECT_NUMBER>@gcp-sa-pubsub.iam.gserviceaccount.com` | The Eventarc/PubSub delivery agent for the retry-enabled triggers; `firebase deploy` requires it to mint tokens, and a project owner must grant it because `ci-deployer` cannot change project IAM (#95) | `roles/iam.serviceAccountTokenCreator` (project-level) |
+|`fn-runtime@{project}.iam.gserviceaccount.com`|Runtime identity for all functions (`serviceAccount` in `setGlobalOptions`)|`roles/datastore.user`, `roles/firebaseauth.admin` (create/delete seat users, revoke tokens), `roles/firebasecloudmessaging.admin`, `roles/secretmanager.secretAccessor`, `roles/logging.logWriter`, `roles/cloudtrace.agent`, `roles/run.invoker`, `roles/eventarc.eventReceiver` (retry-enabled `identityOutbox`/`deletionRunner` set `serviceAccount: fn-runtime`; without them creation denied `eventarc.events.receiveEvent`), `roles/iam.serviceAccountTokenCreator` **on itself**|
+|`ci-deployer@{project}.iam.gserviceaccount.com`|GitHub Actions via Workload Identity Federation|`roles/firebase.admin`, `roles/cloudfunctions.developer`, `roles/cloudscheduler.admin`, `roles/artifactregistry.writer`, `roles/serviceusage.serviceUsageConsumer`, `roles/iam.serviceAccountUser` on `fn-runtime`, App Engine default (`<project>@appspot.gserviceaccount.com`) and default compute (`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`) — three account-level bindings, nothing project-wide; ActAs on both defaults (appspot alone fails 403 on compute); `roles/secretmanager.viewer` on each of the three secrets (metadata only, secret-level); `roles/monitoring.editor`, `roles/logging.configWriter` for `ops`; `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (smoke identity probe; `provision-staging.sh iam` adds, V8 asserts once `SMOKE_IDENTITY_SIGNER_<env>` set)|
+|Default compute SA|Unused by our code; `Editor` removed. 2nd gen builds run as it, so it keeps build roles; `ci-deployer` must act as it. Holds Eventarc receiver/Cloud Run invoker (#95); triggers run as `fn-runtime`, so whether still needed is unverified|`roles/storage.objectViewer`, `roles/artifactregistry.writer`, `roles/logging.logWriter` (build), `roles/run.invoker`, `roles/eventarc.eventReceiver` (#95); `ci-deployer` has `roles/iam.serviceAccountUser` on it|
+|`service-<PROJECT_NUMBER>@gcp-sa-pubsub.iam.gserviceaccount.com`|Eventarc/PubSub delivery agent for retry-enabled triggers; deploy needs it to mint tokens; owner must grant it (`ci-deployer` cannot change project IAM, #95)|`roles/iam.serviceAccountTokenCreator` (project-level)|
 
-The self-grant of `iam.serviceAccountTokenCreator` is what lets `admin.auth().createCustomToken()` sign through IAM `signBlob` in the cloud (tech-stack section 4). Without it, `joinGame` and `rejoin` fail in cloud but pass in the emulator, so it is the first thing the first-deploy walkthrough verifies.
+Self-grant of `iam.serviceAccountTokenCreator` lets `admin.auth().createCustomToken()` sign via IAM `signBlob` in cloud (tech-stack section 4); without it `joinGame`/`rejoin` fail in cloud but pass in emulator, so the walkthrough verifies it first.
 
-**Blast radius of the smoke binding (accepted for staging, #44).** Granting `ci-deployer` `roles/iam.serviceAccountTokenCreator` **on `fn-runtime`** is a new `signBlob` capability, not merely another `serviceAccountUser`/ActAs binding: any workload authenticating as `ci-deployer` can mint signatures as `fn-runtime`, which is the runtime identity that holds `firebaseauth.admin` and `datastore.user`. That includes the `preview` job, which runs in the `staging` environment and therefore can obtain the same WIF credential. The scope is one account rather than the project, and no key is created, but the capability is broader than a deploy needs. Accepted for staging; before prod (M9) revisit a dedicated sign-only service account (only `signBlob` on `fn-runtime`, no deploy roles), so the deployer cannot sign as the runtime identity.
+**Smoke binding blast radius (accepted for staging, #44).** `ci-deployer` with `roles/iam.serviceAccountTokenCreator` **on `fn-runtime`** can mint signatures as `fn-runtime` (`firebaseauth.admin`, `datastore.user`), including from `preview` in `staging`; one account, no key, broader than deploy needs. Before prod (M9) revisit sign-only account (`signBlob` only, no deploy roles).
 
-- P3. Besides the accounts Google creates itself (the default compute and App Engine accounts, and `firebase-adminsdk-*`, which is Firebase's own and is never used by our code), each project has exactly the accounts above, and no user-managed service account key exists on any account in the project. There is no organization on a personal account, so the `iam.disableServiceAccountKeyCreation` org policy is not available; the control is that no key is ever created, and check V9 asserts it. GitHub reaches GCP only through Workload Identity Federation, with the provider's attribute condition restricted to this repository.
-- P4. Each provider's condition requires this repository **and** its own environment: `assertion.repository == '<repo>' && assertion.environment == 'staging'` for staging, `... == 'production'` for prod. No `pull_request` clause (a fork PR satisfies `repository`, so it would hand fork workflows staging write credentials); preview deploys go through the `staging` environment instead.
+- P3. Besides Google-managed accounts (default compute/App Engine, and `firebase-adminsdk-*`, Firebase's own, unused by us), each project has exactly the accounts above and no user-managed service account key. No org on a personal account, so `iam.disableServiceAccountKeyCreation` policy is unavailable; no key is ever created, checked by V9. GitHub reaches GCP only via Workload Identity Federation with provider condition restricted to this repo.
+- P4. Each provider condition requires this repo **and** its environment: `assertion.repository == '<repo>' && assertion.environment == 'staging'` for staging, `... == 'production'` for prod. No `pull_request` clause (fork PRs satisfy `repository`, gaining staging write credentials); previews use the `staging` environment.
 
 ### 2.1 Setup checklist
 
-`scripts/verify-staging.sh` asserts every row (read-only, exits 0 only if all pass); `scripts/provision-staging.sh` creates them idempotently. Both take `PROJECT=`, `ENV_NAME`, `ENV_SUFFIX` and `BUDGET_AMOUNT`; prod additionally needs its P4 WIF condition wired in M9, which is not done yet. See [scripts/README.md](../../scripts/README.md).
+`scripts/verify-staging.sh` asserts every row (read-only, exit 0 only if all pass); `scripts/provision-staging.sh` creates idempotently. Both take `PROJECT=`, `ENV_NAME`, `ENV_SUFFIX`, `BUDGET_AMOUNT`; prod needs P4 WIF condition in M9 (not done). See [scripts/README.md](../../scripts/README.md).
 
-| Check | Item | staging | prod |
+|Check|Item|staging|prod|
 |---|---|---|---|
-| V1 | Project exists, Blaze billing attached | [x] | [ ] |
-| V2 | Budget with alerts at 50/90/100% ($10 staging, $25 prod) | [x] | [ ] |
-| V3 | Firestore Native at `nam5` | [x] | [ ] |
-| V4 | TTL on `expiresAt` for the six groups, state ACTIVE | [x] | [ ] |
-| V5 | All required APIs enabled | [x] | [ ] |
-| V6 | Identity Platform: Email link and Anonymous only, anonymous auto-cleanup, authorized domains | [x] | [ ] |
-| V7 | Web app, App Check on reCAPTCHA Enterprise, enforcement on Firestore and Identity Toolkit, debug token | [x] | [ ] |
-| V8 | `fn-runtime` and `ci-deployer` have exactly the roles above, self-grant, `ci-deployer` has `serviceAccountUser` on `fn-runtime`, on the App Engine default service account and on the default compute service account, `serviceAccountTokenCreator` on `fn-runtime` when `SMOKE_IDENTITY_SIGNER_<env>` enables the smoke identity probe, compute SA has no `Editor` | [x] | [ ] |
-| V9 | No user-managed service account keys | [x] | [ ] |
-| V10 | WIF pool and provider restricted to this repo with the P4 condition; GitHub environment and variables | [x] | [ ] |
-| V11 | Three secrets exist and `fn-runtime` is the only principal bound on each secret (V11 checks secret-level bindings; project-level owners can still read); `APPCHECK_DEBUG_TOKEN` in the GitHub environment | [x] | [ ] |
-| V12 | `apps/web/.env.<mode>`, `functions/.env.<projectId>` and `.firebaserc` have the required keys | [x] | [ ] |
-| V13 | No secret value committed (betterleaks, config `.betterleaks.toml`; git history, plus the source tree via `scripts/scan-secrets.ts`, never build output) | [x] | [ ] |
-| V14 | Default Hosting site exists | [x] | [ ] |
-| V15 | Public web API key restricted to the six client services (`identitytoolkit`, `securetoken`, `firestore`, `firebaseappcheck`, `firebaseinstallations`, `fcmregistrations`), with no HTTP-referrer restriction (`smoke.ts` exchanges the App Check debug token server-side, with no `Referer`) | [x] | [ ] |
+|V1|Project exists, Blaze billing attached|[x]|[ ]|
+|V2|Budget alerts 50/90/100% ($10 staging, $25 prod)|[x]|[ ]|
+|V3|Firestore Native at `nam5`|[x]|[ ]|
+|V4|TTL on `expiresAt` for six groups, ACTIVE|[x]|[ ]|
+|V5|Required APIs enabled|[x]|[ ]|
+|V6|Identity Platform: Email link/Anonymous only, anonymous auto-cleanup, authorized domains|[x]|[ ]|
+|V7|Web app, App Check reCAPTCHA Enterprise, enforcement on Firestore/Identity Toolkit, debug token|[x]|[ ]|
+|V8|Roles exactly as above, self-grant, `ci-deployer` `serviceAccountUser` on `fn-runtime`/App Engine default/default compute, `serviceAccountTokenCreator` on `fn-runtime` when `SMOKE_IDENTITY_SIGNER_<env>` set, compute SA no `Editor`|[x]|[ ]|
+|V9|No user-managed service account keys|[x]|[ ]|
+|V10|WIF pool/provider restricted to repo with P4 condition; GitHub environment/variables|[x]|[ ]|
+|V11|Three secrets exist, `fn-runtime` only bound principal on each (secret-level; owners can still read); `APPCHECK_DEBUG_TOKEN` in GitHub environment|[x]|[ ]|
+|V12|`apps/web/.env.<mode>`, `functions/.env.<projectId>`, `.firebaserc` have required keys|[x]|[ ]|
+|V13|No secret value committed (betterleaks `.betterleaks.toml`; git history + source tree via `scripts/scan-secrets.ts`, never build output)|[x]|[ ]|
+|V14|Default Hosting site exists|[x]|[ ]|
+|V15|Public web API key restricted to six services (`identitytoolkit`, `securetoken`, `firestore`, `firebaseappcheck`, `firebaseinstallations`, `fcmregistrations`), no HTTP-referrer restriction (`smoke.ts` exchanges debug token server-side, no `Referer`)|[x]|[ ]|
 
-Not proven by the checklist: V8 shows the bindings are present, not that `signBlob` signs at runtime. The signer-gated smoke probe is the runtime proof (mint, sign-in, `ep`, disable, refusal, delete); it runs after the operator applies `provision-staging.sh iam` and sets `SMOKE_IDENTITY_SIGNER_<env>`. The checklist also cannot see whether Firestore accepted the indexes file; that is `wait-indexes.ts` plus the TTL mutation check (open question 8), so the six TTL policies deploy from `firestore.indexes.json` and nothing falls back to `gcloud`.
+Not proven by checklist: V8 shows bindings exist, not runtime `signBlob`; the signer-gated smoke probe is runtime proof (mint, sign-in, `ep`, disable, refusal, delete) after `provision-staging.sh iam` and `SMOKE_IDENTITY_SIGNER_<env>`. Firestore accepting the indexes file is seen only by `wait-indexes.ts` plus the TTL mutation check (open question 8); no `gcloud` fallback for TTL.
 
-Notes from setting up staging:
-
-- **Everything is scriptable.** The Identity Platform upgrade (`identityPlatform:initializeAuth`), the Auth config, the reCAPTCHA Enterprise key (`gcloud recaptcha keys create`), the App Check provider, enforcement and debug token (Firebase App Check REST API) all work without the console. Only choosing the billing account is a human decision.
-- **Authorized domains.** The `web.app` and `firebaseapp.com` hosts are authorized by default. Whether Hosting preview channel hosts (`<project>--pr-<n>-<hash>.web.app`) are accepted for email-link sign-in is **unverified**; check on the first preview in the first deploy. If they are not, the preview build skips email-link sign-in and the smoke path uses the debug token only.
-- **Budget alerts** go to the billing account's admins by IAM, not to a custom notification channel.
-- **ci-deployer extra roles** ("monitoring/logging config roles for the `ops` step") are `roles/monitoring.editor` and `roles/logging.configWriter`.
-- **WIF names.** Pool and provider are both `github`. The provider condition is `assertion.repository == '<repo>' && assertion.environment == '<env>'`. There is deliberately no `pull_request` clause: GitHub sets the `repository` claim to the *base* repository for a fork PR, so such a clause admits fork PRs to a credential that can write staging . Preview deploys therefore run in the `staging` environment, which forks cannot enter; #16 designs the preview job against that.
-- **The build service account (found in #15).** 2nd gen function builds run as the default compute service account. With `roles/editor` removed (V8) the first deploy failed in Cloud Build with "missing permission on the build service account"; `roles/storage.objectViewer`, `roles/artifactregistry.writer` and `roles/logging.logWriter` are what it needs. `scripts/README.md` lists them.
-- **Artifact Registry cleanup policy (found in #15).** The first functions deploy in a region creates a `gcf-artifacts` repository and then refuses to finish until a cleanup policy exists (`firebase functions:artifacts:setpolicy --location <region>`, 1 day), so a fresh region makes `firebase deploy --only functions` exit 1 even though the functions deployed.
-- **APIs the CLI enabled on its own (found in #15).** `eventarc.googleapis.com` and `firebaseextensions.googleapis.com` were enabled by the CLI during the first functions deploy. `eventarc` is now in the provisioned and verified API list (`provision-staging.sh`, `verify-staging.sh` V5); `firebaseextensions` is only a readiness check the CLI makes and is not added.
+Notes:
+- **Scriptable:** Identity Platform (`identityPlatform:initializeAuth`), Auth config, reCAPTCHA key (`gcloud recaptcha keys create`), App Check provider/enforcement/debug token (REST API) need no console; only billing account is human.
+- **Authorized domains:** `web.app`/`firebaseapp.com` default. Preview hosts (`<project>--pr-<n>-<hash>.web.app`) for email-link sign-in **unverified**; check first preview; if unsupported, preview skips email-link sign-in, smoke uses debug token only.
+- **Budget alerts** go to billing admins by IAM.
+- **WIF:** pool/provider `github`; P4 condition; previews in `staging`, forks excluded.
+- **Build SA:** default compute SA after `Editor` removal (V8) needs `roles/storage.objectViewer`, `roles/artifactregistry.writer`, `roles/logging.logWriter` (`scripts/README.md`).
+- **Artifact Registry cleanup:** first functions deploy in region creates `gcf-artifacts` and needs cleanup policy (`firebase functions:artifacts:setpolicy --location <region>`, 1 day), else deploy exits 1 despite deploying.
+- **CLI APIs:** `eventarc.googleapis.com` provisioned/verified (V5); `firebaseextensions.googleapis.com` only CLI readiness check, not added.
 
 ## 3. Repository layout
 
 ```
 dc/
-  .bun-version                 # exact Bun version, read by setup-bun
+  .bun-version
   .firebaserc
   .github/workflows/ci.yml
   bun.lock
-  bunfig.toml                  # exact = true: `bun add` pins exact versions
+  bunfig.toml
   eslint.config.js
   firebase.json
   firestore.indexes.json
   firestore.rules
   package.json
-  test-timings.json            # per-file durations of `bun run test`, so --parallel starts the slowest first; rewritten by `bun run test -- --update-timings`
+  test-timings.json
   tsconfig.base.json
-  lint-test/                   # policy tests: real eslint.config.js and tsc against snippets (`bun test lint-test`); own tsconfig.json
-  apps/web/                    # @dc/web: React, Vite, PWA, Tailwind
-    .env.staging  .env.emulator  .env.production   # public config, committed; Vite's .env.<mode> names, read for --mode <mode>; .env.production arrives with M9
-    package.json  tsconfig.json  tsconfig.test.json  tsconfig.node.json  vite.config.ts  index.html  src/   # tsconfig.node.json covers vite.config.ts
-  functions/                   # @dc/functions
-    package.json  tsconfig.json  tsconfig.test.json   # tsconfig.test.json also covers scripts/
-    src/index.ts               # exports every deployed function
-    src/api/callable.ts        # defineCallable (alias callable): the only module allowed to import onCall (P12)
-    src/store/  src/notify/    # lint-isolated trees (ST2, T3; section 5)
-    src/log.ts                 # typed logger (section 9)
-    exports.json               # every deployed function name (check-bundle)
-    exports.emulator.json      # emulator-only function names (storeHarness, gate), `undefined` outside the Functions emulator, never deployed
-    src/harness/store.ts       # the emulator-only Store harness callable (#33; LLD 3 section 10.1)
-    scripts/build.ts  scripts/check-bundle.ts  # exported functions plus a thin `import.meta.main` CLI; tests in scripts/*.test.ts (fixtures, a fake `npm` on PATH)
-    test-integration/          # emulator suites, bun:test, run against dist (P9); store/support/fixture-names.ts names the built catalogue, fixtures.ts builds it, crafted.ts holds only states production cannot produce, ids.ts the shared helpers, support/emulator.ts the shared Auth/Functions/App Check wiring and sign-ins
-    .env.deepcuts-staging  .env.deepcuts-prod   # non-secret function params, committed; copied into dist by build.ts
-    dist/                      # generated, gitignored: index.cjs, package.json, package-lock.json, node_modules, .env.* copies
+  lint-test/
+  apps/web/
+    .env.staging  .env.emulator  .env.production
+    package.json  tsconfig.json  tsconfig.test.json  tsconfig.node.json  vite.config.ts  index.html  src/
+  functions/
+    package.json  tsconfig.json  tsconfig.test.json
+    src/index.ts
+    src/api/callable.ts
+    src/store/  src/notify/
+    src/log.ts
+    exports.json
+    exports.emulator.json
+    src/harness/store.ts
+    scripts/build.ts  scripts/check-bundle.ts
+    test-integration/
+    .env.deepcuts-staging  .env.deepcuts-prod
+    dist/
   packages/
-    engine/                    # @dc/engine: pure core, Projector, Moderation (package.json, tsconfig.json, tsconfig.test.json, src/)
-    contracts/                 # @dc/contracts: zod schemas and types (same shape)
-  rules-test/                  # @firebase/rules-unit-testing suites
-  hosting-test/                # bun tests against the Hosting emulator (`bun run test:hosting`); own tsconfig.json
-  privacy-test/                # the Projector's privacy proof (LLD 2 section 11), a repo-level test root (`bun run test:privacy`); own tsconfig.json; imports @dc/engine and @dc/engine/test-support/*
-  e2e/                         # Playwright specs and support; own tsconfig.json; playwright.config.ts is at the root
-  ops/                         # the observability declaration (section 9): metrics/*.yaml, alerts/*.json, dashboards/main.json; applied by scripts/ops-apply.ts, which reads the tree
-  scripts/                     # repo-level scripts (smoke.ts, ops-apply.ts, wait-indexes.ts, gcloud.ts (the one `gcloud` runner they share), check-web-size.ts, scan-secrets.ts, install-betterleaks.sh, check-bundle-no-bun.sh, log-sentinels.ts, run-integration-sentinels.ts, seed.ts (the emulator fixture CLI)) and the workflow policy test ci-policy.test.ts; not shipped
+    engine/
+    contracts/
+  rules-test/
+  hosting-test/
+  privacy-test/
+  e2e/
+  ops/
+  scripts/
   docs/
 ```
 
-Dependency direction, enforced by lint (P5): `contracts` imports no workspace package; `engine` imports only `contracts`; `functions` imports `engine` and `contracts`; `web` imports only `contracts` (the client holds no authority, HLD C1, so it never imports the engine; anything it needs to display comes in the `GameView`).
+Dependency direction (lint, P5): `contracts` imports no workspace package; `engine` imports only `contracts`; `functions` imports `engine` and `contracts`; `web` imports only `contracts` (client holds no authority, HLD C1; display data arrives in `GameView`).
 
-Root `package.json` (scripts; the comments are notes, not JSON):
+Root `package.json` scripts:
 
 ```jsonc
-{
-  "name": "deepcuts",
-  "private": true,
-  "type": "module",
-  "workspaces": ["apps/*", "packages/*", "functions"],
-  "scripts": {
-    "lint": "eslint . --max-warnings 0",
-    "typecheck": "bun run --filter '*' typecheck && tsc --noEmit -p lint-test/tsconfig.json && tsc --noEmit -p rules-test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p hosting-test/tsconfig.json && tsc --noEmit -p privacy-test/tsconfig.json",  // apps/web's own typecheck also covers vite.config.ts
-    "test": "bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test privacy-test",   // scripts/ holds check-web-size and the web build tests (they run `vite build` a few times, about 1 s each); the projector privacy proof is its own root; --parallel runs the files in one worker per core, slowest first by test-timings.json; rewrite the file with `bun run test -- --update-timings`
-    "test:changed": "bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test",   // the step gate: the same roots and runner as `test` except privacy-test, and only the files the import graph reports as affected by changes since BASE
-    "test:changed:web": "bun test --changed=${BASE:-main} --preload ./apps/web/test/setup.ts apps/web/src",   // the web half, same shape
-    "test:policy": "bun test lint-test functions/scripts/firebase-config.test.ts scripts/test-parallel.test.ts scripts/skills.test.ts scripts/firestore-indexes.test.ts scripts/ci-policy.test.ts scripts/emulator-secrets.test.ts scripts/rules-coverage.test.ts",   // policies that read package.json, test-timings.json, firebase.json, firestore.indexes.json, the LLDs or the skills from disk; --changed cannot see those edges, so the step gate always runs them
-    "gate:step": "bun run test:changed && bun run test:policy && bun run typecheck && bun run lint && bun scripts/scan-secrets.ts",   // the unconditional step gate; the conditional checks (web, rules, privacy, timings, fixtures) stay plan-driven
-    "gate:pr": "bun run test && bun run test:web && bun run test:compat && bun run test:rules && bun run test:integration:logs && bun run test:hosting && bun run test:e2e && bun run build:web && bun run fixtures:views && bun scripts/check-web-size.ts && bun scripts/scan-secrets.ts",   // the slice/PR gate, in order; the builds come last because test:hosting and test:e2e overwrite apps/web/dist in emulator mode
-    "test:privacy": "bun test --parallel --timings=test-timings.json --timeout 120000 privacy-test",   // the projector privacy proof alone: the slice gate and the conditional step check, not test:changed
-    "test:web": "bun test --preload ./apps/web/test/setup.ts apps/web/src",   // Bun needs the leading ./
-    "test:rules": "firebase emulators:exec --only firestore --project demo-deepcuts 'bun test rules-test'",
-    "test:integration": "bun run build:functions && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'bun test functions/test-integration --timeout 30000'",
-    "emulators:start": "bun scripts/emulators.ts start",   // persistent harness for step-level integration checks; see README "Gate levels"
-    "emulators:stop": "bun scripts/emulators.ts stop",
-    "emulators:status": "bun scripts/emulators.ts status",
-    "emulators:rebuild": "bun scripts/emulators.ts rebuild",   // after a functions change; waits for the emulator reload
-    "test:hosting": "bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only hosting --project demo-deepcuts 'bun test hosting-test'",   // headers, cache and rewrite served by the Hosting emulator; rebuilds apps/web/dist in emulator mode
-    "test:e2e": "bun run build:functions && bun scripts/write-emulator-secrets.ts && bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'playwright test ${E2E_SHARD:+--shard=$E2E_SHARD}'",   // `playwright.config.ts` starts `vite preview` on 127.0.0.1:5002, the `APP_ORIGIN` of demo-deepcuts; chromium comes from `bunx playwright install chromium`; CI sets `E2E_SHARD=<i>/3`
-    "build:functions": "bun run --cwd functions build",
-    "build:web": "bun run --cwd apps/web build --mode staging",   // apps/web's `build` is plain `vite build`, so a mode is always passed (production waits for .env.production, M9; until then `--mode production` fails because `vite.config.ts` requires `VITE_APP_ENV`)
-    "dev": "firebase emulators:start --project demo-deepcuts"
-  }
-}
+{"name":"deepcuts","private":true,"type":"module","workspaces":["apps/*","packages/*","functions"],"scripts":{"lint":"eslint . --max-warnings 0","typecheck":"bun run --filter '*' typecheck && tsc --noEmit -p lint-test/tsconfig.json && tsc --noEmit -p rules-test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p hosting-test/tsconfig.json && tsc --noEmit -p privacy-test/tsconfig.json","test":"bun test --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test privacy-test","test:changed":"bun test --changed=${BASE:-main} --parallel --timings=test-timings.json --timeout 120000 packages functions/src functions/scripts scripts lint-test","test:changed:web":"bun test --changed=${BASE:-main} --preload ./apps/web/test/setup.ts apps/web/src","test:policy":"bun test lint-test functions/scripts/firebase-config.test.ts scripts/test-parallel.test.ts scripts/skills.test.ts scripts/firestore-indexes.test.ts scripts/ci-policy.test.ts scripts/emulator-secrets.test.ts scripts/rules-coverage.test.ts","gate:step":"bun run test:changed && bun run test:policy && bun run typecheck && bun run lint && bun scripts/scan-secrets.ts","gate:pr":"bun run test && bun run test:web && bun run test:compat && bun run test:rules && bun run test:integration:logs && bun run test:hosting && bun run test:e2e && bun run build:web && bun run fixtures:views && bun scripts/check-web-size.ts && bun scripts/scan-secrets.ts","test:privacy":"bun test --parallel --timings=test-timings.json --timeout 120000 privacy-test","test:web":"bun test --preload ./apps/web/test/setup.ts apps/web/src","test:rules":"firebase emulators:exec --only firestore --project demo-deepcuts 'bun test rules-test'","test:integration":"bun run build:functions && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'bun test functions/test-integration --timeout 30000'","emulators:start":"bun scripts/emulators.ts start","emulators:stop":"bun scripts/emulators.ts stop","emulators:status":"bun scripts/emulators.ts status","emulators:rebuild":"bun scripts/emulators.ts rebuild","test:hosting":"bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only hosting --project demo-deepcuts 'bun test hosting-test'","test:e2e":"bun run build:functions && bun scripts/write-emulator-secrets.ts && bun run --cwd apps/web build --mode emulator && firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'playwright test ${E2E_SHARD:+--shard=$E2E_SHARD}'","build:functions":"bun run --cwd functions build","build:web":"bun run --cwd apps/web build --mode staging","dev":"firebase emulators:start --project demo-deepcuts"}}
 ```
 
-Gate levels (README "Gate levels" is the operational copy): red/green runs only the test the plan names; `gate:step` runs the unconditional step gate (`test:changed` plus `test:policy`, `typecheck`, `lint` and the secret scan), with `test:changed:web`, `test:rules`, `bun run test -- --update-timings` and `fixtures:views` when the step touches those areas; `gate:pr` runs the full suite, emulator suites and builds once at the slice/PR gate after the cross-step review. `test:changed` follows the import graph, so `test:policy` exists to cover the tests that read repo files from disk and would otherwise be skipped.
+Gate levels (README "Gate levels" is operational copy): red/green runs only the plan's named test; `gate:step` runs `test:changed`, `test:policy`, `typecheck`, `lint`, secret scan plus plan-driven `test:changed:web`, `test:rules`, `bun run test -- --update-timings`, `fixtures:views` when touched; `gate:pr` runs full suite/emulator suites/builds once per slice/PR after cross-step review. `build:web` always passes a mode because web `build` is plain `vite build` (production waits for `.env.production`, M9).
 
-Dev dependencies are the latest stable when added, exact-pinned in `package.json` and `bun.lock` (`bunfig.toml` sets `exact = true`); this document carries no version numbers. The root has `eslint`, `typescript-eslint`, `typescript`, `@types/bun`, `@types/node` (the Node 22 line, matching the functions runtime), `firebase-tools`, `@firebase/rules-unit-testing`, `@playwright/test` and `@axe-core/playwright`; `@happy-dom/global-registrator` and `@testing-library/*` are web devDependencies. The web workspace's own packages (`wouter`, `@tailwindcss/vite`, `vite-plugin-pwa`) are declared in `apps/web/package.json` per LLD 7; the worker registration is hand-rolled, so the plugin's `workbox-window` is not a direct dependency. `typescript` stays on the newest release that typescript-eslint supports: TypeScript 7 is the native compiler and has no JavaScript API for typescript-eslint, so the repo stays on the latest 6.x until typescript-eslint supports 7.  Test isolation: `happy-dom`'s global registration (the `--preload`) must not leak into engine and functions tests, so `test` excludes `apps/web/src` and `test:web` runs web tests in a separate Bun process (LLD 7 conflict 10); a guard test in `packages/engine/test` fails if DOM globals ever reach the root `test` run (its workers run each file in a fresh global, `--parallel` implies `--isolate`). `test:web` preloads `@happy-dom/global-registrator` (the package that provides global registration; `happy-dom` itself comes with it). The `fast-check` devDependency of the engine is added to the P5 allowlist (`lint-test/engine-deps.ts`); `FC_SEED` and `FC_NUM_RUNS` are read by `packages/engine/test/support/fc.ts` (P11).
+Dev dependencies: latest stable at add time, exact-pinned in `package.json`/`bun.lock` (`bunfig.toml` `exact = true`); no versions here. Root: `eslint`, `typescript-eslint`, `typescript`, `@types/bun`, `@types/node` (Node 22), `firebase-tools`, `@firebase/rules-unit-testing`, `@playwright/test`, `@axe-core/playwright`; web devDependencies: `@happy-dom/global-registrator`, `@testing-library/*`; web packages (`wouter`, `@tailwindcss/vite`, `vite-plugin-pwa`) live in `apps/web/package.json` per LLD 7 (worker registration hand-rolled, `workbox-window` not direct). `typescript` stays latest 6.x until typescript-eslint supports 7 (native compiler has no JS API). Test isolation: `happy-dom` preload must not leak into engine/functions tests; `test` excludes `apps/web/src`, `test:web` runs separate Bun process with `@happy-dom/global-registrator` preload (LLD 7 conflict 10); guard test in `packages/engine/test` fails if DOM globals reach root `test` (`--parallel` implies `--isolate`). Engine devDependency `fast-check` is in P5 allowlist (`lint-test/engine-deps.ts`); `FC_SEED`/`FC_NUM_RUNS` read by `packages/engine/test/support/fc.ts` (P11).
 
-Each workspace `package.json` uses `"name": "@dc/<dir>"`, internal deps as `"workspace:*"`, and (for `engine` and `contracts`) `"exports": { ".": "./src/index.ts" }`. Packages are consumed as TypeScript source and are never built on their own; Vite and the functions bundler compile them in place.
+Workspace `package.json`: `"name": "@dc/<dir>"`, internal deps `"workspace:*"`; `engine`/`contracts` export `"exports": { ".": "./src/index.ts" }`. Packages consumed as source, never built alone; Vite/functions bundler compile in place.
 
-`functions/package.json` is the single source of truth for runtime versions:
+`functions/package.json` is single source of truth for runtime versions:
 
 ```json
 {
@@ -183,398 +153,329 @@ Each workspace `package.json` uses `"name": "@dc/<dir>"`, internal deps as `"wor
 }
 ```
 
-`build` arrived with #11. `firebase-functions` stays on the latest stable until decision issue #7 says otherwise. `engine` and `contracts` are devDependencies on purpose: they are bundled, not installed in the cloud. `zod` is a dependency of `contracts` and is bundled too.
+`firebase-functions` stays latest stable until decision issue #7 says otherwise. `engine`/`contracts` are devDependencies (bundled, not cloud-installed). `zod` is a `contracts` dependency and is bundled.
 
 ## 4. Functions bundling
 
-The Firebase CLI uploads the `source` directory and runs `npm install` in Cloud Build. It cannot resolve `workspace:*` and ignores `bun.lock` (tech-stack section 8), so `source` is `functions/dist`, a self-contained package.
+Firebase CLI uploads `source` and runs `npm install` in Cloud Build; it cannot resolve `workspace:*` and ignores `bun.lock` (tech-stack section 8), so `source` is `functions/dist`, self-contained.
 
-`functions/scripts/build.ts` exports `build(root, { env?, check? })` (`root` is the functions directory; `env` is the environment of the `npm install` child, which tests use to put a fake `npm` first on `PATH`; `check` defaults to true). A thin `import.meta.main` wrapper calls it for the real `functions` directory, prints `build: ok` and exits 1 with the message on failure. In order:
+`functions/scripts/build.ts` exports `build(root, { env?, check? })` (`root` = functions dir, `env` = install child env, tests prepend fake `npm` on `PATH`, `check` default true); `import.meta.main` wrapper runs on `functions`, prints `build: ok`, exits 1 with message on failure.
+1. `package.json`: `RUNTIME_DEPS` (`firebase-admin`, `firebase-functions`) exact `x.y.z` (optional `-prerelease`/`+build`), no ranges/`^`/`~`/dist-tags/aliases/other runtime deps; else throw.
+2. Delete `dist/index.cjs`; `Bun.build` `src/index.ts` → `cjs`, `target: "node"`, unminified, no sourcemap, external `RUNTIME_DEPS`/`RUNTIME_DEPS/*`; bundles workspace packages (`@dc/contracts`, `@dc/engine`) and `zod`.
+3. Write `dist/package.json` (`name`, `private`, `main: "index.cjs"`, `engines.node: "22"`, pinned `dependencies`) only if changed.
+4. `.install-ok` = sha256 of `dist/package.json`; run `npm install --omit=dev --no-audit --no-fund` in `dist` unless stamp matches and `dist/node_modules` + `dist/package-lock.json` exist; stamp removed before install, written only on success (retries next build; throws `npm install failed with exit code N`). Produces `package-lock.json` (Cloud Build `npm ci`) and `node_modules` (CLI discovery, Functions emulator).
+5. Mirror `functions/.env*` (matching `^\\.env(\\..+)?$`, including `.env.local`) to `dist` byte-for-byte: remove copies without source, copy changed/missing, leave identical untouched. CLI reads `.env`, `.env.<projectId>`, `.env.local` from `dist`; `.env.local`/`.env.*.local` never upload (`firebase.json` `ignore`).
+6. `checkBundle(root)` throws on any report.
 
-1. Read `package.json`. Each of `RUNTIME_DEPS` (`firebase-admin`, `firebase-functions`) must be an exact version: `x.y.z`, optionally with a `-prerelease` or `+build` suffix; no ranges, `^`, `~`, dist-tags or aliases (the error message says so), and no other runtime dependency may exist; otherwise throw.
-2. Remove `dist/index.cjs`, so a failed build never leaves a stale bundle, then `Bun.build` `src/index.ts` as `cjs` for `target: "node"`, unminified, with no sourcemap, and `RUNTIME_DEPS` and `RUNTIME_DEPS/*` external. Workspace packages (`@dc/contracts`, `@dc/engine`) and `zod` are bundled.
-3. Write `dist/package.json` (`name`, `private`, `main: "index.cjs"`, `engines.node: "22"`, the pinned `dependencies`) only when its content changed.
-4. Install stamp. `.install-ok` holds the sha256 of `dist/package.json`. `npm install --omit=dev --no-audit --no-fund` runs in `dist` unless the stamp matches and both `dist/node_modules` and `dist/package-lock.json` exist. The stamp is removed before installing and written only after success, so a failed install is retried on the next build (the failure throws `npm install failed with exit code N`). It creates `package-lock.json` (used by Cloud Build's `npm ci`) and `node_modules` (needed locally for the CLI's function discovery and the Functions emulator).
-5. Mirror `functions/.env*` (names matching `^\.env(\..+)?$`, so `.env.local` is included) into `dist` byte for byte: copies in `dist` without a source are removed, changed or missing ones are copied, identical ones are left alone, so a second build touches nothing. The CLI reads `.env`, `.env.<projectId>` and `.env.local` from the functions source directory, which is `dist`. The mirrored `.env.local` and `.env.*.local` are never uploaded: `firebase.json` lists them in `ignore` (issue #11; #17 confirms the CLI's behaviour on the first deploy).
-6. Run `checkBundle(root)` and throw if it reports anything.
+`functions/scripts/check-bundle.ts` `checkBundle(root)`: messages, empty = good; CLI prints/exits 1; `build` throws non-empty. Bad unless:
+1. `dist/index.cjs` has no `bun:`, `Bun.`, `@dc/` specifier.
+2. Every `require`/`__require`/dynamic `import` target is `node:` builtin or starts with a `dist/package.json` dependency name.
+3. Plain Node (`node -e` child `require('./dist/index.cjs')`, env only `PATH`, `HOME`, `GCLOUD_PROJECT=demo-deepcuts`; load failure shows first stderr lines; missing/non-major-22 `node` reported) exports every `functions/exports.json` name (LLDs 3-6: LLD 5 callables + `beforeEmailSent` when implemented, `identityOutbox`, `deletionRunner`, `notifyOutbox`, `reminderSweep`, `housekeeping`); missing/extra fails (`__esModule` not a function). **Emulator-only exports:** load twice, deployed and with `FUNCTIONS_EMULATOR=true`; `undefined` not an export. Deployed defined exports equal `exports.json`; a `functions/exports.emulator.json` name defined there fails ("would deploy"); emulator gate equals `exports.json` + `exports.emulator.json`; name in both fails; any `functions/.env*`/`dist/.env*` setting `FUNCTIONS_EMULATOR` fails. Holds because deploy discovery (firebase-tools 15.37.0, `deploy/functions/prepare.js`) passes only user `.env`, `FIREBASE_CONFIG`, `GCLOUD_PROJECT`, `GOOGLE_CLOUD_QUOTA_PROJECT`, `HOME`, `PATH`, `NODE_ENV`, while emulator adds `FUNCTIONS_EMULATOR=true` (`emulator/functionsEmulator.js` `getEmulatorEnvs`). Callable `REGISTRY` vs `exports.json` callable subset (LLD 5 API1) checked in `functions/src/api/callable.test.ts`.
 
-`build.ts` and `check-bundle.ts` run under Bun; the output they produce runs only under Node. They use `Bun.*` legitimately because the script is not shipped (P7 scopes the ban accordingly).
+- P6. `bun run build:functions` deterministically produces `functions/dist` from `bun.lock` + sources; `check-bundle` passes; `dist/package.json` lists exactly exact-pinned `RUNTIME_DEPS`; failed `npm install` retries next build; `dist/.env*` equals `functions/.env*` set byte-for-byte.
+- P7. Bundle loads/registers functions under Node 22 with no Bun on `PATH` (CI integration job removes Bun after building).
+- Pinning: direct deps exact; transitive deps fixed by generated, uncommitted `dist/package-lock.json` (builds may differ across days). Decision: accept for v1; commit `functions/package-lock.json` copied to `dist` if it bites (see Open questions).
 
-`functions/scripts/check-bundle.ts` exports `checkBundle(root)`, which returns one message per problem (an empty list means good); the CLI wrapper prints them and exits 1, and `build` throws on a non-empty list. The bundle is bad unless all of these hold:
-
-1. `dist/index.cjs` contains no `bun:` string, no `Bun.` global use, and no `@dc/` specifier.
-2. Every `require("...")`, `__require("...")` and dynamic `import("...")` target is a Node builtin (`node:` prefix) or starts with a name in `dist/package.json` `dependencies`.
-3. The bundle loads under plain Node (a `node -e` child doing `require('./dist/index.cjs')` with `GCLOUD_PROJECT=demo-deepcuts`; the child gets only `PATH`, `HOME` and `GCLOUD_PROJECT`; a load failure reports the first lines of Node's stderr; a missing `node`, or a Node that is not major 22, is reported as a problem) and exports every name in a checked-in `functions/exports.json` (the callables and triggers LLDs 3 to 6 declare: the LLD 5 callables plus `beforeEmailSent` when implemented, LLD 4's `identityOutbox`, LLD 3's deletion runner trigger `deletionRunner`, LLD 6's `notifyOutbox`, `reminderSweep` and `housekeeping`). A function added in code but missing from the list, or the reverse, fails (the `__esModule` marker is not a function). **Emulator-only exports.** The bundle is loaded twice: as deployed (the environment above) and as the Functions emulator loads it (`FUNCTIONS_EMULATOR=true` added). An export whose value is `undefined` is not an export (firebase-functions' discovery registers only functions with an `__endpoint`, so an `undefined` value is skipped by `firebase deploy` too). As deployed, the defined exports must equal `exports.json`, and a name in `functions/exports.emulator.json` that is defined there fails ("would deploy"); under the emulator gate they must equal `exports.json` plus `exports.emulator.json`; a name in both lists fails; and a `functions/.env*` or `dist/.env*` file that sets `FUNCTIONS_EMULATOR` fails, because the CLI loads those files into deploy discovery. The gate holds because `firebase deploy` discovery (firebase-tools 15.37.0, `deploy/functions/prepare.js`) passes only the user `.env` values, `FIREBASE_CONFIG`, `GCLOUD_PROJECT`, `GOOGLE_CLOUD_QUOTA_PROJECT`, `HOME`, `PATH` and `NODE_ENV`, while the emulator's discovery and runtime add `FUNCTIONS_EMULATOR=true` (`emulator/functionsEmulator.js` `getEmulatorEnvs`); a spike confirmed the emulator serves such an export. That the callable `REGISTRY` of `defineCallable` equals the callable subset of the list (LLD 5 API1) is a separate check (`functions/src/api/callable.test.ts`).
-
-- P6. `bun run build:functions` produces `functions/dist` deterministically from `bun.lock` plus sources, and `check-bundle` passes. `dist/package.json` lists exactly the exact-pinned `RUNTIME_DEPS` and nothing else. A build after a failed `npm install` reinstalls (the `.install-ok` stamp is written only on success), and `dist/.env*` equals the set of `functions/.env*` files byte for byte.
-- P7. The bundle loads and registers its functions under Node 22 with no Bun present on `PATH` (the CI integration job removes Bun from `PATH` after building).
-- Pinning: direct deps are exact; transitive deps are fixed by the committed-per-build `dist/package-lock.json`. The lockfile is generated, not committed; two builds a day apart can differ in transitive versions. Decision: accept this for v1 and upgrade to committing `functions/package-lock.json` copied into `dist` if it ever bites (see Open questions).
-
-`firebase.json` (`bun test functions/scripts` asserts every block exactly; the `firestore` block deploys the LLD 3 section 3.1 rules, the four composites, the 17 field exemptions and the six TTL overrides):
+`firebase.json` (`bun test functions/scripts` asserts every block; `firestore` deploys LLD 3 section 3.1 rules, four composites, 17 field exemptions, six TTL overrides):
 
 ```json
-{
-  "functions": [{
-    "source": "functions/dist",
-    "codebase": "default",
-    "runtime": "nodejs22",
-    "ignore": ["node_modules", "*.log", ".install-ok", ".env.local", ".env.*.local", ".secret.local", ".emulator-harness.json"],
-    "predeploy": ["bun run build:functions"]
-  }],
-  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
-  "hosting": {
-    "public": "apps/web/dist",
-    "rewrites": [{ "source": "**", "destination": "/index.html" }],
-    "headers": [
-      { "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
-      { "source": "/assets/**", "headers": [{ "key": "Cache-Control", "value": "public,max-age=31536000,immutable" }] },
-      { "source": "**", "headers": [{ "key": "Referrer-Policy", "value": "no-referrer" }] }
-    ]
-  },
-  "emulators": {
-    "auth": { "port": 9099 }, "functions": { "port": 5001 }, "firestore": { "port": 8181 },
-    "hosting": { "port": 5002 }, "ui": { "enabled": true, "port": 4000 }, "singleProjectMode": true
-  }
-}
+{"functions":[{"source":"functions/dist","codebase":"default","runtime":"nodejs22","ignore":["node_modules","*.log",".install-ok",".env.local",".env.*.local",".secret.local",".emulator-harness.json"],"predeploy":["bun run build:functions"]}],"firestore":{"rules":"firestore.rules","indexes":"firestore.indexes.json"},"hosting":{"public":"apps/web/dist","rewrites":[{"source":"**","destination":"/index.html"}],"headers":[{"source":"**","headers":[{"key":"Cache-Control","value":"no-cache"}]},{"source":"/assets/**","headers":[{"key":"Cache-Control","value":"public,max-age=31536000,immutable"}]},{"source":"**","headers":[{"key":"Referrer-Policy","value":"no-referrer"}]}]},"emulators":{"auth":{"port":9099},"functions":{"port":5001},"firestore":{"port":8181},"hosting":{"port":5002},"ui":{"enabled":true,"port":4000},"singleProjectMode":true}}
 ```
 
-`.firebaserc`: `{ "projects": { "default": "deepcuts-staging", "staging": "deepcuts-staging", "prod": "deepcuts-prod" } }`. Deploys always pass `--project` explicitly in CI; the default is for humans and is never `prod`.
+`.firebaserc`: `{ "projects": { "default": "deepcuts-staging", "staging": "deepcuts-staging", "prod": "deepcuts-prod" } }`; CI always passes `--project`; default never `prod`.
 
-Cache headers match the request path, not the rewrite destination, so `/` and deep links such as `/g/{id}` are not covered by a rule naming `index.html`. The `**` no-cache rule therefore comes first and `/assets/**` immutable after it; when rules overlap the later one wins (shown on the emulator in #14, `hosting-test`). 
+Cache headers match request path, not rewrite destination: `/` and deep links like `/g/{id}` need `**` no-cache first, `/assets/**` immutable later (later wins; `hosting-test`). `Referrer-Policy: no-referrer` prevents rejoin URL/game id leak in `Referer` (LLD 4, LLD 7 conflict 12). SPA rewrite needs no `/__/` exclusion: `/__/*` (Auth helpers) is reserved Hosting namespace (`hosting-test`, live). Hosting emulator 5002 (macOS AirPlay 5000), Firestore 8181 (S2 Sprite runtime/sandboxes use 8080). Single service worker `/sw.js` (vite-plugin-pwa `injectManifest`), shell precache only; M7 adds FCM handler; no `/firebase-messaging-sw.js`.
 
-The `Referrer-Policy: no-referrer` header keeps the rejoin URL (and any path carrying a game id) from leaking in `Referer` (LLD 4, LLD 7 conflict 12). The SPA rewrite needs no `/__/` exclusion: `/__/*` (Firebase Auth helper paths) is a reserved Hosting namespace that wins over rewrites, shown on the Hosting emulator (`hosting-test`) and on live Hosting. The Hosting emulator port is 5002, not Firebase's default 5000, because macOS AirPlay Receiver listens on 5000. The Firestore emulator port is 8181, not Firebase's default 8080, because the S2 Sprite runtime and some other agent sandboxes bind their own HTTP service to 8080. The service worker is the single `/sw.js` (vite-plugin-pwa `injectManifest`). Today it precaches the shell and carries no push code; M7 adds the FCM background handler to the same worker. There is no `/firebase-messaging-sw.js`.
-
-The Functions emulator reads `source` from `firebase.json`, so it runs the same `functions/dist` bundle that deploys (P9). A `--no-install`-style shortcut does not exist: `build:functions` is a prerequisite of every emulator script.
+Functions emulator runs `source` from `firebase.json` = `functions/dist` bundle (P9). No `--no-install` shortcut: `build:functions` precedes every emulator script.
 
 ## 5. Lint and TypeScript policy
 
-**ESLint** (flat config, typescript-eslint). Chosen over Biome because per-path `no-restricted-imports`, `no-restricted-globals` and `no-restricted-syntax` overrides are mature and the engine rules need all three.
+**ESLint** (flat config, typescript-eslint; chosen over Biome for mature per-path import/global/syntax overrides).
 
 ```js
-// eslint.config.js (abridged: the shipped file also lists every test tsconfig under parserOptions.project)
-const NODE_IO = ["node:*", "fs", "fs/promises", "path", "os", "child_process", "net", "http", "https", "crypto", "stream", "worker_threads"];
-const FIREBASE = ["firebase", "firebase/*", "firebase-admin", "firebase-admin/*", "firebase-functions", "firebase-functions/*", "@firebase/*", "@google-cloud/*"];
-const BUN = ["bun", "bun:*"];
-// Member selectors (not call selectors) so `const f = Date.now`, `Math["random"]()` and `Date()` are caught too.
-const CLOCK = [
-  { selector: "MemberExpression[object.name='Date'][property.name='now']", message: "No clock in engine; use ctx.now." },
-  { selector: "NewExpression[callee.name='Date'][arguments.length=0]", message: "No clock in engine; use ctx.now." },
-  { selector: "CallExpression[callee.name='Date']", message: "No clock in engine; use ctx.now." },
-];
-const RANDOM = { selector: "MemberExpression[object.name='Math'][property.value='random'], MemberExpression[object.name='Math'][property.name='random']", message: "Use the injected Rng." };
-const CLOCK_AND_ENTROPY = [
-  ...CLOCK,
-  RANDOM,
-  { selector: "CallExpression[callee.object.name='performance']", message: "No clock in engine." },
-];
-// Base restrictions for all of functions/src. A later flat-config block that sets the same rule key
-// replaces the earlier options instead of merging them, so every narrower functions/src block below
-// spreads these in rather than restating (or dropping) them.
-const FN_IMPORT_PATTERNS = [...BUN, "@dc/web"];
-const FN_IMPORT_PATHS = [{ name: "firebase-functions/v2/https", importNames: ["onCall", "onRequest"], message: "Use defineCallable() from api/callable." }];
-const FN_GLOBALS = ["Bun"];
-const TESTS = ["**/*.test.ts", "**/*.test.tsx"];
-
+const NODE_IO=["node:*","fs","fs/promises","path","os","child_process","net","http","https","crypto","stream","worker_threads"];
+const FIREBASE=["firebase","firebase/*","firebase-admin","firebase-admin/*","firebase-functions","firebase-functions/*","@firebase/*","@google-cloud/*"];
+const BUN=["bun","bun:*"];
+const CLOCK=[
+{selector:"MemberExpression[object.name='Date'][property.name='now']",message:"No clock in engine; use ctx.now."},
+{selector:"NewExpression[callee.name='Date'][arguments.length=0]",message:"No clock in engine; use ctx.now."},
+{selector:"CallExpression[callee.name='Date']",message:"No clock in engine; use ctx.now."}];
+const RANDOM={selector:"MemberExpression[object.name='Math'][property.value='random'], MemberExpression[object.name='Math'][property.name='random']",message:"Use the injected Rng."};
+const CLOCK_AND_ENTROPY=[...CLOCK,RANDOM,{selector:"CallExpression[callee.object.name='performance']",message:"No clock in engine."}];
+const FN_IMPORT_PATTERNS=[...BUN,"@dc/web"];
+const FN_IMPORT_PATHS=[{name:"firebase-functions/v2/https",importNames:["onCall","onRequest"],message:"Use defineCallable() from api/callable."}];
+const FN_GLOBALS=["Bun"];
+const TESTS=["**/*.test.ts","**/*.test.tsx"];
 export default [
-  { ignores: ["**/dist/**", "**/node_modules/**"] },
-  // Every TypeScript file: type-aware rules (explicit `project` list, because projectService only finds the nearest tsconfig.json and would reject *.test.ts).
-  { files: ["**/*.ts", "**/*.tsx"], /* parser, parserOptions.project, reportUnusedDisableDirectives: "warn" */ rules: {
-      "@typescript-eslint/no-floating-promises": "error",
-      "@typescript-eslint/no-misused-promises": "error",
-      "@typescript-eslint/consistent-type-imports": "error" } },
-
-  { files: ["packages/engine/src/**/*.ts"], ignores: TESTS, rules: {
-      "no-restricted-imports": ["error", { patterns: [...FIREBASE, ...NODE_IO, ...BUN, "@dc/functions", "@dc/web"] }],
-      "no-restricted-globals": ["error", "process", "Buffer", "fetch", "setTimeout", "setInterval", "performance", "crypto", "Bun", "window", "document"],
-      "no-restricted-syntax": ["error", ...CLOCK_AND_ENTROPY] } },
-  { files: ["packages/contracts/src/**/*.ts"], ignores: TESTS, rules: {
-      "no-restricted-imports": ["error", { patterns: [...FIREBASE, ...NODE_IO, ...BUN, "@dc/*"] }] } },
-  { files: ["apps/web/src/**/*.{ts,tsx}"], ignores: TESTS, rules: {
-      "no-restricted-imports": ["error", { patterns: [...BUN, "firebase-admin", "firebase-admin/*", "@dc/engine", "@dc/engine/*", "@dc/functions"] }] } },
-
-  { files: ["functions/src/**/*.ts"], ignores: ["functions/src/api/callable.ts", ...TESTS], rules: {
-      "no-restricted-imports": ["error", { patterns: FN_IMPORT_PATTERNS, paths: FN_IMPORT_PATHS }],
-      "no-restricted-globals": ["error", ...FN_GLOBALS] } },
-  // P12: callable.ts is the one module that may import onCall/onRequest. It is still shipped code, so P7 applies.
-  { files: ["functions/src/api/callable.ts"], rules: {
-      "no-restricted-imports": ["error", { patterns: FN_IMPORT_PATTERNS }],
-      "no-restricted-globals": ["error", ...FN_GLOBALS] } },
-  // ST2 (LLD 3): the transaction callback is re-executable, so the Store has no side-effect or entropy sources.
-  { files: ["functions/src/store/**/*.ts"], ignores: TESTS, rules: {
-      "no-restricted-imports": ["error", { patterns: [...FN_IMPORT_PATTERNS, "firebase-admin/auth", "firebase-admin/messaging", "**/notify", "**/notify/*", "**/identity", "**/identity/*"], paths: FN_IMPORT_PATHS }],
-      "no-restricted-globals": ["error", ...FN_GLOBALS, "fetch"],
-      "no-restricted-syntax": ["error", { ...RANDOM, message: "Use deps.newSeed()." }] } },
-  // T3 (LLD 6): time enters notifications only through the injected clock.
-  { files: ["functions/src/notify/**/*.ts"], ignores: TESTS, rules: {
-      "no-restricted-syntax": ["error", ...CLOCK] } },
-  // T1 (LLD 6): the sweep holds no game logic; from the Store it may import only listWaitingOn and runCommand.
-  // (The notify block above sets only no-restricted-syntax, which the base block does not, so nothing is lost there.)
-  // A `patterns` array is all strings or all objects, so the base strings go in as one group. The second store group
-  // allows only the two names; the first bans every other module under store/ outright (so ../store/tx cannot supply them either).
-  { files: ["functions/src/notify/sweep.ts"], rules: {
-      "no-restricted-imports": ["error", { patterns: [
-        { group: FN_IMPORT_PATTERNS },
-        { group: ["@dc/engine", "@dc/engine/*"] },
-        { group: ["**/store/*", "!**/store/index", "!**/store/index.*"], message: "The sweep may import only listWaitingOn and runCommand, from the store index." },
-        { group: ["**/store", "**/store/index", "**/store/index.*"], allowImportNames: ["listWaitingOn", "runCommand"], message: "The sweep may import only listWaitingOn and runCommand from the store." },
-      ], paths: FN_IMPORT_PATHS }] } },
-  // No block for *.test.ts, functions/test-integration and rules-test: the BUN ban is not applied to them, so bun:test is allowed there and nowhere else.
+{ignores:["**/dist/**","**/node_modules/**"]},
+{files:["**/*.ts","**/*.tsx"],rules:{"@typescript-eslint/no-floating-promises":"error","@typescript-eslint/no-misused-promises":"error","@typescript-eslint/consistent-type-imports":"error"}},
+{files:["packages/engine/src/**/*.ts"],ignores:TESTS,rules:{
+"no-restricted-imports":["error",{patterns:[...FIREBASE,...NODE_IO,...BUN,"@dc/functions","@dc/web"]}],
+"no-restricted-globals":["error","process","Buffer","fetch","setTimeout","setInterval","performance","crypto","Bun","window","document"],
+"no-restricted-syntax":["error",...CLOCK_AND_ENTROPY]}},
+{files:["packages/contracts/src/**/*.ts"],ignores:TESTS,rules:{
+"no-restricted-imports":["error",{patterns:[...FIREBASE,...NODE_IO,...BUN,"@dc/*"]}]}},
+{files:["apps/web/src/**/*.{ts,tsx}"],ignores:TESTS,rules:{
+"no-restricted-imports":["error",{patterns:[...BUN,"firebase-admin","firebase-admin/*","@dc/engine","@dc/engine/*","@dc/functions"]}]}},
+{files:["functions/src/**/*.ts"],ignores:["functions/src/api/callable.ts",...TESTS],rules:{
+"no-restricted-imports":["error",{patterns:FN_IMPORT_PATTERNS,paths:FN_IMPORT_PATHS}],
+"no-restricted-globals":["error",...FN_GLOBALS]}},
+{files:["functions/src/api/callable.ts"],rules:{
+"no-restricted-imports":["error",{patterns:FN_IMPORT_PATTERNS}],
+"no-restricted-globals":["error",...FN_GLOBALS]}},
+{files:["functions/src/store/**/*.ts"],ignores:TESTS,rules:{
+"no-restricted-imports":["error",{patterns:[...FN_IMPORT_PATTERNS,"firebase-admin/auth","firebase-admin/messaging","**/notify","**/notify/*","**/identity","**/identity/*"],paths:FN_IMPORT_PATHS}],
+"no-restricted-globals":["error",...FN_GLOBALS,"fetch"],
+"no-restricted-syntax":["error",{...RANDOM,message:"Use deps.newSeed()."}]}},
+{files:["functions/src/notify/**/*.ts"],ignores:TESTS,rules:{"no-restricted-syntax":["error",...CLOCK]}},
+{files:["functions/src/notify/sweep.ts"],rules:{
+"no-restricted-imports":["error",{patterns:[
+{group:FN_IMPORT_PATTERNS},
+{group:["@dc/engine","@dc/engine/*"]},
+{group:["**/store/*","!**/store/index","!**/store/index.*"],message:"The sweep may import only listWaitingOn and runCommand, from the store index."},
+{group:["**/store","**/store/index","**/store/index.*"],allowImportNames:["listWaitingOn","runCommand"],message:"The sweep may import only listWaitingOn and runCommand from the store."}],
+paths:FN_IMPORT_PATHS}]}},
 ];
 ```
 
-- P5. `bun run lint` fails on: any `firebase*`, `@firebase/*`, `node:*`/Node I/O module, `bun`, `bun:*` import, or the globals `process`, `Buffer`, `fetch`, `setTimeout`, `performance`, `crypto`, `Bun` in `packages/engine/src`; any `Date.now()`, `new Date()`, `Math.random()` there; any workspace import that violates the direction rule of section 3. `packages/engine` additionally has a test that parses its `package.json` and asserts `dependencies` is a subset of `{"@dc/contracts"}` plus an allowlisted pure-library list (`zod`).
-- P12. `onCall` and `onRequest` are imported only in `functions/src/api/callable.ts`, whose `defineCallable` wrapper (`callable` is a deprecated alias exported from the same file) sets `region`, `serviceAccount`, `enforceAppCheck: true`, `consumeAppCheckToken: false` and the per-callable `runtime` options, and implements the LLD 5 section 4.2 pipeline from its spec options: `allow` (explicit principal kinds, no default), `limits`, `gameIdOf` (seat liveness check), strict `output` parsing, and the `sv` contract-version stamp, with typed structured logging and no body logging. Every callable therefore enforces App Check and never forgets to (A1, LLD 5 API1).
-- P21. `functions/src/store/**` imports no Auth, FCM, identity or notify module and uses neither `fetch` nor `Math.random` (ST2); `functions/src/notify/**` uses no `Date.now()` or `new Date()` (T3); `functions/src/notify/sweep.ts` imports neither the Engine nor any Store module, except the names `listWaitingOn` and `runCommand` from the store index (T1; enforced by name with `allowImportNames`, and probed against `../store`, `../store/index.js` and `@dc/engine/sub`). Enforced by the lint blocks above; ST2 and T3 also keep their own tests in LLDs 3 and 6. Because flat config replaces (does not merge) a rule key set again by a later matching block, the Store and sweep blocks re-include the base `functions/src` options (`FN_IMPORT_PATTERNS`, `FN_IMPORT_PATHS`, `FN_GLOBALS`), so the `onCall`/`onRequest` import ban (P12) and the Bun ban (P7) still apply inside `functions/src/store` and `functions/src/notify/sweep.ts`. The fixture suite in `lint-test/` (`bun test lint-test`) asserts that an `onCall` import, a `bun:*` import and a `Bun` global in a Store file and in `sweep.ts` are all reported, and that each block fires and stays quiet where it should (issue #10).
-- P7 (lint half). `Bun`, `bun`, `bun:*` appear in no shipped code (`packages/*/src`, `functions/src`, `apps/web/src`). `bun:test` imports are allowed only in `*.test.ts`, `functions/test-integration`, `rules-test`. Build and ops scripts (`functions/scripts`, `scripts`) may use `Bun.*`. `api/callable.ts` is exempt only from the `onCall`/`onRequest` import ban (P12), not from the Bun ban; it has its own block.
-- Warnings are errors (`--max-warnings 0`; unused `eslint-disable` directives are warnings). Type-aware rules enabled: `no-floating-promises`, `no-misused-promises`, `consistent-type-imports`. `*.test.ts` files are exempt from the per-package import and global bans (they run under Bun); the type-aware rules still apply to them.
-- `parserOptions.project` lists the tsconfigs that exist (packages, functions, web including `apps/web/tsconfig.node.json` for `vite.config.ts`, `lint-test`, `rules-test`, repo-level `scripts`, `hosting-test`, `privacy-test`). A step that adds TypeScript outside them (`functions/scripts`, `apps/web/vite.config.ts`, `rules-test`, `e2e`, repo-level `scripts`) adds a tsconfig for it and lists it in the same change, or `bun run lint` fails on that file. The clock and entropy bans are member selectors, so aliasing (`const f = Date.now`) is caught; `globalThis.Date.now()` is not (the engine bans no such receiver, and typecheck isolation covers `window`).
-- Policy tests (`lint-test/`, `bun test lint-test`): feed snippets under virtual file paths to the real `eslint.config.js` (`ESLint.lintText`) and to `tsc -p` on throwaway configs that extend the package configs, and assert each forbidden construct is reported and each permitted one is not. P5's `package.json` dependency check lives there too (`lint-test/engine-deps.ts`).
+- P5. `bun run lint` fails on any `firebase*`, `@firebase/*`, `node:*`/Node I/O, `bun`, `bun:*` import, or `process`, `Buffer`, `fetch`, `setTimeout`, `performance`, `crypto`, `Bun` global in `packages/engine/src`; any `Date.now()`, `new Date()`, `Math.random()` there; any workspace import violating section 3. `packages/engine` also checks its `package.json` `dependencies` is `{"@dc/contracts"}` plus allowlisted pure libraries (`zod`).
+- P12. `onCall`/`onRequest` imported only in `functions/src/api/callable.ts`; `defineCallable` (`callable` deprecated alias) sets `region`, `serviceAccount`, `enforceAppCheck: true`, `consumeAppCheckToken: false`, per-callable `runtime` options; implements LLD 5 section 4.2 pipeline (`allow` explicit principal kinds, no default; `limits`; `gameIdOf`; strict `output`; `sv` stamp; typed logging, no body). Every callable enforces App Check (A1, LLD 5 API1).
+- P21. `functions/src/store/**` imports no Auth/FCM/identity/notify and uses no `fetch`/`Math.random` (ST2); `functions/src/notify/**` uses no `Date.now()`/`new Date()` (T3); `functions/src/notify/sweep.ts` imports neither Engine nor Store except `listWaitingOn`/`runCommand` from store index (T1; `allowImportNames`, probed against `../store`, `../store/index.js`, `@dc/engine/sub`). ST2/T3 tests in LLDs 3/6. Store/sweep blocks re-include `FN_IMPORT_PATTERNS`, `FN_IMPORT_PATHS`, `FN_GLOBALS` (flat config replaces rule options), keeping P12/P7. `lint-test/` fixtures assert `onCall`, `bun:*`, `Bun` violations in Store file/`sweep.ts` reported and blocks fire/stay quiet.
+- P7 (lint half). No `Bun`/`bun`/`bun:*` in shipped code (`packages/*/src`, `functions/src`, `apps/web/src`); `bun:test` only in `*.test.ts`, `functions/test-integration`, `rules-test`; build/ops scripts (`functions/scripts`, `scripts`) may use `Bun.*`; `api/callable.ts` exempt only from P12 import ban, not Bun ban.
+- Warnings are errors (`--max-warnings 0`; unused `eslint-disable` warns). Type-aware: `no-floating-promises`, `no-misused-promises`, `consistent-type-imports`. `*.test.ts` exempt from import/global bans; type-aware rules apply.
+- `parserOptions.project` lists all tsconfigs (packages, functions, web incl. `apps/web/tsconfig.node.json` for `vite.config.ts`, `lint-test`, `rules-test`, `scripts`, `hosting-test`, `privacy-test`); new TS outside them (`functions/scripts`, `apps/web/vite.config.ts`, `rules-test`, `e2e`, `scripts`) needs a tsconfig listed same change. Clock/entropy member selectors catch aliases (`const f = Date.now`), not `globalThis.Date.now()` (typecheck isolation covers `window`).
+- Policy tests (`bun test lint-test`): virtual snippets to real `eslint.config.js`/`tsc -p`; forbidden reported, permitted not; P5 dependency check `lint-test/engine-deps.ts`.
 
-**TypeScript.** One strict base, per-package `lib` and `types` so the compiler also enforces isolation (an engine file that touches `process` or `setTimeout` fails typecheck, not only lint).
+**TypeScript.** One strict base, per-package `lib`/`types` so the compiler also enforces isolation (engine `process`/`setTimeout` fails typecheck, not only lint).
 
 ```jsonc
 // tsconfig.base.json
-{ "compilerOptions": {
-    "target": "ES2023", "module": "ESNext", "moduleResolution": "Bundler",
-    "strict": true, "noUncheckedIndexedAccess": true, "exactOptionalPropertyTypes": true,
-    "noImplicitOverride": true, "noFallthroughCasesInSwitch": true,
-    "verbatimModuleSyntax": true, "isolatedModules": true, "skipLibCheck": true,
-    "noEmit": true, "resolveJsonModule": true } }
+{"compilerOptions":{"target":"ES2023","module":"ESNext","moduleResolution":"Bundler","strict":true,"noUncheckedIndexedAccess":true,"exactOptionalPropertyTypes":true,"noImplicitOverride":true,"noFallthroughCasesInSwitch":true,"verbatimModuleSyntax":true,"isolatedModules":true,"skipLibCheck":true,"noEmit":true,"resolveJsonModule":true}}
 ```
 
-| Package | `lib` | `types` | Notes |
+|Package|`lib`|`types`|Notes|
 |---|---|---|---|
-| `packages/engine`, `packages/contracts` | `["ES2023"]` | `[]` | No DOM, no Node: `process`, `Buffer`, `setTimeout`, `fetch` do not exist |
-| `functions` | `["ES2023"]` | `["node"]` | `@types/node` on the 22 line matches the runtime |
-| `apps/web` | `["ES2023","DOM","DOM.Iterable"]` | `[]` now, `["vite/client"]` once #14 installs Vite | `jsx: react-jsx` |
-| tests | per package | adds `["bun"]` | `tsconfig.test.json` per package extends the package config, includes `**/*.test.ts` and `test-integration`; the main config excludes them so `bun-types` cannot leak into shipped code |
+|`packages/engine`, `packages/contracts`|`["ES2023"]`|`[]`|No DOM/Node (`process`, `Buffer`, `setTimeout`, `fetch` absent)|
+|`functions`|`["ES2023"]`|`["node"]`|`@types/node` 22 line|
+|`apps/web`|`["ES2023","DOM","DOM.Iterable"]`|`[]`|`jsx: react-jsx`|
+|tests|per package|adds `["bun"]`|`tsconfig.test.json` extends package config, includes `**/*.test.ts` + `test-integration`; main config excludes them so `bun-types` cannot leak into shipped code|
 
-- P8. `bun run typecheck` runs `tsc --noEmit` for each package config and each test config, plus `lint-test/tsconfig.json` (the policy suite is typechecked and linted like everything else). A test config needs at least one input, so each package carries a small `src/index.test.ts` smoke test until it has real tests. A CI step asserts `git diff --exit-code` after `bun install --frozen-lockfile`, `lint`, and `build:functions` so no generated file is silently out of date.
+- P8. `bun run typecheck` runs `tsc --noEmit` for every package/test config plus `lint-test/tsconfig.json`. Each test config needs an input, so packages carry `src/index.test.ts` smoke tests until real tests exist. CI asserts `git diff --exit-code` after `bun install --frozen-lockfile`, `lint`, `build:functions`.
 
 ## 6. Test pyramid and emulator setup
 
-| Level | Command | Runs where | Gate |
+|Level|Command|Runs where|Gate|
 |---|---|---|---|
-| Engine unit and property (fast-check; E1 to E18, V2 to V5) | `bun test packages` (in `bun run test`) | Bun | every PR |
-| Projector privacy (oracle, non-interference, 14 mutants; in `bun run test`, not `test:changed`) | `bun run test:privacy` | Bun | slice/PR and the conditional step check; the random arm at release (8.5) |
-| Functions unit | `bun test functions/src` (in `bun run test`) | Bun | every PR |
-| Functions build scripts (`build`, `check-bundle`; fixtures and a fake `npm`) | `bun test functions/scripts` (in `bun run test`) | Bun | every PR |
-| Lint and compiler policy | `bun test lint-test` (in `bun run test` and `test:policy`) | Bun | every PR |
-| Web unit (happy-dom, Testing Library) | `bun run test:web` | Bun, separate process so `happy-dom` globals never reach engine or functions tests | every PR |
-| Rules | `bun run test:rules` | Firestore emulator (needs Java; developed on a newer JDK, CI pins temurin 21). `rules-test/store.rules.test.ts` runs the LLD 3 section 3.3 matrix (`rules-test/matrix.ts`, 1595 cases and a case-count guard) against `firestore.rules` read from disk | every PR |
-| Function integration | `bun run test:integration`; CI runs `bun run test:integration:logs`, which wraps it in the P19 log-sentinel harness | Auth + Firestore + Functions emulators, **Node bundle** (Firestore needs Java; the store suites in `functions/test-integration/store/` drive the Store through the emulator-only `storeHarness`, against the deployed rules and indexes; their fixtures are seeded inside the suite by `scripts/seed.ts`) | every PR |
-| Hosting config (headers, cache, SPA rewrite, `/__/`) | `bun run test:hosting` | Hosting emulator serving an `--mode emulator` build of `apps/web/dist` (overwrites that directory, so it runs in the `emulator` job, never after a `build:web` in the same job) | every PR (`emulator`, #16) |
-| Web build and size (`vite build` per mode, App Check token guard, `check-web-size`) | `bun test scripts` (in `bun run test`) | Bun, runs `vite build` into temp dirs | every PR |
-| Step gate (affected unit/script tests plus fs-reading policies) | `BASE=<sha> bun run gate:step` | Bun | every step of a batch run; not the full suite; conditional checks stay plan-driven |
-| Slice/PR gate (full suite, emulator suites and builds) | `bun run gate:pr` | Bun plus the emulators, Playwright and the builds | once per slice/PR, after the cross-step review |
-| Release deep privacy (the random arm the other gates skip) | `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy` | Bun | before a release tag (M9 step 9.5); not CI |
-| Persistent integration harness (step-level integration files) | `bun run emulators:start`, `bun scripts/emulators.ts exec -- bun test ...`, `bun run emulators:stop` | Auth + Firestore + Functions emulators, one process across the slice | integration-facing steps; `test:integration:logs` is the isolated slice gate |
-| End to end (Playwright, chromium: desktop 1280 and Pixel 7) | `bun run test:e2e` (`E2E_SHARD=<i>/3` in CI) | Auth + Firestore + Functions emulators, `vite preview` of a `--mode emulator` build (`apps/web/.env.emulator`) | every PR (`e2e` matrix job, 3 shards) |
-| Post-deploy smoke | `bun scripts/smoke.ts` | Real staging or prod | after each deploy |
+|Engine unit/property (fast-check; E1-E18, V2-V5)|`bun test packages` (in `bun run test`)|Bun|every PR|
+|Projector privacy (oracle, non-interference, 14 mutants; in `bun run test`, not `test:changed`)|`bun run test:privacy`|Bun|slice/PR, conditional step check; release random arm (8.5)|
+|Functions unit|`bun test functions/src` (in `bun run test`)|Bun|every PR|
+|Functions build scripts (`build`, `check-bundle`; fixtures, fake `npm`)|`bun test functions/scripts` (in `bun run test`)|Bun|every PR|
+|Lint/compiler policy|`bun test lint-test` (in `bun run test`, `test:policy`)|Bun|every PR|
+|Web unit (happy-dom, Testing Library)|`bun run test:web`|Bun, separate process (`happy-dom` globals isolated)|every PR|
+|Rules|`bun run test:rules`|Firestore emulator (Java; CI temurin 21). `rules-test/store.rules.test.ts`: LLD 3 section 3.3 matrix (`matrix.ts`, 1595 cases + count guard) against `firestore.rules` from disk|every PR|
+|Function integration|`bun run test:integration`; CI `test:integration:logs` (P19 sentinel harness)|Auth+Firestore+Functions emulators, **Node bundle** (Java; `functions/test-integration/store/` uses emulator-only `storeHarness` against deployed rules/indexes; seeded in-suite by `scripts/seed.ts`)|every PR|
+|Hosting config (headers, cache, SPA rewrite, `/__/`)|`bun run test:hosting`|Hosting emulator serving `--mode emulator` build of `apps/web/dist` (overwrites it; `emulator` job only, never after `build:web`)|every PR (`emulator`)|
+|Web build/size (`vite build` per mode, App Check token guard, `check-web-size`)|`bun test scripts` (in `bun run test`)|Bun, `vite build` into temp dirs|every PR|
+|Step gate (affected unit/script tests + fs-reading policies)|`BASE=<sha> bun run gate:step`|Bun|every step of batch run; not full suite; conditional checks plan-driven|
+|Slice/PR gate (full suite, emulator suites, builds)|`bun run gate:pr`|Bun + emulators, Playwright, builds|once per slice/PR after cross-step review|
+|Release deep privacy (random arm)|`FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy`|Bun|before release tag (M9 step 9.5); not CI|
+|Persistent integration harness|`bun run emulators:start`, `bun scripts/emulators.ts exec -- bun test ...`, `bun run emulators:stop`|Auth+Firestore+Functions emulators, one process across slice|integration-facing steps; `test:integration:logs` isolated slice gate|
+|End to end (Playwright chromium: desktop 1280, Pixel 7)|`bun run test:e2e` (`E2E_SHARD=<i>/3` CI)|Auth+Firestore+Functions emulators, `vite preview` of `--mode emulator` build (`apps/web/.env.emulator`)|every PR (`e2e` matrix, 3 shards)|
+|Post-deploy smoke|`bun scripts/smoke.ts`|Real staging/prod|after each deploy|
 
-- P9. Integration and e2e suites run against `functions/dist/index.cjs` through the Functions emulator, never against `functions/src` imported under Bun. `test:integration` rebuilds the bundle first, and the bundle itself is proven to load under Node with Bun off `PATH` by a `verify` step right after `build:functions` (`scripts/check-bundle-no-bun.sh`, P7). The emulator process in `emulator` still runs with Bun on `PATH` (the test runner is Bun); the bundle load under a Bun-free `PATH` is the control. This is the control for the "Bun-built functions deployed to Node" risk in tech-stack section 10.
-- P10. Rules suites cover every denial in tech-stack section 5 (aggregate, drafts, outbox, events, idem, `joinIdem`, `roomCodes`, `pushSubs`, another player's view, `views/spectator` when `enabled` is false) and fail if any of them reads or writes successfully. A CI step lists the collections named in `firestore.rules` and the suites fail if one has no denial test: `scripts/rules-coverage.test.ts`, in `bun run test` (the verify job), fails naming any collection that `firestore.rules`, the LLD 3 section 2.1 map or tech-stack section 5 names and the matrix does not exercise, and the emulator suite's case-count guard fails if a matrix row or principal is skipped.
-- P11. Tests use deterministic seeds: engine property tests take `FC_SEED` from the environment and print it on failure, so a CI failure is reproducible locally.
-- Emulator specifics. The Firestore emulator needs Java 21 (`actions/setup-java`, temurin); emulator binaries are cached at `~/.cache/firebase/emulators`. Integration tests connect with `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST` (set by `emulators:exec`). The Functions emulator runs with `skipTokenVerification`: it does not verify an App Check token, but with `enforceAppCheck: true` it still rejects (`unauthenticated`) a request that carries no `X-Firebase-AppCheck` header (found in issue #12; the emulator is not blind to enforcement, only to token validity). Integration tests therefore attach a well-formed unsigned token through the SDK's `CustomProvider`, and so does the web app's `--mode emulator` build (#48, LLD 7 section 3.1). The suite cannot prove real enforcement (a forged or expired token is accepted); that is covered by P12 plus the post-deploy smoke test (a call with no App Check token must be rejected).
-- Integration tests are Bun-run `bun:test` files that call the callables over HTTP with the Firebase JS SDK (`connectFunctionsEmulator`), so the real request path (callable protocol, auth context, custom-token rejoin) is exercised. Seeding uses the Admin SDK against the emulator.
-- Clock and randomness in integration: functions read `now` from a single `clock()` in `functions/src` that tests can set through an env var honored only when `FUNCTIONS_EMULATOR === "true"`. **Store integration:** the store suites reach `runCommand` and `load` through the emulator-only `storeHarness` callable (`functions/src/harness/store.ts`, listed in `exports.emulator.json`, `undefined` and so absent outside the emulator, re-gated in its handler), which takes a per-request `now`, per-attempt `seeds`, `faults` and the actor, and reports `attempts`, the distinct documents written and every attempt's seed (LLD 3 section 10.1). Its runtime shape is `RT.harness` (the command shape with a 300 s timeout, room for 8 attempts of ABORTED backoff). It deploys nothing; `check-bundle` proves it is not in the deployed export list. Both emulator-only exports run through `defineCallable` and carry `{v: CONTRACT_V}` on every request.
+- P9. Integration/e2e run against `functions/dist/index.cjs` through Functions emulator, never `functions/src` under Bun. `test:integration` rebuilds bundle; `verify` runs `scripts/check-bundle-no-bun.sh` (P7) after `build:functions` to prove Node load without Bun; `emulator` process still has Bun (test runner).
+- P10. Rules suites cover every tech-stack section 5 denial (aggregate, drafts, outbox, events, idem, `joinIdem`, `roomCodes`, `pushSubs`, another player's view, `views/spectator` when `enabled` false) and fail if any reads/writes. `scripts/rules-coverage.test.ts` (`bun run test`, verify job) lists `firestore.rules` collections and fails naming any collection in `firestore.rules`, LLD 3 section 2.1 map or tech-stack section 5 the matrix misses; case-count guard fails skipped rows/principals.
+- P11. Tests use deterministic seeds: engine property tests read `FC_SEED` from env and print it on failure.
+- Emulator specifics: Firestore needs Java 21 (`actions/setup-java`, temurin); binaries cache `~/.cache/firebase/emulators`; integration uses `FIRESTORE_EMULATOR_HOST`/`FIREBASE_AUTH_EMULATOR_HOST` (set by `emulators:exec`). Functions emulator `skipTokenVerification`: no token validity check, but with `enforceAppCheck: true` still rejects `unauthenticated` without `X-Firebase-AppCheck` header; integration and web `--mode emulator` attach unsigned well-formed token via SDK `CustomProvider` (LLD 7 section 3.1). Real enforcement (forged/expired rejected) covered by P12 + post-deploy smoke (tokenless rejected).
+- Integration tests: Bun `bun:test` callables over HTTP via Firebase JS SDK (`connectFunctionsEmulator`), exercising callable protocol/auth context/custom-token rejoin; Admin SDK seeds emulator.
+- Clock/randomness: functions read `now` from one `clock()` in `functions/src`, tests set env var honored only when `FUNCTIONS_EMULATOR === "true"`. **Store integration:** suites reach `runCommand`/`load` via emulator-only `storeHarness` (`functions/src/harness/store.ts`, in `exports.emulator.json`, `undefined`/absent outside emulator, re-gated in handler), taking per-request `now`, per-attempt `seeds`, `faults`, actor; reporting `attempts`, distinct written docs, every attempt seed (LLD 3 section 10.1). Runtime shape `RT.harness` (command shape, 300 s timeout, 8 ABORTED-backoff attempts); deploys nothing (`check-bundle` proves not deployed). Both emulator-only exports use `defineCallable`, carry `{v: CONTRACT_V}` on every request.
 
 ## 7. Secrets and configuration
 
-| Kind | Where | Examples |
+|Kind|Where|Examples|
 |---|---|---|
-| Public client config | Committed `apps/web/.env.staging`, `.env.production`, `.env.emulator` (Vite's own `.env.[mode]` names in the default `envDir`, the web workspace root), loaded by `vite build --mode <mode>`. `*.local` env files are gitignored and never used by CI | Firebase web config, reCAPTCHA Enterprise site key, functions region, `VITE_APP_ENV`. The web API key is public (it ships in the bundle) and is restricted to the six client services by `provision-staging.sh apikey` (V15); no HTTP-referrer restriction |
-| Function parameters (non-secret) | `defineString`/`defineInt`/`defineBoolean` params with committed `functions/.env.deepcuts-staging`, `functions/.env.deepcuts-prod`. The CLI reads `.env.<projectId>` (or `.env.<alias>`) from the functions source directory, which is `functions/dist`, so `build.ts` copies every `functions/.env*` into `dist` (section 4). Files are named by project id because CI always passes `--project <projectId>` | `REMINDER_SWEEP_CRON`, rate-limit numbers (LLD 5 7.3), `APP_ORIGIN` (per env; base of invite and rejoin URLs), `CODE_WINDOW_MS` (default 72 h), `CODE_LOOKUP_ENABLED` (kill switch, default true), `TRUSTED_HOPS` (proxy hops for IP derivation, LLD 5 7.2), `COMMAND_MIN_INSTANCES` (0 staging, 1 prod) |
-| Secrets | Secret Manager via `defineSecret`, bound per function that needs it | `RATE_LIMIT_HASH_SALT` (IP hashing for counters, R2/A4), `LOG_HASH_SALT` (the id hash in logs), `SEAT_DERIVATION_KEY` (32 random bytes, stored canonical base64 as text — 44 chars with one `=`; code trims a trailing newline, decodes it and requires exactly 32 bytes; derives seat secrets, LLD 4; rotating it invalidates every outstanding rejoin link, so it is rotated only deliberately; the first deploy after #42 needs it to exist, V11) |
-| CI credentials | None stored. GitHub OIDC to Workload Identity Federation (P3) | Repository variables hold only the provider and service account names: `WIF_PROVIDER_STAGING`, `DEPLOYER_SA_STAGING` (set; prod equivalents in M9). GitHub environments: `staging` (exists, holds `APPCHECK_DEBUG_TOKEN`), `production` (M9) |
-| App Check debug tokens | GitHub environment secrets (`staging`, `production`) | `APPCHECK_DEBUG_TOKEN` used by `scripts/smoke.ts`; the preview job's web build step exposes the `staging` value to Vite as `VITE_APPCHECK_DEBUG_TOKEN` (step `env`, never an env file) |
+|Public client config|Committed `apps/web/.env.staging`, `.env.production`, `.env.emulator` (Vite `.env.[mode]` in default `envDir`, web workspace root), loaded by `vite build --mode <mode>`. `*.local` gitignored, never used by CI|Firebase web config, reCAPTCHA Enterprise site key, functions region, `VITE_APP_ENV`. Web API key public (ships in bundle), restricted to six services by `provision-staging.sh apikey` (V15); no HTTP-referrer restriction|
+|Function params (non-secret)|`defineString`/`defineInt`/`defineBoolean` with committed `functions/.env.deepcuts-staging`, `functions/.env.deepcuts-prod`. CLI reads `.env.<projectId>` (or `.env.<alias>`) from `functions/dist`, so `build.ts` copies every `functions/.env*` to `dist` (section 4); named by project id because CI passes `--project <projectId>`|`REMINDER_SWEEP_CRON`, rate-limit numbers (LLD 5 7.3), `APP_ORIGIN` (per env; invite/rejoin URL base), `CODE_WINDOW_MS` (default 72 h), `CODE_LOOKUP_ENABLED` (kill switch, default true), `TRUSTED_HOPS` (proxy hops for IP derivation, LLD 5 7.2), `COMMAND_MIN_INSTANCES` (0 staging, 1 prod)|
+|Secrets|Secret Manager via `defineSecret`, bound per function|`RATE_LIMIT_HASH_SALT` (IP hashing for counters, R2/A4), `LOG_HASH_SALT` (id hash in logs), `SEAT_DERIVATION_KEY` (32 random bytes, canonical base64 text: 44 chars, one `=`; code trims newline, decodes, requires 32 bytes; derives seat secrets, LLD 4; rotation invalidates every rejoin link; first deploy after #42 needs it, V11)|
+|CI credentials|None stored; GitHub OIDC to Workload Identity Federation (P3)|Variables only provider/SA names: `WIF_PROVIDER_STAGING`, `DEPLOYER_SA_STAGING` (prod equivalents M9). GitHub environments: `staging` (exists, holds `APPCHECK_DEBUG_TOKEN`), `production` (M9)|
+|App Check debug tokens|GitHub environment secrets (`staging`, `production`)|`APPCHECK_DEBUG_TOKEN` used by `scripts/smoke.ts`; preview job web build exposes `staging` value to Vite as `VITE_APPCHECK_DEBUG_TOKEN` (step `env`, never env file)|
 
-- P13. No secret value is committed. CI runs `betterleaks` 1.10.1 (config `.betterleaks.toml`) on every PR, in `verify`, over the **source tree only** (`git ls-files --cached --others --exclude-standard`, `scripts/scan-secrets.ts`), never over build output: `apps/web/dist` legitimately holds the public web config inlined in the bundle, which the allowlist (the one source env file) does not cover. The binary is installed by `scripts/install-betterleaks.sh`, which pins the version and verifies the release asset's sha256; a mismatch installs nothing and fails the job; Secret Manager secrets are created out of band (`gcloud secrets create`); `fn-runtime` is the only identity that can read a value, while `ci-deployer` reads each secret's metadata (`roles/secretmanager.viewer`) so a deploy can bind it. Firebase web config and reCAPTCHA site keys are public by design and are the only credential-shaped values in the repo. **Emulator-only secrets:** the Functions emulator reads `.secret.local` from its source directory, `functions/dist`, so `test:integration` runs `bun scripts/write-emulator-secrets.ts` after `build:functions` to write obvious dummies for `RATE_LIMIT_HASH_SALT`, `LOG_HASH_SALT` and `SEAT_DERIVATION_KEY` (base64 of 32 obvious bytes; never a real value). The file is listed in `.gitignore`, excluded by the functions `ignore` list in `firebase.json`, and removed by every `build:functions`; secrets are still created out of band, bound per function and read at call time only. `command` spends `cmd_uid`/`draft_uid`/`vote_uid` in the emulator suite, which proves the emulator resolves these salts from the file, and `joinGame` reads `SEAT_DERIVATION_KEY` from the same file (decoded, required to be 32 bytes).
-- P14. Staging and prod secrets are distinct values. Function code has no `if (project === ...)` branches; behavior differences come only from params.
-- Preview builds are public URLs on the staging project, so they embed the staging App Check debug token via `VITE_APPCHECK_DEBUG_TOKEN`. Only the preview build sets it; the `deploy-staging` live build and every prod build leave it unset and rely on reCAPTCHA Enterprise. Staging data is disposable and the token is rotatable; this is accepted (see Open questions).
+- P13. No secret value committed. CI `verify` runs `betterleaks` 1.10.1 (`.betterleaks.toml`) on every PR over **source tree only** (`git ls-files --cached --others --exclude-standard`, `scripts/scan-secrets.ts`), never build output (`apps/web/dist` legitimately inlines public config, outside allowlist). `scripts/install-betterleaks.sh` pins version, verifies asset sha256 (mismatch installs nothing, fails job). Secret Manager secrets created out of band (`gcloud secrets create`); `fn-runtime` only value reader; `ci-deployer` reads metadata (`roles/secretmanager.viewer`) to bind. Firebase web config/reCAPTCHA site keys are public by design, only credential-shaped repo values. **Emulator-only secrets:** emulator reads `.secret.local` from `functions/dist`; `test:integration` runs `bun scripts/write-emulator-secrets.ts` after `build:functions` writing obvious dummies for `RATE_LIMIT_HASH_SALT`, `LOG_HASH_SALT`, `SEAT_DERIVATION_KEY` (base64 of 32 obvious bytes). File `.gitignore`d, excluded by `firebase.json` functions `ignore`, removed by every `build:functions`; real secrets out-of-band, bound per function, read at call time. `command` spends `cmd_uid`/`draft_uid`/`vote_uid` in emulator suite; `joinGame` reads `SEAT_DERIVATION_KEY` (decoded, 32 bytes).
+- P14. Staging/prod secrets distinct. Function code has no `if (project === ...)` branches; differences only from params.
+- Preview builds are public staging URLs, embedding staging debug token via `VITE_APPCHECK_DEBUG_TOKEN`; only preview build sets it (`deploy-staging` live and prod builds leave unset, use reCAPTCHA Enterprise). Staging disposable, token rotatable; accepted (Open questions).
 
 ## 8. CI/CD (GitHub Actions)
 
-One workflow, `.github/workflows/ci.yml`. Pull requests from forks run `verify`, `emulator` and `e2e` only (no secrets, no preview).
+One workflow `.github/workflows/ci.yml`; fork PRs run `verify`, `emulator`, `e2e` only (no secrets, no preview).
 
-| Trigger | Jobs |
+|Trigger|Jobs|
 |---|---|
-| `pull_request` | `verify`, `emulator`, `e2e`, then `preview` (same-repo PRs only) |
-| push to `main` | `verify`, `emulator`, `e2e`, then `deploy-staging` |
-| push tag `v*.*.*` | `verify`, `emulator`, `e2e`, `check-tag`, then `deploy-prod` (environment `production`, required reviewer) |
-| `workflow_dispatch` with input `ref` (an existing release tag, e.g. `v1.4.2`) | Rollback or redeploy: same as a tag push, built from that tag: `verify`, `emulator`, `e2e`, `check-tag`, then `deploy-prod` behind the same `production` approval |
+|`pull_request`|`verify`, `emulator`, `e2e`, then `preview` (same-repo only)|
+|push to `main`|`verify`, `emulator`, `e2e`, then `deploy-staging`|
+|push tag `v*.*.*`|`verify`, `emulator`, `e2e`, `check-tag`, then `deploy-prod` (environment `production`, required reviewer)|
+|`workflow_dispatch` input `ref` (existing release tag, e.g. `v1.4.2`)|Rollback/redeploy from that tag: same as tag push|
 
-The workflow is `.github/workflows/ci.yml`; this section states the design and `scripts/ci-policy.test.ts` asserts it over the parsed YAML on every PR, with `actionlint` (pinned in the README) for syntax. The shape:
+`scripts/ci-policy.test.ts` asserts this over parsed YAML on every PR; `actionlint` (pinned in README) checks syntax.
 
-- Workflow level: triggers as in the table; `env.DEPLOY_REF` is `refs/tags/<inputs.ref>` for a dispatch, `github.sha` for a push to a branch (so `deploy-staging` builds the commit `verify`, `emulator` and `e2e` ran on even if `main` has moved since), and `github.ref` otherwise (a pushed tag, the pull request merge ref), and **every** checkout uses it; `concurrency.group: ci-${{ inputs.ref || github.ref }}` with `cancel-in-progress` true only for `pull_request`. With `cancel-in-progress: false`, GitHub still replaces a *pending* run in the same group with a newer one, so under a burst of pushes to `main` an intermediate commit may get no CI result at all; the deploy still converges on the latest commit, which is accepted; `permissions: { contents: read }`; every job on `ubuntu-24.04`.
-- `verify`: checkout, setup-bun (`.bun-version`), setup-node 22, `bun install --frozen-lockfile`, install and run the secret scan (P13, before anything is built), `bun run lint`, `bun run typecheck`, `bun run test` (**not** the old sketch line `bun test packages functions/src`: `bun run test` also runs `functions/scripts`, `scripts`, `lint-test` and `privacy-test`), `bun run test:compat` (regenerate every `CALLABLES` schema and compare it with `packages/contracts/compat/v{CONTRACT_V}.json`; a violation needs a `CONTRACT_V` bump and an adapter, never a snapshot edit), `bun run test:web`, `bun run build:functions`, `scripts/check-bundle-no-bun.sh` (P7), `bun run build:web`, `bun scripts/check-web-size.ts`, `bun run fixtures:views` (re-export the committed view fixtures so a stale one shows up), `git diff --exit-code` (P8, last, so it sees what every earlier step wrote; it is also the second half of the compat gate's read-only proof). No web artifact is uploaded: nothing downstream consumed it, and deploy rebuilds from the same commit.
-- `emulator`: setup-java temurin 21, the `~/.cache/firebase/emulators` cache keyed on `bun.lock`, `bun run test:rules`, `bun run test:integration:logs` (P19), and `bun run test:hosting`.
-- `e2e`: matrix `shard: [1, 2, 3]` with `fail-fast: false`, one runner and its own emulators per shard. Each shard sets up Bun, Node 22, Java 21 and the emulator cache keyed on `bun.lock`, installs with `--frozen-lockfile`, runs `bunx playwright install --with-deps chromium`, then `bun run test:e2e` with `E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}`; on failure only it uploads `playwright-report/` and `test-results/` under the per-shard name `playwright-report-${{ matrix.shard }}` (7 days). Specs that pin their own viewport run in their matching project only (`onlyInProject`), so a phone-pinned test is not repeated in the desktop project and vice versa.
-- `preview`: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`, `needs: [verify, emulator, e2e]`, `environment: staging`, permissions `contents: read`, `id-token: write`, `pull-requests: write`. Builds with `bun run build:web` where **only that step** carries `VITE_APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}`, authenticates with `google-github-actions/auth` (`vars.WIF_PROVIDER_STAGING`, `vars.DEPLOYER_SA_STAGING`), runs `bunx firebase hosting:channel:deploy pr-<n> --project deepcuts-staging --expires 7d --non-interactive --json`, reads the URL from the JSON, and upserts one PR comment (marker `<!-- dc-preview -->`, `gh api` with the workflow token) so a new push updates it instead of adding another.
-- `deploy-staging`: `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`, `needs: [verify, emulator, e2e]`, `environment: staging`, job `concurrency: deploy-staging` (never cancels, so two staging deploys cannot interleave), permissions `contents: read`, `id-token: write`. Steps in P16 order, each its own step: `build:functions`, `build:web`, `bunx firebase deploy --only firestore --project deepcuts-staging --non-interactive`, `bun scripts/wait-indexes.ts --project deepcuts-staging --timeout-min 30`, the P15 deletion guard (`gcloud functions list` compared with `functions/exports.json`), `--only functions --force` (the retry-enabled triggers need the force), `--only hosting`, `bun scripts/ops-apply.ts --project deepcuts-staging`, then `bun scripts/smoke.ts --project deepcuts-staging` with `APPCHECK_DEBUG_TOKEN` from the environment secret and `SMOKE_IDENTITY_SIGNER` from `vars.SMOKE_IDENTITY_SIGNER_STAGING` (empty or unset keeps the identity probe on its skip line). The `ops-apply` step does nothing on a project in which every declared metric, the dashboard and every policy already exist.
-- `check-tag`: for a tag push or a dispatch, `needs: [verify, emulator, e2e]`; a step asserts `$DEPLOY_REF` matches `^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$`, then a `fetch-depth: 0` checkout asserts `git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main` (P17). Real, and covered by the policy test; its live run waits for the first tag.
-- `deploy-prod`: a **guarded stub** until M9: `if: false`, `needs: [check-tag]`, no environment, no `id-token`, no cloud step, so nothing can reach the `production` environment before the M9 wiring exists. M9 removes the guard and adds the approval gate, the prod WIF variables and the same steps as `deploy-staging` (including `wait-indexes`) with `--project deepcuts-prod`, `--mode production` and a job `concurrency: { group: deploy-prod, cancel-in-progress: false }`. `actionlint` flags a constant `if: false`; `.github/actionlint.yaml` ignores exactly that message for this file.
+- Workflow: triggers above; `env.DEPLOY_REF` = `refs/tags/<inputs.ref>` for dispatch, `github.sha` for branch push, `github.ref` otherwise; every checkout uses it. `concurrency.group: ci-${{ inputs.ref || github.ref }}`, `cancel-in-progress` true only for `pull_request`. `permissions: { contents: read }`; jobs on `ubuntu-24.04`.
+- `verify`: checkout, setup-bun (`.bun-version`), setup-node 22, `bun install --frozen-lockfile`, secret scan (P13, before build), `bun run lint`, `bun run typecheck`, `bun run test`, `bun run test:compat` (regenerate every `CALLABLES` schema, compare `packages/contracts/compat/v{CONTRACT_V}.json`; violation needs `CONTRACT_V` bump + adapter, never snapshot edit), `bun run test:web`, `bun run build:functions`, `scripts/check-bundle-no-bun.sh` (P7), `bun run build:web`, `bun scripts/check-web-size.ts`, `bun run fixtures:views` (re-export committed fixtures), `git diff --exit-code` (P8, last; compat read-only proof). No web artifact uploaded.
+- `emulator`: setup-java temurin 21, cache `~/.cache/firebase/emulators` keyed on `bun.lock`, `bun run test:rules`, `bun run test:integration:logs` (P19), `bun run test:hosting`.
+- `e2e`: matrix `shard: [1, 2, 3]`, `fail-fast: false`; per shard Bun, Node 22, Java 21, emulator cache on `bun.lock`, `bun install --frozen-lockfile`, `bunx playwright install --with-deps chromium`, `bun run test:e2e` with `E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}`; on failure only uploads `playwright-report/` + `test-results/` as `playwright-report-${{ matrix.shard }}` (7 days). Viewport-pinned specs use `onlyInProject`.
+- `preview`: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`, `needs: [verify, emulator, e2e]`, `environment: staging`, permissions `contents: read`, `id-token: write`, `pull-requests: write`; `bun run build:web` with `VITE_APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}` on **only that step**; `google-github-actions/auth` (`vars.WIF_PROVIDER_STAGING`, `vars.DEPLOYER_SA_STAGING`); `bunx firebase hosting:channel:deploy pr-<n> --project deepcuts-staging --expires 7d --non-interactive --json`; reads URL from JSON; upserts one PR comment (marker `<!-- dc-preview -->`, `gh api` workflow token).
+- `deploy-staging`: `if: github.event_name == 'push' && github.ref == 'refs/heads/main'`, `needs: [verify, emulator, e2e]`, `environment: staging`, concurrency `deploy-staging` (never cancels), permissions `contents: read`, `id-token: write`. Steps in P16 order, each own step: `build:functions`, `build:web`, `bunx firebase deploy --only firestore --project deepcuts-staging --non-interactive`, `bun scripts/wait-indexes.ts --project deepcuts-staging --timeout-min 30`, P15 deletion guard (`gcloud functions list` vs `functions/exports.json`), `--only functions --force`, `--only hosting`, `bun scripts/ops-apply.ts --project deepcuts-staging`, `bun scripts/smoke.ts --project deepcuts-staging` with `APPCHECK_DEBUG_TOKEN` (env secret) and `SMOKE_IDENTITY_SIGNER` from `vars.SMOKE_IDENTITY_SIGNER_STAGING` (unset/empty skips identity probe).
+- `check-tag`: tag push/dispatch, `needs: [verify, emulator, e2e]`; asserts `$DEPLOY_REF` matches `^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$`, then `fetch-depth: 0` checkout asserts `git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main` (P17). Covered by policy test; live run waits for first tag.
+- `deploy-prod`: stub until M9 (`if: false`, `needs: [check-tag]`, no environment/`id-token`/cloud step). M9 removes guard, adds approval, prod WIF variables, steps same as `deploy-staging` (including `wait-indexes`) with `--project deepcuts-prod`, `--mode production`, concurrency `{ group: deploy-prod, cancel-in-progress: false }`. `.github/actionlint.yaml` ignores constant-`if: false` message.
 
-
-- P15. Deploys use `--non-interactive` and an explicit `--project`. Every deploy except the functions one is also force-free, so a deploy that would delete a resource fails and a human decides. The functions deploy passes `--force` because `identityOutbox` and `deletionRunner` carry `retry: true` and firebase-tools refuses to accept a new failure policy non-interactively without it; the step immediately before it lists the project's functions and fails if any is absent from `functions/exports.json`, so the force cannot delete a function silently. Removing a function remains a manual `functions:delete`.
-- P16. Deploy order is Firestore rules and indexes, then functions, then Hosting. Between the Firestore and functions steps, `scripts/wait-indexes.ts` polls `gcloud firestore indexes composite list` and `gcloud firestore fields ttls list` (every 30 s; there is no `fields list`) until every composite index is `READY` and the six TTL field configs are `ACTIVE`, and fails the deploy after its timeout (30 min) without deploying functions. A `CREATING` state is retried; `NEEDS_REPAIR`, a missing config, a non-zero `gcloud` exit or the timeout fails at once, naming the offender. The wait is its own step; it does not rely on any later step. The step after Hosting, and before the smoke test, is `scripts/ops-apply.ts` (P20).
-- P17. Prod deploys only from a tag whose commit is an ancestor of `main` and only after an approval on the `production` environment. This holds for both prod paths: a tag push and a `workflow_dispatch` rollback both go through `check-tag` (the ref must match `refs/tags/v*.*.*` and its commit must be an ancestor of `origin/main`) and the `production` environment gate. Prod is rebuilt from the tag with the same `bun.lock`, not copied from staging; the web build differs by `--mode` anyway.
-- P18. Third-party actions are pinned to a major version at minimum, and `scripts/ci-policy.test.ts` holds the oldest accepted major of each (so none runs on a deprecated Node runtime; a new action is added to that list); the workflow has `permissions: contents: read` by default and grants `id-token: write` only on `preview` and `deploy-staging` (the prod stub has none until M9). Fork pull requests cannot reach `preview` (same-repo `if`) nor the `staging` environment, so the credentials a fork run sees are none; secrets and the WIF variables appear only in those two jobs (asserted).
-- PR previews run the staging backend as it stands on `main`. A PR that changes function or contract behavior is verified by the emulator jobs, not by its preview (see Open questions).
-- Rollback: run the `ci` workflow by hand (`workflow_dispatch`, Actions tab or `gh workflow run ci -f ref=v1.4.1`) with `ref` set to the previous release tag. The workflow checks out that tag in every job, reruns `verify`, `emulator` and `e2e`, then `check-tag` and `deploy-prod` behind the same `production` approval, so functions, web, Firestore rules and indexes all return to that tag's versions. A rollback across a contract or data-shape change still has to respect the LLD 5 version policy. Data is never rolled back by CI. Staging has no dispatch path; it is rolled back by reverting on `main`.
-- Node and Bun are both pinned (`node-version: 22`, `.bun-version`); `firebase-tools` is a pinned root devDependency so CLI behavior is identical locally and in CI.
+- P15. Deploys use `--non-interactive` and explicit `--project`. Only functions uses `--force`: `identityOutbox`/`deletionRunner` (`retry: true`) require it non-interactively; prior step fails if any project function is absent from `functions/exports.json`, so force cannot silently delete. Removing a function is manual `functions:delete`.
+- P16. Deploy order: Firestore rules/indexes → functions → Hosting. Between Firestore and functions, `scripts/wait-indexes.ts` polls `gcloud firestore indexes composite list` and `gcloud firestore fields ttls list` every 30 s (no `fields list`) until composites `READY` and six TTL configs `ACTIVE`, failing after 30 min without deploying functions; `CREATING` retried, `NEEDS_REPAIR`/missing/non-zero `gcloud`/timeout fails immediately naming offender. After Hosting, before smoke: `scripts/ops-apply.ts` (P20).
+- P17. Prod deploys only from a tag whose commit is ancestor of `main`, after `production` approval. Tag push and `workflow_dispatch` rollback both pass `check-tag` (ref matches `refs/tags/v*.*.*`, commit ancestor of `origin/main`) and `production` gate. Prod rebuilt from tag with same `bun.lock`, not copied from staging; web differs by `--mode`.
+- P18. Third-party actions pinned to a major at minimum; `scripts/ci-policy.test.ts` holds oldest accepted major of each (no deprecated Node runtimes; new actions added). Workflow default `permissions: contents: read`; `id-token: write` only on `preview` and `deploy-staging` (prod stub none until M9). Fork PRs cannot reach `preview` (same-repo `if`) or `staging`; no credentials/secrets/WIF variables outside those two jobs (asserted).
+- PR previews use staging backend on `main`; behavior changes verified by emulator jobs, not preview.
+- Rollback: manual `workflow_dispatch` (`gh workflow run ci -f ref=v1.4.1`) with previous release tag; every job checks out tag, reruns `verify`, `emulator`, `e2e`, `check-tag`, `deploy-prod` behind same `production` approval; functions, web, rules/indexes revert to tag versions. Contract/data-shape rollback follows LLD 5 version policy. CI never rolls back data. Staging: revert on `main`.
+- Node/Bun pinned (`node-version: 22`, `.bun-version`); `firebase-tools` pinned root devDependency.
 
 ## 9. Observability
 
-Mirrors HLD 4.5 and tech-stack section 9; this LLD fixes the conventions.
+Mirrors HLD 4.5 and tech-stack section 9; this LLD fixes conventions.
 
-**Logger.** `functions/src/log.ts` wraps `firebase-functions/logger` and is the only logging path (lint forbids `console.*` in `functions/src`). It takes a typed field set; unknown keys are a type error and are dropped at runtime.
+**Logger.** `functions/src/log.ts` wraps `firebase-functions/logger`, the only logging path (lint forbids `console.*` in `functions/src`); typed fields, unknown keys are type errors and dropped at runtime.
 
-| Field | Meaning |
+|Field|Meaning|
 |---|---|
-| `event` | Dotted name. Store: `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision`. API (LLD 5): `api.done`, `api.detail.stripped`, `rate.limited`, `ip.unresolved`, `email.guard.error` (the blocking guard's fail-open line); and `api.error`, the log-only event `logError` writes for a non-`HttpsError` throw (it is also the entry Error Reporting groups). Identity (LLD 4): `auth.join`, `auth.rejoin`, `auth.reissue`, `auth.revoke`, `auth.purge.partial`, `seat.stamp.error` (the seat guard's failed `firstSignInAt` stamp: `gameId` and `playerId` only). Notifications (LLD 6): `notify.row.done`, `notify.dedupe`, `notify.payload_invalid`, `notify.poison`, `push.result`, `push.register`, `push.unregister`, `reminder.sweep.done`, `reminder.sweep.game_failed`, `outbox.redrive`. An event not in this list is a type error; there is no `outbox.sent` (nothing emits it; `notify.row.done` replaces it) |
-| `callable`, `principalKind` (`host`\|`seat`\|`spectator`\|`guest`\|`none`), `clientV` | API lines (LLD 5 section 9) |
-| `gameId`, `version` | Always present on game-scoped lines. `version` is the version read (and, on success, written) |
-| `commandType`, `outcome` (`ok`\|`rejected`\|`error`), `reason` (an `ErrorCode`, or the log-only codes of LLD 5 section 9) | Command and API lines |
-| `playerId` | Opaque id only (allowed; it carries no name) |
-| `latencyMs`, `attempts` | Timing and transaction attempts (retry rate = lines with `attempts > 1`) |
-| `replay` | Boolean; true when the call was served from the idempotency ledger |
-| `bucket`, `retryAfterMs` | Rate-limit lines (`rate.limited`) |
-| `rowId`, `kind` | Outbox row id (`v{n}_{i}`; carries no player data) and its event or notification kind |
-| `recipients`, `devices`, `eventToFcmMs` | Notification fan-out: recipient and device counts, and `now - row.at` at the end of the first send |
-| `result` | `sent`, `failed`, `pruned` or `invalid_argument` on `push.result` |
-| `ipHash`, `uidHash` | HMAC with `LOG_HASH_SALT`, truncated to 12 hex chars; never raw IPs |
-| `count`, `sent`, `pruned`, `failed`, `skipped`, `pages`, `listed`, `replayed`, `noop` | Notification and sweep volumes (the superset of LLD 6 section 7.2) |
+| `event` |Store: `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision`. API (LLD 5): `api.done`, `api.detail.stripped`, `rate.limited`, `ip.unresolved`, `email.guard.error` (email guard fail-open), `api.error` (log-only non-`HttpsError` throw; Error Reporting group). Identity (LLD 4): `auth.join`, `auth.rejoin`, `auth.reissue`, `auth.revoke`, `auth.purge.partial`, `seat.stamp.error` (`gameId`, `playerId` only). Notifications (LLD 6): `notify.row.done`, `notify.dedupe`, `notify.payload_invalid`, `notify.poison`, `push.result`, `push.register`, `push.unregister`, `reminder.sweep.done`, `reminder.sweep.game_failed`, `outbox.redrive`. Unlisted is a type error; no `outbox.sent` (`notify.row.done` replaces it)|
+|`callable`, `principalKind` (`host`\|`seat`\|`spectator`\|`guest`\|`none`), `clientV`|API lines (LLD 5 section 9)|
+|`gameId`, `version`|Game-scoped lines; `version` read (and written on success)|
+|`commandType`, `outcome` (`ok`\|`rejected`\|`error`), `reason` (`ErrorCode` or LLD 5 section 9 log-only codes)|Command/API lines|
+|`playerId`|Opaque id|
+|`latencyMs`, `attempts`|Timing; transaction attempts (retry rate = `attempts > 1`)|
+|`replay`|True if idempotency ledger served it|
+|`bucket`, `retryAfterMs`|`rate.limited` lines|
+|`rowId`, `kind`|Outbox row id (`v{n}_{i}`), event/notification kind|
+|`recipients`, `devices`, `eventToFcmMs`|Fan-out counts; `now - row.at` after first send|
+|`result`|`sent`, `failed`, `pruned`, `invalid_argument` on `push.result`|
+|`ipHash`, `uidHash`|HMAC `LOG_HASH_SALT`, 12 hex chars; never raw IPs|
+|`count`, `sent`, `pruned`, `failed`, `skipped`, `pages`, `listed`, `replayed`, `noop`|Notification/sweep volumes (superset of LLD 6 section 7.2)|
 
-**Forbidden in any log line, error message or `HttpsError` detail** (P19): card text and drafts; display names; emails; seat tokens, rejoin secrets or anything from a URL fragment; Firebase ID tokens and custom tokens; FCM tokens and push endpoints; raw IPs; pitch text; and anything linking a submission to its owner before the result is committed (no `cardId` paired with `playerId` for `confirmSubmission`, no `revealOrder`, no `submissionId` to owner mapping). Unhandled errors are logged as `Error` objects (so Error Reporting groups them) with the message scrubbed of request payloads.
+**Forbidden in logs, errors, `HttpsError` detail (P19):** card text/drafts; display names; emails; seat tokens/rejoin secrets/URL fragments; Firebase ID/custom tokens; FCM tokens/push endpoints; raw IPs; pitch text; pre-commit submission-owner links (no `cardId` with `playerId` for `confirmSubmission`, no `revealOrder`, no `submissionId`-owner map). Unhandled errors log as `Error` objects (Error Reporting groups) with payload-scrubbed message.
 
-- P19. `bun run test:integration:logs` (`scripts/run-integration-sentinels.ts`) runs the whole integration suite, captures everything the emulators print plus `firebase-debug.log`, and fails if a sentinel appears (`scripts/log-sentinels.ts`; it reports file and line, never the line). The sentinels come from `functions/test-integration/sentinels.test.ts` (one accepted `ping` and one rejected call, every field sentinel) and from `functions/test-integration/command.test.ts`: a scripted game with a host and three seats sends `NAME-SENTINEL-*` display names and `NAME-SENTINEL-host`, `CARD-SENTINEL-*` hand and draft text, a `STRIP-SENTINEL` unknown field, and a `CARD-SENTINEL-error` payload through a failing call, from `startGame` to `ENDED`. Proven by a mutation: a `console.log(req.data)` in `ping` fails the run. Not covered: the email (`sentinel@example.test`) and pitch sentinels through the real callables, the push-endpoint sentinels (the notification callables, M7) and the deck sentinels (M10). This is the log half of R1.
+- P19. `bun run test:integration:logs` (`scripts/run-integration-sentinels.ts`) runs integration suite, captures emulator output + `firebase-debug.log`, fails on sentinel (`scripts/log-sentinels.ts`; reports file/line, never line). Sentinels: `functions/test-integration/sentinels.test.ts` (accepted `ping`, rejected call, every field) and `functions/test-integration/command.test.ts` (`NAME-SENTINEL-*`, `NAME-SENTINEL-host`, `CARD-SENTINEL-*` hand/draft, `STRIP-SENTINEL`, `CARD-SENTINEL-error`, host + three seats, `startGame`→`ENDED`). Mutation-proven (`console.log(req.data)` in `ping` fails). Not covered: email (`sentinel@example.test`)/pitch via real callables, push endpoints (M7), deck sentinels (M10). Log half of R1.
 
-**Log-based metrics** (definitions in `ops/metrics/*.yaml`, applied idempotently by `scripts/ops-apply.ts`):
+**Log-based metrics** (`ops/metrics/*.yaml`, idempotently applied by `scripts/ops-apply.ts`):
 
-| Metric | Source | Labels |
+|Metric|Source|Labels|
 |---|---|---|
-| `dc_command_total` | counter, `event="command.done" or "command.rejected"` | `commandType`, `outcome`, `reason` |
-| `dc_command_latency_ms` | distribution of `latencyMs` on `command.done` | `commandType` |
-| `dc_txn_retry_total` | counter, `event="txn.retry"` | none |
-| `dc_push_total` | counter, `event="push.result"` | `result` (`sent`, `failed`, `pruned`, `invalid_argument`) |
-| `dc_reminder_sent_total` | distribution of `sent` on `event="reminder.sweep.done"` (Cloud Logging cannot sum a field into a counter) | none |
-| `dc_roomcode_collision_total` | counter, `event="roomcode.collision"` (LLD 3 createGame retry) | none |
-| LLD 5 metrics | `dc_api_total`, `dc_api_latency_ms`, `dc_ratelimit_total`, `dc_api_invalid_total`, `dc_client_outdated_total`, `dc_idem_replay_total`, `dc_appcheck_denied_total` | as defined in LLD 5 section 9 |
-| `dc_api_error_total` | counter, `event="api.error"`: the metric behind the function-failure alert below | none |
-| LLD 6 metrics | `dc_push_pruned_total`, `dc_push_invalid_argument_total`, `dc_reminder_push_total`, `dc_notify_dedupe_total`, `dc_notify_latency_ms`, `dc_notify_poison_total` | as defined in LLD 6 section 7.3 |
+|`dc_command_total`|counter, `event="command.done" or "command.rejected"`|`commandType`, `outcome`, `reason`|
+|`dc_command_latency_ms`|distribution of `latencyMs` on `command.done`|`commandType`|
+|`dc_txn_retry_total`|counter, `event="txn.retry"`|none|
+|`dc_push_total`|counter, `event="push.result"`|`result` (`sent`, `failed`, `pruned`, `invalid_argument`)|
+|`dc_reminder_sent_total`|distribution of `sent` on `event="reminder.sweep.done"` (Logging cannot sum field to counter)|none|
+|`dc_roomcode_collision_total`|counter, `event="roomcode.collision"` (LLD 3 createGame retry)|none|
+|LLD 5 metrics|`dc_api_total`, `dc_api_latency_ms`, `dc_ratelimit_total`, `dc_api_invalid_total`, `dc_client_outdated_total`, `dc_idem_replay_total`, `dc_appcheck_denied_total`|LLD 5 section 9|
+|`dc_api_error_total`|counter, `event="api.error"` (function-failure alert)|none|
+|LLD 6 metrics|`dc_push_pruned_total`, `dc_push_invalid_argument_total`, `dc_reminder_push_total`, `dc_notify_dedupe_total`, `dc_notify_latency_ms`, `dc_notify_poison_total`|LLD 6 section 7.3|
 
-Twenty files, one per metric: `ops/metrics/<metric id>.yaml`. Two facts about the Logging API that the tree has to respect, both found by applying it to staging: `bucketOptions` is a **top-level** field of a log-based metric (a copy inside `metricDescriptor` is rejected, and a `DISTRIBUTION` metric without it is too), and a metric built from Cloud Functions log lines reports under the **`cloud_run_revision`** monitored resource, not `global`, so every log-based-metric tile and every alert filter names that resource type (the Firestore tiles name `firestore.googleapis.com/Database`, and the instance and startup tiles `cloud_run_revision` too).
+Twenty files `ops/metrics/<metric id>.yaml`. Logging API: `bucketOptions` is **top-level** (`metricDescriptor` copy rejected; required on `DISTRIBUTION`); Cloud Functions log-derived metrics use **`cloud_run_revision`**, not `global` (Firestore tiles `firestore.googleapis.com/Database`).
 
-**Dashboard** (`ops/dashboards/main.json`, one per project, display name `dc main`, nine widgets): command rate and rejection rate by `reason`; p50/p95/p99 latency by `commandType`; transaction retry ratio; function instance count and cold starts for `command`; push sent/failed/pruned; reminders per sweep; Firestore reads/writes. No Monitoring metric counts cold starts, so that widget charts Cloud Run's container startup latency for the `command` service (`run.googleapis.com/container/startup_latencies`); instance count and Firestore reads/writes are the corresponding built-in metrics.
+**Dashboard** (`ops/dashboards/main.json`, per project, display `dc main`, nine widgets): command/rejection rate by `reason`; p50/p95/p99 latency by `commandType`; retry ratio; `command` instance count + cold starts; push sent/failed/pruned; reminders/sweep; Firestore reads/writes. Cold starts chart Cloud Run container startup latency for `command` (`run.googleapis.com/container/startup_latencies`); other tiles use built-ins.
 
-**Alert policies** (`ops/alerts/*.json`, notification channel is the owner's email; prod and staging both, staging at warning severity):
+**Alert policies** (`ops/alerts/*.json`, owner email channel; prod + staging, staging warning severity):
 
-| Alert | Condition |
+|Alert|Condition|
 |---|---|
-| `command` error rate | `outcome=error` above 2% over 10 min (rejections are not errors) |
-| `command` latency | p95 above 3 s for 15 min (cold starts alone must not fire it) |
-| Transaction contention | retry ratio above 20% for 15 min |
-| Sweep missed | no `reminder.sweep.done` for 3 h (hourly job) |
-| Push health | failed share above 50% over 1 h with at least 20 attempts |
-| Function failure | any new Error Reporting group for a function; implemented as `dc_api_error_total` above 0 for 10 min |
-| Stuck deletion | any `deletion.stuck` line (LLD 3) |
-| Store size | any `store.size.warn` line (LLD 3) |
-| Identity | `auth.revoke` retries above 5 in an hour; any `auth.purge.partial` repeating for the same game (LLD 4) |
-| Notification pipeline | any `notify.poison` or `notify.payload_invalid`; `dc_push_invalid_argument_total` above 5 in 1 h; `dc_notify_latency_ms` p95 above 60 s for 30 min; an `outbox.redrive` run processing more than 20 rows (LLD 6) |
-| API health | the LLD 5 section 9 alerts (invalid-request share, `CLIENT_OUTDATED`, `ip.unresolved`, `api.detail.stripped`, `code_ip` spike, App Check denials) |
-| Budget | thresholds in section 2 |
+|`command` error rate|`outcome=error` >2% over 10 min (rejections not errors)|
+|`command` latency|p95 >3 s for 15 min (cold starts alone must not fire)|
+|Transaction contention|retry ratio >20% for 15 min|
+|Sweep missed|no `reminder.sweep.done` for 3 h (hourly job)|
+|Push health|failed share >50% over 1 h, ≥20 attempts|
+|Function failure|any new Error Reporting group; implemented as `dc_api_error_total` >0 for 10 min|
+|Stuck deletion|any `deletion.stuck` line (LLD 3)|
+|Store size|any `store.size.warn` line (LLD 3)|
+|Identity|`auth.revoke` retries >5/h; any `auth.purge.partial` repeating for same game (LLD 4)|
+|Notification pipeline|any `notify.poison`/`notify.payload_invalid`; `dc_push_invalid_argument_total` >5 in 1 h; `dc_notify_latency_ms` p95 >60 s for 30 min; `outbox.redrive` >20 rows (LLD 6)|
+|API health|LLD 5 section 9 alerts (invalid-request share, `CLIENT_OUTDATED`, `ip.unresolved`, `api.detail.stripped`, `code_ip` spike, App Check denials)|
+|Budget|section 2 thresholds|
 
-Twenty policies, one file each in `ops/alerts/`, all on the `dc-owner` email channel. Three shapes are in use: a metric threshold, a PromQL ratio (command error rate, contention, push health, API invalid share), and a **log-matched** condition for a row worded "any `<event>` line" (`deletion.stuck`, `store.size.warn`, `auth.purge.partial`, `ip.unresolved`, `api.detail.stripped`, poison or payload-invalid notifications) — a log-matched policy alerts on the log line itself and needs no metric, and where such a row also has a number (`outbox.redrive` above 20 rows, `auth.revoke` with `attempts > 5`) that number is part of the log filter. Every file carries `userLabels.managed_by: ops-apply` and exactly one `__NOTIFICATION_CHANNEL__` placeholder, which `ops-apply` replaces with the resolved channel resource name; a log-matched policy also carries `alertStrategy.notificationRateLimit` (one notification per 5 minutes): the Monitoring reference documents that field as optional, but on staging the API requires it on the log-matched policies and rejects it on the threshold ones, so the tree sets it only where it is accepted. The Budget row belongs to Cloud Billing (V2), not to Monitoring.
+Twenty policies in `ops/alerts/`, on `dc-owner` email channel. Shapes: metric threshold; PromQL ratio (command error rate, contention, push health, API invalid share); **log-matched** for "any `<event>` line" rows (`deletion.stuck`, `store.size.warn`, `auth.purge.partial`, `ip.unresolved`, `api.detail.stripped`, poison/payload-invalid), numeric rows (`outbox.redrive` >20, `auth.revoke` `attempts > 5`) include the number in the log filter. Each file has `userLabels.managed_by: ops-apply` and one `__NOTIFICATION_CHANNEL__` placeholder replaced by channel name; log-matched policies carry `alertStrategy.notificationRateLimit` (one/5 min; required there, rejected on thresholds). Budget is Cloud Billing (V2).
 
-- P20. `ops-apply` is idempotent and runs on every staging and prod deploy: its own step, after `--only hosting` and before `scripts/smoke.ts` in `deploy-staging` (prod gets the same step in M9). A metric, the dashboard or an alert policy present in `ops/` but absent in the project after the run fails the deploy, naming it, and so does a missing `dc-owner` notification channel, which `ops-apply` refuses to work around. Log retention uses the default 30-day bucket.
+- P20. `ops-apply` idempotent, runs on every staging/prod deploy: own step after `--only hosting`, before `scripts/smoke.ts` in `deploy-staging` (prod M9). Missing declared metric/dashboard/alert or `dc-owner` channel fails deploy naming it (`ops-apply` refuses workaround). Log retention default 30-day bucket.
 
 ## 10. Production readiness checks (rolled up)
 
-Checked by CI where marked: P5 and P21 lint (CI), P6 and P7 bundle and `exports.json` (CI), P9 to P11 test suites including `test:web` (CI), P12 `defineCallable` wrapper (CI lint, LLD 5 registry tests), P13 secret scan (CI), WC16 web size via `check-web-size.ts` (CI), P15 to P18 workflow (the policy test `scripts/ci-policy.test.ts`, CI), P19 log sentinels (CI: `ping`, a rejected call and a full game), P1, P3, P4, P20 and the section 2 table including Identity Platform, the six TTL groups and the FCM APIs (manual checklist at project creation, re-verified by the walkthrough below).
+CI-checked where marked: P5/P21 lint; P6/P7 bundle + `exports.json`; P9-P11 suites incl. `test:web`; P12 `defineCallable` (lint, LLD 5 registry tests); P13 secret scan; WC16 web size (`check-web-size.ts`); P15-P18 workflow (`scripts/ci-policy.test.ts`); P19 log sentinels (`ping`, rejected call, full game). Manual at project creation, re-verified by walkthrough: P1, P3, P4, P20, section 2 table (Identity Platform, six TTL groups, FCM APIs).
 
-The release deep privacy run is not CI: M9 step 9.5 runs `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy` on the release commit before the tag, and records the seed and scenario count. A failure blocks the tag.
+Release deep privacy run (not CI): M9 step 9.5 runs `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy` on release commit before tag, recording seed/count; failure blocks tag.
 
 ## 11. First staging deploy, step by step
 
-Goal: prove the riskiest seam (Bun monorepo, bundle, Node runtime, IAM custom tokens, App Check, rules, Hosting) with a trivial system: `ping`, a throwaway `diag` callable and a throwaway `beforeEmailSent` blocking function (decision #7), then the removal of both probes. It has run end to end on `deepcuts-staging`; a fresh project repeats it.
+Goal: prove riskiest seam (Bun monorepo, bundle, Node runtime, IAM custom tokens, App Check, rules, Hosting) with `ping`, throwaway `diag` callable and `beforeEmailSent` blocking function (decision #7), then remove probes. Ran end to end on `deepcuts-staging`; fresh projects repeat.
 
-**A. Cloud setup (once, about 45 minutes).** Implemented by `scripts/provision-staging.sh` (one function per step, noted below); proven by `scripts/verify-staging.sh` (section 2.1). Run `BILLING_ACCOUNT=<id> scripts/provision-staging.sh all`; the billing account id is never committed.
-1. *(script step `project`, then `firebase`; V1, V2, V14)* Create project `deepcuts-staging` (the script uses `gcloud projects create`; the console is not needed). Attach billing and upgrade to Blaze. Create the budget and alerts (section 2).
-2. *(step `firestore`; V3, V4)* Create Firestore in Native mode at `nam5`. The six TTL policies are **not** set here: `firestore.indexes.json` declares them and step 12 applies them (decision #5). Until step 12 runs, V4 fails; afterwards `gcloud firestore fields ttls list` (there is no `fields list`) shows all six `ACTIVE` once their state leaves `CREATING`, which takes a few minutes.
-3. *(step `apis`; V5; batched, `gcloud services enable` takes at most 20 services per call)* Enable the APIs in the `APIS` block at the top of `scripts/provision-staging.sh`: that block is the single list (20 services, including `firestore`, `firebase`, `firebasehosting`, `sts`, `cloudbilling` and `billingbudgets`), V5 asserts exactly those, and the comment above it explains which feature needs each group. Do not re-type a shorter list here: a hand-run subset leaves V5 red. `eventarc.googleapis.com` joined the list in #15 because the functions CLI needs it.
-4. *(step `auth`; V6)* Auth: upgrade to Identity Platform (`POST identitytoolkit.googleapis.com/v2/projects/<p>/identityPlatform:initializeAuth`, then `PATCH admin/v2/projects/<p>/config`); enable Email link and Anonymous, anonymous-account auto-cleanup and App Check enforcement for Auth; add authorized domains.
-5. *(steps `webapp`, `appcheck`, `config`, `apikey`; V7, V12, V15)* Register the web app; copy its config into `apps/web/.env.staging`. Create a reCAPTCHA Enterprise key, register it under App Check, and put the site key in the env file. Generate an App Check debug token, register it, and store it as the `APPCHECK_DEBUG_TOKEN` secret in the GitHub `staging` environment. Restrict the browser API key to the services the client calls (`apikey`, V15); it is public by design, so this is defence in depth, and it deliberately has no HTTP-referrer restriction because `smoke.ts` exchanges the debug token with no `Referer`.
-6. *(step `iam`; V8, V9)* Create service accounts `fn-runtime` and `ci-deployer` with the roles in section 2, including the **self-grant**: `gcloud iam service-accounts add-iam-policy-binding fn-runtime@deepcuts-staging.iam.gserviceaccount.com --member=serviceAccount:fn-runtime@deepcuts-staging.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator`. With `Editor` removed from the default compute service account, also give that account the build roles (`roles/storage.objectViewer`, `roles/artifactregistry.writer`, `roles/logging.logWriter`) and `roles/run.invoker` and `roles/eventarc.eventReceiver` (#95); `fn-runtime` holds that same pair for the retry-enabled Eventarc triggers (section 2). The step also grants the PubSub service agent `roles/iam.serviceAccountTokenCreator` at the project level, which `firebase deploy` requires for those triggers but `ci-deployer` cannot grant (#95). The step also grants `ci-deployer` `roles/iam.serviceAccountTokenCreator` **on `fn-runtime`** (scoped; the smoke identity probe signs as it; blast radius and the M9 sign-only account in section 2). The step prints the one command that enables the probe; run it after this binding exists: `gh variable set SMOKE_IDENTITY_SIGNER_STAGING --repo <repo> --body fn-runtime@deepcuts-staging.iam.gserviceaccount.com`. Until then the smoke logs one skip line.
-7. *(steps `wif`, `secrets`; V10, V11, V12)* Create the Workload Identity pool and provider restricted to this repository; set GitHub variables `WIF_PROVIDER_STAGING`, `DEPLOYER_SA_STAGING`. Create secrets `RATE_LIMIT_HASH_SALT`, `LOG_HASH_SALT` and `SEAT_DERIVATION_KEY` with random values, and set the params in `functions/.env.deepcuts-staging` (`APP_ORIGIN`, `CODE_WINDOW_MS`, `CODE_LOOKUP_ENABLED`, `TRUSTED_HOPS`, `COMMAND_MIN_INSTANCES`).
+**A. Cloud setup (once, ~45 min).** `scripts/provision-staging.sh` implements each step; `scripts/verify-staging.sh` proves section 2.1. Run `BILLING_ACCOUNT=<id> scripts/provision-staging.sh all`; never commit billing id.
+1. *(`project`, `firebase`; V1, V2, V14)* `deepcuts-staging` via `gcloud projects create`; billing; Blaze; budget/alerts (section 2).
+2. *(`firestore`; V3, V4)* Firestore Native `nam5`; no TTL here: `firestore.indexes.json` declares six policies, step 12 applies (decision #5); V4 fails until then. `gcloud firestore fields ttls list` (no `fields list`) shows six `ACTIVE` after `CREATING`.
+3. *(`apis`; V5; max 20 services per `gcloud services enable`)* Enable `APIS` block in `scripts/provision-staging.sh` (20 services incl. `firestore`, `firebase`, `firebasehosting`, `sts`, `cloudbilling`, `billingbudgets`, `eventarc.googleapis.com`); V5 asserts exactly those; never hand-run a subset.
+4. *(`auth`; V6)* Identity Platform (`POST identitytoolkit.googleapis.com/v2/projects/<p>/identityPlatform:initializeAuth`, `PATCH admin/v2/projects/<p>/config`); Email link, Anonymous, auto-cleanup, App Check enforcement for Auth; authorized domains.
+5. *(`webapp`, `appcheck`, `config`, `apikey`; V7, V12, V15)* Web app; config to `apps/web/.env.staging`; reCAPTCHA Enterprise key, App Check registration, site key in env; debug token as `APPCHECK_DEBUG_TOKEN` in GitHub `staging`. API key restricted to client services (`apikey`, V15), no HTTP-referrer restriction (`smoke.ts` exchanges debug token, no `Referer`).
+6. *(`iam`; V8, V9)* `fn-runtime`/`ci-deployer` section 2 roles plus **self-grant**: `gcloud iam service-accounts add-iam-policy-binding fn-runtime@deepcuts-staging.iam.gserviceaccount.com --member=serviceAccount:fn-runtime@deepcuts-staging.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator`. Default compute SA (no `Editor`): `roles/storage.objectViewer`, `roles/artifactregistry.writer`, `roles/logging.logWriter`, `roles/run.invoker`, `roles/eventarc.eventReceiver` (#95); `fn-runtime` gets invoker/eventarc too. PubSub service agent: `roles/iam.serviceAccountTokenCreator` project-level (#95). `ci-deployer`: `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (smoke probe; blast radius/M9 section 2). Enable probe: `gh variable set SMOKE_IDENTITY_SIGNER_STAGING --repo <repo> --body fn-runtime@deepcuts-staging.iam.gserviceaccount.com`; else skip.
+7. *(`wif`, `secrets`; V10, V11, V12)* WIF pool/provider restricted to repo; GitHub variables `WIF_PROVIDER_STAGING`, `DEPLOYER_SA_STAGING`; random secrets `RATE_LIMIT_HASH_SALT`, `LOG_HASH_SALT`, `SEAT_DERIVATION_KEY`; params in `functions/.env.deepcuts-staging` (`APP_ORIGIN`, `CODE_WINDOW_MS`, `CODE_LOOKUP_ENABLED`, `TRUSTED_HOPS`, `COMMAND_MIN_INSTANCES`).
 
 **B. Local proof (no cloud)**
-8. Scaffold the workspace per section 3 with a minimal `functions/src/index.ts` exporting `ping` (and, for this run only, a `diag` probe) through `defineCallable`; `ping` returns `{ ok: true, node: process.version }`; `diag` called `getAuth().createCustomToken("seat:probe:probe")` and returned the token (staging-only, removed in step 17).
-9. `bun install`, `bun run lint`, `bun run typecheck`, `bun run build:functions` (it prints `build: ok` when `check-bundle` passes; run it twice, the second must not install). Confirm `functions/dist` contains `index.cjs`, `package.json`, `package-lock.json`, `node_modules/firebase-admin`, `.install-ok` and a copy of `.env.deepcuts-staging`.
-10. `bun run test:integration` with a one-test suite calling `ping` through the emulator and asserting `node` starts with `v22` (it runs the Auth, Firestore and Functions emulators). This proves the Node bundle loads under the emulator. Also run `bun run test:web` and `bun scripts/check-web-size.ts` once the web scaffold exists.
+8. Scaffold per section 3; `functions/src/index.ts` exports `ping` (and staging-only `diag`) via `defineCallable`; `ping` returns `{ ok: true, node: process.version }`; `diag` returns `getAuth().createCustomToken("seat:probe:probe")` (removed step 17).
+9. `bun install`, `bun run lint`, `bun run typecheck`, `bun run build:functions` (`build: ok`; run twice, second installs nothing). `functions/dist`: `index.cjs`, `package.json`, `package-lock.json`, `node_modules/firebase-admin`, `.install-ok`, `.env.deepcuts-staging`.
+10. `bun run test:integration` one-test suite calling `ping` via emulator, asserting `node` starts `v22`; `bun run test:web`, `bun scripts/check-web-size.ts` once web exists.
 
 **C. Deploy**
-11. `firebase login:ci` is not used; authenticate locally with `gcloud auth application-default login` as a project owner for this first run.
-12. `bunx firebase deploy --only firestore --project deepcuts-staging --non-interactive` deploys `firestore.rules` and `firestore.indexes.json`: the LLD 3 section 3.1 rules, four composites, 17 field exemptions and the six TTL `fieldOverrides`, which the pinned CLI accepts and applies (decision #5). Then `bun scripts/wait-indexes.ts --project deepcuts-staging --timeout-min 30`: it waits for the composites to be `READY` and the six TTL field configs to reach `ACTIVE`. Note the commands behind it: `gcloud firestore indexes composite list` and `gcloud firestore fields ttls list`.
-13. `bunx firebase deploy --only functions --project deepcuts-staging --non-interactive --force`. The `--force` is P15's exception: the retry-enabled `identityOutbox` and `deletionRunner` make the CLI refuse a non-interactive deploy without it, and the CI step before it proves no deployed function would be deleted. Expect: predeploy build, "Loading and analyzing source code" succeeds (needs `dist/node_modules`), Cloud Build runs `npm ci` against `dist/package-lock.json`, functions appear in `us-central1`, and the CLI reports loading `.env.deepcuts-staging` (params resolved, no interactive prompt for missing values). The runtime options LLD 5 conflict 14 assumes (`cpu: 1` at 256MiB, `concurrency: 80`, `consumeAppCheckToken: false`, a `minInstances` param) are proven: `gcloud functions describe ping` reports `256Mi`, `cpu: 1`, `maxInstanceRequestConcurrency: 80`, `minInstanceCount: 0` and `serviceAccountEmail: fn-runtime@deepcuts-staging.iam.gserviceaccount.com` (decision #6). The service account must be written `fn-runtime@` in code: a bare `fn-runtime` is rejected by the CLI, and the CLI does not print why (failure-mode table).
+11. No `firebase login:ci`; local `gcloud auth application-default login` as owner.
+12. `bunx firebase deploy --only firestore --project deepcuts-staging --non-interactive` deploys `firestore.rules` + `firestore.indexes.json` (LLD 3 section 3.1 rules, four composites, 17 field exemptions, six TTL `fieldOverrides`; decision #5). `bun scripts/wait-indexes.ts --project deepcuts-staging --timeout-min 30` waits composites `READY` + six TTL configs `ACTIVE` (`gcloud firestore indexes composite list`, `gcloud firestore fields ttls list`).
+13. `bunx firebase deploy --only functions --project deepcuts-staging --non-interactive --force` (P15 exception: retry-enabled `identityOutbox`/`deletionRunner`; CI guard prevents silent deletion). Expect predeploy build, `npm ci` on `dist/package-lock.json`, functions in `us-central1`, `.env.deepcuts-staging` loaded. LLD 5 conflict 14 options proven (`gcloud functions describe ping`: `256Mi`, `cpu: 1`, `maxInstanceRequestConcurrency: 80`, `minInstanceCount: 0`, `consumeAppCheckToken: false`, a `minInstances` param, `serviceAccountEmail: fn-runtime@deepcuts-staging.iam.gserviceaccount.com`; decision #6). Write `fn-runtime@`; bare `fn-runtime` rejected silently.
 14. `bun run --cwd apps/web build --mode staging && bunx firebase deploy --only hosting --project deepcuts-staging`.
 
 **D. Verify the seams**
-15. `APPCHECK_DEBUG_TOKEN=<token> bun scripts/smoke.ts --project deepcuts-staging` calls `ping` with an App Check token and expects `ok: true` and a Node 22 version; a second call without a token must be rejected with `unauthenticated`/`failed-precondition`, which proves enforcement. Two facts: the debug token must first be **exchanged** for an App Check JWT (`POST firebaseappcheck.googleapis.com/v1/projects/<p>/apps/<appId>:exchangeDebugToken`, which the client SDK does for you) — the raw debug token is rejected; and with no `APPCHECK_DEBUG_TOKEN` the script mints, registers and deletes its own token (step 16 of the `smoke.ts` row in `scripts/README.md`). It also runs every query declared in `functions/src/store/queries.ts` with `limit 1` through the Firestore REST `runQuery` as the ambient credential: `FAILED_PRECONDITION` (missing or building index) fails naming the query, `PERMISSION_DENIED` fails separately naming the likely missing role. It also calls `lobbyInfo` for a random unused code with and without the token, and runs the 12-call forged-`X-Forwarded-For` probe of LLD 5 §7.2 (the 12th answer must be `RATE_LIMITED`; a re-run inside the hour reports one `inconclusive` line). The script's unit test mocks `d.call`, so only a `deploy-staging` run posts `{v: CONTRACT_V}` to a deployed callable, meets the wrapper's version gate and runs the probes for real.
-16. The identity probe is part of `scripts/smoke.ts`. When `SMOKE_IDENTITY_SIGNER` names the signing account (`fn-runtime`), the smoke assembles a custom token with `{ep: 0}` for a fresh `smoke-<uuid>` uid, has IAM `signBlob` sign it with the ambient keyless credential, signs in through the web API key, asserts the ID token's `ep`, disables the user, proves a **fresh** custom-token sign-in is refused (`USER_DISABLED`), and deletes the user in a `finally` (looking it up absent). It needs the `ci-deployer` → `fn-runtime` `serviceAccountTokenCreator` binding from step 6 and the `SMOKE_IDENTITY_SIGNER_STAGING` variable set after that binding exists; without the variable it logs `identity probe: skipped (SMOKE_IDENTITY_SIGNER unset)` and does not fail. The run creates and irreversibly deletes one Auth user. The custom-token header carries no `kid`, matching firebase-admin's generator (the header is signed before the key id is known). Besides the identity probe, the smoke carries the `lobbyInfo` App Check pair and the forged-`X-Forwarded-For` probe; the exports they exercise include `identityOutbox`, `deletionRunner` and the callables `rejoin`, `spectate`, `reissueRejoinLink` and `deleteGame`, out of the 15 deployed names in `functions/exports.json`.
-17. Remove `diag` and the throwaway `beforeEmailSent`, redeploy functions with `--non-interactive`. The CLI refuses to delete functions in that mode: run `bunx firebase functions:delete diag --region us-central1 --project deepcuts-staging --force` (and `beforeEmailSent --region us-central1`) first, or the deploy aborts with "deletion cannot proceed in non-interactive mode". Then run `bun scripts/smoke.ts --project deepcuts-staging` again — the smoke runs twice in total, once with the probes and once without, so their removal is proven. Deleting a blocking function does **not** clear its Identity Platform registration: `PATCH identitytoolkit admin/v2/projects/<p>/config?updateMask=blockingFunctions` with `{"blockingFunctions":{}}` does.
-18. *(steps `channel` then `ops-apply`; section 9)* `ALERT_EMAIL=<address> scripts/provision-staging.sh channel` creates the `dc-owner` email channel once; the address is supplied at run time and never committed. That is the only step that needs it: `BILLING_ACCOUNT=<id> scripts/provision-staging.sh all` runs on a fresh project without `ALERT_EMAIL` and logs the channel as skipped with the command to run. Then `bun scripts/ops-apply.ts --project deepcuts-staging` creates the 20 metrics, the `dc main` dashboard and the 20 alert policies, and its second run creates nothing; it also fails, naming the offender, if any declared item is missing afterwards. Confirm `ping` produced a structured log line with `event` set and that `dc_api_total` has data.
-19. Open a PR; confirm `verify`, `emulator`, `e2e`, `preview` pass and the preview URL loads. Merge; confirm `deploy-staging` repeats steps 12 to 15 from CI under Workload Identity Federation with no keys. Step 18 is part of the CI deploy: `deploy-staging` runs it between `--only hosting` and `smoke.ts`.
+15. `APPCHECK_DEBUG_TOKEN=<token> bun scripts/smoke.ts --project deepcuts-staging`: `ping` with App Check token expects `ok: true`, Node 22; tokenless rejects `unauthenticated`/`failed-precondition`. Exchange debug token for JWT first (`POST firebaseappcheck.googleapis.com/v1/projects/<p>/apps/<appId>:exchangeDebugToken`; raw rejected); without `APPCHECK_DEBUG_TOKEN`, script mints/registers/deletes its own. Runs every `functions/src/store/queries.ts` query with `limit 1` via Firestore REST `runQuery`: `FAILED_PRECONDITION` names query, `PERMISSION_DENIED` names likely role. `lobbyInfo` with/without token; 12-call forged-`X-Forwarded-For` probe LLD 5 §7.2 (12th `RATE_LIMITED`; re-run within hour one `inconclusive`). Only `deploy-staging` posts `{v: CONTRACT_V}` to deployed callable and exercises wrapper gate.
+16. Identity probe (`scripts/smoke.ts`): if `SMOKE_IDENTITY_SIGNER` names signer (`fn-runtime`), custom token `{ep: 0}` for fresh `smoke-<uuid>`, IAM `signBlob` sign, sign in via web API key, assert `ep`, disable user, prove fresh sign-in refused (`USER_DISABLED`), delete user in `finally`. Needs `ci-deployer` → `fn-runtime` `serviceAccountTokenCreator` + `SMOKE_IDENTITY_SIGNER_STAGING`; unset logs `identity probe: skipped (SMOKE_IDENTITY_SIGNER unset)`. Irreversibly deletes one Auth user. Header has no `kid`. Also runs `lobbyInfo` App Check pair, XFF probe; exercises `identityOutbox`, `deletionRunner`, callables `rejoin`, `spectate`, `reissueRejoinLink`, `deleteGame` (15 names in `functions/exports.json`).
+17. Remove `diag` and `beforeEmailSent`; redeploy functions `--non-interactive`. CLI refuses deletions: first `bunx firebase functions:delete diag --region us-central1 --project deepcuts-staging --force` (and `beforeEmailSent --region us-central1`), else abort "deletion cannot proceed in non-interactive mode". Re-run `smoke.ts` (twice total). Deleting blocking function leaves Identity Platform registration; clear with `PATCH identitytoolkit admin/v2/projects/<p>/config?updateMask=blockingFunctions` + `{"blockingFunctions":{}}`.
+18. *(`channel`, `ops-apply`; section 9)* `ALERT_EMAIL=<address> scripts/provision-staging.sh channel` creates `dc-owner` email channel once; `all` without `ALERT_EMAIL` logs skipped. `bun scripts/ops-apply.ts --project deepcuts-staging` creates 20 metrics, `dc main` dashboard, 20 alert policies; second run creates nothing, fails naming missing item. Confirm `ping` logged structured `event`; `dc_api_total` has data.
+19. PR: `verify`, `emulator`, `e2e`, `preview` pass, preview loads. Merge: `deploy-staging` repeats steps 12-15 from CI with no keys; step 18 between `--only hosting` and `smoke.ts`.
 
 **Known failure modes**
 
-| Symptom | Cause | Fix |
+|Symptom|Cause|Fix|
 |---|---|---|
-| `Failed to load function definition from source: Cannot find module 'firebase-functions'` | `dist/node_modules` missing at deploy time | `build.ts` must run `npm install` in `dist`; check `predeploy` ran |
-| Cloud Build `npm ci` lockfile mismatch | `dist/package.json` and `package-lock.json` out of sync | Delete `dist` and rebuild; `build.ts` regenerates both together |
-| `Cannot find module 'bun:...'` or `Bun is not defined` at runtime | Shipped code touched Bun | P5/P7 lint and `check-bundle` should have caught it; fix the import |
-| `iam.serviceAccounts.signBlob` denied | Missing self-grant of `serviceAccountTokenCreator` on `fn-runtime` (runtime minting), or the smoke's identity probe runs without `ci-deployer` having `serviceAccountTokenCreator` on `fn-runtime` | Step 6 (`provision-staging.sh iam`; V8 asserts the smoke binding once `SMOKE_IDENTITY_SIGNER_<env>` is set) |
-| `The query requires an index` | Deploy order or index still building, or a query not declared in `functions/src/store/queries.ts` | P16 ordering; `wait-indexes.ts` must pass before functions deploy. The smoke runs every declared query and fails on `FAILED_PRECONDITION` naming it |
-| The smoke reports `PERMISSION_DENIED` on a declared query | The deploy credential cannot run Firestore queries (`datastore.entities.list`); not an index problem | Grant a read role (for example `roles/datastore.viewer`) to `ci-deployer`; that is the project owner's call. Unproven until the first `deploy-staging` after #32 |
-| Callable returns `unauthenticated` with App Check on | Missing or unregistered debug token, or domain not allowed in the reCAPTCHA key | Register the token; add the preview and live hosts |
-| Browser gets `API key not valid` or `Requests to this API ... are blocked` | The web API key's API restrictions omit a service the client calls | Add the service to `WEB_KEY_SERVICES` in `provision-staging.sh` and `verify-staging.sh`, then re-run `scripts/provision-staging.sh apikey` |
-| `APIKEYS_RESTRICTION_INCOMPATIBLE_WITH_USAGE` when restricting the key | The public key has traffic in the last 7 days for a service the new allowlist removes; on a public key this is usually rejected probing (403), not a real caller | Inspect Cloud Monitoring `serviceruntime.googleapis.com/api/request_count` for that service (expect 4xx); if it is only probing, run `APIKEY_SKIP_USAGE_CHECK=1 scripts/provision-staging.sh apikey` |
-| `firebase deploy --only functions` fails 403 `secretmanager.secrets.get` | `ci-deployer` cannot read a bound secret's metadata | Grant `roles/secretmanager.viewer` on that secret to `ci-deployer` (`provision-staging.sh secrets` does, V11 asserts it). Found by the first deploy that bound a secret, #87 |
-| `firebase deploy --only functions` fails 400 `Invalid service account (fn-runtime@)` on `:setIamPolicy` | The function binds a secret and the CLI passes `serviceAccount` verbatim to Secret Manager, which needs the full email; the `fn-runtime@` shorthand is accepted by the functions API but not here | Spell the account as `fn-runtime@{{ params.PROJECT_ID }}.iam.gserviceaccount.com`; the CLI resolves it to the full email for both the function and the secret binding (found in #87) |
-| Secret access denied at cold start | `fn-runtime` lacks `secretAccessor` or the function did not bind the secret | Add the role; add the secret to the function's `secrets` option |
-| Functions emulator exits "No functions found" | `dist` not built | Always run `build:functions` first |
-| `firebase deploy --only functions` reports a function as errored with no message, and no Cloud Build appears | The CLI threw while converting the endpoint (`gcp/cloudfunctionsv2.js` `functionFromEndpoint`) and the deploy swallowed it. The known case is a bare `serviceAccount: "fn-runtime"` | Run with `--debug`; the absence of a create call after "creating ..." is the tell. Fix the option (found in #15) |
-| Cloud Build says "missing permission on the build service account" | The default compute SA lost `Editor` (V8) and lacks the build roles | Section 2 IAM table, build roles |
-| Functions deploy says "We failed to modify the IAM policy for the project" and prints PubSub/compute bindings | The Eventarc/PubSub trigger agents lack their roles, and `ci-deployer` cannot change project IAM | Run `scripts/provision-staging.sh iam` as a project owner, then re-run the deploy (#95) |
-| Functions deploy fails creating `identityOutbox` or `deletionRunner`: `Permission 'eventarc.events.receiveEvent' denied` | The trigger's service account (`fn-runtime`) lacks `roles/eventarc.eventReceiver`; it also needs `roles/run.invoker` | Run `scripts/provision-staging.sh iam` as a project owner (V8 asserts both), then re-run the deploy |
-| "Functions successfully deployed but could not set up cleanup policy in location <region>" | First deploy in a region: the `gcf-artifacts` repository has no cleanup policy, so the CLI exits 1 despite the deploy | `bunx firebase functions:artifacts:setpolicy --project <p> --location <region>` |
-| A callable returns `unauthenticated` with a valid debug token | The callables verify a real App Check JWT (firebase-admin requires RS256 claims), not the debug token | Exchange it first (`:exchangeDebugToken`), as `scripts/smoke.ts` does |
+|`Failed to load function definition from source: Cannot find module 'firebase-functions'`|`dist/node_modules` missing|`build.ts` runs `npm install`; check `predeploy`|
+|Cloud Build `npm ci` lockfile mismatch|`dist` package/lock drift|Delete `dist`, rebuild|
+|`Cannot find module 'bun:...'` / `Bun is not defined`|Shipped code touched Bun|Fix import (P5/P7 lint, `check-bundle`)|
+|`iam.serviceAccounts.signBlob` denied|Missing self-grant, or probe lacks `ci-deployer` `serviceAccountTokenCreator` on `fn-runtime`|Step 6 (`provision-staging.sh iam`; V8 asserts probe binding)|
+|`The query requires an index`|Order/index building/undeclared query|P16 ordering, `wait-indexes.ts`; smoke checks declared queries|
+|Smoke `PERMISSION_DENIED`|Deploy credential lacks `datastore.entities.list`|Grant read role (e.g. `roles/datastore.viewer`) to `ci-deployer`; owner's call; unproven until `deploy-staging` after #32|
+|Callable `unauthenticated` with App Check on|Missing/unregistered debug token or reCAPTCHA domain|Register token; add preview/live hosts|
+|`API key not valid` / `Requests to this API ... are blocked`|Web API key restrictions omit service|Update `WEB_KEY_SERVICES`; re-run `provision-staging.sh apikey`|
+|`APIKEYS_RESTRICTION_INCOMPATIBLE_WITH_USAGE`|7-day traffic for removed service (usually probing 403)|Check `serviceruntime.googleapis.com/api/request_count`; if probing only, `APIKEY_SKIP_USAGE_CHECK=1 scripts/provision-staging.sh apikey`|
+|Functions deploy 403 `secretmanager.secrets.get`|`ci-deployer` lacks secret metadata read|`roles/secretmanager.viewer` on secret (`provision-staging.sh secrets`, V11)|
+|Functions deploy 400 `Invalid service account (fn-runtime@)` on `:setIamPolicy`|Secret Manager needs full email|`fn-runtime@{{ params.PROJECT_ID }}.iam.gserviceaccount.com`|
+|Secret access denied at cold start|Missing `secretAccessor` or unbound secret|Add role; add `secrets` to function|
+|Functions emulator "No functions found"|`dist` unbuilt|`build:functions`|
+|Functions deploy errored, no message, no Cloud Build|CLI swallowed endpoint conversion error (`functionFromEndpoint`); known bare `serviceAccount: "fn-runtime"`|`--debug`; no create call after "creating ..." = tell; fix option|
+|Cloud Build "missing permission on build service account"|Compute SA lacks build roles after `Editor` removal (V8)|Section 2 build roles|
+|Functions deploy "We failed to modify the IAM policy for the project"|Eventarc/PubSub agents lack roles; `ci-deployer` cannot change project IAM|`provision-staging.sh iam` as owner; re-run (#95)|
+|Creating `identityOutbox`/`deletionRunner`: `Permission 'eventarc.events.receiveEvent' denied`|`fn-runtime` lacks eventarc receiver/Cloud Run invoker|`provision-staging.sh iam` as owner; re-run|
+|"Functions successfully deployed but could not set up cleanup policy in location <region>"|Fresh region lacks `gcf-artifacts` cleanup policy|`bunx firebase functions:artifacts:setpolicy --project <p> --location <region>`|
+|Callable `unauthenticated` with valid debug token|Needs real App Check JWT (RS256 claims), not debug token|Exchange first (`:exchangeDebugToken`), as `smoke.ts` does|
 
 ## Open questions / conflicts
 
-1. **Preview channels share the staging backend. Resolved (issue #8).** The option to accept was chosen: previews call staging functions from `main`, and LLD 5's `v` gate plus additive-only rules keep a newer preview safe for compatible changes. The HLD and tech-stack say "Hosting preview channels for each PR" but do not say which backend they call. Here previews hit staging functions from `main`, so a PR that changes the callable contract cannot be previewed end to end. Options: accept (chosen), or deploy per-PR function codebases (cost and cleanup overhead). Decision #8 accepted this (#16 built previews on the shared staging backend).
-2. **Lockfile for the generated functions package.** Tech-stack section 8 specifies only a minimal `package.json` with pinned direct deps. Transitive dependencies of `firebase-admin` and `firebase-functions` then resolve at build time and are not reviewed. This LLD generates `dist/package-lock.json` per build (not committed); committing it is a possible tightening.
-3. **Debug App Check token in public preview builds.** Needed so preview and smoke traffic passes App Check, but it is visible in the bundle. Acceptable only because staging is disposable; prod never gets one in a web build (the prod smoke token lives only in the GitHub `production` environment).
-4. **Firestore App Check enforcement.** Tech-stack section 7 mentions App Check on callables only. This LLD also enforces it on Firestore reads (the client's view-document listeners), which means the web client must initialize App Check before attaching listeners (LLD 7), and the emulator does not exercise it.
-5. **Web may not import `packages/engine`.** Implied by HLD C1 but not stated; lint enforces it here. If the UI needs a derived value (for example cards-still-to-write), it must arrive in `GameView`, not be recomputed client-side.
-6. **Runtime service account and roles.** The HLD and tech-stack name only the `serviceAccountTokenCreator` role. The dedicated `fn-runtime` account and its role list (notably `firebaseauth.admin` for seat Auth user disable, revoke and purge, FCM admin) are this LLD's proposal and should be verified against what LLDs 4 and 6 actually call. Partly confirmed: LLD 4 calls `createCustomToken`, `updateUser`, `revokeRefreshTokens` and `deleteUsers`; LLD 6 calls FCM send only. Final check at the first deploy. **Applied on staging (issue #9):** the role list is created as written and verified by V8.
-7. **Reminder sweep schedule.** HLD 3.9 says "e.g., hourly" and tech-stack says hourly; the "sweep missed" alert here assumes hourly. If LLD 6 changes the cadence, the alert threshold moves with it.
-8. **TTL. Resolved (issue #15; LLD 3 sections 2 and 4).** Field is `expiresAt` (a `Timestamp`) on six collection groups, `idem`, `outbox`, `notifLog`, `rateLimits`, `deletions` and `joinIdem`, declared in `firestore.indexes.json` `fieldOverrides`. The pinned `firebase-tools` 15.37.0 accepts `"ttl": true` and the deploy applies it: all six read `ACTIVE` on staging, and a mutation check (disable one group with `gcloud`, confirm `wait-indexes.ts` names it, redeploy, watch it return to `CREATING` then `ACTIVE`) shows the file is what enables TTL. The gcloud fallback is deleted. Decision #5 closed.
-9. **Dynamic Links.** Email-link sign-in must not depend on Firebase Dynamic Links (shut down). Standard web email-link flow with a `continueUrl` on an authorized domain is assumed; LLD 4 should confirm. **Resolved by LLD 4 (section 3 and its interface table):** SDK email-link flow with `continueUrl` on `APP_ORIGIN`; Identity Platform upgrade added to section 2.
-10. **Wrapper path and name.** **Resolved by LLD 5 section 4.2:** `defineCallable` in `functions/src/api/callable.ts` (`callable` deprecated alias); P12, lint and file tree updated here. LLD 4's `guestOk` option is the spec's `allow` containing `"guest"`; LLD 4 sections 2.2 and 13 now use `allow`.
-11. **Logger field and event set.** **Resolved:** section 9 is the superset of LLD 5 section 9 and LLD 6 section 7.2 plus LLD 3 and LLD 4 events. `outbox.sent` removed. LLD 3's `deletion.stuck` and `store.size.warn` alerts added.
-12. **Runtime options and `beforeEmailSent`. Resolved (issues #6 and #7).** Deploy acceptance, not just compile-and-emulate: a staging deploy created functions with `cpu: 1` at 256MiB, `concurrency: 80`, `consumeAppCheckToken: false`, `enforceAppCheck: true`, the `COMMAND_MIN_INSTANCES` param and `gcloud functions describe` returns exactly that shape with `serviceAccountEmail: fn-runtime@deepcuts-staging.iam.gserviceaccount.com`. The service account is written as `fn-runtime@{{ params.PROJECT_ID }}.iam.gserviceaccount.com` and the CLI resolves the expression to the full email at deploy time (the project id stays out of the source). A project-relative `fn-runtime@` works for the functions API but fails the Secret Manager `setIamPolicy` step a secret-binding deploy performs, with 400 `Invalid service account (fn-runtime@)`; a bare name is still rejected at deploy time with no reason. A throwaway pass-through `beforeEmailSent` also deployed and the CLI registered it in Identity Platform (`blockingFunctions.triggers.beforeSendEmail`), so the pinned `firebase-functions` 7.4.0 and `firebase-tools` 15.37.0 support the blocking function (decision #7). Two facts for LLD 5 8.1: blocking functions default to **`us-east1`**, not `us-central1`, unless the region is set explicitly, and deleting the function leaves the Identity Platform registration behind, so removing it needs an explicit `blockingFunctions` PATCH. The real `beforeEmailSent` runs in `us-central1`, set explicitly, with both limiter salts; the Phase 0 spike proved the Functions emulator loads a blocking export, but whether Identity Platform invokes it on a real email is still not proven (the staging deploy and LLD 5 §8.1's probe).
-13. **Identity Platform cost. Resolved (issue #9).** The upgrade succeeded on `deepcuts-staging` with no console step. Per [Identity Platform pricing](https://cloud.google.com/identity-platform/pricing) the first 50,000 monthly active users are free for Tier 1 providers (Email and Anonymous), and anonymous users are not counted when automatic cleanup is enabled, which it is (V6). No fallback sweep is needed. Phone and MFA are billed per message and are not used.
-14. **`deletionRunner` name. RESOLVED.** `deletionRunner` is assigned here for LLD 3's `onDocumentCreated("deletions/{gameId}")` export; LLD 3 section 6.4 now uses the name and it matches `exports.json`.
+1. **Preview channels share staging backend — resolved (issue #8).** Previews call staging functions from `main`; per-PR function codebases rejected (cost/cleanup).
+2. **Generated functions lockfile.** Transitive deps resolve at build time unreviewed; `dist/package-lock.json` generated per build, not committed; committing is a possible tightening.
+3. **Debug App Check token in public preview builds.** Needed for preview/smoke, visible in bundle; acceptable only because staging is disposable (prod never gets one in web build; prod smoke token only in GitHub `production` environment).
+4. **Real `beforeEmailSent` invocation.** Emulator loads a blocking export (Phase 0), but Identity Platform invoking it on a real email is unproven (staging deploy and LLD 5 §8.1 probe). Blocking functions default `us-east1` unless region set; real one uses `us-central1` with both limiter salts.
+5. **Preview channel email-link sign-in.** Preview hosts as authorized domains unverified (section 2.1).
 
 ## Interfaces to other LLDs
 
-| LLD | This LLD provides | This LLD expects |
+|LLD|This LLD provides|This LLD expects|
 |---|---|---|
-| 1 Engine | `packages/engine` layout, tsconfig (`lib: ES2023`, `types: []`), isolation lint (P5), `bun test` and fast-check wiring, seeded `FC_SEED` runs (P11) | Pure `decide` and `project` exports from `src/index.ts`; clock only via `ctx.now`, randomness only via `Rng`; deps limited to `@dc/contracts` plus allowlisted pure libraries |
-| 2 Projector | Same package rules as Engine; property test harness location and CI gate | Exports `project`/`projectFeed` from `@dc/engine`; no Node or Firebase imports |
-| 3 Store & command transaction | Emulator integration harness against the Node bundle (P9); `fn-runtime` Firestore role; TTL policy setup for the six groups; lint block for `functions/src/store` (ST2); `firestore.rules`/`firestore.indexes.json` deploy path and order (P16); rules test harness (P10) | `expiresAt` (`Timestamp`) on `idem`, `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem` docs; `deletionRunner` export; every new collection gets a rules denial test; composite indexes declared in `firestore.indexes.json`; `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision` log events with `attempts`, `latencyMs` |
-| 4 Identity | Custom-token IAM (self-granted `serviceAccountTokenCreator`), Auth provider setup, `diag` probe in the walkthrough, `fn-runtime` Auth admin role | Which Auth admin calls it makes (to confirm the role list); email-link `continueUrl` and authorized-domain needs; the `auth.*` log events without secrets; `SEAT_DERIVATION_KEY`, `APP_ORIGIN`, `CODE_WINDOW_MS`, `CODE_LOOKUP_ENABLED`; Identity Platform upgrade (section 2); `identityOutbox` in `exports.json` |
-| 5 Command API & contracts | `defineCallable` wrapper (P12, `functions/src/api/callable.ts`) enforcing region, App Check, service account and error logging; `@dc/contracts` package rules; `functions/exports.json` check; smoke test call path | Every deployed function registered through `defineCallable`; params `COMMAND_MIN_INSTANCES`, `TRUSTED_HOPS`; logger fields and metrics of its section 9; a cheap `lobbyInfo` (or equivalent) usable by smoke tests; contract version policy for the web/functions deploy skew window |
-| 6 Notifications & Scheduler | Scheduler API enablement, Secret Manager bindings, `fn-runtime` FCM role, `push.result` and `reminder.sweep.done` metrics and alerts | Declare `onSchedule` and outbox trigger exports in `exports.json`; emit the specified log fields (all in section 9); `housekeeping`, `notifyOutbox`, `reminderSweep` in `exports.json`; `sweep.ts` import lint (P21); sweep cadence stated if not hourly |
-| 7 Web Client | Vite mode and env files, `test:web` script and CI step, `check-web-size.ts` step, web devDependencies, Hosting config and headers (`Referrer-Policy`, single `/sw.js`), preview channel flow, Playwright runner against emulators, App Check debug token for previews | Initializes App Check before any callable or listener; imports only `@dc/contracts`; reads all config from `apps/web/.env.<mode>` (`staging`, `production`, `emulator`) plus `VITE_APPCHECK_DEBUG_TOKEN` from the build environment in preview builds only; service worker and manifest served per the no-cache headers |
+|1 Engine|`packages/engine` layout, tsconfig (`lib: ES2023`, `types: []`), isolation lint (P5), `bun test`/fast-check wiring, seeded `FC_SEED` runs (P11)|Pure `decide`/`project` exports from `src/index.ts`; clock only `ctx.now`, randomness only `Rng`; deps only `@dc/contracts` plus allowlisted pure libs|
+|2 Projector|Engine package rules; property test harness location/CI gate|`project`/`projectFeed` from `@dc/engine`; no Node/Firebase imports|
+|3 Store & command transaction|Emulator integration harness against Node bundle (P9); `fn-runtime` Firestore role; six-group TTL; `functions/src/store` lint (ST2); `firestore.rules`/`firestore.indexes.json` deploy path/order (P16); rules harness (P10)|`expiresAt` (`Timestamp`) on `idem`, `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`; `deletionRunner`; rules denial test per new collection; composites in `firestore.indexes.json`; logs `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision` with `attempts`, `latencyMs`|
+|4 Identity|Custom-token IAM (self-granted `serviceAccountTokenCreator`), Auth provider setup, walkthrough `diag` probe, `fn-runtime` Auth admin role|Which Auth admin calls it makes (confirm roles); email-link `continueUrl`/authorized domains; `auth.*` logs without secrets; `SEAT_DERIVATION_KEY`, `APP_ORIGIN`, `CODE_WINDOW_MS`, `CODE_LOOKUP_ENABLED`; Identity Platform upgrade (section 2); `identityOutbox` in `exports.json`|
+|5 Command API & contracts|`defineCallable` (P12, `functions/src/api/callable.ts`) enforcing region/App Check/service account/error logging; `@dc/contracts` rules; `functions/exports.json` check; smoke call path|Every deployed function via `defineCallable`; params `COMMAND_MIN_INSTANCES`, `TRUSTED_HOPS`; logger fields/metrics of its section 9; cheap `lobbyInfo` (or equivalent) for smoke; contract version policy for web/functions deploy skew|
+|6 Notifications & Scheduler|Scheduler API, Secret Manager bindings, `fn-runtime` FCM role, `push.result`/`reminder.sweep.done` metrics/alerts|Declare `onSchedule`/outbox triggers in `exports.json`; emit specified logs (section 9); `housekeeping`, `notifyOutbox`, `reminderSweep` in `exports.json`; `sweep.ts` import lint (P21); state cadence if not hourly|
+|7 Web Client|Vite mode/env files, `test:web` script/CI step, `check-web-size.ts`, web devDependencies, Hosting config/headers (`Referrer-Policy`, single `/sw.js`), preview flow, Playwright runner, preview debug token|Initializes App Check before any callable/listener; imports only `@dc/contracts`; config only from `apps/web/.env.<mode>` (`staging`, `production`, `emulator`) plus `VITE_APPCHECK_DEBUG_TOKEN` from build env in preview only; service worker/manifest per no-cache headers|
