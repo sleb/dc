@@ -264,6 +264,8 @@ paths:FN_IMPORT_PATHS}]}},
 
 ## 6. Test pyramid and emulator setup
 
+Which level owns which claim: [testing.md](../testing.md).
+
 |Level|Command|Runs where|Gate|
 |---|---|---|---|
 |Engine unit/property (fast-check; E1-E18, V2-V5)|`bun test packages` (in `bun run test`)|Bun|every PR|

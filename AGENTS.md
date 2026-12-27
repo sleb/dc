@@ -8,6 +8,7 @@ Working notes for any coding agent (Claude Code, Codex, Pi, Cursor, …) in this
 - `docs/lld/00-platform-build-deploy.md`: repo, build, lint and TypeScript policy, secret handling, CI/CD, deploy order. Read sections 3 and 5 before adding files or dependencies.
 - `docs/lld/01`–`07`: engine, view projector, game store, identity, command contracts, notifications, web client. The LLD a change belongs to owns its detail.
 - `docs/high-level-design.md` and `docs/gameplay.md`: component contracts and game rules; `gameplay.md` is the source of truth for rules.
+- `docs/testing.md`: testing tenets and which tests own which claim. Read it before adding, moving or removing a test.
 - GitHub issues: one "step" issue per PR, labelled with its milestone, plus `decision` issues. The tracking issue for the execution plan is #54.
 
 ## Skills

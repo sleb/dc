@@ -16,6 +16,8 @@ Status: draft v0.2. Companion to [gameplay.md](./gameplay.md), the rules source 
 | 7 | [07-web-client.md](./lld/07-web-client.md) | PWA screens, sessions, drafts, service worker |
 | 8 | [08-deck-library.md](./lld/08-deck-library.md) | Personal decks: saving, claiming, sharing red cards (M10) |
 
+Which tests prove which promise: [testing.md](./testing.md).
+
 ## 1. Design drivers
 
 | Driver | Consequence |
