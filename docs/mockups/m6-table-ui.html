@@ -252,6 +252,39 @@
   .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 2px 0; }
   .divider::before, .divider::after { content: ""; height: 1px; background: var(--line); flex: 1; }
   .textlink { appearance: none; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--focus); text-decoration: none; cursor: pointer; }
+  /* Start screens (#255) in the M6 pixel style: ink borders, hard shadows, mono labels, gold current. */
+  h1.px-title { margin: 0; font: 800 22px ui-monospace, Menlo, monospace; letter-spacing: -.02em; }
+  h2.px-sec { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font: 800 11px ui-monospace, Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  h2.px-sec::before { content: ""; width: 8px; height: 8px; background: var(--gold); border: 2px solid var(--pix); flex: none; }
+  .px-field { display: flex; flex-direction: column; gap: 6px; }
+  .px-field > span { font: 800 10px ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .px-field input { font: 700 15px ui-monospace, Menlo, monospace; color: var(--text); background: var(--raised); border: 3px solid var(--pix); border-radius: 0; box-shadow: 0 3px 0 var(--pix); padding: 10px 12px; min-height: 46px; width: 100%; }
+  .px-field.code input { font-size: 24px; font-weight: 800; letter-spacing: .28em; text-align: center; padding-left: .28em; text-transform: uppercase; }
+  .px-btn { appearance: none; font: 800 12px ui-monospace, Menlo, monospace; letter-spacing: .05em; text-transform: uppercase; min-height: 48px; padding: 0 14px; border-radius: 0; border: 3px solid var(--pix); display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; cursor: pointer; text-decoration: none; box-shadow: 0 3px 0 var(--pix); }
+  .px-btn.primary { background: var(--ink); color: var(--ink-text); }
+  .px-btn.ghost { background: var(--raised); color: var(--text); }
+  .gameswitch { display: flex; gap: 8px; }
+  .gameswitch a { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 10px; border: 3px solid var(--pix); background: var(--raised); color: var(--muted); font: 800 11px ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; box-shadow: 0 3px 0 var(--pix); }
+  .gameswitch a[aria-current="page"] { background: var(--gold); color: #1A1A1A; }
+  .px-panel { border: 3px solid var(--pix); border-radius: 0; background: var(--raised); box-shadow: 0 3px 0 var(--pix); }
+  .px-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 4px 12px; }
+  .px-line + .px-line { border-top: 2px solid var(--pix); }
+  .px-key { font: 800 11px ui-monospace, Menlo, monospace; letter-spacing: .03em; }
+  .px-sub { font: 600 10px ui-monospace, Menlo, monospace; color: var(--muted); }
+  .px-select { border: 2px solid var(--pix); background: var(--soft); padding: 5px 8px; font: 800 10px ui-monospace, Menlo, monospace; letter-spacing: .04em; text-transform: uppercase; box-shadow: 0 2px 0 var(--pix); color: var(--text); }
+  .px-toggle { width: 46px; height: 26px; border: 3px solid var(--pix); background: var(--green); position: relative; flex: none; box-shadow: 0 2px 0 var(--pix); }
+  .px-toggle::after { content: ""; position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; background: #fff; border: 2px solid var(--pix); }
+  .px-toggle.off { background: var(--soft); }
+  .px-toggle.off::after { right: auto; left: 2px; }
+  .px-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 9px 11px; border: 3px solid var(--pix); border-radius: 0; background: var(--raised); color: var(--text); text-decoration: none; box-shadow: 0 3px 0 var(--pix); }
+  .px-lbl { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .px-lbl b { font: 800 12px ui-monospace, Menlo, monospace; letter-spacing: .02em; }
+  .px-lbl span { font: 700 10px ui-monospace, Menlo, monospace; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+  .px-when { flex: none; font: 800 10px ui-monospace, Menlo, monospace; letter-spacing: .04em; text-transform: uppercase; color: var(--text); background: var(--soft); border: 2px solid var(--pix); padding: 3px 6px; box-shadow: 0 2px 0 var(--pix); }
+  .px-listrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 8px 12px; color: inherit; text-decoration: none; }
+  .px-listrow + .px-listrow { border-top: 2px solid var(--pix); }
+  .px-back { align-self: flex-start; font: 800 10px ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--text); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+
 
   /* generic rows and panels */
   .panel { border: 1px solid var(--line); background: var(--raised); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
@@ -600,14 +633,13 @@
 <header class="page-head">
   <div>
     <h1>Deep Cuts — M6 table UI mockups</h1>
-    <p>Static proposals for M6, Polished table UI: seats around a pixel-art felt table, scores always visible, and deal, green-card flip, plays, writing, judging and result driven by live view changes. Drawn from the M6 milestone, decisions #144, #145, #147 and findings #150, #151. Proposals only: LLD 7 wins, and the #53 playtest screenshot was not available here, so the pixel style is my own. Nothing here is hooked up to the app.</p>
+    <p>Static proposals for the live M6 client: start screens (home, past games, host games) and the polished table UI with seats around a pixel-art felt table, scores always visible, and deal, green-card flip, plays, writing, judging and result driven by live view changes. Drawn from the M6 milestone, decisions #144, #145, #147 and findings #150, #151. Proposals only: LLD 7 wins, and the #53 playtest screenshot was not available here, so the pixel style is my own. Nothing here is hooked up to the app.</p>
   </div>
   <div class="head-tools">
     <button class="tool-btn" id="themeToggle" type="button" aria-pressed="false">
       <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8Z"/></svg>
       Dark
     </button>
-    <a class="tool-btn" href="game-ui.html">M5 screens</a>
   </div>
 </header>
 
@@ -619,6 +651,114 @@
 </div>
 
 <main>
+  <div class="group" id="start"><h2>Start screens</h2><span>home · past games · host games</span></div>
+  <div class="grid">
+
+    <!-- ============ HOME ============ -->
+    <figure class="mock" id="home">
+      <div class="phone pix">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="body">
+          <h1 class="screen-title px-title">Deep Cuts</h1>
+          <label class="px-field code"><span>Room code</span><input value="KQBD" readonly></label>
+          <label class="px-field"><span>Your name</span><input value="Ana" readonly></label>
+          <button class="px-btn primary">Join game</button>
+          <button class="px-btn ghost">Paste a link</button>
+
+          <h2 class="px-sec">Your games</h2>
+          <nav class="gameswitch" aria-label="Games">
+            <a href="/" aria-current="page">Live</a>
+            <a href="/games">Past games</a>
+          </nav>
+          <a class="px-card" href="#">
+            <span class="px-lbl"><b>Playing as Ana</b></span>
+          </a>
+          <div class="spacer"></div>
+          <button class="px-btn ghost">Host a game</button>
+        </div>
+      </div>
+      <figcaption><strong>Home</strong><span><code>/</code> · join form, the Live / Past games switch and unfinished games on this device, host entry. The switch shows only once a finished game is known (Live current, Past games to <code>/games</code>, no count); with none known the list stands alone. Finished games leave the list; empty state keeps only the actions.</span></figcaption>
+    </figure>
+
+    <!-- ============ PAST GAMES ============ -->
+    <figure class="mock" id="past-games">
+      <div class="phone pix">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="body tight">
+          <h1 class="screen-title px-title">Past games</h1>
+          <nav class="gameswitch" aria-label="Games">
+            <a href="/">Live</a>
+            <a href="/games" aria-current="page">Past games</a>
+          </nav>
+          <div style="display:flex; flex-direction:column; gap:8px">
+            <a class="px-card" href="#"><span class="px-lbl"><b>Room M7QX · Finished · 6 players</b></span><span class="px-when">Dec 20</span></a>
+            <a class="px-card" href="#"><span class="px-lbl"><b>Playing as Ana · Finished</b></span><span class="px-when">Dec 18</span></a>
+            <a class="px-card" href="#"><span class="px-lbl"><b>Room H4RT · Ended · 4 players</b></span><span class="px-when">Dec 16</span></a>
+            <a class="px-card" href="#"><span class="px-lbl"><b>Playing as Jo · Finished</b></span><span class="px-when">Nov 28</span></a>
+          </div>
+          <button class="px-btn ghost">Show more</button>
+          <div class="spacer"></div>
+          <a class="px-back" href="/">Back to home</a>
+        </div>
+      </div>
+      <figcaption><strong>Past games</strong><span><code>/games</code> · the finished games this device remembers plus the signed-in host's, each once, newest first, with a short date. The shared Live / Past games switch is always shown with Past games current. "Show more" follows <code>next</code>; the empty state reads "No finished games."; no winner, standings or count.</span></figcaption>
+    </figure>
+
+    <!-- ============ HOST GAMES ============ -->
+    <figure class="mock" id="host-games">
+      <div class="phone pix">
+        <div class="statusbar"><span>9:41</span><span class="right">
+          <svg viewBox="0 0 15 11" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="2.5" width="3" height="8.5" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+          <svg viewBox="0 0 15 11" aria-hidden="true"><path d="M1 3.2a9.5 9.5 0 0 1 13 0l-1.5 1.6a7.2 7.2 0 0 0-10 0Z"/><path d="M3.9 6a5.2 5.2 0 0 1 7.2 0l-1.5 1.6a3 3 0 0 0-4.2 0Z"/><circle cx="7.5" cy="9.4" r="1.2"/></svg>
+          <svg viewBox="0 0 25 11" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="10" rx="2.5" fill="none" stroke="currentColor"/><rect x="2.5" y="2.5" width="15" height="6" rx="1"/><rect x="23" y="3.5" width="2" height="4" rx="1"/></svg>
+        </span></div>
+        <div class="body tight">
+          <h1 class="screen-title px-title">Your games</h1>
+          <h2 class="px-sec" style="margin-top:0">Create a game</h2>
+          <label class="px-field"><span>Your name</span><input value="Maya" readonly></label>
+          <div class="px-panel">
+            <div class="px-line">
+              <span class="px-key">Score target</span>
+              <span class="px-select">Automatic</span>
+            </div>
+            <div class="px-line">
+              <span class="px-key">Profanity filter</span>
+              <span class="px-toggle" aria-label="On"></span>
+            </div>
+          </div>
+          <div class="px-panel">
+            <div class="px-line"><span class="px-key">Content pack</span></div>
+            <div class="px-line"><span class="px-key">◉ Family</span></div>
+            <div class="px-line"><span class="px-key" style="color:var(--muted)">○ Adult</span></div>
+          </div>
+          <p class="px-sub">The adult pack needs the profanity filter off. The pack supplies the green cards; you write the red ones. The pack is fixed when the game starts.</p>
+          <button class="px-btn primary">Create game</button>
+          <div class="px-panel">
+            <a class="px-listrow" href="#">
+              <span class="px-lbl"><b>Room KQBD · Playing · 6 players</b></span>
+            </a>
+            <a class="px-listrow" href="#">
+              <span class="px-lbl"><b>Room H4RT · In the lobby · 4 players</b></span>
+            </a>
+          </div>
+          <button class="px-btn ghost">Show more</button>
+          <a class="px-btn ghost" href="/games">Past games</a>
+          <div class="spacer"></div>
+          <a class="px-back" href="/">Back to home</a>
+        </div>
+      </div>
+      <figcaption><strong>Your games</strong><span><code>/host</code> signed in · h1 "Your games" with "Create a game" first (host name "Your name", score target, profanity filter and content pack), then only unfinished hosted games (<code>phase</code> not FINISHED or ENDED), with "Show more" while <code>next</code> exists even when the loaded page has no unfinished rows and "No games yet." only when no loaded page has unfinished rows and <code>next</code> is null. Finished and ended hosted games live on <code>/games</code>; "Past games" (44 px, no count) appears only once a loaded hosted page includes one.</span></figcaption>
+    </figure>
+  </div>
+
   <div class="group" id="round"><h2>The round</h2><span>deal → play → judge → result</span></div>
   <div class="grid">
 

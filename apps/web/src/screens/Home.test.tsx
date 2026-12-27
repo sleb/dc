@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { fakeServices, resetUuids, G, gamesPage, SECRET } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
@@ -173,5 +173,42 @@ describe("Home", () => {
       expect(getPendingRejoin()).toBeNull();
       v.unmount();
     }
+  });
+});
+
+// #259 (LLD 7 sections 2.2 and 7.2): the shared Games switch is absent until a finished game is known, then shows both
+// entries with Live current and the Past games link to /games, no count, 44 px targets.
+describe("Home: shared Games switch (#259)", () => {
+  test("absent with no finished game known, and the old standalone Past games link is gone", async () => {
+    const v = await open((f) => void (f.remembered = [record(G, "seat", "Ann")]));
+    expect(v.queryByRole("navigation", { name: "Games" })).toBeNull();
+    expect(v.queryByRole("link", { name: /Past games/ })).toBeNull();
+  });
+
+  test("a finished remembered game brings both entries: Live current to /, Past games to /games, no count, 44 px", async () => {
+    const v = await open((f) => void (f.remembered = [{ ...record(G, "seat", "Ann"), finalPhase: "FINISHED" as const }]));
+    const nav = v.getByRole("navigation", { name: "Games" });
+    const live = within(nav).getByRole("link", { name: "Live" });
+    const past = within(nav).getByRole("link", { name: "Past games" });
+    expect(live.getAttribute("href")).toBe("/");
+    expect(live.getAttribute("aria-current")).toBe("page");
+    expect(past.getAttribute("href")).toBe("/games");
+    expect(past.getAttribute("aria-current")).toBeNull();
+    expect(past.textContent).toBe("Past games");
+    expect(live.className).toMatch(/min-h-(11|12)/);
+    expect(past.className).toMatch(/min-h-(11|12)/);
+    expect(gameLinks(v)).toEqual([]);
+  });
+
+  test("a finished hosted row also brings the switch while unfinished rows stay listed", async () => {
+    const live = "BbCdEfGhIjKlMnOpQrSt";
+    const v = await open((f) => {
+      f.user = { uid: "h", email: null };
+      f.games = gamesPage([{ gameId: G, roomCode: null, phase: "FINISHED" }, { gameId: live, roomCode: "LMNP", phase: "PLAYING" }]);
+    });
+    const nav = v.getByRole("navigation", { name: "Games" });
+    expect(within(nav).getByRole("link", { name: "Live" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Past games" }).getAttribute("href")).toBe("/games");
+    expect(gameLinks(v).map((l) => l.getAttribute("href"))).toEqual([`/g/${live}`]);
   });
 });

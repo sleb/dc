@@ -40,10 +40,14 @@ async function pollScreen(pages: Page[], name: string): Promise<Page> {
 test("every reachable screen passes axe in both schemes", async ({ page, device }) => {
   await page.goto("/");
   await scan(page, "home");
+  await page.goto("/games");
+  await scan(page, "past-games");
   await page.goto("/nope");
   await scan(page, "not-found");
   await page.goto("/host/finish");
   await scan(page, "host-finish");
+  await page.goto("/host");
+  await scan(page, "host-home (signed out)");
 
   await signInAsHost(page);
   await scan(page, "host-home");

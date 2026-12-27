@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { fakeServices, gamesPage, G, SECRET } from "../../test/fakes/fakeServices";
 import { renderWith } from "../../test/render";
 import { CallError } from "../firebase/callable";
@@ -134,5 +134,29 @@ describe("PastGames (#178)", () => {
     broken.unmount();
     const loading = await open((f) => (f.services.registry.listGames = () => new Promise<never>(() => {})));
     expect(loading.container.querySelector("[aria-busy]")).not.toBeNull();
+  });
+});
+
+// #259 (LLD 7 sections 2.2 and 7.2): the shared Games switch always shows both entries with Past games current.
+describe("PastGames: shared Games switch (#259)", () => {
+  test("always renders Live to / without aria-current and Past games to /games current, both 44 px and no count", async () => {
+    const v = await open();
+    const nav = v.getByRole("navigation", { name: "Games" });
+    const live = within(nav).getByRole("link", { name: "Live" });
+    const past = within(nav).getByRole("link", { name: "Past games" });
+    expect(live.getAttribute("href")).toBe("/");
+    expect(live.getAttribute("aria-current")).toBeNull();
+    expect(past.getAttribute("href")).toBe("/games");
+    expect(past.getAttribute("aria-current")).toBe("page");
+    expect(past.textContent).toBe("Past games");
+    expect(live.className).toMatch(/min-h-(11|12)/);
+    expect(past.className).toMatch(/min-h-(11|12)/);
+  });
+
+  test("renders the switch while the lists load too", async () => {
+    const v = await open((f) => (f.services.registry.listGames = () => new Promise<never>(() => {})));
+    const nav = v.getByRole("navigation", { name: "Games" });
+    expect(within(nav).getByRole("link", { name: "Past games" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Live" }).getAttribute("href")).toBe("/");
   });
 });

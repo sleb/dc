@@ -129,4 +129,12 @@ describe("Join (invite)", () => {
     await submit(v);
     expect(sessionStore.get().blocked).toBe("outdated");
   });
+
+  test("invite stays on the kit primitives, not the pixel start-screen look (#259)", async () => {
+    const v = await open();
+    expect(v.getByLabelText("Your name").className).toContain("rounded-lg");
+    expect(v.getByLabelText("Your name").className).not.toContain("border-card-edge");
+    expect(button(v).className).toContain("rounded-lg");
+    expect(button(v).className).not.toContain("border-card-edge");
+  });
 });

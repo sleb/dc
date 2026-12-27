@@ -1,14 +1,16 @@
 # Game UI mockups
 
-`game-ui.html` is a static, self-contained gallery of the 26 core game screens in
-[LLD 7](../lld/07-web-client.md) §7.2, drawn with the tokens from §9.1. It is a design aid for
-M5.1: hand-written HTML/CSS, not production code, not wired to the app and not a test. Where a
-mockup and the LLD disagree, the LLD wins.
+`m6-table-ui.html` is a static, self-contained gallery of the live game UI as of M6 in
+[LLD 7](../lld/07-web-client.md) §7.2–§7.3, drawn with the tokens from §9.1. It covers the start
+screens (home, past games, host games) and the polished table screens. It is a design aid:
+hand-written HTML/CSS, not production code, not wired to the app and not a test. Where a mockup and
+the LLD disagree, the LLD wins. The older M5 `game-ui.html` gallery was removed once the live table
+UI replaced those screens.
 
 ## Open it
 
 ```sh
-open docs/mockups/game-ui.html
+open docs/mockups/m6-table-ui.html
 ```
 
 The page has a light/dark toggle (the design supports both from §9.1) and each phone has a caption
@@ -22,24 +24,23 @@ The page accepts query parameters, so a single frame can be screenshotted or lin
 | URL | Shows |
 |---|---|
 | `?screen=hand` | only the Hand screen (any figure id below) |
-| `?screen=the-round` | a whole group (`get-in`, `hosting`, `the-round`, `after`, `host-device`) |
+| `?screen=round` | a whole group (`start`, `round`, `edge`, `talk`, `ref`) |
 | `?theme=dark` | the gallery in dark mode |
 
-Figure ids, in order: `home`, `join`, `needs-link`, `blocked`, `lobby`, `writing`,
-`host-sign-in`, `host-email-sent`, `host-finish`, `host-games`, `create-game`, `share-game`, `hand`,
-`hand-10`, `hand-landscape`, `hand-landscape-10`, `hand-wide`, `hand-wide-10`,
-`submitted`, `judge-waiting`, `judge-reveal`, `judging-wait`, `result`, `sit-out`, `paused`, `over`,
-`history`, `spectator`, `host`, `me`, `departed`.
+Figure ids, in order: `home`, `past-games`, `host-games`, `lobby`, `writing`, `deal`, `hand`,
+`hand-10`, `hand-landscape`, `hand-landscape-10`, `hand-wide`, `hand-wide-10`, `submitted`,
+`judging`, `judge-pick`, `result`, `pause`, `over`, `spectator-10`, `talk`, `host-pitch`,
+`landscape`, `layouts`, `motion`.
 
 ## The screens
 
 | Group | Screens |
 |---|---|
-| Get in & recover | Home, Join (invite), Needs link, Blocked / update, Lobby, Writing |
-| Hosting | Host sign-in, Sign-in link sent, Finishing the link, Your games, Create a game, Share a new game |
-| The round | Hand, Submitted, Judge waiting, Judge reveal, Judging (non-judge), Round result, Sit out, Paused |
-| After the last round | Over, History, Spectator board |
-| Host & device | Host console, Me / this device, Departed |
+| Start screens | Home, Past games, Host games |
+| The round | Lobby, Writing, Deal and green-card flip, Hand (7/10 cards at 390×844, 844×390 and 1280×720), Submitted, Judging as a player, Judging as the judge, Winner and score tick |
+| Edges | Pause and departure, Game over, Spectator (ten seats) |
+| Table talk and host | Table talk, Host console pitch switch |
+| Layout and motion reference | Landscape / desktop, Seat layouts, Motion map |
 
 **Mock data.** Room `KQBD`, six players (Maya, Ana, Sam, Lee, Kit, Jo), first to 6, round 4 with the
 green card “Sticky”. Maya judges, so five cards are in play; Ana is the viewer everywhere. The
@@ -56,19 +57,18 @@ visual mock.
 
 Chrome headless, at 1× scale. Read the page height first, then render at that size so there is no
 dead space at the bottom. Where Chrome is not installed, the Playwright Chromium that the e2e suite
-already pins does the same render: a two-line script (`chromium.launch()`, then `page.screenshot({
-fullPage: true })` at viewport width 1500) produced the 1500 × 9668 renders in `preview/` for #142.
+already pins does the same render with `page.screenshot({ fullPage: true })` at viewport width 1500.
 The light and dark pages are the same height, so one render per theme is enough.
 
 ```sh
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 HEIGHT=$("$CHROME" --headless=new --disable-gpu --window-size=1500,1300 \
-  --dump-dom "file://$PWD/docs/mockups/game-ui.html?measure=1" 2>/dev/null \
+  --dump-dom "file://$PWD/docs/mockups/m6-table-ui.html?measure=1" 2>/dev/null \
   | grep -o 'height:[0-9]*' | cut -d: -f2)
 "$CHROME" --headless=new --disable-gpu --hide-scrollbars --window-size=1500,"$HEIGHT" \
-  --screenshot=docs/mockups/preview/game-ui-light.png "file://$PWD/docs/mockups/game-ui.html"
+  --screenshot=docs/mockups/preview/m6-table-ui-light.png "file://$PWD/docs/mockups/m6-table-ui.html"
 "$CHROME" --headless=new --disable-gpu --hide-scrollbars --window-size=1500,"$HEIGHT" \
-  --screenshot=docs/mockups/preview/game-ui-dark.png "file://$PWD/docs/mockups/game-ui.html?theme=dark"
+  --screenshot=docs/mockups/preview/m6-table-ui-dark.png "file://$PWD/docs/mockups/m6-table-ui.html?theme=dark"
 ```
 
 ## Ground rules for changing these
@@ -83,16 +83,16 @@ HEIGHT=$("$CHROME" --headless=new --disable-gpu --window-size=1500,1300 \
 
 ## M6 table mockups
 
-`m6-table-ui.html` is a gallery for M6, Polished table UI: pixel-art seats around a felt table for the
+`m6-table-ui.html` is the single gallery for the live client: the start screens (home, past games,
+host games) and M6, Polished table UI — pixel-art seats around a felt table for the
 lobby, writing (with the #150 primer), deal and green-card flip, hand with the #151 pitch field,
 submitted, judging as a player and as the judge, winner and score tick, pause and departure, game over,
 a ten-seat spectator, table talk (#147), the host pitch switch (6.5a), a landscape frame, the 3/4/10
-seat layouts (#145) and the view-diff motion map (#144). Same tokens, mock data and `?theme=dark` /
-`?screen=<id>` parameters as `game-ui.html`; ids: `lobby`, `writing`, `deal`, `hand`, `hand-10`,
-`hand-landscape`, `hand-landscape-10`, `hand-wide`, `hand-wide-10`, `submitted`,
-`judging`, `judge-pick`, `result`, `pause`, `over`, `spectator-10`, `talk`, `host-pitch`, `landscape`,
-`layouts`, `motion`. Previews: `preview/m6-table-ui-{light,dark}.png`. These are proposals; the pixel
-style is not taken from the #53 playtest screenshot, and LLD 7 wins on any disagreement.
+seat layouts (#145) and the view-diff motion map (#144). It uses the tokens, mock data and
+`?theme=dark` / `?screen=<id>` parameters described above; the ids are listed above. Previews:
+`preview/m6-table-ui-{light,dark}.png` (they predate the later frames and notes below). These are
+proposals; the pixel style is not taken from the #53 playtest screenshot, and LLD 7 wins on any
+disagreement.
 
 **Table shape and seats (#179, #182).** LLD 7 wins on the seat, the markers and the felt shape: a round felt in a
 square box (at most 480 px); the full seat as it was in #179 (badges and a caption as text) for 1 to 5 seats, a compact
@@ -192,7 +192,7 @@ the e2e `expectPlayers` contract. The mockup explainer and Copy link bar are def
 
 **Lobby layout (#233).** Production now hides the standings band and header slot in the lobby and lobby spectator Board, gives the host the editable Score target, Profanity filter and Pitch controls once plus one static content-sized pack chip after the Pitch switch with the controls and a sticky bottom confirm bar holding Start game and the need-more line, keeps the full static chip row for a seated player and the lobby spectator Board, and reads lobby seat captions as "here" (compact sr-only text and `title` too). The `m6-table-ui.html` lobby frame still shows the read-only chip row for the host and no sticky Start bar, and the preview PNGs predate this build; LLD 7 wins on any disagreement.
 
-**Wrapped hand (#221).** Both `game-ui.html` and `m6-table-ui.html` draw the hand as 144 px compact cards in wrapping rows (2 across at 390 px, 3 across in short landscape and in the 1280 px screen column), never a sideways-scrolling strip: the `hand`, `hand-10`, `hand-landscape`, `hand-landscape-10`, `hand-wide` and `hand-wide-10` frames in each file show 7 and 10 cards at 390×844, 844×390 and 1280×720 with the pitch dock after the hand and Play after the dock, and the selected card's raise and focus outline unclipped in every row and column. The chosen layout grows vertically and the page scrolls vertically: with 7 or 10 cards the whole hand can sit past the fold at scroll 0, so reaching the lower rows takes vertical page scroll, never a sideways scroll. The preview PNGs predate this change; LLD 7 wins on any disagreement.
+**Wrapped hand (#221).** `m6-table-ui.html` draws the hand as 144 px compact cards in wrapping rows (2 across at 390 px, 3 across in short landscape and in the 1280 px screen column), never a sideways-scrolling strip: the `hand`, `hand-10`, `hand-landscape`, `hand-landscape-10`, `hand-wide` and `hand-wide-10` frames show 7 and 10 cards at 390×844, 844×390 and 1280×720 with the pitch dock after the hand and Play after the dock, and the selected card's raise and focus outline unclipped in every row and column. The chosen layout grows vertically and the page scrolls vertically: with 7 or 10 cards the whole hand can sit past the fold at scroll 0, so reaching the lower rows takes vertical page scroll, never a sideways scroll. The preview PNGs predate this change; LLD 7 wins on any disagreement.
 
 **Round result frame (#226).** Production now draws the live round result like `m6-table-ui.html#result`: a gold-framed, tilted (-3 deg) and lifted winning red card with a hard pixel shadow wrapping the full 80-code-point text, a paired green mini card beside it (its font shrinks from 10 px to a 4 px floor so the full green text fits), the `<owner> played this` caption from the round doc's winning play, seven coloured 6 px sparkles (gold, red, green, blue), the winner seat's gold-highlighted lifted avatar tile with one decorative green `+1` bubble and the judge seat's `judged` bubble, on every round result (not only FINISHED). Reduced motion shows the final frame with seven static sparkles and zero animate calls; the static sparkles and animated burst share one card-box offset table. The shipped card is a wider, shorter framed card (full 116 by 64 px, compact 104 by 72 px, 6 px/7 px text) rather than the mock's portrait 84 by 104 px card, because the mock's proportions cannot fit the 80-code-point worst case or the five-seat corridor; the sparkle top row sits slightly inboard on the card face instead of above it to keep the 2 px seat/box clearances, the result bubbles sit inside the top of each seat rather than above the tile, and the standalone felt green card is hidden while the result frame is drawn so there is no duplicate green. `m6-table-ui.html#result` remains the visual reference; the `preview/m6-table-ui-*.png` renders predate this build and are not regenerated; LLD 7 wins on any disagreement.
 
@@ -201,3 +201,11 @@ the e2e `expectPlayers` contract. The mockup explainer and Copy link bar are def
 **Felt green card edge and deck (#231).** Production draws the felt green card with a 3 px inset dark pixel edge (`--color-card-edge` `#1A1A1A` light / `#050505` dark) rather than the mockup's cut-corner clip-path, and a decorative face-down deck of three stacked 24 by 36 px red backs beside it, shown whenever the standalone green is drawn (submitting or judging, the hand included), hidden with the result frame and absent in lobby and writing; deal flights start from the deck's measured box. The mockup frames and `preview/m6-table-ui-*.png` renders predate this build; `m6-table-ui.html#deal` remains the visual reference and LLD 7 wins on any disagreement.
 
 **Felt centre labels (#232).** Production draws the decorative `aria-hidden` centre label in the lobby and writing phases: a 68 by 96 px box at the centre of the felt carrying the room code and the existing `lobby.waiting` line for non-host viewers (the host sees the room code alone; a broadcast spectator sees the waiting line only), and in writing the two lines `Writing` and `{n} of {m} done` (uppercase via the existing text class) counted from present seats with `status === "ready"` as done, never from `progress`. The label uses the existing white `card-green-text` token on the felt (contrast-pinned in both schemes), the mockup's shadow is dropped, and the label is absent in submitting, judging and over, with no deck in lobby or writing. The lobby spectator Board carries the same `lobby.waiting` line as plain text (a spectator has no room code), so the `aria-hidden` label has an accessible equivalent. The mockup's shorter "Waiting for the host" line and its 90 px label width are proposals: the shipped label reuses `lobby.waiting` and is narrower to stay 2 px clear of the #231 deck box; `m6-table-ui.html` and `preview/m6-table-ui-*.png` predate this build and LLD 7 wins on any disagreement.
+
+**Pixel start screens and Past games page (#255, #259).** `m6-table-ui.html` draws the Start screens group as
+`home`, `past-games` and `host-games`: `home` keeps only unfinished games and shows the shared Live / Past games switch
+(`nav` named "Games", route links styled as tabs, 44 px targets, `aria-current="page"`) once a finished game is known;
+`past-games` is `/games` with Past games current, remembered and hosted rows once each with short dates, "Show more" and
+"Back to home"; `host-games` puts "Create a game" first with the full form (host name, score target, profanity filter and
+content pack), lists only unfinished hosted games, keeps "Show more" while `next` exists, and shows a 44 px "Past games"
+link only when a loaded hosted page includes a finished or ended game. Those three frames follow the shipped #259 start screens' structure, copy, switch states and pixel tokens (built in production through the lazy-only `ui/pixel.tsx` primitives), and drop the unshipped notification bell, avatar/turn chip and "Signed in as" line, but they remain proposals with mockup-only details: the gold square before every `h2.px-sec` (`.px-sec::before`), the special 24 px centred room-code input (`.px-field.code`; production uses the same `Field` for both), the host create form's Score target / Profanity filter / Content pack inside `.px-panel` rows with a fake `.px-toggle` (production uses plain `PIXEL_ROW` labels with a native select, checkbox and radios), and 46–52 px control heights (production uses a 44 px target floor, with fields rendering at 46 px). Shipped labels also stay at the 14 px type floor (LLD 7 §9.1), not the mockup's 10–12 px micro-type, and the start screens render no row avatars. The preview PNGs predate this build and are not regenerated; LLD 7 wins on any disagreement.

@@ -228,6 +228,19 @@ describe("podium medal tokens (#227)", () => {
   });
 });
 
+// #259 (LLD 7 section 9.1): the pixel start screens reuse `card-edge` as ink and text on gold and `result-gold` as the
+// gold current tab, so dark ink on gold must meet 4.5:1 in both schemes with no new token; a planted muted-on-gold fails.
+describe("pixel start-screen ink on gold contrast (#259, V5)", () => {
+  for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
+    test(`${scheme}: card-edge on result-gold meets 4.5:1`, () => {
+      expect(contrast(token(tokens, "card-edge"), token(tokens, "result-gold")), `${scheme} card-edge on result-gold`).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+  test("planted low-contrast control: muted on the light gold fails 4.5:1", () => {
+    expect(contrast(token(light, "muted"), token(light, "result-gold"))).toBeLessThan(4.5);
+  });
+});
+
 describe("token contrast (A4, LLD 7 sections 9.1 and 7.1a)", () => {
   for (const [scheme, tokens] of [["light", light], ["dark", dark]] as const) {
     for (const [fg, bg] of TEXT_PAIRS) {

@@ -11,6 +11,8 @@ beforeEach(() => (resetUi(), resetUuids(), resetSessions()));
 const screen = (c: HTMLElement) => c.querySelector("[data-screen]")?.getAttribute("data-screen");
 const type = (el: Element, value: string) => act(() => void fireEvent.change(el, { target: { value } }));
 type View = Awaited<ReturnType<typeof renderWith>>;
+const gameLinks = (v: View) => v.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/g/"));
+const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 const press = async (v: View, name: string | RegExp) => {
   await act(async () => void fireEvent.click(v.getByRole("button", { name })));
   await v.settle();
@@ -251,5 +253,58 @@ describe("HostHome: signed in (T5, T6)", () => {
     release(gamesPage([{ gameId: "BbCdEfGhIjKlMnOpQrSt", roomCode: "GHJK" }]));
     await v.settle();
     expect(v.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/g/"))).toHaveLength(2);
+  });
+});
+
+// #259 (LLD 7 section 7.2): "Create a game" first, only unfinished hosted rows, Show more while next exists, the empty
+// note and the Past games link only under their stated conditions.
+describe("HostHome: start-screen switch and /host filtering (#259)", () => {
+  test("signed in: h1 Your games, Create a game first, only unfinished rows listed, 44 px Past games link to /games", async () => {
+    const [done, ended, live, mine] = ["BbCdEfGhIjKlMnOpQrSt", "CcCdEfGhIjKlMnOpQrSt", "DdCdEfGhIjKlMnOpQrSt", "EeCdEfGhIjKlMnOpQrSt"];
+    const v = await signedIn((f) => {
+      f.games = gamesPage([
+        { gameId: done, roomCode: null, phase: "FINISHED" },
+        { gameId: ended, roomCode: null, phase: "ENDED" },
+        { gameId: live, roomCode: "LMNP", phase: "PLAYING" },
+        { gameId: mine, roomCode: "QRST", phase: "LOBBY" },
+      ]);
+    });
+    expect(v.getByRole("heading", { level: 1, name: "Your games" })).toBeDefined();
+    expect(gameLinks(v).map((l) => l.getAttribute("href"))).toEqual([`/g/${live}`, `/g/${mine}`]);
+    expect(before(v.getByRole("heading", { name: "Create a game" }), gameLinks(v)[0]!)).toBe(true);
+    expect(before(v.getByRole("button", { name: "Create game" }), gameLinks(v)[0]!)).toBe(true);
+    const past = v.getByRole("link", { name: "Past games" });
+    expect(past.getAttribute("href")).toBe("/games");
+    expect(past.textContent).toBe("Past games");
+    expect(past.className).toMatch(/min-h-(11|12)/);
+    expect(v.queryByText("No games yet.")).toBeNull();
+  });
+
+  test("only finished rows loaded with next: Show more stays, no empty note, Past games link shows, the next page appends an unfinished row", async () => {
+    const v = await signedIn((f) => (f.games = gamesPage([{ gameId: G, roomCode: null, phase: "FINISHED" }], { createdAt: 5, gameId: G })));
+    expect(gameLinks(v)).toEqual([]);
+    expect(v.getByRole("button", { name: "Show more" })).toBeDefined();
+    expect(v.queryByText("No games yet.")).toBeNull();
+    expect(v.getByRole("link", { name: "Past games" }).getAttribute("href")).toBe("/games");
+    v.fake.games = gamesPage([{ gameId: "BbCdEfGhIjKlMnOpQrSt", roomCode: "GHJK", phase: "PLAYING" }]);
+    await press(v, "Show more");
+    expect(v.fake.calls("games")[1]).toEqual(["games", { createdAt: 5, gameId: G }]);
+    expect(gameLinks(v).map((l) => l.getAttribute("href"))).toEqual(["/g/BbCdEfGhIjKlMnOpQrSt"]);
+    expect(v.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  test("only finished rows loaded and no next: No games yet. shows with the Past games link", async () => {
+    const v = await signedIn((f) => (f.games = gamesPage([{ roomCode: null, phase: "ENDED" }])));
+    expect(v.getByText("No games yet.")).toBeDefined();
+    expect(gameLinks(v)).toEqual([]);
+    expect(v.getByRole("link", { name: "Past games" }).getAttribute("href")).toBe("/games");
+    expect(v.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  test("unfinished rows with no finished or ended row loaded show neither No games yet. nor Past games", async () => {
+    const v = await signedIn((f) => (f.games = gamesPage([{ phase: "LOBBY" }])));
+    expect(gameLinks(v)).toHaveLength(1);
+    expect(v.queryByText("No games yet.")).toBeNull();
+    expect(v.queryByRole("link", { name: "Past games" })).toBeNull();
   });
 });
