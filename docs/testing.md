@@ -32,10 +32,10 @@ Take the first "yes".
 1. Is it a game rule or a state transition? Engine.
 2. Is it about who may see a value? Privacy proof.
 3. Is it about who may read or write? Rules matrix, or the callable's unit test.
-4. Does it need a transaction, a trigger, auth or concurrent callers? Emulator integration.
-5. Is it arithmetic on positions, sizes, timing or order? A pure web test beside the module.
-6. Is it what a screen renders, names or does when clicked? Component test.
-7. Does it need real layout, a real service worker or several devices? Browser, in the spec that owns the concern.
+4. Is it arithmetic on positions, sizes, timing or order? A pure web test beside the module.
+5. Does only a real browser show it: layout, a service worker, or what a person does across pages or devices? Browser, in the spec that owns the concern. Races and retries are question 6, even when two devices cause them.
+6. Does it need a transaction, a trigger, auth or concurrent callers? Emulator integration.
+7. Is it what a screen renders, names or does when clicked? Component test.
 8. Can only a person judge it? The manual script (LLD 7 section 11.3).
 
 ## 4. Testing contracts
@@ -68,7 +68,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Responsibility.** No viewer receives, or is shown, what they may not know (HLD V2–V7).
 
 **Owns.**
-- Server: `privacy-test` (oracle, non-interference, mutants, golden views). This is the proof.
+- Server: `privacy-test` (oracle, non-interference, mutants, golden views) proves what the projector emits. It is not the whole proof: `removeCard` redaction of stored round docs is proven against the real Store (`functions/test-integration/store/remove-card.test.ts`), and write-in, redraw and vote states are so far only modelled ([LLD 2](./lld/02-view-projector.md) section 11).
 - Client: the static guard over `apps/web/src/table` and the reveal-order and no-owner-in-the-DOM component tests, since a client can leak only by joining public data.
 
 **Leaves.** The browser does not prove anonymity. It may assert that a view looks as designed (identical face-down backs), as layout (4.7).
