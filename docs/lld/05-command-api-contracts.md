@@ -260,7 +260,7 @@ Every row's rejection set also contains `NOT_AUTHORIZED` (principal not in `allo
 
 **Built-in pack (#136).** The pack is a settings field, not a callable: `createGame`'s `settings` accepts `pack: "family" | "adult"` and defaults it to `"family"`; `updateSettings.patch` accepts it in LOBBY only, and after LOBBY any non-`profanity` key (the pack included) is `WRONG_PHASE`. It is frozen when play starts. The server does not pair `adult` with `profanity: "off"`: the filter gates which packs are offered in the UI (5.13), it does not filter pack cards or reject the combination server-side. The view's `settings` carries `pack` so the lobby can show it. `importDeck` and the deck callables stay reserved and unexposed. The create-only picker and its offer gating are LLD 7's; the lobby and console show the pack read-only.
 
-**Reserved, not deployed in v1** (listed here only: no `RESERVED_CALLABLES` constant or guard test is built yet, and none of these is in `CALLABLES` or `exports.json`): `saveDeck {v, gameId, name}`, `listDecks {v}`, `deleteDeck {v, deckId}`, `importDeck {v, gameId, deckId, idempotencyKey}` (the latter builds the Engine's `importDeck` command server-side from `hosts/{uid}/decks`, LLD 1 section 13; it is never accepted by `command`). All host principal. The built-in packs do not change this list: they are in-repo content behind the Engine's `getPack`, not library entries (LLD 1 section 13).
+**Deck library (M10, not built).** Its callables are designed in [LLD 8](./08-deck-library.md) sections 3 and 4; none is in `CALLABLES` or `exports.json` yet. The server-only `importDeck` command type is retired there (section 5.3).
 
 ### 3.2 Runtime settings
 

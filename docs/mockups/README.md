@@ -217,5 +217,5 @@ while writing, from the hand and from a round result; sharing up to 10 cards int
 with an email sign-in; and the deck list and deck screens. It takes the same `?theme=dark` and `?screen=<id>`
 parameters; the ids are `save-writing`, `save-hand`, `save-result`, `share-signin`, `share-picker`, `share-done`,
 `claim-signin`, `claim-email`, `claim-sort`, `home-decks`, `decks`, `deck-detail`, and the groups `save`, `share`,
-`claim`, `library`. Previews: `preview/m10-decks-{light,dark}.png`. These are proposals ahead of the design docs:
-nothing here is specified or built.
+`claim`, `library`. Previews: `preview/m10-decks-{light,dark}.png`. The design is [LLD 8](../lld/08-deck-library.md); nothing
+here is built.

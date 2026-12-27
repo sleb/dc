@@ -1,0 +1,145 @@
+# Deep Cuts: LLD 8, Deck Library
+
+Status: draft v0.1, M10. Nothing here is built. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD 3.11), [LLD 1](./01-game-engine.md) (engine), [LLD 3](./03-game-store.md) (store), [LLD 4](./04-identity-sessions.md) (identity), [LLD 5](./05-command-api-contracts.md) (contracts) and [LLD 7](./07-web-client.md) (web). Screens: [mockups](../mockups/m10-decks.html).
+
+Players keep red cards in private decks and bring some of them into later games: an in-joke that only one group understands is saved once and reused with that group.
+
+## 1. Decisions at a glance
+
+| Topic | Decision | Rationale |
+|---|---|---|
+| Who owns decks | Any player. Joining and playing stay account-free; an email-link sign-in is needed only to keep cards | The right deck may be a guest's, not the host's |
+| Account | The email-link user of LLD 4 (`principal.kind === "host"`), whether or not they ever host; no new provider | One sign-in flow and one principal |
+| What can be saved | Any red card the player wrote, holds or saw played. The server does not check which | A player can type any text into their own deck, so a check protects nothing and would need card provenance |
+| Saving in a game | Held against the seat, claimed into decks later | Checking email mid-round would stop the game |
+| Sharing into a game | Optional, at most 10 cards per player (`SHARE_CAP`), on the writing screen, on top of the 10 new cards | New cards stay at least half of the written deck |
+| Transport of shared cards | Card texts in the player's draft; the server never reads a deck on behalf of a game | A shared card is moderated and pooled exactly like a written one; no cross-identity call |
+| Game deck | New and shared cards shuffled together, then the pack's red reserve, then the discard pile | No new pool and no new deal rule |
+| Deck privacy | Owner only; cards are plain text with no author, game or player id | D1, D2 (HLD 3.11) |
+
+This replaces the earlier seam (LLD 1 section 13): host-only `saveDeck`/`importDeck` of a whole finished game, with players writing fewer cards. Those callables are never built.
+
+## 2. Data
+
+```ts
+// private, owner-readable
+interface DeckDoc  { name: string; cards: string[]; createdAt: number; updatedAt: number }  // hosts/{uid}/decks/{deckId}
+// per seat per game
+interface SavesDoc { cards: string[] }                                                     // games/{gameId}/saves/{uid}
+// server only
+interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: Uid | null } // claims/{sha256(ticket)}
+```
+
+- `hosts/{uid}` keeps its path and name for every account (`ensureHostProfile` creates it on first use). Renaming it buys nothing.
+- A card's identity inside a deck is `cardKey(text)`: NFC, trimmed, whitespace collapsed, lower-cased. It lives in `@dc/contracts`. It is deliberately weaker than Moderation's `nameKey` (no leet fold), so near-spellings stay separate cards. Adding a card whose key is present does nothing.
+- Caps (`@dc/contracts`): `MAX_DECKS` 20, `MAX_DECK_CARDS` 500, deck name `TEXT_LIMITS.name`, card `TEXT_LIMITS.card`, `MAX_HELD_CARDS` 100 per seat, `SHARE_CAP` 10.
+- `SavesDoc` has no source, card id or timestamp.
+- `claims` expire after 7 days and join the TTL groups (LLD 3 section 2.1).
+
+**Rules.** `decks`: owner `get`/`list`, no client writes (as LLD 3 section 3.1 already states). `saves/{uid}`: `get` by that uid only, with the same seat-epoch check as `views/{uid}`, no `list`, no writes. `claims`: deny all.
+
+**Deletion.** The cascade (LLD 3 section 6.4) gains a `saves` stage before `aggregate`. Decks are never touched by it. A claim whose game is gone answers `NOT_FOUND` and expires by TTL.
+
+## 3. Saving and claiming
+
+### 3.1 Holding a card
+
+`saveCard {v, gameId, text, saved}` (seat, or host with a seat). One transaction: refuse a missing or deleting game (`NOT_FOUND`), then add or remove `text` in `saves/{uid}`, matched by `cardKey`. Allowed in every phase, including FINISHED and ENDED. No aggregate change, no version, no event, no view fan-out. The text passes `check(text, "card", "off")` (length and characters only); the game's filter applies if the card is later shared. Spectators cannot save.
+
+The client listens to its own `saves` doc to draw bookmark state.
+
+A player who leaves or is removed loses their seat session (LLD 4 section 6), so unclaimed cards are lost with it. The leave confirm says so when the list is non-empty.
+
+### 3.2 Claiming
+
+A claim needs two identities (the seat that holds the cards and the account that receives them), and the email link may open in a browser that has no seat session. A one-time ticket joins them.
+
+| Callable | Principal | Effect |
+|---|---|---|
+| `startClaim {v, gameId}` | seat or host | Returns a random 128-bit ticket; stores its hash with `gameId` and the caller's uid |
+| `previewClaim {v, ticket}` | account | Returns the held texts |
+| `claimCards {v, ticket, adds: [{deckId, cards}]}` | account | One transaction: add to decks, remove those texts from `saves`, set `claimedBy` |
+
+- The ticket travels in the email link's continue URL, `/host/finish?next=/decks/claim#t={ticket}` (encoded). Already signed in: the client calls `startClaim` on the seat app and goes to the claim screen.
+- A claim never happens without the confirm on the sort screen, which lists the cards. So a link carrying someone else's ticket cannot silently put cards in a deck.
+- Unknown, expired or deleted-game tickets, and a ticket already claimed by another account, are one `NOT_FOUND`. A repeat by the same account succeeds.
+- `claimCards` reads the current held list, so cards saved after the ticket was made are still there. It rejects a text that is not held; cards typed by hand go through `editDeck`.
+
+## 4. Decks
+
+`editDeck {v, op}` (account), with `op` one of `create{name}`, `rename{deckId, name}`, `delete{deckId}`, `add{deckId, cards}`, `remove{deckId, card}`. Moving a card is `add` then `remove`. Reads are Firestore listeners on the default app, so there is no `listDecks`. Errors: `NOT_FOUND`, `INVALID_ARGUMENT` (caps), `CONTENT_REJECTED` (length, characters), `RATE_LIMITED`.
+
+## 5. Sharing into a game
+
+### 5.1 Draft
+
+`Draft` gains `shared?: string[]`; `saveDraft` accepts it. Absent means unchanged, so a client built before M10 cannot clear it.
+
+- At most `SHARE_CAP` entries (`INVALID_ARGUMENT`), no two with the same `cardKey`, each passing Moderation as `card` under the game's mode (`CONTENT_REJECTED`, the whole call).
+- `writeProgress`, `writeTarget` and `cardsStillToWrite` ignore `shared`: a player still writes 10.
+- Sharing has the same window as writing (status `writing`, including late joiners) and is final at `finishWriting`.
+- The draft is returned to its owner only, as red drafts are.
+
+### 5.2 `finishWriting`
+
+After minting the player's written cards, mint one card per `shared` entry, **skipping** any whose `cardKey` matches a red card already in the registry (the reserve included, since `startGame` materialises it first). Then shuffle as today. Shared cards get no marker and no author link (E8), and the event omits `seed` and actor as today.
+
+A card written later that matches an earlier shared one stays: written duplicates are accepted today (gameplay.md "Setup"), and a writer always contributes their full count.
+
+### 5.3 What this does to playability
+
+Shared cards only add red cards. `writeCounts`, `lateJoinerRequirement` and the minimums are unchanged. The `importDeck` command, the `DeckImported` event, `settings.writeCountsOverride` and the imported-deck branches of LLD 1 section 9.3 lose their only caller. Step 10.2 removes what the compat baseline (LLD 5 section 2.6) allows and leaves the rest unused.
+
+A written deck now holds up to 20 cards per player. With 4 players that is up to 80, of which 28 are dealt at once.
+
+## 6. Privacy
+
+- **One accepted exception to E8.** A card saved while writing is stored server-side under its author's uid until claimed or the game is deleted. Only that uid can read it, and it carries nothing that says whether it was written, held or seen. A server operator could infer authorship of a card saved before play began. The anonymity oracle (LLD 2 section 11) treats `saves/{uid}` as that owner's private data and asserts that no other audience receives it.
+- Nobody else learns which cards a player shared. The host's playability totals rise by a finishing player's card count, so the number shared can be inferred.
+- `removeCard` does not reach held lists or decks: they are the owner's private copies.
+- Card texts and tickets are never logged.
+- Accounts now include players, so more email addresses are stored by Auth (LLD 4 section 3.2 still copies none into Firestore).
+
+## 7. Web client
+
+- **Sessions.** The account lives on the default app, the seat on `game-{gameId}` (LLD 7 section 3.1), so a player holds both at once. Session resolution (LLD 7 section 3.2) already takes the seat first, and a signed-in non-host has no `views/{uid}` doc. Step 10.6 proves that a player signing in does not change their seat session or show host controls.
+- **Screens** (mockups): a bookmark on writing rows, hand cards and played cards; the "Your decks" share panel and picker on the writing screen; the claim prompt on game over; sort; `/decks` and `/decks/:deckId`; a "Your decks" entry on Home.
+- A bookmark is its own control (`aria-pressed`, 44 px), never part of card selection.
+- "Surprise me" is a client-side random pick up to the cap.
+- **Size.** The entry chunk is 115 B under its 300 KB cap (LLD 7 section 10.1). Bookmarks sit on table screens, so their code, copy and the saves listener must load lazily. Step 10.6 measures this first.
+
+## 8. Rate limits
+
+Per uid, starting values: `saveCard` 120/min, `editDeck` 60/min, claim callables 20/h. Sign-in emails stay under the existing per-IP cap (LLD 5 section 8.1), which a table of players behind one address now shares with its host.
+
+## 9. Testing
+
+- Engine: `shared` cap, dedupe, moderation; no change to write counts; shuffled with written cards ahead of the reserve; property that shared cards leave no author link (E8).
+- Store and rules: the denial matrix for `saves` and `claims`; `decks` owner-only; cascade removes `saves` and leaves decks.
+- API: claim across two identities; ticket expiry, reuse, wrong account; replay.
+- Privacy: extend the oracle and add a mutant that leaks another seat's held list.
+- e2e: save while writing, finish a game, sign in from a second browser context, sort, share into a new game, see the card dealt.
+
+## 10. Steps (M10)
+
+| Step | Content |
+|---|---|
+| 10.1 | Contracts: docs, caps, `cardKey`, callable schemas, `Draft.shared`; compat snapshot |
+| 10.2 | Engine: `shared` in `saveDraft` and `finishWriting`; retire the `importDeck` seam |
+| 10.3 | Store, rules, TTL, cascade: `saves`, `claims`, `decks` |
+| 10.4 | Callables: `saveCard`, `editDeck` |
+| 10.5 | Callables: `startClaim`, `previewClaim`, `claimCards` |
+| 10.6 | Web: bookmarks, within the size budget |
+| 10.7 | Web: sign-in for players, claim and sort |
+| 10.8 | Web: deck list and deck screens |
+| 10.9 | Web: share panel and picker |
+| 10.10 | e2e, privacy, staging playtest |
+
+10.1 to 10.3 go in order; 10.4 and 10.5 follow; web steps follow their callables.
+
+## Open questions
+
+1. **Other players' cards.** Assumed yes: a played card can be saved by anyone who saw it.
+2. **Shared decks** between accounts. Not in M10; several players each bring their own.
+3. **Which shared card was refused** by the filter. The rejection names no entry, so after "Surprise me" the player must find it. The filter is removed at launch (#256), which may make this moot.
+4. **Account deletion.** There is no self-service deletion (LLD 4 section 3.2), and players will now have accounts holding text.
