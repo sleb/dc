@@ -189,7 +189,6 @@ Proposed, not yet met or enforced: the slowest CI shard finishes its tests withi
 
 Open cleanup work. Remove each line as it is done.
 
-- Many browser tests run in both projects without a viewport-specific reason (TT6).
 - `a11y` and `table-a11y` walk overlapping screens, and feature specs scan again (AX1).
 - Table specs build large tables repeatedly through the UI; there is no API seeding helper (TT7, TT8).
 - Some browser assertions check class names, computed styling or native dialog behaviour (TT3, TT4).
