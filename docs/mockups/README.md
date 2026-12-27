@@ -209,3 +209,13 @@ the e2e `expectPlayers` contract. The mockup explainer and Copy link bar are def
 "Back to home"; `host-games` puts "Create a game" first with the full form (host name, score target, profanity filter and
 content pack), lists only unfinished hosted games, keeps "Show more" while `next` exists, and shows a 44 px "Past games"
 link only when a loaded hosted page includes a finished or ended game. Those three frames follow the shipped #259 start screens' structure, copy, switch states and pixel tokens (built in production through the lazy-only `ui/pixel.tsx` primitives), and drop the unshipped notification bell, avatar/turn chip and "Signed in as" line, but they remain proposals with mockup-only details: the gold square before every `h2.px-sec` (`.px-sec::before`), the special 24 px centred room-code input (`.px-field.code`; production uses the same `Field` for both), the host create form's Score target / Profanity filter / Content pack inside `.px-panel` rows with a fake `.px-toggle` (production uses plain `PIXEL_ROW` labels with a native select, checkbox and radios), and 46–52 px control heights (production uses a 44 px target floor, with fields rendering at 46 px). Shipped labels also stay at the 14 px type floor (LLD 7 §9.1), not the mockup's 10–12 px micro-type, and the start screens render no row avatars. The preview PNGs predate this build and are not regenerated; LLD 7 wins on any disagreement.
+
+## M10 deck library mockups
+
+`m10-decks.html` draws the proposed screens for personal decks (M10) in the same pixel style: saving a red card
+while writing, from the hand and from a round result; sharing up to 10 cards into a game; keeping saved cards
+with an email sign-in; and the deck list and deck screens. It takes the same `?theme=dark` and `?screen=<id>`
+parameters; the ids are `save-writing`, `save-hand`, `save-result`, `share-signin`, `share-picker`, `share-done`,
+`claim-signin`, `claim-email`, `claim-sort`, `home-decks`, `decks`, `deck-detail`, and the groups `save`, `share`,
+`claim`, `library`. Previews: `preview/m10-decks-{light,dark}.png`. These are proposals ahead of the design docs:
+nothing here is specified or built.
