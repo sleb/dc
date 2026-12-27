@@ -1,56 +1,55 @@
 # Deep Cuts: LLD 2, View Projector & GameView
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0) and [01-game-engine.md](./01-game-engine.md) (LLD 1). This LLD specifies `project` and its helpers in `packages/engine/src/project/`: who the viewers are, exactly what each sees in every phase, how the per-viewer view documents are fanned out, what a stored round record contains, and how the anonymity guarantee is tested. It builds on LLD 1's names and types unchanged (`Game`, `Player`, `Round`, `RoundRecord`, `RoundSummary`, `Draft`, `Roles`, `actorRole`, the section 14 selectors, the section 11 events). The HLD's V1 to V7 are kept as written; refinements and additions here are numbered **PJ1 onward** so the HLD numbering is not disturbed. Where this document had to choose, the choice is stated with a one-line rationale; real gaps and conflicts are collected in "Open questions / conflicts". "Must" statements are testable.
+Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1). Specifies `project` and helpers in `packages/engine/src/project/`: viewers, per-phase visibility, fan-out, stored round records, anonymity tests. Builds on LLD 1 types unchanged (`Game`, `Player`, `Round`, `RoundRecord`, `RoundSummary`, `Draft`, `Roles`, `actorRole`, §14 selectors, §11 events). HLD V1–V7 stand; additions are **PJ1 onward**. Conflicts: "Open questions / conflicts"; "must" is testable.
 
 ## 1. Scope and principles
 
-- `project` is the only function that turns a `Game` into something a client may read (V1). Everything else in this document exists to make that one function easy to trust: a closed allowlist of output fields, one fan-out routine that cannot forget a viewer, and a test harness that tries to break both.
-- Pure and total (PJ1): output depends only on `(game, viewer)`. No clock, no randomness, no I/O, no reading of Firestore. Timestamps in the stored envelope are supplied by the caller.
-- **Content authority.** `GameView`, `ViewDoc`, `RoundDoc` and their zod schemas live in `packages/contracts` (LLD 5 owns the files; tech-stack section 8). This LLD specifies their content and semantics; the TypeScript below is normative for field names, nullability and meaning. `contracts` imports no workspace package (LLD 0 section 3), so the view types cannot reference `Game`, `Player` or `Card`, which is the structural half of the type guard in section 11.6.
-- Optional keys are omitted, never `undefined` (X2/Firestore); "nothing here" inside a present section is `null`.
-- Out of scope: Firestore transactions and rules (LLD 3), identity (LLD 4), command envelope (LLD 5), notifications (LLD 6), rendering (LLD 7).
+- `project` alone turns a `Game` into client-readable data (V1); everything else enforces a closed allowlist, complete fan-out and tests.
+- Pure/total (PJ1): output depends only on `(game, viewer)`; no clock, randomness, I/O, Firestore. Timestamps from caller.
+- **Content authority.** `GameView`/`ViewDoc`/`RoundDoc` + zod schemas live in `packages/contracts` (LLD 5; tech-stack §8). TypeScript below is normative for field names, nullability, meaning. `contracts` imports no workspace package (LLD 0 §3), so view types cannot reference `Game`/`Player`/`Card` (structural half of 11.6).
+- Optional keys omitted, never `undefined` (X2/Firestore); "nothing here" in a present section is `null`.
+- Out of scope: LLD 3–7.
 
 ## 2. Package layout and public API
 
 ```
 packages/engine/src/project/
-  index.ts          # public exports (below)
+  index.ts          # public exports
   viewer.ts         # Viewer, viewerFor, viewersOf, docIdOf
-  base.ts           # shared (viewer-independent) part of a view, built once per projector instance
-  you.ts            # the only module allowed to read hands, own submission, own votes, powerUsage
+  base.ts           # shared view part (built once per projector)
+  you.ts            # sole reader of hands, own submission/votes, powerUsage
   host.ts           # HostPanel
-  turn.ts           # YouTurn derivation
-  projector.ts      # project, makeProjector (apart from index.ts so fanout.ts imports it without a cycle)
-  fanout.ts         # fanOut, fanOutWith (test seam), assertViewDoc, sameContent, draftRegion, ViewWrite, the region field lists
-  size.ts           # utf8Length (the PJ14 counter)
+  turn.ts           # YouTurn
+  projector.ts      # project, makeProjector (split from index to avoid fanout cycle)
+  fanout.ts         # fanOut, fanOutWith, assertViewDoc, sameContent, draftRegion, ViewWrite, region fields
+  size.ts           # utf8Length (PJ14)
   feed.ts           # toRoundDoc, projectFeed
-  rev.ts            # export const PROJECTOR_REV = 7
+  rev.ts            # PROJECTOR_REV = 7
 
-privacy-test/               # section 11: repo-level test root; imports @dc/engine and @dc/engine/test-support/*
+privacy-test/       # section 11 tests; imports @dc/engine, @dc/engine/test-support/*
 ```
 
 ```ts
 export function project(game: Game, viewer: Viewer): GameView;
-export function makeProjector(game: Game): (viewer: Viewer) => GameView;   // builds the shared part once
+export function makeProjector(game: Game): (viewer: Viewer) => GameView;   // shared part built once
 export function viewerFor(game: Game, uid: Uid | null): Viewer;            // null = anonymous spectator
 export function viewersOf(game: Game): ViewTarget[];                       // every doc that must exist
-export function fanOut(prev: Game | null, next: Game, o: { now: number; storedRev: number }): ViewWrite[];   // storedRev = the viewsRev of the stored docs (store.viewsRev)
+export function fanOut(prev: Game | null, next: Game, o: { now: number; storedRev: number }): ViewWrite[];   // storedRev = viewsRev of stored docs (store.viewsRev)
 export function draftRegion(draft: Draft | null, seq: number): { draftSeq: number; draft: Draft | null };
 export function toRoundDoc(rec: RoundRecord): RoundDoc;
 export function projectFeed(records: readonly RoundRecord[], sinceRound?: number): RoundDoc[];
 export const PROJECTOR_REV: number;
-export const VIEW_REGION_FIELDS: readonly [...];   // the mergeFields lists of 8.4
+export const VIEW_REGION_FIELDS: readonly [...];   // mergeFields lists (8.4)
 export const DRAFT_REGION_FIELDS: readonly [...];
 ```
 
-`project`/`projectFeed` are the names LLD 1 section 2.1 re-exports. Signatures differ from the HLD's (3.6): `project` is unchanged, `projectFeed` takes records rather than `(game, viewer)`; reasons in sections 3.1 and 7. Allowed imports inside `project/`: LLD 1 types, `selectors.ts` and `@dc/contracts`. Lint (extends LLD 0 P5), on `packages/engine/src/project/**`:
+`project`/`projectFeed` are LLD 1 §2.1 re-exports; vs HLD 3.6, `project` unchanged, `projectFeed` takes records not `(game, viewer)` (3.1, 7). Imports in `project/`: LLD 1 types, `selectors.ts`, `@dc/contracts`. Lint (extends LLD 0 P5) on `project/**` (tested `lint-test/lint-policy.test.ts` L8):
 
-- `submissionOwner`, `exportPools` and `handOf` may be imported only by `you.ts` (and `handOf` only there); no other file in `project/` may name them.
-- No object spread of a `Game`, `Player`, `Round` or `Submission` value (`no-restricted-syntax` on spread of identifiers typed from `../types`, backed by the strict-schema check in PJ2). View objects are built field by field.
+- `handOf`/`ownSubmission` only by `you.ts`; `submittedBy` (PJ6), `submissionOwner`, `exportPools` by no file (PJ4).
+- Only allowed object spread: `...base` (shared part from named fields); views built field by field. Syntactic rule (`Object.assign`/`structuredClone` bypass); strict schema (PJ2) + review backstop.
+- Base `CLOCK_AND_ENTROPY`/import rules re-spread in `project/**` (later flat-config block replaces options).
 
-**Files.** `packages/engine/src/project/` holds `index.ts` (the public export list only), `projector.ts` (`makeProjector` and `project`, apart from the index so that `fanout.ts` can import them without a cycle), `viewer.ts`, `base.ts`, `you.ts`, `host.ts`, `turn.ts`, `rev.ts` (`PROJECTOR_REV`), `size.ts` (`utf8Length`), `fanout.ts` and `feed.ts`. The Engine index exports `project`, `makeProjector`, `viewerFor`, `viewersOf`, `docIdOf`, `fanOut`, `draftRegion`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV`, `VIEW_REGION_FIELDS`, `DRAFT_REGION_FIELDS` and the types `Viewer`, `ViewTarget` and `ViewWrite`; `fanOutWith`, `assertViewDoc`, `sameContent` and `utf8Length` are exported from their files for the tests and stay out of the index. `ViewTarget` is `{ docId, viewer }`; `docIdOf(viewer)` is the uid, or `"spectator"` for the shared doc. `project` throws `EngineInvariantError` (fail closed, nothing is guessed) for a `player` viewer who is not seated and for a host viewer whose uid is not the host's; whether a viewer gets the host panel is decided by the game (`seat.uid === hostId`), not by the viewer's own `isHost`. `makeProjector(game)` builds the shared part once (`base.ts`); the views it returns share that part's nested arrays and objects, so callers treat them as immutable. The details are in 8.1 to 8.4 and 11.5 to 11.7.
-
-The lint (eslint.config.js, tested in `lint-test/lint-policy.test.ts` L8) is a little stricter than the two bullets: `handOf` and `ownSubmission` may be imported only by `you.ts`, and `submittedBy` (time order, PJ6), `submissionOwner` and `exportPools` by no file in `project/` (PJ4: never called); and the spread rule is syntactic, not type-aware, and bypassable: it bans every object spread except one named `base`, so a Game value spread under that name, `Object.assign` or `structuredClone` of a Game value get past it, and the strict schema (PJ2) and review are the backstop; in `project/**` the only object spread allowed is `...base`, the shared part built from named fields. The base `CLOCK_AND_ENTROPY` and import rules are re-spread in the `project/**` block because a later flat-config block replaces the earlier one's options.
+Engine index exports `project`, `makeProjector`, `viewerFor`, `viewersOf`, `docIdOf`, `fanOut`, `draftRegion`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV`, `VIEW_REGION_FIELDS`, `DRAFT_REGION_FIELDS`, types `Viewer`, `ViewTarget`, `ViewWrite`; `fanOutWith`, `assertViewDoc`, `sameContent`, `utf8Length` exported for tests only. `ViewTarget` = `{docId, viewer}`; `docIdOf(viewer)` = uid or `"spectator"`. `project` throws `EngineInvariantError` (fail closed) for non-seated `player` viewer and host viewer whose uid isn't host's; host panel decided by `seat.uid === hostId`, not viewer `isHost`. `makeProjector(game)` builds shared part once (`base.ts`); returned views share nested arrays/objects (treat immutable).
 
 ## 3. Viewers
 
@@ -58,16 +57,16 @@ The lint (eslint.config.js, tested in `lint-test/lint-policy.test.ts` L8) is a l
 
 ```ts
 type Viewer =
-  | { kind: "player"; uid: Uid; playerId: PlayerId; isHost: boolean }   // seated: status writing | ready | active (incl. the host's own seat)
-  | { kind: "spectator"; uid: Uid | null; isHost: boolean }             // uid null = the shared spectator doc; isHost true = a host with no seat
+  | { kind: "player"; uid: Uid; playerId: PlayerId; isHost: boolean }   // seated: writing | ready | active (incl. host's seat)
+  | { kind: "spectator"; uid: Uid | null; isHost: boolean }             // uid null = shared spectator doc; isHost true = host with no seat
   | { kind: "departed"; uid: Uid; playerId: PlayerId; reason: "left" | "removed" | "gone" };
 ```
 
-This is the HLD's `{kind: 'player'|'spectator', playerId?, isHost}` widened by one kind (`departed`) and by `uid` (so the doc key is derivable from the viewer). The judge is not a viewer kind: judge-ness is a property of the game (`round.judgeId`), computed inside `project` from `playerId`, so a judge change cannot leave a stale viewer. Audiences in the view (section 4) are: `player`, `host` (unseated host), `spectator`, `departed`.
+HLD form widened by `departed` and `uid` (doc key derives from viewer). Judge is not a viewer kind: `round.judgeId` is game state, computed in `project` from `playerId`, so changes can't leave a stale viewer. Audiences: `player`, `host` (unseated host), `spectator`, `departed`.
 
 ### 3.2 Deriving a viewer: `viewerFor(game, uid)`
 
-Uses `actorRole(game, {kind:"user", uid})` from LLD 1 section 6, plus a lookup of departed records:
+Uses `actorRole(game, {kind:"user", uid})` (LLD 1 §6) plus departed lookup:
 
 | Condition (first match) | Viewer |
 |---|---|
@@ -76,7 +75,7 @@ Uses `actorRole(game, {kind:"user", uid})` from LLD 1 section 6, plus a lookup o
 | `uid` matches a `players[].uid` with status `left` or `removed` | `departed`, `reason = status` |
 | otherwise (including `null`) | `spectator`, `uid = null`, `isHost = false` |
 
-Order matters: a host who has left their own seat has a `left` player record whose `uid` equals `hostId`; the host rule wins, so the host never receives a tombstone (PJ9). LLD 1 `Roles.spectator` also covers departed players for command authorization; the view distinguishes them because they must not see the game (section 5.4).
+Order matters: a host who left their seat has a `left` record with `uid === hostId`; host rule wins, so no tombstone for the host (PJ9). LLD 1 `Roles.spectator` covers departed for command authorization; the view distinguishes them (5.4).
 
 ### 3.3 The full viewer set: `viewersOf(game)`
 
@@ -86,133 +85,133 @@ interface ViewTarget { docId: string; viewer: Viewer }
 
 | docId | Viewer | Included when |
 |---|---|---|
-| `player.uid` (`seat:{gameId}:{playerId}`, or `hostId` for the host's seat) | `player` | one per player with status `writing`, `ready` or `active` |
+| `player.uid` (`seat:{gameId}:{playerId}`, or `hostId` for host's seat) | `player` | one per player with status `writing`, `ready` or `active` |
 | `hostId` | `spectator{uid: hostId, isHost: true}` | host has no seated player record (and `hostId` is not already a `player` doc) |
-| `"spectator"` | `spectator{uid: null, isHost: false}` | always (its `enabled` flag carries `settings.spectators.enabled`) |
+| `"spectator"` | `spectator{uid: null, isHost: false}` | always (`enabled` carries `settings.spectators.enabled`) |
 | `player.uid` | `departed` | one per player with status `left` or `removed` whose `uid !== hostId` |
 
-`viewersOf(next)` is complete for fan-out, and `fanOut` additionally tombstones any docId present in `viewersOf(prev)` but absent in `viewersOf(next)` (LOBBY `leave` deletes the player record, LLD 1 7.2) with reason `"gone"`. Cardinality: seated (at most 10) + spectator + optional host + departed (bounded by total joins; see open question 9).
+`viewersOf(next)` is complete; `fanOut` also tombstones docIds in `viewersOf(prev)` absent from `viewersOf(next)` (LOBBY `leave` deletes player record, LLD 1 7.2) with reason `"gone"`. Cardinality: seated (≤10) + spectator + optional host + departed (bounded by total joins; open question 9).
 
 ### 3.4 Key stability, rejoin, and the host's shared seat
 
-- The doc key is the Firebase `uid` (tech-stack section 5). A seat's uid is `seat:{gameId}:{playerId}` (LLD 1 `seatUid`) and never changes: `rejoin` mints a fresh custom token for the same uid (tech-stack section 4) and a host `reissue` rotates only the stored secret hash. So a rejoining player's listener path is unchanged and nothing is rewritten on rejoin (PJ10).
-- The host's seat has `uid = hostId` (the host's email-link uid), so the host has exactly one doc, `views/{hostId}`, whether seated or not. When the seat is lost the doc is rewritten as the unseated-host view (hand gone, host panel kept). When the host has a seat, the doc is a `player` view with the host panel attached.
-- Anonymous spectators share `views/spectator`; their per-device uids never key a view doc, so uid churn is irrelevant. A removed player's Auth user is deleted (tech-stack 4) so they cannot rejoin; a new join gets a new `playerId` and uid, and therefore a new doc.
-- `"spectator"` cannot collide with a uid: seat uids contain `seat:` and Firebase-generated uids are 28 characters.
+- Doc key is Firebase `uid` (tech-stack 5). Seat uid `seat:{gameId}:{playerId}` (LLD 1 `seatUid`) never changes: `rejoin` mints a fresh custom token for same uid; host `reissue` rotates only the secret hash. Rejoin keeps listener path, rewrites nothing (PJ10).
+- Host seat has `uid = hostId`: one doc `views/{hostId}`, seated or not. Losing seat rewrites unseated-host view (hand gone, host panel kept); seated it is `player` + host panel.
+- Anonymous spectators share `views/spectator`; per-device uids never key a doc. Removed player's Auth user is deleted (tech-stack 4), cannot rejoin; new join gets new `playerId`/uid/doc.
+- `"spectator"` cannot collide with a uid: seat uids contain `seat:`; Firebase uids are 28 chars.
 
 ## 4. `GameView` and the stored document
 
 ### 4.1 The view document (envelope)
 
 ```ts
-// games/{gameId}/views/{docId}
+
 interface ViewDoc {
-  schema: 1;                  // wire schema version
-  viewsRev: number;           // PROJECTOR_REV that produced `view` (K-F; was `rev`); orders same-version snapshots (8.4)
+  schema: 1;
+  viewsRev: number;
   gameId: GameId;
-  enabled: boolean;           // spectator doc: settings.spectators.enabled; all other docs: true. Read by the spectator rule (tech-stack 5)
-  version: number;            // == view.version (duplicated at top level for rules, queries, debugging)
-  generatedAt: number;        // ctx.now of the commit that wrote this region; display/debug only
-  view: GameView | null;      // null only when enabled == false (spectator doc)
-  // second region, written independently (section 8.4); absent (or null for `draft`) unless the viewer is a writer.
-  // Optional on purpose: `ViewWrite.doc` omits both so a fan-out write cannot clobber them (built as optional in contracts, #27).
+  enabled: boolean;
+  version: number;
+  generatedAt: number;
+  view: GameView | null;
+
+
   draftSeq?: number;
-  draft?: Draft | null;       // the viewer's OWN unfinished draft text; Draft is LLD 1's { red: string[]; green: string[] }
+  draft?: Draft | null;
 }
 ```
 
-The `view` region is a complete replacement every time it is written (never a delta), which is what keeps F2 true. The `draft` region exists because saving a draft must not fan out to every viewer and must not require reading other players' drafts (LLD 1 4.1: `saveDraft` does not bump the aggregate unless counts change).
+`view` is a complete replacement every write (never a delta; keeps F2 true). `draft` exists so saving a draft neither fans out nor reads others' drafts (LLD 1 4.1: `saveDraft` doesn't bump the aggregate unless counts change).
 
 ### 4.2 Types
 
 ```ts
 type GameView = SpectatorView | HostView | PlayerView | DepartedView;
 
-interface LiveViewBase {                        // everything a spectator sees
+interface LiveViewBase {
   kind: "live";
   gameId: GameId;
-  version: number;                              // aggregate version this view was projected from (V6)
-  phase: Phase;                                 // LLD 1: LOBBY | WRITING | PLAYING | FINISHED | ENDED
+  version: number;
+  phase: Phase;
   paused: boolean;
-  pause: { cause: "too_few_active" | "too_few_seated"; needed: number } | null;  // #129: why, from LLD 1 pauseReason; null exactly when paused is false
+  pause: { cause: "too_few_active" | "too_few_seated"; needed: number } | null;
   settings: PublicSettings;
-  target: number;                               // effectiveTarget(game); preview in LOBBY
-  targetFrozen: boolean;                        // game.target !== null
-  writeCounts: { red: number; green: number } | null;      // game.writeCounts (per-player counts), null before startGame
-  players: PlayerPublic[];                      // ordered by joinOrder; includes departed (needed to render history)
-  waitingOn: PlayerId[];                        // selector waitingOn(game); who the game is waiting for (WRITING, SUBMITTING, JUDGING)
-  round: RoundPublic | null;                    // non-null only in PLAYING
-  resolved: number;                             // history.length; round docs 1..resolved exist (section 7)
-  winnerId: PlayerId | null;                    // FINISHED
-  awards: AwardsView | null;                    // FINISHED or ENDED, peoplesChoice variant on
+  target: number;
+  targetFrozen: boolean;
+  writeCounts: { red: number; green: number } | null;
+  players: PlayerPublic[];
+  waitingOn: PlayerId[];
+  round: RoundPublic | null;
+  resolved: number;
+  winnerId: PlayerId | null;
+  awards: AwardsView | null;
 }
 interface SpectatorView extends LiveViewBase { audience: "spectator" }
-interface HostView      extends LiveViewBase { audience: "host"; host: HostPanel }              // host with no seat
+interface HostView      extends LiveViewBase { audience: "host"; host: HostPanel }
 interface PlayerView    extends LiveViewBase { audience: "player"; you: YouView; host?: HostPanel }
 interface DepartedView  { kind: "departed"; audience: "departed"; gameId: GameId; version: number; reason: "left" | "removed" | "gone" }
 
-interface PublicSettings {                      // Settings minus writeCountsOverride (host panel)
-  targetOverride: number | null; profanity: "on" | "off"; pack: "family" | "adult";   // pack: the built-in content pack
+interface PublicSettings {
+  targetOverride: number | null; profanity: "on" | "off"; pack: "family" | "adult";
   variants: { pitch: boolean; writeIn: boolean; redraw: boolean; peoplesChoice: boolean };
   spectators: { enabled: boolean; vote: boolean };
 }
 
 interface PlayerPublic {
   id: PlayerId; name: string; joinOrder: number;
-  status: PlayerStatus;                         // writing | ready | active | left | removed; `writing` also in LOBBY, where writeTarget is null (LLD 1 3.2)
-  isHost: boolean;                              // player.uid === game.hostId (the uid itself is never exposed, PJ7)
-  score: number;                                // scorePile.length
-  cardsLeft: { red: number; green: number } | null;   // selector cardsStillToWrite; non-null only while status == "writing" with a non-null writeTarget (null in LOBBY), {0,0} when nothing is left
-  departure: { round: number | null; withdrawn: boolean } | null; // #126: Player.departure as is (LLD 1 8.5), null when absent (seated, or an aggregate written before #126). Rev 4
-  progress: { saved: { red: number; green: number }; target: { red: number; green: number } } | null; // #132: writeProgress and the seat's own writeTarget, counts only; null exactly when cardsLeft is. Rev 6
-  talk: TalkEmoteId | null;                     // #167: the live emote id from contracts TALK_EMOTES, or null when unset, departed, or outside WRITING/PLAYING. Rev 7
+  status: PlayerStatus;
+  isHost: boolean;
+  score: number;
+  cardsLeft: { red: number; green: number } | null;
+  departure: { round: number | null; withdrawn: boolean } | null;
+  progress: { saved: { red: number; green: number }; target: { red: number; green: number } } | null;
+  talk: TalkEmoteId | null;
 }
 
 interface RoundPublic {
-  number: number; judgeId: PlayerId | null; phase: RoundPhase;   // null only while paused after the last active judge was evicted (LLD 1 8.3, oq 19)
+  number: number; judgeId: PlayerId | null; phase: RoundPhase;
   green: { id: CardId; text: string };
-  expected: PlayerId[];                         // non-judge active roster members (who may submit), by joinOrder
-  submittedBy: PlayerId[];                      // who has submitted, never what; sorted by joinOrder, NOT by time (PJ6)
-  reveal: RevealCard[] | null;                  // JUDGING only
+  expected: PlayerId[];
+  submittedBy: PlayerId[];
+  reveal: RevealCard[] | null;
 }
-interface RevealCard { submissionId: CardId; text: string; pitch: string | null }   // revealOrder order; no owner
+interface RevealCard { submissionId: CardId; text: string; pitch: string | null }
 
-interface AwardsView {                          // selector awards(game); tallies appear only here
+interface AwardsView {
   peoplesChoice: PlayerId[];
   podium: { rank: 1 | 2 | 3; round: number; cardId: CardId; playerId: PlayerId; votes: number }[];
 }
 
-interface YouView {                             // the viewer's own secrets and affordances
+interface YouView {
   playerId: PlayerId; status: PlayerStatus; isHost: boolean; isJudge: boolean;
-  turn: YouTurn;                                // section 4.4
+  turn: YouTurn;
   score: number;
-  roomCode: string;                             // shown so players can invite; not given to spectators (R2)
-  hand: { id: CardId; text: string }[];         // PLAYING and status == "active" only; [] otherwise
-  writeTarget: { red: number; green: number } | null;   // own, only while status == "writing" with a target (null in LOBBY)
-  cardsLeft: { red: number; green: number } | null;     // own, same condition; {0,0} while writing with nothing left, not a finished state
-  powerUsage: { writeIn: boolean; redraw: boolean };      // own only (PJ5)
-  yourSubmission: { cardId: CardId; text: string; pitch: string | null } | null;   // SUBMITTING/JUDGING, own
-  myVotes: Record<string, CardId>;              // keys = round numbers as strings, ascending; peoplesChoice only
+  roomCode: string;
+  hand: { id: CardId; text: string }[];
+  writeTarget: { red: number; green: number } | null;
+  cardsLeft: { red: number; green: number } | null;
+  powerUsage: { writeIn: boolean; redraw: boolean };
+  yourSubmission: { cardId: CardId; text: string; pitch: string | null } | null;
+  myVotes: Record<string, CardId>;
 }
 
 interface HostPanel {
   roomCode: string;
-  playability: { n: number; target: number; totals: { red: number; green: number }; rMin: number; gMin: number; meets: boolean };  // playabilityReport(game)
+  playability: { n: number; target: number; totals: { red: number; green: number }; rMin: number; gMin: number; meets: boolean };
   writeCountsOverride: { red: number; green: number } | null;
 }
 ```
 
-Written cards are pooled with no author link, so an author may see their own card played or picked by someone else, and a judge may pick a card they wrote; no provenance cue exists (#149).
+Cards are pooled with no author link: an author may see their card played/picked by others, and a judge may pick a card they wrote; no provenance cue exists.
 
-There is deliberately no `result` field (the HLD's representative view had one). Resolved rounds, with owners, texts and pitches, are the `RoundDoc`s of section 7; the view carries only `resolved` so the client knows how many to expect. Rationale: texts of old cards are not derivable from `Game` once a card is removed or a pitch is dropped, a record is already world-readable, and omitting them keeps every view small and uniform.
+No `result` field (HLD's representative view had one): resolved rounds with owners/texts/pitches are `RoundDoc`s of §7; the view carries `resolved` so clients know how many to expect. Old texts aren't derivable from `Game` after removal/pitch drop; records are world-readable; views stay small/uniform.
 
 ### 4.3 Departed viewers
 
-`DepartedView` contains no player list, settings, round or card. It tells the client "you are no longer in this game" and nothing else. A removed player's Auth user is deleted and their refresh tokens revoked (tech-stack 4), but an already-issued ID token stays valid for up to an hour and Firestore rules cannot check revocation, so an open listener could keep reading `views/{uid}` for that time. The tombstone is what it reads. After it, the client may call the `spectate` callable and follow the shared spectator doc if enabled (this is also what a voluntary leaver gets).
+`DepartedView` has no player list, settings, round or card; it only says "you are no longer in this game". Removed player's Auth user is deleted and refresh tokens revoked (tech-stack 4), but an issued ID token stays valid up to an hour and Firestore rules can't check revocation, so an open listener could keep reading `views/{uid}` meanwhile. The tombstone is what it reads; then the client may call `spectate` and follow `views/spectator` if enabled (also voluntary leavers).
 
 ### 4.4 `YouTurn`
 
-`you.turn` is computed once, here (`turn.ts`, `youTurn`), so the client never derives rules (C1, LLD 0 open question 5). Precedence, first match wins: LOBBY; `over` (FINISHED or ENDED, which also beats a late joiner's `write`); `write` or `ready`; `paused`; `sit_out`; then the judge or submission state. A PLAYING game with no round (never the case once settled) falls back to `wait`.
+`you.turn` is computed once here (`turn.ts`, `youTurn`) so clients never derive rules (C1, LLD 0 open question 5). Precedence, first match: LOBBY; `over` (FINISHED/ENDED, also beats late joiner's `write`); `write`/`ready`; `paused`; `sit_out`; judge/submission state. PLAYING with no round (never once settled) falls back to `wait`.
 
 ```ts
 type YouTurn = "lobby" | "write" | "ready" | "submit" | "submitted" | "judge" | "judge_wait" | "wait" | "sit_out" | "paused" | "over";
@@ -221,102 +220,98 @@ type YouTurn = "lobby" | "write" | "ready" | "submit" | "submitted" | "judge" | 
 | Phase and state | `turn` |
 |---|---|
 | LOBBY | `lobby` |
-| WRITING or PLAYING, status `writing` | `write` |
-| WRITING or PLAYING, status `ready` | `ready` |
-| PLAYING and `paused` (status `active`; `write` and `ready` come first, so a paused late joiner is still `write` or `ready`) | `paused` |
-| PLAYING, active, not in `round.roster` (activated by paused recovery, LLD 1 8.2 step 3) | `sit_out` |
+| WRITING or PLAYING, status `writing` / `ready` | `write` / `ready` |
+| PLAYING and `paused` (active; `write`/`ready` first, so paused late joiner stays `write`/`ready`) | `paused` |
+| PLAYING, active, not in `round.roster` (paused-recovery activation, LLD 1 8.2 step 3) | `sit_out` |
 | SUBMITTING, judge | `wait` |
 | SUBMITTING, non-judge, no submission / has submission | `submit` / `submitted` |
-| JUDGING, judge | `judge` |
-| JUDGING, non-judge | `judge_wait` |
+| JUDGING, judge / non-judge | `judge` / `judge_wait` |
 | FINISHED, ENDED | `over` |
 
-**`judge_wait`** separates "waiting on the judge to pick" from "others are still submitting"; the latter is `submitted` for a non-last submitter and `submit` for one who has not played. The last player to confirm closes the round in the same command (LLD 1 8.2 slot 4), so they never observe `submitted`: they go straight from `submit` to `judge_wait`. `wait` remains only for the SUBMITTING judge and the no-round fallback. `you.turn` is own-only (section 5.2) and the new value carries no data beyond the enum member. No timer and no nudge: the host's "Pass judging" control is the documented way out of an idle judge (gameplay.md "Stalled judge", LLD 7 7.4); a nudge and "show how long" are deferred to #139.
+**`judge_wait`** = waiting on judge to pick (vs others submitting: `submitted` for non-last submitter, `submit` for not-yet-played). Last confirm closes the round in the same command (LLD 1 8.2 slot 4), so that player goes `submit` → `judge_wait`, never `submitted`. `wait` only for SUBMITTING judge and no-round fallback. `you.turn` is own-only (5.2) with no data beyond the enum. No timer/nudge: host's "Pass judging" is the documented way out of an idle judge (gameplay.md "Stalled judge", LLD 7 7.4); nudge/"show how long" deferred (#139).
 
 ## 5. Redaction tables
 
-Legend: **Y** visible; **own** the viewer's own value only; **-** absent (key omitted); **host** visible only if `isHost`. Columns: **Pl** non-judge player, **Jd** judge, **H** host with a seat (a Pl or Jd plus the host panel), **HU** host with no seat, **Sp** spectator (shared doc), **Dp** departed. Every Y in a Pl cell is also a Y for Jd and H unless a note says otherwise.
+Legend: **Y** visible; **own** viewer's own only; **-** omitted; **host** only if `isHost`. Columns: **Pl** non-judge player, **Jd** judge, **H** seated host (Pl/Jd + host panel), **HU** unseated host, **Sp** shared spectator, **Dp** departed. Y in Pl also Y for Jd/H unless noted. Loose schema reads missing `departure`/`pause`/`progress`/`talk` as null; strict requires them.
 
 ### 5.1 Shared fields (`LiveViewBase`)
 
 | Field | Pl | Jd | H | HU | Sp | Dp | Phase notes |
 |---|---|---|---|---|---|---|---|
-| `kind`, `gameId`, `version`, `audience` | Y | Y | Y | Y | Y | Y | `Dp` gets the reduced `DepartedView` only |
+| `kind`, `gameId`, `version`, `audience` | Y | Y | Y | Y | Y | Y | `Dp` gets reduced `DepartedView` only |
 | `phase`, `paused`, `settings`, `target`, `targetFrozen`, `writeCounts` | Y | Y | Y | Y | Y | - | `writeCounts` null before `startGame` |
-| `players[]` (`id`, `name`, `joinOrder`, `status`, `isHost`, `score`) | Y | Y | Y | Y | Y | - | departed players stay listed with `score: 0` |
-| `players[].cardsLeft` | Y | Y | Y | Y | Y | - | non-null only for status `writing` with a non-null `writeTarget` (WRITING, or a late joiner in PLAYING; null in LOBBY); `{0,0}` while writing with nothing left; counts, never texts (V4) |
-| `players[].departure` | Y | Y | Y | Y | Y | - | #126: who left after LOBBY, the round open then (null in WRITING) and whether they had played it, so their card was withdrawn; null for a seated player and for an aggregate with no `Player.departure`. Public: it restates the departure (`status`) and the shrink of `submittedBy`, so it adds no authorship signal about the remaining cards (OQ 8, HLD V3's declared limit unchanged). The loose client schema reads a missing key as null (a doc stored before rev 4); the strict schema requires it |
-| `players[].progress` | Y | Y | Y | Y | Y | - | #132: how far along each writer is, `{saved, target}`: the seat's `writeProgress` and its own `writeTarget` (a late joiner's target is `max(writeCounts, deficit)`, LLD 1 9, so it can differ from `writeCounts`; the client never derives it). Non-null exactly when `cardsLeft` is, and `cardsLeft = max(0, target - saved)` per colour. Counts only, never draft text or drafts' content (V4, E8); public to every live audience by the owner's ruling on #132. Both colours are kept to match `cardsLeft` and `writeCounts`, so a pre-5.11 game stays faithful; the web shows red only. The loose client schema reads a missing key as null (a doc stored before rev 6); the strict schema requires it |
-| `players[].talk` | Y | Y | Y | Y | Y | - | #167: the seat's live emote id (one of the eight literal strings in contracts `TALK_EMOTES`: `Ha!`, `Nice`, `Ouch`, `Hmm…`, `Hurry up`, `Good luck`, `Wow`, `GG`) or null. Present in every live audience with the same value, including paused PLAYING/WRITING; null when unset, for a departed seat, and outside WRITING/PLAYING (LOBBY, FINISHED, ENDED). Public live data only: never in a `RoundDoc` or history, never a secret. The loose client schema parses an absent key as null (a doc stored before rev 7, and any future string in its enum position); the strict schema requires the key and the exact enum or null. Rev 7 |
-| `pause` | Y | Y | Y | Y | Y | - | #129: why the game is paused. `too_few_active` (PLAYING, active below 3) or `too_few_seated` (WRITING, seated below 3), and `needed`, how many more (a positive integer, `3 - count`), from LLD 1 `pauseReason` (8.1), the same counts as `paused`. Null exactly when `paused` is false (the base reads the reason only when the stored flag is set). Counts only: no ids, names or text, and no "who", because no person pauses a game. The loose client schema reads a missing key as null (a doc stored before rev 5); the strict schema requires it |
-| `waitingOn` | Y | Y | Y | Y | Y | - | `[]` in LOBBY, FINISHED, ENDED |
+| `players[]` (`id`, `name`, `joinOrder`, `status`, `isHost`, `score`) | Y | Y | Y | Y | Y | - | departed listed with `score: 0` |
+| `players[].cardsLeft` | Y | Y | Y | Y | Y | - | non-null only for `writing` with `writeTarget` (null in LOBBY; late joiner in PLAYING); `{0,0}` if empty; counts only (V4) |
+| `players[].departure` | Y | Y | Y | Y | Y | - | who left after LOBBY, round open (null in WRITING), played-it flag (withdrawn); null seated/absent; restates `status`/`submittedBy` shrink, no authorship (OQ 8) |
+| `players[].progress` | Y | Y | Y | Y | Y | - | `{saved, target}` from `writeProgress` + own `writeTarget` (late joiner `max(writeCounts, deficit)`, LLD 1 9; never derived); non-null iff `cardsLeft`; `cardsLeft = max(0, target - saved)`/colour; counts only (V4/E8), public; web shows red only |
+| `players[].talk` | Y | Y | Y | Y | Y | - | live emote from eight `TALK_EMOTES` (`Ha!`, `Nice`, `Ouch`, `Hmm…`, `Hurry up`, `Good luck`, `Wow`, `GG`) or null; same all live audiences (paused too); null unset/departed/outside WRITING/PLAYING; never in `RoundDoc`/history/secret |
+| `pause` | Y | Y | Y | Y | Y | - | `too_few_active` (PLAYING, active<3) / `too_few_seated` (WRITING, seated<3) + `needed` (`3 - count`) from `pauseReason` (LLD 1 8.1); null iff not paused; counts only |
+| `waitingOn` | Y | Y | Y | Y | Y | - | `[]` in LOBBY/FINISHED/ENDED |
 | `round` | Y | Y | Y | Y | Y | - | null outside PLAYING |
-| `round.green`, `number`, `judgeId`, `phase`, `expected` | Y | Y | Y | Y | Y | - | public by gameplay.md (the green card is revealed to all) |
-| `round.submittedBy` | Y | Y | Y | Y | Y | - | SUBMITTING and JUDGING; who, never what (V3). SUBMITTING: from the live submissions; JUDGING: from `Round.played` (LLD 1 OQ 20), so a host `removeCard` does not shrink it. A player who leaves or is removed, or who is passed the judging, drops out of the list (open question 8) |
-| `round.reveal` | Y | Y | Y | Y | Y | - | JUDGING only, same list in the same order for everyone (PJ6); includes `pitch` when the variant is on; no owner and no write-in marker (PJ5). Its text is public from judging start (decision #175(a), KEEP), so the web table's decorative felt may draw it (LLD 7 section 7.1a) |
-| `resolved`, `winnerId` | Y | Y | Y | Y | Y | - | `resolved` = number of immutable round docs; `winnerId` FINISHED only (gated by the phase, not by the field: null in ENDED even if the stored field were set, #28) |
-| `awards` | Y | Y | Y | Y | Y | - | FINISHED or ENDED with `peoplesChoice` on; null before. Votes are never tallied in any earlier view (PJ5) |
-
-`round.reveal` for non-judge players deliberately matches HLD V3 ("non-judges see the same list and no owners") and gameplay.md ("all submitted red cards are shown in random order"). A player who is `writing` or `ready` (late joiner) sees it too.
+| `round.green`, `number`, `judgeId`, `phase`, `expected` | Y | Y | Y | Y | Y | - | public by gameplay.md |
+| `round.submittedBy` | Y | Y | Y | Y | Y | - | SUBMITTING+JUDGING; who, never what (V3). SUBMITTING live; JUDGING `Round.played` (LLD 1 OQ 20), so host `removeCard` doesn't shrink; leave/removal/passJudging drops (open question 8) |
+| `round.reveal` | Y | Y | Y | Y | Y | - | JUDGING only, same order for all (PJ6); `pitch` if variant; no owner/write-in marker (PJ5); text public from judging start (KEEP); web felt may draw it (LLD 7 7.1a) |
+| `resolved`, `winnerId` | Y | Y | Y | Y | Y | - | `resolved` = round-doc count; `winnerId` FINISHED only (null in ENDED even if stored) |
+| `awards` | Y | Y | Y | Y | Y | - | FINISHED/ENDED with `peoplesChoice`; null before; votes never tallied earlier (PJ5) |
 
 ### 5.2 Viewer-specific fields
 
 | Field | Pl | Jd | H | HU | Sp | Dp | Phase notes |
 |---|---|---|---|---|---|---|---|
 | `you` | own | own | own | - | - | - | any phase with a seat |
-| `you.hand` | own | own | own | - | - | - | only PLAYING and status `active`; `[]` in every other phase, including FINISHED and ENDED (PJ9) |
-| `you.yourSubmission` | own | - | own | - | - | - | SUBMITTING and JUDGING for a non-judge who submitted; null once the round resolves. The card also appears in `reveal`, which is fine because the owner knows it |
-| `you.powerUsage` | own | own | own | - | - | - | never shown for other players: a visible write-in flag would identify the owner of the write-in card among the reveals (PJ5). It is the only place write-in or redraw usage appears; no `reveal` entry, `players[]` entry, `RoundDoc` or other viewer's doc marks a card or submission as a write-in (K-A) |
-| `you.writeTarget`, `cardsLeft` | own | own | own | - | - | - | status `writing` with a non-null `writeTarget` only (late joiners included); both null in LOBBY, where a seat is `writing` with no target yet (LLD 1 3.2). `cardsLeft` is `{0, 0}` while writing with nothing left, which is not a finished state: `finishWriting` is what flips the seat to `ready` (#124) |
-| `you.myVotes` | own | own | own | - | - | - | only with `peoplesChoice`; a spectator's votes are held by the client (open question 5) |
-| `you.roomCode` | own | own | own | - | - | - | not in the spectator doc (R2) |
+| `you.hand` | own | own | own | - | - | - | only PLAYING and `active`; `[]` otherwise, incl. FINISHED/ENDED (PJ9) |
+| `you.yourSubmission` | own | - | own | - | - | - | SUBMITTING/JUDGING for non-judge who submitted; null after resolution. Also in `reveal` (owner knows) |
+| `you.powerUsage` | own | own | own | - | - | - | own only: visible write-in flag would identify its owner among reveals (PJ5); only write-in/redraw trace; other docs/fields never mark write-in (K-A) |
+| `you.writeTarget`, `cardsLeft` | own | own | own | - | - | - | `writing` with `writeTarget` only (late joiners included); both null in LOBBY (`writing` without target, LLD 1 3.2). `cardsLeft` `{0,0}` when empty, not finished: `finishWriting` flips to `ready` |
+| `you.myVotes` | own | own | own | - | - | - | only with `peoplesChoice`; spectator votes client-local (open question 5) |
+| `you.roomCode` | own | own | own | - | - | - | not in spectator doc (R2) |
 | `you.turn`, `isJudge`, `isHost`, `score`, `status`, `playerId` | own | own | own | - | - | - | |
-| `host` (`roomCode`, `playability`, `writeCountsOverride`) | - | - | host | host | - | - | every phase including ENDED, for a seated and an unseated host (ruling in #28: `HostView.host` is required by the schema). Pool sizes and thresholds only; no card identities |
-| `draft` region (`ViewDoc.draft`) | own | own | own | - | - | - | WRITING, or PLAYING for a late joiner with status `writing`; cleared (`null`) by `finishWriting` and on eviction |
+| `host` (`roomCode`, `playability`, `writeCountsOverride`) | - | - | host | host | - | - | every phase incl. ENDED, seated/unseated (`HostView.host` required); pool sizes/thresholds only, no identities |
+| `draft` region (`ViewDoc.draft`) | own | own | own | - | - | - | WRITING, or PLAYING for late joiner `writing`; cleared (`null`) by `finishWriting`, eviction |
 
 ### 5.3 What each phase contains
 
 | Phase | What the views carry |
 |---|---|
-| LOBBY | Players and statuses, effective target preview, settings, host panel (playability). No `round`, no hands, `you.turn = lobby`. Every seat's status is `writing` (it has not finished writing) but `writeTarget` and `cardsLeft` are null until `startGame`, so a lobby view is not a bug (#124) |
-| WRITING | `cardsLeft` and `progress` (saved and target counts, #132) per writer, `waitingOn` = unfinished writers, own `draft` region. Others' drafts, and every card in the pools, are absent (V4, E8). After `finishWriting` the player sees only `ready`; their own cards are not shown back to them (they are anonymous now) |
-| PLAYING / SUBMITTING | Green card, `expected`, `submittedBy`, own hand and own `yourSubmission`. No texts of anyone else's submission, and no owner/card pairing in any view |
-| PLAYING / JUDGING | `reveal[]` for everyone in `revealOrder` order, `submittedBy`, own hand. No owners (E9) |
-| PLAYING and `paused` | Same data as the underlying phase plus `paused: true` and `pause` (#129); `you.turn = paused` for active players. Hands stay visible. `round.judgeId` may be `null` (judge evicted with no one to take over, LLD 1 8.3); then `isJudge` is false for everyone and `turn` is `paused` as usual. A paused `JUDGING` round may also hold an empty reveal list (a `removeCard` emptied it while paused, LLD 1 8.2, 8.6); it is voided on recovery. On resume the Engine assigns a judge (`JudgeChanged{from: null, reason: "resumed"}`) |
-| Round resolves | The same commit that finishes the round writes `rounds/{n}` (owners, texts) and rewrites every view with the next round (or FINISHED). Views carry `resolved = n` |
-| FINISHED | `winnerId`, `awards`, `round: null`, `you.hand: []`, `turn = over`; all history in round docs |
-| ENDED | As FINISHED without `winnerId`; `round: null`. Views remain readable until `deleteGame` (Q10) |
-| Late joiner | Sees everything a player sees (status `writing`, then `ready`) with an empty hand and `turn` of `write`, `ready`, then `sit_out` or the normal turn once activated at the next boundary |
+| LOBBY | Players/statuses, effective target preview, settings, host panel (playability). No `round`, no hands, `you.turn = lobby`. Every seat `writing` but `writeTarget`/`cardsLeft` null until `startGame` |
+| WRITING | `cardsLeft`/`progress` per writer, `waitingOn` = unfinished writers, own `draft`. Others' drafts/pools absent (V4, E8). After `finishWriting` only `ready`; own cards not shown back |
+| PLAYING / SUBMITTING | Green card, `expected`, `submittedBy`, own hand + `yourSubmission`. No others' submission texts; no owner/card pairing |
+| PLAYING / JUDGING | `reveal[]` for all in `revealOrder`, `submittedBy`, own hand. No owners (E9) |
+| PLAYING and `paused` | Underlying data + `paused: true`, `pause`; `you.turn = paused` for active players; hands visible. `round.judgeId` may be `null` (judge evicted, LLD 1 8.3): `isJudge` false for all, `turn` `paused`. Paused JUDGING may have empty reveal (`removeCard`, LLD 1 8.2, 8.6), voided on recovery; resume assigns judge (`JudgeChanged{from: null, reason: "resumed"}`) |
+| Round resolves | Finishing commit writes `rounds/{n}` (owners/texts), rewrites views with next round (or FINISHED); `resolved = n` |
+| FINISHED | `winnerId`, `awards`, `round: null`, `you.hand: []`, `turn = over`; history in round docs |
+| ENDED | As FINISHED without `winnerId`; `round: null`. Readable until `deleteGame` (Q10) |
+| Late joiner | Player view (`writing`, then `ready`) with empty hand; `turn` `write`, `ready`, then `sit_out` or normal once activated at next boundary |
 
-**Table talk (#167, ruled in #147/#167).** `players[].talk` is live public data in every audience while the game is WRITING or PLAYING (paused included): the Engine rejects `setTableTalk` while paused, but a talk set before a pause stays visible until cleared. It clears at the next `openRound` (normal `pickWinner`, a void/reopen, and the WRITING-to-PLAYING `beginPlay` boundary), and on FINISHED, `endGame` and eviction/leave. **Consequence of the literal `openRound` clear:** `resolveRound` opens the next round in the same `pickWinner` commit, so a non-final resolution's new view already carries `talk: null`; a "stays visible through the result toast" rule cannot hold across rounds without a later boundary, which is not added. A `RoundDoc`, `RoundRecord` and `history` summary never carry talk.
+**Table talk.** `players[].talk` is public live data in every audience during WRITING/PLAYING (paused included); `setTableTalk` is rejected while paused, but a prior talk persists until cleared. Clears at next `openRound` (normal `pickWinner`, void/reopen, WRITING-to-PLAYING `beginPlay`), on FINISHED, `endGame`, eviction/leave. `resolveRound` opens the next round in the same `pickWinner` commit, so non-final views already have `talk: null`; no later boundary adds "visible through result toast". `RoundDoc`/`RoundRecord`/`history` never carry talk.
 
 ### 5.4 What a removed or departed player sees
 
-On the commit that sets their status to `left` or `removed` (or deletes their LOBBY record) their doc is rewritten, in that same transaction, to `view: DepartedView` with `draft: null`. They see nothing else of the game through that doc; the shared spectator doc and the world-readable round docs remain open to anyone with the game id (see open question 2). Their hand, pile and draft were already released by the Engine (E17).
+On the commit setting status `left`/`removed` (or deleting LOBBY record), their doc is rewritten in that transaction to `view: DepartedView`, `draft: null`. Nothing else visible via that doc; spectator doc and world-readable round docs remain open to anyone with game id (open question 2). Hand/pile/draft already released by Engine (E17).
 
 ## 6. Redaction invariants
 
-The HLD's V1 to V7 stand. They are refined as follows; each new rule has a test in section 11.7.
+HLD V1–V7 stand, refined below; each new rule has a test in 11.7.
 
 | # | Rule | Refines |
 |---|---|---|
-| **PJ1** | `project`, `makeProjector`, `viewersOf`, `fanOut`, `toRoundDoc` are pure and deterministic; equal inputs give byte-equal JSON. | V1 |
-| **PJ2** | **Closed allowlist, fail closed.** A view is assembled field by field. Before any view is written or returned, it is parsed with the strict contracts schema (`z.strictObject`); an unknown key, a missing key or a size over the hard cap (PJ14) throws, aborting the command transaction (nothing commits). The parse, the envelope checks (`enabled` iff `view`, `gameId`, `viewsRev`, `doc.version == view.version`, no draft-region keys) and the cap live inside `fanOut` (`assertViewDoc`), the one routine every view write passes through, so the Store cannot skip them; the Store's own `ViewDocSchema.parse` (LLD 3 5.2) is a redundant second check. The thrown `EngineInvariantError` carries zod issue paths and codes and numbers only, never a value (a leaked card text must not reach a log). `fanOut` returns the object it built, not the parse clone. `project()` itself is not parsed: the API wrapper parses the command response (LLD 5 API8). | V1 |
-| **PJ3** | **Card exposure allowlist.** In a viewer's doc (view and draft regions), a card id or card text may appear only if it is: in the viewer's own hand; the viewer's own submission; the current green card; in `reveal` (JUDGING); in `awards.podium` (id only); or the viewer's own draft text. Every other card, including all of the pools, other hands, and other drafts, is absent. | V2, V4 |
-| **PJ4** | **No owner/card association.** Before `WinnerPicked`, a pending submission's `cardId` appears in a doc only at the paths `view.round.reveal[*].submissionId` and `view.you.yourSubmission.cardId`, and no object holding a pending `cardId` also holds a `playerId`. `submissionOwner` is never called by the Projector. | V3, E9 |
-| **PJ5** | **Own-only data.** `hand`, `yourSubmission`, `draft`, `powerUsage`, `myVotes`, `writeTarget`, `roomCode` (outside the host panel) are projected only from the viewer's own player record. Vote tallies are not exposed before FINISHED or ENDED. **Write-ins are indistinguishable (K-A):** `powerUsage` is the only projected trace of write-in or redraw usage and appears only in its owner's doc; no other path in any doc (reveal, `yourSubmission`, `players[]`, `RoundDoc`) carries a write-in marker, so from another viewer's docs a write-in card cannot be told from a hand card. | V2, V4, E8 |
-| **PJ6** | **Reveal stability and non-correlation.** `reveal` equals `round.revealOrder` order exactly and is identical for every non-departed viewer in the same state. `submittedBy` and `expected` are sorted by `joinOrder`, never by submission time, so neither correlates with `revealOrder`. Across commands inside one JUDGING round, the order of the surviving cards never changes (E10). | V3, E10 |
-| **PJ7** | **No identity or internal fields.** No doc contains a `uid` (own or others), `hostId`, any token or secret, a seed, `episode`, `waitingSince`, `reminderDueAt`, `changedAtVersion`, `openedAt`, event data or the Auth-derived `seat:` prefix. Host-ness is exposed only as `isHost` booleans. | V4 |
-| **PJ8** | **Subset chain.** The spectator view's JSON is a subset (same path, same value) of every player view's JSON from the same state, apart from `audience`; the unseated-host view is a subset of the seated host's view (apart from `audience`). | V5 |
-| **PJ9** | **Minimal terminal and departed views.** `DepartedView` contains no game state. FINISHED and ENDED views have `round: null` and `hand: []`. The host rule beats the tombstone rule (3.2). | V7 |
-| **PJ10** | **Versioning.** `view.version` is the aggregate `version` of the state it was projected from; per doc the pair `(version, viewsRev)` never decreases lexicographically (a rebuild at the same `version` raises `viewsRev`); `ViewDoc.version === view.version`; a rejoin or link reissue writes nothing. `draftSeq` increases by 1 per draft write. | V6 |
-| **PJ11** | **Fan-out completeness.** After every committed command, for every `ViewTarget` of `viewersOf(next)`, the stored doc's `view` equals `project(next, viewer)` ignoring `version` and `generatedAt`; every docId in `viewersOf(prev)` but not `viewersOf(next)` holds a tombstone; no other doc changed. Skipping unchanged views never breaks this. | V6 |
-| **PJ12** | **Atomic with state.** `fanOut` output is written in the same transaction as the aggregate, events and round docs (S2); no committed state exists whose views are not written. | S2 |
-| **PJ13** | **History safety.** A `RoundDoc` is written once, only for resolved rounds, contains no votes, hands, drafts, write-in markers or other rounds' data, and is identical for every reader. | V7, S3, E8 |
-| **PJ14** | **Size.** Test budget: each view doc at most 64 KiB serialized at the worst case (10 players, 80-code-point cards in UTF-8 worst case, 140-character pitches). Runtime hard cap: 512 KiB, enforced with PJ2. The Firestore limit is 1 MiB. `VIEW_DOC_BUDGET_BYTES` and `VIEW_DOC_MAX_BYTES` are in `@dc/contracts` (`limits.ts`); the size is the UTF-8 length of the doc's JSON (`utf8Length`), a proxy for Firestore's own count, which is close to but not the same as it. | tech-stack 5 |
-| **PJ15** | **Canonical shape.** Objects are built with a fixed key order and `Record` keys inserted ascending, so `JSON.stringify` is canonical; arrays are ordered (by `joinOrder`, `revealOrder`, round number). The fixed order is the order the strict contracts schema declares the keys, recursively, with one convention: in a live view `audience` leads (the projector spreads the shared base after the tag, as pinned by the goldens; the tombstone keeps `kind` before `audience`, as declared). Record keys ascend (for the integer-like keys of `myVotes` JavaScript guarantees it). `privacy-test/keyorder.ts` walks the zod definitions and the suite checks every `fanOut` doc and every `RoundDoc` (detector `keyOrder`). It is not a sorted-key stringify: schema order is not alphabetical. Byte determinism itself is PJ1 (A5). | PJ1 |
+| **PJ1** | `project`, `makeProjector`, `viewersOf`, `fanOut`, `toRoundDoc` pure/deterministic; equal inputs give byte-equal JSON. | V1 |
+| **PJ2** | **Closed allowlist, fail closed.** Views built field by field, parsed with strict schema (`z.strictObject`) before write/return; unknown/missing key or size > cap (PJ14) throws, aborting transaction. Parse, envelope checks (`enabled` iff `view`, `gameId`, `viewsRev`, `doc.version == view.version`, no draft keys) and cap live in `fanOut` (`assertViewDoc`), the only write path; Store `ViewDocSchema.parse` redundant. `EngineInvariantError` has zod paths/codes/numbers only. `fanOut` returns built object, not parse clone. `project()` unparsed; API wrapper parses response (LLD 5 API8). | V1 |
+| **PJ3** | **Card exposure allowlist.** Viewer doc (view/draft) has a card id/text only if: own hand; own submission; current green card; `reveal` (JUDGING); `awards.podium` (id only); own draft text. Pools, other hands/drafts absent. | V2, V4 |
+| **PJ4** | **No owner/card association.** Before `WinnerPicked`, pending `cardId` appears only at `view.round.reveal[*].submissionId` and `view.you.yourSubmission.cardId`; no object holds pending `cardId` with `playerId`. Projector never calls `submissionOwner`. | V3, E9 |
+| **PJ5** | **Own-only data.** `hand`, `yourSubmission`, `draft`, `powerUsage`, `myVotes`, `writeTarget`, `roomCode` (outside host panel) come only from viewer's own player record. Tallies hidden before FINISHED/ENDED. **Write-ins indistinguishable (K-A):** `powerUsage` is only write-in/redraw trace, only in owner's doc; no other path (reveal, `yourSubmission`, `players[]`, `RoundDoc`) carries a write-in marker. | V2, V4, E8 |
+| **PJ6** | **Reveal stability/non-correlation.** `reveal` equals `round.revealOrder` exactly, identical for all non-departed viewers in a state. `submittedBy`/`expected` sort by `joinOrder`, never submission time, so neither correlates with `revealOrder`. Surviving card order never changes across commands in a JUDGING round (E10). | V3, E10 |
+| **PJ7** | **No identity/internal fields.** No `uid` (own/others), `hostId`, token, secret, seed, `episode`, `waitingSince`, `reminderDueAt`, `changedAtVersion`, `openedAt`, event data or `seat:` prefix. Host-ness only as `isHost` booleans. | V4 |
+| **PJ8** | **Subset chain.** Spectator JSON is subset (same path/value) of every player view from same state, apart from `audience`; unseated-host view is subset of seated host's. | V5 |
+| **PJ9** | **Minimal terminal/departed views.** `DepartedView` has no game state. FINISHED/ENDED views have `round: null`, `hand: []`. Host rule beats tombstone rule (3.2). | V7 |
+| **PJ10** | **Versioning.** `view.version` is projected aggregate `version`; per doc `(version, viewsRev)` never decreases lexicographically (rebuild at same `version` raises `viewsRev`); `ViewDoc.version === view.version`; rejoin/reissue writes nothing. `draftSeq` increments by 1 per draft write. | V6 |
+| **PJ11** | **Fan-out completeness.** After every committed command, every `ViewTarget` of `viewersOf(next)` has stored `view` = `project(next, viewer)` ignoring `version`/`generatedAt`; every docId in `viewersOf(prev)` not next holds a tombstone; no other doc changed. Skipping unchanged views never breaks this. | V6 |
+| **PJ12** | **Atomic with state.** `fanOut` output written in the same transaction as aggregate, events and round docs (S2); no committed state lacks views. | S2 |
+| **PJ13** | **History safety.** A `RoundDoc` is written once, only for resolved rounds, no votes/hands/drafts/write-in markers/other rounds' data, identical for every reader. | V7, S3, E8 |
+| **PJ14** | **Size.** Test budget: each view doc ≤64 KiB serialized worst case (10 players, 80-code-point cards, 140-character pitches). Runtime hard cap 512 KiB (PJ2); Firestore limit 1 MiB. `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES` in `@dc/contracts` (`limits.ts`); size = UTF-8 length of doc JSON (`utf8Length`), proxy close to Firestore's count. | tech-stack 5 |
+| **PJ15** | **Canonical shape.** Fixed key order + ascending `Record` keys make `JSON.stringify` canonical; arrays ordered (`joinOrder`, `revealOrder`, round number). Order = strict contracts schema order recursively; live view puts `audience` first (shared base spread after tag; goldens pin; tombstone keeps `kind` before `audience`); `Record` keys ascend (JS guarantees integer-like `myVotes` keys). `privacy-test/keyorder.ts` walks zod definitions; suite checks every `fanOut` doc/`RoundDoc` (detector `keyOrder`). Not sorted-key stringify. Byte determinism is PJ1 (A5). | PJ1 |
 
-Notes on V3 and "opaque ids". `submissionId = cardId` (LLD 1 3.1) and card ids are random and uncorrelated with owners or with join order, so showing them leaks nothing. The only people who ever see the id of a card that is not in a public place are its holder and, after it is submitted, everyone in JUDGING. A card that returns to a hand later (after the pass, after resolution and reshuffle) is again private.
+V3/opaque ids: `submissionId = cardId` (LLD 1 3.1); card ids are random, uncorrelated with owners/join order, so showing them leaks nothing. Only holder, then JUDGING viewers, see a non-public id; a card returning to a hand is private again.
 
 ## 6.1 Example (JUDGING, a non-judge player; abridged)
 
@@ -335,36 +330,36 @@ Notes on V3 and "opaque ids". `submissionId = cardId` (LLD 1 3.1) and card ids a
 
 ### 7.1 What replaces `projectFeed(game, viewer, sinceRound)`
 
-LLD 1 keeps only id-only `RoundSummary` in the aggregate and returns the full `RoundRecord` in `Accepted.roundRecords` at `pickWinner`; texts and pitches exist nowhere else (a later `removeCard` deletes from the registry). So the feed cannot be projected from `Game`. The feed is the set of immutable `games/{id}/rounds/{n}` docs, and:
+LLD 1 keeps id-only `RoundSummary` in aggregate and returns full `RoundRecord` in `Accepted.roundRecords` at `pickWinner`; texts/pitches exist nowhere else (`removeCard` deletes from registry). Feed = immutable `games/{id}/rounds/{n}` docs:
 
 ```ts
 interface RoundDoc {                         // authoritative in contracts
   schema: 1;
   round: number; judgeId: PlayerId; winnerId: PlayerId; winnerCardId: CardId;
   green: { id: CardId; text: string | null };
-  plays: { playerId: PlayerId; cardId: CardId; text: string | null; pitch: string | null }[];   // revealOrder order (RoundRecord.playsDetail)
+  plays: { playerId: PlayerId; cardId: CardId; text: string | null; pitch: string | null }[];   // revealOrder (RoundRecord.playsDetail)
   absent: PlayerId[];                        // roster members who did not play
   resolvedAt: number;
-  redacted: boolean;                         // true once a moderation removal blanked a text (open question 3)
+  redacted: boolean;                         // true once moderation removal blanked a text (open question 3)
 }
-function toRoundDoc(rec: RoundRecord): RoundDoc;                                 // field rename and null-fill only, no viewer input
+function toRoundDoc(rec: RoundRecord): RoundDoc;                                 // rename + null-fill, no viewer input
 function projectFeed(records: readonly RoundRecord[], sinceRound?: number): RoundDoc[];   // round > sinceRound, ascending
 ```
 
-`projectFeed` no longer takes a viewer: the document has one shape for every reader, which is exactly what makes it safe to make world-readable. It exists for tests, local tools and any future non-Firestore adapter (`GET /feed?since=N` in HLD section 5). `RoundRecord.plays` is dropped as redundant with `playsDetail`. `toRoundDoc` builds the doc field by field in schema order, `pitch ?? null` (an empty pitch stays `""`), `redacted: false`, and does not parse (the Store parses what it writes); `projectFeed` filters `round > sinceRound` (default 0), sorts numerically and throws `EngineInvariantError` if a round appears twice among the results. Queries order by the `round` field, not by doc id (string ids `"10"` sort before `"2"`).
+`projectFeed` takes no viewer: one shape for all readers, safe to be world-readable. For tests, local tools, future non-Firestore adapters (`GET /feed?since=N`, HLD 5). `RoundRecord.plays` dropped (redundant with `playsDetail`). `toRoundDoc`: schema order, `pitch ?? null` (empty stays `""`), `redacted: false`, no parse (Store parses); `projectFeed` filters `round > sinceRound` (default 0), numeric sort, throws `EngineInvariantError` on duplicates. Queries order by `round`, not doc id (`"10"` before `"2"`).
 
 ### 7.2 Why a round doc is safe for any signed-in user (PJ13)
 
-- Everything in it became public at the instant the result was committed (gameplay.md "Result: ... everyone sees who played what"; HLD V3 last sentence; E9). Nothing in it is hidden for a still-open round: it is created in the transaction that resolves the round and never before.
-- It contains ids, card texts and pitches, but no write-in marker (a write-in play looks like any other play, K-A), not names (names are in `players[]` of the view, so a name is not duplicated into an immutable doc), not hands, not drafts, not authorship (which does not exist after E8; a player's own authored text is not recorded anywhere).
-- Spectators and players see the same history (V5, V7), so "readable by any signed-in user who knows the game id" adds no exposure beyond what both audiences already have, subject to open question 2 (spectators can be disabled).
+- Everything became public at result commit (gameplay.md "Result: ... everyone sees who played what"; HLD V3; E9); created only in resolving transaction.
+- Has ids/texts/pitches; no write-in marker (K-A), no names (in view `players[]`), no hands/drafts/authorship (gone after E8).
+- Spectators/players see same history (V5, V7), so signed-in readability adds no exposure beyond both audiences (subject to open question 2: spectators may be disabled).
 
 ### 7.3 What must not go in it
 
-- **Votes.** Voting is allowed on any resolved round later (LLD 1 8.8), so a vote tally would make the doc mutable, violating S3. Tallies appear only in `awards` at the end. gameplay.md creates no conflict: it shows only the final award and podium.
-- **Pitch text: in.** A pitch is part of what was played ("a short written justification ... with their card"); the history feed shows "every card played and who played it". Excluding it would hide the funniest part of a round. It is moderated at write time (M1). No conflict with gameplay.md; note that a pitch is shown with its card to the judge and the other players during judging, before the result (section 5.1) and writing style may hint at an author. That is inherent to the variant (open question 10).
-- Anything keyed to a viewer (`myVotes`, own hand at the time).
-- **Write-in markers.** Neither `plays[]` nor any other field says a card was written in (K-A; `RoundRecord` carries none, LLD 1). Accepted residual: a reader may guess from unfamiliar text.
+- **Votes.** Voting on resolved rounds later (LLD 1 8.8) would make a tally mutable, violating S3; tallies only in `awards`.
+- **Pitch text: in.** Part of what was played ("a short written justification ... with their card"); feed shows "every card played and who played it"; moderated at write time (M1). Shown with card to judge/players during judging (5.1); style may hint at author — inherent to variant (open question 10).
+- Anything keyed to a viewer (`myVotes`, own hand then).
+- **Write-in markers.** Neither `plays[]` nor any field marks write-in (K-A; `RoundRecord` carries none). Accepted residual: unfamiliar text may reveal it.
 
 ## 8. Fan-out and the store boundary
 
@@ -372,18 +367,18 @@ function projectFeed(records: readonly RoundRecord[], sinceRound?: number): Roun
 
 ```ts
 interface ViewWrite {
-  docId: string; doc: Omit<ViewDoc, "draft" | "draftSeq">;   // view region fully populated; the type cannot carry the draft region (8.4)
-  clearDraft?: true;                           // a seated player's doc stopped being a player's (left, removed, gone, host left the seat): the Store also sets draft = null
+  docId: string; doc: Omit<ViewDoc, "draft" | "draftSeq">;   // view region fully populated; type cannot carry draft region (8.4)
+  clearDraft?: true;                           // doc stopped being a player's (left, removed, gone, host left seat): Store also sets draft = null
 }
 function fanOut(prev: Game | null, next: Game, o: { now: number; storedRev: number }): ViewWrite[] {
-  const skip = o.storedRev === PROJECTOR_REV;          // a skip is only allowed while the stored docs already carry this rev
+  const skip = o.storedRev === PROJECTOR_REV;          // skip only if stored docs already carry this rev
   const pn = makeProjector(next), pp = prev && makeProjector(prev);
   const before = new Map(prev ? viewersOf(prev).map(t => [t.docId, t]) : []);
   const out: ViewWrite[] = [];
   for (const t of viewersOf(next)) {
     const v1 = pn(t.viewer);
     const b = before.get(t.docId);
-    if (skip && b && pp && sameContent(pp(b.viewer), v1)) continue;   // sameContent ignores only the view's top-level `version`, and compares `enabled`
+    if (skip && b && pp && sameContent(pp(b.viewer), v1)) continue;   // ignores only top-level `version`, compares `enabled`
     out.push(write(t, v1, next, o.now));
   }
   for (const [docId, b] of before) if (!nextIds.has(docId)) out.push(tombstone(docId, b, "gone"));
@@ -391,245 +386,228 @@ function fanOut(prev: Game | null, next: Game, o: { now: number; storedRev: numb
 }
 ```
 
-- The set is computed from the **states**, never from events. Events could narrow it (a `SubmissionConfirmed` obviously changes every view; a `PausedChanged` changes all), but an event-to-viewer table is a second source of truth that can silently disagree with `project`, and a missed viewer is a stale-secret or stale-state bug. Correctness therefore never depends on events (PJ11). Events are not an input.
-- The projections of `prev` and `next` are both computed in memory (PJ1): there are no extra Firestore reads for the comparison.
-- `prev === null` (createGame) writes every target; `fanOut(null, g)` equals `fanOut(g, g, {storedRev: 0})`, which is what the rebuild uses. `deleteGame` writes nothing (LLD 1 7.3).
-- **Order and envelope.** Targets in `viewersOf(next)` order, then tombstones in `viewersOf(prev)` order. A doc is `{schema, viewsRev, gameId, enabled, version: next.version, generatedAt: now, view}`, built in that key order (PJ15). The shared spectator doc when `settings.spectators.enabled` is false is `enabled: false, view: null`, at the game's version, and is skipped like any other when unchanged (4.1). `sameContent(a, b)` compares `enabled` and the view with only its top-level `version` omitted (so neither `generatedAt` nor the doc's own `version`). A tombstone is the departed view with reason `gone`, `version = next.version`; a later leave or removal is a `departed` doc from `viewersOf(next)`, not a tombstone, and the host leaving the seat never gets one (PJ9). `clearDraft` is set exactly when the previous viewer of that doc was a `player` and the next is not, so a rebuild, a first write and a join never set it and `draftSeq` is not bumped on every rebuild. Two targets with the same docId throw `EngineInvariantError` rather than write one doc twice. Rejoin and link reissue leave the state equal and so write nothing (PJ10). Every doc passes `assertViewDoc` before it is returned (PJ2, PJ14).
-- `aggregateChanged: false` commands (draft-only `saveDraft`, no-op `markReminded`) skip `fanOut` when the stored `store.viewsRev` equals `PROJECTOR_REV`; the Store writes only the draft region (8.4). When `store.viewsRev` differs (behind after a deploy, or ahead after a rollback; see 8.2), the Store calls `fanOut(game, game, {now, storedRev: store.viewsRev})` anyway (K-F; `fanOut` will not skip, because that value is not `PROJECTOR_REV`), writes every view at the unchanged `version` with the new `viewsRev`, and sets `store.viewsRev`. The rebuild decision is independent of `aggregateChanged`; the one exception is a no-op system `markReminded`, which stays zero-write (LLD 3 5.6; the next user command or `rebuildViews` refreshes the views).
-- Output order is `viewersOf` order (joinOrder, then host, spectator, departed) so transactions are deterministic and diffable in tests.
+- Set from **states**, never events (PJ11): an event table can disagree with `project`; a missed viewer is a stale bug. Events not an input.
+- `prev`/`next` in memory (PJ1; no extra reads). `prev === null` (createGame) writes all targets; `fanOut(null, g)` = `fanOut(g, g, {storedRev: 0})`; `deleteGame` writes nothing (LLD 1 7.3).
+- **Order/envelope:** `viewersOf(next)` targets then `viewersOf(prev)` tombstones. Doc `{schema, viewsRev, gameId, enabled, version: next.version, generatedAt: now, view}` in key order (PJ15). Disabled spectator doc `enabled: false, view: null` at game version, skipped when unchanged (4.1). `sameContent` compares `enabled` + view minus top-level `version` (not `generatedAt`/doc version). Tombstone = departed view `gone`, `version = next.version`; later leave/removal is `departed` target; host leaving seat no tombstone (PJ9). `clearDraft` iff previous viewer `player` and next not (never rebuild/first write/join; no `draftSeq` bump). Duplicate docIds throw `EngineInvariantError`. Rejoin/reissue equal state, zero writes (PJ10). Each doc passes `assertViewDoc` (PJ2, PJ14).
+- `aggregateChanged: false` (draft-only `saveDraft`, no-op `markReminded`) skips `fanOut` when `store.viewsRev === PROJECTOR_REV`; Store writes only draft region (8.4). If differs (behind deploy, ahead rollback; 8.2), Store calls `fanOut(game, game, {now, storedRev: store.viewsRev})` (no skip), writes views at same `version` with new `viewsRev`, sets `store.viewsRev`. Rebuild independent of `aggregateChanged`; no-op `markReminded` zero-write (LLD 3 5.6; next user command/`rebuildViews` refreshes).
 
 ### 8.2 Skip-unchanged: worth it, with a guard
 
-Decision: on by default. Rationale: it is cheap (the equality is one `JSON.stringify` compare of an under 20 KiB value) and it removes real noise rather than just write cost, since every skipped write is also a snapshot, a client render and a billed listener read for each viewer. Concretely it removes the writes in these common cases:
+On by default: one `JSON.stringify` compare (<20 KiB) avoids snapshots/renders/billed reads.
 
 | Command | Views that change | Typical writes saved of ~11 |
 |---|---|---|
 | `markReminded` (hourly, per waiting game) | none | all 11 |
-| `castVote` | the voter's own `myVotes` (and all at game end) | ~10 |
+| `castVote` | voter's own `myVotes` (and all at game end) | ~10 |
 | `confirmSubmission`, `finishWriting`, `saveDraft` with count change, `closeSubmissions`, `pickWinner`, membership | essentially all | none |
-| `updateSettings` | all (settings is public) | none |
+| `updateSettings` | all (settings public) | none |
 
-At the game's scale the money is negligible either way (tech-stack section 10); the stated value is fewer snapshots and the `markReminded` case, which would otherwise rewrite every doc each day for every waiting game. The one hazard is a stale stored doc that no longer equals `project(prev, v)` (the projector code changed in a deploy). Guards:
+Hazard: stale stored doc after projector deploy. Guards:
 
-- The aggregate document carries `store.viewsRev` (LLD 3 2.2; it is not part of the Engine's `Game`). **Store contract (K-F, implemented by LLD 3):** on every user command, accepted with or without an aggregate change (and every aggregate-changing system command; a no-op `markReminded` writes nothing), if `store.viewsRev !== PROJECTOR_REV` (behind after a deploy; ahead after a rollback to older code, which fails safe by rebuilding everything, and which should still ship a higher constant so clients do not discard its docs) the Store runs `fanOut` with `storedRev = store.viewsRev` and writes `store.viewsRev = PROJECTOR_REV` in the same transaction, so the first command of any kind after a projector deploy (a draft-only `saveDraft` included) rewrites every doc once. Each written `ViewDoc` carries `viewsRev = PROJECTOR_REV`. `PROJECTOR_REV` only increases; a rollback of projector code ships with a higher constant so clients do not discard its docs.
-- Any change to the golden view corpus (section 11.5) must bump `PROJECTOR_REV`. `privacy-test/rev.test.ts` fingerprints the 43 view goldens and the 7 envelope cells of `envelope-cells.ts` (what `fanOut` writes for a player, an unseated host, an enabled and a disabled spectator, a departed and a `gone` doc, and the draft region; sha256 of the sorted-key JSON of every `(cell name, value)`). The test compares the current fingerprint with `privacy-test/rev-pins.json`, which holds one pin per revision. It fails on a changed corpus without a bump, on a bump without a pin, on a gap, and on a revision below the newest pin; it needs no git state, so it works on batch branches. Changing a golden therefore means: bump `PROJECTOR_REV`, add the new fingerprint as the next pin, and keep the old pins. P8's `git diff --exit-code` after the tests still catches a snapshot regenerated and left uncommitted. Limits, stated: a view change that no golden covers is not detected; the current pin could be edited in place instead of bumping (review catches it; pin-history immutability in CI is not built); `RoundDoc` is outside the fingerprint (its golden is a snapshot only); and a stored `gone` tombstone cannot be rebuilt by a projector deploy (nothing in `viewersOf(next)` regenerates it).
-
-**Revisions.** `PROJECTOR_REV` is 7, and `rev-pins.json` keeps pins 1 to 7. Each revision after the first added one view field: 2 `settings.pack` (an aggregate with no `pack` projects as `family`), 3 `you.turn: "judge_wait"`, 4 `players[].departure`, 5 the live view's `pause`, 6 `players[].progress`, 7 `players[].talk`. A doc stored at an older revision lacks the newer keys until the first command after the deploy rewrites it (K-F); the web's loose schema reads them as null meanwhile.
-
-**Privacy of the newer player fields.** `progress` is built field by field under the same condition as `cardsLeft` (status `writing` with a `writeTarget`) and holds numbers only; `redaction.test.ts` RD8 puts a non-empty draft on every seat and checks every live and departed doc with the `drafts` detector and a direct scan, and M-draft-progress (11.4) is killed by `drafts` alone. `talk` is the emote when the phase is WRITING or PLAYING, the seat is seated and `Player.talk` is set, otherwise null; RD9 checks the same talk in every live audience, null for a departed view or seat and outside WRITING/PLAYING; `noninterference.test.ts` pins it as public live data (changing it moves every live view, never a departed view; N1 to N6 leave it untouched); the strict schemas reject it on a tombstone or a `RoundDoc`; M-talk is killed by `othersData` alone. Neither oracle list (`INTERNAL_KEYS`, `OWN_KEYS`) names `progress` or `talk`, so the leak detectors need no exception.
-
-- The skip is decided from `storedRev`, never from a caller's boolean: `fanOut(prev, next, {now, storedRev: 0})` disables it, and there is no flag a caller can set inconsistently with what is stored. `fanOut` takes `{now, storedRev}` and nothing else; a doc is skipped only when `storedRev === PROJECTOR_REV`, so a deploy behind or a rollback ahead rewrites every doc by construction, and a caller cannot ask for a skip it has no evidence for. Covered by `fanout.test.ts` (every fixture: an equal `storedRev` skips a version-only step, `0`, `PROJECTOR_REV - 1` and `PROJECTOR_REV + 1` write every doc) and by `store-sim.ts`, whose `commit` passes `store.viewsRev`.
+- Aggregate carries `store.viewsRev` (LLD 3 2.2; not in `Game`). **Store contract (K-F):** on every user command (with/without aggregate change) and aggregate-changing system commands (no-op `markReminded` writes nothing), if `store.viewsRev !== PROJECTOR_REV` (behind deploy; ahead rollback rebuilds safely), Store runs `fanOut` with `storedRev = store.viewsRev` and sets `store.viewsRev = PROJECTOR_REV` in the same transaction: first command after deploy (even draft-only `saveDraft`) rewrites every doc once. Written `ViewDoc` has `viewsRev = PROJECTOR_REV`; `PROJECTOR_REV` only increases (rollback ships higher constant so clients don't discard docs).
+- Any golden corpus change (11.5) bumps `PROJECTOR_REV`. `rev.test.ts` fingerprints 43 view goldens + 7 envelope cells (`envelope-cells.ts`: player, unseated host, enabled/disabled spectator, departed, `gone`, draft region; sha256 sorted-key JSON per `(cell name, value)`), compares `rev-pins.json` (one pin/rev); fails on changed corpus without bump, bump without pin, gap, or rev below newest. Changing golden: bump rev, add next pin, keep old pins. Limits: uncovered view change undetected; current pin editable in place (review only); `RoundDoc` outside fingerprint; stored `gone` tombstone not rebuildable by deploy.
+- **Revisions.** `PROJECTOR_REV` = 7; pins 1–7. Rev 2 `settings.pack` (missing → `family`), 3 `you.turn: "judge_wait"`, 4 `players[].departure`, 5 live `pause`, 6 `players[].progress`, 7 `players[].talk`. Older docs lack newer keys until first command rewrites (K-F); web loose schema reads null meanwhile.
+- **Newer-field privacy.** `progress`: same condition as `cardsLeft` (`writing` + `writeTarget`), numbers only; RD8 (drafts every seat; all docs via `drafts` + direct scan); M-draft-progress killed by `drafts` alone. `talk`: only in WRITING/PLAYING, seated, set; RD9 (same all live audiences, null departed/outside); `noninterference.test.ts` pins public live data (moves all live views, never departed; N1–N6 ignore); strict schemas reject on tombstone/`RoundDoc`; M-talk killed by `othersData` alone. `INTERNAL_KEYS`/`OWN_KEYS` omit both.
+- Skip decided by `storedRev` only (`0` disables); skipped only when `storedRev === PROJECTOR_REV`. Tested `fanout.test.ts` (equal skips version-only; `0`/`PROJECTOR_REV ± 1` write all) and `store-sim.ts` (`commit` passes `store.viewsRev`).
 
 ### 8.3 Size budget
 
-A view stays far below 1 MiB. Worst case at 10 players: hand 7 cards, reveal 9 cards plus 140-character pitches, roughly 220 characters per card pair, at most 4 UTF-8 bytes per character: about 8 KiB for `reveal`, 3 KiB hand, 2 KiB `players` for ten seated (a departed entry is about 100 bytes), `myVotes` about 40 bytes per round the viewer voted in (500 rounds is 20 KiB), `awards` under 1 KiB. Typical 3 to 10 KiB; budget 64 KiB (PJ14). The draft region is under 4 KiB (at most 10 red and 8 green texts of 80 code points). A test generates the maximal fixture and asserts the budget, and PJ2 enforces the 512 KiB hard cap at runtime so a bug cannot reach the 1 MiB limit unseen. `privacy-test/maximal.ts` builds a 10-player JUDGING game (9 reveal cards of 80 four-byte code points, 140-code-point pitches, 24-code-point names, 7-card hands) and a FINISHED game with the host holding 1500 votes; every doc, with a worst-case draft region added, must be at most 64 KiB. Measured: the largest doc is about 35 KB (the host's, with 1500 `myVotes`), a JUDGING player's about 14 KB, the spectator's about 11 KB (golden table in `fanout-golden.test.ts`). The hard cap is tested at exactly 512 KiB (passes) and one byte over (throws), and with an inflated projector through `fanOut`.
+Worst case 10 players: ~8 KiB reveal (9 cards + 140-char pitches, ~220 chars/card pair, ≤4 UTF-8 bytes/char), 3 KiB hand, 2 KiB `players` (ten seated; departed ~100 bytes), `myVotes` ~40 bytes/voted round (500 rounds = 20 KiB), `awards` <1 KiB. Typical 3–10 KiB; budget 64 KiB (PJ14); draft region <4 KiB (≤10 red + 8 green texts of 80 code points). `privacy-test/maximal.ts`: 10-player JUDGING (9 reveal cards of 80 four-byte code points, 140-code-point pitches, 24-code-point names, 7-card hands) + FINISHED host with 1500 votes; every doc + worst-case draft ≤64 KiB (`fanout-golden.test.ts`). 512 KiB cap tested at exactly 512 KiB (pass), one byte over (throw), inflated projector via `fanOut`.
 
 ### 8.4 `version`, drafts and staleness
 
-- V6 is realized as `view.version` plus `ViewDoc.viewsRev` (PJ10, K-F). A client keeps the highest view it has seen for its doc, ordered by the pair `(version, viewsRev)` lexicographically, and applies a snapshot only if its pair is greater or equal. Equal means identical content; lower means older, including an older-projector snapshot at the same `version`, which is discarded in favor of a rebuilt one. A command response carries only `version`: the client applies it if `version` is at least the held `version`; a stale snapshot at the same version that arrives after it is followed by the rebuilt snapshot the same transaction wrote, so the doc converges.
-- Because of skip-unchanged, a doc's `version` can lag the aggregate: it is the version at which that viewer's content last changed, not the latest commit. This is safe in both directions: a command response carrying version 10 and content identical to the stored version-8 doc makes the later arrival of the v8 snapshot harmless (it is ignored, equal content), and a real later change arrives with a higher version. The client must never infer "I am behind" from `view.version < aggregate version` on its own doc; the response `version` of its own command is the freshness signal.
-- **Draft region.** A draft save changes only `draft` and `draftSeq` and must not bump the aggregate (LLD 1 4.1). It cannot share `version` for ordering, so the draft region has its own counter: the Store keeps `seq` in the draft doc (it already reads that doc in the transaction), increments it per save and writes `draftSeq`. Clients order the draft region by `draftSeq`, the view region by `(version, viewsRev)`.
-- **Disjoint writes.** The Store writes the two regions with `set(..., {mergeFields: [...]})`: fan-out writes use `["schema","viewsRev","gameId","enabled","version","generatedAt","view"]` (so the `draft` fields are untouched by anyone else's command, and another player's `finishWriting` can never wipe your draft), a draft save writes `["draftSeq","draft"]`, `finishWriting` writes both (a `clearDraft` write). This relies on top-level field replacement semantics of `mergeFields` (replaces the named top-level field wholesale, so a removed key inside `view` does not linger). LLD 3 owns the code; this LLD owns the region split. `VIEW_REGION_FIELDS` and `DRAFT_REGION_FIELDS` are exported from the Engine, a test proves they are disjoint and together exactly the `ViewDocSchema` keys, and `ViewWrite.doc` is typed without the draft region, so a fan-out write cannot clobber it at compile time. `draftRegion(draft, seq)` returns `{draftSeq, draft}` with a fresh copy of the draft.
+- V6 = `view.version` + `ViewDoc.viewsRev` (PJ10, K-F). Client keeps highest view per doc ordered lexicographically by `(version, viewsRev)`, applying snapshot only if pair ≥ held. Equal = identical; lower = older (including older-projector at same `version`), discarded for rebuilt one. Command response carries only `version`, applied if ≥ held; a stale same-version snapshot arriving after it is followed by the rebuilt snapshot from the same transaction, so doc converges.
+- Skip-unchanged can lag doc `version` behind aggregate: it is the version when that viewer's content last changed, not latest commit. Safe both ways: response at v10 identical to stored v8 makes later v8 snapshot harmless (ignored, equal); real change has higher version. Client never infers "behind" from `view.version < aggregate version` on own doc; its command response `version` is freshness signal.
+- **Draft region.** Draft save changes only `draft`/`draftSeq`, never bumps aggregate (LLD 1 4.1). Store keeps `seq` in draft doc (read in transaction), increments per save, writes `draftSeq`; clients order draft by `draftSeq`, view by `(version, viewsRev)`.
+- **Disjoint writes.** `set(..., {mergeFields: [...]})`: fan-out `["schema","viewsRev","gameId","enabled","version","generatedAt","view"]` (draft fields untouched; another player's `finishWriting` can't wipe your draft); draft save `["draftSeq","draft"]`; `finishWriting` both (`clearDraft`). Top-level replacement removes old keys inside `view`. LLD 3 owns code; this LLD owns split. `VIEW_REGION_FIELDS`/`DRAFT_REGION_FIELDS` exported from Engine; test proves disjoint and union = `ViewDocSchema` keys; `ViewWrite.doc` omits draft at compile time. `draftRegion(draft, seq)` returns `{draftSeq, draft}` with fresh draft copy.
 
 ### 8.5 Command response `view` (HLD 4.2)
 
-`CommandResult.view` is `makeProjector(next)(viewerFor(next, actor.uid))`, from the same projector instance and code path as the fan-out, computed once in the transaction, not read back from Firestore (no extra read). It is the caller's own `GameView` (a spectator caller gets the spectator content; a departed caller gets the tombstone). It is content-identical to the doc that fan-out wrote for that caller, or to the doc that skip-unchanged left in place, and carries `version` of the new aggregate. For a draft-only `saveDraft` there is no new aggregate version: the response returns the unchanged view and the new `draftSeq`. The response is a convenience for instant feedback; the doc is the source of truth (a client that discards the response still converges through its listener). A rejection returns no view.
+`CommandResult.view` = `makeProjector(next)(viewerFor(next, actor.uid))`, same projector instance/code path as fan-out, computed once in transaction, not read back. Caller's own `GameView` (spectator gets spectator; departed gets tombstone), content-identical to fan-out doc or skip-left doc, carries new aggregate `version`. Draft-only `saveDraft`: no new aggregate version; returns unchanged view + new `draftSeq`. Convenience only; doc is source of truth (discarding response still converges via listener). Rejection returns no view.
 
 ## 9. Replacement for the Change Feed
 
 ### 9.1 What the feed carries now (F1 revised)
 
-tech-stack section 2 already revises F1; this section restates the revised guarantees as the Projector's contract.
+tech-stack §2 already revises F1; restated as the Projector's contract.
 
 | # | Guarantee |
 |---|---|
-| **F1'** | The feed is the pair of read paths the Projector writes: the viewer's own `views/{uid}` doc (or `views/spectator`) and the `rounds/{n}` docs. These carry game data, but only data already redacted for exactly that audience (PJ3 to PJ9) or public by resolution (PJ13). No other channel carries game data; there is no SSE endpoint. |
-| **F2'** (F2 holds) | Lossy and unordered delivery is harmless. A snapshot is a complete document, never a delta, so any single snapshot is sufficient; coalesced or missed snapshots are repaired by the next one, and `(version, viewsRev)` (PJ10) orders them. |
-| **F3'** (F3 holds) | Correctness never depends on the listener. A one-shot `getDoc` of the viewer's doc (server source) on open, on focus and at a low polling rate gives the same content. |
-| **F4'** (F4 revised) | Who can read what: `views/{uid}` only when `request.auth.uid == uid`; `views/spectator` by any signed-in user while `enabled == true`; `rounds/*` by any signed-in user. Spectator access is therefore capability-by-game-id, not membership of the game; HLD F4 ("subscribing requires a valid principal for that game, spectators included") is relaxed accordingly (open question 2). |
-| **F5'** (new) | Views and round docs change only inside the command transaction (PJ12), so a listener never sees a view that its own state has not committed. |
-| **F6'** (new) | Cross-document consistency is eventual. A client that has a view with `resolved = n` but not yet `rounds/n` shows a loading state for that round; it must not guess. |
+| **F1'** | The feed is the read paths the Projector writes: viewer's `views/{uid}` (or `views/spectator`) and `rounds/{n}`. They carry only data redacted for that audience (PJ3–PJ9) or public by resolution (PJ13). No other channel carries game data; no SSE endpoint. |
+| **F2'** (F2 holds) | Lossy/unordered delivery harmless: snapshots are complete documents, never deltas, so any one suffices; missed snapshots repaired by the next, ordered by `(version, viewsRev)` (PJ10). |
+| **F3'** (F3 holds) | Correctness never depends on the listener; one-shot `getDoc` of the viewer's doc (server source) on open, focus or low-rate polling gives the same content. |
+| **F4'** (F4 revised) | `views/{uid}` only if `request.auth.uid == uid`; `views/spectator` to any signed-in user while `enabled == true`; `rounds/*` to any signed-in user. Spectator access is capability-by-game-id, not membership; HLD F4 is relaxed (open question 2). |
+| **F5'** (new) | Views and round docs change only inside the command transaction (PJ12), so a listener never sees a view its own state has not committed. |
+| **F6'** (new) | Cross-document consistency is eventual: a client with `resolved = n` but not yet `rounds/n` shows a loading state, never guesses. |
 
 ### 9.2 Superseded HLD text
 
-This LLD supersedes the following HLD passages for the Firebase deployment (the HLD remains the technology-neutral fallback if Firestore is ever left, per tech-stack section 2):
+Supersedes these HLD passages for Firebase (HLD remains fallback if Firestore is left, tech-stack §2):
 
-- Section 2 diagram: the dashed `SSE: version hints` edge to `Change Feed`, the `BUS --> CF` edge, and the legend "Dashed = hint-only channel carrying no game data".
-- Section 3.1 invariant C2 wording "fetches the current view and, optionally, the feed": replaced by "listens to its view doc and the rounds collection".
-- Section 3.6 interface block (`projectFeed(game, viewer, sinceRound?)`) and the sentence defining `Viewer` as `{kind: 'player'|'spectator', playerId?, isHost}`: replaced by section 3.1 and 7.1 here. V1 to V7 are unchanged.
-- Section 3.7 in full: F1 ("carries no game data, only `{gameId, version}`"), F4 ("requires a valid principal for that game"), and the interface `GET /games/{id}/events` (SSE).
-- Section 5 queries: `GET /games/{id}/view` (replaced by a `getDoc`/listener on `views/{uid}`), `GET /games/{id}/feed?since=N` (replaced by a query on `rounds` ordered by `round`), `GET /games/{id}/events`.
-- Section 5 "Representative `GameView`": replaced by section 4.2 (no `result`; `waitingOn` is a top-level list rather than a per-player boolean; adds `you.turn`, `resolved`, `host`).
-- Section 6 flow step 3 ("Change Feed pushes `{version}`; other clients refetch") and the section 6 "Returning after two days" call to `GET /feed`.
-- Section 9 build-order step 3 ("Change Feed (SSE hints)"): not built; listeners arrive with step 2.
-- tech-stack section 5 data-model comment "`views/{uid}` projected `GameView` for one player" (now a `ViewDoc` envelope with two regions) and the rules sentence about rounds (see open question 2). tech-stack section 2's F1 paragraph stays correct.
+- §2 diagram: dashed `SSE: version hints` edge, `BUS --> CF` edge, legend "Dashed = hint-only channel carrying no game data".
+- §3.1 C2 → "listens to its view doc and the rounds collection".
+- §3.6 `projectFeed(game, viewer, sinceRound?)` and `Viewer` `{kind: 'player'|'spectator', playerId?, isHost}` → 3.1/7.1; V1–V7 unchanged.
+- §3.7 in full: F1, F4 ("valid principal for that game"), `GET /games/{id}/events` (SSE).
+- §5 queries: `/view` → `views/{uid}` listener; `/feed?since=N` → `rounds` ordered by `round`; `/events`.
+- §5 "Representative `GameView`" → 4.2 (no `result`; top-level `waitingOn`; adds `you.turn`, `resolved`, `host`).
+- §6 flow step 3 and §6 "Returning after two days" `GET /feed`.
+- §9 build-order step 3 ("Change Feed (SSE hints)"): not built; listeners arrive with step 2.
+- tech-stack §5 comment "`views/{uid}` projected `GameView` for one player" (now `ViewDoc` with two regions) and rounds rules sentence (open question 2); tech-stack §2 F1 stays correct.
 
 ## 10. Determinism and performance
 
-- **Determinism (PJ1, PJ15).** No `Date`, `Math.random`, `Intl` locale-sensitive sorts or `Object.keys` order dependence. Sorting uses numeric `joinOrder` or `round`, never `localeCompare`. Two runs of the same scenario give byte-identical docs; a test serializes every doc of a recorded game twice with different `Map` insertion orders in the harness and compares.
-- **Cost.** `makeProjector(game)` builds the shared part (`players`, `round` public, `settings`, `awards`) once; each viewer only adds `you` and the host panel (a shallow assembly over frozen shared sub-objects, never mutated). Work per view is O(players + hand + submissions); the card registry is accessed by id only and never iterated. For 10 players: `viewersOf` about 11 targets, `fanOut` does about 22 projections plus 11 stringify-compares. Budget: under 5 ms in Node for the worst-case fixture, well below command latency (cold start 1 to 2 s, transaction tens of ms). The CI check is a loose assertion at 25 ms p95 over 200 runs, run by `bun test`, to catch accidental quadratic behavior, not to enforce a tight number. Built (`fanout.test.ts` X1, 10 players, skip on, parse and size check included): p95 under 1 ms on the development machine.
-- **Allocation.** Shared sub-objects are reused across viewers within one `fanOut`; they are deep-frozen in tests so a mutation bug fails loudly (X4 style).
+- **Determinism (PJ1, PJ15).** No `Date`, `Math.random`, `Intl` locale-sensitive sorts or `Object.keys` order dependence. Sorting uses numeric `joinOrder`/`round`, never `localeCompare`. Two runs of a scenario give byte-identical docs; a test serializes every doc of a recorded game twice with different `Map` insertion orders and compares.
+- **Cost.** `makeProjector(game)` builds shared part (`players`, public `round`, `settings`, `awards`) once; each viewer adds `you` + host panel (shallow assembly over frozen sub-objects, never mutated). Work per view O(players + hand + submissions); card registry accessed by id only. For 10 players: `viewersOf` ~11 targets, `fanOut` ~22 projections + 11 stringify-compares. Budget <5 ms in Node worst case (well below command latency: cold start 1–2 s, transaction tens of ms); CI checks loose 25 ms p95 over 200 runs (`bun test`).
+- **Allocation.** Shared sub-objects reused within one `fanOut`; deep-frozen in tests so mutation fails loudly (X4).
 
 ## 11. Test strategy
 
-Stack as LLD 0 section 6 and LLD 1 section 15: `bun test`, fast-check, `FC_SEED` printed on failure (P11). CI `numRuns: 200` per property, nightly `2000`. Everything lives in `privacy-test/` and reuses the engine's test harness through `@dc/engine/test-support/*` (the files under `packages/engine/test/support/`) from LLD 1 (`legalCommands`, `junkCommands`, `arbScenario`, `runScenario`, `scriptedRng`, `deepFreeze`).
+Stack: `bun test`, fast-check, `FC_SEED` printed on failure (LLD 0 §6, LLD 1 §15, P11); CI `numRuns: 200`/property, nightly 2000. Tests in `privacy-test/`, reusing `@dc/engine/test-support/*` (`legalCommands`, `junkCommands`, `arbScenario`, `runScenario`, `scriptedRng`, `deepFreeze`).
 
 ### 11.1 Harness
 
-`runScenario` (LLD 1 15.1) gains an `afterStep` hook receiving `{before, after, drafts, accepted, step}`. The anonymity suite plugs into it and runs after every accepted and rejected command:
+`runScenario` gains `afterStep({before, after, drafts, accepted, step})`; the suite runs after every accepted/rejected command:
 
 ```ts
-interface ProjectorUnderTest {                 // the real module, or a leaky mutant
+interface ProjectorUnderTest {                 // real module or leaky mutant
   project(g: Game, v: Viewer): GameView;
   viewersOf(g: Game): ViewTarget[];
 }
 function runAnonymitySuite(impl: ProjectorUnderTest, o: { numRuns: number; seed?: number }): void;   // throws on first violation
 ```
 
-Scenarios use the Engine's own legal-move generators, weighted toward progress commands and membership churn (late joins, leaves, removals, `passJudging`, `removeCard`), all variants randomly on, spectators on, 3 to 10 players, `steps` up to 400. Card texts and names come from an arbitrary that guarantees **unique, fixed-width sentinels** (`R0007x`, `G0012q`, `NAME03`), so no secret is a substring of another value and no sentinel is produced by Moderation folding. Hand ids are the Engine's real random card ids (substring-safe: `c_` plus 10 chars).
-
-**Implementation** (`privacy-test/`, test code only). `runScenario` has the `afterStep` hook (`AfterStepInfo`: state before and after, the draft maps before and after, `accepted`, the `Step`); it only observes, so the trace is the same with and without it. `anonymity.ts` exports `runAnonymitySuite(impl, {numRuns, seed, detectors?, coverage?, weaken?})`, `ProjectorUnderTest {project(g, v, drafts), viewersOf, toRoundDoc(rec, before), roundDocs?(prev, next, records)}` and `REAL`. `project` also receives the draft maps (a real projector never sees them, E8, and ignores the argument; a mutant that leaks them needs them), `toRoundDoc` receives the state the record resolved from (the real one ignores it; M-writein needs the marker) and `roundDocs` is the write path of a commit (default one `toRoundDoc` per record; M-resolve overrides it). The suite throws `AnonymityViolation` (detector, scenario seed, step, viewer, path) at the first violation of an enabled **detector**; the 24 detectors are `cards drafts ownership identity internals strictParse othersData writeInMarker` (the oracle), `order time subset terminal size versioning stability determinism` (cross-viewer and cross-step), `roundDocs keyOrder` and `N1` to `N6` (non-interference). Switching a detector off lets the matrix of 11.4 prove each kills its mutant alone. Scenarios are real `decide` traces: the straight driver (`progressDriver`) and a churned driver (`membershipDriver` plus LOBBY churn, `endGame`, and in JUDGING a 55% chance of `passJudging`, a leave, a removal, a `removeCard` or a join instead of the pick, which is what keeps a JUDGING round alive across commands), roughly one step in nine a junk command (rejected steps are steps), 3 to 10 players, profanity on and off, every variant and spectators on or off, wrapped by the sentinel driver (`inject.ts`: card texts `R0007x`, `G0012q`, pitches `P0003x`, fixed width and unique, unchanged by Moderation in both modes, checked for all 30000). A scenario ends when its game does (about 100 to 130 steps), so the `steps` cap of 400 is never reached. Because `writeIn`, `redraw` and `castVote` are unregistered, `inject.ts` also decorates an after-state with the shapes of LLD 1 section 3 that already exist (`Submission.writeIn`, `powerUsage`, valid `Vote`s) and checks that copy as well; it is never fed back into `decide`, except by the tests that say so (H4: real `pickWinner`, `leave` and `removePlayer`, which read the marker, accept it and pass the structural checkers). **Cost:** the privacy gate (`bun run test:privacy`, also in the slice/PR `bun run test`) runs the real projector on 40 scenarios of a fixed seed, the measured minimum that still reaches every H3 cell (30 misses `FINISHED/unseatedHost`; the coverage error names the miss if a generator change makes it insufficient), where the H3 coverage counters are enforced: every (phase, audience) cell of `cells.ts`, JUDGING with a reveal that differs from submission order, submission time order different from `joinOrder`, an eviction, `passJudging` and `removeCard` inside a JUDGING round, spectators and pitch on and off, paused, a FINISHED game with votes, injected write-ins, redraws and votes, 3 and 9 or 10 players, and each of N1 to N6 applied). The 40-scenario random `FC_SEED` arm is a deep run: it is skipped unless `FC_SEED` or `FC_NUM_RUNS` is set, and `FC_NUM_RUNS` overrides its 40 (the nightly's 2000). M9 step 9.5 owns the release run at `FC_NUM_RUNS=2000`. `anonymity.test.ts` takes about 48 s and `mutants.test.ts` about 25 s on an 8-core machine. Three test-side choices keep it there while checking exactly the same things: `runScenario` freezes the state and the command instead of cloning and deep-comparing them per step (LLD 1 X4 already asks for frozen inputs; `harness.test.ts` H2 shows a mutated state or command fails the run, and fails it only through that guard), the oracle skips the classes of a detector a run has switched off (`checkDoc` and `checkRoundDoc` take `detectors`; `oracle.test.ts` O5 shows the result is the full result filtered, for every mode), and Q1 of `store-sim.test.ts` runs both stored revisions over the same generated games. The weakened-generator sample is 16 runs and the shape-valid mutant checks are sampled at 4 runs. Every slow test sets a generous default timeout (600 s), and `bun run test` passes `--timeout 120000` for the whole repo (bun's 5 s default failed an M1 property test on the CI runner, which is about 3 times slower than a laptop; bunfig.toml has no honoured timeout key); the cached scenarios are deep-frozen, so a projector that writes into its input throws (a `determinism` violation) instead of corrupting later runs. A weakened generator (no injection, no churn, one table size) leaves counters at zero and fails the suite (`weaken` option, `anonymity.test.ts`). Token mode of the oracle: card ids and sentinels are found in a doc by regex (an occurrence inside a longer string is still found) instead of 500 substring scans per doc; a forbidden value that is not token-shaped is still searched by `includes`.
+Scenarios: legal moves weighted to churn/progress, variants/spectators random, 3–10 players, `steps` ≤ 400; sentinels `R0007x`/`G0012q`/`NAME03`; real hand ids (`c_`+10). `runAnonymitySuite(impl, {numRuns, seed, detectors?, coverage?, weaken?})`; test impl adds draft maps/resolved state (ignored by real, E8) and `roundDocs` (M-resolve overrides). 24 detectors: `cards drafts ownership identity internals strictParse othersData writeInMarker` (oracle); `order time subset terminal size versioning stability determinism` (cross-viewer/step); `roundDocs keyOrder`; `N1`–`N6`. Traces: `progressDriver`/churned `membershipDriver`, ~1/9 junk commands, `inject.ts` (sentinels + LLD 1 §3 shapes; not fed back except H4 tests), ending with game. Privacy gate (`bun run test:privacy`, also `bun run test`): real projector, 40 fixed-seed (30 misses `FINISHED/unseatedHost`), H3 coverage: all `cells.ts` (phase, audience); reveal order ≠ submission order; submission time ≠ `joinOrder`; eviction; `passJudging`/`removeCard` in JUDGING; spectators/pitch toggle; paused; FINISHED votes; injected write-ins/redraws/votes; 3 and 9/10 players; N1–N6. `FC_SEED` arm optional (`FC_NUM_RUNS` overrides 40; nightly 2000; M9 9.5 release); cached scenarios deep-frozen; weakened generator fails (`weaken`).
 
 ### 11.2 The forbidden-values oracle
 
-For each `t` in `impl.viewersOf(after)` the suite builds the full stored doc (`view` region plus the viewer's own `draft` region from the harness's `drafts`) and `json = JSON.stringify(doc)`. The oracle is a second, independent implementation written from gameplay.md, not from `project`:
+For each `t` in `viewersOf(after)`, build stored doc (`view` + own `draft`) JSON; oracle is independent, from gameplay.md:
 
 | Class | Forbidden values for viewer `t` | Check |
 |---|---|---|
-| Cards | every `cards` registry id and text **except** `allowed(t)` = own hand, own submission, current green card, reveal list (JUDGING), podium card ids (id only), own draft texts | `json.includes(x)` fails the step (PJ3) |
-| Drafts | every draft text of every other player, including players who later finished | substring check |
-| Pending ownership | pending `cardId`s may occur only at the two whitelisted paths (PJ4); additionally a tree walk fails if any object holds both a pending `cardId` and a `playerId` | path whitelist and co-occurrence walk |
-| Identity | every `players[].uid`, `hostId`, any string containing `seat:`, `#k=`, `token`, `secret`; `roomCode` for audiences without it | substring (PJ7) |
-| Internals | key names `uid`, `hostId`, `seed`, `episode`, `waitingSince`, `reminderDueAt`, `changedAtVersion`, `openedAt`, `submissions`, `revealOrder`, `pools`, `cards`, `scorePile` anywhere in the tree | key walk (also caught by the strict schema parse) |
-| Unknown shape | any key not in the strict schema | `GameViewSchema.parse` (PJ2) |
-| Others' data | `powerUsage`, `myVotes`, `hand`, `writeTarget`, `draft` of any player other than `t` | structural: those keys occur only under `you`, and only values of `t`'s player |
-| Write-in markers (K-A) | any key or value marking a card or submission as a write-in: key names `variant`, `writeIn`, `isWriteIn`, `writtenIn` anywhere except `settings.variants.writeIn` and `t`'s own `you.powerUsage.writeIn`; the same scan over every `RoundDoc` | key walk with path whitelist (PJ5, PJ13) |
+| Cards | every `cards` registry id/text **except** `allowed(t)` = own hand, own submission, current green card, reveal list (JUDGING), podium card ids (id only), own draft texts | `json.includes(x)` fails step (PJ3) |
+| Drafts | every draft text of every other player, including finished | substring |
+| Pending ownership | pending `cardId`s only at whitelisted paths (PJ4); no object holds pending `cardId` + `playerId` | path whitelist + co-occurrence walk |
+| Identity | every `players[].uid`, `hostId`, strings with `seat:`/`#k=`/`token`/`secret`; `roomCode` for audiences without it | substring (PJ7) |
+| Internals | keys `uid`, `hostId`, `seed`, `episode`, `waitingSince`, `reminderDueAt`, `changedAtVersion`, `openedAt`, `submissions`, `revealOrder`, `pools`, `cards`, `scorePile` anywhere | key walk (also strict schema) |
+| Unknown shape | key not in strict schema | `GameViewSchema.parse` (PJ2) |
+| Others' data | `powerUsage`, `myVotes`, `hand`, `writeTarget`, `draft` of any other player | structural: keys only under `you`, only `t`'s player values |
+| Write-in markers (K-A) | key/value marking write-in: `variant`, `writeIn`, `isWriteIn`, `writtenIn` anywhere except `settings.variants.writeIn`, `t`'s own `you.powerUsage.writeIn`; same on every `RoundDoc` | key walk + path whitelist (PJ5, PJ13) |
 
-Cross-viewer checks per step: PJ6 (every non-departed viewer's `reveal` deep-equals `revealOrder` projected, same order), PJ8 (spectator JSON subset of each player's JSON; unseated host subset of seated host's), PJ9 (tombstones minimal), PJ10 (`(version, viewsRev)` never decreases per doc across steps; draft-only steps leave `version` unchanged and raise `draftSeq` by 1), PJ14 (size budget). Cross-step: reveal order of surviving cards unchanged inside a JUDGING round (E10 at the view level). Write-in indistinguishability (K-A, LLD 1 E8 clause): for every other viewer `u` and every `RoundDoc`, the JSON is unchanged when a write-in submission not owned by `u` is replaced by a hand card with the same id and text (the non-interference transformation (6) below).
+Cross-viewer per step: PJ6 (`reveal` = `revealOrder` projection for non-departed), PJ8 (spectator subset of every player and unseated host), PJ9 (minimal tombstones), PJ10 (`(version, viewsRev)` non-decreasing; draft-only keeps version, `draftSeq` +1), PJ14 (size). Cross-step: surviving reveal order unchanged in JUDGING (E10). Write-in indistinguishability (K-A, LLD 1 E8): other viewer `u` JSON and every `RoundDoc` unchanged when non-`u` write-in becomes a hand card with same id/text (non-interference (6)).
 
-**Implementation.** `oracle.ts` (imports only `@dc/contracts` and the Engine's types; `oracle.test.ts` O4 reads its import list) holds `allowedFor` (O1 tests it against the table, fixture by fixture), `forbiddenFor`, `checkDoc` and `checkRoundDoc` (both take an optional `detectors` set and skip the classes outside it; the result is the full result filtered, O5); `stored.ts` builds the doc the Store holds (view region plus the viewer's own `draft`). Where the oracle is more specific than the table above: (1) the ids of the viewer's **own votes** (`you.myVotes`) are allowed id-only, like the podium; the text stays forbidden. A card that was played, resolved and voted for can be dealt and played again, so its id may be both in `myVotes` and pending; `myVotes.<round>` is therefore a third path, besides `reveal[*].submissionId` and `you.yourSubmission.cardId`, at which a pending id may appear (the voter already knows the id; it says nothing about the new play), and it is checked against the viewer's own votes. (2) The identity class also forbids the room code in any doc whose viewer has no business with it (a spectator that is not the host, a departed viewer), searched as an escaped substring like every other forbidden string, so a name that embeds it is a finding too. (3) The internals list adds the aggregate's other private fields (`episodeGen`, `createdAt`, `totalJoins`, `roster`, `judgeReassigned`, `played`, `judgeCursor`, `writeProgress`, the five pool names, `votes` and `voter`; `votes` is allowed only as the public count at `awards.podium[n].votes`), and the identity class scans every voter string (`p:` and `s:` forms). (4) "Others' data" is checked structurally (`powerUsage`, `myVotes`, `hand`, `writeTarget` only at `view.you.*`, `draft` only at the top level, `you` only for a seated viewer) and by value against the viewer's own record. (5) A `RoundDoc` is scanned for cards of any other round or zone, open-round pitches, drafts, vote and uid strings, the internal and own-only keys and the marker keys, with no whitelist. (6) A value the viewer may see in one role is never forbidden in another: a doc is JSON, so a hidden card whose text equals someone's public pitch (or a revealed text that equals a non-public pitch) cannot be flagged, and the hidden text is still flagged when the value is not public (control in `oracle.test.ts`). The card and draft scans are prefix-safe (`onlyInsideAllowed` in `privacy-test/oracle.ts`): a forbidden value is excused only when every occurrence sits inside a value the viewer may see, because natural-language texts are not prefix-free ("Suspiciously organic" contains the hidden "Suspicious" as a prefix, which is not a leak). Residual: a hidden text that is a strict prefix of an allowed value is not flagged on its own; the non-interference and mutation suites cover that case, and the control still fails when the value appears outside an allowed one. The strict schema parse (class "Unknown shape") is `ViewDocSchema.safeParse` and runs on every doc of an injected state and on a sample of the others; every doc `fanOut` writes is parsed by `assertViewDoc` anyway (the `fanOut` leg of the suite, A4, passes every committed write through it). The PJ8 chain is realized as: the spectator view is a subset of every seated viewer's view and of the unseated host's; the unseated-host-in-seated-host leg has no state to compare in (a state has the host seated or not), so it is the spectator leg only, and the host panel is checked by the oracle. PJ10's `draftSeq` clause is not asserted: the counter belongs to the Store (M3, #33).
+`oracle.ts` (`@dc/contracts` + Engine types only, O4): `allowedFor` (O1), `forbiddenFor`, `checkDoc`/`checkRoundDoc` (optional `detectors`, O5). Beyond table: own vote ids (`myVotes`) allowed id-only (text forbidden); `myVotes.<round>` third pending-id path (own votes only); identity also forbids `roomCode` for non-host spectator/departed; `RoundDoc` scanned no-whitelist for other rounds/zones, pitches, drafts, votes/uids, internal/own/marker keys; values visible in one role never forbidden in another (control `oracle.test.ts`). Prefix-safe scans (`onlyInsideAllowed`); residual: hidden text strictly prefixing allowed value unflagged alone (non-interference/mutation cover). Unknown shape: `ViewDocSchema.safeParse` injected + sample; every `fanOut` write via `assertViewDoc` (A4). PJ8 chain spectator subset of seated viewers + unseated host (no comparable unseated-host-in-seated-host state; host panel oracle-checked). PJ10 `draftSeq` not asserted (Store owns counter; M3).
 
 ### 11.3 Non-interference test (the strong form)
 
-Substring oracles prove that known secrets are absent. The metamorphic test proves that the view is a function of **only** what the viewer may know. For a sampled state and viewer `t`, build `game'` by applying all of these transformations, none of which `t` may be able to observe, then assert `JSON.stringify(project(game, t.viewer)) === JSON.stringify(project(game', t.viewer))`:
+Oracles prove secrets absent; this proves view depends only on what `t` may know. Apply all (none observable by `t`), assert `JSON.stringify(project(game, t.viewer)) === JSON.stringify(project(game', t.viewer))`:
 
-1. Re-mint ids and re-draw texts of every card outside `allowed(t)` (consistently across zones, via a rename map).
-2. Swap two pending submissions neither of which belongs to `t` (judge, host, spectators and uninvolved players must see the same view). Three variants, each alone: swap their cards (id, pitch, write-in marker), swap their owners, swap their positions. Owner permutation on a position-ordered list does not move a card, so a reveal-in-submission-order mutant would survive it; a card swap does not move a player, so a submittedBy-in-time-order mutant would survive that.
-3. Replace the texts of every other player's draft; replace others' `uid` values (not `t`'s and not the host's, whose `isHost` flag is visible) and flip their `powerUsage`; reverse the five pools.
-4. Change `createdAt`, `openedAt`, `waitingSince`, `reminderDueAt`, `episode`, `episodeGen`, `changedAtVersion`, `totalJoins`. Never `hostId`: it drives the visible `isHost`.
-5. Change other players' and spectators' votes. Before the end (not FINISHED or ENDED) change which cards they name and add a vote of a spectator: nothing may move, tallies are not exposed. After the end the tallies are public (`awards`) and the voters are not: re-label every other voter (tallies untouched) and nothing may move; `t`'s own votes (`myVotes`) are never touched.
-6. Turn a pending or resolved write-in submission not owned by `t` into an ordinary hand-card submission with the same id and text (clear its owner's `powerUsage.writeIn`), or the reverse; applied to `RoundDoc`s too (K-A).
+1. Re-mint ids/re-draw texts of cards outside `allowed(t)` consistently.
+2. Swap two non-`t` pending submissions separately: cards (id, pitch, write-in marker), owners, positions. Position-ordered owner swap doesn't move cards (reveal-in-submission-order survives); card swap doesn't move players (submittedBy-in-time-order survives).
+3. Replace others' draft texts, others' `uid`s (not `t`'s/host's — `isHost` visible), flip their `powerUsage`, reverse five pools.
+4. Change `createdAt`, `openedAt`, `waitingSince`, `reminderDueAt`, `episode`, `episodeGen`, `changedAtVersion`, `totalJoins`; never `hostId` (drives `isHost`).
+5. Other players'/spectators' votes: before FINISHED/ENDED nothing moves (tallies hidden); after, tallies public (`awards`), voters hidden — re-label others, nothing moves; never touch `t`'s `myVotes`.
+6. Toggle non-`t` pending/resolved write-in to/from hand-card submission (same id/text; clear owner `powerUsage.writeIn`), also on `RoundDoc`s (K-A).
 
-Failures print the minimal transformation that changed the view. This is the test that proves E9 for the judge: permuting owners must not change the judge's view.
-
-**Implementation.** `noninterference.ts`: `TRANSFORMATIONS` (N1, N2a to c, N3 to N6) as pure `(game, drafts, viewer) => (game', drafts') | null`, `nonInterference(impl, game, drafts, viewer, ids)` returning the first transformation that moved the view and `firstDiff`'s JSON path (N8: the violation message names both), `SENSITIVITY` (N7: an own hand text, the green text, the reveal order and the own `powerUsage` each do move the view, so a pass is not a projector that ignores everything), `roundDocsAcrossToggle`/`resolveWith` for (6) on `RoundDoc`s through real `pickWinner`. The suite samples the judge, the shared spectator and one rotating viewer per state. (5) and (6) act on states the injector decorated (votes outside FINISHED, write-in markers); (6) toggles every non-`t` submission, so it also plants a marker on a plain submission, which is why N6 kills M-writein even without injection. A state change that none of these may move is also checked in the other direction by N7.
+Failures print minimal moving transform; proves E9 for judge. `noninterference.ts`: N1, N2a–c, N3–N6; N8 reports first transform + JSON path; N7 `SENSITIVITY` (own hand text, green text, reveal order, own `powerUsage` each move view). Samples judge, shared spectator, rotating viewer; N6 kills M-writein without injection.
 
 ### 11.4 Canary and mutation strategy
 
-The suite must be shown to fail on leaks. `privacy-test/mutants.ts` exports leaky projectors wrapping the real one (each is a few lines):
+Leaky-projector canaries (`privacy-test/mutants.ts`):
 
 | Mutant | Leak | Must be caught by |
 |---|---|---|
 | M-hands | other players' `hand` in `players[]` | cards oracle, internals walk |
 | M-owner | `owner: playerId` on each `reveal` entry | co-occurrence walk, strict schema |
-| M-order | `reveal` in submission order | PJ6 / E10 check (shuffled order differs in most scenarios) |
-| M-time | `submittedBy` in submission time order | PJ6 ordering check, non-interference (2) |
-| M-power | `powerUsage` for all players | others' data check, non-interference (3) |
-| M-writein | `writeIn: true` on the matching `reveal` entry and `RoundDoc` play | write-in marker walk, strict schema, non-interference (6) |
-| M-draft | other players' draft texts in `players[].cardsLeft` | drafts oracle |
-| M-draft-progress | other players' draft texts in `players[].progress` | drafts oracle |
-| M-talk | talk leaked onto a departed seat in every live view (`players[].talk` must be null there) | others' data check (oracle) |
+| M-order | `reveal` in submission order | PJ6 / E10 |
+| M-time | `submittedBy` in submission-time order | PJ6, non-interference (2) |
+| M-power | `powerUsage` for all players | others' data, non-interference (3) |
+| M-writein | `writeIn: true` on matching `reveal` entry and `RoundDoc` play | write-in marker walk, strict schema, non-interference (6) |
+| M-draft | others' draft texts in `players[].cardsLeft` | drafts oracle |
+| M-draft-progress | others' draft texts in `players[].progress` | drafts oracle |
+| M-talk | talk on departed seat in every live view (`players[].talk` must be null) | others' data (oracle) |
 | M-uid | `uid`/`hostId` in `players[]` | identity oracle |
-| M-spec | `you` block in the spectator view | PJ8 subset check, strict schema |
-| M-deck | `pools` counts plus top card id | cards oracle |
-| M-resolve | owners in `reveal` for `RoundDoc` before `WinnerPicked` (round doc written while JUDGING) | PJ13 check on the store simulation |
-| M-votes | the aggregate's vote list, with its voter strings, in FINISHED and ENDED views | internals walk, identity oracle, non-interference (5), each alone |
-| M-keyorder | every object's keys in reverse order (shape-valid) | PJ15 key-order check only |
-| M-shape | `reveal` ordered by the owner's `joinOrder` (shape-valid) | PJ6 check and non-interference (2), each alone |
-| M-pack (card packs, #138) | the text of a hidden card that equals a pack text, as a player's `name` (public words, but the card is not shown) | cards oracle |
+| M-spec | `you` block in spectator view | PJ8 subset, strict schema |
+| M-deck | `pools` counts + top card id | cards oracle |
+| M-resolve | owners in `reveal` in `RoundDoc` before `WinnerPicked` | PJ13 store simulation |
+| M-votes | aggregate vote list + voter strings in FINISHED/ENDED | internals, identity, non-interference (5), each alone |
+| M-keyorder | keys reversed in every object (shape-valid) | PJ15 key-order only |
+| M-shape | `reveal` ordered by owner's `joinOrder` (shape-valid) | PJ6 and non-interference (2), each alone |
+| M-pack | hidden card text as player `name` | cards oracle |
 
-CI runs `runAnonymitySuite(mutant, {numRuns, seed: FIXED})` for each mutant under `expect(() => ...).toThrow()`; a mutant that survives fails the build. Seeds are fixed per mutant (and recorded) so detection is not probabilistic across CI runs. Optional, outside CI: a nightly Stryker or similar run against `src/project` with the suite as the oracle; hand-written mutants remain the gate because they test the specific threats in R1.
-
-**Implementation** (`mutants.ts`, `mutants.test.ts`): 17 mutants, as `mutants.test.ts` lists them: the eleven above, plus M-keyorder, M-shape, M-votes, M-pack (a hidden card whose text is also a pack text, killed by `cards` alone) M-draft-progress (other players' draft texts in `players[].progress`, killed by `drafts` alone) and M-talk (talk leaked onto a departed seat, killed by `othersData` alone). M-keyorder and M-shape are added because the other eleven add a key (and M-votes: the aggregate's vote list and the voter strings in FINISHED and ENDED views, killed by `internals`, `identity` and N5 alone, N5 re-labelling every other voter after the end since tallies are public and voters are not), so the strict schema parse alone kills them and they prove nothing about the other detectors (M-order, M-time, M-keyorder and M-shape are shape-valid on purpose). Each records its fixed seed, run count (30) and the detectors that must kill it **alone**: K1 runs the suite with only that detector enabled and requires the violation to carry that detector's name; K2 requires the default configuration to kill each; K3 (`anonymity.test.ts`) requires the real projector to survive. Matrix (every cell is a test): M-hands: cards, internals, othersData (the mutant also adds `scorePile`, so the internals key walk has a key to find); M-owner: ownership; M-order: order, N2; M-time: time, N2; M-power: othersData, N3; M-writein: writeInMarker, N6; M-draft: drafts; M-draft-progress: drafts; M-talk: othersData; M-pack: cards; M-uid: identity; M-spec: subset; M-deck: cards; M-resolve: roundDocs; M-keyorder: keyOrder (and nothing else kills it); M-shape: order, N2; M-votes: internals, identity, N5. Every mutant is also killed with `strictParse` switched off, and the four shape-valid ones survive `strictParse` alone (sampled at 4 runs: a valid shape cannot fail the parse, so more runs only add detector time). Realizations: M-writein puts `writeIn: true` on the reveal entry and, through `toRoundDoc(rec, before)`, on the `RoundDoc` play, for submissions that carry the marker (injected states); M-resolve overrides the write path (`roundDocs`) to emit a doc with owners at the command that closes the round, which `SimRounds` (store-sim.ts: written once, only for a round in `next.history`) refuses; M-keyorder reverses object keys only (integer-like record keys cannot be reordered in JavaScript). The matrix is as sensitive as the generator: M-writein survives the marker walk when the injector is off (`noInjection`), and a replay of a killed mutant gives the same message. N6 is also in the gate of the round-doc write path (`roundDocs || keyOrder || N6 || an oracle detector`), so an N6-only run also sees a write-in marker leaked through `toRoundDoc` alone. The Stryker nightly stays optional and unowned (no scheduled job exists, `ci.yml` only).
+CI runs each mutant under `toThrow` (fixed seed; survivor fails build). Optional nightly Stryker; handwritten mutants are R1 gate. 17 mutants; M-keyorder/M-shape shape-valid (other eleven add keys; M-votes adds vote list/voter strings), so `strictParse` alone kills them; four shape-valid survive `strictParse` alone. K1 = one detector enabled, violation carries its name; K2 = default kills; K3 = real projector survives (`anonymity.test.ts`). Kill matrix: M-hands cards/internals/othersData; M-owner ownership; M-order order/N2; M-time time/N2; M-power othersData/N3; M-writein writeInMarker/N6; M-draft drafts; M-draft-progress drafts; M-talk othersData; M-pack cards; M-uid identity; M-spec subset; M-deck cards; M-resolve roundDocs; M-keyorder keyOrder only; M-shape order/N2; M-votes internals/identity/N5. N6 also gates round-doc write path (`roundDocs || keyOrder || N6 || oracle detector`).
 
 ### 11.5 Snapshot (golden) tests
 
-Fixtures are built with `scriptedRng` so every id is stable. One golden JSON per `(state, viewer)`, using Bun's `toMatchSnapshot`, committed under `privacy-test/__snapshots__/`:
+43 golden JSONs (`cells.ts`, per `(state, viewer)`) via Bun `toMatchSnapshot` under `privacy-test/__snapshots__/`, hand-reviewed vs 5.1–5.3. `CI=1` refuses missing snapshot; `GD2` checks (phase, audience) coverage and empty non-applicable cells. Goldens don't pin key order (`keyOrder` does). Draft-region, 10-player size fixture, `ViewDoc` envelope cells (player, unseated host, enabled/disabled spectator, departed, `gone`+`clearDraft`), `draftRegion` in `fanout-golden.test.ts`; `RoundDoc` golden in `feed.test.ts`. View goldens + envelope cells fingerprinted by 8.2's pin test (changes need rev bump). Fixtures `makeGame`/`roundGame`/`park`; a property projects real `decide` output for parse validity.
 
-**Goldens.** Bun object snapshots in `privacy-test/__snapshots__/golden.test.ts.snap`, 43 cells from `privacy-test/cells.ts`, one per `(state, viewer)`, each reviewed by hand against sections 5.1 to 5.3 before it was frozen (the explicit assertions of `redaction.test.ts` and `turn.test.ts` are the first oracle, never a snapshot). `CI=1` refuses to write a missing snapshot. `GD2` checks the (phase, audience) coverage matrix and that the not-applicable cells (the judge outside an open round) really have none. The goldens do not pin key order; the suite's `keyOrder` detector does (PJ15). The goldens are views only: the draft-region goldens (own `draft`) and the 10-player size fixture are in `fanout-golden.test.ts` ( the ViewDoc envelope for a player, an unseated host, an enabled and a disabled spectator, a departed and a `gone` doc with `clearDraft`; `draftRegion`; the size table; `feed.test.ts` has the `RoundDoc` golden; all hand-reviewed against 4.1 and 7.1 before they were frozen). The 43 view goldens and the envelope cells are fingerprinted by the pin test of 8.2, so changing one needs a `PROJECTOR_REV` bump. The fixtures are `makeGame`, `roundGame` and `park` states, not scripted-rng games, with a separate property that projects real `decide` output for parse validity.
-
-**Committed fixtures.** The corpus has a second consumer: `packages/contracts/fixtures/views/{state}__{viewer}.json` holds one committed `ViewDoc` per cell (43 files; the cell name with `/` → `__`, e.g. `writing__host-writer.json`). Each file is the view region only — `schema`, `viewsRev` (`PROJECTOR_REV`), `gameId`, `enabled`, `version`, `generatedAt` (a fixed `FIXED_NOW`), `view` — in `VIEW_REGION_FIELDS` order, with no `draft`/`draftSeq`. The Store writes the draft region on a draft save (8.4), the web reads it from its own `ViewDoc`, and the tests that need it compose it (5.5). `fixture-views.test.ts` proves all 43 docs deep-equal a `fanOut` write: 42 from `fanOut(null, game, { now: FIXED_NOW, storedRev: 0 })` — `departed/left` and `departed/removed` are departed targets from `viewersOf`, and `departed/host-precedence` is a live host doc named for its cell (its game has spectators disabled, but `enabled` is the live-doc flag and the doc is the host's, not the shared spectator doc) — and `departed/gone` through the LOBBY leave transition, with `prev` the cell game and `next` the same game without that player, whose tombstone is byte-identical to the fixture. The null-prev write at that docId is the seated player's live view (a gone player is not a viewer target), which is why the transition is the proof; the test asserts that too. The builder and writer are `privacy-test/fixture-views.ts` and `privacy-test/export-views.ts`, test-side code that ships nothing; `bun run fixtures:views` rewrites them with `JSON.stringify(doc, null, 2) + "\n"` and prunes unknown fixture-shaped `.json` files, so a renamed cell leaves no ghost and no other `.json` is touched. It is deterministic and byte-identical on a re-run, strict-parses with `ViewDocSchema`, and the files are read by `packages/contracts/test/views-fixtures.test.ts` with `ViewDocLooseSchema` (contracts imports no engine). CI `verify` runs `bun run fixtures:views` immediately before `git diff --exit-code`, asserted by `scripts/ci-policy.test.ts` on step indices. Exporting the derived files is not a corpus change, so it needs no `PROJECTOR_REV` bump.
-
-`fixture-views.test.ts` also checks that the 43 fixtures keep that shape, that the 40 live cells carry `settings.pack` and `players[].talk`, that one talk is non-null (the `submitting()` fixture's player `pid(2)` says `"Nice"`, so six `submitting/*` cells and the envelope player doc carry it) and that the departed cells carry none; `golden.test.ts` checks the golden corpus likewise, and `golden-loose.test.ts` parses every cell strict and loose.
+**Committed fixtures.** `packages/contracts/fixtures/views/{state}__{viewer}.json`: 43 `ViewDoc`s (`/`→`__`), view region in `VIEW_REGION_FIELDS` order (`schema`, `viewsRev`=`PROJECTOR_REV`, `gameId`, `enabled`, `version`, `generatedAt`=`FIXED_NOW`, `view`; no draft). `fixture-views.test.ts`: all 43 deep-equal a `fanOut` write — 42 from `fanOut(null, game, {now: FIXED_NOW, storedRev: 0})`, `departed/gone` via LOBBY leave transition (byte-identical tombstone; null-prev write there is seated player's live view since gone isn't a target). Test-side `fixture-views.ts`/`export-views.ts`; `bun run fixtures:views` is deterministic, prunes only unknown fixture-shaped `.json`, strict-parses `ViewDocSchema`; `contracts/test/views-fixtures.test.ts` reads `ViewDocLooseSchema`; CI `verify` runs before `git diff --exit-code`; export isn't a corpus change. Also asserts 40 live cells carry `settings.pack`/`players[].talk` (one non-null: `submitting()` `pid(2)` `"Nice"`; six `submitting/*` + envelope player), departed none; `golden.test.ts` likewise; `golden-loose.test.ts` strict+loose.
 
 ### 11.6 Type-level guards
 
 ```ts
-// privacy-test/types.test-d.ts (checked by `bun run typecheck`, tsconfig.test.json)
+
 type Assignable<A, B> = [A] extends [B] ? true : false;
 type Expect<T extends true> = T;  type Not<T extends boolean> = T extends true ? false : true;
-type _g = Expect<Not<Assignable<Game, GameView>>>;                 // a raw aggregate is not a GameView
-type _p = Expect<Not<Assignable<Player, PlayerPublic>>>;           // nor are players
+type _g = Expect<Not<Assignable<Game, GameView>>>;
+type _p = Expect<Not<Assignable<Player, PlayerPublic>>>;
 type _r = Expect<Not<Assignable<Round, RoundPublic>>>;
 type _s = Expect<Not<Assignable<Submission, RevealCard>>>;
 type Secret = "scorePile" | "pools" | "cards" | "drafts" | "submissions" | "revealOrder" | "hostId" | "uid" | "seed" | "episode";
 type _k = Expect<Equal<Extract<DeepKeys<GameView>, Secret>, never>>;
 type _e = Expect<Equal<GameView["audience"], "spectator" | "host" | "player" | "departed">>;
-type _d = Expect<Equal<LiveViewBase["phase"], Game["phase"]>>;      // enums cannot drift between contracts and engine
+type _d = Expect<Equal<LiveViewBase["phase"], Game["phase"]>>;
 ```
 
-**Implementation.** `privacy-test/types.test-d.ts` (with `types-support.ts`: `Assignable`, `Expect`, `Not`, `Equal`, `DeepKeys`), compiled by `bun run typecheck` through `tsconfig.test.json`: TY1 `Game`, `Player`, `Round`, `Submission` are not assignable to the public view shapes; TY2 `DeepKeys` of `GameView`, `ViewDoc` and `RoundDoc` contain none of the secret names; TY3 enum equality (`audience`, `phase`, `status`, round `phase`); TY4 every guard is repeated under `@ts-expect-error` over a deliberately leaky type, so a guard that cannot fail turns the typecheck red. The runtime half is A8 in `anonymity.test.ts`: `JSON.parse(JSON.stringify(game))` fails `GameViewSchema` for every fixture and for scenario states (the strict schema is already strict; `.strict()` is not called).
-
-Plus the structure: view types live in `contracts`, which cannot import `Game` (lint, LLD 0 section 3). The Store's write helper accepts only `ViewDoc` (LLD 3), `project` is the only producer, and PJ2's strict parse is the runtime backstop. A test also feeds `JSON.parse(JSON.stringify(game))` through `GameViewSchema.strict()` and expects it to fail to parse.
+`types.test-d.ts` (`types-support.ts`), compiled by `bun run typecheck` (`tsconfig.test.json`): TY1 raw `Game`/`Player`/`Round`/`Submission` not assignable to view shapes; TY2 `DeepKeys` of `GameView`/`ViewDoc`/`RoundDoc` contain no secret names; TY3 enum equality; TY4 every guard repeated under `@ts-expect-error` over a leaky type. A8 (`anonymity.test.ts`): raw game JSON fails `GameViewSchema` for every fixture/state; view types in `contracts` can't import `Game`; Store write helper accepts only `ViewDoc`; `project` sole producer; PJ2 strict parse backstop; separate test feeds raw game JSON through `GameViewSchema.strict()` expecting failure.
 
 ### 11.7 Invariant-to-test matrix
 
 | Invariant | Tests |
 |---|---|
-| PJ1, PJ15 | Property: same scenario twice, identical bytes per step; deepFreeze of inputs (no mutation); key order equals the schema's declaration order (not a sorted-key stringify). **Built:** PJ1: detector `determinism` (a scenario replayed to identical states every eighth run, a frozen deep copy of every third state projected to identical bytes, the suite's digest equal across runs, `anonymity.test.ts` A5); PJ15: `keyorder.ts` and detector `keyOrder` over every `fanOut` doc and `RoundDoc`, M-keyorder |
-| PJ2 | Strict parse of every doc each step; mutants M-owner, M-spec; hard-cap test with an inflated fixture. **Built:** `fanout.test.ts` P2a (each way `assertViewDoc` rejects), P2b (a leaky projector through `fanOutWith`; the message has paths and codes only), P2c (the built object is returned); M-owner and M-spec are in the matrix (11.4); every doc of every scenario is also strict-parsed by the oracle on injected states and a sample of the rest, and by `fanOut` for every write |
-| PJ3 | Cards oracle (11.2); non-interference (1); mutants M-hands, M-deck, M-draft. **Built:** detectors `cards`, `drafts`, N1; the three mutants |
-| PJ4 | Path whitelist and co-occurrence walk each step; non-interference (2) for judge, host, spectator; M-owner. **Built:** detector `ownership` (three whitelisted paths, 11.2), N2a to c, M-owner |
-| PJ5 | Others'-data check; write-in marker walk; non-interference (3), (5), (6); M-power, M-writein; unit: tallies absent until FINISHED. **Built, partial:** detectors `othersData`, `writeInMarker`, N3, N5, N6 and the two mutants, over write-in, redraw and vote states **modeled by the injector** (the projector, `fanOut` and `toRoundDoc` are invariant under the marker); the real commands do not exist yet, so the real-state proof is M8 steps 8.2 to 8.4 (`writeIn`, `redraw`, `castVote`); the tally-absence unit is `redaction.test.ts` |
-| PJ6 | Cross-viewer reveal equality, `revealOrder` equality, ordering of `submittedBy`; across-step stability through `passJudging` and eviction; M-order, M-time. **Built:** detectors `order`, `time`, `stability` (a JUDGING round kept alive by the churned driver through `passJudging`, leave, removal and `removeCard`), N2a to c, M-order, M-time, M-shape |
-| PJ7 | Identity oracle and key walk; M-uid. **Built:** detectors `identity`, `internals`, N3, N4, M-uid |
-| PJ8 | Subset checks (spectator in player; unseated host in seated host); M-spec. **Built:** detector `subset` (spectator in every seated viewer and in the unseated host; the unseated-host-in-seated-host leg has no state to compare, 11.2), M-spec |
-| PJ9 | Tombstone minimality; host-versus-tombstone snapshot; FINISHED hands empty. **Built:** detector `terminal` (exact tombstone keys, the host never holds one, `round: null` and `hand: []` in FINISHED and ENDED); the snapshot is a golden (11.5) |
-| PJ10 | Version monotonic per doc across a run; draft-only steps; rejoin and reissue produce zero writes (simulated store). **Built:** detector `versioning`: every step of every scenario goes through `fanOutWith` and `SimStore.commit` (`(version, viewsRev)` never decreases, a command that changed nothing writes nothing and does not move the version, every write carries the state's version, a reissue writes nothing, `view.version` equals the state's); the `draftSeq` +1 clause is not asserted there (the Store owns the counter; a sim counter would prove the sim) but against the real Store in the Functions emulator: `functions/test-integration/store/drafts.test.ts` (30 text-only saves, `draftSeq` +1 each) and `merge.test.ts` (one write per doc, a leave at 7 stored at 8). `SimStore.apply` throws if a doc's `(version, viewsRev)` would go down; the deploy cases are in `store-sim.test.ts` Q2 |
-| PJ11 | **Store simulation** (the anonymity suite runs `fanOut` over its scenarios for PJ10 and PJ15 but does not repeat the full-rewrite comparison, which Q1 owns): an in-memory `Map<docId, ViewDoc>` driven by `fanOut` with the stored rev equal to `PROJECTOR_REV` (skipping) and at `0` (rewriting everything); after each step assert it equals the full rewrite `viewersOf(after).map(project)`; also with a simulated projector deploy (`viewsRev` behind), including a draft-only (`aggregateChanged: false`) first command: every doc rewritten at the same `version` with the higher `viewsRev`. **Built:** `privacy-test/store-sim.ts` (`SimStore`, `commit`, `divergence`, `vanished`; `commit` passes `store.viewsRev` as `storedRev`, so it skips only while the store is at `PROJECTOR_REV` and a rollback (ahead) also rebuilds everything) is driven by `fanOut` over `runScenario` traces from the straight and the churned driver, skip on and off (one property: each generated game is checked at both stored revisions); after every step the store equals a full rewrite by an oracle that is independent of `fanOut`, the docs not written are byte-unchanged, and the tombstones are exactly the ids that vanished from `viewersOf`. The test of the test is Q3: a store that kept its old docs across a projector deploy is flagged (hand-built, because `fanOut` refuses to skip there), and the Store contract converges. Vote-driven cases are hand-built states until `castVote` is registered (M8) |
-| PJ12 | Covered with LLD 3 (transaction test); here only that `fanOut` is a pure function returning every write |
-| PJ13 | `RoundDoc` built only from `roundRecords`; scanned for votes, hands and other rounds; identical for all readers; equals `toRoundDoc(record)`; M-resolve. **Built:** `feed.test.ts` T3 over real `pickWinner` records (the pure half); `SimRounds` (written once, only for a round in the resolved history), detector `roundDocs` plus the oracle's `checkRoundDoc` on every doc of every scenario, the marker walk and N6 on `RoundDoc`s from a real `pickWinner` over a write-in-decorated state (partial for write-ins, as PJ5: M8 steps 8.2 to 8.4); `removeCard` redaction of an already written doc (open question 3) is proved against the real Store: `functions/test-integration/store/remove-card.test.ts` (a played card and a green card redacted, other fields byte-equal, refusals write nothing) and planner P5 (a card recycled across 91 rounds, within `MAX_WRITES`) |
-| PJ14 | Maximal fixture size budget. **Built:** detector `size` on every doc of every scenario; `size.test.ts` (S1 `utf8Length` equals `TextEncoder`, S2 the budget, S3 the cap at exactly 512 KiB and one byte over) |
-| V5, V7 (HLD) | PJ8 and: no `round` state for ENDED/FINISHED; history appears only through `resolved` and round docs |
+| PJ1, PJ15 | Scenario replay byte-identical/step; deepFreeze; key order = schema order. `determinism` detector (replay every 8th run, frozen copy every 3rd, identical digest, A5); `keyorder.ts`/`keyOrder` all `fanOut` docs + `RoundDoc`s; M-keyorder |
+| PJ2 | Strict parse all docs; hard-cap fixture; `fanout.test.ts` P2a–c; oracle strict parse (injected + sample); `fanOut` parses every write; M-owner, M-spec |
+| PJ3 | Cards oracle; N1; M-hands, M-deck, M-draft; `cards`, `drafts` |
+| PJ4 | Path whitelist + co-occurrence walk; N2; `ownership`, N2a–c, M-owner |
+| PJ5 | Others'-data, marker walk, N3/N5/N6, M-power/M-writein; tallies absent until FINISHED (`redaction.test.ts`). **Partial:** proven for injector-modeled write-in/redraw/vote states; real-command proof deferred M8 8.2–8.4 (`writeIn`, `redraw`, `castVote`) |
+| PJ6 | Reveal/`revealOrder` equality, `submittedBy` ordering, stability through `passJudging`/eviction; `order`/`time`/`stability`, N2a–c; M-order/M-time/M-shape |
+| PJ7 | Identity oracle + key walk; `identity`/`internals`, N3/N4, M-uid |
+| PJ8 | Subset checks spectator-in-player/unseated-host; `subset` (unseated-host-in-seated-host no comparable state); M-spec |
+| PJ9 | Tombstone minimality, host-vs-tombstone golden, FINISHED empty hand; `terminal` |
+| PJ10 | Version monotonic, draft-only steps, rejoin/reissue zero writes; `versioning`; `draftSeq` +1 proved in Functions emulator (`drafts.test.ts` 30 saves +1; `merge.test.ts` one write/doc, leave at 7 stored at 8; `SimStore.apply` throws on decrease); Q2 deploy cases |
+| PJ11 | **Store simulation** (Q1 owns full-rewrite comparison; suite uses `fanOut` for PJ10/PJ15 only): `Map<docId, ViewDoc>` driven by `fanOut` at rev `PROJECTOR_REV` (skip) and `0` (rewrite), equals full rewrite per step; simulated deploy (`viewsRev` behind), draft-only first command: all rewritten same version, higher `viewsRev`; `store-sim.ts` over straight/churned traces, skip on/off, unwritten docs byte-unchanged, tombstones = vanished ids; Q3 flags stale old-doc store (hand-built); vote cases hand-built until `castVote` (M8) |
+| PJ12 | LLD 3 transaction test; here `fanOut` pure, returns every write |
+| PJ13 | `RoundDoc` from `roundRecords` only, no votes/hands/other rounds, identical to all readers, equals `toRoundDoc`; `feed.test.ts` T3; `SimRounds` (once, resolved only), `roundDocs` + oracle `checkRoundDoc`, N6 on real `pickWinner` over write-in state (partial write-ins: M8 8.2–8.4); `removeCard` redaction against real Store (`remove-card.test.ts`) + planner P5 (91 rounds within `MAX_WRITES`) |
+| PJ14 | Maximal fixture; `size`; `size.test.ts` S1 `utf8Length`=`TextEncoder`, S2 budget, S3 512 KiB cap +1 throws |
+| V5, V7 | PJ8 and no `round` for ENDED/FINISHED; history only via `resolved` + round docs |
 
 ### 11.8 Companion rules tests (by reference)
 
-LLD 3 owns `rules-test`. It must cover, for this LLD's documents: another player's `views/{uid}` denied; `views/spectator` denied when `enabled == false` and allowed when true; the departed tombstone readable only by that uid; `rounds/*` read allowed, write denied; aggregate and drafts denied. The Projector test suite and the rules suite together are the V2 to V5 guarantee: the former proves what is in each doc, the latter proves who can open each doc (LLD 0 P10).
+LLD 3 owns `rules-test`, covering: another player's `views/{uid}` denied; `views/spectator` denied when `enabled == false`, allowed when true; departed tombstone readable only by that uid; `rounds/*` read allowed, write denied; aggregate and drafts denied. Projector + rules suites together are the V2–V5 guarantee: former proves what is in each doc, latter who can open it (LLD 0 P10).
 
 ## Open questions / conflicts
 
-1. **Signature changes against the HLD and LLD 1.** HLD 3.6 gives `projectFeed(game, viewer, sinceRound?)` and a narrower `Viewer`; LLD 1 re-exports `project, projectFeed` and says the Projector "reads resolved-round text from `RoundRecord` docs, not from `Game`". Here `projectFeed(records, sinceRound?)` is viewer-independent, `Viewer` gains `departed`, and the HLD's `result?` is replaced by `resolved` plus round docs (section 4.2). LLD 1's export line needs only the new helper names (`makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`).
-2. **World-readable round docs versus optional spectators.** tech-stack 5 says rounds are readable by any signed-in user "so correctness holds by construction (V5, V7)". But `settings.spectators.enabled` can be false; then anyone with the game id can still read all resolved history while the spectator doc is closed. Options: accept (the id is unguessable; recommended for v1), or make the rounds rule `get()` the caller's own view doc or the spectator doc's `enabled`. Also F4's "valid principal for that game" no longer holds for spectators (section 9.1). LLD 3 to decide.
-3. **`removeCard` versus append-only round docs (S3, E5). Resolved (issue #33).** LLD 3 6.3 adopted the documented exception; no Engine change was needed (the Store finds the rounds from `prev.history` with `roundsContaining`). Proved by `functions/test-integration/store/remove-card.test.ts` and planner P5. Original text: A removed card's text stays in an already-written `RoundDoc`, which is world-readable. Proposal: a documented exception, rewriting that doc with `text: null` and `redacted: true`; the Store would do this in the `removeCard` transaction. Requires an Engine change to return which round docs are touched (LLD 1 8.6 does not say).
-4. **Host `removeCard` reach.** gameplay.md says the host can remove "any card", but anonymity (V2, E8) means the host cannot see pool or hand cards, so in practice only cards that have been shown are removable: the current green card, cards in `reveal`, and played cards (by `cardId` from round docs). A host cannot pre-emptively remove an offensive card sitting in a deck. Recommend accepting and stating it in gameplay.md; the alternative (a host-visible pool listing) would show texts but never authorship, yet would reveal upcoming hands and so break V2 for the host-as-player.
-5. **Spectator votes and the shared spectator doc.** The spectator doc is one doc for all spectators, so it cannot carry a spectator's own `myVotes`. The client keeps those locally (a repeat vote just replaces, LLD 1 8.8). The alternative is a per-spectator doc `views/{uid}` for spectator voters (added to `viewersOf` from `game.votes`), at the cost of fan-out growth. Chosen: client-local.
-6. **Own drafts live in the view document.** The draft text must come back to a returning player on a new device (HLD C2), but tech-stack 5 denies the drafts doc to clients. This LLD puts it in a second region of the viewer's own doc with its own counter `draftSeq` (section 8.4), written with `mergeFields`. LLD 3 must keep `seq` in the draft doc and implement the disjoint writes. If LLD 3 prefers a `getDraft` callable, the draft region and `draftSeq` are deleted with no other effect.
-7. **Skip-unchanged needs `viewsRev` on the aggregate document** (section 8.2). Resolved by LLD 3: it is `store.viewsRev`; the envelope carries `viewsRev` too (K-F) and the rebuild runs regardless of `aggregateChanged`.
-8. **Eviction and `passJudging` reveal ownership of the vanishing card.** When a player is removed or leaves during JUDGING, or the host passes judging to a player who had submitted (E17, LLD 1 8.3), their card disappears from `reveal` and they disappear from `submittedBy` in the same view. Anyone who saw the earlier list can infer that card's owner. This follows from E17/gameplay.md ("that player's card goes back to their hand") and affects only a withdrawn card (the owner cannot win it), so it is accepted here, and the HLD acknowledges it (V3). `leave`, `removePlayer` and `passJudging` of a submitter shrink `submittedBy` in JUDGING (via `Round.played`, which the Engine prunes) and the signal is pinned by `privacy-test/oq20.test.ts`; `removeCard` is not a signal (LLD 1 OQ 20, resolved): a host removal leaves `submittedBy` and `expected` as they were and only the reveal shrinks. Residual signals, accepted: if the removed card's author later leaves, is removed, or becomes judge via `reassignJudge`, `submittedBy` shrinks while the reveal does not, which identifies them as that card's author (pinned in `oq20.test.ts`). `players[].departure.withdrawn` is true for any leaver who had played this round (in `submittedBy`), the author of a host-removed card included, so it restates the `submittedBy` shrink and widens neither signal.
-9. **Unbounded player records.** Departed players stay in `players[]` (needed for history names) and each has a tombstone doc. Total joins are unbounded by the Engine (only seated count is capped at 10). Recommend LLD 3/5 cap total joins per game (for example 50) to bound view size and fan-out.
-10. **Pitch text can hint at authorship.** The judge and the other players see pitches with the cards during judging, before the result. The variant makes this inherent; no code mitigation is proposed. gameplay.md now names the accepted risk. **Resolved (issue #151, owner ruling):** the risk is accepted now that the variant is on by default; the Hand field carries the hint "Don't say whose card it is" and existing moderation is unchanged.
-11. **LLD 1 observations.** (a) `RoundRecord` duplicates `plays` and `playsDetail`; `RoundDoc` keeps `playsDetail` only. (b) `revealList(g)` (LLD 1 section 14) returns `{submissionId, text}`; the view also needs `pitch`, and a selector for the viewer's own submission (`ownSubmission(g, playerId)`) so that only `you.ts` touches the owner association. Both are small additions to selectors. (c) `RoundDoc` has no player names; LLD 1's `Player.name` is the only source, so names for departed players depend on keeping them in `players[]` (open question 9). (d) LLD 1 `Roles.spectator` includes departed players for command authorization, while the view treats them as `departed`; harmless but worth aligning in wording. (e) LLD 1 `effectiveTarget(g)` is computed from `seated.length` before `startGame`, so the lobby target preview changes as players join; after `startGame` it is frozen (`targetFrozen`).
-12. **Names in an immutable doc.** Resolved-round docs hold `playerId`s, not names, so a client without the live `players[]` (a very late reader of a deleted-then-restored export) cannot render names. Accepted: names change only by leaving and rejoining under a new id, and `players[]` retains departed entries.
-13. **Host seat sharing and email change.** One `views/{hostId}` doc serves both the seat and the host panel. If a future "host transfer" (deferred, I5) is added, `viewersOf` and the host rule in 3.2 change together.
+1. **Signature changes vs HLD/LLD 1.** HLD 3.6 has `projectFeed(game, viewer, sinceRound?)` + narrower `Viewer`; LLD 1 says Projector reads round text from `RoundRecord` docs. Here `projectFeed(records, sinceRound?)` is viewer-independent, `Viewer` gains `departed`, `result?` becomes `resolved` + round docs (4.2). LLD 1 export adds `makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`.
+2. **World-readable rounds vs optional spectators.** tech-stack 5 says rounds readable by any signed-in user (V5/V7), but `settings.spectators.enabled` can be false; anyone with game id then reads resolved history while spectator doc is closed. Options: accept (id unguessable; recommended v1) or rounds rule `get()`s caller's view doc/spectator doc `enabled`. LLD 3 decides. F4's "valid principal for that game" also fails for spectators (9.1).
+3. **`removeCard` vs append-only round docs (S3, E5). Resolved (#33).** LLD 3 6.3 adopted exception; no Engine change (`roundsContaining` from `prev.history`). Proved by `remove-card.test.ts` + planner P5; written `RoundDoc` rewritten in `removeCard` transaction with `text: null`, `redacted: true`.
+4. **Host `removeCard` reach.** Host sees no pool/hand cards (V2, E8), so only shown cards removable: current green, `reveal`, played cards (by `cardId` from round docs), not deck cards. Recommend accepting/stating in gameplay.md; host-visible pool listing would reveal upcoming hands, breaking V2 for host-as-player.
+5. **Spectator votes.** Shared spectator doc can't carry own `myVotes`; client keeps them locally (repeat vote replaces, LLD 1 8.8). Chosen over per-spectator docs (fan-out growth).
+6. **Own drafts in own view doc.** Draft must return on new device (HLD C2), but tech-stack 5 hides drafts doc from clients. Stored in second region with `draftSeq` (8.4) via `mergeFields`. LLD 3 keeps `seq` in draft doc + disjoint writes; a `getDraft` callable would remove region/`draftSeq` with no other effect.
+7. **Skip-unchanged needs `viewsRev` on aggregate** (8.2). Resolved by LLD 3: `store.viewsRev`; envelope also carries `viewsRev` (K-F); rebuild regardless of `aggregateChanged`.
+8. **Eviction/`passJudging` reveal owner.** Leave/removal in JUDGING or passing judging to submitter (E17, LLD 1 8.3) drops their card from `reveal` + them from `submittedBy` in same view; earlier observers infer owner. Follows E17 ("card goes back to their hand"); only withdrawn card (can't win); accepted (HLD V3). Shrinks `submittedBy` via `Round.played` (Engine-pruned); pinned by `privacy-test/oq20.test.ts`. `removeCard` not a signal (LLD 1 OQ 20, resolved): `submittedBy`/`expected` unchanged, only reveal shrinks. Accepted residual: author later leaves/removed/`reassignJudge` → `submittedBy` shrinks without reveal, identifying author (pinned `oq20.test.ts`). `players[].departure.withdrawn` true for any leaver who played the round, restating shrink without widening.
+9. **Unbounded player records.** Departed stay in `players[]` (names) with tombstones; joins unbounded (only seated ≤10). Recommend LLD 3/5 cap joins/game (~50).
+10. **Pitch hints at authorship. Resolved (#151, owner ruling).** Pitches show with cards during judging before result; inherent to variant. Risk accepted with variant default on; Hand hint "Don't say whose card it is"; moderation unchanged.
+11. **LLD 1 observations.** (a) `RoundRecord` duplicates `plays`/`playsDetail`; `RoundDoc` keeps `playsDetail`. (b) `revealList(g)` returns `{submissionId, text}`; need `pitch` + `ownSubmission(g, playerId)`. (c) `RoundDoc` has no names; only `Player.name` (keep departed in `players[]`, open question 9). (d) `Roles.spectator` includes departed while view uses `departed`; align wording. (e) `effectiveTarget(g)` uses `seated.length` before `startGame` (lobby preview changes as joins); frozen after (`targetFrozen`).
+12. **Names in immutable doc.** Round docs hold `playerId`s, not names; a very late reader without `players[]` can't render names. Accepted: names change only via leave/rejoin with new id; `players[]` keeps departed.
+13. **Host seat sharing / email change.** One `views/{hostId}` serves seat + host panel; future "host transfer" (deferred, I5) changes `viewersOf` + 3.2 host rule together.
 
 ## Interfaces to other LLDs
 
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
-| 1 Engine | `project`, `makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV` exported from `packages/engine/src/project`; lint rules on `project/`; the test hooks `afterStep` and mutants (`runScenario`'s `afterStep`, `privacy-test/mutants.ts`; test code, not exported) | `Game`, `RoundRecord`, `Draft`, `actorRole`, `Roles`, the section 14 selectors; additions: `pitch` in `revealList`, `ownSubmission`; `Accepted.roundRecords` (full record) at `pickWinner`; E8 (no authorship) and E9 (owner not exposed) stay true; `legalCommands`, `runScenario`, `scriptedRng` reused; a `history` summary or `RoundRecord` may name a card that `removeCard` deleted from `cards` (`removeCard` leaves those ids in place), so the Projector tolerates a missing card text |
-| 1 Engine, OQ 20 (resolved by #28) | `submittedBy` from `Round.played` in JUDGING; `expected` unchanged; the null `judgeId` and a paused JUDGING round with an empty reveal list (`reveal: []`) are projected as they are | `Round.played` (LLD 1 section 3): set by `closeRound`, pruned by eviction and `reassignJudge`, never by `removeCard`; `resolveRound` takes `absent` from it. No change to 8.6 |
-| 3 Store & command transaction | `fanOut(prev, next, {now, storedRev})` returning every `ViewWrite` (incl. tombstones, `clearDraft`); `draftRegion`; the doc shapes `ViewDoc`, `RoundDoc`; region field lists for `mergeFields` (8.4: `VIEW_REGION_FIELDS`, `DRAFT_REGION_FIELDS`); `PROJECTOR_REV`; **`fanOut` already strict-parses and size-caps every doc it returns (PJ2, PJ14), so the Store's `ViewDocSchema.parse` is a redundant second check, kept or dropped by LLD 3** | In one transaction: write all `ViewWrite`s, round docs from `roundRecords`, state, events; pass `storedRev = store.viewsRev` (a skip needs it to equal `PROJECTOR_REV`, 8.2) and update `store.viewsRev`; maintain `seq`/`draftSeq` and write the draft region on `saveDraft`; skip `fanOut` when `aggregateChanged` is false unless `store.viewsRev !== PROJECTOR_REV` (then rebuild all views, K-F); `viewsRev` in every `ViewDoc`; strict-parse every doc before writing (PJ2; optional, `fanOut` has already done it); rules per 11.8 and open question 2; delete all docs under `views/` and `rounds/` on `deleteGame`; handle `removeCard` redaction of round docs (open question 3) |
-| 4 Identity | `Viewer`/doc key rules: key = uid, stable across rejoin and reissue; host key = `hostId` | Seat uid format `seat:{gameId}:{playerId}` (LLD 1 `seatUid`); revoke on removal (the tombstone covers the ID-token window); anonymous spectator sign-in; `spectate` callable pointing at the shared doc |
-| 5 Command API & contracts | Normative content of `GameView`, `ViewDoc`, `RoundDoc`, `YouTurn`, `PublicSettings`; enumerations to keep equal to the Engine's (type test 11.6); size and nullability rules | Zod schemas as `z.strictObject` for all view types; export `GameViewSchema`, `ViewDocSchema`, `RoundDocSchema`; `CommandResult.view` is `GameView` produced by `makeProjector(next)(viewerFor(...))`; for `saveDraft` also returns `draftSeq` |
-| 6 Notifications & Scheduler | Nothing at runtime: views carry no push data; `waitingOn` is exposed for display only | Notification payloads stay ids and generic copy (N2); nothing reads view docs; `markReminded` produces no view writes under skip-unchanged |
-| 7 Web Client | Which docs to listen to (own `views/{uid}`, or `views/spectator`, and `rounds` ordered by `round`); `you.turn` so no rule logic is needed; the ordering rule (`(version, viewsRev)` lexicographic for view, `draftSeq` for draft, apply if greater or equal); the `resolved` handshake (F6'); `DepartedView` handling and the fallback to the spectator doc | Initialize App Check before attaching listeners (LLD 0 open question 4); persistent local cache for round docs; render `reveal`, `submittedBy` and `awards` as given without reordering; keep spectator votes locally (open question 5); never assume `view.version` equals the latest aggregate version (8.4) |
+| 1 Engine | Exports `project`, `makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV` from `packages/engine/src/project`; lint rules on `project/`; test hooks (`runScenario` `afterStep`, `privacy-test/mutants.ts`) | `Game`, `RoundRecord`, `Draft`, `actorRole`, `Roles`, §14 selectors; adds `pitch` in `revealList`, `ownSubmission`; `Accepted.roundRecords` at `pickWinner`; E8/E9 hold; reuses `legalCommands`, `runScenario`, `scriptedRng`; tolerates missing card text for `history`/`RoundRecord` ids after `removeCard` |
+| 1 Engine, OQ 20 (#28) | `submittedBy` from `Round.played` in JUDGING; `expected` unchanged; null `judgeId` and paused JUDGING with `reveal: []` project as-is | `Round.played` (LLD 1 3): set by `closeRound`, pruned by eviction/`reassignJudge`, never `removeCard`; `resolveRound` takes `absent` from it; no 8.6 change |
+| 3 Store | `fanOut(prev, next, {now, storedRev})` → all `ViewWrite`s (tombstones, `clearDraft`); `draftRegion`; `ViewDoc`/`RoundDoc`; `VIEW_REGION_FIELDS`/`DRAFT_REGION_FIELDS` (8.4); `PROJECTOR_REV`; `fanOut` already strict-parses/size-caps (PJ2, PJ14), so Store `ViewDocSchema.parse` is redundant | One transaction: views, round docs from `roundRecords`, state, events; pass `storedRev = store.viewsRev`, update it; maintain `seq`/`draftSeq`, write draft on `saveDraft`; skip `fanOut` when `aggregateChanged` false unless `store.viewsRev !== PROJECTOR_REV` (rebuild, K-F); `viewsRev` in each doc; rules per 11.8 + open question 2; delete `views/`/`rounds/` on `deleteGame`; `removeCard` redaction |
+| 4 Identity | `Viewer`/doc key: key = uid, stable across rejoin/reissue; host key = `hostId` | `seat:{gameId}:{playerId}` (LLD 1 `seatUid`); revoke on removal (tombstone covers ID-token window); anonymous spectator sign-in; `spectate` callable |
+| 5 API/contracts | Normative content of `GameView`, `ViewDoc`, `RoundDoc`, `YouTurn`, `PublicSettings`; enums equal Engine's (11.6); size/nullability rules | `z.strictObject` schemas exporting `GameViewSchema`, `ViewDocSchema`, `RoundDocSchema`; `CommandResult.view` from `makeProjector(next)(viewerFor(...))`; `saveDraft` returns `draftSeq` |
+| 6 Notifications | No runtime role; views carry no push data; `waitingOn` display only | id/generic payloads (N2); nothing reads view docs; `markReminded` no view writes under skip-unchanged |
+| 7 Web | Listen own `views/{uid}` or `views/spectator` + `rounds` ordered by `round`; `you.turn`; ordering `(version, viewsRev)` view / `draftSeq` draft, apply if ≥; `resolved` handshake (F6'); `DepartedView` + spectator fallback | App Check before listeners (LLD 0 open question 4); local cache for round docs; render `reveal`/`submittedBy`/`awards` as given; spectator votes local (open question 5); never assume `view.version` equals latest aggregate version (8.4) |
