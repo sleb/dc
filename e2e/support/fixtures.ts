@@ -8,6 +8,12 @@ export function onlyInProject(testInfo: TestInfo, project: "desktop" | "pixel", 
   test.skip(testInfo.project.name !== project, why);
 }
 
+/** Declare that a test runs in both projects and why the desktop and phone viewports can fail differently (TT6). */
+export function bothProjects(testInfo: TestInfo, why: string): void {
+  if (why.trim() === "") throw new Error("bothProjects requires a non-empty viewport reason");
+  testInfo.annotations.push({ type: "viewport-reason", description: why });
+}
+
 const LOCAL = new Set(["127.0.0.1", "localhost"]);
 
 /**
