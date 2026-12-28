@@ -108,20 +108,6 @@ test("LC2 and #233 lobby at 390x844: settings once, host-only roster, seated chi
       await expectChipRow(ana, ["Target 8", "Filter on", "Pitch on", "Family pack"], "seated-player lobby");
       await expect(ana.getByRole("list", { name: "Players" })).toHaveCount(0);
       await expect(ana.getByRole("list", { name: "Seats at the table" })).toHaveCount(1);
-
-      for (const [p, name] of [[page, "lobby-host"], [ana, "lobby-seat"]] as const) {
-        for (const scheme of ["light", "dark"] as const) {
-          await p.evaluate((theme) => {
-            document.documentElement.dataset["theme"] = theme;
-          }, scheme);
-          const path = testInfo.outputPath(`${name}-chips-${scheme}-390x844.png`);
-          await p.screenshot({ path });
-          await testInfo.attach(`${name} chips ${scheme} at 390x844`, { path, contentType: "image/png" });
-          await p.evaluate(() => {
-            delete document.documentElement.dataset["theme"];
-          });
-        }
-      }
   });
   await test.step("#233 lobby layout at 390x844: no standings, host Start in viewport at scroll 0, settings once, here captions, light/dark", async () => {
       await page.evaluate(() => window.scrollTo(0, 0));
