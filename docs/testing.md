@@ -187,11 +187,10 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 
 ## 5. Browser budget
 
-Proposed, not yet met or enforced: the slowest CI shard finishes its tests within **8 minutes**. When a change would break the budget, move or remove a test before adding a shard.
+Agreed: the slowest CI e2e shard (the `bun run test:e2e` step wall time) finishes within **8 minutes**. CI shards are grouped by recorded per-spec duration (3 shards, `e2e/shards.json` with its CI provenance), and `scripts/e2e-shards.test.ts` fails the static plan if a spec is unassigned, duplicated or stale. A shard over 480 s emits a CI `::warning::` and does not fail the job; the command's own exit code is preserved. When a change would break the budget, move or remove a test before adding a shard.
 
 ## 6. Where the suite does not yet meet this
 
 Open cleanup work. Remove each line as it is done.
 
 - Screenshots are captured on every run, but CI uploads the report only on failure (TT10). LLD 7 section 11.3 expects them for review.
-- CI shards split by test count, so shard times are uneven (section 5).
