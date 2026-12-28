@@ -115,6 +115,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Owns.**
 - Geometry: pure tests (`slots.test.ts`, `clearance.test.ts`) for every player count, viewer slot and width.
 - Real CSS: browser specs `table-clearance` (table against header and viewport), `scene-header`, `hand-fold`, `judge-fold`, `writing-layout`, `writing-primer`, `start-screens`, and `table-scene` for the table's own contents.
+- Component/static rules: design tokens, component classes, computed-style rules and the exact `:focus-visible` ring (`styles/tokens.test.ts`, `styles/focus.test.ts`, `styles/felt-surface.test.ts`, component tests). Browser specs assert outcomes only: geometry, reachability/focus, semantics, animation counts and screenshots.
 
 **Invariants.**
 - L1. The reference sizes are phone portrait 390x844, phone landscape 844x390 and desktop 1280x720. A narrower floor (320 px) is used only where text wraps under pressure.
@@ -131,9 +132,10 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 | Concern | Owner |
 |---|---|
 | Automated scan and contrast, light and dark, non-table screens, both projects | `a11y` |
-| The same for table scenes and layers, both projects, plus target sizes and focus rings on them; ten-seat sample pixel-only | `table-a11y` |
+| The same for table scenes and layers, both projects, plus target sizes and visible focus indicators on them; ten-seat sample pixel-only | `table-a11y` |
 | A whole round by keyboard | `keyboard` |
 | Roles, names, live regions, focus moves | component tests |
+| Exact focus-ring CSS, target classes and pause-dim values | `styles/focus.test.ts`, `styles/tokens.test.ts`, component tests |
 | What is actually heard, zoom, touch exploration | manual script |
 
 **Leaves.** Reduced-motion animation behaviour (4.9).
@@ -190,7 +192,6 @@ Proposed, not yet met or enforced: the slowest CI shard finishes its tests withi
 Open cleanup work. Remove each line as it is done.
 
 - Table specs build large tables repeatedly through the UI; there is no API seeding helper (TT7, TT8).
-- Some browser assertions check class names, computed styling or native dialog behaviour (TT3, TT4).
 - Journeys `join`, `full-game`, `host-console` and `table-talk` also assert layout or run axe (J1); `join` holds the lobby layout checks, which have no layout spec yet (L4).
 - Screenshots are captured on every run, but CI uploads the report only on failure (TT10). LLD 7 section 11.3 expects them for review.
 - CI shards split by test count, so shard times are uneven (section 5).
