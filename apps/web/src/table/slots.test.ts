@@ -1637,6 +1637,47 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
   });
 });
 
+// #277 cross-step: the deleted 844x390 4 px vs Host console 16 px spacing browser test kept both sides of the contract.
+// The scoped media rule and unscoped-rule ban are above; this guard pins the other side: non-table Screen keeps `p-4 gap-4`
+// (TableContext defaults false), and Host console renders through Screen on its own route outside TableScene.
+describe("non-table Screen spacing and Host console outside the table scene (#277 cross-step)", () => {
+  const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+  const screenClassName = (kit: string): string => /<main\b[\s\S]*?className=\{`([^`]*)`\}/.exec(kit)?.[1] ?? "";
+  const problems = (sources: { kit: string; context: string; hostConsole: string; routes: string }): string[] => {
+    const p: string[] = [];
+    const screen = screenClassName(sources.kit);
+    const tokens = screen.split(/\s+/).filter(Boolean);
+    if (!tokens.includes("p-4")) p.push("non-table Screen p-4");
+    if (!tokens.includes("gap-4")) p.push("non-table Screen gap-4");
+    if (!screen.includes("min-h-dvh")) p.push("non-table Screen min-h-dvh");
+    if (!/useContext\(TableContext\)/.test(sources.kit)) p.push("Screen reads TableContext");
+    if (!/createContext\(false\)/.test(sources.context)) p.push("TableContext defaults non-table");
+    if (!/<Screen id="host-console">/.test(sources.hostConsole)) p.push("HostConsole uses Screen host-console");
+    if (/from "\.\.\/table\/TableScene"|from "\.\.\/ui\/TableContext"|data-table-scene/.test(sources.hostConsole)) p.push("HostConsole outside table scene");
+    const hostRoute = sources.routes.split("\n").find((l) => l.includes('path="/g/:gameId/host"')) ?? "";
+    if (!hostRoute.includes("<HostConsole")) p.push("host console route");
+    if (hostRoute.includes("<TableScene") || /<Game\b/.test(hostRoute)) p.push("host console route outside table scene");
+    return p;
+  };
+  test("non-table Screen keeps p-4 gap-4 and Host console is outside the table scene; planted controls fail", () => {
+    const sources = {
+      kit: read("../ui/kit.tsx"),
+      context: read("../ui/TableContext.ts"),
+      hostConsole: read("../screens/HostConsole.tsx"),
+      routes: read("../app/routes.tsx"),
+    };
+    expect(problems(sources)).toEqual([]);
+    expect(problems({ ...sources, kit: sources.kit.replace("min-h-dvh", "min-h-0").replace("gap-4 p-4", "gap-2 p-2") })).toEqual(
+      expect.arrayContaining(["non-table Screen p-4", "non-table Screen gap-4", "non-table Screen min-h-dvh"]),
+    );
+    expect(problems({ ...sources, context: sources.context.replace("createContext(false)", "createContext(true)") })).toContain("TableContext defaults non-table");
+    expect(problems({ ...sources, hostConsole: sources.hostConsole.replace('<Screen id="host-console">', '<div data-table-scene><Screen id="host-console">') })).toContain("HostConsole outside table scene");
+    const hostLine = sources.routes.split("\n").find((l) => l.includes('path="/g/:gameId/host"'))!;
+    const wrapped = sources.routes.replace(hostLine, '<Route path="/g/:gameId/host"><TableScene><WithGame><HostConsole /></WithGame></TableScene></Route>');
+    expect(problems({ ...sources, routes: wrapped })).toContain("host console route outside table scene");
+  });
+});
+
 // B1, B2 (#203; LLD 7 section 7.1a, the #147 bubble): a compact plate's visible talk bubble is a pure placement. Offsets are px
 // from the plate's centre to the bubble's centre, worked out once on the 360 px box and checked at every box size. Every slot is
 // checked as if every seat were talking, so a placement never depends on who speaks.

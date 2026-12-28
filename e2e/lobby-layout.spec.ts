@@ -5,9 +5,10 @@ import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/g
 // LC2 (#209) and #233 lobby layout (LLD 7 sections 7.1a, 7.2, 7.4, 9.1 and 11.2), Pixel 390x844: the shared read-only chip
 // row, host-only roster, one editable copy of each host setting with one static pack chip, no standings band/header slot,
 // host Start inside the viewport at scroll 0, pack-chip geometry, seated "here" captions, no sideways scroll and
-// light/dark screenshots. Sticky confirm region and pack-chip `self-start` classes are owned by `Lobby.test.tsx`; exact
-// chip copy by `Lobby.test.tsx`/`rounds.test.tsx`; lobby host/seat axe by `table-a11y`; the host Pitch off reaching seated
-// chips cross-device state is owned by the `join` journey. Tests keep their original titles (#209, #233).
+// light/dark screenshots. Sticky confirm region and pack-chip `self-start` classes are owned by `Lobby.test.tsx`; chip
+// wording by `Lobby.test.tsx`/`rounds.test.tsx`; lobby host/seat axe by `table-a11y`; the host Pitch off reaching seated
+// chips cross-device state is owned by the `join` journey. LC2 keeps its original title (#209); #233 is titled for its
+// actual outcome (host Start in viewport at scroll 0), since the sticky class assertion lives in `Lobby.test.tsx`.
 
 const PHONE = { width: 390, height: 844 };
 const CHIP_ROW = "[data-chips]";
@@ -126,7 +127,7 @@ test("LC2 lobby settings chips, host-only roster and 390 no sideways scroll (#20
 // band, the host's confirm bar holds Start game inside the viewport at scroll 0, host controls appear once with one static
 // pack chip, lobby seat captions read "here", no sideways scroll and light/dark screenshots. The sticky confirm region and
 // pack chip `self-start` classes are owned by `Lobby.test.tsx`; axe on the lobby host and seat scenes is owned by table-a11y.
-test("#233 lobby layout at 390x844: no standings, sticky host Start, settings once, here captions, light/dark", async ({ page, device }, testInfo) => {
+test("#233 lobby layout at 390x844: no standings, host Start in viewport at scroll 0, settings once, here captions, light/dark", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   const [ana, sam] = [await device(), await device()];

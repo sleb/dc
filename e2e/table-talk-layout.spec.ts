@@ -6,11 +6,12 @@ import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/g
 import { PHONE, playAll, reachHand } from "./support/fold";
 
 // Table talk layout owners (LLD 7 sections 7.1a, 11.2 and 11.3; #168, #204, #277):
-// - V7 open-picker 44 px targets on the phone project (emote buttons, Cancel, trigger);
-// - E1 both projects (390x844 phone, 1280x800 desktop) compact 44 px talk trigger on the strip row, above the felt, with
+// - V7 open-picker 44 px targets at the pinned 390x844 phone reference viewport on every page (emote buttons, Cancel, trigger);
+// - E1 both projects (390x844 phone, 1280x720 desktop) compact 44 px talk trigger on the strip row, above the felt, with
 //   screenshots for the slice-gate eye check;
-// - compact plates at 6 and 10 seats: visible one-line bubble inside the table box, clear of every plate and chip, with the
-//   allowlisted compact-bubble axe scan once at N=10 in both themes (N=6 keeps layout assertions only).
+// - compact plates at 6 and 10 seats at the pinned 390x844 phone reference viewport on every page: visible one-line bubble
+//   inside the table box, clear of every plate and chip, with the allowlisted compact-bubble axe scan once at N=10 in both
+//   themes (N=6 keeps layout assertions only).
 // Dialog semantics/copy/44 px classes are owned by `TalkPicker.test.tsx`; compact talk caption/title and bubble placement by
 // `Seat.test`/`TableScene.test`/`markers.test`; the route's one live region is still the only announcement; the native
 // <dialog> focus trap is intentionally unasserted (TT3). The journey e2e/table-talk.spec.ts keeps keyboard/touch/remote
@@ -28,8 +29,9 @@ async function targetBox(locator: Locator, label: string): Promise<{ width: numb
 }
 
 test("V7 the talk trigger, picker emote buttons and Cancel are 44 px targets on the phone project", async ({ page, device }, testInfo) => {
-  onlyInProject(testInfo, "pixel", "the 44 px trigger and open-picker targets are measured on the phone project");
+  onlyInProject(testInfo, "pixel", "the 44 px trigger and open-picker targets are measured at the pinned 390x844 phone viewport");
   const [ana, sam] = [await device(), await device()];
+  for (const p of [page, ana, sam]) await p.setViewportSize(PHONE);
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   await joinByCode(ana, game.code, "Ana");
@@ -63,14 +65,16 @@ test("V7 the talk trigger, picker emote buttons and Cancel are 44 px targets on 
 // announcement.
 for (const seats of [6, 10]) {
   test(`V7 compact plates at ${seats} seats carry talk text, title and a visible bubble clear of the plates${seats === 10 ? " and pass axe in both themes" : ""}`, async ({ page, device }, testInfo) => {
-    onlyInProject(testInfo, "pixel", "the six- and ten-seat compact plate layout is the tightest phone layout");
+    onlyInProject(testInfo, "pixel", "the six- and ten-seat compact plate layout is the tightest 390x844 phone layout");
     test.setTimeout(seats * 60_000);
+    await page.setViewportSize(PHONE);
     await signInAsHost(page);
     const game = await createGame(page, "Maya", { target: 2 });
     const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Rey", "Jo", "Dee", "Eli"].slice(0, seats - 1);
     const pages: Page[] = [page];
     for (const name of names) {
       const p = await device();
+      await p.setViewportSize(PHONE);
       await joinByCode(p, game.code, name);
       pages.push(p);
     }
@@ -119,13 +123,13 @@ for (const seats of [6, 10]) {
 }
 
 // #204 E1 and S1 (LLD 7 sections 7.1a and 7.3): the trigger is a compact control beside the standings HUD band, above the
-// felt, at 390x844 (the phone project) and 1280x800 (the desktop project), on the write, hand and judgeReveal screens
+// felt, at the pinned reference viewports 390x844 (phone project) and 1280x720 (desktop project), on the write, hand and judgeReveal screens
 // (judgeReveal is plays-first: the band row stays above the plays and the felt; #207 the geometry reads the visible band, never
 // the clipped sr-only line). The hand and judgeReveal screenshots at each size are attached to the report for the slice
 // gate's eye check. The round setup is `fold.ts`'s.
 test("E1 the talk trigger is a compact 44 px control on the strip row, above the felt", async ({ page, device }, testInfo) => {
-  bothProjects(testInfo, "the talk trigger strip-row geometry is measured at 390x844 on the phone project and 1280x800 on the desktop project");
-  const size = testInfo.project.name === "pixel" ? PHONE : { width: 1280, height: 800 };
+  bothProjects(testInfo, "the talk trigger strip-row geometry is measured at the pinned 390x844 phone and 1280x720 desktop reference viewports");
+  const size = testInfo.project.name === "pixel" ? PHONE : { width: 1280, height: 720 };
   const besideStrip = async (p: Page, label: string): Promise<void> => {
     await p.setViewportSize(size);
     await p.evaluate(() => window.scrollTo(0, 0));

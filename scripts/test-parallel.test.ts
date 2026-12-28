@@ -14,6 +14,28 @@ const PRIVACY_ROOT = "privacy-test";
 const CHANGED_ROOTS = ROOTS.filter((r) => r !== PRIVACY_ROOT);
 const TIMINGS = "test-timings.json";
 const words = (s: string | undefined) => (s ?? "").trim().split(/\s+/);
+const LLD0 = readFileSync(join(ROOT, "docs/lld/00-platform-build-deploy.md"), "utf8");
+
+/** Parse the committed root package.json snapshot from LLD 0 section 3. */
+function lld0Snapshot(text: string): { scripts?: Record<string, string> } | null {
+  const match = /Root `package\.json` scripts:\n\n```jsonc\n([\s\S]*?)\n```/.exec(text);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]!) as { scripts?: Record<string, string> };
+  } catch {
+    return null;
+  }
+}
+
+/** Differences between the LLD 0 snapshot scripts object and the real root package.json scripts. */
+function snapshotScriptDrift(snapshot: { scripts?: Record<string, string> } | null, actual: Record<string, string>): string[] {
+  if (snapshot === null) return ["missing snapshot"];
+  const expected = snapshot.scripts ?? {};
+  const drift: string[] = [];
+  for (const [name, command] of Object.entries(actual)) if (expected[name] !== command) drift.push(`scripts.${name}`);
+  for (const name of Object.keys(expected)) if (!(name in actual)) drift.push(`scripts.${name} (extra)`);
+  return drift.sort();
+}
 
 /** The files `bun test` finds under the suite's roots: `*.test.*`, `*_test.*`, `*.spec.*`, `*_spec.*`, outside node_modules. */
 const testFiles = (): string[] => {
@@ -71,5 +93,24 @@ describe("bun run test runs its files in parallel, slowest first", () => {
     const files = testFiles();
     expect(files.length).toBeGreaterThan(50);
     expect(Object.keys(t.files).sort()).toEqual(files);
+  });
+});
+
+describe("root package.json scripts snapshot (LLD 0 section 3)", () => {
+  test("the committed root package.json scripts snapshot equals package.json scripts", () => {
+    const snapshot = lld0Snapshot(LLD0);
+    expect(snapshot, "LLD 0 root package.json scripts snapshot").not.toBeNull();
+    expect(snapshotScriptDrift(snapshot, scripts), "LLD 0 root package.json scripts snapshot drift").toEqual([]);
+  });
+
+  test("planted: a stale, missing or extra snapshot script fails", () => {
+    const snapshot = lld0Snapshot(LLD0);
+    expect(snapshot).not.toBeNull();
+    const stale = { ...snapshot!, scripts: { ...snapshot!.scripts, "test:policy": "bun test stale" } };
+    expect(snapshotScriptDrift(stale, scripts)).toEqual(["scripts.test:policy"]);
+    const missing = { ...snapshot!, scripts: Object.fromEntries(Object.entries(snapshot!.scripts ?? {}).filter(([k]) => k !== "test:policy")) };
+    expect(snapshotScriptDrift(missing, scripts)).toEqual(["scripts.test:policy"]);
+    const extra = { ...snapshot!, scripts: { ...snapshot!.scripts, ghost: "true" } };
+    expect(snapshotScriptDrift(extra, scripts)).toEqual(["scripts.ghost (extra)"]);
   });
 });

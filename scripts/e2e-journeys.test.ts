@@ -35,8 +35,11 @@ export const EXPECTED_BANNED_JOURNEY_APIS = [
   "clientWidth",
   "scrollHeight",
   "clientHeight",
+  "offsetWidth",
+  "offsetHeight",
   "innerWidth",
   "innerHeight",
+  "viewportSize",
   "setViewportSize",
   "screenshot",
   "testInfo.attach",
@@ -44,6 +47,9 @@ export const EXPECTED_BANNED_JOURNEY_APIS = [
   "compareDocumentPosition",
   "toHaveCSS",
   "toHaveScreenshot",
+  "toHaveClass",
+  'getAttribute("class")',
+  'toHaveAttribute("class")',
   "className",
   "classList",
 ] as const;
@@ -137,7 +143,11 @@ test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible();
             ? `test("x", async ({ page }) => { await expect(page.locator("div")).toHaveCSS("color", "red"); });`
             : api === "toHaveScreenshot"
               ? `test("x", async ({ page }) => { await expect(page).toHaveScreenshot(); });`
-              : `test("x", async ({ page }) => { const value = (page as any).${api}; void value; });`;
+              : api === 'getAttribute("class")'
+                ? `test("x", async ({ page }) => { await page.locator("div").getAttribute("class"); });`
+                : api === 'toHaveAttribute("class")'
+                  ? `test("x", async ({ page }) => { await expect(page.locator("div")).toHaveAttribute("class", "x"); });`
+                  : `test("x", async ({ page }) => { const value = (page as any).${api}; void value; });`;
       const violations = checkJourneySources([{ path: "e2e/x.spec.ts", text }]);
       expect(violations.map((v) => [v.code, v.api]), api).toEqual([["J1", api]]);
     }
@@ -156,6 +166,26 @@ test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible();
       const violations = checkJourneySources([{ path: "e2e/x.spec.ts", text }]);
       expect(violations.map((v) => [v.code, v.api]), name).toEqual([["J1", "testInfo.attach"]]);
     }
+  });
+
+  test("planted: string-literal class attribute reads fail J1 while other attributes pass", () => {
+    const allowed = checkJourneySources([
+      {
+        path: "e2e/x.spec.ts",
+        text: `test("x", async ({ page }) => { await page.locator("a").getAttribute("href"); await expect(page.locator("div")).toHaveAttribute("data-x", "y"); });`,
+      },
+    ]);
+    expect(report(allowed)).toBe("");
+    const violations = checkJourneySources([
+      {
+        path: "e2e/x.spec.ts",
+        text: `test("x", async ({ page }) => { await page.locator("div").getAttribute("class"); await expect(page.locator("div")).toHaveAttribute("class", "x"); });`,
+      },
+    ]);
+    expect(violations.map((v) => [v.code, v.api])).toEqual([
+      ["J1", 'getAttribute("class")'],
+      ["J1", 'toHaveAttribute("class")'],
+    ]);
   });
 
   test("planted: element-access forms, testInfo[\"attach\"] and toHaveScreenshot fail J1", () => {

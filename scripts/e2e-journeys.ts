@@ -19,8 +19,11 @@ export const BANNED_JOURNEY_APIS = [
   "clientWidth",
   "scrollHeight",
   "clientHeight",
+  "offsetWidth",
+  "offsetHeight",
   "innerWidth",
   "innerHeight",
+  "viewportSize",
   "setViewportSize",
   "screenshot",
   "testInfo.attach",
@@ -28,11 +31,15 @@ export const BANNED_JOURNEY_APIS = [
   "compareDocumentPosition",
   "toHaveCSS",
   "toHaveScreenshot",
+  "toHaveClass",
+  "getAttribute(\"class\")",
+  "toHaveAttribute(\"class\")",
   "className",
   "classList",
 ] as const;
 
-const BANNED_NAMES = new Set<string>(BANNED_JOURNEY_APIS.filter((api) => api !== "testInfo.attach"));
+const BANNED_SPECIAL = new Set<string>(["testInfo.attach", 'getAttribute("class")', 'toHaveAttribute("class")']);
+const BANNED_NAMES = new Set<string>(BANNED_JOURNEY_APIS.filter((api) => !BANNED_SPECIAL.has(api)));
 
 type Hit = { api: string; line: number };
 
@@ -59,6 +66,19 @@ function bannedApisIn(source: JourneySource): Hit[] {
     }
     return ts.isIdentifier(node.name) ? node.name.text : null;
   };
+  const classAttributeReader = (node: ts.CallExpression): string | null => {
+    const callee = node.expression;
+    let name: string | null = null;
+    if (ts.isPropertyAccessExpression(callee)) name = callee.name.text;
+    else if (ts.isElementAccessExpression(callee)) {
+      const arg = callee.argumentExpression;
+      if (arg !== undefined && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))) name = arg.text;
+    }
+    if (name !== "getAttribute" && name !== "toHaveAttribute") return null;
+    const first = node.arguments[0];
+    if (first === undefined || (!ts.isStringLiteral(first) && !ts.isNoSubstitutionTemplateLiteral(first))) return null;
+    return first.text === "class" ? `${name}("class")` : null;
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node) && BANNED_NAMES.has(node.text) && !isPropertyName(node)) report(node.text, node);
     // `testInfo.attach` is banned on any receiver, alias or renamed test parameter; destructured `.attach` is caught below.
@@ -72,6 +92,10 @@ function bannedApisIn(source: JourneySource): Hit[] {
     }
     if (ts.isBindingElement(node) && bindingKey(node) === "attach") reportAttach(node);
     if (ts.isShorthandPropertyAssignment(node) && node.name.text === "attach") reportAttach(node);
+    if (ts.isCallExpression(node)) {
+      const api = classAttributeReader(node);
+      if (api !== null) report(api, node);
+    }
     ts.forEachChild(node, visit);
   };
   visit(sf);
