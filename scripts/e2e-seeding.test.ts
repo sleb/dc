@@ -13,6 +13,17 @@ import { checkE2eSeeding, UI_JOIN_FILES, UI_WRITING_FILES, type SeedingSource, t
 // implementation `e2e/support/game.ts` is skipped because the allowlists govern its call sites.
 
 const ROOT = join(import.meta.dir, "..");
+const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+
+/** The text under a markdown heading, up to the next heading of the same or a higher level. */
+function sectionStarting(md: string, prefix: string): string {
+  const lines = md.split("\n");
+  const start = lines.findIndex((l) => l.startsWith(prefix));
+  if (start < 0) return "";
+  const level = /^#+/.exec(lines[start]!)![0].length;
+  const end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && /^#+/.exec(l)![0].length <= level);
+  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+}
 
 const EXPECTED_JOIN_OWNERS = ["e2e/join.spec.ts"] as const;
 const EXPECTED_WRITING_OWNERS = ["e2e/draft.spec.ts", "e2e/offline.spec.ts", "e2e/keyboard.spec.ts"] as const;
@@ -114,6 +125,29 @@ test("x", async ({ page }) => {
       expect(checkE2eSeeding(spec("e2e/feature.spec.ts", source)).map((v) => v.code), name).toEqual(["S4"]);
       for (const owner of UI_WRITING_FILES) expect(report(checkE2eSeeding(spec(owner, source))), `${name} in ${owner}`).toBe("");
     }
+  });
+
+  test("docs record the seeding helper, strict flow owners and the removed section 6 gap", () => {
+    const testing = read("docs/testing.md");
+    expect(sectionStarting(testing, "## 6. ")).not.toContain("Table specs build large tables repeatedly through the UI");
+    expect(sectionStarting(testing, "## 6. ")).not.toContain("no API seeding helper");
+    const journeys = sectionStarting(testing, "### 4.10 ");
+    expect(journeys).toContain("e2e/support/seed.ts");
+    expect(journeys).toContain("scripts/e2e-seeding.test.ts");
+    expect(journeys).toContain("only `join` drives UI join");
+    expect(journeys).toContain("only `draft`, `offline`, `keyboard` drive UI writing/typing/Finish");
+    expect(sectionStarting(testing, "### 4.12 ")).toContain("scripts/e2e-seeding.test.ts");
+
+    const lld7 = read("docs/lld/07-web-client.md");
+    const harness = sectionStarting(lld7, "### 11.2 ");
+    expect(harness).toContain("e2e/support/seed.ts");
+    expect(harness).toContain("storeHarness");
+    expect(harness).toContain("scripts/e2e-seeding.test.ts");
+    expect(harness).toContain("- `seed` (desktop only)");
+    expect(harness).toMatch(/UI join only in `join`; UI writing\/typing\/Finish only in `draft`, `offline`, `keyboard`/);
+
+    expect(read("scripts/README.md")).toContain("`e2e-seeding.ts`, `e2e-seeding.test.ts`");
+    expect(read("docs/lld/00-platform-build-deploy.md")).toContain("e2e seeding helper (`e2e/support/seed.ts`) uses the same emulator-only `storeHarness`");
   });
 
   test("planted: read-only locators, host setup helpers, comments and the UI helper implementation pass", () => {
