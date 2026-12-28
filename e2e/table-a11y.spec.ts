@@ -91,7 +91,7 @@ async function leaveGame(page: Page): Promise<void> {
 const visible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
 
 /** #194 (6.9 ruling 1): a pause dims only the felt surface (relative outcome: opacity < 1; the exact 0.5 dim is owned by
- *  `TableScene.test.tsx`/`Seat.test.tsx` and the paused contrast by `tokens.test.tsx`); the seat list and captions keep
+ *  `TableScene.test.tsx`/`Seat.test.tsx` and the paused contrast by `tokens.test.ts`); the seat list and captions keep
  *  opacity 1, and the green card and the pool (with any card in it) keep opacity 1 whenever rendered. The N=10 WRITING
  *  pause has `round: null`, so no green card is drawn there; it is asserted only when present. Covers both densities
  *  through MO24 (full) and X1/X2. */

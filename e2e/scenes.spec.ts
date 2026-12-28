@@ -240,7 +240,7 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
   await expect(paused).toBeVisible({ timeout: 30_000 });
   const banner = paused.locator("[data-pause-banner]");
   await expect(banner).toBeVisible({ timeout: 10_000 });
-  // The banner's tile/muted/danger token classes and contrast are owned by `rounds.test.tsx` (PA1) and `tokens.test.tsx`.
+  // The banner's tile/muted/danger token classes and contrast are owned by `rounds.test.tsx` (PA1) and `tokens.test.ts`.
 
   const structure = await paused.evaluate((main) => {
     const line = [...document.querySelectorAll("[data-scene-subtitle]")].find((p) => p.textContent === "Game paused") ?? null;

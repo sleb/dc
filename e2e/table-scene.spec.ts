@@ -202,7 +202,7 @@ test("the felt box and surface stay square at 390x844 and 1280x720", async ({ pa
 
 // #194/#277 (LLD 7 sections 7.1a, 9.1, 11.3): the felt surface is present at 390x844 for N=3 full, N=6 compact and N=10
 // compact, in light and dark, with 390x844 viewport screenshots attached for the slice-gate human eye check (no pixel-diff
-// gate, ruling Q4a). The felt and felt-edge token values and classes are owned by `tokens.test.tsx` and
+// gate, ruling Q4a). The felt and felt-edge token values and classes are owned by `tokens.test.ts` and
 // `TableScene.test.tsx`; axe on the table scenes is owned by table-a11y.
 test("felt surface at 390x844 for N=3, 6 and 10 in light and dark attaches screenshots (#194)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
@@ -573,7 +573,7 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
   const r = read!;
   const box = density === "full" ? GREEN_AREA_FULL_PX : GREEN_AREA_PX;
   // The felt green's inline radii, wrapping classes, fitted font/hyphens and contrast are owned by `slots.test.ts`,
-  // `TableScene.test.tsx`, `Card.test.tsx` and `tokens.test.tsx`; the browser keeps the measured box, clip, copy and shots.
+  // `TableScene.test.tsx`, `Card.test.tsx` and `tokens.test.ts`; the browser keeps the measured box, clip, copy and shots.
   expect(r.text.trim().length, `${label} green text`).toBeGreaterThan(0);
   expect(r.box.width, `${label} card width`).toBeCloseTo(box.w, 0);
   expect(r.box.height, `${label} card height`).toBeCloseTo(box.h, 0);
@@ -729,7 +729,7 @@ async function readOverLayout(page: Page): Promise<OverMeasure> {
   });
 }
 
-/** #227: the over FINISHED layout predicate; shared by the real page and the planted old-layout/raw-Card controls. */
+/** #227: the over FINISHED layout predicate; shared by the real page, the planted old-layout control and the duplicate-card count control. */
 function overProblems(m: OverMeasure): string[] {
   const p: string[] = [];
   if (m.scrollWidth > m.vw) p.push("sideways page scroll");
@@ -849,8 +849,9 @@ test("over result scene fits at 390x844 (#192, #227)", async ({ page, device }, 
 // #227 (LLD 7 sections 7.1a Scene over, 7.2 Over, 11.2 and 11.3): the FINISHED over page at 390x844 and 1280x800 in light
 // and dark: ResultScene and Over in one centred max-w-xl column, podium wrap -> winning-card panel -> standings panel with
 // rounds played -> Over sections, no overflow, gold > silver > bronze heights, proportional bars, wrapped mini cards,
-// 44 px History/My seat targets, no new heading/live region, screenshots attached, and planted old-layout/raw-Card controls
-// failing the same predicate; axe on FINISHED Over stays the allowlisted table-scene scan at 390/1280.
+// 44 px History/My seat targets, no new heading/live region, screenshots attached, and planted old-layout and
+// duplicate-card count controls failing the same predicate; raw-card structure is owned by the `slots.test.ts` W1.3 guard;
+// axe on FINISHED Over stays the allowlisted table-scene scan at 390/1280.
 test("#227 over FINISHED layout at 390x844 and 1280x800 light and dark", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test sets both explicit viewports itself");
   test.setTimeout(300_000);
@@ -976,25 +977,24 @@ test("#227 over FINISHED layout at 390x844 and 1280x800 light and dark", async (
   });
   await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(overProblems(await readOverLayout(ana))).toEqual(expect.arrayContaining(["result and Over not in one shared column", "panel order or split layout"]));
-  // Planted raw Card control: append a full-size confirmation Card in the winning panel; the count predicate fails. The
-  // raw-Card structure itself is owned by the `slots.test.ts` W1.3 mini-card guard.
+  // Planted duplicate-card count control: append a third [data-card] in the winning panel; the mini-card count predicate
+  // fails. Raw-card structure remains owned by the `slots.test.ts` W1.3 mini-card guard.
   await ana.evaluate(() => {
     const root = document.querySelector<HTMLElement>("[data-table-scene]")!;
     const result = document.querySelector<HTMLElement>('[data-result-scene][data-phase="finished"]')!;
     const header = document.querySelector<HTMLElement>("[data-scene-header]")!;
     const wrap = document.querySelector<HTMLElement>("[data-screen-wrap]")!;
     for (const el of [root, result, header, wrap]) el.style.cssText = "";
-    const raw = document.createElement("div");
-    raw.setAttribute("data-card", "");
-    raw.setAttribute("data-kind", "red");
-    raw.setAttribute("data-planted", "");
-    raw.className = "min-h-[88px] p-4";
-    raw.textContent = "raw";
-    document.querySelector("[data-result-winning]")!.appendChild(raw);
+    const extra = document.createElement("div");
+    extra.setAttribute("data-card", "");
+    extra.setAttribute("data-kind", "red");
+    extra.setAttribute("data-planted", "");
+    extra.textContent = "extra";
+    document.querySelector("[data-result-winning]")!.appendChild(extra);
   });
   await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-  const plantedRaw = overProblems(await readOverLayout(ana));
-  expect(plantedRaw).toEqual(expect.arrayContaining(["mini card count 3"]));
+  const plantedExtraCard = overProblems(await readOverLayout(ana));
+  expect(plantedExtraCard).toEqual(expect.arrayContaining(["mini card count 3"]));
   await ana.evaluate(() => {
     document.querySelector("[data-planted]")?.remove();
     delete document.documentElement.dataset["theme"];
@@ -1069,7 +1069,7 @@ test("G2/G3 felt green card at 390x844 N=10 compact: unclipped text, the one-lin
 // #231/#277 (LLD 7 sections 7.1a, 9.1, 11.2 and 11.3): the decorative face-down deck [data-area="deck"] sits beside the felt
 // green card inside the table box, clear of every seat and the pool, with real bounding boxes in light and dark at 390x844
 // for N=4 and N=6, and viewport/close-up screenshots attached for the eye check (no pixel-diff gate). The green card's
-// 3 px card-edge token and border classes are owned by `tokens.test.tsx` and `TableScene.test.tsx`; axe on the table
+// 3 px card-edge token and border classes are owned by `tokens.test.ts` and `TableScene.test.tsx`; axe on the table
 // scenes is owned by table-a11y.
 test("#231 felt green card and face-down deck geometry at 390x844 N=4 and N=6 in light and dark", async ({ device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
@@ -2359,7 +2359,7 @@ test("round 2 at 390x844 shows only the new green card over an empty pool (#241)
 // visible on the one full seat and clear of the felt's 4 px edge border, judge caption "Judging", played marker on both
 // densities' shared condition (outline layer + visible check), viewer spotlight, no sideways scroll and light/dark
 // screenshots. The viewer tint, avatar rings and outline ring/frame classes are owned by `Seat.test.tsx`, `Avatar.test.tsx`,
-// `TableScene.test.tsx`, `sprite.test.ts` and `tokens.test.tsx`; axe on the hand/table scenes is owned by table-a11y.
+// `TableScene.test.tsx`, `sprite.test.ts` and `tokens.test.ts`; axe on the hand/table scenes is owned by table-a11y.
 test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption and played marker at 390x844 in light and dark (#230)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
