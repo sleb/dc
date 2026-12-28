@@ -1,0 +1,181 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
+import { BANNED_JOURNEY_APIS, checkJourneyLayoutOwners, checkJourneySources, type JourneySource, type JourneyViolation } from "./e2e-journeys";
+
+// Policy test for journey specs (docs/testing.md 4.10 J1, 4.7 L4, LLD 7 section 11, B1, TT9, TT12): journey specs carry
+// step arrival and cross-device state only, never browser layout/geometry/styling/screenshot APIs; contract 4.7 lists
+// the exact browser layout owners; and the docs agree on the moved owners and the removed section 6 gap.
+
+const ROOT = join(import.meta.dir, "..");
+const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+
+/** Contract 4.7's exact browser layout owners, including the three layout specs this step adds. */
+export const LAYOUT_OWNERS = [
+  "lobby-layout",
+  "host-console-layout",
+  "table-talk-layout",
+  "table-clearance",
+  "scene-header",
+  "hand-fold",
+  "judge-fold",
+  "writing-layout",
+  "writing-primer",
+  "start-screens",
+  "table-scene",
+] as const;
+
+/** The journey specs named by docs/testing.md 4.10 (owning journey names, unchanged by this step). */
+const JOURNEYS = ["smoke", "join", "return", "membership", "draft", "full-game", "host-console", "table-talk"] as const;
+
+/** The text under a markdown heading, up to the next heading of the same or a higher level. */
+function sectionStarting(md: string, prefix: string): string {
+  const lines = md.split("\n");
+  const start = lines.findIndex((l) => l.startsWith(prefix));
+  if (start < 0) return "";
+  const level = /^#+/.exec(lines[start]!)![0].length;
+  const end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && /^#+/.exec(l)![0].length <= level);
+  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+}
+
+const inlineCode = (text: string): string[] => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1] as string);
+const report = (violations: readonly JourneyViolation[]): string =>
+  violations
+    .map((v) => `${v.code} ${v.file}${v.line === undefined ? "" : `:${v.line}`}${v.api === undefined ? "" : ` (${v.api})`} — ${v.message}`)
+    .join("\n");
+
+const testing = read("docs/testing.md");
+const lld = read("docs/lld/07-web-client.md");
+const contract47 = sectionStarting(testing, "### 4.7 ");
+const contract410 = sectionStarting(testing, "### 4.10 ");
+const gap6 = sectionStarting(testing, "## 6. ");
+
+/** The journey spec paths named in docs/testing.md 4.10's "Owns." line. */
+function journeySpecsFrom(md: string): string[] {
+  const owns = /^\*\*Owns\.\*\*([^\n]*)/m.exec(sectionStarting(md, "### 4.10 "))?.[1] ?? "";
+  return inlineCode(owns).map((name) => `e2e/${name}.spec.ts`);
+}
+
+/** The browser spec names on contract 4.7's "Real CSS" bullet. */
+function realCssOwners(md: string): string[] {
+  const lines = sectionStarting(md, "### 4.7 ").split("\n");
+  const start = lines.findIndex((line) => line.startsWith("- Real CSS:"));
+  if (start < 0) return [];
+  const bullet: string[] = [];
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (i > start && line.startsWith("- ")) break;
+    bullet.push(line);
+  }
+  return inlineCode(bullet.join("\n"));
+}
+
+function rowOf(md: string, label: string): string | undefined {
+  return md
+    .split("\n")
+    .find((line) => line.startsWith(`| ${label} |`));
+}
+
+const bulletLine = (md: string, name: string): string => md.split("\n").find((line) => line.startsWith(`- \`${name}\``)) ?? "";
+
+describe("journey layout ownership policy", () => {
+  test("docs/testing.md 4.10 names the expected journey specs", () => {
+    expect(journeySpecsFrom(testing)).toEqual(JOURNEYS.map((name) => `e2e/${name}.spec.ts`));
+    expect(contract410).toContain("**Owns.**");
+  });
+
+  test("journey specs named in 4.10 use no banned layout/geometry/screenshot APIs", () => {
+    const sources: JourneySource[] = journeySpecsFrom(testing).map((path) => ({ path, text: read(path) }));
+    const violations = checkJourneySources(sources);
+    expect(report(violations), `journey layout API violations:\n${report(violations)}`).toBe("");
+  });
+
+  test("planted: every banned journey API fails J1, and comments are ignored", () => {
+    const clean: JourneySource = {
+      path: "e2e/x.spec.ts",
+      text: `// getBoundingClientRect, screenshot and testInfo.attach in a comment are not calls
+const note = "className";
+test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible(); });`,
+    };
+    expect(report(checkJourneySources([clean]))).toBe("");
+    for (const api of BANNED_JOURNEY_APIS) {
+      const text =
+        api === "testInfo.attach"
+          ? `test("x", async ({ page }, testInfo) => { await testInfo.attach("shot", { body: "x" }); });`
+          : api === "toHaveCSS"
+            ? `test("x", async ({ page }) => { await expect(page.locator("div")).toHaveCSS("color", "red"); });`
+            : `test("x", async ({ page }) => { const value = (page as any).${api}; void value; });`;
+      const violations = checkJourneySources([{ path: "e2e/x.spec.ts", text }]);
+      expect(violations.map((v) => [v.code, v.api]), api).toEqual([["J1", api]]);
+    }
+  });
+
+  test("planted: element-access forms and testInfo[\"attach\"] fail J1", () => {
+    const violations = checkJourneySources([
+      {
+        path: "e2e/x.spec.ts",
+        text: `test("x", async ({ page }, testInfo) => { void (page as any)["getBoundingClientRect"]; await testInfo["attach"]("a", {}); });`,
+      },
+    ]);
+    expect(violations.map((v) => [v.code, v.api])).toEqual([
+      ["J1", "getBoundingClientRect"],
+      ["J1", "testInfo.attach"],
+    ]);
+  });
+
+  test("contract 4.7 lists exactly the expected browser layout owners", () => {
+    const owners = realCssOwners(testing);
+    const violations = checkJourneyLayoutOwners(owners, LAYOUT_OWNERS);
+    expect(report(violations), `contract 4.7 layout owner drift:\n${report(violations)}`).toBe("");
+    expect(contract47).toContain("- Real CSS:");
+  });
+
+  test("planted: missing, unexpected and duplicate layout owners fail J2", () => {
+    expect(checkJourneyLayoutOwners(["lobby-layout"], ["lobby-layout", "host-console-layout"]).map((v) => [v.code, v.message])).toEqual([
+      ["J2", 'contract 4.7 is missing layout owner "host-console-layout"'],
+    ]);
+    expect(checkJourneyLayoutOwners(["lobby-layout", "join"], ["lobby-layout"]).map((v) => [v.code, v.message])).toEqual([
+      ["J2", 'contract 4.7 lists unexpected layout owner "join"'],
+    ]);
+    expect(checkJourneyLayoutOwners(["lobby-layout", "lobby-layout"], ["lobby-layout"]).map((v) => [v.code, v.message])).toEqual([
+      ["J2", 'contract 4.7 lists layout owner "lobby-layout" 2 times'],
+    ]);
+  });
+
+  test("docs agree on the new layout owners, moved journey claims and the removed section 6 gap", () => {
+    expect(gap6).not.toMatch(/Journeys `join`, `full-game`, `host-console` and `table-talk`/);
+    expect(gap6).not.toMatch(/lobby layout/i);
+
+    const feature = sectionStarting(lld, "### 7.1a ");
+    expect(feature).toContain("one browser assertion in `e2e/table-talk-layout.spec.ts`");
+    expect(feature).not.toContain("one browser assertion in `e2e/table-talk.spec.ts`");
+
+    const component = sectionStarting(lld, "### 11.1 ");
+    const lobbyRow = rowOf(component, "Lobby layout") ?? "";
+    expect(lobbyRow).toContain("e2e/lobby-layout");
+    expect(lobbyRow).not.toContain("e2e/join");
+    const hostRow = rowOf(component, "Host console player rows") ?? "";
+    expect(hostRow).toContain("e2e/host-console-layout");
+    expect(hostRow).not.toContain("e2e/host-console.spec.ts");
+    const talkRow = rowOf(component, "Table talk") ?? "";
+    expect(talkRow).toContain("e2e/table-talk-layout");
+    const bandRow = rowOf(component, "Standings HUD band") ?? "";
+    expect(bandRow).toContain("table-talk-layout");
+    expect(bandRow).not.toContain("full-game");
+    expect(lld).not.toContain("e2e/join");
+
+    const e2e = sectionStarting(lld, "### 11.2 ");
+    expect(e2e).toContain("`table-talk-layout` E1 talk trigger");
+    for (const name of ["lobby-layout", "host-console-layout", "table-talk-layout"]) expect(e2e).toContain(`- \`${name}\``);
+    expect(e2e).not.toContain("LC2");
+    expect(e2e).not.toContain("standingsStrip");
+    expect(bulletLine(e2e, "join")).not.toContain("layout");
+    expect(bulletLine(e2e, "full-game")).not.toContain("Finished");
+    expect(bulletLine(e2e, "host-console")).not.toContain("E-6");
+    expect(bulletLine(e2e, "table-talk")).not.toContain("E1");
+    expect(bulletLine(e2e, "table-talk")).not.toContain("compact");
+
+    const axe = sectionStarting(lld, "### 11.3 ");
+    expect(axe).toContain("compact talk bubble once at N=10 (`table-talk-layout`)");
+  });
+});
