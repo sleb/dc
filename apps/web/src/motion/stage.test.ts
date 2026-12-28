@@ -846,6 +846,34 @@ describe("avatar toss coordinated with pool arrival (#181)", () => {
     expect(layer.children).toHaveLength(0);
   });
 
+  test("finish() leaves a newer React-owned data-loop untouched and drops the stale prior", () => {
+    const seatNode = avatarSeat("p_a", { left: 20, top: 600, width: 90, height: 120 }, "idle");
+    poolCard({ left: 160, top: 320, width: 24, height: 34 });
+    const avatar = seatNode.querySelector<HTMLElement>("[data-avatar]")!;
+    const first = playPlan([{ step: "pool", motions: [arrive(0, 300)] }], deps());
+    expect(avatar.getAttribute("data-loop")).toBe("toss");
+    avatar.setAttribute("data-loop", "writing");
+    first.finish();
+    expect(avatar.getAttribute("data-loop")).toBe("writing");
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+    const second = playPlan([{ step: "pool", motions: [arrive(0, 300)] }], deps());
+    expect(avatar.getAttribute("data-loop")).toBe("toss");
+    calls.filter((c) => c.el === layer.querySelector("[data-flight='pool']")).at(-1)!.anim.onfinish!();
+    expect(avatar.getAttribute("data-loop")).toBe("writing");
+  });
+
+  test("onfinish leaves a newer React-owned data-loop untouched", () => {
+    const seatNode = avatarSeat("p_a", { left: 20, top: 600, width: 90, height: 120 }, "idle");
+    poolCard({ left: 160, top: 320, width: 24, height: 34 });
+    const avatar = seatNode.querySelector<HTMLElement>("[data-avatar]")!;
+    playPlan([{ step: "pool", motions: [arrive(0, 300)] }], deps());
+    expect(avatar.getAttribute("data-loop")).toBe("toss");
+    avatar.setAttribute("data-loop", "still");
+    calls.find((c) => c.el === layer.querySelector("[data-flight='pool']"))!.anim.onfinish!();
+    expect(avatar.getAttribute("data-loop")).toBe("still");
+    expect(avatar.classList.contains("avatar-toss")).toBe(false);
+  });
+
   test("restores the prior data-loop value on done and finish, and clears the attribute when the avatar had none", () => {
     const seatNode = avatarSeat("p_a", { left: 20, top: 600, width: 90, height: 120 }, "writing");
     poolCard({ left: 160, top: 320, width: 24, height: 34 });

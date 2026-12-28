@@ -65,7 +65,8 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     if (el !== null) tween(el, [{ opacity: 0 }, { opacity: 1 }], offset, m);
   };
   /** #277: the toss hook exposes the scripted one-shot as `data-loop="toss"` alongside `avatar-toss`, restoring the
-   *  avatar's prior loop value (or clearing the attribute when absent) when the flight ends, is skipped or is cancelled. */
+   *  avatar's prior loop value (or clearing the attribute when absent) only if `data-loop` is still `"toss"` when the
+   *  flight ends, is skipped or is cancelled; a newer React-owned loop value is left untouched. */
   const releaseToss = (avatar: HTMLElement): void => {
     avatar.classList.remove("avatar-toss");
     avatar.style.removeProperty("--avatar-toss-delay");
@@ -73,6 +74,7 @@ export function playPlan(plan: Plan, d: StageDeps): Stage {
     if (!tossing.has(avatar)) return;
     const prior = tossing.get(avatar) ?? null;
     tossing.delete(avatar);
+    if (avatar.getAttribute("data-loop") !== "toss") return;
     if (prior === null) avatar.removeAttribute("data-loop");
     else avatar.setAttribute("data-loop", prior);
   };
