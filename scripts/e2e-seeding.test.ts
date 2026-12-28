@@ -8,9 +8,10 @@ import { checkE2eSeeding, UI_JOIN_FILES, UI_WRITING_FILES, type SeedingSource, t
 // `e2e/offline.spec.ts`, `e2e/keyboard.spec.ts`). Every other e2e source seeds players and phase through the emulator
 // helper `e2e/support/seed.ts` without calling the UI helpers or driving join/write controls. Planted fixtures prove
 // helper calls, aliases, namespace/dynamic imports and join/write interaction tokens fail for the stated reason. Bounded
-// static policy: wrapper functions, computed property keys, constants passed as locators (simple string consts are
-// resolved), re-exports through another module and non-literal dynamic imports are left to source review; the UI helper
-// implementation `e2e/support/game.ts` is skipped because the allowlists govern its call sites.
+// static policy: wrapper functions, computed property keys, re-exports through another module, non-literal dynamic
+// imports and edits made inside evaluate callbacks are left to source review (simple string constants and local
+// locator/label aliases are resolved, and evaluate/evaluateAll count when their callback performs an element
+// interaction); the UI helper implementation `e2e/support/game.ts` is skipped because the allowlists govern its call sites.
 
 const ROOT = join(import.meta.dir, "..");
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
@@ -148,6 +149,35 @@ test("x", async ({ page }) => {
 
     expect(read("scripts/README.md")).toContain("`e2e-seeding.ts`, `e2e-seeding.test.ts`");
     expect(read("docs/lld/00-platform-build-deploy.md")).toContain("e2e seeding helper (`e2e/support/seed.ts`) uses the same emulator-only `storeHarness`");
+  });
+
+  test("planted: locator aliases and evaluate/dispatchEvent/pressSequentially fail S3/S4", () => {
+    const cases: Array<[string, string, "S3" | "S4"]> = [
+      ["join locator alias", `const join = page.getByRole("button", { name: "Join game" });\nawait join.click();`, "S3"],
+      ["writing locator alias", `const finish = page.getByRole("button", { name: "Finish writing" });\nawait finish.click();`, "S4"],
+      ["label const through alias", `const label = "Finish writing";\nconst finish = page.getByRole("button", { name: label });\nawait finish.click();`, "S4"],
+      ["alias of alias", `const finish = page.getByRole("button", { name: "Finish writing" });\nconst done = finish;\nawait done.click();`, "S4"],
+      ["evaluate on locator", `await page.getByRole("button", { name: "Finish writing" }).evaluate((el) => (el as HTMLButtonElement).click());`, "S4"],
+      ["evaluate on alias", `const finish = page.getByRole("button", { name: "Finish writing" });\nawait finish.evaluate((el) => (el as HTMLButtonElement).click());`, "S4"],
+      ["dispatchEvent", `await page.getByRole("button", { name: "Join game" }).dispatchEvent("click");`, "S3"],
+      ["pressSequentially", `await page.getByRole("textbox", { name: "Red card 1", exact: true }).pressSequentially("x");`, "S4"],
+    ];
+    for (const [name, source, code] of cases) {
+      expect(checkE2eSeeding(spec("e2e/feature.spec.ts", source)).map((v) => v.code), name).toEqual([code]);
+    }
+  });
+
+  test("planted: read-only locator aliases and unrelated aliases pass", () => {
+    const clean = spec(
+      "e2e/writing-layout.spec.ts",
+      `const finish = page.getByRole("button", { name: "Finish writing" });
+const label = "Finish writing";
+const other = page.getByRole("button", { name: "Play" });
+await expect(finish).toBeVisible();
+await other.click();
+void label;`,
+    );
+    expect(report(checkE2eSeeding(clean))).toBe("");
   });
 
   test("planted: read-only locators, host setup helpers, comments and the UI helper implementation pass", () => {

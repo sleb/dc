@@ -6,8 +6,11 @@ import { posix } from "node:path";
 // the one helper implementation; every other e2e source, `e2e/support/seed.ts` and `e2e/support/fold.ts` included, may
 // not call those helpers or interact with join/write screen controls. Static bindings are resolved from relative import
 // specifiers against the source path, then tracked through local aliases, namespace destructuring, element access and
-// literal dynamic imports. Bounded static policy: wrapper functions around the helpers, computed property keys, constants
-// passed as locator selectors, re-exports through another module and non-literal dynamic imports are left to source review.
+// literal dynamic imports. Locator and label aliases bind simple local string/locator constants (including aliases of
+// aliases), and interaction methods include evaluate/evaluateAll, dispatchEvent and pressSequentially alongside the
+// click/fill/type family. Bounded static policy: wrapper functions around the helpers or locator chains, computed property
+// keys, re-exports through another module, non-literal dynamic imports and edits made inside evaluate callbacks are left to
+// source review.
 
 export type SeedingSource = { path: string; text: string };
 export type SeedingViolationCode = "S1" | "S2" | "S3" | "S4";
@@ -24,7 +27,43 @@ const HELPER_IMPLEMENTATION = "e2e/support/game.ts";
 const JOIN_HELPERS = new Set(["joinByCode", "joinByLink"]);
 const WRITE_HELPERS = new Set(["writeCards"]);
 const ALL_HELPERS = new Set([...JOIN_HELPERS, ...WRITE_HELPERS]);
-const INTERACTION_METHODS = new Set(["click", "dblclick", "tap", "fill", "type", "press", "check", "uncheck", "selectOption", "clear"]);
+const INTERACTION_METHODS = new Set([
+  "click",
+  "dblclick",
+  "tap",
+  "fill",
+  "type",
+  "press",
+  "pressSequentially",
+  "check",
+  "uncheck",
+  "selectOption",
+  "clear",
+  "dispatchEvent",
+  "evaluate",
+  "evaluateAll",
+  "setInputFiles",
+  "dragTo",
+]);
+const ELEMENT_INTERACTION_METHODS = new Set([
+  "click",
+  "dblclick",
+  "tap",
+  "fill",
+  "type",
+  "press",
+  "pressSequentially",
+  "check",
+  "uncheck",
+  "selectOption",
+  "clear",
+  "dispatchEvent",
+  "submit",
+  "requestSubmit",
+  "setInputFiles",
+  "dragTo",
+]);
+const LOCATOR_METHODS = new Set(["locator", "getByRole", "getByLabel", "getByText", "getByTestId", "getByPlaceholder", "getByAltText", "getByTitle", "frameLocator", "filter", "first", "last", "nth", "and", "or"]);
 const JOIN_CONTROLS = ["Join game", "Join as", "Your name", 'data-screen="invite"', "data-screen='invite'"];
 const WRITING_CONTROLS = ["Add a card", "Finish writing", "Red card", 'data-screen="write"', "data-screen='write'"];
 
@@ -171,8 +210,8 @@ function calledHelpers(call: ts.CallExpression, bindings: Bindings, sourcePath: 
   return helperNamesOfModuleMember(callee, bindings, sourcePath);
 }
 
-/** Collect literal text inside a locator chain, including simple local const string constants. */
-function chainLiterals(expr: ts.Expression, constStrings: Map<string, string>): string[] {
+/** Collect literal text inside a locator chain, including simple local string/locator aliases. */
+function chainLiterals(expr: ts.Expression, constStrings: Map<string, string>, aliasTokens: Map<string, Set<string>>): string[] {
   const out: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) out.push(node.text);
@@ -187,6 +226,7 @@ function chainLiterals(expr: ts.Expression, constStrings: Map<string, string>): 
     else if (ts.isIdentifier(node)) {
       const value = constStrings.get(node.text);
       if (value !== undefined) out.push(value);
+      for (const token of aliasTokens.get(node.text) ?? []) out.push(token);
     }
     ts.forEachChild(node, visit);
   };
@@ -207,11 +247,75 @@ function constStringValues(sf: ts.SourceFile): Map<string, string> {
   return map;
 }
 
+function isLocatorExpression(expr: ts.Expression, aliasTokens: Map<string, Set<string>>): boolean {
+  const n = unwrap(expr);
+  if (ts.isIdentifier(n)) return aliasTokens.has(n.text);
+  if (!ts.isCallExpression(n)) return false;
+  const callee = unwrap(n.expression);
+  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
+  const name = memberName(callee);
+  return name !== null && LOCATOR_METHODS.has(name);
+}
+
+/** Bound simple local locator aliases to the literal tokens in their locator expression, to a fixed point. */
+function aliasTokenValues(sf: ts.SourceFile, constStrings: Map<string, string>): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const add = (name: string, expr: ts.Expression): void => {
+      if (!isLocatorExpression(expr, map)) return;
+      const tokens = chainLiterals(expr, constStrings, map);
+      if (tokens.length === 0) return;
+      const prior = map.get(name) ?? new Set<string>();
+      const before = prior.size;
+      for (const token of tokens) prior.add(token);
+      if (prior.size !== before) {
+        map.set(name, prior);
+        changed = true;
+      }
+    };
+    const visit = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined) {
+        add(node.name.text, node.initializer);
+      } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        const left = unwrap(node.left);
+        if (ts.isIdentifier(left)) add(left.text, node.right);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return map;
+}
+
+function callbackInteracts(call: ts.CallExpression): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+        const name = memberName(callee);
+        if (name !== null && ELEMENT_INTERACTION_METHODS.has(name)) {
+          found = true;
+          return;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const arg of call.arguments) visit(arg);
+  return found;
+}
+
 function interactionMethod(call: ts.CallExpression): string | null {
   const callee = unwrap(call.expression);
   if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return null;
   const name = memberName(callee);
-  return name !== null && INTERACTION_METHODS.has(name) ? name : null;
+  if (name === null || !INTERACTION_METHODS.has(name)) return null;
+  if (name === "evaluate" || name === "evaluateAll") return callbackInteracts(call) ? name : null;
+  return name;
 }
 
 /** Return every violation of the e2e UI-flow ownership policy for `sources`. */
@@ -224,6 +328,7 @@ export function checkE2eSeeding(sources: readonly SeedingSource[]): SeedingViola
     const sf = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const bindings = helperBindings(sf, source.path);
     const constStrings = constStringValues(sf);
+    const aliasTokens = aliasTokenValues(sf, constStrings);
     const lineOf = (node: ts.Node): number => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node)) {
@@ -251,7 +356,7 @@ export function checkE2eSeeding(sources: readonly SeedingSource[]): SeedingViola
         const method = interactionMethod(node);
         if (method !== null) {
           const callee = unwrap(node.expression) as ts.PropertyAccessExpression | ts.ElementAccessExpression;
-          const literals = chainLiterals(callee.expression, constStrings);
+          const literals = chainLiterals(callee.expression, constStrings, aliasTokens);
           const joined = literals.join("\n");
           const joinControl = JOIN_CONTROLS.find((token) => joined.includes(token));
           if (joinControl !== undefined && !joinOwners.has(source.path)) {
