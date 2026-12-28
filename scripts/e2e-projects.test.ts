@@ -124,7 +124,11 @@ describe("e2e project declarations", () => {
     );
     expect(wrapped.filter((v) => v.code === "P1").map((v) => v.title)).toEqual(["only bare", "skip bare", "fixme bare"]);
     const unknown = checkE2eProjects(
-      spec("e2e/x.spec.ts", `test.fail("wrapped", async ({ page }, testInfo) => { onlyInProject(testInfo, "pixel", "phone"); });`),
+      spec(
+        "e2e/x.spec.ts",
+        `test("valid", async ({ page }, testInfo) => { onlyInProject(testInfo, "pixel", "phone"); });
+         test.fail("wrapped", async ({ page }, testInfo) => { onlyInProject(testInfo, "pixel", "phone"); });`,
+      ),
       [],
     );
     expect(unknown.map((v) => [v.code, v.message])).toEqual([["P1", 'unrecognised test.* wrapper "test.fail"']]);

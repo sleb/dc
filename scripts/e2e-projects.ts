@@ -14,9 +14,11 @@ type Scalar = string | number | boolean;
 type Env = Map<string, Scalar>;
 type DeclKind = "onlyInProject" | "bothProjects";
 type ParsedDecl = { kind: DeclKind; project?: "desktop" | "pixel"; why?: string; error?: string };
-type TestRecord = { file: string; title: string; decls: ParsedDecl[]; usesProjectName: boolean };
+type TestRecord = { file: string; title: string; hooks: ParsedDecl[]; decls: ParsedDecl[]; usesProjectName: boolean };
 
 const PROJECTS = new Set(["desktop", "pixel"]);
+// Top-level Playwright calls that are not test declarations or describe blocks.
+const KNOWN_CONFIG = new Set(["test.slow", "test.use", "test.beforeEach", "test.afterEach", "test.beforeAll", "test.afterAll", "test.describe.configure"]);
 
 const unwrap = (node: ts.Expression): ts.Expression => {
   let cur = node;
@@ -114,22 +116,47 @@ function usesProjectName(node: ts.Node): boolean {
   return found;
 }
 
-/** Parse one spec file and return its tests (with simple `for (const x of [..])` loops expanded) and file-scope declarations. */
-function parseSpec(source: SpecSource): { tests: TestRecord[]; fileDecls: ParsedDecl[] } {
+const isDescribePath = (path: string): boolean =>
+  path === "describe" || /^describe\.(?:serial|parallel)$/.test(path) || /^test\.describe(?:\.(?:serial|parallel))?$/.test(path);
+const isTestPath = (path: string): boolean => path === "test" || /^test\.(?:only|skip|fixme)$/.test(path);
+
+/** Parse one spec file and return its tests (with simple `for (const x of [..])` loops expanded) and parse-level violations. */
+function parseSpec(source: SpecSource): { tests: TestRecord[]; parseViolations: Violation[] } {
   const sf = ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const tests: TestRecord[] = [];
-  const fileDecls: ParsedDecl[] = [];
+  const parseViolations: Violation[] = [];
 
-  const recordTest = (call: ts.CallExpression, env: Env): void => {
+  const callbackOf = (call: ts.CallExpression): ts.ArrowFunction | ts.FunctionExpression | undefined =>
+    call.arguments.find((a): a is ts.ArrowFunction | ts.FunctionExpression => ts.isArrowFunction(a) || ts.isFunctionExpression(a));
+
+  const recordTest = (call: ts.CallExpression, env: Env, hooks: ParsedDecl[]): void => {
     const titleExpr = call.arguments[0];
     const title = titleExpr === undefined ? "(missing title)" : resolveText(titleExpr, env) ?? titleExpr.getText(sf);
-    const callback = call.arguments[1];
+    const callback = callbackOf(call);
     const decls = callback === undefined ? [] : collectDecls(callback, env);
     const sizesByProject = callback !== undefined && usesProjectName(callback);
-    tests.push({ file: source.path, title, decls, usesProjectName: sizesByProject });
+    tests.push({ file: source.path, title, hooks: [...hooks], decls, usesProjectName: sizesByProject });
   };
 
-  const visitStatement = (stmt: ts.Statement, env: Env): void => {
+  /** Direct `test.beforeEach` calls declared in this statement list (nested blocks and describes are separate scopes). */
+  const hooksOf = (statements: readonly ts.Statement[], env: Env): ParsedDecl[] => {
+    const out: ParsedDecl[] = [];
+    for (const stmt of statements) {
+      if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
+      const call = stmt.expression;
+      if (calleePath(call.expression) !== "test.beforeEach") continue;
+      const callback = call.arguments[0];
+      if (callback !== undefined) out.push(...collectDecls(callback, env));
+    }
+    return out;
+  };
+
+  const visitStatements = (statements: readonly ts.Statement[], env: Env, hooks: ParsedDecl[]): void => {
+    const scopedHooks = [...hooks, ...hooksOf(statements, env)];
+    for (const stmt of statements) visitStatement(stmt, env, scopedHooks);
+  };
+
+  const visitStatement = (stmt: ts.Statement, env: Env, hooks: ParsedDecl[]): void => {
     if (ts.isForOfStatement(stmt)) {
       const init = stmt.initializer;
       if (ts.isVariableDeclarationList(init) && init.declarations.length === 1) {
@@ -142,42 +169,42 @@ function parseSpec(source: SpecSource): { tests: TestRecord[]; fileDecls: Parsed
             for (const value of values) {
               const next = new Map(env);
               next.set(name, value);
-              visitStatement(stmt.statement, next);
+              visitStatement(stmt.statement, next, hooks);
             }
             return;
           }
         }
       }
-      visitStatement(stmt.statement, env);
+      visitStatement(stmt.statement, env, hooks);
       return;
     }
     if (ts.isBlock(stmt)) {
-      for (const inner of stmt.statements) visitStatement(inner, env);
+      visitStatements(stmt.statements, env, hooks);
       return;
     }
-    if (ts.isExpressionStatement(stmt) && ts.isCallExpression(stmt.expression)) {
-      const call = stmt.expression;
-      const path = calleePath(call.expression);
-      if (path === "test") {
-        recordTest(call, env);
-        return;
-      }
-      if (path === "test.beforeEach") {
-        const callback = call.arguments[0];
-        if (callback !== undefined) fileDecls.push(...collectDecls(callback, env));
-        return;
-      }
-      if (path === "test.describe" || path === "describe") {
-        const callback = call.arguments[1];
-        if (callback !== undefined && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && ts.isBlock(callback.body)) {
-          for (const inner of callback.body.statements) visitStatement(inner, env);
-        }
-      }
+    if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) return;
+    const call = stmt.expression;
+    const path = calleePath(call.expression);
+    if (path === null) return;
+    if (isTestPath(path)) {
+      recordTest(call, env, hooks);
+      return;
+    }
+    if (isDescribePath(path)) {
+      const callback = callbackOf(call);
+      if (callback !== undefined && ts.isBlock(callback.body)) visitStatements(callback.body.statements, env, hooks);
+      return;
+    }
+    if (KNOWN_CONFIG.has(path)) return;
+    if (path.startsWith("test.")) {
+      const titleExpr = call.arguments[0];
+      const title = titleExpr === undefined ? undefined : resolveText(titleExpr, env) ?? titleExpr.getText(sf);
+      parseViolations.push({ code: "P1", file: source.path, ...(title === undefined ? {} : { title }), message: `unrecognised test.* wrapper "${path}"` });
     }
   };
 
-  for (const stmt of sf.statements) visitStatement(stmt, new Map());
-  return { tests, fileDecls };
+  visitStatements(sf.statements, new Map(), []);
+  return { tests, parseViolations };
 }
 
 /** Return every violation of the one-project / kept-both policy, in source order plus unmatched allowlist entries last. */
@@ -186,10 +213,12 @@ export function checkE2eProjects(sources: readonly SpecSource[], allowlist: read
   const allowed = new Set(allowlist.map((e) => `${e.file} :: ${e.title}`));
   const matched = new Set<string>();
   for (const source of sources) {
-    const { tests, fileDecls } = parseSpec(source);
+    const { tests, parseViolations } = parseSpec(source);
+    violations.push(...parseViolations);
+    if (tests.length === 0) violations.push({ code: "P1", file: source.path, message: "spec yielded no tests" });
     for (const t of tests) {
       const where = { code: "P1" as const, file: t.file, title: t.title };
-      const effective = [...fileDecls, ...t.decls];
+      const effective = [...t.hooks, ...t.decls];
       if (effective.length === 0) {
         violations.push({ ...where, message: "test has no onlyInProject or bothProjects declaration" });
       } else if (effective.length > 1) {
