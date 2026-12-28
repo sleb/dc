@@ -1,14 +1,14 @@
 import type { Page } from "@playwright/test";
-import { scan } from "./support/a11y";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 
-// #235 (LLD 7 sections 6.3, 7.2, 7.3, 10.1 and 11.2): the compact writing screen keeps Finish writing in the viewport at
-// scroll 0 with 0 and 10 cards written, in a sticky confirm region. "Still to go: N red" is the header bar's subtitle (#228).
-// Saved is the header status chip, the red-count heading and Others writing list are gone, and axe passes in light
-// and dark at 390x844 with viewport screenshots attached for the eye check (no pixel diff).
+// #235/#277 (LLD 7 sections 6.3, 7.2, 7.3, 10.1 and 11.2): the compact writing screen keeps Finish writing in the viewport
+// at scroll 0 and at the page bottom with 0 and 10 cards written. "Still to go: N red" is the header bar's subtitle (#228).
+// Saved is the header status chip, the red-count heading and Others writing list are gone. The confirm region's sticky
+// class and bottom pin are owned by `Write.test.tsx` (W1); axe on the writing scene is owned by table-a11y, and viewport
+// screenshots attach at 390x844 for the eye check (no pixel diff).
 test.slow();
-test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the writing layout spec sets its own 390x844 viewport"));
+test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the writing layout spec sets its own 390x844 viewport"));
 
 const PHONE = { width: 390, height: 844 };
 const WRITE = '[data-screen="write"]';
@@ -35,8 +35,6 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
     return {
       scrollY: window.scrollY,
       viewport: { width: innerWidth, height: innerHeight },
-      position: getComputedStyle(region).position,
-      bottom: getComputedStyle(region).bottom,
       region: { top: rb.top, bottom: rb.bottom, left: rb.left, right: rb.right },
       button: { top: bb.top, bottom: bb.bottom, left: bb.left, right: bb.right },
       still: { top: sb.top, bottom: sb.bottom, text: (still.textContent ?? "").trim() },
@@ -44,8 +42,6 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
     };
   });
   expect(geometry.scrollY, "starts at scroll 0").toBe(0);
-  expect(geometry.position, "confirm region is sticky").toBe("sticky");
-  expect(geometry.bottom, "confirm region is pinned to the bottom edge").toBe("0px");
   expect(geometry.region.top, "region top in viewport").toBeGreaterThanOrEqual(-0.5);
   expect(geometry.region.bottom, "region bottom in viewport").toBeLessThanOrEqual(geometry.viewport.height + 0.5);
   expect(geometry.region.left, "region left in viewport").toBeGreaterThanOrEqual(-0.5);
@@ -58,9 +54,30 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
   expect(geometry.stillInRegion, "Still to go is the header subtitle, not repeated in the confirm region").toBe(false);
   expect(geometry.still.top, "Still to go in the viewport at scroll 0").toBeGreaterThanOrEqual(-0.5);
   expect(geometry.still.bottom, "Still to go above Finish").toBeLessThanOrEqual(geometry.button.top + 0.5);
+
+  // M8: scrolled to the page bottom, Finish writing remains in the viewport.
+  const bottom = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const screen = document.querySelector<HTMLElement>('[data-screen="write"]')!;
+    const button = [...screen.querySelectorAll<HTMLElement>("[data-confirm-bar] button")].find((el) => (el.textContent ?? "").trim() === "Finish writing")!;
+    const box = button.getBoundingClientRect();
+    return {
+      scrollY: window.scrollY,
+      maxScroll: document.documentElement.scrollHeight - innerHeight,
+      vw: innerWidth,
+      vh: innerHeight,
+      button: { top: box.top, bottom: box.bottom, left: box.left, right: box.right },
+    };
+  });
+  expect(Math.abs(bottom.scrollY - Math.max(0, bottom.maxScroll)), "scrolled to the page bottom").toBeLessThanOrEqual(1);
+  expect(bottom.button.top, "Finish top in viewport at bottom").toBeGreaterThanOrEqual(-0.5);
+  expect(bottom.button.bottom, "Finish bottom in viewport at bottom").toBeLessThanOrEqual(bottom.vh + 0.5);
+  expect(bottom.button.left, "Finish left in viewport at bottom").toBeGreaterThanOrEqual(-0.5);
+  expect(bottom.button.right, "Finish right in viewport at bottom").toBeLessThanOrEqual(bottom.vw + 0.5);
+  await page.evaluate(() => window.scrollTo(0, 0));
 }
 
-test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards and passes axe (#235)", async ({ page, device }, testInfo) => {
+test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards (#235)", async ({ page, device }, testInfo) => {
   await page.setViewportSize(PHONE);
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -117,5 +134,4 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
       delete document.documentElement.dataset["theme"];
     });
   }
-  await scan(page, "compact writing layout at 390x844");
 });

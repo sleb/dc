@@ -1,11 +1,12 @@
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, joinByLink, LOBBY, personalLink, signInAsHost } from "./support/game";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
 const NAMES = ["Maya", "Ana", "Sam"];
 
-test("reload and a second tab restore the lobby, and a personal link moves the seat", async ({ page, device }) => {
+test("reload and a second tab restore the lobby, and a personal link moves the seat", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "reload, tab and personal-link restoration are viewport-neutral");
   await signInAsHost(page);
   const game = await createGame(page, "Maya");
   const [ana, sam] = [await device(), await device()];

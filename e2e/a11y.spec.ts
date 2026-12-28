@@ -1,13 +1,18 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { bothProjects, expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
 import {
   createGame, expectPlayers, holdResult, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
 } from "./support/game";
 
-// X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable screen in the section 7.2 inventory, in both schemes, at the
-// project's viewport. The two unreachable screens ("Update required" and "Update needed") are named in the plan.
+// X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable non-table screen in the section 7.2 inventory, in both
+// schemes, at the pinned reference viewports: Pixel 390x844 and desktop 1280x720 (every page, including `device()` pages).
+// Table scenes and layers are owned by `e2e/table-a11y.spec.ts`. The two unreachable screens ("Update required" and
+// "Update needed") are named in the plan.
 test.slow();
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 720 };
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
@@ -37,7 +42,15 @@ async function pollScreen(pages: Page[], name: string): Promise<Page> {
   return found!;
 }
 
-test("every reachable screen passes axe in both schemes", async ({ page, device }) => {
+test("every reachable non-table screen passes axe in both schemes", async ({ page, device }, testInfo) => {
+  bothProjects(testInfo, "the non-table axe screen walk and result-toast geometry cover the pinned 390x844 phone and 1280x720 desktop reference viewports (LLD 7 section 11.3)");
+  const viewport = testInfo.project.name === "pixel" ? PHONE : DESKTOP;
+  await page.setViewportSize(viewport);
+  const pinDevice = async (): Promise<Page> => {
+    const p = await device();
+    await p.setViewportSize(viewport);
+    return p;
+  };
   await page.goto("/");
   await scan(page, "home");
   await page.goto("/games");
@@ -52,16 +65,14 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await signInAsHost(page);
   await scan(page, "host-home");
   const game = await createGame(page, "Maya", { target: 2 });
-  await scan(page, "lobby (host)");
 
-  const [ana, sam, lee] = [await device(), await device(), await device()];
+  const [ana, sam, lee] = [await pinDevice(), await pinDevice(), await pinDevice()];
   await ana.goto(game.invite);
   await scan(ana, "invite");
   await joinByLink(ana, game.invite, "Ana");
   await joinByCode(sam, game.code, "Sam");
   await joinByCode(lee, game.code, "Lee");
   for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
-  await scan(ana, "lobby (seat)");
 
   // Sam opens Ana's personal link while seated: the switch question is a real screen, not a redirect.
   await ana.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://127.0.0.1:5002" });
@@ -88,34 +99,26 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
   await expect(screen(page, "lobby")).toBeVisible();
   await page.getByRole("button", { name: "Start game" }).click();
-  await scan(page, "board");
+  await expect(screen(page, "board")).toBeVisible({ timeout: 30_000 });
 
   const players = [ana, sam, lee];
-  await scan(ana, "write");
   await writeAll(ana);
   await expect(screen(ana, "ready")).toBeVisible({ timeout: 30_000 });
-  await scan(ana, "ready");
   for (const p of [sam, lee]) await writeAll(p);
-  const hand = await pollScreen(players, "hand");
+  await pollScreen(players, "hand");
   const judge = await pollScreen(players, "judgeWait");
-  await scan(hand, "hand");
-  await scan(judge, "judgeWait");
 
-  // One non-judge plays before the round's other submission is in, so Submitted is scannable; the last submission then
-  // closes the round automatically (`allIn`), which is why the judge never presses reveal here.
+  // One non-judge plays before the round's other submission is in; the last submission then closes the round
+  // automatically (`allIn`), which is why the judge never presses reveal here.
   const [first, second] = players.filter((p) => p !== judge);
-  for (const [p, scanScreen] of [[first!, "submitted"] as const, [second!, null] as const]) {
-    await screen(p, "hand").locator('[role="radio"]').first().click();
-    await p.getByRole("button", { name: /^Play "/ }).click();
-    if (scanScreen !== null) {
-      await expect(screen(p, scanScreen)).toBeVisible();
-      await scan(p, scanScreen);
-    }
-  }
+  await expect(screen(first!, "hand")).toBeVisible({ timeout: 30_000 });
+  await screen(first!, "hand").locator('[role="radio"]').first().click();
+  await first!.getByRole("button", { name: /^Play "/ }).click();
+  await expect(screen(first!, "submitted")).toBeVisible();
+  await screen(second!, "hand").locator('[role="radio"]').first().click();
+  await second!.getByRole("button", { name: /^Play "/ }).click();
   const reveal = await pollScreen(players, "judgeReveal");
-  const judging = await pollScreen(players, "judgingWait");
-  await scan(reveal, "judgeReveal");
-  await scan(judging, "judgingWait");
+  await pollScreen(players, "judgingWait");
 
   await openHostConsole(page);
   await scan(page, "host-console");
@@ -123,7 +126,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await reveal.locator('[role="radio"]').first().click();
   await reveal.getByRole("button", { name: /^Pick "/ }).click();
   // The geometry needs the next-round screen that has a confirm bar (a hand), so the bar is measured rather than skipped
-  // (#115 review 4821445446).
+  // (#115 review 4821445446); all pages are pinned to the reference viewport (390x844 Pixel, 1280x720 desktop).
   let resultPage: Page | undefined;
   await expect.poll(async () => {
     for (const p of players) {
@@ -131,14 +134,13 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
     }
     return false;
   }, { timeout: 30_000 }).toBe(true);
-  // Focus inside pauses the 3 s auto-dismiss (#191) while the axe scan and geometry rounds run.
+  // Focus inside pauses the 3 s auto-dismiss (#191) while the geometry rounds run.
   await holdResult(resultPage!);
-  await scan(resultPage!, "result panel");
 
-  // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths, in both themes. It must
+  // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast at both pinned reference widths, in both themes. It must
   // not move the screen it covers, nor cover the confirm bar or the green line. Dismissing must leave the screen's box
-  // exactly as it was, which is what "no layout shift" means for a fixed overlay. `scan()` removes `data-theme`, so the
-  // scheme is set again here.
+  // exactly as it was, which is what "no layout shift" means for a fixed overlay. Each scheme is set in the loop below to
+  // measure both.
   const result = resultPage!.locator("[data-result]");
   const screenBox = resultPage!.locator("[data-screen]");
   const dismiss = result.getByRole("button", { name: "Dismiss" });
@@ -165,7 +167,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
       const toastBox = await result.boundingBox();
       expect(toastBox, `toast (${scheme})`).not.toBeNull();
       // #237: the toast rides above the whole sticky confirm region (dock plus Play), not only the Play bar: its bottom edge
-      // clears the region's top at this scroll (the 136 px region puts it 214 px above, 473..687 at 412x839).
+      // clears the region's top at this scroll (the 136 px region keeps the toast above it at the 390x844 reference viewport).
       const regionBox = await resultPage!.locator("[data-confirm-region]").first().boundingBox();
       expect(regionBox, `the confirm region (${scheme})`).not.toBeNull();
       expect(toastBox!.y + toastBox!.height, `the toast clears the confirm region's top (${scheme}) toast ${JSON.stringify(toastBox)} region ${JSON.stringify(regionBox)}`).toBeLessThanOrEqual(regionBox!.y + 0.5);
@@ -213,10 +215,10 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await leaver.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
   await scan(leaver, "departed");
   const paused = await pollScreen(rest, "paused");
-  await scan(paused, "paused");
+  await expect(paused.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true", { timeout: 30_000 });
 
   // A mid-game join is seated but not in the open round's roster: the sit-out screen.
-  const rin = await device();
+  const rin = await pinDevice();
   await rin.goto("/");
   await rin.getByLabel("Room code").fill(game.code);
   await rin.getByLabel("Your name").fill("Rin");
@@ -226,7 +228,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   // A mid-game joiner writes for the next round; once ready, the recovery activates them outside the open roster.
   await writeAll(rin);
   const sitting = await pollScreen([rin], "sitOut");
-  await scan(sitting, "sitOut");
+  await expect(sitting.locator("[data-table-scene]")).toBeVisible();
 
   // Reissue one seat: a reload makes the old device find its seat gone and land on NeedsLink.
   await page.getByRole("button", { name: "Reissue link for Ana" }).click();
@@ -239,7 +241,7 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await newLink.getByRole("button", { name: "Open the lobby" }).click();
 
   // End and delete: Over, then Gone on the remaining seat. #192: the result presentation is in the table scene's result
-  // scene (header strip only, ranked Final standings list, no inline result panel) and also passes axe.
+  // scene (header strip only, ranked Final standings list, no inline result panel); its axe is owned by table-a11y.
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "End game" }).click();
   const over = await pollScreen([sam], "over");
@@ -247,12 +249,27 @@ test("every reachable screen passes axe in both schemes", async ({ page, device 
   await expect(over.locator("[data-result]")).toHaveCount(0);
   await expect(over.locator("[data-standings] [data-scores]")).toHaveCount(0);
   await expect(over.getByRole("list", { name: "Final standings" })).toBeVisible();
-  await scan(over, "over");
   // History is reached from Over (LLD 7 section 7.2); the host console has no link to it.
   await over.getByRole("link", { name: "History" }).click();
   await scan(over, "history");
   await sam.goto(`/g/${game.gameId}`);
 
+  // The finished game reaches Host home, Past games and Home with the switch, before the host deletes it.
+  await page.goto("/host");
+  await expect(screen(page, "host-home")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: "Past games" })).toHaveAttribute("href", "/games");
+  await scan(page, "host-home (signed in, finished)");
+  await page.goto("/games");
+  await expect(screen(page, "past-games")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('main[data-screen="past-games"] a[href^="/g/"]')).toHaveCount(1);
+  await scan(page, "past-games (finished)");
+  await page.goto("/");
+  await expect(screen(page, "home")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("navigation", { name: "Games" })).toBeVisible();
+  await scan(page, "home (finished known)");
+
+  await page.goto(`/g/${game.gameId}/host`);
+  await expect(page.locator('[data-screen="host-console"]')).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Delete game..." }).click();
   const dialog = page.getByRole("dialog", { name: "Delete this game?" });
   await dialog.getByLabel("Room code").fill(game.code);

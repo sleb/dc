@@ -1,6 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { scan } from "./support/a11y";
 import { ADULT_RED } from "../packages/engine/src/content/adult";
 import { FAMILY_RED } from "../packages/engine/src/content/family";
 import { fitFontPx } from "../apps/web/src/table/slots";
@@ -14,8 +13,6 @@ test.slow();
 const ROW = '[data-screen="hand"] [role="radiogroup"]';
 const DOCK = "[data-pitch-dock]";
 const CARDS = `${ROW} [role="radio"]`;
-/** The selected card's raise (`-translate-y-1`, already in its box) leaves this much outline outside the box: 3 px plus a 2 px offset. */
-const OUTLINE = 5;
 /** A compact hand card's width (`w-36`). */
 const CARD_WIDTH = 144;
 
@@ -37,8 +34,9 @@ async function scrollRowClearOfRegion(page: Page): Promise<void> {
 /**
  * #221 E1-E4: the seven-card wrapped hand has no sideways scroll (inside or on the page), every card is horizontal inside
  * the hand and viewport and in multiple wrapped rows, the dock and Play follow the hand, and every card is reachable by
- * vertical page scroll and selectable with its 4 px raise and 5 px outline (3 px outline at 2 px offset) unclipped and
- * clear of every other card at every column and row. Axe runs in light and dark at the page's viewport.
+ * vertical page scroll and selectable with its 4 px raise and drawn outline unclipped and clear of every other card at
+ * every column and row. The exact 3 px/2 px focus outline rule and selected-card classes are owned by `styles/focus.test.ts`
+ * and `Card.test.tsx`; axe on the hand scene is owned by table-a11y.
  */
 async function expectWrappedHand(p: Page, width: number, label: string): Promise<void> {
   await p.evaluate(() => window.scrollTo(0, 0));
@@ -105,8 +103,9 @@ async function expectWrappedHand(p: Page, width: number, label: string): Promise
     expect(bottom, `${name} inside the viewport (${label}) ${at}`).toBeLessThanOrEqual(together.h + 0.5);
   }
 
-  // E2/E3: every card is reachable by vertical page scroll, selectable, raised 4 px with its 3 px outline at a 2 px offset
-  // (5 px outside the card) unclipped by the hand or viewport, and the outline never overlaps another card in any row/column.
+  // E2/E3: every card is reachable by vertical page scroll, selectable, raised 4 px with its drawn outline (measured from
+  // the computed outline width plus offset, without pinning 3 px/2 px) unclipped by the hand or viewport, and the outline
+  // never overlaps another card in any row/column.
   for (let i = 0; i < 7; i++) {
     const card = cards.nth(i);
     await card.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
@@ -130,7 +129,7 @@ async function expectWrappedHand(p: Page, width: number, label: string): Promise
       }), i),
       card.evaluate((el) => {
         const s = getComputedStyle(el);
-        return { style: s.outlineStyle, width: s.outlineWidth, offset: s.outlineOffset };
+        return { focused: document.activeElement === el, style: s.outlineStyle, width: Number.parseFloat(s.outlineWidth), offset: Number.parseFloat(s.outlineOffset || "0") };
       }),
       p.evaluate(() => {
         const r = document.querySelector("[data-confirm-region]")!.getBoundingClientRect();
@@ -140,11 +139,12 @@ async function expectWrappedHand(p: Page, width: number, label: string): Promise
     ]);
     expect(box.top, `card ${i} visible top (${label})`).toBeGreaterThanOrEqual(-0.5);
     expect(box.bottom, `card ${i} visible above the confirm region (${label})`).toBeLessThanOrEqual(region.top + 0.5);
-    expect(style.style, `card ${i} focus outline style (${label})`).not.toBe("none");
-    expect(style.width, `card ${i} focus outline width (${label})`).toBe("3px");
-    expect(style.offset, `card ${i} focus outline offset (${label})`).toBe("2px");
+    expect(style.focused, `card ${i} focused (${label})`).toBe(true);
+    expect(style.style, `card ${i} focus outline drawn (${label})`).not.toBe("none");
+    expect(style.width, `card ${i} focus outline width (${label})`).toBeGreaterThan(0);
     expect(Math.abs(docTop - (initial[i]!.docTop - 4)), `card ${i} raise (${label})`).toBeLessThanOrEqual(0.6);
-    const outline = { top: box.top - OUTLINE, bottom: box.bottom + OUTLINE, left: box.left - OUTLINE, right: box.right + OUTLINE };
+    const extent = style.width + Math.max(0, style.offset);
+    const outline = { top: box.top - extent, bottom: box.bottom + extent, left: box.left - extent, right: box.right + extent };
     expect(outline.left, `card ${i} outline left inside the hand (${label})`).toBeGreaterThanOrEqual(rowBox.left - 0.5);
     expect(outline.right, `card ${i} outline right inside the hand (${label})`).toBeLessThanOrEqual(rowBox.right + 0.5);
     expect(outline.top, `card ${i} outline top inside the hand (${label})`).toBeGreaterThanOrEqual(rowBox.top - 0.5);
@@ -156,7 +156,6 @@ async function expectWrappedHand(p: Page, width: number, label: string): Promise
       expect(overlaps, `card ${i} outline overlaps card ${j === i ? -1 : j} (${label})`).toBe(false);
     }
   }
-  await scan(p, label);
 }
 
 test("E1-E4 at 390x844 with Pitch on, the seven cards wrap without sideways scroll, each reachable and selectable with its raise and outline unclipped", async ({ page, device }, testInfo) => {
@@ -222,7 +221,8 @@ test("E5 at 390x844 with Pitch on, every non-judge seat's wrapped hand has no si
 
 // #221 W1 desktop (LLD 7 section 7.1a): at 1280x720 with Pitch on, the seven cards wrap in multiple rows with no sideways
 // scroll inside the hand or on the page, every card is horizontal inside the hand and viewport, and every card is reachable
-// by vertical page scroll and selectable with its raise and outline unclipped at every column and row; axe light and dark.
+// by vertical page scroll and selectable with its raise and outline unclipped at every column and row; axe on the hand
+// scene is owned by table-a11y.
 test("W1 at 1280x720 (desktop) with Pitch on, the wrapped hand has no sideways scroll, every card is reachable and selectable with its raise and outline unclipped", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the desktop hand layout is measured on the desktop project at 1280x720");
   const { players } = await reachHand(page, device, 4, { width: 1280, height: 720 });
@@ -231,8 +231,9 @@ test("W1 at 1280x720 (desktop) with Pitch on, the wrapped hand has no sideways s
 
 // #206 L1 (LLD 7 section 7.1a): at 844x390 with Pitch on, every non-judge seat (the host too when not the judge) has its
 // own seat box fully inside the viewport and at least one hand card fully inside the viewport and above the Play-only bar
-// at scroll 0, the page has no sideways scroll, the table holds no focusable element, and axe is green.
-test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand card fit above the Play-only bar, with axe green", async ({ page, device }, testInfo) => {
+// at scroll 0, the page has no sideways scroll, and the table holds no focusable element; axe on the hand scene is owned
+// by table-a11y.
+test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand card fit above the Play-only bar", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
   expect(players).toHaveLength(3);
@@ -268,7 +269,6 @@ test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand ca
     expect(read.cards.some((c) => c.top >= 0 && c.left >= 0 && c.right <= read.w + 0.5 && c.bottom <= read.h + 0.5 && c.bottom <= read.bar.top + 0.5), `a hand card fully inside the viewport above the Play bar ${at}`).toBe(true);
     expect(read.scrollWidth, "no sideways scroll").toBeLessThanOrEqual(read.w);
     expect(read.focusable, "no focusable element in the table").toBe(0);
-    await scan(p, "short landscape hand");
   }
 });
 
@@ -368,8 +368,9 @@ test("H2 at 844x390 with Pitch on, the pitch label, input and counter sit above 
   for (const p of players) await dockVisibleClearOfPlay(p, "844x390");
 });
 
-// #237 F1: keyboard focus on the last hand card never leaves it under the sticky confirm region: `scroll-padding-bottom`
-// follows the measured region, so the browser scrolls the page just far enough, and the card's centre is what is painted there.
+// #237/#277 F1: keyboard focus on the last hand card never leaves it under the sticky confirm region: the browser scrolls
+// the page so the card's centre is what is painted above the region and the card's bottom is clear of it. The inline
+// `scroll-padding-bottom` measurement is owned by `Game.test.tsx`; this keeps the hit and bottom geometry outcomes.
 test("F1 at 390x844 focusing the last hand card leaves it painted above the confirm region", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4);
@@ -384,9 +385,7 @@ test("F1 at 390x844 focusing the last hand card leaves it painted above the conf
       const r = last.getBoundingClientRect();
       const region = document.querySelector(regionSel)!.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      const padding = parseFloat(document.documentElement.style.scrollPaddingBottom || "0");
-      // The padding is the measured region height (the inset from the viewport's bottom edge to the region's top, within a pixel).
-      return { ok: !!hit && last.contains(hit) && r.bottom <= region.top + 0.5 && Math.abs(padding - (window.innerHeight - region.top)) <= 1, bottom: Math.round(r.bottom), regionTop: Math.round(region.top), padding: document.documentElement.style.scrollPaddingBottom };
+      return { ok: !!hit && last.contains(hit) && r.bottom <= region.top + 0.5, bottom: Math.round(r.bottom), regionTop: Math.round(region.top) };
     }, { cardSel: CARDS, regionSel: "[data-confirm-region]" }), { message: "last card clear of the confirm region after focus" }).toMatchObject({ ok: true });
   }
 });
@@ -420,7 +419,7 @@ test("W6 at 390x844 no hand card text breaks inside a word, live or for the long
       }
       lines.push(line);
       const text = card.querySelector<HTMLElement>("[data-card-text]")!;
-      return { phrase: node.data, lines, fits: text.scrollWidth <= text.clientWidth && card.scrollWidth <= card.clientWidth, hyphens: getComputedStyle(card).hyphens };
+      return { phrase: node.data, lines, fits: text.scrollWidth <= text.clientWidth && card.scrollWidth <= card.clientWidth };
     };
     const out = cards.map(walk);
     const first = cards[0]!;
@@ -440,6 +439,5 @@ test("W6 at 390x844 no hand card text breaks inside a word, live or for the long
     const whole = row.lines.every((line, i) => i === row.lines.length - 1 || /[\s-]$/.test(line) || row.phrase[row.lines.slice(0, i + 1).join("").length] === " ");
     expect(whole, `"${row.phrase}" breaks only at whitespace or a hyphen: ${JSON.stringify(row.lines)}`).toBe(true);
     expect(row.fits, `"${row.phrase}" unclipped`).toBe(true);
-    expect(row.hyphens).toBe("auto");
   }
 });

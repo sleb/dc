@@ -286,6 +286,13 @@ describe("TableScene (V4)", () => {
       const surface = felt.querySelector("[data-felt-surface]")!;
       expect([o.phase, surface.children.length, surface.textContent]).toEqual([o.phase, 0, ""]);
       expect([o.phase, surface.className.includes("bg-felt"), surface.className.includes("border-felt-edge")]).toEqual([o.phase, true, true]);
+      // #277 T3: the felt surface is circular (rounded-full) as well as width=height; the browser keeps the geometry.
+      const surfaceProblems = (className: string): string[] => {
+        const tokens = className.split(/\s+/);
+        return ["bg-felt", "border-felt-edge", "rounded-full"].filter((name) => !tokens.includes(name));
+      };
+      expect(surfaceProblems(surface.className), `${o.phase} surface classes`).toEqual([]);
+      expect(surfaceProblems("absolute inset-0 border-4 border-felt-edge bg-felt"), `${o.phase} planted non-circular surface`).toEqual(["rounded-full"]);
       v.unmount();
     }
   });

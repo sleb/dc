@@ -1,7 +1,8 @@
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 
-test("remove and leave update every lobby without a reload, then the start moves everyone on", async ({ page, device }) => {
+test("remove and leave update every lobby without a reload, then the start moves everyone on", async ({ page, device }, testInfo) => {
+  onlyInProject(testInfo, "desktop", "the membership flow is viewport-neutral; 390x844 lobby layout is owned by lobby-layout");
   await signInAsHost(page);
   const { code } = await createGame(page, "Maya");
   const [ana, sam, lee, kit] = [await device(), await device(), await device(), await device()];

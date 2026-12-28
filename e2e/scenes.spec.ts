@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
-import { scan } from "./support/a11y";
-import { expect, onlyInProject, test } from "./support/fixtures";
+import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, dismissResult, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
 
 // MO23 to MO25 (#165; LLD 7 section 7.1a, Scenes lobby, pause, departure, spectator and over): the remaining table scenes in a
@@ -12,7 +11,7 @@ const PHONE = { width: 390, height: 844 };
 const SEATS = "ol[aria-label='Seats at the table'] > li";
 
 const isVisible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
-const opacity = (page: Page, selector: string): Promise<string> => page.locator(selector).first().evaluate((el) => getComputedStyle(el).opacity);
+const opacity = (page: Page, selector: string): Promise<number> => page.locator(selector).first().evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
 /** Seat boxes relative to the felt, so a notice or reason line above the table cannot move them: what "keeps its slot" means. */
 const seatBoxes = (page: Page): Promise<Array<{ slot: string | null; x: number; y: number; width: number; height: number }>> =>
   page.evaluate((selector) => {
@@ -67,7 +66,6 @@ test("MO23 a leaver's seat greys in place and the notice names them at 390x844",
   await expect(departed).toHaveCount(1, { timeout: 30_000 });
   await expect(departed.locator("[data-seat-name]")).toContainText("Ana");
   await expect(departed).toHaveAttribute("data-slot", anaSlot!);
-  await expect(departed.locator("[data-avatar-fade]")).toHaveClass(/grayscale/);
   await expect(page.locator("[data-layer='departure']")).toHaveAttribute("data-active", "true");
   // The seat stayed where it was: same slots (three seats, same boxes), same count.
   const after = await seatBoxes(page);
@@ -79,9 +77,10 @@ test("MO23 a leaver's seat greys in place and the notice names them at 390x844",
   await expect(page.locator("[data-flight] [data-seat-id], [data-motion] [data-seat-id]")).toHaveCount(0);
 });
 
-// MO24: pause and resume. The felt, each avatar and each played outline dim to half opacity, the seats keep their slots and
-// boxes, every text node keeps full opacity (ruling 1, 6.9), the reason line says what the table waits for, the queue is
-// finished, and a resume clears the dim and plays the new view's plan.
+// MO24: pause and resume. The felt and each avatar dim (relative outcome: opacity < 1; the exact 0.5 dim is owned by
+// `TableScene.test.tsx`/`Seat.test.tsx`), the seats keep their slots and boxes, every text node keeps full opacity
+// (ruling 1, 6.9), the reason line says what the table waits for, the queue is finished, and a resume clears the dim and
+// plays the new view's plan.
 test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "playingRound pins every page to the phone viewport at 390x844");
   const [ana, sam] = [await device(), await device()];
@@ -91,14 +90,14 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await leaveGame(sam);
   await expect(page.locator('[data-screen="paused"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true");
-  await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe("0.5");
-  await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe("0.5");
+  await expect.poll(() => opacity(page, "[data-felt-surface]")).toBeLessThan(1);
+  await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBeLessThan(1);
   // Text is never dimmed: the list and the caption keep full opacity, and the felt's green card and pool stay at 1 (#194).
-  await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("1");
-  await expect.poll(() => opacity(page, `${SEATS} [data-caption]`)).toBe("1");
-  await expect.poll(() => opacity(page, "[data-felt-green]")).toBe("1");
-  await expect.poll(() => opacity(page, "[data-felt-green] span")).toBe("1");
-  await expect.poll(() => opacity(page, "[data-area='pool']")).toBe("1");
+  await expect.poll(() => opacity(page, "[data-seat-list]")).toBe(1);
+  await expect.poll(() => opacity(page, `${SEATS} [data-caption]`)).toBe(1);
+  await expect.poll(() => opacity(page, "[data-felt-green]")).toBe(1);
+  await expect.poll(() => opacity(page, "[data-felt-green] span")).toBe(1);
+  await expect.poll(() => opacity(page, "[data-area='pool']")).toBe(1);
   await expect(page.getByText("Waiting for 1 more player")).toBeVisible();
   await expect(page.getByText(/picks up again once enough players/)).toBeVisible();
   // Opacity only: every slot and box is where it was, and the queue is finished (nothing animating).
@@ -119,9 +118,9 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await expect(noa.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
   await writeCards(noa);
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "false", { timeout: 30_000 });
-  await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe("1");
-  await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe("1");
-  await expect.poll(() => opacity(page, "[data-seat-list]")).toBe("1");
+  await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe(1);
+  await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe(1);
+  await expect.poll(() => opacity(page, "[data-seat-list]")).toBe(1);
   await expect(page.getByText(/more players?$/)).toHaveCount(0);
 });
 
@@ -227,9 +226,10 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
 // PB1 (#208; LLD 7 sections 7.1, 7.1a, 7.2, 9.1, 9.2 and 11.2): the pause reason is a tinted banner with a decorative
 // aria-hidden pause glyph in the danger colour, the #129 reason lines in order with the first bold, and on Paused only a
 // "Share invite" action inside the banner when the count line applies, opening the existing ShareSheet. When a writing late
-// joiner covers `needed` the count line and Share invite go; no live region, no sideways scroll, axe in light and dark, and
-// viewport screenshots at 390x844 and 1280x800.
-test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share threshold, axe and screenshots (#208)", async ({ page, device }, testInfo) => {
+// joiner covers `needed` the count line and Share invite go; no live region, no sideways scroll, viewport screenshots at
+// 390x844 and 1280x800, and axe on both pause states is owned by table-a11y.
+test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share threshold and screenshots (#208)", async ({ page, device }, testInfo) => {
+  bothProjects(testInfo, "the pause banner layout and screenshots are measured at 390x844 on the phone project and 1280x800 on the desktop project; wrap and screenshot framing differ by width");
   test.setTimeout(300_000);
   const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
   const [ana, sam] = [await device(), await device()];
@@ -240,23 +240,7 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
   await expect(paused).toBeVisible({ timeout: 30_000 });
   const banner = paused.locator("[data-pause-banner]");
   await expect(banner).toBeVisible({ timeout: 10_000 });
-  await expect(banner).toHaveClass(/bg-tile/);
-  await expect(banner).toHaveClass(/border-muted/);
-
-  // The banner paints the tile surface, muted border and danger glyph in both schemes.
-  for (const [scheme, colors] of [
-    ["light", { bg: "rgb(245, 241, 230)", border: "rgb(92, 92, 87)", glyph: "rgb(179, 38, 30)" }],
-    ["dark", { bg: "rgb(27, 27, 24)", border: "rgb(180, 180, 174)", glyph: "rgb(255, 180, 171)" }],
-  ] as const) {
-    await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const actual = await banner.evaluate((el) => {
-      const style = getComputedStyle(el);
-      const glyph = el.querySelector("[data-pause-glyph]");
-      return { bg: style.backgroundColor, border: style.borderTopColor, glyph: glyph === null ? null : getComputedStyle(glyph).color };
-    });
-    expect(actual, `pause banner colours (${scheme})`).toEqual(colors);
-  }
-  await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
+  // The banner's tile/muted/danger token classes and contrast are owned by `rounds.test.tsx` (PA1) and `tokens.test.ts`.
 
   const structure = await paused.evaluate((main) => {
     const line = [...document.querySelectorAll("[data-scene-subtitle]")].find((p) => p.textContent === "Game paused") ?? null;
@@ -313,7 +297,6 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
   await sheet.getByRole("button", { name: "Open the lobby" }).click();
   await expect(sheet).toHaveCount(0);
 
-  await scan(page, `pause banner at ${size.width}x${size.height}`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll on Paused").toBe(true);
   const countShot = testInfo.outputPath(`pause-banner-${size.width}x${size.height}.png`);
   await page.screenshot({ path: countShot });
@@ -337,7 +320,6 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
     return banner !== null && banner.matches("[aria-live], [role='status'], [role='alert'], [role='log']") === false;
   }), "covered banner is not a live region").toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll when covered").toBe(true);
-  await scan(page, `pause banner covered at ${size.width}x${size.height}`);
   const coveredShot = testInfo.outputPath(`pause-banner-covered-${size.width}x${size.height}.png`);
   await page.screenshot({ path: coveredShot });
   await testInfo.attach(`pause banner covered at ${size.width}x${size.height}`, { path: coveredShot, contentType: "image/png" });

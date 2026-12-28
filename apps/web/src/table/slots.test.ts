@@ -1502,10 +1502,11 @@ describe("round result frame geometry and wrap (#226)", () => {
     expect(L.full.card.tiltDeg).not.toBe(0);
   });
 
-  test("W1.3 result frame source derives geometry from RESULT_LAYOUT, uses shared sparkles/card-box contract, green fit and owner copy without clamp; Pool lazy-mounts it and hides the felt green on an empty back-only pool; planted old/clipped/duplicate/hard-coded markup fails", () => {
+  test("W1.3 result frame source derives geometry from RESULT_LAYOUT, uses shared sparkles/card-box contract, green fit and owner copy without clamp; ResultScene mini cards carry data-card-text structure, not a raw Card; Pool lazy-mounts it and hides the felt green on an empty back-only pool; planted old/clipped/duplicate/hard-coded/raw-Card markup fails", () => {
     const source = poolSource();
     const frame = frameSource();
     const scene = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
+    const resultScene = readFileSync(new URL("./ResultScene.tsx", import.meta.url), "utf8");
     const stageSource = readFileSync(new URL("../motion/stage.ts", import.meta.url), "utf8");
     const guardResult = (s: string): string[] => {
       const p: string[] = [];
@@ -1531,6 +1532,24 @@ describe("round result frame geometry and wrap (#226)", () => {
       return p;
     };
     expect(guardResult(frame)).toEqual([]);
+    // #277 T4: ResultScene's two inline mini cards carry [data-card-text] themselves, not a raw full-size Card.
+    const miniCardProblems = (s: string): string[] => {
+      const p: string[] = [];
+      if (/<Card\b/.test(s) || /from "\.\.\/ui\/Card"/.test(s)) p.push("raw Card");
+      if ((s.match(/data-card-text/g) ?? []).length !== 2) p.push("two data-card-text spans");
+      for (const kind of ["green", "red"]) {
+        const at = s.indexOf(`data-kind="${kind}"`);
+        if (at < 0) p.push(`missing ${kind} mini card`);
+        else if (!s.slice(at, s.indexOf("</div>", at)).includes("data-card-text")) p.push(`${kind} mini card text span`);
+      }
+      return p;
+    };
+    expect(miniCardProblems(resultScene)).toEqual([]);
+    const rawCard = `<div data-card data-kind="green" className="bg-card-green"><span>{green}</span></div><Card kind="red" text={red} />`;
+    expect(miniCardProblems(rawCard)).toEqual(expect.arrayContaining(["raw Card", "two data-card-text spans", "green mini card text span", "missing red mini card"]));
+    expect(miniCardProblems(resultScene.replace(/<span data-card-text>\{roundDoc\.green\.text \?\? removed\}<\/span>/, "<span>{roundDoc.green.text ?? removed}</span>"))).toEqual(
+      expect.arrayContaining(["two data-card-text spans", "green mini card text span"]),
+    );
     expect(source).toContain("ResultFrame");
     expect(stageSource).toContain("RESULT_SPARKLES");
     expect(stageSource).not.toContain("const SPARKLES");
@@ -1615,6 +1634,47 @@ describe("short-landscape and compact pitch dock source guard (#206)", () => {
     // Planted control: dropping the Spectating banner's own row lets it overlap the screen and table again.
     const noBannerRule = source.replace(/\[data-table-scene\]\s*>\s*\[data-banner="spectating"\]\s*\{[^}]*\}/s, "");
     expect(problems(noBannerRule)).toContain("short-landscape spectator banner row");
+  });
+});
+
+// #277 cross-step: the deleted 844x390 4 px vs Host console 16 px spacing browser test kept both sides of the contract.
+// The scoped media rule and unscoped-rule ban are above; this guard pins the other side: non-table Screen keeps `p-4 gap-4`
+// (TableContext defaults false), and Host console renders through Screen on its own route outside TableScene.
+describe("non-table Screen spacing and Host console outside the table scene (#277 cross-step)", () => {
+  const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+  const screenClassName = (kit: string): string => /<main\b[\s\S]*?className=\{`([^`]*)`\}/.exec(kit)?.[1] ?? "";
+  const problems = (sources: { kit: string; context: string; hostConsole: string; routes: string }): string[] => {
+    const p: string[] = [];
+    const screen = screenClassName(sources.kit);
+    const tokens = screen.split(/\s+/).filter(Boolean);
+    if (!tokens.includes("p-4")) p.push("non-table Screen p-4");
+    if (!tokens.includes("gap-4")) p.push("non-table Screen gap-4");
+    if (!screen.includes("min-h-dvh")) p.push("non-table Screen min-h-dvh");
+    if (!/useContext\(TableContext\)/.test(sources.kit)) p.push("Screen reads TableContext");
+    if (!/createContext\(false\)/.test(sources.context)) p.push("TableContext defaults non-table");
+    if (!/<Screen id="host-console">/.test(sources.hostConsole)) p.push("HostConsole uses Screen host-console");
+    if (/from "\.\.\/table\/TableScene"|from "\.\.\/ui\/TableContext"|data-table-scene/.test(sources.hostConsole)) p.push("HostConsole outside table scene");
+    const hostRoute = sources.routes.split("\n").find((l) => l.includes('path="/g/:gameId/host"')) ?? "";
+    if (!hostRoute.includes("<HostConsole")) p.push("host console route");
+    if (hostRoute.includes("<TableScene") || /<Game\b/.test(hostRoute)) p.push("host console route outside table scene");
+    return p;
+  };
+  test("non-table Screen keeps p-4 gap-4 and Host console is outside the table scene; planted controls fail", () => {
+    const sources = {
+      kit: read("../ui/kit.tsx"),
+      context: read("../ui/TableContext.ts"),
+      hostConsole: read("../screens/HostConsole.tsx"),
+      routes: read("../app/routes.tsx"),
+    };
+    expect(problems(sources)).toEqual([]);
+    expect(problems({ ...sources, kit: sources.kit.replace("min-h-dvh", "min-h-0").replace("gap-4 p-4", "gap-2 p-2") })).toEqual(
+      expect.arrayContaining(["non-table Screen p-4", "non-table Screen gap-4", "non-table Screen min-h-dvh"]),
+    );
+    expect(problems({ ...sources, context: sources.context.replace("createContext(false)", "createContext(true)") })).toContain("TableContext defaults non-table");
+    expect(problems({ ...sources, hostConsole: sources.hostConsole.replace('<Screen id="host-console">', '<div data-table-scene><Screen id="host-console">') })).toContain("HostConsole outside table scene");
+    const hostLine = sources.routes.split("\n").find((l) => l.includes('path="/g/:gameId/host"'))!;
+    const wrapped = sources.routes.replace(hostLine, '<Route path="/g/:gameId/host"><TableScene><WithGame><HostConsole /></WithGame></TableScene></Route>');
+    expect(problems({ ...sources, routes: wrapped })).toContain("host console route outside table scene");
   });
 });
 
@@ -1784,10 +1844,14 @@ describe("over result scene source guard (#227)", () => {
       }
       if (!/border:\s*3px\s+solid\s+var\(--color-tile-frame\)/.test(text)) q.push("podium border 3px ink");
       if (/#[0-9a-f]{3,8}\b/i.test(text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""))) q.push("raw hex in over css");
+      // #277: the result scene's 16 px column gutter (spacing) lives here, not in a browser computed-padding assertion.
+      const resultScene = /\.result-scene\s*\{([^}]*)\}/.exec(norm)?.[1] ?? "";
+      if (!/padding-inline:\s*1rem\s*;/.test(resultScene)) q.push("result scene gutter padding");
       return q;
     };
     expect(cssProblems(overCss)).toEqual([]);
     expect(cssProblems(overCss.replace(/--color-podium-bronze/g, "--color-seat"))).toContain("bronze podium rule missing");
+    expect(cssProblems(overCss.replace("padding-inline: 1rem;", "padding-inline: 0;"))).toContain("result scene gutter padding");
     // Planted swap control: wiring gold to the silver token and silver to the gold token must fail the exact per-step rules.
     const swapped = overCss.replace(/--color-podium-gold/g, "--color-podium-swap").replace(/--color-podium-silver/g, "--color-podium-gold").replace(/--color-podium-swap/g, "--color-podium-silver");
     expect(cssProblems(swapped)).toEqual(expect.arrayContaining(["gold step uses silver token", "silver step uses gold token"]));

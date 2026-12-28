@@ -423,7 +423,7 @@ describe("HostConsole pitch switch (P5)", () => {
 
 
 // #200 (LLD 7 section 7.5): player rows stack the name and badges above a side-by-side action row, with short visible
-// labels and the full accessible names via aria-label. Layout itself is E-6 in e2e/host-console.spec.ts; these tests
+// labels and the full accessible names via aria-label. Layout itself is E-6 in e2e/host-console-layout.spec.ts; these tests
 // pin the DOM structure, the labels and the source guard (happy-dom does not compute layout).
 describe("HostConsole player rows (#200)", () => {
   // Old/bad class tokens are composed from pieces so Tailwind's scanner does not see dead utility candidates in tests.

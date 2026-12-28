@@ -56,6 +56,16 @@ describe("Card", () => {
     expect(r.className).toContain("outline");
     expect(r.className).toContain("-translate-y-1");
     expect(r.className).toContain("outline-[3px]");
+    expect(r.className).toContain("outline-offset-2");
+    expect(r.className).toContain("outline-focus");
+    // #277 T2: the selected hand/reveal card carries the focus-token outline and offset classes; planted controls
+    // missing either class fail the same predicate.
+    const selectedOutlineProblems = (className: string): string[] => {
+      const tokens = className.split(/\s+/);
+      return ["outline", "outline-[3px]", "outline-offset-2", "outline-focus"].filter((name) => !tokens.includes(name));
+    };
+    expect(selectedOutlineProblems(r.className)).toEqual([]);
+    expect(selectedOutlineProblems("outline outline-[3px] -translate-y-1")).toEqual(["outline-offset-2", "outline-focus"]);
     expect(r.textContent).not.toContain("✓");
     expect(r.textContent).not.toContain("■");
     fireEvent.click(r);
@@ -63,6 +73,8 @@ describe("Card", () => {
     const off = card(render(<Card kind="red" text="Pizza" interactive onSelect={() => {}} />)) as HTMLButtonElement;
     expect(off.getAttribute("aria-checked")).toBe("false");
     expect(off.className).not.toContain("outline-[3px]");
+    expect(off.className).not.toContain("outline-offset-2");
+    expect(off.className).not.toContain("outline-focus");
   });
 
   // #236 C1: the kind glyph and the selection tick read as checkboxes, so no card draws them; the outline, the lift and

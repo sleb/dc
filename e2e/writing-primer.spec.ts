@@ -1,14 +1,13 @@
 import type { Page } from "@playwright/test";
-import { scan } from "./support/a11y";
-import { expect, test } from "./support/fixtures";
+import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 
 // #234 (LLD 7 sections 7.2, 9.1 and 11.2): the writing primer is a bordered panel with a heading, an ordered list of three
 // steps, three green-to-red chip pairs with visible GREEN/RED labels and shapes, and the examples-only note. At 390x844
-// in light and dark the panel and chips fit the viewport with no element or page sideways scroll, and axe is clean.
-// The spec sets its own 390x844 viewport on the Pixel project, matching update-banner.
+// in light and dark the panel and chips fit the viewport with no element or page sideways scroll; axe on the writing
+// scene is owned by table-a11y. The spec sets its own 390x844 viewport on the Pixel project, matching update-banner.
 test.slow();
-test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== "pixel", "the primer spec sets its own 390x844 viewport"));
+test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the primer spec sets its own 390x844 viewport"));
 
 const PHONE = { width: 390, height: 844 };
 const PRIMER = '[data-part="writing-primer"]';
@@ -48,7 +47,7 @@ async function expectChips(page: Page): Promise<void> {
   await expect(primer).toContainText("Examples only. Your round's green cards come from the game.");
 }
 
-test("the writing primer panel and chips fit 390x844 in light and dark with no sideways scroll and pass axe (#234)", async ({ page, device }, testInfo) => {
+test("the writing primer panel and chips fit 390x844 in light and dark with no sideways scroll (#234)", async ({ page, device }, testInfo) => {
   await page.setViewportSize(PHONE);
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -129,5 +128,4 @@ test("the writing primer panel and chips fit 390x844 in light and dark with no s
       delete document.documentElement.dataset["theme"];
     });
   }
-  await scan(page, "writing primer at 390x844");
 });
