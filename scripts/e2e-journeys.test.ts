@@ -167,11 +167,13 @@ test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible();
     const e2e = sectionStarting(lld, "### 11.2 ");
     expect(e2e).toContain("`table-talk-layout` E1 talk trigger");
     for (const name of ["lobby-layout", "host-console-layout", "table-talk-layout"]) expect(e2e).toContain(`- \`${name}\``);
-    expect(e2e).not.toContain("LC2");
     expect(e2e).not.toContain("standingsStrip");
-    expect(bulletLine(e2e, "join")).not.toContain("layout");
-    expect(bulletLine(e2e, "full-game")).not.toContain("Finished");
-    expect(bulletLine(e2e, "host-console")).not.toContain("E-6");
+    expect(bulletLine(e2e, "join")).not.toContain("LC2");
+    expect(bulletLine(e2e, "join")).not.toContain("#233");
+    expect(bulletLine(e2e, "join")).not.toContain("390x844");
+    expect(bulletLine(e2e, "full-game")).not.toContain("standingsStrip");
+    expect(bulletLine(e2e, "full-game")).not.toContain("toHaveText");
+    expect(bulletLine(e2e, "host-console")).not.toContain("44 px");
     expect(bulletLine(e2e, "table-talk")).not.toContain("E1");
     expect(bulletLine(e2e, "table-talk")).not.toContain("compact");
 

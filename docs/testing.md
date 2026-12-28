@@ -114,7 +114,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 
 **Owns.**
 - Geometry: pure tests (`slots.test.ts`, `clearance.test.ts`) for every player count, viewer slot and width.
-- Real CSS: browser specs `table-clearance` (table against header and viewport), `scene-header`, `hand-fold`, `judge-fold`, `writing-layout`, `writing-primer`, `start-screens`, and `table-scene` for the table's own contents.
+- Real CSS: browser specs `lobby-layout`, `host-console-layout`, `table-talk-layout`, `table-clearance` (table against header and viewport), `scene-header`, `hand-fold`, `judge-fold`, `writing-layout`, `writing-primer`, `start-screens`, and `table-scene` for the table's own contents.
 - Component/static rules: design tokens, component classes, computed-style rules and the exact `:focus-visible` ring (`styles/tokens.test.ts`, `styles/focus.test.ts`, `styles/felt-surface.test.ts`, component tests). Browser specs assert outcomes only: geometry, reachability/focus, semantics, animation counts and screenshots.
 
 **Invariants.**
@@ -141,7 +141,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Leaves.** Reduced-motion animation behaviour (4.9).
 
 **Invariants.**
-- AX1. A screen state is scanned once, by `a11y` or `table-a11y`. A feature spec adds a scan only for an explicit allowlisted state a walk cannot reach (an open talk picker/bubble, the transient felt result frame, FINISHED Over, the synthetic avatar-shape gallery), enforced by `scripts/e2e-a11y.test.ts` with exact call-site match/count.
+- AX1. A screen state is scanned once, by `a11y` or `table-a11y`. A feature spec adds a scan only for an explicit allowlisted state a walk cannot reach (an open talk picker/bubble, the transient felt result frame, FINISHED Over, the synthetic avatar-shape gallery), enforced by `scripts/e2e-a11y.test.ts` with exact call-site match/count. An allowlisted feature scan stays in the feature spec that reaches the state, even when that spec is a journey (4.10); keeping it does not make layout, styling or copy a journey claim.
 - AX2. A new screen or scene joins one of the two walks in the same PR.
 
 ### 4.9 Motion
@@ -161,7 +161,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Owns.** `smoke`, `join`, `return`, `membership`, `draft`, `full-game`, `host-console`, `table-talk`.
 
 **Invariants.**
-- J1. A journey asserts that each step arrives and that state reaches the other devices. It does not assert layout, styling, axe or copy.
+- J1. A journey asserts that each step arrives and that state reaches the other devices. It does not assert layout, geometry, styling, screenshots, exact copy or axe except the AX1 allowlisted feature scans (4.8); layout lives in the 4.7 layout specs and copy/structure in 4.6, enforced by `scripts/e2e-journeys.test.ts`.
 - J2. One journey plays to the end of a game. Others start as late as they can.
 - J3. A new feature extends an existing journey unless it adds a new way through the product.
 
@@ -192,6 +192,5 @@ Proposed, not yet met or enforced: the slowest CI shard finishes its tests withi
 Open cleanup work. Remove each line as it is done.
 
 - Table specs build large tables repeatedly through the UI; there is no API seeding helper (TT7, TT8).
-- Journeys `join`, `full-game`, `host-console` and `table-talk` also assert layout or run axe (J1); `join` holds the lobby layout checks, which have no layout spec yet (L4).
 - Screenshots are captured on every run, but CI uploads the report only on failure (TT10). LLD 7 section 11.3 expects them for review.
 - CI shards split by test count, so shard times are uneven (section 5).
