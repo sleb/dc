@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import { createGame, expectPlayers, holdResult, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { expectPlayers, holdResult } from "./support/game";
+import { expectScreen, seedTable } from "./support/seed";
 
 // X1 and X2 (#166; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3, AC1 and AC5): axe on every table scene and layer at N=4 in both
 // schemes, at the pinned reference viewports (Pixel 390x844, desktop 1280x720 every page including `device()` pages), and
@@ -61,26 +62,6 @@ async function checkFocusRing(page: Page, label: string, target: Locator): Promi
   expect(ring.focused, `${label}: focus-visible`).toBe(true);
   expect(ring.style, `${label}: focus ring drawn`).not.toBe("none");
   expect(ring.width, `${label}: focus ring width`).toBeGreaterThan(0);
-}
-
-/** One non-judge plays, optionally with a pitch so judging screens keep the pitch-quote markup in the walk. */
-async function playOne(page: Page, pitch?: string): Promise<void> {
-  await page.locator('[data-screen="hand"] [role="radio"]').first().click();
-  if (pitch !== undefined) await page.getByLabel(/^pitch/i).fill(pitch);
-  await page.getByRole("button", { name: /^Play "/ }).click();
-}
-
-async function writeAll(page: Page): Promise<void> {
-  await expect(page.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
-  for (let i = 1; i <= 10; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
-  }
-  await page.keyboard.press("Tab");
-  await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
-  const finish = page.getByRole("button", { name: "Finish writing" });
-  await expect(finish).toBeEnabled({ timeout: 30_000 });
-  await finish.click();
 }
 
 /** Leave through Me: the one route a person uses. */
@@ -147,19 +128,15 @@ const pollScreen = async (pages: Page[], name: string): Promise<Page> => {
 test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({ page, device }, testInfo) => {
   bothProjects(testInfo, "the table scene walk and target/focus-ring checks run at the pinned 390x844 phone and 1280x720 desktop reference viewports (LLD 7 section 11.3)");
   const viewport = testInfo.project.name === "pixel" ? PHONE : DESKTOP;
-  await page.setViewportSize(viewport);
-  const pinDevice = async (): Promise<Page> => {
-    const p = await device();
-    await p.setViewportSize(viewport);
-    return p;
-  };
-  const [ana, sam, lee] = [await pinDevice(), await pinDevice(), await pinDevice()];
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await joinByCode(lee, game.code, "Lee");
-  const pages = [page, ana, sam, lee];
+  const table = await seedTable(page, device, {
+    seats: 4,
+    target: 2,
+    prepare: (p) => p.setViewportSize(viewport),
+  });
+  const pages = table.pages;
+  const ana = table.pageOf("Ana");
+  const sam = table.pageOf("Sam");
+  const lee = table.pageOf("Lee");
   for (const p of pages) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
 
   // Lobby.
@@ -181,29 +158,31 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await scan(page, "table spectator");
   await checkScene(page, "table spectator");
 
-  // Writing and ready: one writer finishes and waits on screen while the others write.
+  // Writing and ready: the helper finishes one writer (ready) while the others are still writing.
   await scan(ana, "table writing");
   await checkScene(ana, "table writing");
-  await writeAll(ana);
+  await table.controller.write("Ana");
   await expect(ana.locator('[data-screen="ready"]')).toBeVisible({ timeout: 30_000 });
   await scan(ana, "table ready");
-  for (const p of [sam, lee]) await writeAll(p);
+  await table.controller.write("Sam");
+  await table.controller.write("Lee");
 
   // Hand and judge wait: one non-judge plays with a pitch and sits on Submitted while the round is open.
   const judge = await pollScreen(seats, "judgeWait");
   const players = seats.filter((p) => p !== judge); // both non-judges must play for allIn to close the round
   const [first, second] = players;
+  const nameOf = (p: Page): string => table.names.find((name) => table.byName[name] === p) ?? "";
   for (const p of players) await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
   await scan(judge, "table judgeWait");
   await scan(first!, "table hand");
-  await playOne(first!, "A pitched play for the table walk");
+  await table.controller.play(nameOf(first!), { pitch: "A pitched play for the table walk" });
   await expect(first!.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   await scan(first!, "table submitting");
   await checkScene(first!, "table submitting");
 
   // Judging: the second play closes the round; the judge reveals and the other waits on judgingWait. The pitched play
   // keeps the pitch quote markup in both judging scans.
-  await playOne(second!);
+  await table.controller.play(nameOf(second!));
   const revealPage = await pollScreen(seats, "judgeReveal");
   const nonJudge = await pollScreen(seats, "judgingWait");
   await expect(revealPage.locator('[data-screen="judgeReveal"] [data-pitch]')).toHaveCount(1);
@@ -240,20 +219,15 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
   await checkScene(paused, "table pause");
 
   // A late joiner writing covers the pause reason by name, then finishing writing activates them outside the open round
-  // roster: the sit-out screen.
-  const noa = await pinDevice();
-  await noa.goto("/");
-  await noa.getByLabel("Room code").fill(game.code);
-  await noa.getByLabel("Your name").fill("Noa");
-  await noa.getByRole("button", { name: "Join game" }).click();
-  const saveSheet = noa.getByRole("dialog", { name: "Save your personal link" });
-  await saveSheet.getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
-  await expect(noa.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  // roster: the sit-out screen. The helper joins and finishes while no page is open; the page opens on sitOut.
+  await table.join("Noa");
   await expect(paused.locator("[data-pause-banner]")).toContainText("Waiting for Noa to finish writing", { timeout: 30_000 });
   await scan(paused, "table pause covered");
-  await writeAll(noa);
-  const sitting = await pollScreen([noa], "sitOut");
-  await scan(sitting, "table sitOut");
+  await table.controller.write("Noa");
+  const noa = await device();
+  await table.open("Noa", noa);
+  await expectScreen(noa, "sitOut");
+  await scan(noa, "table sitOut");
 
   // Over (#192: the host ends the game here, so ENDED renders the ended result scene; no felt or seat list, ranked list present).
   await page.getByRole("link", { name: "Host console" }).first().click();
@@ -296,17 +270,15 @@ async function expectHostChipClear(page: Page): Promise<void> {
 // recorded in LLD 7 sections 7.1a and 11.3.
 test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the ten-seat densest table sample runs at 390x844 on the phone project; the N=4 table walk owns both-project axe");
-  await page.setViewportSize(PHONE);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const others: Page[] = [];
-  for (let i = 1; i <= 9; i++) {
-    const p = await device();
-    await p.setViewportSize(PHONE);
-    p.setDefaultTimeout(30_000);
-    await joinByCode(p, game.code, `P${i}`);
-    others.push(p);
-  }
+  const table = await seedTable(page, device, {
+    seats: 10,
+    target: 2,
+    prepare: (p) => {
+      p.setDefaultTimeout(30_000);
+      return p.setViewportSize(PHONE);
+    },
+  });
+  const others = table.pages.slice(1);
   for (const p of [page, ...others]) await expect(p.locator(`${SEATS}`)).toHaveCount(10, { timeout: 30_000 });
   await scan(page, "table lobby N=10");
   await checkScene(page, "table lobby N=10");

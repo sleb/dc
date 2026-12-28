@@ -1,5 +1,6 @@
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, joinByCode, personalLink, signInAsHost } from "./support/game";
+import { personalLink } from "./support/game";
+import { seedTable } from "./support/seed";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -7,12 +8,10 @@ const WRITE = '[data-screen="write"]';
 
 test("E2 two devices on one seat converge on a draft, and a reload restores it", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "draft convergence is viewport-neutral; the 390x844 writing layout is owned by writing-layout and writing-primer");
-  await signInAsHost(page);
-  const { code } = await createGame(page, "Maya");
-  const [ana, sam, lee] = [await device(), await device(), await device()];
-  await joinByCode(ana, code, "Ana");
-  await joinByCode(sam, code, "Sam");
-  await joinByCode(lee, code, "Lee");
+  const table = await seedTable(page, device, { seats: 4 });
+  const ana = table.pageOf("Ana");
+  const sam = table.pageOf("Sam");
+  const lee = table.pageOf("Lee");
 
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of [page, ana, sam, lee]) {

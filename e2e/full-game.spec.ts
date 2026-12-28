@@ -1,22 +1,11 @@
 import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, dismissResult, joinByCode, registryEntry, signInAsHost, type Created } from "./support/game";
+import { dismissResult, registryEntry } from "./support/game";
+import { seedTable } from "./support/seed";
 
 test.slow();
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
-
-/** Fill the writing screen at the first round's target: ten red cards (the pack supplies green). */
-async function writeAll(page: Page): Promise<void> {
-  await expect(screen(page, "write")).toBeVisible();
-  for (let i = 1; i <= 10; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
-  }
-  const finish = page.getByRole("button", { name: "Finish writing" });
-  await expect(finish).toBeEnabled({ timeout: 30_000 });
-  await finish.click();
-}
 
 async function isVisible(page: Page, selector: string): Promise<boolean> {
   return page.locator(selector).isVisible().catch(() => false);
@@ -123,50 +112,29 @@ async function playRound(pages: Page[], round: number): Promise<string> {
 // Removed layout/structure/copy owners (TT12): standings band/HUD/strip structure and no summary/tab stop
 // `standings.test.tsx`/`header.test.tsx`; band/trigger geometry `table-scene` V4; finish result scene `scenes`; FINISHED
 // over card/standings/no felt/seats `table-scene`; ENDED over `table-a11y`; "Finished" subtitle `rounds.test.tsx`/`header.test.tsx`.
-test("three players play a full game from the lobby to FINISHED", async ({ page, device }, testInfo) => {
+test("three players play a full game from a seeded first round to FINISHED", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the full-game journey is viewport-neutral; table and result-scene geometry is owned by table-scene and scenes, and result-toast geometry by a11y");
-  await signInAsHost(page);
-  let created!: Created;
-  await test.step("create and join", async () => {
-    created = await createGame(page, "Maya", { target: 2 });
-    const ana = await device();
-    const sam = await device();
-    await joinByCode(ana, created.code, "Ana");
-    await joinByCode(sam, created.code, "Sam");
-    const pages = [page, ana, sam];
-    await test.step("start and write", async () => {
-      await page.getByRole("button", { name: "Start game" }).click();
-      for (const p of pages) await writeAll(p);
-      for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible();
-    });
-
-    const judges: string[] = [];
-    for (let round = 1; round <= 6; round++) {
-      if (await atOver(page)) break;
-      judges.push(await playRound(pages, round));
-      if (await atOver(page)) break;
-    }
-
-    for (const p of pages) await expect(screen(p, "over")).toBeVisible();
-    expect(judges.length).toBeGreaterThanOrEqual(2);
-    for (let i = 1; i < judges.length; i++) expect(judges[i]).not.toBe(judges[i - 1]); // the judge rotates every round
-    expect(new Set(judges).size).toBeGreaterThan(1);
-  });
+  const table = await seedTable(page, device, { seats: 3, target: 2, phase: "hand" });
+  const pages = table.pages;
+  const judges: string[] = [];
+  for (let round = 1; round <= 6; round++) {
+    if (await atOver(page)) break;
+    judges.push(await playRound(pages, round));
+    if (await atOver(page)) break;
+  }
+  for (const p of pages) await expect(screen(p, "over")).toBeVisible();
+  expect(judges.length).toBeGreaterThanOrEqual(2);
+  for (let i = 1; i < judges.length; i++) expect(judges[i]).not.toBe(judges[i - 1]); // the judge rotates every round
+  expect(new Set(judges).size).toBeGreaterThan(1);
 });
 
 // #191 (LLD 7 sections 7.1 and 11.2): a loaded result toast dismisses itself after 3 s through the Dismiss path, so a
 // reload does not replay it. No hover, focus, click or dismiss helper touches the toast before it expires naturally.
 test("the result toast auto-dismisses after 3 s and does not replay after reload", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the 3 s toast lifetime is viewport-neutral; result-toast geometry at both widths is owned by a11y");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const ana = await device();
-  const sam = await device();
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  const pages = [page, ana, sam];
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeAll(p);
+  const table = await seedTable(page, device, { seats: 3, target: 2, phase: "hand" });
+  const game = table.game;
+  const pages = table.pages;
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
   let plays = 0;
   for (const p of pages) {
