@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, dismissResult, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
+import { dismissResult, openHostConsole } from "./support/game";
+import { seedTable } from "./support/seed";
 
 // MO23 to MO25 (#165; LLD 7 section 7.1a, Scenes lobby, pause, departure, spectator and over): the remaining table scenes in a
 // real browser at 390x844. Written, typechecked and linted here; they run at the batch PR's slice gate, because they need the
@@ -36,26 +37,23 @@ async function leaveGame(page: Page): Promise<void> {
   await expect(page.locator('[data-screen="me"]')).toBeHidden({ timeout: 30_000 });
 }
 
-/** Three players started and writing, at 390x844, all on a round screen. */
-async function playingRound(pages: Page[]): Promise<{ gameId: string; code: string }> {
-  for (const p of pages) await p.setViewportSize(PHONE);
-  const [host, ana, sam] = pages as [Page, Page, Page];
-  await signInAsHost(host);
-  const game = await createGame(host, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await host.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  return { gameId: game.gameId, code: game.code };
+/** Three players in a seeded round 1 hand/judgeWait, at 390x844, all on a round screen. */
+async function playingRound(page: Page, device: () => Promise<Page>) {
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "hand",
+    prepare: (p) => p.setViewportSize(PHONE),
+  });
+  for (const p of table.pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
+  return { gameId: table.game.gameId, code: table.game.code, table, pages: table.pages, ana: table.pageOf("Ana"), sam: table.pageOf("Sam") };
 }
 
 // MO23: a leaver mid-round. The seat greys in place at the slot it held, keeps its name and its position, the departure layer is
 // active, the #126 notice names them, and nothing flies toward a seat.
 test("MO23 a leaver's seat greys in place and the notice names them at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "playingRound pins every page to the phone viewport at 390x844");
-  const [ana, sam] = [await device(), await device()];
-  await playingRound([page, ana, sam]);
+  const { ana } = await playingRound(page, device);
   const before = await seatBoxes(page);
   expect(before).toHaveLength(3);
   const anaSlot = await page.locator(SEATS).filter({ hasText: "Ana" }).getAttribute("data-slot");
@@ -83,8 +81,7 @@ test("MO23 a leaver's seat greys in place and the notice names them at 390x844",
 // plays the new view's plan.
 test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "playingRound pins every page to the phone viewport at 390x844");
-  const [ana, sam] = [await device(), await device()];
-  const { code } = await playingRound([page, ana, sam]);
+  const { sam, table } = await playingRound(page, device);
   const before = await seatBoxes(page);
 
   await leaveGame(sam);
@@ -104,19 +101,12 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
   await settled(page);
   expect(rounded(await seatBoxes(page))).toEqual(rounded(before));
 
-  // A fourth player joins and writes: the game picks up and the table undims. A mid-game joiner lands on the write screen
-  // (sit-out/writing for the next round), never the lobby, so `joinByCode`'s lobby wait does not apply here.
-  const noa = await device();
-  await noa.setViewportSize(PHONE);
-  await noa.goto("/");
-  await noa.getByLabel("Room code").fill(code);
-  await noa.getByLabel("Your name").fill("Noa");
-  await noa.getByRole("button", { name: "Join game" }).click();
-  // The one-time save sheet opens after the join; wait for Continue rather than reading isVisible straight away, or the open
-  // dialog blocks the write screen's own buttons.
-  await noa.getByRole("dialog", { name: "Save your personal link" }).getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
+  // A fourth player joins through the helper (real joinGame callable + rejoin link) and writes: the game picks up and the
+  // table undims. A mid-game joiner lands on the write screen (sit-out/writing for the next round), never the lobby.
+  await table.join("Noa");
+  const noa = await table.open("Noa");
   await expect(noa.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
-  await writeCards(noa);
+  await table.controller.write("Noa");
   await expect(page.locator("[data-layer='pause']")).toHaveAttribute("data-active", "false", { timeout: 30_000 });
   await expect.poll(() => opacity(page, "[data-felt-surface]")).toBe(1);
   await expect.poll(() => opacity(page, `${SEATS} [data-avatar-fade]`)).toBe(1);
@@ -129,9 +119,15 @@ test("MO24 a pause dims the felt and avatars and a resume clears it at 390x844",
 // has no winner line or winning card.
 test("MO25 the finish renders the result scene and ENDED has no winner", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "playingRound pins every page to the phone viewport at 390x844");
-  const [ana, sam] = [await device(), await device()];
-  const pages = [page, ana, sam];
-  await playingRound(pages);
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "finished",
+    prepare: (p) => p.setViewportSize(PHONE),
+  });
+  const pages = table.pages;
+  const ana = table.pageOf("Ana");
+  const sam = table.pageOf("Sam");
   // The over screen rides the lazy Sheets chunk behind the Loading screen: let that flash settle before reading the screen once.
   const over = async (p: Page): Promise<boolean> => {
     await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
@@ -232,8 +228,7 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
   bothProjects(testInfo, "the pause banner layout and screenshots are measured at 390x844 on the phone project and 1280x800 on the desktop project; wrap and screenshot framing differ by width");
   test.setTimeout(300_000);
   const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
-  const [ana, sam] = [await device(), await device()];
-  const { gameId, code } = await playingRound([page, ana, sam]);
+  const { gameId, code, sam, table } = await playingRound(page, device);
   await page.setViewportSize(size);
   await leaveGame(sam);
   const paused = page.locator('[data-screen="paused"]');
@@ -303,13 +298,8 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
   await testInfo.attach(`pause banner at ${size.width}x${size.height}`, { path: countShot, contentType: "image/png" });
 
   // A late joiner writing covers `needed`: the banner waits for them by name, drops the count line and has no Share invite.
-  const noa = await device();
-  await noa.setViewportSize(PHONE);
-  await noa.goto("/");
-  await noa.getByLabel("Room code").fill(code);
-  await noa.getByLabel("Your name").fill("Noa");
-  await noa.getByRole("button", { name: "Join game" }).click();
-  await noa.getByRole("dialog", { name: "Save your personal link" }).getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
+  await table.join("Noa");
+  const noa = await table.open("Noa");
   await expect(noa.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
   await expect(banner).toContainText("Waiting for Noa to finish writing", { timeout: 30_000 });
   await expect(banner.locator("p strong")).toHaveText("Waiting for Noa to finish writing");

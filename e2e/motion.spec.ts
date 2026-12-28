@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, joinByCode, signInAsHost, writeCards } from "./support/game";
+import { expectScreen, seedTable } from "./support/seed";
 
 // MO19 and MO20 (#163; LLD 7 section 7.1a, Transitions): the round start on three phones. Each page that lands on the hand sees
 // seven deal flights and one green flip; the judge's page sees the flip and no flights; afterwards nothing is left running. Under
@@ -77,14 +77,24 @@ async function expectQuiet(page: Page, reduced: boolean): Promise<void> {
   else await expect.poll(async () => (await animationCounts(page)).avatar, { timeout: 10_000 }).toBeGreaterThan(0);
 }
 
-async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
-  const pages = [host, ana, sam];
-  await signInAsHost(host);
-  const game = await createGame(host, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await host.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
+async function roundStart(page: Page, device: () => Promise<Page>, reduced: boolean) {
+  const names = ["Maya", "Ana", "Sam"];
+  const table = await seedTable(page, device, {
+    names,
+    target: 2,
+    phase: "writing",
+    finish: names.slice(0, -1),
+    drafts: [names[names.length - 1]!],
+    prepare: async (p) => {
+      await arm(p, reduced);
+    },
+  });
+  for (const name of names.slice(0, -1)) await expectScreen(table.pageOf(name), "ready");
+  await expectScreen(table.pageOf(names[names.length - 1]!), "write");
+  // The last finishWriting is the emulator advance while every page is open at the prior phase, so the round-start motion
+  // is a real transition rather than an initial mount.
+  await table.controller.finishWriting(names[names.length - 1]!);
+  const pages = table.pages;
   const landing = '[data-screen="hand"], [data-screen="judgeWait"]';
   for (const p of pages) await expect(p.locator(landing)).toBeVisible({ timeout: 30_000 });
   for (const p of pages) {
@@ -110,16 +120,12 @@ async function roundStart(host: Page, ana: Page, sam: Page, reduced: boolean) {
 
 test("MO19 the round start deals seven cards per player and flips the green card once", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "motion counts are viewport-neutral; the 390x844 deal geometry is owned by #199/#231");
-  const [ana, sam] = [await device(), await device()];
-  for (const p of [page, ana, sam]) await arm(p, false);
-  await roundStart(page, ana, sam, false);
+  await roundStart(page, device, false);
 });
 
 test("MO20 reduced motion shows the same end state with no flight and no flip", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "reduced-motion end state is viewport-neutral; the 390x844 judging geometry is owned by MO22");
-  const [ana, sam] = [await device(), await device()];
-  for (const p of [page, ana, sam]) await arm(p, true);
-  await roundStart(page, ana, sam, true);
+  await roundStart(page, device, true);
 });
 
 // #199/#231 (LLD 7 section 7.1a, Transitions Deal; mockup review finding): a deal flight starts as the 24x36 borderless
@@ -188,20 +194,23 @@ const dealBoxNear = (a: DealBox, b: DealBox, tol = 2): boolean => (["left", "top
 
 test("#199/#231 deal flights start as 24x36 pool-card backs inside the measured deck box and grow to the hand card at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
-  const [ana, sam] = [await device(), await device()];
-  const pages = [page, ana, sam];
-  for (const p of pages) {
-    await p.setViewportSize(PHONE);
-    await p.addInitScript(DEAL_RECORDER);
-    await arm(p, false);
-  }
-  const [host, a, s] = pages as [Page, Page, Page];
-  await signInAsHost(host);
-  const game = await createGame(host, "Maya", { target: 2 });
-  await joinByCode(a, game.code, "Ana");
-  await joinByCode(s, game.code, "Sam");
-  await host.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
+  const names = ["Maya", "Ana", "Sam"];
+  const table = await seedTable(page, device, {
+    names,
+    target: 2,
+    phase: "writing",
+    finish: names.slice(0, -1),
+    drafts: [names[names.length - 1]!],
+    prepare: async (p) => {
+      await p.setViewportSize(PHONE);
+      await p.addInitScript(DEAL_RECORDER);
+      await arm(p, false);
+    },
+  });
+  for (const name of names.slice(0, -1)) await expectScreen(table.pageOf(name), "ready");
+  await expectScreen(table.pageOf(names[names.length - 1]!), "write");
+  await table.controller.finishWriting(names[names.length - 1]!);
+  const pages = table.pages;
   const landing = '[data-screen="hand"], [data-screen="judgeWait"]';
   await Promise.all(pages.map((p) => expect(p.locator(landing)).toBeVisible({ timeout: 30_000 })));
   let hand: Page | undefined;
@@ -288,19 +297,17 @@ const reset = (page: Page): Promise<void> => page.evaluate(() => {
   (window as unknown as { __motion: Counts }).__motion = { deal: 0, flip: 0, pool: 0, reveal: 0, bad: 0, toss: 0, tossSeats: [], waapi: 0, burst: 0, burstBad: 0 };
 });
 
-async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
-  for (const p of pages) {
-    await p.setViewportSize(PHONE);
-    await arm(p, reduced);
-  }
-  const [host, ana, sam, lee] = pages as [Page, Page, Page, Page];
-  await signInAsHost(host);
-  const game = await createGame(host, NAMES[0]!, { target: 2 });
-  await joinByCode(ana, game.code, NAMES[1]!);
-  await joinByCode(sam, game.code, NAMES[2]!);
-  await joinByCode(lee, game.code, NAMES[3]!);
-  await host.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
+async function judgedRound(page: Page, device: () => Promise<Page>, reduced: boolean): Promise<void> {
+  const table = await seedTable(page, device, {
+    names: [...NAMES],
+    target: 2,
+    phase: "hand",
+    prepare: async (p) => {
+      await p.setViewportSize(PHONE);
+      await arm(p, reduced);
+    },
+  });
+  const pages = table.pages;
   for (const p of pages) {
     await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
     await reset(p);
@@ -452,10 +459,10 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
 
 test("MO21 a play flies to the pool, the judge's reveal flips face up and the pick lands at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "judgedRound pins every page to 390x844");
-  await judgedRound([page, await device(), await device(), await device()], false);
+  await judgedRound(page, device, false);
 });
 
 test("MO22 reduced motion: the same judging end state with no flight or flip at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "judgedRound pins every page to 390x844");
-  await judgedRound([page, await device(), await device(), await device()], true);
+  await judgedRound(page, device, true);
 });

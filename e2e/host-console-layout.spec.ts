@@ -1,6 +1,7 @@
 import { TEXT_LIMITS } from "@dc/contracts";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { HOST_CONSOLE, createGame, joinByCode, openHostConsole, signInAsHost } from "./support/game";
+import { HOST_CONSOLE, openHostConsole } from "./support/game";
+import { seedTable } from "./support/seed";
 
 // E-6 (#200/#277; LLD 7 section 7.5), Pixel 390x844: each player name up to TEXT_LIMITS.name (a 24-code-point mixed-case
 // Latin name plus a short one) renders on one line without clipping or overflow, its action buttons sit side by side in a
@@ -17,14 +18,12 @@ test("E-6 host console player rows stack names above 44 px side-by-side actions 
   const hostName = "Maya";
   const shortName = "Ana";
   const longName = "AlexandriaMontgomeryLeeX";
-  await page.setViewportSize(viewport);
   expect([...longName]).toHaveLength(TEXT_LIMITS.name);
-  await signInAsHost(page);
-  const game = await createGame(page, hostName);
-  const ana = await device();
-  const long = await device();
-  await joinByCode(ana, game.code, shortName);
-  await joinByCode(long, game.code, longName);
+  await seedTable(page, device, {
+    names: [hostName, shortName, longName],
+    open: [hostName],
+    prepare: (p) => p.setViewportSize(viewport),
+  });
   await openHostConsole(page);
   await expect(page.locator(HOST_CONSOLE)).toBeVisible();
 

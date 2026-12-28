@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { expectPlayers } from "./support/game";
 import { seedTable } from "./support/seed";
@@ -31,7 +32,7 @@ const SCREEN_RECORDER = `(() => {
   scanDocument();
 })();`;
 
-const screens = (page: import("@playwright/test").Page): Promise<string[]> =>
+const screens = (page: Page): Promise<string[]> =>
   page.evaluate(() => [...((window as unknown as { __screens?: string[] }).__screens ?? [])]);
 
 test("the seeding helper reaches a four-seat round 1 hand/judgeWait without rendering invite or write", async ({ page, device }, testInfo) => {
