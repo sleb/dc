@@ -1502,10 +1502,11 @@ describe("round result frame geometry and wrap (#226)", () => {
     expect(L.full.card.tiltDeg).not.toBe(0);
   });
 
-  test("W1.3 result frame source derives geometry from RESULT_LAYOUT, uses shared sparkles/card-box contract, green fit and owner copy without clamp; Pool lazy-mounts it and hides the felt green on an empty back-only pool; planted old/clipped/duplicate/hard-coded markup fails", () => {
+  test("W1.3 result frame source derives geometry from RESULT_LAYOUT, uses shared sparkles/card-box contract, green fit and owner copy without clamp; ResultScene mini cards carry data-card-text structure, not a raw Card; Pool lazy-mounts it and hides the felt green on an empty back-only pool; planted old/clipped/duplicate/hard-coded/raw-Card markup fails", () => {
     const source = poolSource();
     const frame = frameSource();
     const scene = readFileSync(new URL("./TableScene.tsx", import.meta.url), "utf8");
+    const resultScene = readFileSync(new URL("./ResultScene.tsx", import.meta.url), "utf8");
     const stageSource = readFileSync(new URL("../motion/stage.ts", import.meta.url), "utf8");
     const guardResult = (s: string): string[] => {
       const p: string[] = [];
@@ -1531,6 +1532,24 @@ describe("round result frame geometry and wrap (#226)", () => {
       return p;
     };
     expect(guardResult(frame)).toEqual([]);
+    // #277 T4: ResultScene's two inline mini cards carry [data-card-text] themselves, not a raw full-size Card.
+    const miniCardProblems = (s: string): string[] => {
+      const p: string[] = [];
+      if (/<Card\b/.test(s) || /from "\.\.\/ui\/Card"/.test(s)) p.push("raw Card");
+      if ((s.match(/data-card-text/g) ?? []).length !== 2) p.push("two data-card-text spans");
+      for (const kind of ["green", "red"]) {
+        const at = s.indexOf(`data-kind="${kind}"`);
+        if (at < 0) p.push(`missing ${kind} mini card`);
+        else if (!s.slice(at, s.indexOf("</div>", at)).includes("data-card-text")) p.push(`${kind} mini card text span`);
+      }
+      return p;
+    };
+    expect(miniCardProblems(resultScene)).toEqual([]);
+    const rawCard = `<div data-card data-kind="green" className="bg-card-green"><span>{green}</span></div><Card kind="red" text={red} />`;
+    expect(miniCardProblems(rawCard)).toEqual(expect.arrayContaining(["raw Card", "two data-card-text spans", "green mini card text span", "missing red mini card"]));
+    expect(miniCardProblems(resultScene.replace(/<span data-card-text>\{roundDoc\.green\.text \?\? removed\}<\/span>/, "<span>{roundDoc.green.text ?? removed}</span>"))).toEqual(
+      expect.arrayContaining(["two data-card-text spans", "green mini card text span"]),
+    );
     expect(source).toContain("ResultFrame");
     expect(stageSource).toContain("RESULT_SPARKLES");
     expect(stageSource).not.toContain("const SPARKLES");
