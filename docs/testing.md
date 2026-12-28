@@ -130,8 +130,8 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 
 | Concern | Owner |
 |---|---|
-| Automated scan and contrast, light and dark, non-table screens | `a11y` |
-| The same for table scenes, plus target sizes and focus rings on them | `table-a11y` |
+| Automated scan and contrast, light and dark, non-table screens, both projects | `a11y` |
+| The same for table scenes and layers, both projects, plus target sizes and focus rings on them; ten-seat sample pixel-only | `table-a11y` |
 | A whole round by keyboard | `keyboard` |
 | Roles, names, live regions, focus moves | component tests |
 | What is actually heard, zoom, touch exploration | manual script |
@@ -139,7 +139,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Leaves.** Reduced-motion animation behaviour (4.9).
 
 **Invariants.**
-- AX1. A screen state is scanned once, by `a11y` or `table-a11y`. A feature spec adds a scan only for a state they do not reach (an open picker, a transient panel).
+- AX1. A screen state is scanned once, by `a11y` or `table-a11y`. A feature spec adds a scan only for an explicit allowlisted state a walk cannot reach (an open talk picker/bubble, the transient felt result frame, FINISHED Over, the synthetic avatar-shape gallery), enforced by `scripts/e2e-a11y.test.ts` with exact call-site match/count.
 - AX2. A new screen or scene joins one of the two walks in the same PR.
 
 ### 4.9 Motion
@@ -189,7 +189,6 @@ Proposed, not yet met or enforced: the slowest CI shard finishes its tests withi
 
 Open cleanup work. Remove each line as it is done.
 
-- `a11y` and `table-a11y` walk overlapping screens, and feature specs scan again (AX1).
 - Table specs build large tables repeatedly through the UI; there is no API seeding helper (TT7, TT8).
 - Some browser assertions check class names, computed styling or native dialog behaviour (TT3, TT4).
 - Journeys `join`, `full-game`, `host-console` and `table-talk` also assert layout or run axe (J1); `join` holds the lobby layout checks, which have no layout spec yet (L4).
