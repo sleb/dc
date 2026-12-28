@@ -51,6 +51,7 @@ describe("bun run test runs its files in parallel, slowest first", () => {
     for (const f of [
       "scripts/test-parallel.test.ts",
       "scripts/e2e-projects.test.ts",
+      "scripts/e2e-a11y.test.ts",
       "scripts/skills.test.ts",
       "scripts/firestore-indexes.test.ts",
       "scripts/ci-policy.test.ts",
