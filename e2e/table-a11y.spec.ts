@@ -44,17 +44,20 @@ async function checkScene(page: Page, label: string): Promise<void> {
   expect(short, `${label}: targets under 44x44`).toEqual([]);
 }
 
-/** The keyboard focus ring is the stylesheet's 3 px outline, not a colour-only signal. `:focus-visible` is asserted too:
- *  a selected card already carries a 3 px outline, so the width alone would pass with no focus on it. The Tab-then-focus
- *  step leans on Chromium's modality heuristic, which is what a keyboard user produces anyway. */
+/** The keyboard focus draws a focus-visible ring, not a colour-only signal. `:focus-visible` is asserted too: a selected
+ *  card already carries an outline, so a drawn ring alone would pass with no focus on it. The exact 3 px solid focus
+ *  rule is owned by `styles/focus.test.ts`. The Tab-then-focus step leans on Chromium's modality heuristic, which is what
+ *  a keyboard user produces anyway. */
 async function checkFocusRing(page: Page, label: string, target: Locator): Promise<void> {
   await page.keyboard.press("Tab");
   await target.focus();
   const ring = await target.evaluate((el) => {
     const style = getComputedStyle(el);
-    return { width: style.outlineWidth, style: style.outlineStyle, focused: el.matches(":focus-visible") };
+    return { width: Number.parseFloat(style.outlineWidth), style: style.outlineStyle, focused: el.matches(":focus-visible") };
   });
-  expect([label, ring.focused, ring.width, ring.style]).toEqual([label, true, "3px", "solid"]);
+  expect(ring.focused, `${label}: focus-visible`).toBe(true);
+  expect(ring.style, `${label}: focus ring drawn`).not.toBe("none");
+  expect(ring.width, `${label}: focus ring width`).toBeGreaterThan(0);
 }
 
 /** One non-judge plays, optionally with a pitch so judging screens keep the pitch-quote markup in the walk. */
@@ -87,42 +90,44 @@ async function leaveGame(page: Page): Promise<void> {
 
 const visible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
 
-/** #194 (6.9 ruling 1): a pause dims only the felt surface; the seat list and captions keep opacity 1, and the green card
- *  and the pool (with any card in it) keep opacity 1 whenever rendered. The N=10 WRITING pause has `round: null`, so no
- *  green card is drawn there; it is asserted only when present. Covers both densities through MO24 (full) and X1/X2. */
+/** #194 (6.9 ruling 1): a pause dims only the felt surface (relative outcome: opacity < 1; the exact 0.5 dim is owned by
+ *  `TableScene.test.tsx`/`Seat.test.tsx` and the paused contrast by `tokens.test.tsx`); the seat list and captions keep
+ *  opacity 1, and the green card and the pool (with any card in it) keep opacity 1 whenever rendered. The N=10 WRITING
+ *  pause has `round: null`, so no green card is drawn there; it is asserted only when present. Covers both densities
+ *  through MO24 (full) and X1/X2. */
 async function expectPauseDimsOnlyFelt(page: Page): Promise<void> {
   const read = await page.evaluate(() => {
-    const opacityOf = (selector: string): string | null => {
+    const opacityOf = (selector: string): number | null => {
       const el = document.querySelector<HTMLElement>(selector);
-      return el === null ? null : getComputedStyle(el).opacity;
+      return el === null ? null : Number.parseFloat(getComputedStyle(el).opacity);
     };
-    const poolChildren = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] *")].map((el) => getComputedStyle(el).opacity);
+    const poolChildren = [...document.querySelectorAll<HTMLElement>("[data-area='pool'] *")].map((el) => Number.parseFloat(getComputedStyle(el).opacity));
     return {
       feltSurface: opacityOf("[data-felt-surface]"),
       greenCard: opacityOf("[data-felt-green]"),
       greenText: opacityOf("[data-felt-green] span"),
       pool: opacityOf("[data-area='pool']"),
-      poolChildrenOne: poolChildren.every((o) => o === "1"),
+      poolChildrenOne: poolChildren.every((o) => o === 1),
       seatList: opacityOf("[data-seat-list]"),
       caption: opacityOf("[data-seat-list] [data-caption]"),
     };
   });
+  expect(read.feltSurface, "felt surface dimmed").not.toBeNull();
+  expect(read.feltSurface!, "felt surface dimmed").toBeLessThan(1);
   expect({
-    feltSurface: read.feltSurface,
     pool: read.pool,
     poolChildrenOne: read.poolChildrenOne,
     seatList: read.seatList,
     caption: read.caption,
   }).toEqual({
-    feltSurface: "0.5",
-    pool: "1",
+    pool: 1,
     poolChildrenOne: true,
-    seatList: "1",
-    caption: "1",
+    seatList: 1,
+    caption: 1,
   });
   expect(read.greenCard === null, "green card and its text span render together").toBe(read.greenText === null);
-  if (read.greenCard !== null) expect(read.greenCard, "green card keeps full opacity").toBe("1");
-  if (read.greenText !== null) expect(read.greenText, "green text keeps full opacity").toBe("1");
+  if (read.greenCard !== null) expect(read.greenCard, "green card keeps full opacity").toBe(1);
+  if (read.greenText !== null) expect(read.greenText, "green text keeps full opacity").toBe(1);
 }
 const pollScreen = async (pages: Page[], name: string): Promise<Page> => {
   let found: Page | undefined;
