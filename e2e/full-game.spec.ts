@@ -86,26 +86,12 @@ async function waitForRoundScreen(page: Page): Promise<string> {
   return found!;
 }
 
-/** S9 (#142, #159, #171; #207): the live header is the standings band before `main`, its visible HUD the only visible copy (the accessible line stays sr-only): no Scores disclosure, no list, no tab stop. */
-async function standingsStrip(page: Page): Promise<void> {
-  const block = page.locator("[data-standings]");
-  await expect(block).toHaveCount(1);
-  await expect(block.locator("[data-standings-hud]")).toBeVisible();
-  await expect(block.locator("[data-standings-hud] [data-standings-slot]")).toHaveCount(3);
-  await expect(block.locator("[data-standings-strip]")).toHaveCount(1);
-  await expect(block.locator("summary, details, [data-scores], [data-standings-played]")).toHaveCount(0);
-  const main = page.locator("main").first();
-  expect(await main.evaluate((el, s) => Boolean(s!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), await block.elementHandle()), "the strip precedes main").toBe(true);
-  expect(await block.locator("a[href], button, input, [tabindex]").count(), "no tab stop in the strip").toBe(0);
-}
-
 async function playRound(pages: Page[], round: number): Promise<string> {
   let plays = 0;
   for (const p of pages) {
     const state = await waitForRoundScreen(p);
     const shown = await screen(p, state).getAttribute("data-round");
     if (shown !== String(round)) throw new Error(`round ${round}: ${state} shows data-round=${shown ?? "missing"}`);
-    if (state === "hand" && round === 1) await standingsStrip(p);
     if (state !== "hand") continue;
     await screen(p, "hand").locator('[role="radio"]').first().click();
     await p.getByRole("button", { name: /^Play "/ }).click();
@@ -132,7 +118,11 @@ async function playRound(pages: Page[], round: number): Promise<string> {
   return name;
 }
 
-// E3 (LLD 7 section 11.2): three players, writing, start, at least two judged rounds and the Over screen.
+// E3 (LLD 7 section 11.2): three players, writing, start, at least two judged rounds and the Over screen. The journey
+// asserts step arrival, round `data-round`, exactly the non-judges played, judge rotation and Over arrival only.
+// Removed layout/structure/copy owners (TT12): standings band/HUD/strip structure and no summary/tab stop
+// `standings.test.tsx`/`header.test.tsx`; band/trigger geometry `table-scene` V4; finish result scene `scenes`; FINISHED
+// over card/standings/no felt/seats `table-scene`; ENDED over `table-a11y`; "Finished" subtitle `rounds.test.tsx`/`header.test.tsx`.
 test("three players play a full game from the lobby to FINISHED", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the full-game journey is viewport-neutral; table and result-scene geometry is owned by table-scene and scenes, and result-toast geometry by a11y");
   await signInAsHost(page);
@@ -157,18 +147,7 @@ test("three players play a full game from the lobby to FINISHED", async ({ page,
       if (await atOver(page)) break;
     }
 
-    for (const p of pages) {
-      await expect(screen(p, "over")).toBeVisible();
-      await expect(p.locator("[data-scene-bar] [data-scene-subtitle]")).toHaveText("Finished");
-      // #192: header is strip-only; the ranked final standings and winning card are in the in-scene result presentation.
-      await expect(p.locator("[data-standings] [data-scores]")).toHaveCount(0);
-      await expect(p.locator("[data-standings] summary")).toHaveCount(0);
-      const result = p.locator('[data-result-scene][data-phase="finished"]');
-      await expect(result).toBeVisible();
-      await expect(result.getByRole("list", { name: "Final standings" })).toBeVisible();
-      await expect(result.locator("[data-result-card]")).toBeVisible();
-      await expect(p.locator("[data-felt], [data-seat-list]")).toHaveCount(0);
-    }
+    for (const p of pages) await expect(screen(p, "over")).toBeVisible();
     expect(judges.length).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < judges.length; i++) expect(judges[i]).not.toBe(judges[i - 1]); // the judge rotates every round
     expect(new Set(judges).size).toBeGreaterThan(1);
