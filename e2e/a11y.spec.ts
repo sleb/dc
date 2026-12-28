@@ -6,9 +6,13 @@ import {
 } from "./support/game";
 
 // X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable non-table screen in the section 7.2 inventory, in both
-// schemes, at the project's viewport. Table scenes and layers are owned by `e2e/table-a11y.spec.ts`. The two unreachable
-// screens ("Update required" and "Update needed") are named in the plan.
+// schemes, at the pinned reference viewports: Pixel 390x844 and desktop 1280x720 (every page, including `device()` pages).
+// Table scenes and layers are owned by `e2e/table-a11y.spec.ts`. The two unreachable screens ("Update required" and
+// "Update needed") are named in the plan.
 test.slow();
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 720 };
 
 const screen = (page: Page, name: string) => page.locator(`[data-screen="${name}"]`);
 const visible = (page: Page, selector: string) => page.locator(selector).isVisible().catch(() => false);
@@ -39,7 +43,14 @@ async function pollScreen(pages: Page[], name: string): Promise<Page> {
 }
 
 test("every reachable non-table screen passes axe in both schemes", async ({ page, device }, testInfo) => {
-  bothProjects(testInfo, "the non-table axe screen walk and result-toast geometry cover both the phone and desktop project viewports (LLD 7 section 11.3)");
+  bothProjects(testInfo, "the non-table axe screen walk and result-toast geometry cover the pinned 390x844 phone and 1280x720 desktop reference viewports (LLD 7 section 11.3)");
+  const viewport = testInfo.project.name === "pixel" ? PHONE : DESKTOP;
+  await page.setViewportSize(viewport);
+  const pinDevice = async (): Promise<Page> => {
+    const p = await device();
+    await p.setViewportSize(viewport);
+    return p;
+  };
   await page.goto("/");
   await scan(page, "home");
   await page.goto("/games");
@@ -55,7 +66,7 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
   await scan(page, "host-home");
   const game = await createGame(page, "Maya", { target: 2 });
 
-  const [ana, sam, lee] = [await device(), await device(), await device()];
+  const [ana, sam, lee] = [await pinDevice(), await pinDevice(), await pinDevice()];
   await ana.goto(game.invite);
   await scan(ana, "invite");
   await joinByLink(ana, game.invite, "Ana");
@@ -115,7 +126,7 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
   await reveal.locator('[role="radio"]').first().click();
   await reveal.getByRole("button", { name: /^Pick "/ }).click();
   // The geometry needs the next-round screen that has a confirm bar (a hand), so the bar is measured rather than skipped
-  // (#115 review 4821445446).
+  // (#115 review 4821445446); all pages are pinned to the reference viewport (390x844 Pixel, 1280x720 desktop).
   let resultPage: Page | undefined;
   await expect.poll(async () => {
     for (const p of players) {
@@ -126,7 +137,7 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
   // Focus inside pauses the 3 s auto-dismiss (#191) while the geometry rounds run.
   await holdResult(resultPage!);
 
-  // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths, in both themes. It must
+  // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast at both pinned reference widths, in both themes. It must
   // not move the screen it covers, nor cover the confirm bar or the green line. Dismissing must leave the screen's box
   // exactly as it was, which is what "no layout shift" means for a fixed overlay. Each scheme is set in the loop below to
   // measure both.
@@ -156,7 +167,7 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
       const toastBox = await result.boundingBox();
       expect(toastBox, `toast (${scheme})`).not.toBeNull();
       // #237: the toast rides above the whole sticky confirm region (dock plus Play), not only the Play bar: its bottom edge
-      // clears the region's top at this scroll (the 136 px region puts it 214 px above, 473..687 at 412x839).
+      // clears the region's top at this scroll (the 136 px region keeps the toast above it at the 390x844 reference viewport).
       const regionBox = await resultPage!.locator("[data-confirm-region]").first().boundingBox();
       expect(regionBox, `the confirm region (${scheme})`).not.toBeNull();
       expect(toastBox!.y + toastBox!.height, `the toast clears the confirm region's top (${scheme}) toast ${JSON.stringify(toastBox)} region ${JSON.stringify(regionBox)}`).toBeLessThanOrEqual(regionBox!.y + 0.5);
@@ -207,7 +218,7 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
   await expect(paused.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true", { timeout: 30_000 });
 
   // A mid-game join is seated but not in the open round's roster: the sit-out screen.
-  const rin = await device();
+  const rin = await pinDevice();
   await rin.goto("/");
   await rin.getByLabel("Room code").fill(game.code);
   await rin.getByLabel("Your name").fill("Rin");

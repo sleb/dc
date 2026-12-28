@@ -4,13 +4,16 @@ import { scan } from "./support/a11y";
 import { createGame, expectPlayers, holdResult, joinByCode, signInAsHost, writeCards } from "./support/game";
 
 // X1 and X2 (#166; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3, AC1 and AC5): axe on every table scene and layer at N=4 in both
-// schemes, at both project viewports, and the table's own target-size, focus-ring and live-region checks. The N=10 sample
-// stays pixel-only. `e2e/a11y.spec.ts` owns the non-table screen walk; feature specs keep only their allowlisted scans.
+// schemes, at the pinned reference viewports (Pixel 390x844, desktop 1280x720 every page including `device()` pages), and
+// the table's own target-size, focus-ring and live-region checks. The N=10 sample stays pixel-only at 390x844.
+// `e2e/a11y.spec.ts` owns the non-table screen walk; feature specs keep only their allowlisted scans.
 // Written, typechecked and linted here; the emulator harness means they run at the batch PR's slice gate. `scan()` is the
 // one axe helper, so the two walks cannot disagree about the tag set. An inline link inside a sentence is exempt from the
 // 44 px rule by WCAG 2.5.5's own exception.
 test.slow();
 
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 720 };
 const SEATS = "ol[aria-label='Seats at the table'] > li";
 const scene = (page: Page): Locator => page.locator("[data-table-scene]");
 
@@ -138,12 +141,19 @@ const pollScreen = async (pages: Page[], name: string): Promise<Page> => {
   return found!;
 };
 
-// X1 and X2: the nine scenes of LLD 7 section 7.1a at N=4 in both schemes at both project viewports; a11y owns the
-// non-table screen walk. The game is normal (no reduced motion), so the scene is the end state between plans: `scan()`
+// X1 and X2: the nine scenes of LLD 7 section 7.1a at N=4 in both schemes at the pinned reference viewports
+// (390x844 Pixel, 1280x720 desktop); a11y owns the non-table screen walk. The game is normal (no reduced motion), so the scene is the end state between plans: `scan()`
 // itself emulates reduced motion and sets each scheme.
 test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({ page, device }, testInfo) => {
-  bothProjects(testInfo, "the table scene walk and target/focus-ring checks run at both the 390x844 phone and 1280x720 desktop project viewports (LLD 7 section 11.3)");
-  const [ana, sam, lee] = [await device(), await device(), await device()];
+  bothProjects(testInfo, "the table scene walk and target/focus-ring checks run at the pinned 390x844 phone and 1280x720 desktop reference viewports (LLD 7 section 11.3)");
+  const viewport = testInfo.project.name === "pixel" ? PHONE : DESKTOP;
+  await page.setViewportSize(viewport);
+  const pinDevice = async (): Promise<Page> => {
+    const p = await device();
+    await p.setViewportSize(viewport);
+    return p;
+  };
+  const [ana, sam, lee] = [await pinDevice(), await pinDevice(), await pinDevice()];
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   await joinByCode(ana, game.code, "Ana");
@@ -231,7 +241,7 @@ test("X1/X2 axe, targets, focus rings and no scene live region at N=4", async ({
 
   // A late joiner writing covers the pause reason by name, then finishing writing activates them outside the open round
   // roster: the sit-out screen.
-  const noa = await device();
+  const noa = await pinDevice();
   await noa.goto("/");
   await noa.getByLabel("Room code").fill(game.code);
   await noa.getByLabel("Your name").fill("Noa");
@@ -285,12 +295,14 @@ async function expectHostChipClear(page: Page): Promise<void> {
 // the plan's risk note names); the nine-scene walk above is N=4, and 6.12 judges the ten-plate feel by eye. The narrowing is
 // recorded in LLD 7 sections 7.1a and 11.3.
 test("X1/X2 the sampled ten-seat lobby and pause pass axe and the target checks", async ({ page, device }, testInfo) => {
-  onlyInProject(testInfo, "pixel", "the ten-seat densest table sample runs on the phone project; the N=4 table walk owns both-project axe");
+  onlyInProject(testInfo, "pixel", "the ten-seat densest table sample runs at 390x844 on the phone project; the N=4 table walk owns both-project axe");
+  await page.setViewportSize(PHONE);
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
   const others: Page[] = [];
   for (let i = 1; i <= 9; i++) {
     const p = await device();
+    await p.setViewportSize(PHONE);
     p.setDefaultTimeout(30_000);
     await joinByCode(p, game.code, `P${i}`);
     others.push(p);
