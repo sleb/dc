@@ -161,7 +161,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Owns.** `smoke`, `join`, `return`, `membership`, `draft`, `full-game`, `host-console`, `table-talk`.
 
 **Invariants.**
-- J1. A journey asserts that each step arrives and that state reaches the other devices. It does not assert layout, geometry, styling, screenshots, exact copy or axe except the AX1 allowlisted feature scans (4.8); layout lives in the 4.7 layout specs and copy/structure in 4.6, enforced by `scripts/e2e-journeys.test.ts`.
+- J1. A journey asserts that each step arrives and that state reaches the other devices. It does not assert layout, geometry, styling, screenshots or axe except the AX1 allowlisted feature scans (4.8); layout lives in the 4.7 layout specs. Journey copy and roles are state locators/values (for example the chosen emote or a chip state), while wording and structure are owned by the 4.6 component tests. Layout/browser APIs are enforced by `scripts/e2e-journeys.test.ts`, AX1 scans by `scripts/e2e-a11y.test.ts`, and copy/structure by the 4.6 component tests.
 - J2. One journey plays to the end of a game. Others start as late as they can.
 - J3. A new feature extends an existing journey unless it adds a new way through the product.
 

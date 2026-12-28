@@ -27,24 +27,12 @@ export const BANNED_JOURNEY_APIS = [
   "elementHandle",
   "compareDocumentPosition",
   "toHaveCSS",
+  "toHaveScreenshot",
   "className",
   "classList",
 ] as const;
 
 const BANNED_NAMES = new Set<string>(BANNED_JOURNEY_APIS.filter((api) => api !== "testInfo.attach"));
-
-function unwrap(node: ts.Expression): ts.Expression {
-  let cur = node;
-  while (
-    ts.isParenthesizedExpression(cur) ||
-    ts.isAsExpression(cur) ||
-    ts.isTypeAssertionExpression(cur) ||
-    ts.isSatisfiesExpression(cur) ||
-    ts.isNonNullExpression(cur)
-  )
-    cur = cur.expression;
-  return cur;
-}
 
 type Hit = { api: string; line: number };
 
@@ -56,26 +44,34 @@ function bannedApisIn(source: JourneySource): Hit[] {
     const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
     hits.push({ api, line: line + 1 });
   };
-  const isTestInfo = (expr: ts.Expression): boolean => {
-    const node = unwrap(expr);
-    return ts.isIdentifier(node) && node.text === "testInfo";
-  };
+  const reportAttach = (node: ts.Node): void => report("testInfo.attach", node);
   const isPropertyName = (node: ts.Identifier): boolean => {
     const parent = node.parent;
     return (
       (ts.isPropertyAssignment(parent) || ts.isPropertySignature(parent) || ts.isPropertyDeclaration(parent)) && parent.name === node
     );
   };
+  const bindingKey = (node: ts.BindingElement): string | null => {
+    if (node.propertyName !== undefined) {
+      const prop = node.propertyName;
+      if (ts.isIdentifier(prop) || ts.isStringLiteral(prop) || ts.isNoSubstitutionTemplateLiteral(prop)) return prop.text;
+      return null;
+    }
+    return ts.isIdentifier(node.name) ? node.name.text : null;
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node) && BANNED_NAMES.has(node.text) && !isPropertyName(node)) report(node.text, node);
-    if (ts.isPropertyAccessExpression(node) && node.name.text === "attach" && isTestInfo(node.expression)) report("testInfo.attach", node);
+    // `testInfo.attach` is banned on any receiver, alias or renamed test parameter; destructured `.attach` is caught below.
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "attach") reportAttach(node);
     if (ts.isElementAccessExpression(node)) {
       const arg = node.argumentExpression;
       if (arg !== undefined && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))) {
         if (BANNED_NAMES.has(arg.text)) report(arg.text, node);
-        else if (arg.text === "attach" && isTestInfo(node.expression)) report("testInfo.attach", node);
+        else if (arg.text === "attach") reportAttach(node);
       }
     }
+    if (ts.isBindingElement(node) && bindingKey(node) === "attach") reportAttach(node);
+    if (ts.isShorthandPropertyAssignment(node) && node.name.text === "attach") reportAttach(node);
     ts.forEachChild(node, visit);
   };
   visit(sf);

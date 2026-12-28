@@ -25,6 +25,29 @@ export const LAYOUT_OWNERS = [
   "table-scene",
 ] as const;
 
+/** Literal pin for the banned journey API list so deleting or weakening an entry fails naming the missing API. */
+export const EXPECTED_BANNED_JOURNEY_APIS = [
+  "getBoundingClientRect",
+  "getClientRects",
+  "getComputedStyle",
+  "boundingBox",
+  "scrollWidth",
+  "clientWidth",
+  "scrollHeight",
+  "clientHeight",
+  "innerWidth",
+  "innerHeight",
+  "setViewportSize",
+  "screenshot",
+  "testInfo.attach",
+  "elementHandle",
+  "compareDocumentPosition",
+  "toHaveCSS",
+  "toHaveScreenshot",
+  "className",
+  "classList",
+] as const;
+
 /** The journey specs named by docs/testing.md 4.10 (owning journey names, unchanged by this step). */
 const JOURNEYS = ["smoke", "join", "return", "membership", "draft", "full-game", "host-console", "table-talk"] as const;
 
@@ -90,36 +113,62 @@ describe("journey layout ownership policy", () => {
     expect(report(violations), `journey layout API violations:\n${report(violations)}`).toBe("");
   });
 
+  test("banned journey API list is pinned to the literal expected list", () => {
+    const expected = new Set<string>(EXPECTED_BANNED_JOURNEY_APIS);
+    const actual = new Set<string>(BANNED_JOURNEY_APIS);
+    const missing = [...EXPECTED_BANNED_JOURNEY_APIS].filter((api) => !actual.has(api));
+    const extra = [...BANNED_JOURNEY_APIS].filter((api) => !expected.has(api));
+    expect({ missing, extra }, "banned journey API list drift").toEqual({ missing: [], extra: [] });
+  });
+
   test("planted: every banned journey API fails J1, and comments are ignored", () => {
     const clean: JourneySource = {
       path: "e2e/x.spec.ts",
-      text: `// getBoundingClientRect, screenshot and testInfo.attach in a comment are not calls
+      text: `// getBoundingClientRect, screenshot, toHaveScreenshot and testInfo.attach in a comment are not calls
 const note = "className";
 test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible(); });`,
     };
     expect(report(checkJourneySources([clean]))).toBe("");
-    for (const api of BANNED_JOURNEY_APIS) {
+    for (const api of EXPECTED_BANNED_JOURNEY_APIS) {
       const text =
         api === "testInfo.attach"
           ? `test("x", async ({ page }, testInfo) => { await testInfo.attach("shot", { body: "x" }); });`
           : api === "toHaveCSS"
             ? `test("x", async ({ page }) => { await expect(page.locator("div")).toHaveCSS("color", "red"); });`
-            : `test("x", async ({ page }) => { const value = (page as any).${api}; void value; });`;
+            : api === "toHaveScreenshot"
+              ? `test("x", async ({ page }) => { await expect(page).toHaveScreenshot(); });`
+              : `test("x", async ({ page }) => { const value = (page as any).${api}; void value; });`;
       const violations = checkJourneySources([{ path: "e2e/x.spec.ts", text }]);
       expect(violations.map((v) => [v.code, v.api]), api).toEqual([["J1", api]]);
     }
   });
 
-  test("planted: element-access forms and testInfo[\"attach\"] fail J1", () => {
+  test("planted: attach fails J1 through any receiver, alias, renamed parameter, destructuring and element access", () => {
+    const cases: Array<[string, string]> = [
+      ["renamed test parameter", `test("x", async ({ page }, reporter) => { await reporter.attach("a", {}); });`],
+      ["alias", `test("x", async ({ page }, testInfo) => { const info = testInfo; await info.attach("a", {}); });`],
+      ["destructured", `test("x", async ({ page }, testInfo) => { const { attach } = testInfo; await attach("a", {}); });`],
+      ["renamed destructured", `test("x", async ({ page }, testInfo) => { const { attach: save } = testInfo; await save("a", {}); });`],
+      ["element access any receiver", `test("x", async ({ page }, reporter) => { await reporter["attach"]("a", {}); });`],
+      ["template element access", "test(\"x\", async ({ page }, reporter) => { await reporter[`attach`](\"a\", {}); });"],
+    ];
+    for (const [name, text] of cases) {
+      const violations = checkJourneySources([{ path: "e2e/x.spec.ts", text }]);
+      expect(violations.map((v) => [v.code, v.api]), name).toEqual([["J1", "testInfo.attach"]]);
+    }
+  });
+
+  test("planted: element-access forms, testInfo[\"attach\"] and toHaveScreenshot fail J1", () => {
     const violations = checkJourneySources([
       {
         path: "e2e/x.spec.ts",
-        text: `test("x", async ({ page }, testInfo) => { void (page as any)["getBoundingClientRect"]; await testInfo["attach"]("a", {}); });`,
+        text: `test("x", async ({ page }, testInfo) => { void (page as any)["getBoundingClientRect"]; await testInfo["attach"]("a", {}); await expect(page).toHaveScreenshot(); });`,
       },
     ]);
     expect(violations.map((v) => [v.code, v.api])).toEqual([
       ["J1", "getBoundingClientRect"],
       ["J1", "testInfo.attach"],
+      ["J1", "toHaveScreenshot"],
     ]);
   });
 
@@ -176,6 +225,10 @@ test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible();
     expect(bulletLine(e2e, "host-console")).not.toContain("44 px");
     expect(bulletLine(e2e, "table-talk")).not.toContain("E1");
     expect(bulletLine(e2e, "table-talk")).not.toContain("compact");
+    expect(bulletLine(e2e, "membership")).toContain("remove, leave, start, write screen");
+    expect(bulletLine(e2e, "membership")).toContain("Spectator Board");
+    expect(bulletLine(e2e, "lobby-layout")).not.toContain("membership");
+    expect(bulletLine(e2e, "lobby-layout")).not.toContain("Spectator Board");
 
     const axe = sectionStarting(lld, "### 11.3 ");
     expect(axe).toContain("compact talk bubble once at N=10 (`table-talk-layout`)");
