@@ -1,0 +1,60 @@
+{
+  "budgetSeconds": 480,
+  "provenance": {
+    "source": "ci",
+    "workflow": "ci",
+    "job": "e2e",
+    "runId": 52388246467,
+    "commit": "305ee37f1ed5ecb47bb6bfb00beed732886b39f9",
+    "date": "2026-12-28",
+    "runner": "ubuntu-24.04",
+    "method": "Sum of passed per-test durations per e2e/**/*.spec.ts from the e2e job log; skipped cases excluded; greedy descending-duration assignment to 3 shards"
+  },
+  "shards": [
+    {
+      "id": 1,
+      "recordedSeconds": 228.8,
+      "specs": [
+        { "file": "e2e/table-scene.spec.ts", "durationSeconds": 150.7 },
+        { "file": "e2e/motion.spec.ts", "durationSeconds": 25.4 },
+        { "file": "e2e/full-game.spec.ts", "durationSeconds": 20.2 },
+        { "file": "e2e/table-clearance.spec.ts", "durationSeconds": 16.3 },
+        { "file": "e2e/start-screens.spec.ts", "durationSeconds": 7.7 },
+        { "file": "e2e/join.spec.ts", "durationSeconds": 4.6 },
+        { "file": "e2e/host-console-layout.spec.ts", "durationSeconds": 2.9 },
+        { "file": "e2e/smoke.spec.ts", "durationSeconds": 1.0 }
+      ]
+    },
+    {
+      "id": 2,
+      "recordedSeconds": 228.0,
+      "specs": [
+        { "file": "e2e/a11y.spec.ts", "durationSeconds": 79.3 },
+        { "file": "e2e/judge-fold.spec.ts", "durationSeconds": 38.6 },
+        { "file": "e2e/keyboard.spec.ts", "durationSeconds": 28.1 },
+        { "file": "e2e/scenes.spec.ts", "durationSeconds": 26.8 },
+        { "file": "e2e/scene-header.spec.ts", "durationSeconds": 24.8 },
+        { "file": "e2e/draft.spec.ts", "durationSeconds": 9.5 },
+        { "file": "e2e/return.spec.ts", "durationSeconds": 8.6 },
+        { "file": "e2e/table-talk.spec.ts", "durationSeconds": 5.3 },
+        { "file": "e2e/seed.spec.ts", "durationSeconds": 4.5 },
+        { "file": "e2e/writing-layout.spec.ts", "durationSeconds": 2.5 }
+      ]
+    },
+    {
+      "id": 3,
+      "recordedSeconds": 228.1,
+      "specs": [
+        { "file": "e2e/table-a11y.spec.ts", "durationSeconds": 68.3 },
+        { "file": "e2e/update-banner.spec.ts", "durationSeconds": 39.6 },
+        { "file": "e2e/table-talk-layout.spec.ts", "durationSeconds": 34.7 },
+        { "file": "e2e/offline.spec.ts", "durationSeconds": 27.9 },
+        { "file": "e2e/host-console.spec.ts", "durationSeconds": 24.9 },
+        { "file": "e2e/hand-fold.spec.ts", "durationSeconds": 19.1 },
+        { "file": "e2e/membership.spec.ts", "durationSeconds": 7.5 },
+        { "file": "e2e/lobby-layout.spec.ts", "durationSeconds": 3.7 },
+        { "file": "e2e/writing-primer.spec.ts", "durationSeconds": 2.4 }
+      ]
+    }
+  ]
+}

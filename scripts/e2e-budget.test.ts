@@ -102,9 +102,10 @@ describe("e2e budget warning", () => {
 });
 
 describe("e2e budget CLI", () => {
-  test("parses the command after -- and rejects a missing or empty command", () => {
+  test("parses the command with or without the -- Bun drops from argv, and rejects an empty command", () => {
     expect(parseBudgetArgs(["--", "bun", "run", "test:e2e"])).toEqual(["bun", "run", "test:e2e"]);
-    for (const argv of [[], ["bun", "run", "test:e2e"], ["--"]]) {
+    expect(parseBudgetArgs(["bun", "run", "test:e2e"])).toEqual(["bun", "run", "test:e2e"]);
+    for (const argv of [[], ["--"]]) {
       const parsed = parseBudgetArgs(argv);
       expect(typeof parsed, JSON.stringify(argv)).toBe("string");
     }

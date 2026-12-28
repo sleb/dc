@@ -72,6 +72,7 @@ describe("bun run test runs its files in parallel, slowest first", () => {
     expect(scripts["test:changed:web"]).toBe(scripts["test:web"]?.replace("bun test ", "bun test --changed=${BASE:-main} "));
     for (const f of [
       "scripts/test-parallel.test.ts",
+      "scripts/e2e-shards.test.ts",
       "scripts/e2e-projects.test.ts",
       "scripts/e2e-seeding.test.ts",
       "scripts/e2e-a11y.test.ts",
