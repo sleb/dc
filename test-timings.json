@@ -49,6 +49,7 @@
     "scripts/check-web-size.test.ts": 135,
     "packages/contracts/test/view.test.ts": 133,
     "functions/src/identity/rejoin.test.ts": 130,
+    "scripts/e2e-journeys.test.ts": 101,
     "packages/engine/test/table-talk.test.ts": 100,
     "scripts/smoke.test.ts": 99,
     "packages/engine/test/moderation.test.ts": 96,
