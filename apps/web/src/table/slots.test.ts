@@ -1803,10 +1803,14 @@ describe("over result scene source guard (#227)", () => {
       }
       if (!/border:\s*3px\s+solid\s+var\(--color-tile-frame\)/.test(text)) q.push("podium border 3px ink");
       if (/#[0-9a-f]{3,8}\b/i.test(text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""))) q.push("raw hex in over css");
+      // #277: the result scene's 16 px column gutter (spacing) lives here, not in a browser computed-padding assertion.
+      const resultScene = /\.result-scene\s*\{([^}]*)\}/.exec(norm)?.[1] ?? "";
+      if (!/padding-inline:\s*1rem\s*;/.test(resultScene)) q.push("result scene gutter padding");
       return q;
     };
     expect(cssProblems(overCss)).toEqual([]);
     expect(cssProblems(overCss.replace(/--color-podium-bronze/g, "--color-seat"))).toContain("bronze podium rule missing");
+    expect(cssProblems(overCss.replace("padding-inline: 1rem;", "padding-inline: 0;"))).toContain("result scene gutter padding");
     // Planted swap control: wiring gold to the silver token and silver to the gold token must fail the exact per-step rules.
     const swapped = overCss.replace(/--color-podium-gold/g, "--color-podium-swap").replace(/--color-podium-silver/g, "--color-podium-gold").replace(/--color-podium-swap/g, "--color-podium-silver");
     expect(cssProblems(swapped)).toEqual(expect.arrayContaining(["gold step uses silver token", "silver step uses gold token"]));
