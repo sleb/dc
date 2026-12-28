@@ -6,6 +6,10 @@ import { checkE2eA11y, type A11ySource, type A11yViolation, type FeatureScanExce
 // Policy test for accessibility scan ownership (LLD 7 section 11.3, AX1, B1, TT9): only the one axe helper, the two
 // walk specs (`a11y` for non-table screens, `table-a11y` for table scenes/layers) and the exact allowlisted feature-spec
 // `scan()` exceptions may call `scan()`. Allowlisted entries carry a reason and exact call-site match/count.
+// Bounded static policy: it resolves static and dynamic imports of the one helper (`e2e/support/a11y.ts`), local
+// variable aliases of that binding, namespace property/element access named "scan" and module destructuring. It does not
+// chase a wrapper function (`const run = (p, l) => scan(p, l)`), computed property keys, a re-export through another
+// module or a non-literal dynamic import; source review covers those indirect paths.
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -87,11 +91,11 @@ describe("e2e accessibility scan ownership", () => {
       { file: "e2e/feature.spec.ts", label: '"open picker"', count: 1, reason: "dialog a walk cannot reach" },
     ];
     const extraLabel = checkE2eA11y(
-      spec("e2e/feature.spec.ts", `await scan(page, "open picker");\nawait scan(page, "another state");`),
+      spec("e2e/feature.spec.ts", `import { scan } from "./support/a11y";\nawait scan(page, "open picker");\nawait scan(page, "another state");`),
       allow,
     );
     expect(extraLabel.map((v) => [v.code, v.label])).toEqual([["A1", '"another state"']]);
-    const duplicate = checkE2eA11y(spec("e2e/feature.spec.ts", `await scan(page, "open picker");\nawait scan(page, "open picker");`), allow);
+    const duplicate = checkE2eA11y(spec("e2e/feature.spec.ts", `import { scan } from "./support/a11y";\nawait scan(page, "open picker");\nawait scan(page, "open picker");`), allow);
     expect(duplicate.map((v) => [v.code, v.label, v.message])).toEqual([
       ["A2", '"open picker"', "exception allowlist expects 1 scan() call site(s), found 2"],
     ]);
@@ -102,33 +106,63 @@ describe("e2e accessibility scan ownership", () => {
       { file: "e2e/feature.spec.ts", label: '"kept"', count: 2, reason: "two sites" },
       { file: "e2e/feature.spec.ts", label: '"removed"', count: 1, reason: "gone site" },
     ];
-    const violations = checkE2eA11y(spec("e2e/feature.spec.ts", `await scan(page, "kept");`), allow);
+    const violations = checkE2eA11y(spec("e2e/feature.spec.ts", `import { scan } from "./support/a11y";\nawait scan(page, "kept");`), allow);
     expect(violations.map((v) => [v.code, v.label, v.message])).toEqual([
       ["A2", '"kept"', "exception allowlist expects 2 scan() call site(s), found 1"],
       ["A3", '"removed"', "exception allowlist entry has no matching scan() call site"],
     ]);
   });
 
-  test("planted: blank reasons, invalid counts, duplicates and owner-file exceptions fail A4", () => {
-    const violations = checkE2eA11y(
-      spec("e2e/feature.spec.ts", `await scan(page, "s");`),
-      [
-        { file: "e2e/feature.spec.ts", label: '"s"', count: 1, reason: "  " },
-        { file: "e2e/feature.spec.ts", label: '"s"', count: 0, reason: "zero" },
-        { file: "e2e/feature.spec.ts", label: '"s"', count: 1.5, reason: "fraction" },
-        { file: "e2e/feature.spec.ts", label: '"s"', count: 1, reason: "duplicate" },
-        { file: "e2e/a11y.spec.ts", label: '"owned"', count: 1, reason: "owner file" },
-        { file: "e2e/feature.spec.ts", label: "", count: 1, reason: "empty label" },
-      ],
+  test("planted: blank reasons, invalid counts, blank file/label, duplicates and owner-file exceptions fail A4 only", () => {
+    const scanSource = spec("e2e/feature.spec.ts", `import { scan } from "./support/a11y";\nawait scan(page, "s");`);
+    const blankReason = checkE2eA11y(scanSource, [
+      { file: "e2e/feature.spec.ts", label: '"s"', count: 1, reason: "  " },
+    ]);
+    expect(blankReason.map((v) => [v.code, v.file, v.label, v.message])).toEqual([
+      ["A4", "e2e/feature.spec.ts", '"s"', "exception allowlist entry needs a non-empty reason"],
+    ]);
+
+    const zeroCount = checkE2eA11y(scanSource, [
+      { file: "e2e/feature.spec.ts", label: '"s"', count: 0, reason: "zero" },
+    ]);
+    expect(zeroCount.map((v) => [v.code, v.message])).toEqual([
+      ["A4", "exception allowlist count must be a positive integer"],
+    ]);
+    const fractionalCount = checkE2eA11y(scanSource, [
+      { file: "e2e/feature.spec.ts", label: '"s"', count: 1.5, reason: "fraction" },
+    ]);
+    expect(fractionalCount.map((v) => [v.code, v.message])).toEqual([
+      ["A4", "exception allowlist count must be a positive integer"],
+    ]);
+
+    const blankFileLabel = checkE2eA11y(scanSource, [
+      { file: "e2e/feature.spec.ts", label: '"s"', count: 1, reason: "valid" },
+      { file: "", label: '"s"', count: 1, reason: "empty file" },
+      { file: "e2e/feature.spec.ts", label: "", count: 1, reason: "empty label" },
+    ]);
+    expect(blankFileLabel.map((v) => [v.code, v.message])).toEqual([
+      ["A4", "exception allowlist entry needs a file and an exact label"],
+      ["A4", "exception allowlist entry needs a file and an exact label"],
+    ]);
+
+    const ownerFile = checkE2eA11y(
+      spec("e2e/a11y.spec.ts", `import { scan } from "./support/a11y";\nawait scan(page, "home");`),
+      [{ file: "e2e/a11y.spec.ts", label: '"home"', count: 1, reason: "owner file" }],
     );
-    expect(report(violations)).toContain("A4 e2e/feature.spec.ts (\"s\") — exception allowlist entry needs a non-empty reason");
-    expect(violations.filter((v) => v.message.includes("positive integer")).map((v) => v.code)).toEqual(["A4", "A4"]);
-    expect(violations.some((v) => v.code === "A4" && v.message === "duplicate exception allowlist entry")).toBe(true);
-    expect(violations.filter((v) => v.message.includes("owner file")).map((v) => v.code)).toEqual(["A4"]);
-    expect(violations.filter((v) => v.message.includes("needs a file and an exact label")).map((v) => v.code)).toEqual(["A4"]);
+    expect(ownerFile.map((v) => [v.code, v.file, v.label, v.message])).toEqual([
+      ["A4", "e2e/a11y.spec.ts", '"home"', "exception allowlist entry names an owner file, which already owns scan()"],
+    ]);
+
+    const duplicate = checkE2eA11y(scanSource, [
+      { file: "e2e/feature.spec.ts", label: '"s"', count: 1, reason: "first" },
+      { file: "e2e/feature.spec.ts", label: '"s"', count: 1, reason: "second" },
+    ]);
+    expect(duplicate.map((v) => [v.code, v.message])).toEqual([
+      ["A4", "duplicate exception allowlist entry"],
+    ]);
   });
 
-  test("planted: owner specs and the axe helper may call scan(), and a support helper or aliased import may not", () => {
+  test("planted: owner specs and the axe helper may call scan(); helpers importing ./a11y are resolved and fail A1", () => {
     const allow: FeatureScanException[] = [];
     const owned = [
       ...spec("e2e/a11y.spec.ts", `import { scan } from "./support/a11y";\nawait scan(page, "home");\nawait scan(page, "gone");`),
@@ -136,16 +170,44 @@ describe("e2e accessibility scan ownership", () => {
       ...spec("e2e/support/a11y.ts", `export async function scan(page: Page, label: string) {}`),
     ];
     expect(report(checkE2eA11y(owned, allow))).toBe("");
+
     const helper = checkE2eA11y(spec("e2e/support/helper.ts", `import { scan } from "./a11y";\nexport async function hidden(page: Page) { await scan(page, "hidden"); }`), allow);
-    expect(helper.map((v) => [v.code, v.file])).toEqual([["A1", "e2e/support/helper.ts"]]);
+    expect(helper.map((v) => [v.code, v.file, v.label])).toEqual([["A1", "e2e/support/helper.ts", '"hidden"']]);
+    const helperAliased = checkE2eA11y(spec("e2e/support/helper-aliased.ts", `import { scan as axe } from "./a11y";\nexport async function hidden(page: Page) { await axe(page, "alias hidden"); }`), allow);
+    expect(helperAliased.map((v) => [v.code, v.file, v.label])).toEqual([["A1", "e2e/support/helper-aliased.ts", '"alias hidden"']]);
+    const helperNamespace = checkE2eA11y(spec("e2e/support/helper-namespace.ts", `import * as h from "./a11y";\nexport async function hidden(page: Page) { await h.scan(page, "namespace hidden"); }`), allow);
+    expect(helperNamespace.map((v) => [v.code, v.file, v.label])).toEqual([["A1", "e2e/support/helper-namespace.ts", '"namespace hidden"']]);
+    const helperElement = checkE2eA11y(spec("e2e/support/helper-element.ts", `import * as h from "./a11y";\nawait h["scan"](page, "namespace element");`), allow);
+    expect(helperElement.map((v) => [v.code, v.file, v.label])).toEqual([["A1", "e2e/support/helper-element.ts", '"namespace element"']]);
+
     const aliased = checkE2eA11y(spec("e2e/feature.spec.ts", `import { scan as axe } from "./support/a11y";\nawait axe(page, "aliased");`), allow);
     expect(aliased.map((v) => [v.code, v.label])).toEqual([["A1", '"aliased"']]);
+    const otherModule = checkE2eA11y(spec("e2e/feature.spec.ts", `import { scan } from "./other";\nawait scan(page, "other helper");`), allow);
+    expect(report(otherModule)).toBe("");
+  });
+
+  test("planted: local aliases, namespace destructuring, element access and dynamic import destructuring fail A1", () => {
+    const allow: FeatureScanException[] = [];
+    const cases: Array<[string, string, string]> = [
+      ["alias", `import { scan } from "./support/a11y";\nconst run = scan;\nawait run(page, "local alias");`, '"local alias"'],
+      ["namespace property alias", `import * as a11y from "./support/a11y";\nconst run = a11y.scan;\nawait run(page, "namespace alias");`, '"namespace alias"'],
+      ["element access", `import * as a11y from "./support/a11y";\nawait a11y["scan"](page, "element access");`, '"element access"'],
+      ["namespace destructure", `import * as h from "./support/a11y";\nconst { scan: run } = h;\nawait run(page, "namespace destructure");`, '"namespace destructure"'],
+      ["dynamic import destructure", `const { scan: run } = await import("./support/a11y");\nawait run(page, "dynamic destructure");`, '"dynamic destructure"'],
+      ["dynamic import namespace", `const h = await import("./support/a11y");\nawait h["scan"](page, "dynamic namespace");`, '"dynamic namespace"'],
+    ];
+    for (const [name, source, label] of cases) {
+      const violations = checkE2eA11y(spec("e2e/feature.spec.ts", source), allow);
+      expect(violations.map((v) => [v.code, v.file, v.label, v.message]), name).toEqual([
+        ["A1", "e2e/feature.spec.ts", label, `scan() call with label ${label} is not on the feature-scan exception allowlist`],
+      ]);
+    }
   });
 
   test("planted: a valid allowlisted feature scan with a reason passes", () => {
     const allow: FeatureScanException[] = [
       { file: "e2e/feature.spec.ts", label: '"open picker"', count: 1, reason: "dialog a walk cannot reach" },
     ];
-    expect(report(checkE2eA11y(spec("e2e/feature.spec.ts", `await scan(page, "open picker");`), allow))).toBe("");
+    expect(report(checkE2eA11y(spec("e2e/feature.spec.ts", `import { scan } from "./support/a11y";\nawait scan(page, "open picker");`), allow))).toBe("");
   });
 });

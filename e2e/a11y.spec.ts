@@ -128,8 +128,8 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
 
   // V2 (LLD 7 sections 7.1 and 11.3): the result is a fixed bottom toast, at both projects' widths, in both themes. It must
   // not move the screen it covers, nor cover the confirm bar or the green line. Dismissing must leave the screen's box
-  // exactly as it was, which is what "no layout shift" means for a fixed overlay. `scan()` removes `data-theme`, so the
-  // scheme is set again here.
+  // exactly as it was, which is what "no layout shift" means for a fixed overlay. Each scheme is set in the loop below to
+  // measure both.
   const result = resultPage!.locator("[data-result]");
   const screenBox = resultPage!.locator("[data-screen]");
   const dismiss = result.getByRole("button", { name: "Dismiss" });
