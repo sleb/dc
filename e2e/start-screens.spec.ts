@@ -1,11 +1,11 @@
 import type { Page, TestInfo } from "@playwright/test";
-import { scan } from "./support/a11y";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, openHostConsole, signInAsHost } from "./support/game";
 
 // #259 (LLD 7 sections 2.2, 7.2, 9.1, 11.2 and 11.3): Home, Past games and Host home in the M6 pixel start-screen style at
 // 390x844: the shared Games switch, 44 px targets, ink borders/hard shadows/gold current state, keyboard order and visible
-// focus, no sideways scroll, axe in light and dark, and 390x844 light/dark screenshots for the eye check (no pixel diff).
+// focus, no sideways scroll and 390x844 light/dark screenshots for the eye check (no pixel diff); axe on the Home, Past
+// games and Host home states (fresh, signed out/in, finished) is owned by the both-project `a11y` non-table walk.
 const PHONE = { width: 390, height: 844 };
 
 async function expectNoSidewaysScroll(page: Page, label: string): Promise<void> {
@@ -162,7 +162,7 @@ async function attachScreenshots(page: Page, testInfo: TestInfo, name: string): 
   }
 }
 
-test("#259 Home is pixel-styled at 390x844 with 44 px targets, focus order and axe in both schemes", async ({ page }, testInfo) => {
+test("#259 Home is pixel-styled at 390x844 with 44 px targets and focus order", async ({ page }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the start-screen checks pin 390x844");
   await page.setViewportSize(PHONE);
   await page.goto("/");
@@ -231,11 +231,10 @@ test("#259 Home is pixel-styled at 390x844 with 44 px targets, focus order and a
     expect(focused.outlineColor, `Home focus ring colour on ${focused.name}`).toBe(focusColor);
   }
   expect(order, "Home keyboard order").toEqual(["Room code", "Your name", "Paste a link", "Host a game"]);
-  await scan(page, "#259 home fresh 390x844");
   await attachScreenshots(page, testInfo, "home");
 });
 
-test("#259 Host home, Past games and Home switch at 390x844: create-first, filtered list, conditional Past games, axe", async ({ page }, testInfo) => {
+test("#259 Host home, Past games and Home switch at 390x844: create-first, filtered list, conditional Past games", async ({ page }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the start-screen checks pin 390x844");
   test.slow();
   await page.setViewportSize(PHONE);
@@ -246,7 +245,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   await expectTouchTargets(page, "host signed out");
   await expectNoSidewaysScroll(page, "host signed out");
   await expectPixelControls(page, "host signed out");
-  await scan(page, "#259 host signed out 390x844");
   await attachScreenshots(page, testInfo, "host-signed-out");
 
   await signInAsHost(page);
@@ -257,7 +255,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   await expectTouchTargets(page, "host signed in empty");
   await expectNoSidewaysScroll(page, "host signed in empty");
   await expectPixelControls(page, "host signed in empty");
-  await scan(page, "#259 host signed in empty 390x844");
 
   const game = await createGame(page, "Maya");
   await page.goto("/host");
@@ -290,7 +287,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   await expectTouchTargets(page, "host with finished game");
   await expectNoSidewaysScroll(page, "host with finished game");
   await expectPixelControls(page, "host with finished game");
-  await scan(page, "#259 host signed in finished 390x844");
   await attachScreenshots(page, testInfo, "host-signed-in");
 
   await page.goto("/games");
@@ -304,7 +300,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   await expectTouchTargets(page, "past games");
   await expectNoSidewaysScroll(page, "past games");
   await expectPixelControls(page, "past games");
-  await scan(page, "#259 past games 390x844");
   await attachScreenshots(page, testInfo, "past-games");
 
   await page.goto("/");
@@ -313,7 +308,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   await expect(page.locator('main[data-screen="home"] a[href^="/g/"]')).toHaveCount(0);
   await expectTouchTargets(page, "home with finished game known");
   await expectNoSidewaysScroll(page, "home with finished game known");
-  await scan(page, "#259 home finished known 390x844");
   await attachScreenshots(page, testInfo, "home-finished");
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

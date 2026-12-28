@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import { scan } from "./support/a11y";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, joinByCode, signInAsHost, writeCards } from "./support/game";
 import { PHONE, reachHand } from "./support/fold";
@@ -84,7 +83,6 @@ test("SH11 lobby, write and ready carry their title and subtitle in the bar, hos
   await expectBar(ana, { title: "Write your cards", subtitle: "Still to go: 10 red", host: false }, "write player");
   await expect(ana.locator('[data-screen="write"] [data-save]')).toHaveCount(0);
   await expect(ana.locator("[data-scene-bar] [data-save]")).toHaveCount(1);
-  await scan(ana, "write header bar");
 
   await writeCards(ana);
   await expect(ana.locator('[data-screen="ready"]')).toBeVisible({ timeout: 30_000 });
@@ -120,7 +118,6 @@ test("SH11 hand, submitted, judge wait, judging as judge and as player keep the 
   await judge.setViewportSize(LANDSCAPE);
   await expectBar(judge, { title: /^Round 1$/, subtitle: "You are judging", host: isHost(judge) }, "judgeReveal 844x390");
   await judge.setViewportSize(PHONE);
-  await scan(judge, "judgeReveal header bar");
   expect(pages).toHaveLength(3);
 });
 
@@ -152,5 +149,4 @@ test("SH11 the Board of a seatless host shows Spectating with Host console and n
   await page.getByRole("button", { name: "Start game" }).click();
   await expect(page.locator('[data-screen="board"]')).toBeVisible({ timeout: 30_000 });
   await expectBar(page, { title: "Spectating", host: true, seat: false }, "board");
-  await scan(page, "board header bar");
 });

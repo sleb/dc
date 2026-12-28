@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import { scan } from "./support/a11y";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, joinByLink, signInAsHost } from "./support/game";
 
@@ -22,7 +21,7 @@ test("a host creates a game and three players with no account join by code and b
 });
 
 // LC2 (#209; LLD 7 sections 7.2, 7.4, 9.1 and 11.3): the shared read-only chip row at 390x844, host-only roster,
-// seats-first players contract, no sideways scroll, and axe in light and dark.
+// seats-first players contract and no sideways scroll; axe on the lobby host and seat scenes is owned by table-a11y.
 const PHONE = { width: 390, height: 844 };
 const CHIP_ROW = "[data-chips]";
 async function expectChipRow(page: Page, expected: string[], label: string): Promise<void> {
@@ -93,7 +92,7 @@ async function expectPackChip(page: Page, expected: string, label: string): Prom
   expect(layout.chipTop, `${label}: pack chip beside the controls ${at}`).toBeGreaterThanOrEqual(layout.pitchBottom - 0.5);
 }
 
-test("LC2 lobby settings chips, host-only roster, 390 no sideways scroll and axe in light and dark (#209)", async ({ page, device }, testInfo) => {
+test("LC2 lobby settings chips, host-only roster and 390 no sideways scroll (#209)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   const [ana, sam] = [await device(), await device()];
   for (const p of [page, ana, sam]) await p.setViewportSize(PHONE);
@@ -135,9 +134,6 @@ test("LC2 lobby settings chips, host-only roster, 390 no sideways scroll and axe
       });
     }
   }
-  await scan(page, "lobby (host, chips) at 390x844");
-  await scan(ana, "lobby (seat, chips) at 390x844");
-
   // A host control change reaches the host control, the host pack chip stays and the seated player's static chips update.
   await page.getByRole("checkbox", { name: "Pitch" }).click();
   await expect(page.getByLabel("Pitch")).not.toBeChecked();
@@ -147,8 +143,9 @@ test("LC2 lobby settings chips, host-only roster, 390 no sideways scroll and axe
 
 // #233 (LLD 7 sections 7.1a, 7.2, 9.1 and 11.2): the lobby at 390x844 for the host and a seated player: no standings band,
 // the host's sticky confirm bar holds Start game inside the viewport at scroll 0, host controls appear once with one static
-// pack chip, lobby seat captions read "here", no sideways scroll, light/dark screenshots and axe green.
-test("#233 lobby layout at 390x844: no standings, sticky host Start, settings once, here captions, light/dark and axe", async ({ page, device }, testInfo) => {
+// pack chip, lobby seat captions read "here", no sideways scroll and light/dark screenshots; axe on the lobby host and
+// seat scenes is owned by table-a11y.
+test("#233 lobby layout at 390x844: no standings, sticky host Start, settings once, here captions, light/dark", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   const [ana, sam] = [await device(), await device()];
@@ -242,6 +239,4 @@ test("#233 lobby layout at 390x844: no standings, sticky host Start, settings on
       });
     }
   }
-  await scan(page, "#233 lobby host 390x844");
-  await scan(ana, "#233 lobby seat 390x844");
 });

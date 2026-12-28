@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { scan } from "./support/a11y";
 import { holdResult } from "./support/game";
 import { CONFIRM_BAR, expectAboveConfirmBar, PHONE, reachJudging, UNBROKEN_PITCH, visibleAboveBar } from "./support/fold";
 
@@ -81,19 +80,17 @@ test("E1/E3/E4 at 390x844 with 6 seats and Pitch on, all 5 plays sit above the c
   }
   await expectPlaysFirst(judge, REVEAL_ROWS, "judgeReveal");
   await expectTabOrder(judge);
-  await scan(judge, "judge fold (judgeReveal)");
 
   const waiting = others[0]!;
   await top(waiting);
   await expect(waiting.locator(WAIT_ROWS)).toHaveCount(5);
   await expectPlaysFirst(waiting, WAIT_ROWS, "judgingWait");
-  await scan(waiting, "judge fold (judgingWait)");
 });
 
 // #239 (LLD 7 sections 7.4 and 11.2): at 390x844 with six seats and every play given an unbroken 140-character pitch, each
 // quote sits beside its card (a sibling <q><em> outside the radio, described by it), wraps within its column and stays
 // inside the viewport with no sideways scroll; at 320x844 the quote wraps under its card. Light/dark screenshots attach for
-// the eye check and axe passes in both schemes.
+// the eye check; axe on the judging screens (pitch quote markup included) is owned by table-a11y.
 test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit beside their cards and wrap under at 320x844", async ({ page, device }, testInfo) => {
   const { judge, others } = await reachJudging(page, device, 6, PHONE, () => UNBROKEN_PITCH);
   const measure = (p: Page, sel: string) => p.evaluate((s) => [...document.querySelectorAll<HTMLElement>(s)].map((card) => {
@@ -163,7 +160,6 @@ test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit b
     await testInfo.attach(`pitch quote ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
   }
   await judge.evaluate(() => { delete document.documentElement.dataset["theme"]; });
-  await scan(judge, "pitch quote judgeReveal at 390x844");
 
   await judge.setViewportSize({ width: 320, height: 844 });
   await top(judge);
@@ -181,7 +177,8 @@ test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit b
 // #252 (LLD 7 sections 7.4 and 11.2): Pitch is on but the first non-judge plays with a blank pitch, so their own play has
 // no quote. On both reveal screens that card fills its row instead of sitting at 144 px; on judgingWait the viewer's own
 // long card keeps the Yours chip unshrunk on one line beside wrapped text. Pitched rows keep their 144 px card and quote
-// beside at 390x844 and wrap under at both reveal screens at 320x844, with no sideways scroll and axe green at both widths.
+// beside at 390x844 and wrap under at both reveal screens at 320x844, with no sideways scroll; axe on both reveal screens is
+// owned by table-a11y (which keeps a pitch quote in its judging scans).
 test("#252 at 390x844 and 320x844 unquoted reveal cards fill the row, Yours stays one line, pitched rows keep the 144 px card and wrap under", async ({ page, device }) => {
   const cardText = (i: number) => `An apology typed in Notes ${String(i).padStart(2, "0")} that goes on long enough to wrap over several lines`;
   const { judge, others } = await reachJudging(page, device, 4, PHONE, (i) => (i === 0 ? "" : UNBROKEN_PITCH), cardText);
@@ -263,7 +260,6 @@ test("#252 at 390x844 and 320x844 unquoted reveal cards fill the row, Yours stay
     expectPitchedBeside(row, `judgingWait row ${i}`);
   }
   expect(waitRows[0]!.scrollWidth, "no sideways scroll on judgingWait at 390").toBeLessThanOrEqual(waitRows[0]!.innerWidth);
-  await scan(waiting, "judgingWait unquoted card at 390 (#252)");
 
   await top(judge);
   const judgeRows = await measure(judge, REVEAL_ROWS);
@@ -276,17 +272,14 @@ test("#252 at 390x844 and 320x844 unquoted reveal cards fill the row, Yours stay
     expectPitchedBeside(row, `judgeReveal row ${i}`);
   }
   expect(judgeRows[0]!.scrollWidth, "no sideways scroll on judgeReveal at 390").toBeLessThanOrEqual(judgeRows[0]!.innerWidth);
-  await scan(judge, "judgeReveal unquoted card at 390 (#252)");
 
   await waiting.setViewportSize({ width: 320, height: 844 });
   await top(waiting);
   expectWrappedAt320(await measure(waiting, WAIT_ROWS), "narrow judgingWait");
-  await scan(waiting, "judgingWait unquoted card at 320 (#252)");
 
   await judge.setViewportSize({ width: 320, height: 844 });
   await top(judge);
   expectWrappedAt320(await measure(judge, REVEAL_ROWS), "narrow judgeReveal");
-  await scan(judge, "judgeReveal unquoted card at 320 (#252)");
 });
 
 test("E2 at 390x844 with 10 seats, at least 4 of 9 plays sit above the bar at scroll 0 and each scrolls above it", async ({ page, device }) => {
@@ -301,7 +294,6 @@ test("E2 at 390x844 with 10 seats, at least 4 of 9 plays sit above the bar at sc
   }
   await top(judge);
   await expectPlaysFirst(judge, REVEAL_ROWS, "judgeReveal N=10");
-  await scan(judge, "judge fold N=10");
 });
 
 type Box = { top: number; bottom: number };

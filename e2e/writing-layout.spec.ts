@@ -1,12 +1,11 @@
 import type { Page } from "@playwright/test";
-import { scan } from "./support/a11y";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 
 // #235 (LLD 7 sections 6.3, 7.2, 7.3, 10.1 and 11.2): the compact writing screen keeps Finish writing in the viewport at
 // scroll 0 with 0 and 10 cards written, in a sticky confirm region. "Still to go: N red" is the header bar's subtitle (#228).
-// Saved is the header status chip, the red-count heading and Others writing list are gone, and axe passes in light
-// and dark at 390x844 with viewport screenshots attached for the eye check (no pixel diff).
+// Saved is the header status chip, the red-count heading and Others writing list are gone; axe on the writing scene is
+// owned by table-a11y, and viewport screenshots attach at 390x844 for the eye check (no pixel diff).
 test.slow();
 test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the writing layout spec sets its own 390x844 viewport"));
 
@@ -60,7 +59,7 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
   expect(geometry.still.bottom, "Still to go above Finish").toBeLessThanOrEqual(geometry.button.top + 0.5);
 }
 
-test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards and passes axe (#235)", async ({ page, device }, testInfo) => {
+test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards (#235)", async ({ page, device }, testInfo) => {
   await page.setViewportSize(PHONE);
   await signInAsHost(page);
   const game = await createGame(page, "Maya", { target: 2 });
@@ -117,5 +116,4 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
       delete document.documentElement.dataset["theme"];
     });
   }
-  await scan(page, "compact writing layout at 390x844");
 });

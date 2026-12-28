@@ -1,6 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { scan } from "./support/a11y";
 import { ADULT_RED } from "../packages/engine/src/content/adult";
 import { FAMILY_RED } from "../packages/engine/src/content/family";
 import { fitFontPx } from "../apps/web/src/table/slots";
@@ -38,7 +37,7 @@ async function scrollRowClearOfRegion(page: Page): Promise<void> {
  * #221 E1-E4: the seven-card wrapped hand has no sideways scroll (inside or on the page), every card is horizontal inside
  * the hand and viewport and in multiple wrapped rows, the dock and Play follow the hand, and every card is reachable by
  * vertical page scroll and selectable with its 4 px raise and 5 px outline (3 px outline at 2 px offset) unclipped and
- * clear of every other card at every column and row. Axe runs in light and dark at the page's viewport.
+ * clear of every other card at every column and row. Axe on the hand scene is owned by table-a11y.
  */
 async function expectWrappedHand(p: Page, width: number, label: string): Promise<void> {
   await p.evaluate(() => window.scrollTo(0, 0));
@@ -156,7 +155,6 @@ async function expectWrappedHand(p: Page, width: number, label: string): Promise
       expect(overlaps, `card ${i} outline overlaps card ${j === i ? -1 : j} (${label})`).toBe(false);
     }
   }
-  await scan(p, label);
 }
 
 test("E1-E4 at 390x844 with Pitch on, the seven cards wrap without sideways scroll, each reachable and selectable with its raise and outline unclipped", async ({ page, device }, testInfo) => {
@@ -222,7 +220,8 @@ test("E5 at 390x844 with Pitch on, every non-judge seat's wrapped hand has no si
 
 // #221 W1 desktop (LLD 7 section 7.1a): at 1280x720 with Pitch on, the seven cards wrap in multiple rows with no sideways
 // scroll inside the hand or on the page, every card is horizontal inside the hand and viewport, and every card is reachable
-// by vertical page scroll and selectable with its raise and outline unclipped at every column and row; axe light and dark.
+// by vertical page scroll and selectable with its raise and outline unclipped at every column and row; axe on the hand
+// scene is owned by table-a11y.
 test("W1 at 1280x720 (desktop) with Pitch on, the wrapped hand has no sideways scroll, every card is reachable and selectable with its raise and outline unclipped", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the desktop hand layout is measured on the desktop project at 1280x720");
   const { players } = await reachHand(page, device, 4, { width: 1280, height: 720 });
@@ -231,8 +230,9 @@ test("W1 at 1280x720 (desktop) with Pitch on, the wrapped hand has no sideways s
 
 // #206 L1 (LLD 7 section 7.1a): at 844x390 with Pitch on, every non-judge seat (the host too when not the judge) has its
 // own seat box fully inside the viewport and at least one hand card fully inside the viewport and above the Play-only bar
-// at scroll 0, the page has no sideways scroll, the table holds no focusable element, and axe is green.
-test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand card fit above the Play-only bar, with axe green", async ({ page, device }, testInfo) => {
+// at scroll 0, the page has no sideways scroll, and the table holds no focusable element; axe on the hand scene is owned
+// by table-a11y.
+test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand card fit above the Play-only bar", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the fold is measured on the phone project");
   const { players } = await reachHand(page, device, 4, { width: 844, height: 390 });
   expect(players).toHaveLength(3);
@@ -268,7 +268,6 @@ test("L1 at 844x390 with Pitch on, every non-judge seat's own seat and a hand ca
     expect(read.cards.some((c) => c.top >= 0 && c.left >= 0 && c.right <= read.w + 0.5 && c.bottom <= read.h + 0.5 && c.bottom <= read.bar.top + 0.5), `a hand card fully inside the viewport above the Play bar ${at}`).toBe(true);
     expect(read.scrollWidth, "no sideways scroll").toBeLessThanOrEqual(read.w);
     expect(read.focusable, "no focusable element in the table").toBe(0);
-    await scan(p, "short landscape hand");
   }
 });
 

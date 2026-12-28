@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { TEXT_LIMITS } from "@dc/contracts";
-import { scan } from "./support/a11y";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import {
   HOST_CONSOLE, createGame, gameKeys, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
@@ -165,8 +164,9 @@ test("a delete sends every open device to Gone and clears the host's registry en
   await expect.poll(async () => registryEntry(page, game.gameId), { timeout: 15_000 }).toBeNull();
 });
 
-// E-5 (6.5a, #162): the host turns Pitch off in the lobby and a seat's Hand has no pitch field. The lobby axe scan in
-// a11y.spec.ts (X1) covers the control (it is part of the host lobby). Written here, run at the slice gate.
+// E-5 (6.5a, #162): the host turns Pitch off in the lobby and a seat's Hand has no pitch field. The table-a11y walk (X1)
+// covers the host lobby control and the seat hand; the host console screen itself is scanned by a11y. Written here, run
+// at the slice gate.
 test("the host turns Pitch off in the lobby and a seat's hand has no pitch field", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
   await signInAsHost(page);
@@ -199,8 +199,8 @@ test("the host turns Pitch off in the lobby and a seat's hand has no pitch field
 // E-6 (#200; LLD 7 section 7.5): at 390x844 each player name up to TEXT_LIMITS.name (a 24-code-point mixed-case Latin
 // name plus a short one) renders on one line without mid-word breaks, nowrap, ellipsis, clipping or overflow, its action
 // buttons sit side by side in a row beneath it with the short visible labels and full accessible names, every visible
-// host-console button and link is at least 44x44 px, and axe passes in light and dark. Written red at base; run at the
-// slice gate.
+// host-console button and link is at least 44x44 px; axe is owned by the a11y host-console scan. Written red at base; run
+// at the slice gate.
 test("E-6 host console player rows stack names above 44 px side-by-side actions at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the host console to 390x844");
   const viewport = { width: 390, height: 844 };
@@ -310,5 +310,4 @@ test("E-6 host console player rows stack names above 44 px side-by-side actions 
   );
   expect(targets.length, "host-console has visible targets").toBeGreaterThan(0);
   expect(targets.filter((t) => t.width < targetMin - subpixel || t.height < targetMin - subpixel), "host-console targets under 44x44").toEqual([]);
-  await scan(page, "host-console");
 });

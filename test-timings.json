@@ -33,6 +33,7 @@
     "functions/src/store/plan.test.ts": 465,
     "packages/engine/test/round-commands.test.ts": 332,
     "packages/engine/test/packs.test.ts": 326,
+    "scripts/e2e-a11y.test.ts": 306,
     "scripts/wait-indexes.test.ts": 299,
     "scripts/e2e-projects.test.ts": 274,
     "scripts/playtest.test.ts": 264,
