@@ -11,10 +11,12 @@ const SCREEN_RECORDER = `(() => {
   const w = window;
   w.__screens = [];
   const seen = new Set();
+  const record = typeof w.__recordScreen === "function" ? w.__recordScreen : null;
   const note = (value) => {
     if (typeof value !== "string" || seen.has(value)) return;
     seen.add(value);
     w.__screens.push(value);
+    if (record !== null) record(value);
   };
   const scan = (node) => {
     if (!(node instanceof Element)) return;
@@ -37,14 +39,25 @@ const screens = (page: Page): Promise<string[]> =>
 
 test("the seeding helper reaches a four-seat round 1 hand/judgeWait without rendering invite or write", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the helper proof observes rendered screens and seats; table geometry is owned by the pixel specs");
-  await page.addInitScript(SCREEN_RECORDER);
-  const table = await seedTable(page, device, {
+  const recorded: string[] = [];
+  const watch = async (p: Page): Promise<void> => {
+    await p.exposeFunction("__recordScreen", (value: string) => {
+      recorded.push(value);
+    });
+    await p.addInitScript(SCREEN_RECORDER);
+  };
+  // Every page the helper creates through the device factory is watched before it loads, even if the helper closes it
+  // internally and never returns or opens it.
+  const watchedDevice = async (): Promise<Page> => {
+    const p = await device();
+    await watch(p);
+    return p;
+  };
+  await watch(page);
+  const table = await seedTable(page, watchedDevice, {
     seats: 4,
     target: 2,
     phase: "hand",
-    prepare: async (p) => {
-      await p.addInitScript(SCREEN_RECORDER);
-    },
   });
 
   const state = await table.controller.state();
@@ -64,6 +77,8 @@ test("the seeding helper reaches a four-seat round 1 hand/judgeWait without rend
     expect(rendered, "a seeded page rendered the write screen").not.toContain("write");
     expect(rendered.some((name) => name === "hand" || name === "judgeWait"), `expected hand or judgeWait among ${JSON.stringify(rendered)}`).toBe(true);
   }
+  expect(recorded, "an internal helper page rendered the invite screen").not.toContain("invite");
+  expect(recorded, "an internal helper page rendered the write screen").not.toContain("write");
   expect(current.filter((s) => s === "hand")).toHaveLength(3);
   expect(current.filter((s) => s === "judgeWait")).toHaveLength(1);
   for (const p of table.pages) {
