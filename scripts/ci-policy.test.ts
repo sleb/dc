@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
+import { E2E_BUDGET_SECONDS } from "./e2e-budget";
 
 // Policy test for .github/workflows/ci.yml (LLD 0 section 8, issue #16). The workflow cannot run before it is on a
 // branch, so every property the LLD states (P4, P7, P8, P15 to P18 and the job graph) is asserted here over the
@@ -367,14 +368,21 @@ describe("C10 emulator", () => {
 
 describe("C10b e2e shards", () => {
   const e = () => steps("e2e");
-  test("a matrix of shards, each installing chromium alone and running test:e2e once with its shard", () => {
+  const manifest = (): { budgetSeconds: number; shards: { id: number }[] } =>
+    JSON.parse(readFileSync(join(ROOT, "e2e/shards.json"), "utf8")) as { budgetSeconds: number; shards: { id: number }[] };
+  test("a matrix of the manifest's three shards, each installing chromium alone and running test:e2e once through the budget wrapper", () => {
+    const plan = manifest();
+    const ids = plan.shards.map((s) => s.id);
+    expect(ids).toEqual([1, 2, 3]);
+    expect(plan.shards).toHaveLength(3);
+    expect(plan.budgetSeconds).toBe(E2E_BUDGET_SECONDS);
+    expect(E2E_BUDGET_SECONDS).toBe(480);
     const matrix = job("e2e").strategy?.matrix?.["shard"];
-    expect(Array.isArray(matrix)).toBe(true);
-    expect((matrix as unknown[]).length).toBeGreaterThanOrEqual(2);
+    expect(matrix).toEqual(ids);
     expect(job("e2e").strategy?.["fail-fast"]).toBe(false);
     const install = e().filter((s) => s.run?.includes("playwright install"));
     expect(install.map((s) => s.run?.trim())).toEqual(["bunx playwright install --with-deps chromium"]);
-    const run = e().filter((s) => s.run?.trim() === "bun run test:e2e");
+    const run = e().filter((s) => s.run?.trim() === "bun scripts/e2e-budget.ts -- bun run test:e2e");
     expect(run).toHaveLength(1);
     expect(run[0]?.env?.["E2E_SHARD"]).toBe("${{ matrix.shard }}/${{ strategy.job-total }}");
     expect(runs("e2e").filter((r) => r.includes("test:e2e"))).toHaveLength(1);
@@ -382,6 +390,7 @@ describe("C10b e2e shards", () => {
     expect(jobNames.filter((n) => steps(n).some((s) => s.run?.includes("playwright install")))).toEqual(["e2e"]);
     expect(jobNames.filter((n) => steps(n).some((s) => s.run?.includes("test:integration:logs") || s.run?.includes("test:rules") || s.run?.includes("test:hosting")))).toEqual(["emulator"]);
     expect(raw).not.toMatch(/webkit|firefox/);
+    expect(raw).not.toContain("--shard");
   });
   test("Java 21, the emulator cache, pinned Bun and Node, and a frozen lockfile", () => {
     const java = e().find((s) => s.uses?.startsWith("actions/setup-java@"));
@@ -404,11 +413,12 @@ describe("C10b e2e shards", () => {
     expect(upload[0]?.with?.["path"]).toContain("playwright-report");
     expect(upload[0]?.with?.["path"]).toContain("test-results");
   });
-  test("bun run test:e2e builds the functions and an emulator-mode web app, then runs Playwright inside the emulators with the shard", () => {
+  test("bun run test:e2e builds the functions and an emulator-mode web app, then runs the duration shard resolver inside the emulators", () => {
     const script = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["test:e2e"] ?? "";
     const parts = script.split("&&").map((p) => p.trim());
     expect(parts.slice(0, 3)).toEqual(["bun run build:functions", "bun scripts/write-emulator-secrets.ts", "bun run --cwd apps/web build --mode emulator"]);
-    expect(parts[3]).toBe("firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'playwright test ${E2E_SHARD:+--shard=$E2E_SHARD}'");
+    expect(parts[3]).toBe("firebase emulators:exec --only auth,firestore,functions --project demo-deepcuts 'bun scripts/e2e-shards.ts'");
+    expect(script).not.toContain("--shard");
   });
 });
 
