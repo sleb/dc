@@ -2276,10 +2276,13 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption and played marker
   expect(targetReached, "host became judge while leading within 6 rounds").toBe(true);
   await expectScreen(page, "judgeWait");
 
-  // The host (viewer) is the judge this round; one non-judge plays so the round stays SUBMITTING and shows the played marker.
+  // The host (viewer) is the judge this round; one non-judge plays through the UI so the round stays SUBMITTING and shows
+  // the played marker.
   const actorName = (await controller.nonJudgeNames())[0]!;
-  await controller.play(actorName);
   const actor = table.pageOf(actorName);
+  await expect(actor.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
+  await actor.locator('[data-screen="hand"] [role="radio"]').first().click();
+  await actor.getByRole("button", { name: /^Play "/ }).click();
   await expect(actor.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   // Wait for the host's view to receive the submission: the actor's submitted screen and the seat count (already 4) do not
   // prove the host got the new view, and readScheme reads r.played from the host DOM.
