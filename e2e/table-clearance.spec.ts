@@ -205,18 +205,13 @@ test("CL1 N=4 at 1280x720, talk unset then set, clears the two-column header", a
   await expectClear(p, "N=4 1280x720 talk set", { talk: true });
 });
 
-// CL2 and SL1 share one N=6 seeded hand (Q3): the portrait talk-toggle assertions run first, then the same pages are
-// pinned to the 844x390 landscape viewport for the fit and band-span assertions.
+// CL2 and SL1 share one N=6 seeded hand (Q3): SL1 measures the fresh hand at the 844x390 landscape viewport with talk
+// unset first, then CL2 returns to portrait for the talk-unset-then-set assertions, so neither step depends on the other's
+// talk mutation.
 test("CL2 and SL1 N=6 compact at 390x844 and 844x390: talk toggles clear the header, the landscape fit keeps the column 328 px", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the phone project measures the phone viewports");
   const { players } = await reachHand(page, device, 6);
   const p = players[0]!;
-  await test.step("CL2 N=6 compact at 390x844, talk unset then set, clears the header", async () => {
-    await expectClear(p, "N=6 390x844 talk unset", { talk: true });
-    await expectBandSpans(p, "N=6 390x844", false);
-    await sayGG(p);
-    await expectClear(p, "N=6 390x844 talk set", { talk: true });
-  });
   await test.step("SL1 N=6 compact at 844x390 fits the viewport, the band spans, the column is 328 px", async () => {
     await p.setViewportSize(LANDSCAPE);
     await p.evaluate(() => window.scrollTo(0, 0));
@@ -224,6 +219,14 @@ test("CL2 and SL1 N=6 compact at 390x844 and 844x390: talk toggles clear the hea
     await expectInsideViewport(p, "N=6 844x390");
     await expectBandSpans(p, "N=6 844x390", true);
     await expectFeltSize(p, "N=6 844x390", { size: 328, top: 56 });
+  });
+  await test.step("CL2 N=6 compact at 390x844, talk unset then set, clears the header", async () => {
+    await p.setViewportSize(PHONE);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await expectClear(p, "N=6 390x844 talk unset", { talk: true });
+    await expectBandSpans(p, "N=6 390x844", false);
+    await sayGG(p);
+    await expectClear(p, "N=6 390x844 talk set", { talk: true });
   });
 });
 
