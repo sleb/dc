@@ -89,8 +89,60 @@ describe("e2e project declarations", () => {
     ]);
   });
 
+  test("planted: describe-scoped beforeEach does not guard a bare test outside the describe", () => {
+    const violations = checkE2eProjects(
+      spec(
+        "e2e/x.spec.ts",
+        `
+          test.describe("scoped", () => {
+            test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "scoped guard"));
+            test("inside", async ({ page }) => {});
+          });
+          test("outside", async ({ page }) => {});
+        `,
+      ),
+      [],
+    );
+    expect(violations.map((v) => [v.code, v.title, v.message])).toEqual([
+      ["P1", "outside", "test has no onlyInProject or bothProjects declaration"],
+    ]);
+  });
+
+  test("planted: test.only/skip/fixme and describe.serial are parsed, and unknown test.* wrappers fail P1", () => {
+    const wrapped = checkE2eProjects(
+      spec(
+        "e2e/x.spec.ts",
+        `
+          test.describe.serial("group", () => {
+            test.only("only bare", async ({ page }) => {});
+            test.skip("skip bare", async ({ page }) => {});
+            test.fixme("fixme bare", async ({ page }) => {});
+          });
+        `,
+      ),
+      [],
+    );
+    expect(wrapped.filter((v) => v.code === "P1").map((v) => v.title)).toEqual(["only bare", "skip bare", "fixme bare"]);
+    const unknown = checkE2eProjects(
+      spec("e2e/x.spec.ts", `test.fail("wrapped", async ({ page }, testInfo) => { onlyInProject(testInfo, "pixel", "phone"); });`),
+      [],
+    );
+    expect(unknown.map((v) => [v.code, v.message])).toEqual([["P1", 'unrecognised test.* wrapper "test.fail"']]);
+  });
+
+  test("planted: a spec yielding no tests fails P1", () => {
+    const violations = checkE2eProjects(spec("e2e/x.spec.ts", `const helper = 1;`), []);
+    expect(violations.map((v) => [v.code, v.title, v.message])).toEqual([
+      ["P1", undefined, "spec yielded no tests"],
+    ]);
+  });
+
   test("planted: a valid file with a file-scope beforeEach guard passes, and loops expand titles", () => {
-    const allow: AllowlistEntry[] = [{ file: "e2e/x.spec.ts", title: "both at 390 and 1280" }];
+    const allow: AllowlistEntry[] = [
+      { file: "e2e/x.spec.ts", title: "both at 390 and 1280" },
+      { file: "e2e/x.spec.ts", title: "loop 2" },
+      { file: "e2e/x.spec.ts", title: "loop 3" },
+    ];
     const sources: SpecSource[] = [
       ...spec(
         "e2e/guarded.spec.ts",
@@ -108,7 +160,7 @@ describe("e2e project declarations", () => {
             const width = testInfo.project.name === "pixel" ? 390 : 1280;
           });
           for (const n of [2, 3]) test(\`loop \${n}\`, async ({ page }, testInfo) => {
-            onlyInProject(testInfo, "desktop", "loop case");
+            bothProjects(testInfo, "loop layout differs by width");
           });
         `,
       ),
