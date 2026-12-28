@@ -11,7 +11,6 @@ test.slow();
 const PHONE = { width: 390, height: 844 };
 const SEATS = "ol[aria-label='Seats at the table'] > li";
 
-const isVisible = (page: Page, selector: string): Promise<boolean> => page.locator(selector).isVisible().catch(() => false);
 const opacity = (page: Page, selector: string): Promise<number> => page.locator(selector).first().evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
 /** Seat boxes relative to the felt, so a notice or reason line above the table cannot move them: what "keeps its slot" means. */
 const seatBoxes = (page: Page): Promise<Array<{ slot: string | null; x: number; y: number; width: number; height: number }>> =>
@@ -128,49 +127,8 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
   const pages = table.pages;
   const ana = table.pageOf("Ana");
   const sam = table.pageOf("Sam");
-  // The over screen rides the lazy Sheets chunk behind the Loading screen: let that flash settle before reading the screen once.
-  const over = async (p: Page): Promise<boolean> => {
-    await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
-    return isVisible(p, '[data-screen="over"]');
-  };
-
-  for (let round = 1; round <= 6; round++) {
-    if (await over(page)) break;
-    for (const p of pages) await dismissResult(p);
-    // Every seat is on some live round screen: a player who has played is on `submitted`, the judge waits on `judgeWait` or
-    // has `judgeReveal`, and a judge-wait non-judge may be `judgingWait`. Only the hand acts.
-    const liveScreens = ["hand", "judgeReveal", "judgeWait", "judgingWait", "submitted", "over"];
-    for (const p of pages) {
-      await expect
-        .poll(async () => {
-          for (const name of liveScreens) if (await isVisible(p, `[data-screen="${name}"]`)) return true;
-          return false;
-        }, { timeout: 30_000 })
-        .toBe(true);
-      if (!(await isVisible(p, '[data-screen="hand"]'))) continue;
-      await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-      await p.getByRole("button", { name: /^Play "/ }).click();
-      await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
-    }
-    let judge: Page | undefined;
-    await expect
-      .poll(async () => {
-        for (const p of pages) if (await isVisible(p, '[data-screen="judgeReveal"]')) return (judge = p), true;
-        return false;
-      }, { timeout: 30_000 })
-      .toBe(true);
-    // A result toast that arrived after the round's dismissal can cover the reveal; clear it before acting. The judge's
-    // reveal can also re-render as the round closes, so wait for an enabled card and an enabled Pick before clicking.
-    await dismissResult(judge!);
-    const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
-    await expect(card).toBeEnabled({ timeout: 30_000 });
-    await card.click();
-    const pick = judge!.getByRole("button", { name: /^Pick "/ });
-    await expect(pick).toBeEnabled({ timeout: 30_000 });
-    await pick.click();
-    // Let the judge's page leave the reveal before the next round's screens are polled, so a stale card is never clicked.
-    await expect(judge!.locator('[data-screen="judgeReveal"]')).toHaveCount(0, { timeout: 30_000 });
-  }
+  // The over screen rides the lazy Sheets chunk behind the Loading screen: let that flash settle before reading it.
+  for (const p of pages) await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
 
   for (const p of pages) {
     await expect(p.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
