@@ -15,7 +15,7 @@ export const BOTH_PROJECT_ALLOWLIST: readonly AllowlistEntry[] = [
   { file: "e2e/scenes.spec.ts", title: "PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share threshold and screenshots (#208)" },
   { file: "e2e/table-a11y.spec.ts", title: "X1/X2 axe, targets, focus rings and no scene live region at N=4" },
   { file: "e2e/table-scene.spec.ts", title: "V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry and screenshots (#207)" },
-  { file: "e2e/table-talk.spec.ts", title: "E1 the talk trigger is a compact 44 px control on the strip row, above the felt" },
+  { file: "e2e/table-talk-layout.spec.ts", title: "E1 the talk trigger is a compact 44 px control on the strip row, above the felt" },
 ];
 
 const realSpecs = (): SpecSource[] =>

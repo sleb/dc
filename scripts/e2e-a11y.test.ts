@@ -28,7 +28,7 @@ export const FEATURE_SCAN_ALLOWLIST: readonly FeatureScanException[] = [
     reason: "the remote talk bubble at N=4 is the allowlisted bubble exception; compact bubble is scanned once at N=10",
   },
   {
-    file: "e2e/table-talk.spec.ts",
+    file: "e2e/table-talk-layout.spec.ts",
     label: "`compact table talk at ${seats} seats`",
     count: 1,
     reason: "the compact talk bubble scans once at N=10; the N=6 case keeps its layout assertions only",
