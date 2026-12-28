@@ -196,11 +196,11 @@ test("the host turns Pitch off in the lobby and a seat's hand has no pitch field
 });
 
 
-// E-6 (#200; LLD 7 section 7.5): at 390x844 each player name up to TEXT_LIMITS.name (a 24-code-point mixed-case Latin
-// name plus a short one) renders on one line without mid-word breaks, nowrap, ellipsis, clipping or overflow, its action
-// buttons sit side by side in a row beneath it with the short visible labels and full accessible names, every visible
-// host-console button and link is at least 44x44 px; axe is owned by the a11y host-console scan. Written red at base; run
-// at the slice gate.
+// E-6 (#200/#277; LLD 7 section 7.5): at 390x844 each player name up to TEXT_LIMITS.name (a 24-code-point mixed-case Latin
+// name plus a short one) renders on one line without clipping or overflow, its action buttons sit side by side in a row
+// beneath it with the short visible labels and full accessible names, every visible host-console button and link is at
+// least 44x44 px. The stacked row, wrap/break and no-clip CSS classes are owned by `HostConsole.test.tsx` (U1); axe is
+// owned by the a11y host-console scan. Written red at base; run at the slice gate.
 test("E-6 host console player rows stack names above 44 px side-by-side actions at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the host console to 390x844");
   const viewport = { width: 390, height: 844 };
@@ -231,7 +231,6 @@ test("E-6 host console player rows stack names above 44 px side-by-side actions 
     const lineTops = [...new Set(textRects.map((r) => Math.round(r.top)))];
     const box = name.getBoundingClientRect();
     const rowBox = row.getBoundingClientRect();
-    const style = getComputedStyle(name);
     const topLine = row.children[0];
     const badges = topLine ? [...topLine.querySelectorAll("span:not([data-name])")].map((s) => (s.textContent ?? "").trim()) : [];
     const buttons = [...row.querySelectorAll<HTMLButtonElement>("button")].map((b) => {
@@ -242,12 +241,6 @@ test("E-6 host console player rows stack names above 44 px side-by-side actions 
       name: name.textContent ?? "",
       badges,
       lineTops,
-      wordBreak: style.wordBreak,
-      overflowWrap: style.overflowWrap,
-      whiteSpace: style.whiteSpace,
-      textOverflow: style.textOverflow,
-      overflowX: style.overflowX,
-      overflowY: style.overflowY,
       scrollWidth: name.scrollWidth,
       clientWidth: name.clientWidth,
       nameLeft: box.left,
@@ -263,11 +256,6 @@ test("E-6 host console player rows stack names above 44 px side-by-side actions 
   expect(layout.map((row) => row.name)).toEqual([hostName, shortName, longName]);
   for (const row of layout) {
     expect(row.lineTops, `${row.name}: renders on one line`).toHaveLength(1);
-    expect(row.wordBreak, `${row.name}: no mid-word break style`).not.toBe("break-all");
-    expect(row.overflowWrap, `${row.name}: overflow-wrap`).toBe("anywhere");
-    expect(row.whiteSpace, `${row.name}: no nowrap`).not.toBe("nowrap");
-    expect(row.textOverflow, `${row.name}: no ellipsis`).not.toBe("ellipsis");
-    expect([row.overflowX, row.overflowY], `${row.name}: no clipped overflow`).toEqual(["visible", "visible"]);
     expect(row.scrollWidth, `${row.name}: no horizontal overflow`).toBeLessThanOrEqual(row.clientWidth + 1);
     expect(row.nameLeft, `${row.name}: name inside row`).toBeGreaterThanOrEqual(row.rowLeft - 1);
     expect(row.nameRight, `${row.name}: name inside row`).toBeLessThanOrEqual(row.rowRight + 1);

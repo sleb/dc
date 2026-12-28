@@ -5,11 +5,12 @@ import { scan } from "./support/a11y";
 import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
 import { PHONE, playAll, reachHand } from "./support/fold";
 
-// V7 (#168; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3): the table talk picker in a real browser on the phone project. One 44 px
-// native "Say something" trigger for seated players on every live table screen, the existing Dialog sheet of eight
-// TALK_EMOTES buttons with no text field, keyboard reachability, focus trap/return, axe, both touch and pointer activation,
-// the remote announcement and bubble, and the reduced-motion static bubble. Written, typechecked and linted in 6.11; runs
-// at the batch PR's slice gate with the emulator harness.
+// V7 (#168/#277; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3): the table talk picker in a real browser on the phone project. One
+// 44 px native "Say something" trigger for seated players on every live table screen, the existing Dialog sheet of eight
+// TALK_EMOTES buttons with no text field, keyboard open/Escape/return/Enter choose, axe, both touch and pointer activation,
+// the remote announcement and bubble, and the reduced-motion static bubble. Dialog semantics, buttons, focus return and
+// the live region are owned by `TalkPicker.test.tsx`; the native <dialog> focus trap is platform behaviour and intentionally
+// unasserted (TT3). Written, typechecked and linted in 6.11; runs at the batch PR's slice gate with the emulator harness.
 test.slow();
 
 const SEATS = "ol[aria-label='Seats at the table'] > li";
@@ -52,7 +53,7 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   expect(await trigger.evaluate((el) => el.tagName)).toBe("BUTTON");
   await targetBox(trigger, "talk trigger");
 
-  // Keyboard opens the existing dialog; focus is trapped inside it; Escape closes and returns focus to the trigger.
+  // Keyboard opens the existing dialog; focus moves inside it; Escape closes and returns focus to the trigger.
   await trigger.focus();
   await ana.keyboard.press("Enter");
   const dialog = ana.getByRole("dialog", { name: "Say something" });
@@ -68,40 +69,6 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   expect(await dialog.locator("input, textarea, select, [contenteditable]").count()).toBe(0);
   await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-  // Chromium's modal dialog can cycle focus through document.body for one Tab step; the trap invariant is that focus
-  // never reaches the trigger or a background field outside the dialog. Visit every control and allow body between cycles.
-  const focusInfo = () =>
-    ana.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      const openDialog = document.querySelector<HTMLDialogElement>("dialog[open]");
-      return {
-        tag: el?.tagName ?? "",
-        body: el === document.body,
-        inDialog: openDialog !== null && el !== null && openDialog.contains(el),
-        emote: el?.getAttribute("data-talk-emote") ?? null,
-        text: el?.textContent?.trim() ?? "",
-      };
-    });
-  const visited = new Set<string>();
-  const record = async (label: string): Promise<void> => {
-    const focused = await focusInfo();
-    expect(focused.body || focused.inDialog, `${label}: focus escaped the dialog to ${focused.tag} (${focused.text})`).toBe(true);
-    if (focused.inDialog) {
-      if (focused.emote !== null) visited.add(focused.emote);
-      else if (focused.text === "Cancel") visited.add("Cancel");
-    }
-    await expect(dialog).toBeVisible();
-  };
-  for (let i = 0; i < 14; i++) {
-    await ana.keyboard.press("Tab");
-    await record(`Tab ${i + 1}`);
-  }
-  expect([...TALK_EMOTES, "Cancel"].filter((label) => !visited.has(label))).toEqual([]);
-  expect([...visited].sort()).toEqual([...TALK_EMOTES, "Cancel"].sort());
-  for (let i = 0; i < 11; i++) {
-    await ana.keyboard.press("Shift+Tab");
-    await record(`Shift+Tab ${i + 1}`);
-  }
   await scan(ana, "table talk picker");
   await ana.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -121,7 +88,9 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   const anaSeat = sam.locator(`${SEATS}[data-seat]`).filter({ hasText: "Ana" });
   await expect(anaSeat.locator("[data-caption]")).toHaveText("Nice", { timeout: 30_000 });
   await expect(anaSeat.locator("[data-caption]")).toBeVisible();
-  await expect(sam.locator('div[aria-live="polite"].sr-only')).toHaveText("Ana: Nice", { timeout: 15_000 });
+  const remoteLive = sam.locator('div[aria-live="polite"]');
+  await expect(remoteLive).toHaveText("Ana: Nice", { timeout: 15_000 });
+  await expect(remoteLive).toHaveCount(1);
   expect(await sam.evaluate(() => document.getAnimations().length)).toBe(0);
   await expect(sam.locator("[data-flight], [data-motion]")).toHaveCount(0);
   await scan(sam, "table talk bubble");
@@ -148,10 +117,11 @@ test("V7 the talk picker is keyboard and touch reachable, 44 px, axe clean and a
   await expect(hostTrigger).toHaveText("You said: GG");
 });
 
-// V7/P4 (#168, #203; LLD 7 sections 7.1a and 11.3): compact plates keep talk as sr-only caption text and in the title and now
-// also draw it as a visible aria-hidden one-line bubble inside the table box, clear of every plate, at six and ten seats;
-// the ten-seat case scans axe once in both themes (the allowlisted compact bubble exception), the six-seat case keeps its
-// layout assertions only, and the route's one live region is still the only announcement.
+// V7/P4 (#168, #203, #277; LLD 7 sections 7.1a and 11.3): compact plates keep talk in the title and the caption (visually
+// hidden, owned by `Seat.test.tsx`) and draw it as a visible aria-hidden one-line bubble inside the table box, clear of
+// every plate, at six and ten seats; the ten-seat case scans axe once in both themes (the allowlisted compact bubble
+// exception), the six-seat case keeps its layout assertions only, and the route's one live region is still the only
+// announcement.
 for (const seats of [6, 10]) {
   test(`V7 compact plates at ${seats} seats carry talk text, title and a visible bubble clear of the plates${seats === 10 ? " and pass axe in both themes" : ""}`, async ({ page, device }, testInfo) => {
     onlyInProject(testInfo, "pixel", "the six- and ten-seat compact plate layout is the tightest phone layout");
@@ -181,7 +151,6 @@ for (const seats of [6, 10]) {
     await expect(seat).toHaveAttribute("title", /Good luck/);
     const caption = seat.locator("[data-caption]");
     await expect(caption).toHaveText("Good luck", { timeout: 30_000 });
-    expect(await caption.evaluate((el) => el.classList.contains("sr-only"))).toBe(true);
     await expect(seat.locator("[data-talk]")).toHaveCount(1);
 
     // The visible bubble: one, aria-hidden, the emote text, inside the table box and overlapping no plate.
@@ -205,7 +174,7 @@ for (const seats of [6, 10]) {
       };
     }, SEATS);
     expect(geometry).toEqual({ inside: true, overlaps: 0, chipOverlaps: 0, untruncated: true });
-    await expect(page.locator('div[aria-live="polite"].sr-only')).toHaveCount(1);
+    await expect(page.locator('[aria-live="polite"]')).toHaveCount(1);
     if (seats === 10) await scan(page, `compact table talk at ${seats} seats`);
   });
 }

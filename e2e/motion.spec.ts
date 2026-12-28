@@ -21,9 +21,7 @@ const COUNTERS = `(() => {
     for (const burst of [hit(node, '[data-motion="winner-burst"]') ? node : null, ...node.querySelectorAll('[data-motion="winner-burst"]')]) {
       if (!burst) continue;
       w.__motion.burst += 1;
-      const classes = String(burst.className).split(/\\s+/);
-      const colours = ["bg-result-gold", "bg-card-red", "bg-card-green", "bg-sparkle-blue"].filter((c) => classes.includes(c));
-      if (burst.textContent !== "" || burst.getAttributeNames().some((a) => /seat|player|owner|submission|card/i.test(a)) || burst.style.width !== "6px" || burst.style.height !== "6px" || colours.length !== 1) w.__motion.burstBad += 1;
+      if (burst.textContent !== "" || burst.getAttributeNames().some((a) => /seat|player|owner|submission|card/i.test(a))) w.__motion.burstBad += 1;
     }
     for (const flight of [hit(node, '[data-flight="pool"]') ? node : null, ...node.querySelectorAll('[data-flight="pool"]')]) {
       if (!flight) continue;
@@ -31,8 +29,9 @@ const COUNTERS = `(() => {
     }
   };
   const toss = (records) => records.forEach((r) => {
-    if (!(r.target instanceof Element) || !r.target.classList.contains("avatar-toss")) return;
-    if (/(^|\\s)avatar-toss(\\s|$)/.test(r.oldValue ?? "")) return;
+    if (!(r.target instanceof Element)) return;
+    if (r.target.getAttribute("data-loop") !== "toss") return;
+    if (r.oldValue === "toss") return;
     w.__motion.toss += 1;
     const seat = r.target.closest("[data-seat-id]");
     w.__motion.tossSeats.push(seat?.getAttribute("data-seat-id") ?? null);
@@ -45,7 +44,7 @@ const COUNTERS = `(() => {
       return originalAnimate.apply(this, args);
     };
     new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(count))).observe(document, { childList: true, subtree: true });
-    new MutationObserver(toss).observe(document, { attributes: true, attributeFilter: ["class"], attributeOldValue: true, subtree: true });
+    new MutationObserver(toss).observe(document, { attributes: true, attributeFilter: ["data-loop"], attributeOldValue: true, subtree: true });
   };
   start();
 })();`;
@@ -374,8 +373,8 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     } else {
       expect(seen.pool, "a play flies to the pool at least once per page").toBeGreaterThanOrEqual(1);
       expect(seen.reveal, "the reveal flips at least once per page").toBeGreaterThanOrEqual(1);
-      expect(seen.toss, "avatar-toss is added at least once per page").toBeGreaterThanOrEqual(1);
-      expect(seen.tossSeats.length, "one seat recorded per avatar-toss addition").toBe(seen.toss);
+      expect(seen.toss, "data-loop=toss is added at least once per page").toBeGreaterThanOrEqual(1);
+      expect(seen.tossSeats.length, "one seat recorded per toss addition").toBe(seen.toss);
       for (const seat of seen.tossSeats) expect(playedSeats, "the toss lands on a seat whose play arrived").toContain(seat);
     }
   }
@@ -393,16 +392,11 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
     const plus = winner?.querySelector<HTMLElement>("[data-seat-bubble='plus']");
     const judgedBubble = judged?.querySelector<HTMLElement>("[data-seat-bubble='judged']");
     return {
-      cardClass: card?.className ?? "",
-      cardTransform: card?.style.transform ?? "",
-      cardShadow: card?.style.boxShadow ?? "",
       cardText: card?.textContent ?? "",
       green: green !== null,
       greenText: green?.textContent ?? "",
       owner: owner?.textContent ?? "",
       sparkles: document.querySelectorAll("[data-result-sparkle]").length,
-      sparkleSize: [...document.querySelectorAll<HTMLElement>("[data-result-sparkle]")].every((s) => s.style.width === "6px" && s.style.height === "6px"),
-      winnerTile: winner?.querySelector<HTMLElement>("[data-seat-tile]")?.className ?? "",
       plus: plus?.textContent ?? null,
       plusHidden: plus?.getAttribute("aria-hidden") ?? null,
       judged: judgedBubble?.textContent ?? null,
@@ -410,18 +404,11 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
       plusCount: document.querySelectorAll("[data-seat-bubble='plus']").length,
     };
   });
-  expect(frame.cardClass, "result card gold frame").toContain("bg-result-gold");
-  expect(frame.cardTransform, "result card tilt/lift from layout").toContain("rotate(-3deg)");
-  expect(frame.cardTransform, "result card lift from layout").toMatch(/translateY\(-\d+px\)/);
-  expect(frame.cardShadow, "result card hard shadow from layout").toContain("3px 0");
   expect(frame.cardText.length, "result card text").toBeGreaterThan(0);
   expect(frame.green, "paired green card").toBe(true);
   expect(frame.greenText.length).toBeGreaterThan(0);
   expect(frame.owner, "owner caption").toMatch(/ played this$/);
   expect(frame.sparkles, "static sparkles under reduced motion").toBe(reduced ? 7 : 0);
-  expect(frame.sparkleSize, "static sparkle size").toBe(true);
-  expect(frame.winnerTile, "winner gold tile").toContain("bg-result-gold");
-  expect(frame.winnerTile, "winner lift").toContain("-translate-y-1");
   expect(frame.plus, "one decorative +1").toBe("+1");
   expect(frame.plusHidden).toBe("true");
   expect(frame.plusCount).toBe(1);
@@ -448,7 +435,7 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
   }
   for (const p of pages) {
     await expectQuiet(p, reduced);
-    await expect(p.locator(".avatar-toss")).toHaveCount(0);
+    await expect(p.locator('[data-loop="toss"]')).toHaveCount(0);
     const seen = await counts(p);
     if (reduced) {
       expect(seen.waapi, "zero WAAPI calls under reduced motion").toBe(0);
@@ -456,7 +443,8 @@ async function judgedRound(pages: Page[], reduced: boolean): Promise<void> {
       await expect(p.locator("[data-motion='winner-burst']")).toHaveCount(0);
     } else {
       expect(seen.waapi, "normal motion played the result WAAPI tweens").toBeGreaterThan(0);
-      expect([seen.burst, seen.burstBad], "7 coloured 6 px motion-layer sparkles removed after the result step").toEqual([7, 0]);
+      // Sparkle colours and 6 px size are owned by `motion/stage.test.ts`; the browser proves the 7 motion-layer nodes and their removal.
+      expect([seen.burst, seen.burstBad], "7 motion-layer sparkle nodes removed after the result step").toEqual([7, 0]);
       await expect(p.locator("[data-motion='winner-burst']")).toHaveCount(0, { timeout: 10_000 });
     }
   }

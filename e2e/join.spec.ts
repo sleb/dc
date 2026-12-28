@@ -73,7 +73,6 @@ async function expectPackChip(page: Page, expected: string, label: string): Prom
     const roster = document.querySelector('ul[aria-label="Players"]')!;
     const pitch = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Pitch"))!;
     return {
-      className: el.className,
       width: r.width,
       mainWidth: main.getBoundingClientRect().width,
       chipTop: r.top,
@@ -84,7 +83,6 @@ async function expectPackChip(page: Page, expected: string, label: string): Prom
     };
   });
   const at = JSON.stringify(layout);
-  expect(layout.className, `${label}: pack chip self-start ${at}`).toContain("self-start");
   expect(layout.width, `${label}: pack chip pill width ${at}`).toBeLessThan(150);
   expect(layout.width, `${label}: pack chip not stretched to column ${at}`).toBeLessThan(layout.mainWidth / 2);
   expect(layout.scrollWidth, `${label}: pack chip no clip ${at}`).toBeLessThanOrEqual(layout.clientWidth + 1);
@@ -141,10 +139,10 @@ test("LC2 lobby settings chips, host-only roster and 390 no sideways scroll (#20
   await expectChipRow(ana, ["Target 8", "Filter on", "Pitch off", "Family pack"], "seated-player lobby pitch off");
 });
 
-// #233 (LLD 7 sections 7.1a, 7.2, 9.1 and 11.2): the lobby at 390x844 for the host and a seated player: no standings band,
-// the host's sticky confirm bar holds Start game inside the viewport at scroll 0, host controls appear once with one static
-// pack chip, lobby seat captions read "here", no sideways scroll and light/dark screenshots; axe on the lobby host and
-// seat scenes is owned by table-a11y.
+// #233/#277 (LLD 7 sections 7.1a, 7.2, 9.1 and 11.2): the lobby at 390x844 for the host and a seated player: no standings
+// band, the host's confirm bar holds Start game inside the viewport at scroll 0, host controls appear once with one static
+// pack chip, lobby seat captions read "here", no sideways scroll and light/dark screenshots. The sticky confirm region and
+// pack chip `self-start` classes are owned by `Lobby.test.tsx`; axe on the lobby host and seat scenes is owned by table-a11y.
 test("#233 lobby layout at 390x844: no standings, sticky host Start, settings once, here captions, light/dark", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
@@ -181,7 +179,6 @@ test("#233 lobby layout at 390x844: no standings, sticky host Start, settings on
     const rr = bar.getBoundingClientRect();
     return {
       scrollY: window.scrollY,
-      sticky: getComputedStyle(region).position,
       region: { top: r.top, bottom: r.bottom },
       bar: { top: rr.top, bottom: rr.bottom },
       button: { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height },
@@ -193,7 +190,6 @@ test("#233 lobby layout at 390x844: no standings, sticky host Start, settings on
   });
   const hostReport = JSON.stringify(hostRead);
   expect(hostRead.scrollY, `host scroll at 390x844 ${hostReport}`).toBe(0);
-  expect(hostRead.sticky, `host confirm region sticky ${hostReport}`).toBe("sticky");
   expect(hostRead.region.top, `host region top ${hostReport}`).toBeGreaterThanOrEqual(0);
   expect(hostRead.region.bottom, `host region bottom ${hostReport}`).toBeLessThanOrEqual(hostRead.vh + 0.5);
   expect(hostRead.bar.top, `host bar top ${hostReport}`).toBeGreaterThanOrEqual(0);
