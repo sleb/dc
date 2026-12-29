@@ -12,6 +12,7 @@ export type BudgetDeps = {
   now: () => number;
   spawn: (command: string, args: readonly string[], options: { stdio: "inherit"; env: NodeJS.ProcessEnv }) => SpawnResult;
   write: (line: string) => void;
+  writeError: (line: string) => void;
 };
 
 function defaultSpawn(
@@ -25,6 +26,10 @@ function defaultSpawn(
 
 function defaultWrite(line: string): void {
   console.log(line);
+}
+
+function defaultWriteError(line: string): void {
+  console.error(line);
 }
 
 /** Parses the CLI; a string is a usage error. Bun drops the `--` separator from process.argv, so accept either form. */
@@ -52,6 +57,7 @@ export function runBudgeted(
   const now = deps.now ?? Date.now;
   const spawn = deps.spawn ?? defaultSpawn;
   const write = deps.write ?? defaultWrite;
+  const writeError = deps.writeError ?? defaultWriteError;
   const [executable, ...args] = command;
   if (executable === undefined) return 2;
   const start = now();
@@ -60,7 +66,7 @@ export function runBudgeted(
   const warning = budgetWarning(env["E2E_SHARD"], elapsedMs);
   if (warning !== null) write(warning);
   if (result.error !== undefined) {
-    console.error(`e2e-budget: ${result.error.message}`);
+    writeError(`e2e-budget: ${result.error.message}`);
     return 1;
   }
   return result.status ?? 1;

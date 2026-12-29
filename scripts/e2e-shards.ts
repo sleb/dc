@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { E2E_BUDGET_SECONDS, type SpawnResult } from "./e2e-budget";
 
@@ -51,18 +51,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Every `e2e/**\/*.spec.ts` under the repo root, sorted with forward slashes. */
+/**
+ * Every `e2e/**\/*.spec.ts` under the repo root, sorted with forward slashes. Follows symlinked spec files and
+ * symlinked directories (a Dirent does not report their target type), guarding against symlink cycles by real path.
+ */
 export function discoverSpecs(root = join(import.meta.dir, "..")): string[] {
   const out: string[] = [];
-  const walk = (dir: string, prefix: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  const walk = (dir: string, prefix: string, ancestors: ReadonlySet<string>): void => {
+    const real = realpathSync(dir);
+    if (ancestors.has(real)) return;
+    const next = new Set(ancestors);
+    next.add(real);
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
       if (entry.name === "node_modules") continue;
+      const full = join(dir, entry.name);
       const relative = `${prefix}/${entry.name}`;
-      if (entry.isDirectory()) walk(join(dir, entry.name), relative);
-      else if (entry.isFile() && entry.name.endsWith(".spec.ts")) out.push(relative);
+      let isDirectory = entry.isDirectory();
+      let isFile = entry.isFile();
+      if (entry.isSymbolicLink()) {
+        try {
+          const target = statSync(full);
+          isDirectory = target.isDirectory();
+          isFile = target.isFile();
+        } catch {
+          // A broken symlink named *.spec.ts still names an e2e spec path that must be accounted for.
+          isFile = true;
+        }
+      }
+      if (isDirectory) walk(full, relative, next);
+      else if (isFile && entry.name.endsWith(".spec.ts")) out.push(relative);
     }
   };
-  walk(join(root, "e2e"), "e2e");
+  walk(join(root, "e2e"), "e2e", new Set());
   return out.sort();
 }
 

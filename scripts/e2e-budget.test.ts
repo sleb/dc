@@ -19,10 +19,14 @@ const SCRIPT = join(import.meta.dir, "e2e-budget.ts");
 
 type SpawnCall = { command: string; args: readonly string[]; options: { stdio: "inherit"; env: NodeJS.ProcessEnv } };
 
-function harness(times: [number, number], result: SpawnResult): { deps: BudgetDeps; spawnCalls: SpawnCall[]; warnings: string[] } {
+function harness(
+  times: [number, number],
+  result: SpawnResult,
+): { deps: BudgetDeps; spawnCalls: SpawnCall[]; warnings: string[]; errors: string[] } {
   let index = 0;
   const spawnCalls: SpawnCall[] = [];
   const warnings: string[] = [];
+  const errors: string[] = [];
   const deps: BudgetDeps = {
     now: () => {
       const t = times[index];
@@ -35,8 +39,9 @@ function harness(times: [number, number], result: SpawnResult): { deps: BudgetDe
       return result;
     },
     write: (line) => warnings.push(line),
+    writeError: (line) => errors.push(line),
   };
-  return { deps, spawnCalls, warnings };
+  return { deps, spawnCalls, warnings, errors };
 }
 
 describe("e2e budget warning", () => {
@@ -94,10 +99,11 @@ describe("e2e budget warning", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("a spawn error becomes exit 1 without inventing a status", () => {
-    const { deps, warnings } = harness([0, 100_000], { status: null, error: new Error("spawn failed") });
+  test("a spawn error reports through the injected error writer and becomes exit 1 without inventing a status", () => {
+    const { deps, warnings, errors } = harness([0, 100_000], { status: null, error: new Error("spawn failed") });
     expect(runBudgeted(["bun", "run", "test:e2e"], { E2E_SHARD: "2/3" }, deps)).toBe(1);
     expect(warnings).toEqual([]);
+    expect(errors).toEqual(["e2e-budget: spawn failed"]);
   });
 });
 

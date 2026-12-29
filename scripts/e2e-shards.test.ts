@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
@@ -144,6 +145,28 @@ describe("e2e duration shard plan", () => {
 
     for (const bad of [null, {}, { budgetSeconds: 480, shards: "nope" }]) {
       expect(codes(checkShardPlan(bad, realSpecs()))).toContain("S4");
+    }
+  });
+
+  test("discoverSpecs follows symlinked spec files and symlinked directories without looping", () => {
+    const root = mkdtempSync(join(tmpdir(), "dc-e2e-shards-"));
+    try {
+      mkdirSync(join(root, "e2e", "nested"), { recursive: true });
+      mkdirSync(join(root, "shared"));
+      writeFileSync(join(root, "e2e", "real.spec.ts"), "");
+      writeFileSync(join(root, "e2e", "nested", "real-nested.spec.ts"), "");
+      writeFileSync(join(root, "shared", "from-link.spec.ts"), "");
+      symlinkSync(join(root, "e2e", "real.spec.ts"), join(root, "e2e", "link.spec.ts"));
+      symlinkSync(join(root, "shared"), join(root, "e2e", "linked"), "dir");
+      symlinkSync(join(root, "e2e"), join(root, "e2e", "loop"), "dir");
+      expect(discoverSpecs(root)).toEqual([
+        "e2e/link.spec.ts",
+        "e2e/linked/from-link.spec.ts",
+        "e2e/nested/real-nested.spec.ts",
+        "e2e/real.spec.ts",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
