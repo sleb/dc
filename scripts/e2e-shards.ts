@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { E2E_BUDGET_SECONDS, type SpawnResult } from "./e2e-budget";
+import { discoverE2eSpecs } from "./e2e-files";
 
 // Duration-grouped e2e shard plan and runner (LLD 0 sections 6 and 8, docs/testing.md section 5, issue #281, TT9 TT11
 // B1). `e2e/shards.json` lists the three shards explicitly with recorded per-spec durations and CI provenance.
@@ -52,39 +53,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Every `e2e/**\/*.spec.ts` under the repo root, sorted with forward slashes. Follows symlinked spec files and
- * symlinked directories (a Dirent does not report their target type), guarding against symlink cycles by real path.
+ * Every `e2e/**\/*.spec.ts` under the repo root, sorted with forward slashes. Uses the shared recursive, symlink-aware
+ * discovery (`scripts/e2e-files.ts`) so the shard planner and the other static e2e policies see the same spec set.
  */
 export function discoverSpecs(root = join(import.meta.dir, "..")): string[] {
-  const out: string[] = [];
-  const walk = (dir: string, prefix: string, ancestors: ReadonlySet<string>): void => {
-    const real = realpathSync(dir);
-    if (ancestors.has(real)) return;
-    const next = new Set(ancestors);
-    next.add(real);
-    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      if (entry.name === "node_modules") continue;
-      const full = join(dir, entry.name);
-      const relative = `${prefix}/${entry.name}`;
-      let isDirectory = entry.isDirectory();
-      let isFile = entry.isFile();
-      if (entry.isSymbolicLink()) {
-        try {
-          const target = statSync(full);
-          isDirectory = target.isDirectory();
-          isFile = target.isFile();
-        } catch {
-          // A broken symlink named *.spec.ts still names an e2e spec path that must be accounted for.
-          isFile = true;
-        }
-      }
-      if (isDirectory) walk(full, relative, next);
-      else if (isFile && entry.name.endsWith(".spec.ts")) out.push(relative);
-    }
-  };
-  walk(join(root, "e2e"), "e2e", new Set());
-  return out.sort();
+  return discoverE2eSpecs(root);
 }
 
 /** Static policy over `e2e/shards.json` and the real spec list: empty means the plan covers the suite exactly once. */

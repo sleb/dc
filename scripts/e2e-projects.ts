@@ -1,6 +1,6 @@
 import * as ts from "typescript";
 
-// Policy checker for the Playwright specs (LLD 7 section 11.2, TT6): every `e2e/*.spec.ts` test declares one project with
+// Policy checker for the Playwright specs (LLD 7 section 11.2, TT6): every `e2e/**/*.spec.ts` test declares one project with
 // `onlyInProject(testInfo, project, why)` (non-empty why) or runs in both with `bothProjects(testInfo, reason)` (non-empty
 // reason); a file-scope `test.beforeEach` guard counts for the whole file; a test that sizes by `testInfo.project.name`
 // must be `bothProjects`; and the both-project set matches the exact allowlist passed in by the policy test.

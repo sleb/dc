@@ -1,6 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
+import { discoverE2eFiles } from "./e2e-files";
 import { checkE2eSeeding, UI_JOIN_FILES, UI_WRITING_FILES, type SeedingSource, type SeedingViolation } from "./e2e-seeding";
 
 // Policy test for e2e setup ownership (docs/testing.md 4.10/4.12 TT7, TT8, B1, TT9, LLD 7 section 11.2): only the named
@@ -29,17 +31,8 @@ function sectionStarting(md: string, prefix: string): string {
 const EXPECTED_JOIN_OWNERS = ["e2e/join.spec.ts"] as const;
 const EXPECTED_WRITING_OWNERS = ["e2e/draft.spec.ts", "e2e/offline.spec.ts", "e2e/keyboard.spec.ts"] as const;
 
-function realSources(): SeedingSource[] {
-  const out: SeedingSource[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.name.endsWith(".ts")) out.push({ path: relative(ROOT, full).split(sep).join("/"), text: readFileSync(full, "utf8") });
-    }
-  };
-  walk(join(ROOT, "e2e"));
-  return out.sort((a, b) => a.path.localeCompare(b.path));
+function realSources(root = ROOT): SeedingSource[] {
+  return discoverE2eFiles(root).map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 }
 
 const spec = (path: string, body: string): SeedingSource[] => [{ path, text: body }];
@@ -55,6 +48,26 @@ describe("e2e UI flow ownership policy", () => {
   test("every real e2e UI join/write call and control interaction is in an owner spec", () => {
     const violations = checkE2eSeeding(realSources());
     expect(report(violations), `e2e seeding ownership violations:\n${report(violations)}`).toBe("");
+  });
+
+  test("planted: nested and symlinked e2e sources are discovered and checked for UI flow ownership", () => {
+    const root = mkdtempSync(join(tmpdir(), "dc-e2e-seeding-"));
+    try {
+      mkdirSync(join(root, "e2e", "nested"), { recursive: true });
+      mkdirSync(join(root, "shared"), { recursive: true });
+      const source = `import { joinByCode } from "../support/game";\nawait joinByCode(page, "BCDF", "Ana");`;
+      writeFileSync(join(root, "e2e", "nested", "feature.spec.ts"), source);
+      writeFileSync(join(root, "shared", "linked.spec.ts"), source);
+      symlinkSync(join(root, "shared"), join(root, "e2e", "linked"), "dir");
+      const discovered = realSources(root);
+      expect(discovered.map((s) => s.path)).toEqual(["e2e/linked/linked.spec.ts", "e2e/nested/feature.spec.ts"]);
+      expect(checkE2eSeeding(discovered).map((v) => [v.code, v.file])).toEqual([
+        ["S1", "e2e/linked/linked.spec.ts"],
+        ["S1", "e2e/nested/feature.spec.ts"],
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("planted: joinByCode and writeCards outside their owners fail S1 and S2 naming file and line", () => {
@@ -137,6 +150,8 @@ test("x", async ({ page }) => {
     expect(journeys).toContain("scripts/e2e-seeding.test.ts");
     expect(journeys).toContain("only `join` drives UI join");
     expect(journeys).toContain("only `draft`, `offline`, `keyboard` drive UI writing/typing/Finish");
+    expect(journeys).toContain("specs that seed additional seats or a post-lobby phase");
+    expect(journeys).not.toContain("every other spec seeds");
     expect(sectionStarting(testing, "### 4.12 ")).toContain("scripts/e2e-seeding.test.ts");
 
     const lld7 = read("docs/lld/07-web-client.md");
@@ -146,8 +161,12 @@ test("x", async ({ page }) => {
     expect(harness).toContain("scripts/e2e-seeding.test.ts");
     expect(harness).toContain("- `seed` (desktop only)");
     expect(harness).toMatch(/UI join only in `join`; UI writing\/typing\/Finish only in `draft`, `offline`, `keyboard`/);
+    expect(harness).toContain("specs that seed additional seats or a post-lobby phase");
+    expect(harness).not.toContain("every other spec uses the helper");
 
     expect(read("scripts/README.md")).toContain("`e2e-seeding.ts`, `e2e-seeding.test.ts`");
+    expect(read("scripts/README.md")).toContain("specs that seed additional seats or a post-lobby phase");
+    expect(read("scripts/README.md")).not.toContain("every other spec seeds through");
     expect(read("docs/lld/00-platform-build-deploy.md")).toContain("e2e seeding helper (`e2e/support/seed.ts`) uses the same emulator-only `storeHarness`");
   });
 
