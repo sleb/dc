@@ -233,7 +233,7 @@ export function applyCommandResult(s: GameState, r: { view: GameViewLoose; versi
 
 ### 5.1 Types and call path
 
-`commands/client.ts`: one client per `GameSession`, at `session.send`. Calls `command` callable via `callCallable` (LLD 5 3.3): adds `v = CONTRACT_V`, lenient parse (`CommandResponseLooseSchema`, LLD 5 2.6; `reason`, `detail`, view enums any string). Also lenient (`LOOSE_RESPONSES`, outside `CALLABLES`): `rejoin`, `joinGame`, `lobbyInfo`, `spectate`, `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `deleteGame`, `reissueRejoinLink`, `saveCard`, `editDeck`. `saveCard` and `editDeck` have no web caller until the deck screens (10.6–10.9). `sv > CONTRACT_V` → reload banner.
+`commands/client.ts`: one client per `GameSession`, at `session.send`. Calls `command` callable via `callCallable` (LLD 5 3.3): adds `v = CONTRACT_V`, lenient parse (`CommandResponseLooseSchema`, LLD 5 2.6; `reason`, `detail`, view enums any string). Also lenient (`LOOSE_RESPONSES`, outside `CALLABLES`): `rejoin`, `joinGame`, `lobbyInfo`, `spectate`, `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `deleteGame`, `reissueRejoinLink`, `saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`. `saveCard` and `editDeck` have no web caller until the deck screens (10.6–10.9); the three claim callables have no web caller until the claim flow (10.7). `sv > CONTRACT_V` → reload banner.
 
 ```ts
 type Slot = "submit" | "pick" | "host" | "draft" | "lifecycle" | "talk" | `vote:${number}`;

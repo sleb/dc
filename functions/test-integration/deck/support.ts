@@ -1,6 +1,6 @@
-// Shared setup for the 10.4 deck callable suites (LLD 8 sections 3.1, 4 and 8; #265): a seeded game through the
-// emulator-only store harness (host seated, seats joined with the `testSeat` recipe), seat sessions, and the
-// one-minute rate counter helper. Nothing here logs card text, deck names or deck ids.
+// Shared setup for the deck and claim callable suites (LLD 8 sections 3.1, 3.2, 4 and 8; #265, #266): a seeded game
+// through the emulator-only store harness (host seated, seats joined with the `testSeat` recipe), seat sessions, and the
+// rate counter helpers. Nothing here logs card text, deck names, deck ids or tickets.
 import { beforeAll } from "bun:test";
 import { appendFile } from "node:fs/promises";
 import { Timestamp } from "firebase-admin/firestore";
