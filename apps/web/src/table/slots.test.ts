@@ -8,7 +8,7 @@ import { BUBBLE_PX, bubblePlacement, MARKER_ZONE } from "./bubbles";
 import * as slotsModule from "./slots";
 import * as resultLayoutModule from "./resultLayout";
 import { POOL_CARD_PX, TABLE_BOX_PX } from "./box";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, HAND_CARD_FIT_K, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -947,7 +947,7 @@ describe("felt green card (G1, G2, #190)", () => {
   test("W5b the hand fit uses k=140 for the 84 px content width left after the bookmark reservation; stale k=200 overflows", () => {
     const word = "Suspiciously";
     expect(word.length).toBe(12);
-    const fits = fitFontPx(word, 140, 18, 11);
+    const fits = fitFontPx(word, HAND_CARD_FIT_K, 18, 11);
     expect(12 * fits * 0.6).toBeLessThanOrEqual(84 + 0.01);
     const stale = fitFontPx(word, 200, 18, 11);
     expect(12 * stale * 0.6).toBeGreaterThan(84);

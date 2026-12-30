@@ -7,7 +7,7 @@ import { flush } from "../../test/fakes/fakeGameDeps";
 import { parsed } from "../../test/fixtures";
 import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
-import { fitFontPx } from "../table/slots";
+import { fitFontPx, HAND_CARD_FIT_K } from "../table/slots";
 import { GameBody } from "./Game";
 
 // 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch dock above the Play bar (#206),
@@ -103,7 +103,7 @@ describe("Hand wraps without sideways scroll (H1, #221)", () => {
       expect(` ${r.className} `).toContain(" !w-36 ");
       expect(r.className, "hand card hyphenates before it breaks anywhere").toContain("[hyphens:auto]");
       const text = r.querySelector("[data-card-text]")!.textContent ?? "";
-      const size = fitFontPx(text, 140, 18, 11);
+      const size = fitFontPx(text, HAND_CARD_FIT_K, 18, 11);
       expect(r.style.fontSize, "hand card text shrinks to its longest word in the 84 px content width").toBe(`${size}px`);
       const longest = Math.max(...text.split(/[ -]/).map((word) => word.length));
       expect(longest * size * 0.6, `${text} fits its longest word whole`).toBeLessThanOrEqual(84 + 0.01);
