@@ -172,40 +172,43 @@ describe("V2 keyHash and logHash", () => {
 
 // --- V4 the bucket table (LLD 5 section 7.3) ---
 
-type Row = readonly [kind: string, key: "ip" | "uid" | "code" | "gameId", param: string, limit: number, lockMs: number, mode: "attempt" | "failure", refund: boolean];
+type Row = readonly [kind: string, key: "ip" | "uid" | "code" | "gameId", param: string, limit: number, windowMs: number, lockMs: number, mode: "attempt" | "failure", refund: boolean];
 const ROWS: readonly Row[] = [
-  ["code_ip", "ip", "RATE_LIMIT_CODE_IP", 30, HOUR, "attempt", true],
-  ["code_code", "code", "RATE_LIMIT_CODE_CODE", 120, 15 * MIN, "attempt", false],
-  ["invite_ip", "ip", "RATE_LIMIT_INVITE_IP", 60, HOUR, "attempt", false],
-  ["join_ip", "ip", "RATE_LIMIT_JOIN_IP", 20, HOUR, "attempt", false],
-  ["join_game_code", "gameId", "RATE_LIMIT_JOIN_GAME_CODE", 15, 0, "attempt", false],
-  ["join_game_invite", "gameId", "RATE_LIMIT_JOIN_GAME_INVITE", 40, 0, "attempt", false],
-  ["rejoin_fail_ip", "ip", "RATE_LIMIT_REJOIN_FAIL_IP", 10, HOUR, "failure", false],
-  ["rejoin_fail_game", "gameId", "RATE_LIMIT_REJOIN_FAIL_GAME", 30, 15 * MIN, "failure", false],
-  ["spectate_ip", "ip", "RATE_LIMIT_SPECTATE_IP", 60, 0, "attempt", false],
-  ["reissue_uid", "uid", "RATE_LIMIT_REISSUE_UID", 30, 0, "attempt", false],
-  ["signout_uid", "uid", "RATE_LIMIT_SIGNOUT_UID", 5, 0, "attempt", false],
-  ["vote_uid", "uid", "RATE_LIMIT_VOTE_UID", 60, 0, "attempt", false],
-  ["cmd_uid", "uid", "RATE_LIMIT_CMD_UID", 600, 5 * MIN, "attempt", false],
-  ["draft_uid", "uid", "RATE_LIMIT_DRAFT_UID", 900, 5 * MIN, "attempt", false],
-  ["create_uid", "uid", "RATE_LIMIT_CREATE_UID", 10, 0, "attempt", false],
-  ["create_ip", "ip", "RATE_LIMIT_CREATE_IP", 30, HOUR, "attempt", false],
-  ["delete_uid", "uid", "RATE_LIMIT_DELETE_UID", 30, 0, "attempt", false],
-  ["list_uid", "uid", "RATE_LIMIT_LIST_UID", 60, 0, "attempt", false],
-  ["profile_uid", "uid", "RATE_LIMIT_PROFILE_UID", 60, 0, "attempt", false],
-  ["push_uid", "uid", "RATE_LIMIT_PUSH_UID", 20, 0, "attempt", false],
-  ["email_ip", "ip", "RATE_LIMIT_EMAIL_IP", 20, HOUR, "attempt", false],
+  ["code_ip", "ip", "RATE_LIMIT_CODE_IP", 30, HOUR, HOUR, "attempt", true],
+  ["code_code", "code", "RATE_LIMIT_CODE_CODE", 120, HOUR, 15 * MIN, "attempt", false],
+  ["invite_ip", "ip", "RATE_LIMIT_INVITE_IP", 60, HOUR, HOUR, "attempt", false],
+  ["join_ip", "ip", "RATE_LIMIT_JOIN_IP", 20, HOUR, HOUR, "attempt", false],
+  ["join_game_code", "gameId", "RATE_LIMIT_JOIN_GAME_CODE", 15, HOUR, 0, "attempt", false],
+  ["join_game_invite", "gameId", "RATE_LIMIT_JOIN_GAME_INVITE", 40, HOUR, 0, "attempt", false],
+  ["rejoin_fail_ip", "ip", "RATE_LIMIT_REJOIN_FAIL_IP", 10, HOUR, HOUR, "failure", false],
+  ["rejoin_fail_game", "gameId", "RATE_LIMIT_REJOIN_FAIL_GAME", 30, HOUR, 15 * MIN, "failure", false],
+  ["spectate_ip", "ip", "RATE_LIMIT_SPECTATE_IP", 60, HOUR, 0, "attempt", false],
+  ["reissue_uid", "uid", "RATE_LIMIT_REISSUE_UID", 30, HOUR, 0, "attempt", false],
+  ["signout_uid", "uid", "RATE_LIMIT_SIGNOUT_UID", 5, HOUR, 0, "attempt", false],
+  ["vote_uid", "uid", "RATE_LIMIT_VOTE_UID", 60, HOUR, 0, "attempt", false],
+  ["cmd_uid", "uid", "RATE_LIMIT_CMD_UID", 600, HOUR, 5 * MIN, "attempt", false],
+  ["draft_uid", "uid", "RATE_LIMIT_DRAFT_UID", 900, HOUR, 5 * MIN, "attempt", false],
+  ["create_uid", "uid", "RATE_LIMIT_CREATE_UID", 10, HOUR, 0, "attempt", false],
+  ["create_ip", "ip", "RATE_LIMIT_CREATE_IP", 30, HOUR, HOUR, "attempt", false],
+  ["delete_uid", "uid", "RATE_LIMIT_DELETE_UID", 30, HOUR, 0, "attempt", false],
+  ["list_uid", "uid", "RATE_LIMIT_LIST_UID", 60, HOUR, 0, "attempt", false],
+  ["profile_uid", "uid", "RATE_LIMIT_PROFILE_UID", 60, HOUR, 0, "attempt", false],
+  ["push_uid", "uid", "RATE_LIMIT_PUSH_UID", 20, HOUR, 0, "attempt", false],
+  ["email_ip", "ip", "RATE_LIMIT_EMAIL_IP", 20, HOUR, HOUR, "attempt", false],
+  // LLD 8 section 8: the two deck callables count per uid in one-minute windows with no lock.
+  ["save_uid", "uid", "RATE_LIMIT_SAVE_UID", 120, MIN, 0, "attempt", false],
+  ["deck_uid", "uid", "RATE_LIMIT_DECK_UID", 60, MIN, 0, "attempt", false],
 ];
 
 // The table of section 7.3. At runtime an int param reads the deploy's env (the CLI resolves the default into it), so
 // the test does the same for every row below; `options.default` is asserted separately as the pinned default.
 for (const [, , param, limit] of ROWS) process.env[param] = String(limit);
 
-describe("V4 the 21-row bucket table", () => {
-  test("V4 every row of section 7.3 is present, with its key kind, param name, default, lock, mode and refund flag", () => {
-    expect(ROWS).toHaveLength(21);
-    expect(Object.keys(BUCKETS)).toHaveLength(21);
-    for (const [kind, key, param, limit, lockMs, mode, refund] of ROWS) {
+describe("V4 the 23-row bucket table", () => {
+  test("V4 every row of section 7.3 is present, with its key kind, param name, default, window, lock, mode and refund flag", () => {
+    expect(ROWS).toHaveLength(23);
+    expect(Object.keys(BUCKETS)).toHaveLength(23);
+    for (const [kind, key, param, limit, windowMs, lockMs, mode, refund] of ROWS) {
       const row = BUCKETS[kind as keyof typeof BUCKETS];
       expect(row).toBeDefined();
       expect(row.key).toBe(key);
@@ -213,18 +216,22 @@ describe("V4 the 21-row bucket table", () => {
       // The default is what the CLI bakes into the deploy when the env file omits the name (LLD 0 section 7).
       expect(row.limit.options.default).toBe(limit);
       expect(row.limit.value()).toBe(limit);
-      expect(row.windowMs).toBe(HOUR);
+      expect(row.windowMs).toBe(windowMs);
       expect(row.lockMs).toBe(lockMs);
       expect(row.mode).toBe(mode);
       expect(row.refund).toBe(refund);
     }
     // The table is exactly the rows above: no extra kind survives a typo.
     expect(Object.keys(BUCKETS).sort()).toEqual(ROWS.map((r) => r[0]).sort());
+    // R2 (LLD 8 section 8): the deck buckets are 60 s windows with no lock.
+    expect(BUCKETS.save_uid).toMatchObject({ key: "uid", windowMs: MIN, lockMs: 0, mode: "attempt" });
+    expect(BUCKETS.deck_uid).toMatchObject({ key: "uid", windowMs: MIN, lockMs: 0, mode: "attempt" });
+    expect([BUCKETS.save_uid.limit.options.default, BUCKETS.deck_uid.limit.options.default]).toEqual([120, 60]);
   });
 
   test("V4 bucket(name, raw) returns the spec a builder passes to the limiter", () => {
-    for (const [kind, , , limit, lockMs, mode] of ROWS) {
-      expect(bucket(kind as keyof typeof BUCKETS, "raw-value")).toEqual({ kind, raw: "raw-value", limit, windowMs: HOUR, lockMs, mode });
+    for (const [kind, , , limit, windowMs, lockMs, mode] of ROWS) {
+      expect(bucket(kind as keyof typeof BUCKETS, "raw-value")).toEqual({ kind, raw: "raw-value", limit, windowMs, lockMs, mode });
     }
     // Nothing to key on: the spec is still declared, so the wrapper can report `ip.unresolved` for it.
     expect(bucket("code_ip", null)).toEqual({ kind: "code_ip", raw: null, limit: 30, windowMs: HOUR, lockMs: HOUR, mode: "attempt" });

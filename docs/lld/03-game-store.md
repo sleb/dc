@@ -34,6 +34,7 @@ Extends tech-stack section 5; **new** marks additions.
 | `claims/{sha256(ticket)}` **new** | `sha256(ticket)` of the one-time claim ticket | claim callables (LLD 8) | never | `expiresAt`, 7 days |
 | `hosts/{hostUid}` | Auth uid | Identity (LLD 4) | never | none |
 | `hosts/{hostUid}/decks/{deckId}` | auto-id | Deck Library (functions) | that host only | none |
+| `hosts/{hostUid}/deckMeta/count` | `count` | Deck Library (functions), `editDeck` `create`/`delete` | never | none |
 | `hosts/{hostUid}/idem/{hash}` **new** | as above | `createGame`; cascade's `hostIdem` stage removes rows under that host whose `gameId` is the deleted game | never | `expiresAt`, 7 days |
 | `pushSubs/{uid}_{gameId}` | per tech-stack | Notifications callable | never | none; pruned on 404/410 |
 | `rateLimits/{kind}_{key}` | per tech-stack section 7 | callables | never | `expiresAt`, 2 windows |
@@ -202,7 +203,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/idem, and anything unlisted.
+    // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/idem, hosts/*/deckMeta, and anything unlisted.
     match /{document=**} { allow read, write: if false; }
   }
 }
@@ -252,7 +253,7 @@ The Admin SDK bypasses rules and is not a rules-test principal. Cells list the *
 | 13 | `roomCodes/ABCD`, `joinIdem/h`, `pushSubs/seat:g1:pA_g1`, `rateLimits/join_x`, `deletions/g1`, `claims/{sha256(ticket)}` | none (including `seatA` on its own `pushSubs` and on the `joinIdem` row of its own join) |
 | 14 | `hosts/hostUid` | none (including `host`) |
 | 15 | `hosts/hostUid/decks/d1` and `list` of `hosts/hostUid/decks` | `get`, `list` by `host` only; no writes; `host2` denied |
-| 16 | `hosts/hostUid/idem/x` | none |
+| 16 | `hosts/hostUid/idem/x`, `hosts/hostUid/deckMeta/count` | none |
 | 17 | `collectionGroup` queries: `rounds`, `views`, `outbox`, `idem`, `decks`, `events`, `seats`, `saves`, `claims` | none, even for signed-in principals |
 | 18 | `games` collection query (`where hostId == hostUid`) | none |
 | 19 | any unlisted path (`foo/bar`, `games/g1/unknown/x`) | none |
@@ -261,7 +262,7 @@ The Admin SDK bypasses rules and is not a rules-test principal. Cells list the *
 | 22 | `games/g1/saves/seat:g1:pA` | `get` by `seatA` only (`seatB`, `seatAold`, `seatAnoEp`, `seatAstrEp`, `seatOther`, `host`, `host2`, `spec`, `gone` denied); no `list`, no writes |
 | 23 | `games/g1/saves/hostUid` | `get` by `host` only (`host2` denied); no `list`, no writes |
 
-`rules-test/matrix.ts` holds the data; `store.rules.test.ts` generates one test per (row, target, principal, operation). Rows 20/21 add tokens `specLiteral` (uid `spectator`), `seatAnoEp` (no `ep`), `seatAstrEp` (`ep: "1"`), and `seatOther` (LLD 4 12.3) joins the 8 row principals: all 12 principals run every row. Rows 22/23 exercise `saves` for a seat uid (epoch-checked) and a host uid. Document target: `get`=`getDoc`, `list`=parent query, `create`=`setDoc` new id in collection (path itself for missing row 10), `update`=`updateDoc`, `delete`=`deleteDoc`; query targets (11, 17, 18) run `list`. Allowed `get` sees the seeded doc; denied cells fail exactly `permission-denied`. 1944 cases (30 doc targets × 5 + 12 query targets, × 12 principals); R2 guard fails on count mismatch or missing row/principal.
+`rules-test/matrix.ts` holds the data; `store.rules.test.ts` generates one test per (row, target, principal, operation). Rows 20/21 add tokens `specLiteral` (uid `spectator`), `seatAnoEp` (no `ep`), `seatAstrEp` (`ep: "1"`), and `seatOther` (LLD 4 12.3) joins the 8 row principals: all 12 principals run every row. Rows 22/23 exercise `saves` for a seat uid (epoch-checked) and a host uid. Document target: `get`=`getDoc`, `list`=parent query, `create`=`setDoc` new id in collection (path itself for missing row 10), `update`=`updateDoc`, `delete`=`deleteDoc`; query targets (11, 17, 18) run `list`. Allowed `get` sees the seeded doc; denied cells fail exactly `permission-denied`. 2004 cases (31 doc targets × 5 + 12 query targets, × 12 principals); R2 guard fails on count mismatch or missing row/principal.
 
 `scripts/rules-coverage.test.ts` (LLD 0 P10, `bun run test`, ST7) normalizes paths (`games/{}/views`), failing named path if a `match` collection is unexercised (C1), 2.1 differs from matrix set (C2, row 19 aside; `games/{}/idem`, `hosts/{}/idem` distinct), or tech-stack section 5 differs from 2.1 (C3); checks 3.1 is `firestore.rules` verbatim and tables match matrix.
 

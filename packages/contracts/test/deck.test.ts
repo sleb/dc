@@ -275,15 +275,26 @@ describe("V5/V6/V7 deck and claim requests carry no authority fields", () => {
   });
 });
 
-describe("V8 deck and claim callables are not shipped yet", () => {
-  const names = ["saveCard", "editDeck", "startClaim", "previewClaim", "claimCards"] as const;
+describe("V8 deck callables shipped and claim callables still absent", () => {
+  const shippedNames = ["saveCard", "editDeck"] as const;
+  const unshipped = ["startClaim", "previewClaim", "claimCards"] as const;
   const exports = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "functions", "exports.json"), "utf8")) as string[];
-  test("not in CALLABLES or functions/exports.json, and the shipped table is unchanged", () => {
+  test("saveCard and editDeck are in CALLABLES as the 10.1 pairs, in functions/exports.json and LOOSE_RESPONSES; only claim callables remain absent", () => {
     const shipped = Object.keys(contracts.CALLABLES) as string[];
-    expect(shipped).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "signOutEverywhere", "joinGame", "lobbyInfo", "rejoin", "spectate", "reissueRejoinLink", "deleteGame"]);
-    for (const name of names) {
+    expect(shipped).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "signOutEverywhere", "joinGame", "lobbyInfo", "rejoin", "spectate", "reissueRejoinLink", "deleteGame", "saveCard", "editDeck"]);
+    expect(contracts.CALLABLES.saveCard.req).toBe(contracts.SaveCardRequestSchema);
+    expect(contracts.CALLABLES.saveCard.res).toBe(contracts.SaveCardResponseSchema);
+    expect(contracts.CALLABLES.editDeck.req).toBe(contracts.EditDeckRequestSchema);
+    expect(contracts.CALLABLES.editDeck.res).toBe(contracts.EditDeckResponseSchema);
+    for (const name of shippedNames) {
+      expect([name, shipped.includes(name)]).toEqual([name, true]);
+      expect([name, exports.includes(name)]).toEqual([name, true]);
+      expect([name, Object.hasOwn(contracts.LOOSE_RESPONSES, name)]).toEqual([name, true]);
+    }
+    for (const name of unshipped) {
       expect([name, shipped.includes(name)]).toEqual([name, false]);
       expect([name, exports.includes(name)]).toEqual([name, false]);
+      expect([name, Object.hasOwn(contracts.LOOSE_RESPONSES, name)]).toEqual([name, false]);
     }
   });
 });

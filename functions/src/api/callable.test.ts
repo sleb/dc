@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { CONTRACT_V, GameIdSchema, PingResponseSchema, RejectionSchema } from "@dc/contracts";
+import { CONTRACT_V, EditDeckRequestSchema, EditDeckResponseSchema, GameIdSchema, PingResponseSchema, RejectionSchema, SaveCardRequestSchema, SaveCardResponseSchema } from "@dc/contracts";
 import type { Rejection } from "@dc/contracts";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { CallableRequest } from "firebase-functions/v2/https";
@@ -122,7 +122,9 @@ function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
 test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec declares allow, limits, input, output and runtime (API1)", () => {
   const real = [...REGISTRY.keys()].filter((k) => !k.startsWith("test-") && !EMULATOR_ONLY.has(k));
   expect(real.sort()).toEqual([...callables].filter((n) => n !== "gate").sort());
-  expect(real.sort()).toEqual(["command", "createGame", "deleteGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "signOutEverywhere", "spectate"]);
+  expect(real.sort()).toEqual(["command", "createGame", "deleteGame", "editDeck", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "saveCard", "signOutEverywhere", "spectate"]);
+  expect(real).toHaveLength(14);
+  expect(exportsList).toHaveLength(17);
   // Every deployed callable: the gate probe when the emulator gate is open, `ping` otherwise.
   for (const name of callables.filter((n) => n !== "gate" || process.env["FUNCTIONS_EMULATOR"] === "true")) {
     const s = REGISTRY.get(name);
@@ -138,7 +140,7 @@ test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec
 test("V1 an emulator-only export is never in the deployed registry or exports.json", () => {
   // The probe is emulator-only: in exports.emulator.json (never deployed) and named in exports.json just long enough for the red commit to declare it.
   expect(emulatorList).toEqual(expect.arrayContaining(["gate", "storeHarness"]));
-  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "createGame", "deleteGame", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "signOutEverywhere", "spectate"]);
+  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "createGame", "deleteGame", "editDeck", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "saveCard", "signOutEverywhere", "spectate"]);
   // The gate probe is registered only when the emulator gate is open (this suite runs without FUNCTIONS_EMULATOR).
   expect(REGISTRY.has("gate")).toBe(process.env["FUNCTIONS_EMULATOR"] === "true");
   expect(REGISTRY.has("test-spy")).toBe(false);
@@ -165,6 +167,9 @@ const SHAPES = {
   spectate: { memory: "256MiB", cpu: 1, timeoutSeconds: 10, maxInstances: 10, concurrency: 80, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
   reissueRejoinLink: { memory: "256MiB", cpu: 1, timeoutSeconds: 20, maxInstances: 3, concurrency: 20, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
   deleteGame: { memory: "256MiB", cpu: 1, timeoutSeconds: 30, maxInstances: 5, concurrency: 20, minParam: null, secrets: ["LOG_HASH_SALT", "RATE_LIMIT_HASH_SALT"] },
+  // LLD 5 section 3.2: the deck callables deploy with the host shape.
+  saveCard: HOST_SHAPE,
+  editDeck: HOST_SHAPE,
 } as const;
 type Shape = (typeof SHAPES)[keyof typeof SHAPES];
 const shapeOf = (name: string): Shape => {
@@ -249,6 +254,25 @@ test("H2 each new host spec declares allow [host], limits, input, output and run
     expect(s?.output).toBeDefined();
     expect(s?.runtime).toBe(RT.host);
   }
+});
+
+test("R1 saveCard and editDeck declare allow, limits, input, output and RT.host; only saveCard carries gameIdOf", () => {
+  const save = REGISTRY.get("saveCard");
+  expect(save?.allow).toEqual(["seat", "host"]);
+  expect(save?.input).toBe(SaveCardRequestSchema);
+  expect(save?.output).toBe(SaveCardResponseSchema);
+  expect(save?.runtime).toBe(RT.host);
+  expect(typeof save?.limits).toBe("function");
+  const gameId = "g".repeat(20);
+  const gameIdOf = save?.gameIdOf as ((i: { gameId: string }) => string) | undefined;
+  expect(gameIdOf?.({ gameId })).toBe(gameId);
+  const edit = REGISTRY.get("editDeck");
+  expect(edit?.allow).toEqual(["host"]);
+  expect(edit?.input).toBe(EditDeckRequestSchema);
+  expect(edit?.output).toBe(EditDeckResponseSchema);
+  expect(edit?.runtime).toBe(RT.host);
+  expect(typeof edit?.limits).toBe("function");
+  expect(edit?.gameIdOf).toBeUndefined();
 });
 
 test("V1 a duplicate callable name is refused", () => {

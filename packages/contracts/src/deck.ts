@@ -1,5 +1,6 @@
-// Deck library contracts (LLD 8 sections 2-5; #262 M10 10.1). Types and schemas only: the deck/claim callables are
-// exported standalone here and join CALLABLES/functions/exports.json only when they ship (LLD 5 section 10.1).
+// Deck library contracts (LLD 8 sections 2-5; #262 M10 10.1, #265 M10 10.4). Types and schemas only: saveCard and
+// editDeck join CALLABLES/functions/exports.json with their shipped callables; the three claim pairs stay standalone
+// here until 10.5 (LLD 5 section 10.1).
 import { z } from "zod";
 import { RejectionSchema } from "./errors";
 import { GameIdSchema } from "./ids";
