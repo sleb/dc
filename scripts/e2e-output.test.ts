@@ -17,8 +17,8 @@ function realSources(): OutputSource[] {
 }
 
 const source = (text: string, path = "e2e/feature.spec.ts"): OutputSource[] => [{ path, text }];
-const lines = (violations: readonly OutputViolation[]): string[] =>
-  violations.map((v) => `${v.code} ${v.file}:${v.line} ${v.api} — ${v.message}`);
+const report = (violations: readonly OutputViolation[]): string =>
+  violations.map((v) => `${v.code} ${v.file}:${v.line} ${v.api} — ${v.message}`).join("\n");
 
 function sectionStarting(md: string, prefix: string): string {
   const all = md.split("\n");
@@ -36,7 +36,7 @@ function sectionStarting(md: string, prefix: string): string {
 describe("e2e output policy: no screenshots or attachments", () => {
   test("no real e2e source captures a screenshot or attaches output", () => {
     const violations = checkE2eOutput(realSources());
-    expect(lines(violations), `e2e output violations:\n${lines(violations)}`).toBe("");
+    expect(report(violations), `e2e output violations:\n${report(violations)}`).toBe("");
   });
 
   test("planted: page/locator/testInfo screenshots, attach and toHaveScreenshot fail naming file and line", () => {
@@ -82,7 +82,7 @@ const text = "page.screenshot()";`,
     const lld7 = read("docs/lld/07-web-client.md");
     const visual = sectionStarting(lld7, "- **Visual regression stance.**");
     expect(visual).toContain("No pixel-diff gate");
-    expect(visual).toContain("No e2e screenshot capture");
+    expect(visual).toContain("no e2e screenshot capture");
     expect(visual).not.toContain("Playwright saves screenshots of six wireframed screens");
     expect(visual).not.toContain("for human review per PR");
     expect(lld7).not.toContain("slice-gate human eye check");

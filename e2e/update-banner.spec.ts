@@ -3,7 +3,7 @@ import { expect, onlyInProject, test } from "./support/fixtures";
 import { LOBBY, createGame, signInAsHost } from "./support/game";
 
 // #229/#277 (LLD 7 sections 7.1, 8.4, 9.1, 9.2 and 11.2): the offline-ready note is a top-centre toast overlay outside flow
-// that takes no taps, keeps the felt's top edge unchanged before, during and after its 8 s life, and is captured in light
+// that takes no taps, keeps the felt's top edge unchanged before, during and after its 8 s life, and is checked in light
 // and dark. Its fixed/pointer-events-none wrapper and toast token classes are owned by `UpdateBanner.test.tsx` and
 // `tokens.test.ts`. The spec sets its own two viewports, so one browser project is enough.
 test.slow();
@@ -21,7 +21,7 @@ const feltTop = (page: Page) =>
     return el.getBoundingClientRect().top;
   });
 
-test("the offline-ready note is a top-centre overlay that never shifts the felt and takes no taps", async ({ page, device }, testInfo) => {
+test("the offline-ready note is a top-centre overlay that never shifts the felt and takes no taps", async ({ page, device }) => {
   let fresh = 0;
   for (const viewport of VIEWPORTS) {
     for (const scheme of SCHEMES) {
@@ -76,10 +76,6 @@ test("the offline-ready note is a top-centre overlay that never shifts the felt 
       expect(Math.abs(geometry.centerX - geometry.innerWidth / 2), "top-centre horizontal centring").toBeLessThanOrEqual(1);
       expect(geometry.top, "near the top edge").toBeGreaterThanOrEqual(0);
       expect(geometry.top, "near the top edge").toBeLessThanOrEqual(32);
-
-      const shot = testInfo.outputPath(`offline-note-${scheme}-${viewport.width}x${viewport.height}.png`);
-      await p.screenshot({ path: shot });
-      await testInfo.attach(`offline note ${scheme} ${viewport.width}x${viewport.height}`, { path: shot, contentType: "image/png" });
 
       // The note auto-clears after 8 s; the felt's top edge is still unchanged afterwards.
       await expect(status).toHaveCount(0, { timeout: 15_000 });

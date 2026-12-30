@@ -46,6 +46,7 @@
     "packages/contracts/test/view.test.ts": 161,
     "packages/engine/test/writing.test.ts": 145,
     "packages/engine/test/lobby.test.ts": 132,
+    "scripts/e2e-output.test.ts": 127,
     "scripts/install-betterleaks.test.ts": 121,
     "packages/engine/test/moderation.test.ts": 117,
     "functions/src/api/limits.test.ts": 109,

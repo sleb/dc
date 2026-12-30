@@ -180,10 +180,10 @@ test("MO25 the finish renders the result scene and ENDED has no winner", async (
 // PB1 (#208; LLD 7 sections 7.1, 7.1a, 7.2, 9.1, 9.2 and 11.2): the pause reason is a tinted banner with a decorative
 // aria-hidden pause glyph in the danger colour, the #129 reason lines in order with the first bold, and on Paused only a
 // "Share invite" action inside the banner when the count line applies, opening the existing ShareSheet. When a writing late
-// joiner covers `needed` the count line and Share invite go; no live region, no sideways scroll, viewport screenshots at
-// 390x844 and 1280x800, and axe on both pause states is owned by table-a11y.
-test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share threshold and screenshots (#208)", async ({ page, device }, testInfo) => {
-  bothProjects(testInfo, "the pause banner layout and screenshots are measured at 390x844 on the phone project and 1280x800 on the desktop project; wrap and screenshot framing differ by width");
+// joiner covers `needed` the count line and Share invite go; no live region, no sideways scroll, layout at 390x844 and
+// 1280x800, and axe on both pause states is owned by table-a11y.
+test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share threshold and layout (#208)", async ({ page, device }, testInfo) => {
+  bothProjects(testInfo, "the pause banner layout is measured at 390x844 on the phone project and 1280x800 on the desktop project; wrap differs by width");
   test.setTimeout(300_000);
   const size = testInfo.project.name === "pixel" ? { width: 390, height: 844 } : { width: 1280, height: 800 };
   const { gameId, code, sam, table } = await playingRound(page, device);
@@ -251,9 +251,6 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
   await expect(sheet).toHaveCount(0);
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll on Paused").toBe(true);
-  const countShot = testInfo.outputPath(`pause-banner-${size.width}x${size.height}.png`);
-  await page.screenshot({ path: countShot });
-  await testInfo.attach(`pause banner at ${size.width}x${size.height}`, { path: countShot, contentType: "image/png" });
 
   // A late joiner writing covers `needed`: the banner waits for them by name, drops the count line and has no Share invite.
   await table.join("Noa");
@@ -268,7 +265,4 @@ test("PB1 the pause banner at 390x844 and 1280x800: tint, glyph, order, Share th
     return banner !== null && banner.matches("[aria-live], [role='status'], [role='alert'], [role='log']") === false;
   }), "covered banner is not a live region").toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll when covered").toBe(true);
-  const coveredShot = testInfo.outputPath(`pause-banner-covered-${size.width}x${size.height}.png`);
-  await page.screenshot({ path: coveredShot });
-  await testInfo.attach(`pause banner covered at ${size.width}x${size.height}`, { path: coveredShot, contentType: "image/png" });
 });

@@ -8,8 +8,7 @@ import { seedTable } from "./support/seed";
 
 // Table talk layout owners (LLD 7 sections 7.1a, 11.2 and 11.3; #168, #204, #277):
 // - V7 open-picker 44 px targets at the pinned 390x844 phone reference viewport on every page (emote buttons, Cancel, trigger);
-// - E1 both projects (390x844 phone, 1280x720 desktop) compact 44 px talk trigger on the strip row, above the felt, with
-//   screenshots for the slice-gate eye check;
+// - E1 both projects (390x844 phone, 1280x720 desktop) compact 44 px talk trigger on the strip row, above the felt;
 // - compact plates at 6 and 10 seats at the pinned 390x844 phone reference viewport on every page: visible one-line bubble
 //   inside the table box, clear of every plate and chip, with the allowlisted compact-bubble axe scan once at N=10 in both
 //   themes (N=6 keeps layout assertions only).
@@ -120,8 +119,7 @@ for (const seats of [6, 10]) {
 // #204 E1 and S1 (LLD 7 sections 7.1a and 7.3): the trigger is a compact control beside the standings HUD band, above the
 // felt, at the pinned reference viewports 390x844 (phone project) and 1280x720 (desktop project), on the write, hand and judgeReveal screens
 // (judgeReveal is plays-first: the band row stays above the plays and the felt; #207 the geometry reads the visible band, never
-// the clipped sr-only line). The hand and judgeReveal screenshots at each size are attached to the report for the slice
-// gate's eye check. The round setup is `fold.ts`'s.
+// the clipped sr-only line). The round setup is `fold.ts`'s.
 test("E1 the talk trigger is a compact 44 px control on the strip row, above the felt", async ({ page, device }, testInfo) => {
   bothProjects(testInfo, "the talk trigger strip-row geometry is measured at the pinned 390x844 phone and 1280x720 desktop reference viewports");
   const size = testInfo.project.name === "pixel" ? PHONE : { width: 1280, height: 720 };
@@ -143,18 +141,10 @@ test("E1 the talk trigger is a compact 44 px control on the strip row, above the
     expect(g.trigger.top < g.strip.bottom && g.trigger.bottom > g.strip.top, `${at} trigger on the strip row`).toBe(true);
     expect(g.trigger.bottom, `${at} trigger above the felt`).toBeLessThanOrEqual(g.felt.top + 0.5);
   };
-  const shot = async (p: Page, name: string): Promise<void> => {
-    await p.setViewportSize(size);
-    await p.evaluate(() => window.scrollTo(0, 0));
-    await testInfo.attach(`${name}-${size.width}`, { body: await p.screenshot(), contentType: "image/png" });
-  };
-
   const { judge, players, controller } = await reachHand(page, device, 3, size, (pages) => besideStrip(pages[1]!, "write"));
   await besideStrip(players[0]!, "hand");
-  await shot(players[0]!, "hand");
 
   await controller.playAll();
   await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
   await besideStrip(judge, "judgeReveal");
-  await shot(judge, "judgeReveal");
 });

@@ -1,6 +1,6 @@
 import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { createRequire } from "node:module";
 import { Avatar } from "../apps/web/src/table/Avatar";
 import { SHAPES, spriteFor, type Shape } from "../apps/web/src/table/sprite";
@@ -15,7 +15,7 @@ import { RESULT_LAYOUT, RESULT_SPARKLES } from "../apps/web/src/table/resultLayo
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at 390x844 and a 360 px phone: every seat inside the table box, nothing wider than the viewport and no private text; axe on the lobby seat scenes is owned by table-a11y. Desktop's 360 px table column has the same geometry; table-clearance owns the 1280x720 desktop clearance.
 test.slow();
 
-/** #196: wait until no CSS/WAAPI animation runs (avatars are still under reduced motion), so reads and shots are settled. */
+/** #196: wait until no CSS/WAAPI animation runs (avatars are still under reduced motion), so reads are settled. */
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 10_000 }).toBe(0);
 
 test("four seats fit the table at 390x844 and 360x800", async ({ page, device }, testInfo) => {
@@ -176,7 +176,7 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
 });
 
 // E1 (#179/#277; LLD 7 section 7.1a): the felt is a square box whose surface is circular at 390x844 and 1280x720, a lobby
-// with one seat (a screenshot of each is attached for review). The `rounded-full` surface class is owned by
+// with one seat. The `rounded-full` surface class is owned by
 // `TableScene.test.tsx` (T3); the browser keeps the width=height, wrapper/surface match and no-sideways-scroll geometry.
 test("the felt box and surface stay square at 390x844 and 1280x720", async ({ page }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins its own 390x844 and 1280x720 viewports");
@@ -192,16 +192,13 @@ test("the felt box and surface stay square at 390x844 and 1280x720", async ({ pa
     const surface = (await page.locator("[data-felt-surface]").boundingBox())!;
     expect(Math.abs(surface.width - felt.width), `${width}x${height} surface ${surface.width} wrapper ${felt.width}`).toBeLessThanOrEqual(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath(`table-${width}x${height}.png`) });
-    await testInfo.attach(`table-${width}x${height}`, { path: testInfo.outputPath(`table-${width}x${height}.png`), contentType: "image/png" });
   }
 });
 
 // #194/#277 (LLD 7 sections 7.1a, 9.1, 11.3): the felt surface is present at 390x844 for N=3 full, N=6 compact and N=10
-// compact, in light and dark, with 390x844 viewport screenshots attached for the slice-gate human eye check (no pixel-diff
-// gate, ruling Q4a). The felt and felt-edge token values and classes are owned by `tokens.test.ts` and
+// compact, in light and dark. The felt and felt-edge token values and classes are owned by `tokens.test.ts` and
 // `TableScene.test.tsx`; axe on the table scenes is owned by table-a11y.
-test("felt surface at 390x844 for N=3, 6 and 10 in light and dark attaches screenshots (#194)", async ({ page, device }, testInfo) => {
+test("felt surface at 390x844 for N=3, 6 and 10 in light and dark (#194)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   test.slow();
   test.setTimeout(300_000);
@@ -214,13 +211,6 @@ test("felt surface at 390x844 for N=3, 6 and 10 in light and dark attaches scree
     await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(count);
     const surface = page.locator("[data-felt-surface]");
     await expect(surface).toBeVisible();
-    for (const scheme of ["light", "dark"] as const) {
-      await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-      const shot = testInfo.outputPath(`felt-${count}-${scheme}-390x844.png`);
-      await page.screenshot({ path: shot });
-      await testInfo.attach(`felt ${count} seats ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-    }
-    await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
   };
   for (const name of names.slice(0, 2)) {
     await table.join(name);
@@ -241,7 +231,7 @@ test("felt surface at 390x844 for N=3, 6 and 10 in light and dark attaches scree
 
 // #232 (LLD 7 section 7.1a, Scenes lobby/writing): at 390x844 with 3, 6 and 10 seats the aria-hidden decorative centre
 // label [data-area="label"] is visible and clear of every seat in both lobby and writing, no deck renders, the whole table
-// (felt plus seat list) has zero tab stops, and viewport screenshots attach; axe on these table scenes is owned by table-a11y.
+// (felt plus seat list) has zero tab stops; axe on these table scenes is owned by table-a11y.
 for (const n of [3, 6, 10] as const) {
   test(`#232 felt centre label at 390x844 with ${n} seats in lobby and writing`, async ({ page, device }, testInfo) => {
     onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
@@ -302,9 +292,6 @@ for (const n of [3, 6, 10] as const) {
         expect(read.text, `writing N=${n} title`).toContain("Writing");
         expect(read.text, `writing N=${n} count`).toContain(`0 of ${n} done`);
       }
-      const shot = testInfo.outputPath(`centre-label-${phase}-${n}-390x844.png`);
-      await viewer.screenshot({ path: shot });
-      await testInfo.attach(`centre label ${phase} N=${n} at 390x844`, { path: shot, contentType: "image/png" });
     };
     await expectPlayers(viewer, joined);
     await expectPlayers(page, joined);
@@ -316,29 +303,26 @@ for (const n of [3, 6, 10] as const) {
   });
 }
 
-// #210/#277 (LLD 7 sections 7.1a, 9.1, 11.3): the felt's rim, stripe and shadow at 390x844 in light, dark and paused. The
-// shots are attached for the human eye check (no pixel diff, ruling Q4a), and the test asserts nothing overflows
-// horizontally. The rim/stripe/shadow CSS rule is owned by `styles/felt-surface.test.ts`; the pause setup class is only
-// applied for the screenshot (the real pause is walked by table-a11y).
-test("felt surface screenshots at 390x844 in light, dark and paused with no horizontal overflow (#210)", async ({ page }, testInfo) => {
+// #210/#277 (LLD 7 sections 7.1a, 9.1, 11.3): the felt's rim, stripe and shadow at 390x844 in light, dark and paused;
+// the test asserts nothing overflows horizontally. The rim/stripe/shadow CSS rule is owned by
+// `styles/felt-surface.test.ts`; the pause setup class is only applied for the overflow check (the real pause is walked
+// by table-a11y).
+test("felt surface at 390x844 in light, dark and paused has no horizontal overflow (#210)", async ({ page }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   await signInAsHost(page);
   await createGame(page, "Maya", { target: 2 });
   await page.setViewportSize({ width: 390, height: 844 });
   const surface = page.locator("[data-felt-surface]");
   await expect(surface).toBeVisible();
-  const shot = async (name: string) => {
+  const checkOverflow = async (name: string) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflow`).toBe(true);
-    const path = testInfo.outputPath(`felt-rim-${name}-390x844.png`);
-    await page.screenshot({ path });
-    await testInfo.attach(`felt rim ${name} at 390x844`, { path, contentType: "image/png" });
   };
   for (const scheme of ["light", "dark"] as const) {
     await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    await shot(scheme);
+    await checkOverflow(scheme);
   }
   await surface.evaluate((el) => el.classList.add("opacity-50"));
-  await shot("paused");
+  await checkOverflow("paused");
 });
 
 // A4 (#180/#277): with reduced motion every avatar is one still frame: `data-loop="still"`, no one-shot attribute and no
@@ -534,7 +518,7 @@ async function assertNoMidWordBreaks(page: Page, density: "full" | "compact", la
   }
 }
 
-async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density: "full" | "compact", label: string): Promise<void> {
+async function assertFeltGreenAt390x844(page: Page, density: "full" | "compact", label: string): Promise<void> {
   const felt = page.locator(FELT_GREEN);
   await expect(felt).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(SCREEN_GREEN)).toBeVisible();
@@ -584,16 +568,9 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
   expect(r.screenText.trim(), `${label} green line full text`).toBe(`Green: ${phrase}`);
   expect(r.screen.lines, `${label} green line is one line for a short phrase`).toBe(1);
   expect(r.screen.banner, `${label} no green card banner`).toBe(0);
-  // Screenshots for the slice-gate human eye check (LLD 7 section 11.3, ruling Q4a): 390×844 viewport screenshot (not full page) and card close-up.
-  const pageShot = testInfo.outputPath(`felt-green-${label}-390x844.png`);
-  await page.screenshot({ path: pageShot });
-  await testInfo.attach(`felt green ${label} at 390x844`, { path: pageShot, contentType: "image/png" });
-  const cardShot = testInfo.outputPath(`felt-green-${label}-card.png`);
-  await page.locator("[data-area='green']").screenshot({ path: cardShot });
-  await testInfo.attach(`felt green card ${label} close-up`, { path: cardShot, contentType: "image/png" });
 }
 
-test("G2/G3 felt green card at 390x844 N=4: unclipped text, the one-line green copy and screenshots", async ({ page, device }, testInfo) => {
+test("G2/G3 felt green card at 390x844 N=4: unclipped text and the one-line green copy", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   const names = ["Ana", "Sam", "Lee"];
   await seedTable(page, device, {
@@ -604,7 +581,7 @@ test("G2/G3 felt green card at 390x844 N=4: unclipped text, the one-line green c
     prepare: (p) => p.setViewportSize({ width: 390, height: 844 }),
   });
   await expectPlayers(page, ["Maya", ...names]);
-  await assertFeltGreenAt390x844(page, testInfo, "full", "N4");
+  await assertFeltGreenAt390x844(page, "full", "N4");
 });
 
 // #192/#227: the over base on a real browser is the single-layer result scene in one centred max-w-xl column beside Over's
@@ -812,9 +789,6 @@ test("over result scene fits at 390x844 (#192, #227)", async ({ page, device }, 
   const bandLeft = await ana.evaluate(() => document.querySelector<HTMLElement>("[data-standings]")?.getBoundingClientRect().left ?? null);
   expect(bandLeft, "over standings band").not.toBeNull();
   expect(bandLeft!, "over standings band left gutter").toBeGreaterThanOrEqual(8);
-  const shot = testInfo.outputPath("over-result-390x844.png");
-  await ana.screenshot({ path: shot });
-  await testInfo.attach("over result scene at 390x844", { path: shot, contentType: "image/png" });
   // #254: the terminal Over screen keeps a 44 px Home icon link beside History; activating it opens the Home screen.
   const home = ana.getByRole("link", { name: "Home" });
   await expect(home).toBeVisible();
@@ -833,7 +807,7 @@ test("over result scene fits at 390x844 (#192, #227)", async ({ page, device }, 
 // #227 (LLD 7 sections 7.1a Scene over, 7.2 Over, 11.2 and 11.3): the FINISHED over page at 390x844 and 1280x800 in light
 // and dark: ResultScene and Over in one centred max-w-xl column, podium wrap -> winning-card panel -> standings panel with
 // rounds played -> Over sections, no overflow, gold > silver > bronze heights, proportional bars, wrapped mini cards,
-// 44 px History/My seat targets, no new heading/live region, screenshots attached, and planted old-layout and
+// 44 px History/My seat targets, no new heading/live region, and planted old-layout and
 // duplicate-card count controls failing the same predicate; raw-card structure is owned by the `slots.test.ts` W1.3 guard;
 // axe on FINISHED Over stays the allowlisted table-scene scan at 390/1280.
 test("#227 over FINISHED layout at 390x844 and 1280x800 light and dark", async ({ page, device }, testInfo) => {
@@ -862,9 +836,6 @@ test("#227 over FINISHED layout at 390x844 and 1280x800 light and dark", async (
       await ana.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
       const measure = await readOverLayout(ana);
       expect(overProblems(measure), `over FINISHED ${size.width}x${size.height} ${scheme}`).toEqual([]);
-      const shot = testInfo.outputPath(`over-finished-${scheme}-${size.width}x${size.height}.png`);
-      await ana.screenshot({ path: shot });
-      await testInfo.attach(`over FINISHED ${scheme} ${size.width}x${size.height}`, { path: shot, contentType: "image/png" });
     }
     await scan(ana, `#227 over FINISHED ${size.width}x${size.height}`);
     await expect
@@ -989,7 +960,7 @@ test("#227 over FINISHED layout at 390x844 and 1280x800 light and dark", async (
   await expect(ana.getByRole("heading", { name: "Deep Cuts" })).toBeVisible();
 });
 
-test("G2/G3 felt green card at 390x844 N=10 compact: unclipped text, the one-line green copy and screenshots", async ({ page, device }, testInfo) => {
+test("G2/G3 felt green card at 390x844 N=10 compact: unclipped text and the one-line green copy", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   test.slow();
   test.setTimeout(300_000);
@@ -1002,14 +973,13 @@ test("G2/G3 felt green card at 390x844 N=10 compact: unclipped text, the one-lin
     prepare: (p) => p.setViewportSize({ width: 390, height: 844 }),
   });
   await expectPlayers(page, ["Maya", ...names]);
-  await assertFeltGreenAt390x844(page, testInfo, "compact", "N10");
+  await assertFeltGreenAt390x844(page, "compact", "N10");
 });
 
 // #231/#277 (LLD 7 sections 7.1a, 9.1, 11.2 and 11.3): the decorative face-down deck [data-area="deck"] sits beside the felt
 // green card inside the table box, clear of every seat and the pool, with real bounding boxes in light and dark at 390x844
-// for N=4 and N=6, and viewport/close-up screenshots attached for the eye check (no pixel-diff gate). The green card's
-// 3 px card-edge token and border classes are owned by `tokens.test.ts` and `TableScene.test.tsx`; axe on the table
-// scenes is owned by table-a11y.
+// for N=4 and N=6. The green card's 3 px card-edge token and border classes are owned by `tokens.test.ts` and
+// `TableScene.test.tsx`; axe on the table scenes is owned by table-a11y.
 test("#231 felt green card and face-down deck geometry at 390x844 N=4 and N=6 in light and dark", async ({ device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
@@ -1067,19 +1037,6 @@ test("#231 felt green card and face-down deck geometry at 390x844 N=4 and N=6 in
       expect(overlaps(read.deck!, read.pool!), `N=${n} ${scheme} deck clear of the pool`).toBe(false);
       expect(read.seats.length, `N=${n} ${scheme} seats measured`).toBe(n);
       for (const [i, seat] of read.seats.entries()) expect(overlaps(read.deck!, seat), `N=${n} ${scheme} deck clear of seat ${i}`).toBe(false);
-      const shot = testInfo.outputPath(`felt-deck-${n}-${scheme}-390x844.png`);
-      await p.screenshot({ path: shot });
-      await testInfo.attach(`felt green and deck N=${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-      const greenBox = (await p.locator("[data-area='green']").boundingBox())!;
-      const union = {
-        left: Math.max(0, Math.min(greenBox.x, read.deck!.left) - 6),
-        top: Math.max(0, Math.min(greenBox.y, read.deck!.top) - 6),
-        right: Math.min(390, Math.max(greenBox.x + greenBox.width, read.deck!.right) + 6),
-        bottom: Math.max(greenBox.y + greenBox.height, read.deck!.bottom) + 6,
-      };
-      const closeShot = testInfo.outputPath(`felt-deck-${n}-${scheme}-closeup.png`);
-      await p.screenshot({ path: closeShot, clip: { x: union.left, y: union.top, width: union.right - union.left, height: union.bottom - union.top } });
-      await testInfo.attach(`felt green and deck N=${n} ${scheme} close-up`, { path: closeShot, contentType: "image/png" });
     }
     await p.evaluate(() => { delete document.documentElement.dataset["theme"]; });
   }
@@ -1149,11 +1106,6 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
       expect(box.left, `N=${count} seat ${i} left`).toBeGreaterThanOrEqual(8);
       expect(read.width - box.right, `N=${count} seat ${i} right`).toBeGreaterThanOrEqual(8);
     });
-    if (count === 3 || count === 10) {
-      const shot = testInfo.outputPath(`gutter-${count}-390x844.png`);
-      await page.screenshot({ path: shot });
-      await testInfo.attach(`gutter ${count} seats at 390x844`, { path: shot, contentType: "image/png" });
-    }
   }
 });
 
@@ -1210,9 +1162,8 @@ test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 p
 // present as its sr-only sibling; the band sits inside the px-4 header slot with its outer edge on the status row's 16 px
 // gutter, grows to the talk trigger on the same row, keeps the 44 px row and scrolls nowhere; the three 11/13 px slots stay
 // on one line with no wrapping or overflow at both widths (height bounds, pinned against a planted narrow-band wrap);
-// viewport screenshots attach for the eye check (no pixel-diff gate); axe on the table HUD and hand scenes is owned by
-// table-a11y.
-test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry and screenshots (#207)", async ({ page, device }, testInfo) => {
+// axe on the table HUD and hand scenes is owned by table-a11y.
+test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter and row geometry (#207)", async ({ page, device }, testInfo) => {
   bothProjects(testInfo, "the standings HUD band and status-row geometry are measured at 390x844 on the phone project and 1280x800 on the desktop project; band wrap and gutters differ by width");
   test.slow();
   test.setTimeout(300_000);
@@ -1329,9 +1280,6 @@ test("V4 standings HUD band at 390x844 and 1280x800: slots, gutter, row geometry
     if (band !== null) band.style.removeProperty("max-width");
   });
   expect(singleLineHud(await measureHud()), "real band restored after the planted control").toBe(true);
-  const shot = testInfo.outputPath(`standings-hud-${size.width}x${size.height}.png`);
-  await p.screenshot({ path: shot });
-  await testInfo.attach(`standings HUD at ${size.width}x${size.height}`, { path: shot, contentType: "image/png" });
 });
 
 // #206 E5 (LLD 7 section 7.1a): the short-landscape rule `(orientation: landscape) and (max-height: 500px)` must not
@@ -1452,11 +1400,10 @@ test("#206 short landscape 844x390: the Spectating banner sits clear of the scre
 });
 
 // #196/#277 (LLD 7 sections 7.1a and 11.3, ruling FS2 A): at 390x844 the full seat for N=3, 4 and 5 in light and dark is an
-// 80x120 stack with a 40 px framed avatar tile, leaves the felt clear at the midpoints between adjacent seat centres, shows
-// the here caption and Host badge as visible text and attaches six viewport screenshots for the slice-gate human eye check
-// (no pixel-diff gate, Q4a). The transparent outer box and no-border/no-ring classes are owned by `TableScene.test.tsx` and
-// `Seat.test.tsx`; axe on the full-seat table scenes is owned by table-a11y.
-test("full seats at 390x844 for N=3, 4 and 5 in light and dark: 40 px avatar, felt between seats, text and screenshots (#196)", async ({ page, device }, testInfo) => {
+// 80x120 stack with a 40 px framed avatar tile, leaves the felt clear at the midpoints between adjacent seat centres, and
+// shows the here caption and Host badge as visible text. The transparent outer box and no-border/no-ring classes are owned
+// by `TableScene.test.tsx` and `Seat.test.tsx`; axe on the full-seat table scenes is owned by table-a11y.
+test("full seats at 390x844 for N=3, 4 and 5 in light and dark: 40 px avatar, felt between seats and text (#196)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   test.slow();
   test.setTimeout(300_000);
@@ -1531,17 +1478,14 @@ test("full seats at 390x844 for N=3, 4 and 5 in light and dark: 40 px avatar, fe
       await expect(page.locator("[data-seat] [data-badge='host']")).toHaveText("Host");
       await expect(page.locator("[data-seat] [data-badge='host']")).toBeVisible();
       await expect(page.locator("[data-seat] [data-caption]").first()).toBeVisible();
-      const shot = testInfo.outputPath(`full-seat-${count}-${scheme}-390x844.png`);
-      await page.screenshot({ path: shot });
-      await testInfo.attach(`full seats ${count} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
     }
     await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
   }
 });
 
-// #196 (FS2 A): one real scored N=3 round at 390x844 shows Judge, Leader, Host and the caption as visible text on full seats
-// and attaches a viewport screenshot for the slice-gate eye check; axe on the table scenes is owned by table-a11y.
-test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full seats with screenshot (#196)", async ({ page, device }, testInfo) => {
+// #196 (FS2 A): one real scored N=3 round at 390x844 shows Judge, Leader, Host and the caption as visible text on full seats;
+// axe on the table scenes is owned by table-a11y.
+test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full seats (#196)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
@@ -1595,20 +1539,16 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
     expect((await caption.textContent())?.trim().length ?? 0).toBeGreaterThan(0);
   }
   await settled(page);
-  const shot = testInfo.outputPath("scored-round-3-390x844.png");
-  await page.screenshot({ path: shot });
-  await testInfo.attach("scored round N=3 at 390x844", { path: shot, contentType: "image/png" });
 });
 
 // #197 (LLD 7 sections 7.1a, 9.1 and 11.3): face-up felt pool cards are text-free red shapes while judging at 390x844; every
 // player writes ten long single-word cards so the old 24x36 px clipped-text case is exercised on every revealed card. The
 // screen's reveal list keeps every full text, N=4 clears the green area and every seat (G6), N=10 keeps the unchanged
-// compact pool box, and viewport plus pool close-up screenshots are attached for the slice-gate human eye check (no
-// pixel-diff gate); axe on the judging table scenes is owned by table-a11y. Written red at the base (the face-up pool card
+// compact pool box; axe on the judging table scenes is owned by table-a11y. Written red at the base (the face-up pool card
 // renders a clamped text span); Chromium is the slice gate.
 const LONG_CARD_TOKENS = Array.from({ length: 10 }, (_, i) => `Supercalifragilisticexpialidocious${String.fromCharCode(97 + i)}`);
 
-async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>, n: number): Promise<void> {
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
   const table = await seedTable(page, device, {
     names: ["Maya", ...names],
@@ -1681,39 +1621,28 @@ async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>
   // The screen's reveal list keeps every long single-word text in full; the felt no longer duplicates words.
   expect(read.screen).toHaveLength(n - 1);
   for (const text of read.screen) expect(text, `N=${n} screen reveal full text`).toMatch(/^Supercalifragilisticexpialidocious[a-z]$/);
-  for (const scheme of ["light", "dark"] as const) {
-    await view.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const shot = testInfo.outputPath(`face-up-pool-${n}-${scheme}-390x844.png`);
-    await view.screenshot({ path: shot });
-    await testInfo.attach(`face-up pool ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-  }
-  await view.evaluate(() => { delete document.documentElement.dataset["theme"]; });
-  const closeup = testInfo.outputPath(`face-up-pool-${n}-closeup.png`);
-  await view.locator("[data-area='pool']").screenshot({ path: closeup });
-  await testInfo.attach(`face-up pool ${n} close-up`, { path: closeup, contentType: "image/png" });
 }
 
-test("face-up pool cards are text-free shapes at 390x844 for N=4 with full screen reveal text and screenshots (#197)", async ({ page, device }, testInfo) => {
+test("face-up pool cards are text-free shapes at 390x844 for N=4 with full screen reveal text (#197)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertFaceUpPoolAt390x844(page, device, 4, testInfo);
+  await assertFaceUpPoolAt390x844(page, device, 4);
 });
 
-test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with full screen reveal text and screenshots (#197)", async ({ page, device }, testInfo) => {
+test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with full screen reveal text (#197)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertFaceUpPoolAt390x844(page, device, 10, testInfo);
+  await assertFaceUpPoolAt390x844(page, device, 10);
 });
 
 // #253 (LLD 7 sections 7.1a, 7.2 and 11.3): on Submitted at 390x844 the felt draws every submittedBy id, including the
 // viewer's own play, as the same plain face-down red back; no own/Yours hook or face-up mark exists, and the callout carries
 // the full note with the You played: prefix. N=4 full is the tightest open-round state (2 submitted incl. viewer, 2 backs); N=10
 // compact has 8 submitted incl. viewer (8 backs) and one non-judge still choosing. All pool cards stay inside the pool area
-// and table box, clear of every seat; light/dark screenshots and pool close-ups attach; axe on the submitting table scenes
-// is owned by table-a11y.
-async function assertSubmittedBacksAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
+// and table box, clear of every seat; axe on the submitting table scenes is owned by table-a11y.
+async function assertSubmittedBacksAt390x844(page: Page, device: () => Promise<Page>, n: number): Promise<void> {
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
   const table = await seedTable(page, device, {
     names: ["Maya", ...names],
@@ -1807,46 +1736,36 @@ async function assertSubmittedBacksAt390x844(page: Page, device: () => Promise<P
   expect(read.feltText, `N=${n} no Yours text on felt`).not.toContain("Yours");
   expect(read.feltHidden, `N=${n} felt aria-hidden`).toBe("true");
   expect(read.scrollWidth, `N=${n} no sideways scroll`).toBeLessThanOrEqual(read.innerWidth);
-  for (const scheme of ["light", "dark"] as const) {
-    await viewer.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const shot = testInfo.outputPath(`submitted-backs-${n}-${scheme}-390x844.png`);
-    await viewer.screenshot({ path: shot });
-    await testInfo.attach(`submitted backs ${n} ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-    const closeup = testInfo.outputPath(`submitted-backs-${n}-${scheme}-closeup.png`);
-    await viewer.locator("[data-area='pool']").screenshot({ path: closeup });
-    await testInfo.attach(`submitted backs pool ${n} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
-  }
-  await viewer.evaluate(() => { delete document.documentElement.dataset["theme"]; });
 }
 
-test("submitted pool is all plain backs at 390x844 for N=4 full and screenshots (#253)", async ({ page, device }, testInfo) => {
+test("submitted pool is all plain backs at 390x844 for N=4 full (#253)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertSubmittedBacksAt390x844(page, device, 4, testInfo);
+  await assertSubmittedBacksAt390x844(page, device, 4);
 });
 
-test("submitted pool is all plain backs at 390x844 for N=10 compact and screenshots (#253)", async ({ page, device }, testInfo) => {
+test("submitted pool is all plain backs at 390x844 for N=10 compact (#253)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(420_000);
-  await assertSubmittedBacksAt390x844(page, device, 10, testInfo);
+  await assertSubmittedBacksAt390x844(page, device, 10);
 });
 
 // #226 (LLD 7 sections 7.1a, 9.1 and 11.3; #198 superseded): a real judge pick at 390x844 (N=4 full, N=6 compact) and
 // on the desktop project renders the round result frame: the gold-framed tilted lifted winning card wrapping the full
 // 80-codepoint word unclipped, the paired green card, the owner caption, the 7 coloured 6 px sparkles (motion-layer nodes
 // removed after the result step; static in the result DOM under reduced motion with zero WAAPI calls), the winner's +1
-// bubble/lifted gold tile and the judge's judged state, all inside the table box and clear of every seat. Light/dark
-// viewport and group close-up screenshots attach for the eye check; the transient felt result frame is the allowlisted
-// table-scene axe exception and scans only at N=4 390x844 (N=6/360/desktop keep geometry and screenshots only).
+// bubble/lifted gold tile and the judge's judged state, all inside the table box and clear of every seat. The transient
+// felt result frame is the allowlisted table-scene axe exception and scans only at N=4 390x844 (N=6/360/desktop keep
+// geometry assertions only).
 const LONG_WINNER_WORD = "Supercalifragilisticexpialidocious".repeat(2) + "Antidisestab";
 const LONG_WINNER_TOKENS = Array.from({ length: 10 }, () => LONG_WINNER_WORD);
 const WIDE_WINNER_WORD = "😀".repeat(80);
 const ORDINARY_WINNER_WORD = "The quick brown fox jumps over the lazy dog and keeps running fast and more word";
 type BurstRecord = { text: string | null; attrs: string[]; inLayer: boolean };
 
-async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo, viewport: { width: number; height: number } | null): Promise<void> {
+async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n: number, viewport: { width: number; height: number } | null): Promise<void> {
   expect(LONG_WINNER_WORD.length).toBe(80);
   const label = `${n} at ${viewport ? `${viewport.width}x${viewport.height}` : "desktop"}`;
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
@@ -2038,7 +1957,7 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
     expect(b.attrs.filter((a) => /seat|player|owner|submission|card/i.test(a)), `${label} burst attrs`).toEqual([]);
   }
   // #198 review controls: swap only the span text to the allowed wide/emoji and ordinary multi-word cases and measure the
-  // real box. Restore the real winning text before screenshots and the N=4 390x844 axe scan.
+  // real box. Restore the real winning text before the N=4 390x844 axe scan.
   const control = (text: string) =>
     judge!.evaluate((value) => {
       const box = (el: Element) => {
@@ -2091,51 +2010,41 @@ async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n
     if (spanEl !== null) spanEl.textContent = value;
   }, LONG_WINNER_WORD);
   await expect(winner).toContainText(LONG_WINNER_WORD);
-  for (const scheme of ["light", "dark"] as const) {
-    await judge!.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const shot = testInfo.outputPath(`round-result-${n}-${scheme}-${viewport ? `${viewport.width}x${viewport.height}` : "desktop"}.png`);
-    await judge!.screenshot({ path: shot });
-    await testInfo.attach(`round result frame ${label} ${scheme}`, { path: shot, contentType: "image/png" });
-    const closeup = testInfo.outputPath(`round-result-${n}-${scheme}-closeup.png`);
-    await judge!.locator("[data-result-group]").screenshot({ path: closeup });
-    await testInfo.attach(`round result frame ${label} ${scheme} close-up`, { path: closeup, contentType: "image/png" });
-  }
-  await judge!.evaluate(() => { delete document.documentElement.dataset["theme"]; });
   if (n === 4 && viewport?.width === 390 && viewport.height === 844) await scan(judge!, `round result frame ${label}`);
 }
 
-test("round result frame at 390x844 for N=4 full with lift, sparkles, seat states, screenshots and axe (#226)", async ({ page, device }, testInfo) => {
+test("round result frame at 390x844 for N=4 full with lift, sparkles, seat states and axe (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertRoundResultFrame(page, device, 4, testInfo, { width: 390, height: 844 });
+  await assertRoundResultFrame(page, device, 4, { width: 390, height: 844 });
 });
 
-test("round result frame at 390x844 for N=6 compact with lift, sparkles, seat states and screenshots (#226)", async ({ page, device }, testInfo) => {
+test("round result frame at 390x844 for N=6 compact with lift, sparkles and seat states (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await assertRoundResultFrame(page, device, 6, testInfo, { width: 390, height: 844 });
+  await assertRoundResultFrame(page, device, 6, { width: 390, height: 844 });
 });
 
-test("round result frame at 360x640 for N=3 full checks 2 px clearances in the browser with bubbles and screenshots (#226)", async ({ page, device }, testInfo) => {
+test("round result frame at 360x640 for N=3 full checks 2 px clearances in the browser with bubbles (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the layout box to 360 px");
   test.slow();
   test.setTimeout(300_000);
-  await assertRoundResultFrame(page, device, 3, testInfo, { width: 360, height: 640 });
+  await assertRoundResultFrame(page, device, 3, { width: 360, height: 640 });
 });
 
-test("round result frame on the desktop project at N=4 with lift, sparkles, seat states and screenshots (#226)", async ({ page, device }, testInfo) => {
+test("round result frame on the desktop project at N=4 with lift, sparkles and seat states (#226)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "desktop 1280x720 project viewport");
   test.slow();
   test.setTimeout(300_000);
-  await assertRoundResultFrame(page, device, 4, testInfo, null);
+  await assertRoundResultFrame(page, device, 4, null);
 });
 
 // #212 AV2 (LLD 7 section 7.1a): the six avatar shapes, rendered by the real `Avatar` into the running app page at both tile
 // sizes (40 px full seat, 32 px compact seat) in light and dark, attached as PNGs for the human eye (no pixel diff), plus axe.
 // Needs no game: the markup comes from the component itself, so the shapes and palettes are the shipped ones.
-test("the six avatar shapes read at both tile sizes in light and dark, with screenshots and axe (#212)", async ({ page }, testInfo) => {
+test("the six avatar shapes read at both tile sizes in light and dark with axe (#212)", async ({ page }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the fixed-size avatar markup and fills are viewport-neutral; no layout depends on the project viewport");
   const web = createRequire(new URL("../apps/web/package.json", import.meta.url));
   const react = web("react") as { createElement: (type: unknown, props: object) => unknown };
@@ -2170,17 +2079,6 @@ test("the six avatar shapes read at both tile sizes in light and dark, with scre
   for (const size of [40, 32]) expect(await host.locator("[data-avatar]").evaluateAll((els, s) => els.filter((e) => e.getBoundingClientRect().width === s).length, size), `tiles at ${size} px`).toBe(SHAPES.length);
   // Hair, skin and shirt are three separate fills on every tile (plus the background and the ink).
   expect(await host.locator("[data-avatar]").evaluateAll((els) => els.map((e) => new Set([...e.querySelectorAll("svg > rect")].map((r) => r.getAttribute("fill"))).size)), "distinct fills per tile").toEqual(Array(SHAPES.length * 2).fill(5));
-  for (const scheme of ["light", "dark"] as const) {
-    await page.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const shot = testInfo.outputPath(`avatars-${scheme}.png`);
-    await host.screenshot({ path: shot });
-    await testInfo.attach(`six avatar shapes at 40 px and 32 px, ${scheme}`, { path: shot, contentType: "image/png" });
-    await host.evaluate((el) => { el.style.zoom = "4"; });
-    const big = testInfo.outputPath(`avatars-${scheme}-4x.png`);
-    await host.screenshot({ path: big });
-    await testInfo.attach(`six avatar shapes at 40 px and 32 px, ${scheme}, magnified 4x`, { path: big, contentType: "image/png" });
-    await host.evaluate((el) => { el.style.zoom = ""; });
-  }
   await scan(page, "avatar shapes at both tile sizes");
 });
 
@@ -2222,8 +2120,8 @@ test("round 2 at 390x844 shows only the new green card over an empty pool (#241)
 // Judge+Leader+Host on her next turn (at most round 5; target 10 so the game stays live regardless of the random first
 // judge). One non-judge plays so the played marker is on a seat during SUBMITTING. Then: all three chips
 // visible on the one full seat and clear of the felt's 4 px edge border, judge caption "Judging", played marker on both
-// densities' shared condition (outline layer + visible check), viewer spotlight, no sideways scroll and light/dark
-// screenshots. The viewer tint, avatar rings and outline ring/frame classes are owned by `Seat.test.tsx`, `Avatar.test.tsx`,
+// densities' shared condition (outline layer + visible check), viewer spotlight and no sideways scroll. The viewer tint,
+// avatar rings and outline ring/frame classes are owned by `Seat.test.tsx`, `Avatar.test.tsx`,
 // `TableScene.test.tsx`, `sprite.test.ts` and `tokens.test.ts`; axe on the hand/table scenes is owned by table-a11y.
 test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption and played marker at 390x844 in light and dark (#230)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
@@ -2362,9 +2260,6 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption and played marker
     expect(played.tileContainsOutline, `${scheme} outline in tile layer`).toBe(true);
     expect(played.caption, `${scheme} played caption`).toBe("✓ Played");
     expect(played.glyph, `${scheme} played visible glyph`).toBe("✓ ");
-    const shot = testInfo.outputPath(`seat-status-${scheme}-390x844.png`);
-    await page.screenshot({ path: shot });
-    await testInfo.attach(`seat status N=4 ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
   }
   await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
 });

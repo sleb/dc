@@ -5,8 +5,7 @@ import { seedTable } from "./support/seed";
 // #235/#277 (LLD 7 sections 6.3, 7.2, 7.3, 10.1 and 11.2): the compact writing screen keeps Finish writing in the viewport
 // at scroll 0 and at the page bottom with 0 and 10 cards written. "Still to go: N red" is the header bar's subtitle (#228).
 // Saved is the header status chip, the red-count heading and Others writing list are gone. The confirm region's sticky
-// class and bottom pin are owned by `Write.test.tsx` (W1); axe on the writing scene is owned by table-a11y, and viewport
-// screenshots attach at 390x844 for the eye check (no pixel diff).
+// class and bottom pin are owned by `Write.test.tsx` (W1); axe on the writing scene is owned by table-a11y.
 test.slow();
 test.beforeEach(({}, testInfo) => onlyInProject(testInfo, "pixel", "the writing layout spec sets its own 390x844 viewport"));
 
@@ -77,7 +76,7 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
-test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards (#235)", async ({ page, device }, testInfo) => {
+test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards (#235)", async ({ page, device }) => {
   const table = await seedTable(page, device, {
     seats: 3,
     target: 2,
@@ -115,20 +114,4 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
   await expectStickyFinish(page, "Still to go: 0 red");
   await expect(page.getByRole("heading", { name: "Others writing" })).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Others writing" })).toHaveCount(0);
-
-  try {
-    for (const scheme of ["light", "dark"] as const) {
-      await page.evaluate((theme) => {
-        document.documentElement.dataset["theme"] = theme;
-      }, scheme);
-      await page.evaluate(() => window.scrollTo(0, 0));
-      const shot = testInfo.outputPath(`writing-layout-${scheme}-390x844.png`);
-      await page.screenshot({ path: shot });
-      await testInfo.attach(`writing layout ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-    }
-  } finally {
-    await page.evaluate(() => {
-      delete document.documentElement.dataset["theme"];
-    });
-  }
 });
