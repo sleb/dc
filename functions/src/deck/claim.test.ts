@@ -157,7 +157,7 @@ class ClaimFakeDb {
   readonly store = new Map<string, unknown>();
   private readonly versions = new Map<string, number>();
   transactionCalls = 0;
-  onFirstGameRead?: () => void;
+  onFirstGameRead: (() => void) | undefined = undefined;
 
   constructor(initial: Record<string, unknown>) {
     for (const [path, data] of Object.entries(initial)) this.store.set(path, data);
