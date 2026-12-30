@@ -607,3 +607,67 @@ describe("ResultPanel", () => {
     expect(fake.remembered).toHaveLength(0);
   });
 });
+
+describe("ResultPanel bookmarks (V6, 10.6)", () => {
+  const bookmark = async (v: { queryByRole(role: string, opts: { name: string }): HTMLElement | null }, name: string) => {
+    for (let i = 0; i < 20; i++) {
+      const el = v.queryByRole("button", { name });
+      if (el) return el;
+      await act(flush);
+    }
+    return null;
+  };
+  test("V6 the winner line and each Also played row with text carry a bookmark; redacted text has none", async () => {
+    const fake = fakeWithSeen(0);
+    const v = await renderGame(<GameBody gameId={G} />, "submitting__player-submitted", { fake });
+    await v.settle();
+    await pushRound(v, roundDoc(1, {
+      plays: [
+        { playerId: "p_aaaaaaac", cardId: "c_0000000w01", text: "Winning 1", pitch: null },
+        { playerId: "p_aaaaaaaa", cardId: "c_0000000p01", text: "Other 1", pitch: null },
+      ],
+    }));
+    const winner = await bookmark(v, "Save: Winning 1");
+    expect(winner).not.toBeNull();
+    expect(winner!.getAttribute("aria-pressed")).toBe("false");
+    expect(winner!.className).toContain("size-11");
+    const panel = resultOf(v);
+    fireEvent.click(panel.querySelector("summary")!);
+    const other = await bookmark(v, "Save: Other 1");
+    expect(other).not.toBeNull();
+    expect(other!.getAttribute("aria-pressed")).toBe("false");
+    expect(panel.querySelectorAll("[data-bookmark]")).toHaveLength(2);
+
+    await pushRound(v, roundDoc(2, {
+      plays: [
+        { playerId: "p_aaaaaaac", cardId: "c_0000000w02", text: null, pitch: null },
+        { playerId: "p_aaaaaaaa", cardId: "c_0000000p02", text: "Other 2", pitch: null },
+      ],
+    }));
+    await act(async () => {
+      fireEvent.click(panel.querySelector("summary")!);
+      await flush();
+    });
+    expect(v.queryByRole("button", { name: "Save: [card removed]" })).toBeNull();
+    expect(panel.querySelectorAll("[data-bookmark]")).toHaveLength(1);
+    expect(await bookmark(v, "Save: Other 2")).not.toBeNull();
+  });
+
+  test("V6 a spectator and an unseated host get no bookmark controls", async () => {
+    for (const [fixture, kind] of [["submitting__spectator", "spectator"], ["submitting__unseatedHost", "host"]] as const) {
+      const fake = fakeWithSeen(0);
+      const v = await renderGame(<GameBody gameId={G} />, fixture, { fake, kind });
+      await v.settle();
+      await pushRound(v, roundDoc(1));
+      const disclosure = v.container.querySelector<HTMLDetailsElement>("[data-result] details");
+      if (disclosure) fireEvent.click(disclosure.querySelector("summary")!);
+      await act(async () => {
+        await flush();
+        await flush();
+      });
+      expect(v.queryByRole("button", { name: /^(Save|Saved):/ })).toBeNull();
+      expect(v.container.querySelectorAll("[data-bookmark]")).toHaveLength(0);
+      v.unmount();
+    }
+  });
+});

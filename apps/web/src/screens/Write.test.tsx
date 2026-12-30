@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { ViewDocLooseSchema, type CommandResponseLoose, type ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
+import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { memoryStorage } from "../../test/fakes/fakeStorage";
 import { G } from "../../test/fakes/fakeServices";
 import { parsed, raw } from "../../test/fixtures";
@@ -605,5 +606,51 @@ describe("Write beside the table (#160)", () => {
     expect(v.getByText("21 of 80 characters")).toBeDefined();
     expect(v.getByRole("button", { name: "Finish writing" })).toBeDefined();
     expect(v.container.textContent).not.toContain("SECRET-HAND");
+  });
+});
+
+// 10.6 V4: bookmarks on writing rows (LLD 8 section 7).
+describe("Write bookmarks (V4, 10.6)", () => {
+  test("V4 non-empty rows carry a 44 px bookmark that never edits the draft or Finish gating, while empty rows show none and edits update the control", async () => {
+    const clock = manualDraft();
+    const v = await write(clock.runtime);
+    const input = v.getByLabelText("Red card 1") as HTMLInputElement;
+    expect(v.queryByRole("button", { name: /^(Save|Saved):/ })).toBeNull();
+    await type(v, "Red card 1", "   ");
+    await act(flush);
+    expect(v.queryByRole("button", { name: /^(Save|Saved):/ })).toBeNull();
+
+    await type(v, "Red card 1", "My first car");
+    const bookmark = await v.findByRole("button", { name: "Save: My first car" });
+    expect(bookmark.getAttribute("aria-pressed")).toBe("false");
+    expect(bookmark.className).toContain("size-11");
+
+    await click(v, "Add a card");
+    expect(v.getAllByRole("button", { name: /^(Save|Saved):/ })).toHaveLength(1);
+    await type(v, "Red card 2", "   ");
+    expect(v.getAllByRole("button", { name: /^(Save|Saved):/ })).toHaveLength(1);
+
+    const finish = () => v.getByRole("button", { name: "Finish writing" }) as HTMLButtonElement;
+    const before = finish().disabled;
+    await act(async () => void fireEvent.click(bookmark));
+    expect(input.value).toBe("My first car");
+    expect(finish().disabled).toBe(before);
+    expect(v.sent()).toEqual([]); // no command: bookmark never writes or finishes the draft
+    expect(v.f.saveCalls).toHaveLength(1);
+    expect(v.f.saveCalls[0]!.request).toEqual({ gameId: G, text: "My first car", saved: true });
+
+    const saves = v.f.listens.filter((l) => l.path.includes("/saves/")).at(-1)!;
+    expect(saves).toBeDefined();
+    await act(async () => {
+      saves.next(snap({ cards: ["my first car"] }));
+      await flush();
+    });
+    expect(v.getByRole("button", { name: "Saved: My first car" }).getAttribute("aria-pressed")).toBe("true");
+
+    await type(v, "Red card 1", "Another card");
+    const edited = await v.findByRole("button", { name: "Save: Another card" });
+    expect(edited.getAttribute("aria-pressed")).toBe("false");
+    await type(v, "Red card 1", "");
+    expect(v.queryByRole("button", { name: /^(Save|Saved): Another/ })).toBeNull();
   });
 });

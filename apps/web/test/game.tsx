@@ -11,7 +11,7 @@ import { fakeGameDeps, flush, snap } from "./fakes/fakeGameDeps";
 import { fakeServices, G } from "./fakes/fakeServices";
 import { parsed } from "./fixtures";
 
-export type Options = { kind?: "seat" | "host"; fake?: ReturnType<typeof fakeServices>; path?: string; cached?: boolean };
+export type Options = { kind?: "seat" | "host" | "spectator"; fake?: ReturnType<typeof fakeServices>; path?: string; cached?: boolean };
 
 export async function renderGame(ui: ReactNode, fixture: string | null, { kind = "seat", fake = fakeServices(), path = `/g/${G}`, cached = false }: Options = {}) {
   const f = fakeGameDeps();

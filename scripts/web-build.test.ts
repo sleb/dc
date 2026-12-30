@@ -256,7 +256,8 @@ describe("web build", () => {
     const files = await readdir(b.out, { recursive: true, withFileTypes: true });
     const js = files.filter((f) => f.isFile() && f.name.endsWith(".js")).map((f) => join(f.parentPath, f.name));
     const chunks = await Promise.all(js.map(async (file) => ({ file, text: await readFile(file, "utf8") })));
-    for (const marker of ["A surprisingly aggressive pigeon", "How a round works", "Say something", "data-talk-picker", "data-result-more"]) {
+    const markers = ["A surprisingly aggressive pigeon", "How a round works", "Say something", "data-talk-picker", "data-result-more", "Saved: {text}", "data-bookmark", "/saves/"];
+    for (const marker of markers) {
       const chunk = chunks.find((c) => c.text.includes(marker));
       expect(chunk, marker).toBeDefined();
       // The entry is what `index.html` references; none of these lazy chunks may be one of those files.
@@ -264,6 +265,15 @@ describe("web build", () => {
       const gzip = gzipSync(await readFile(chunk!.file), { level: 9 }).length;
       expect(gzip, marker).toBeLessThanOrEqual(60_000);
     }
+    // Planted control: the same marker in an entry-referenced chunk fails the guard.
+    const markerCheck = (htmlText: string, files: Set<string>) =>
+      markers.filter((marker) => {
+        const chunk = chunks.find((c) => c.text.includes(marker));
+        return !chunk || files.has(basename(chunk.file));
+      });
+    expect(markerCheck(html, new Set())).toEqual([]);
+    const bookmarkChunk = chunks.find((c) => c.text.includes("Saved: {text}"))!;
+    expect(markerCheck(`${html}<script src="${basename(bookmarkChunk.file)}"></script>`, new Set([basename(bookmarkChunk.file)]))).toContain("Saved: {text}");
   }, SLOW);
 
   // S2 (LLD 7 section 8.3): executing the built worker proves both fetch rejection branches answer with a controlled

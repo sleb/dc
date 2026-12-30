@@ -31,3 +31,33 @@ describe("lazy game screens (#219 entry budget)", () => {
     expect(sheets).toContain('export { UpdateBanner } from "../app/UpdateBanner";');
   });
 });
+
+// 10.6 V9: bookmark code rides the lazy Sheets chunk; no entry screen imports it statically.
+const write = readFileSync(new URL("./Write.tsx", import.meta.url), "utf8");
+const hand = readFileSync(new URL("./Hand.tsx", import.meta.url), "utf8");
+const result = readFileSync(new URL("./ResultPanel.tsx", import.meta.url), "utf8");
+const me = readFileSync(new URL("./Me.tsx", import.meta.url), "utf8");
+const bookmarkImport = /\bfrom\s+["']\.\.?\/bookmarks\//;
+const staticBookmarkName = /^import\b[^;]*\bBookmark\b[^;]*from\s/m;
+
+describe("lazy bookmark controls (10.6 V9)", () => {
+  test("entry screens import no bookmark module and load Bookmark lazily from the Sheets chunk", () => {
+    for (const [name, text] of [["Game.tsx", game], ["App.tsx", app], ["Write.tsx", write], ["Hand.tsx", hand], ["ResultPanel.tsx", result], ["Me.tsx", me]] as const) {
+      expect(text, `${name} statically imports bookmarks`).not.toMatch(bookmarkImport);
+      expect(text, `${name} statically imports Bookmark`).not.toMatch(staticBookmarkName);
+    }
+    for (const [name, text] of [["Write.tsx", write], ["Hand.tsx", hand], ["ResultPanel.tsx", result]] as const) {
+      expect(text, `${name} lazy Bookmark`).toContain('const Bookmark = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Bookmark })));');
+      expect(text, `${name} mounts Bookmark behind Suspense`).toMatch(/<Suspense fallback=\{null\}><Bookmark\b/);
+    }
+    expect(sheets).toContain('export { Bookmark } from "../bookmarks/Bookmark";');
+    expect(sheets).toContain('export { useSavedCards } from "../bookmarks/state";');
+    expect(me).toContain('import { useSavedCards } from "../ui/Sheets";');
+  });
+
+  test("negative controls: a planted static import or marker is caught", () => {
+    expect('import { Bookmark } from "../bookmarks/Bookmark";', "planted static path").toMatch(bookmarkImport);
+    expect('import { Bookmark } from "../ui/Sheets";', "planted static name").toMatch(staticBookmarkName);
+    expect('const x = lazy(() => import("../bookmarks/Bookmark").then((m) => ({ default: m.Bookmark })));').not.toContain('const Bookmark = lazy(() => import("../ui/Sheets")');
+  });
+});

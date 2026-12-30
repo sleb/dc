@@ -249,3 +249,40 @@ describe("Hand invariants for the skip handler and flights (HT8b, HT9)", () => {
     for (const el of [group, ...radios(v)]) expect(bad.test(el.className)).toBe(false);
   });
 });
+
+// 10.6 V5: a bookmark beside each hand card, separate from card selection.
+describe("Hand bookmarks (V5, 10.6)", () => {
+  test("V5 each card has a sibling 44 px bookmark outside its radio; pressing it neither selects, roves nor sends confirmSubmission", async () => {
+    const v = await open();
+    const bookmarks = await v.findAllByRole("button", { name: /^Save: / });
+    expect(bookmarks).toHaveLength(7);
+    expect(radios(v)).toHaveLength(7);
+    expect(tabs(v)).toEqual([0, -1, -1, -1, -1, -1, -1]);
+    const view = parsed(FIXTURE).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    bookmarks.forEach((bookmark, i) => {
+      expect(bookmark.tagName).toBe("BUTTON");
+      expect(bookmark.getAttribute("aria-pressed")).toBe("false");
+      expect(bookmark.className).toContain("size-11");
+      expect(bookmark.getAttribute("aria-label")).toBe(`Save: ${view.you.hand[i]!.text}`);
+      const radio = radios(v)[i]!;
+      expect(radio.contains(bookmark)).toBe(false);
+      expect(bookmark.closest('[role="radio"]')).toBeNull();
+      expect(radio.parentElement!.contains(bookmark)).toBe(true);
+      expect(radio.parentElement!.getAttribute("data-hand-cell")).toBe("");
+    });
+
+    await act(async () => void fireEvent.click(bookmarks[1]!));
+    expect(v.f.saveCalls).toHaveLength(1);
+    expect(v.f.saveCalls[0]!.request).toEqual({ gameId: G, text: view.you.hand[1]!.text, saved: true });
+    expect(v.sent()).toEqual([]);
+    expect(v.queryByRole("radio", { checked: true })).toBeNull();
+    expect(tabs(v)).toEqual([0, -1, -1, -1, -1, -1, -1]);
+
+    await act(async () => radios(v)[0]!.click());
+    expect(radios(v)[0]!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => void fireEvent.click(bookmarks[2]!));
+    expect(radios(v)[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(v.sent()).toEqual([]);
+    for (const key of [" ", "Enter"]) expect(fireEvent.keyDown(bookmarks[2]!, { key })).toBe(true);
+  });
+});

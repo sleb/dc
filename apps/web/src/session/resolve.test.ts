@@ -51,4 +51,11 @@ describe("session/resolve (LLD 7 section 3.2, first match wins)", () => {
     const other = facts({ gameUserUid: "seat:ZZZZZZZZZZZZZZZZZZZZ:p_abcdefgh", registryRole: "seat", storedSecret: "s" });
     expect(await resolveSession(G, other)).toEqual({ kind: "invite" });
   });
+
+  // V8 (10.6): a signed-in non-host keeps their seat session; the host check is never reached.
+  test("V8 a signed-in non-host resolves first as seat without reading the host view doc", async () => {
+    const signedInPlayer = facts({ gameUserUid: `seat:${G}:p_abcdefgh`, hostSignedIn: true, registryRole: "seat", storedSecret: "s" });
+    expect(await resolveSession(G, signedInPlayer)).toEqual({ kind: "seat", playerId: "p_abcdefgh" });
+    expect(signedInPlayer.reads).toBe(0);
+  });
 });
