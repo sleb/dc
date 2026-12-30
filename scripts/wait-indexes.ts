@@ -1,5 +1,5 @@
 // Gates the deploy on Firestore being ready (LLD 0 P16): after `firebase deploy --only firestore` and before the
-// functions deploy, poll until every composite index is READY and every TTL field config the six groups need is
+// functions deploy, poll until every composite index is READY and every TTL field config the seven groups need is
 // ACTIVE. A query against a still-building index fails at runtime, and TTL starts deleting only once ACTIVE, so a
 // deploy that stopped here would ship a half-ready project.
 //
@@ -11,8 +11,8 @@ import { lastLineOf as lastLine, objectOf, parseFlags, stringOf } from "./cli";
 import { makeGcloud } from "./gcloud";
 import type { Gcloud } from "./gcloud";
 
-/** The six TTL collection groups, on field `expiresAt` (LLD 3 section 2.1; the single list). */
-export const TTL_GROUPS = ["idem", "outbox", "notifLog", "rateLimits", "deletions", "joinIdem"];
+/** The seven TTL collection groups, on field `expiresAt` (LLD 3 section 2.1; the single list). */
+export const TTL_GROUPS = ["idem", "outbox", "notifLog", "rateLimits", "deletions", "joinIdem", "claims"];
 
 export const POLL_MS = 30_000;
 export const DEFAULT_TIMEOUT_MIN = 30;
