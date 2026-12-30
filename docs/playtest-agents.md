@@ -64,7 +64,7 @@ Agents report what they saw and felt; they do not diagnose the server.
 - Each agent runs `leave --seat <SEAT>`, which removes that seat's state file and lock. Normally `cleanup --all` then has no state files left to remove.
 - If an agent died, run `bun scripts/playtest.ts leave --all`. While any state file exists, `leave --all` and `cleanup --all` refuse and name the stored seats; pass `--force` only when no live driver is still using them.
 - `bun scripts/playtest.ts cleanup` sweeps what a crashed run left behind, including its App Check debug tokens.
-- A command that answers `seat <seat> is in use by <pid>` found that seat's lock. Use `--force` on `leave --seat <SEAT>` or `cleanup --seat <SEAT>` only for a stuck driver.
+- A command that answers `seat <seat> is in use by <pid>` found that seat's lock. `--force` on `leave --seat <SEAT>` or `cleanup --seat <SEAT>` overrides a live lock and removes that seat's state and lock; use it only for a stuck driver.
 - What the lock, `--force`, `leave` and `cleanup` do in each case is in `scripts/README.md`.
 - Scratch folders `.playtest/<SEAT>.scratch/` are per label and are not removed by `cleanup`; delete them yourself after the table.
 - State files hold a refresh token and a rejoin secret: they are gitignored and mode 0600, and should be deleted after the table.
