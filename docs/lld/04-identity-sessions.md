@@ -266,7 +266,7 @@ export interface IdentityPort {
 ```
 
 - **Which uids (C-SEATS).** `identity` stage passes UNION of `job.seatUids` (`players[].uid` minus `hostId`, including removed/departed non-LOBBY players) and every uid in `games/{g}/seats/*`. LOBBY leavers' records are deleted (LLD 1), so their `seats/*` docs (revoked, disabled tombstone) identify them; `seats` survives until `history` stage so union catches/purges them. Deleting invalidates refresh tokens (no separate revoke); seat docs go with `history` after.
-- At 50-join cap (LLD 3 open q8) one call suffices; loop makes 1000 limit irrelevant. Resumable: failed stage reruns whole call; second run deletes nothing.
+- At 50-join cap (LLD 1 open question 9) one call suffices; loop makes 1000 limit irrelevant. Resumable: failed stage reruns whole call; second run deletes nothing.
 - **Implementation.** Store `IdentityPort` + `identity` stage passing union (emulator fake `delete.test.ts` I32; host seat row proves exclusion). `purgeSeats` (`accounts.ts`) logs `auth.purge.partial` via `safeLog`, throws `IdentityPurgeError`; deployed `deletionRunner` is `delete.ts`. Integration proves LOBBY leaver tombstone purged, host survives, collections empty after `done` (V21). `deleteGameBody` answers `NOT_AUTHORIZED` if host Auth record gone (`auth/user-not-found`, not 500) and `NOT_FOUND` for Store `accepted` arm (ledger replay).
 
 ### 6.4 Seat and host summary

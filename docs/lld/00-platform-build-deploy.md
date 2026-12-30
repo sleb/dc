@@ -469,6 +469,7 @@ Goal: prove riskiest seam (Bun monorepo, bundle, Node runtime, IAM custom tokens
 3. **Debug App Check token in public preview builds.** Needed for preview/smoke, visible in bundle; acceptable only because staging is disposable (prod never gets one in web build; prod smoke token only in GitHub `production` environment).
 4. **Real `beforeEmailSent` invocation.** Emulator loads a blocking export (Phase 0), but Identity Platform invoking it on a real email is unproven (staging deploy and LLD 5 §8.1 probe). Blocking functions default `us-east1` unless region set; real one uses `us-central1` with both limiter salts.
 5. **Preview channel email-link sign-in.** Preview hosts as authorized domains unverified (section 2.1).
+9. **Dynamic Links.** Resolved: email-link sign-in uses the SDK flow with no Dynamic Links (LLD 4 section 3.1).
 
 ## Interfaces to other LLDs
 

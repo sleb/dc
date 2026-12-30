@@ -731,7 +731,7 @@ Typical 600-command game: ~6,000 writes, ~1,200 command reads, ~4,000 listener r
 
 2. **Composite `(phase, paused, reminderDueAt)`.** Unneeded: single-field `reminderDueAt` index exact (7).
 3. **HLD T1.** Resolved: `markReminded` via `runCommand`; reword T1 ("no game logic, writes only through `markReminded`"; needs HLD/LLD 6 sign-off).
-4. **HLD 3.5 interface.** Resolved (issue #32): the current Store interface is in 5.1, and LLD 5 exposes the host game list (`listGamesByHost`).
+4. **HLD 3.5 interface.** Resolved (#33, #34, #35): `runCommand` (section 5), `createGame` and `findByRoomCode` (section 6.1), `rebuildViews` (section 6.5), `listWaitingOn` (section 7); LLD 5 exposes the host game list (`listGamesByHost`).
 10. **Replay returns current view.** `result.version` may be < `result.view.version`; LLD 5 documents, LLD 7 orders by `view.version`.
 11. **Backups outlive `deleteGame`.** ≤ 14 days; accepted; decide delete UI wording.
 14. **Draft region Store-owned (LLD 2 8.4).** Optional `getDraft` if LLD 5 prefers.

@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 
 export interface Violation {
   /** Stable code so the test can assert the reason, not the wording. */
-  code: "LINK" | "ANCHOR" | "SECTION" | "ID" | "QUESTION";
+  code: "LINK" | "ANCHOR" | "SECTION" | "ID" | "QUESTION" | "FENCE";
   /** `file:line: reason`. */
   message: string;
 }
@@ -56,24 +56,29 @@ const SECTION = new RegExp(
 );
 const UNNAMED = new RegExp(`(?<![\\w])(?<how>${WORD}) ?(?<list>${NUM}(?:${SEP}(?:${WORD} ?)?${NUM})*)`, "g");
 const IDS = new RegExp(`${NAME}${CLOSE} (?:(?:invariants?|rows?|rules?) )?(?<list>${ID}(?:${SEP}${ID})*)`, "g");
-const QUESTIONS = new RegExp(`${NAME}${CLOSE} (?:[Oo]pen [Qq]uestions? |OQs? ?)(?<list>\\d{1,2}(?:${SEP}\\d{1,2})*)(?![\\w])`, "g");
+const QUESTIONS = new RegExp(`${NAME}${CLOSE} (?:[Oo]pen [Qq](?:uestions? |s? ?)|[Oo][Qq]s? ?)(?<list>\\d{1,2}(?:${SEP}\\d{1,2})*)(?![\\w])`, "g");
 
-/** Blank fenced code blocks, keeping the line count. */
-function unfence(markdown: string): string {
+/** Blank fenced code blocks, keeping the line count. `open` is the line of a fence never closed, else 0. */
+function unfence(markdown: string): { text: string; open: number } {
   let fence = "";
-  return markdown
+  let open = 0;
+  const text = markdown
     .split("\n")
-    .map((line) => {
-      const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    .map((line, index) => {
       if (fence) {
-        if (mark?.startsWith(fence)) fence = "";
+        const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+        if (close?.startsWith(fence)) fence = "";
         return "";
       }
-      if (mark === undefined) return line;
-      fence = mark;
+      // As in CommonMark, a backtick fence's info string holds no backtick: ```x``` at the start of a line is a span.
+      const mark = /^\s*(?:(`{3,})[^`]*$|(~{3,}))/.exec(line);
+      if (!mark) return line;
+      fence = mark[1] ?? mark[2] ?? "";
+      open = index + 1;
       return "";
     })
     .join("\n");
+  return { text, open: fence ? open : 0 };
 }
 
 /** GitHub's heading anchor. */
@@ -90,7 +95,7 @@ function define(markdown: string): Doc {
   const doc: Doc = { headings: new Set(), slugs: new Set(), ids: new Set(), questions: new Set() };
   const seen = new Map<string, number>();
   let questionLevel = 0;
-  for (const line of unfence(markdown).split("\n")) {
+  for (const line of unfence(markdown).text.split("\n")) {
     const heading = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line);
     if (heading) {
       const level = (heading[1] ?? "").length;
@@ -104,8 +109,8 @@ function define(markdown: string): Doc {
       if (/open questions/i.test(text)) questionLevel = level;
       else if (level <= questionLevel) questionLevel = 0;
     }
-    // A definition leads its line: a list item, a bold lead, a heading (after its number) or a table's first cell.
-    const lead = /^\s*(?:[-*+] |\d+\. )?\s*(?:\*\*)?([A-Z]{1,4}\d{1,3}[a-z]?'?)(?!\w)|^#{1,6}\s+(?:\d[\d.]*[a-z]?\s+)?([A-Z]{1,4}\d{1,3}[a-z]?)(?!\w)/.exec(line);
+    // A definition is a list item, a bold lead, a heading (after its number) or a table's first cell; never bare prose.
+    const lead = /^\s*(?:(?:[-*+]|\d+\.) +(?:\*\*)?|\*\*)([A-Z]{1,4}\d{1,3}[a-z]?'?)(?!\w)|^#{1,6}\s+(?:\d[\d.]*[a-z]?\s+)?([A-Z]{1,4}\d{1,3}[a-z]?)(?!\w)/.exec(line);
     const cell = /^\s*\|([^|]*)\|/.exec(line)?.[1]?.trim();
     const first = lead?.[1] ?? lead?.[2] ?? /^(?:\*\*|`)?([A-Z]{1,4}\d{1,3}[a-z]?'?)(?!\w)/.exec(cell ?? "")?.[1];
     if (first !== undefined) doc.ids.add(first);
@@ -173,8 +178,11 @@ export function checkDocRefs(root: string): { violations: Violation[]; counts: C
     const raw = readFileSync(join(root, file), "utf8");
     if (raw.includes("\0")) continue;
     const markdown = file.endsWith(".md");
-    const source = markdown ? unfence(raw) : raw;
+    const fenced = markdown ? unfence(raw) : { text: raw, open: 0 };
+    const source = fenced.text;
     const report = (code: Violation["code"], line: number, reason: string) => violations.push({ code, message: `${file}:${line}: ${reason}` });
+
+    if (fenced.open) report("FENCE", fenced.open, "code fence is never closed, so nothing after it is read");
 
     if (markdown) {
       source.split("\n").forEach((line, index) => {
