@@ -656,7 +656,7 @@ Order deterministic (7.2). `SubmissionConfirmed` public (who, not what; V3); log
 | `WinnerPicked` | every seated (`writing`/`ready`/`active`, late joiners incl., not departed); `round` for dedupe | Result is in | HLD, K-D |
 | `GameFinished` | every seated (`writing`/`ready`/`active`, late joiners incl.) | Game over | HLD, K-D |
 | `GameEnded` | every seated (`writing`/`ready`/`active`, not departed), kind `game_ended` | The host ended the game. | K-D |
-| Scheduler sweep (not event; one `Reminder` outbox row per accepted `markReminded`, 7.4) | `waitingOn` of games `reminderDueAt<=now`, any phase, incl. late joiners writing PLAYING (4.2) | Reminder | HLD, U1, K-E Sweep not built (M7). |
+| Scheduler sweep (not event; one `Reminder` outbox row per accepted `markReminded`, 7.4) | `waitingOn` of games `reminderDueAt<=now`, any phase, incl. late joiners writing PLAYING (4.2) | Reminder | HLD, U1, K-E. Sweep not built (M7). |
 | `JudgeChanged` | `to` either phase; plus `from` when `passed` in SUBMITTING (`owe_card`, LLD 6 3.2); `left`/`removed`/`resumed` new judge only | You are now judging; old judge: your card is owed | U1 |
 | `PausedChanged{paused:false}` | post-state `waitingOn` | Game resumed, it's your turn | U1 |
 | `RoundVoided` | none (followed by `RoundOpened`) | | |
@@ -745,7 +745,7 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 | **E13** one submission/player, from hand, final | repeat confirm `ALREADY_SUBMITTED`; not-in-hand `NOT_IN_HAND`; `writeIn` after confirm; after redraw | P-E13: unique `playerId`; consumed hand card; removal only pass/evict/`removeCard` |
 | **E14** resolves once, one point | repeat pick `WRONG_PHASE`; one `WinnerPicked`; pile/history +1 | P-E14: piles + evict-returned green reconcile history; round once; winner != judge |
 | **E15** finish | FINISHED, `round=null`, only `castVote`/`endGame`/`deleteGame`; no `RoundOpened` after | P-E15: target -> FINISHED terminal except three |
-| **E16** variants | write-in/redraw once/disabled `VARIANT_UNAVAILABLE`; own-card `NOT_AUTHORIZED`; vote replace; scoring vote-independent | P-E16: `powerUsage` false->true; scoring vote-independent; no own-card vote Write-in, redraw and vote commands: not built (M8). |
+| **E16** variants | write-in/redraw once/disabled `VARIANT_UNAVAILABLE`; own-card `NOT_AUTHORIZED`; vote replace; scoring vote-independent | P-E16: `powerUsage` false->true; scoring vote-independent; no own-card vote. Write-in, redraw and vote commands: not built (M8). |
 | **E17** removal | judge/player/score-pile/writer/paused/host-self removals; `departure`; last submitter `allIn`; `endGame` write-in; removeCard counts piles | P-E17: evicted zones empty, in decks; no departed `waitingOn`; judge active/paused-null; conservation |
 | **E18** late join | writing no cards; ready until `RoundOpened`; activation 7/0; recovery sits out | P-E18: writing/ready no cards/submission; activation boundary/`PlayStarted`/recovery; score 0 |
 | **M1** server-side at write | `check` at four entry points (12); `saveDraft` red, green and shared; writeIn M8; modes | P-M1: `check(on)` reject -> all entry points reject; none accepts rejected |

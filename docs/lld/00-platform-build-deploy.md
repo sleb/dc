@@ -11,7 +11,7 @@ Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level
 |local|`demo-deepcuts` (emulators only)|Emulator Suite, Functions emulator on Node bundle|`vite dev`/`vite preview`|developer|
 |PR preview|`deepcuts-staging`|Staging functions, Firestore and Auth (shared)|Hosting preview channel `pr-{n}`, 7-day expiry|CI on pull request|
 |staging|`deepcuts-staging`|Staging|Live channel|CI on push to `main`|
-|prod|`deepcuts-prod`|Prod|Live channel|CI on tag `v*.*.*` **Not built (M9).** |
+|prod|`deepcuts-prod`|Prod|Live channel|CI on tag `v*.*.*`. **Not built (M9).** |
 
 - P1. Every emulator run uses `demo-` project id prefix so tests cannot reach a real project. Test scripts must unset `GOOGLE_APPLICATION_CREDENTIALS` and fail if set.
 - P2. Real project ids appear only in `.firebaserc`, committed per-env web config files, `functions/.env.<projectId>` filenames (section 7), and CI's explicit `--project` flags. Function code reads `process.env.GCLOUD_PROJECT`, never a literal.

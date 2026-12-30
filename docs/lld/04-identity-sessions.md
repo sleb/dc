@@ -1,6 +1,6 @@
 # Deep Cuts: LLD 4, Identity & Sessions (Firebase Auth)
 
-Status: Built: principals, host and seat flows, rejoin and revocation, the `spectate` callable, room codes and limits (sections 1–13). Designed only: the spectator client and voting (sections 2, 7, 9, 12) (M8); redrive and push clean-up consumers (section 6) (M7); host sign-out in the web client (section 3) (no milestone).
+Status: Built: principals, host and seat flows, rejoin and revocation, the `spectate` callable, room codes and limits (sections 1–13). Designed only: the spectator client and voting (sections 2, 7, 9, 12) (M8); redrive and push clean-up consumers (section 6) (M7); host sign-out in the web client (section 3) (no milestone); the Auth email-volume alert (section 3.3) (no milestone).
 
 Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1), [02-view-projector.md](./02-view-projector.md) (LLD 2), [03-game-store.md](./03-game-store.md) (LLD 3). Specifies how callers become a `Principal`, host email-link flow, seat join/rejoin/reissue/revocation, spectators, room codes/invites, identity limits, threat model and tests. Builds on `seatUid`, `actorRole`, `runCommand` `meta`/`extraWrites`, `seats` doc, `identity` outbox topic and `deletions` job unchanged; conflicts at end. Keeps HLD I1-I5, A1, A4; new invariants ID1 onward. Code in `functions/src/identity/` (Admin SDK, Node 22); imports `@dc/engine` (`seatUid`) and `@dc/contracts`; Store access only via `runCommand`, `findByRoomCode` and its `seats` docs.
 
@@ -56,7 +56,7 @@ const SEAT_UID = /^seat:([A-Za-z0-9]{20}):(p_[a-z2-7]{8})$/;
 |---|---|---|---|---|---|
 | `lobbyInfo`, `joinGame`, `rejoin` | yes | yes | yes | yes | pre-membership (`allow` contains `"guest"`) |
 | `spectate` | no | yes | yes | yes | needs signed-in user for follow-up read |
-| `command` | no | yes (`castVote`, reads) | yes | yes (after `assertSeatLive`) | Engine authorizes `castVote` not built (M8). |
+| `command` | no | yes (`castVote`, reads) | yes | yes (after `assertSeatLive`) | Engine authorizes. `castVote` not built (M8). |
 | `reissueRejoinLink`, `signOutEverywhere`, `createGame`, `listGamesByHost` | no | no | yes | no | host only |
 
 - **Only developer claim `ep`.** Minted only via `mintSeatToken`; copied into each session ID token. Claims can't be revoked short of expiry, so nothing granting power goes in one; `ep` grants nothing and lets `assertSeatLive` reject earlier-rotation sessions (`ep !== epoch`), closing reissue race (5). Reissue increments `epoch`, killing pre-reissue custom tokens, redeemed or not. No `setCustomUserClaims`; `createCustomToken` only in `mintSeatToken` (lint, ID12).
@@ -94,10 +94,10 @@ Client calls Firebase directly, so per-email cap on `sendSignInLinkToEmail` cann
 1. Firebase per-project quota and per-IP throttles on Auth endpoints (tech-stack 7).
 2. After Identity Platform: App Check enforcement on Auth.
 3. Client cooldown 60 s/send, 5 sends/hour/browser (UX only).
-4. Alerting on Auth sign-in-email volume metric (LLD 0 `ops/`).
+4. Alerting on Auth sign-in-email volume metric (LLD 0 `ops/`). Not built (no milestone).
 5. `beforeEmailSent` enforces per-IP cap (`email_ip`, 20/h) via `limits.consume`, fails open on infrastructure errors; registered `us-central1`, listed in `exports.json`.
 
-**Per-email cap unenforceable on pinned SDK.** `firebase-functions` 7.4.0 `beforeSendEmail` carries `ipAddress`, `userAgent`, `emailType` but **no recipient**; per-email `email_addr` bucket removed from §9/LLD 5 §7.3; only `email_ip` wired. Residual: Firebase quota/per-IP throttles + LLD 0 alert; LLD 5 §8.1 has evidence and fail-open. Remaining abuse: third-party inbox spam with Firebase-branded sign-in email; accepted v1 (open q1).
+**Per-email cap unenforceable on pinned SDK.** `firebase-functions` 7.4.0 `beforeSendEmail` carries `ipAddress`, `userAgent`, `emailType` but **no recipient**; per-email `email_addr` bucket removed from §9/LLD 5 §7.3; only `email_ip` wired. Residual: Firebase quota/per-IP throttles; the LLD 0 alert is not built (no milestone). LLD 5 §8.1 has evidence and fail-open. Remaining abuse: third-party inbox spam with Firebase-branded sign-in email; accepted v1 (open q1).
 
 ## 4. Player join
 
@@ -349,7 +349,7 @@ Counter mechanism (`rateLimits/{kind}_{key}`, fixed window, lockout, `expiresAt`
 | `signOutEverywhere` | `hostUid` | 5/h | `RATE_LIMITED` | required |
 | host sign-in email | per email, per IP | Firebase-managed (3.3) | Auth error | after Identity Platform |
 | anonymous sign-in | per IP | Firebase-managed | Auth error | after Identity Platform |
-| `command` (`castVote`, spectator) | `uid` | 60/h | `RATE_LIMITED` | required Command not built (M8). |
+| `command` (`castVote`, spectator) | `uid` | 60/h | `RATE_LIMITED` | required. Command not built (M8). |
 
 - Client IP is **last** `X-Forwarded-For` entry, walked back by `TRUSTED_HOPS` (gen2 appends observed address; leftmost client-supplied). Socket address never fallback; missing header or excess hops is unresolved: per-IP buckets skipped, `ip.unresolved` logged (LLD 5 7.2, `api/ip.ts`). IPv6 reduced to `/64`, hashed twice: `keyHash(RATE_LIMIT_HASH_SALT, "ip", ip)` is builder `ipHash` (32 hex), counter id hashes that with bucket kind (double HMAC), so neither counter nor log has raw address. Limits sized for ten people joining from one Wi-Fi in an hour.
 - Counters never store code, game id or IP in clear text (LLD 0 P19; docs keyed by hash).
@@ -430,7 +430,7 @@ HLD I1-I5, A1, A4 map as follows; new invariants ID1 onward.
 | Reissue | Old secret/ID token fail, pre-reissue unredeemed token signs in then first `command` `seat_revoked` (`ep`), new secret works, `version` unchanged (ID7, ID16); before first sign-in swallows `auth/user-not-found`; existing refresh tokens revoked; same-second retry after 1 s succeeds |
 | Remove/leave | Outbox row processed; seat revoked, user disabled, pre-removal token sign-in fails, commands rejected, tombstone readable only by that uid; never-signed-in tombstone blocks sign-in; host leave no Auth effect (ID8) |
 | Purge/deletion | `purgeSeats` excludes host/foreign uids, chunks, idempotent, reruns after fault (ID9); LOBBY leaver tombstone purged via `seats/*` union; late redeem `command`/view denied (ID17); deployed `identityOutbox` trigger from real `removePlayer` (V20), deployed `deletionRunner`, collections empty after `done`, signed-out host refusal (V21); reissue before/after post-mint re-read (ID16); `handleIdentityRow` replay no-op, `processedAt` only L4 (ID18) |
-| Spectator/cross/limits/codes | Anonymous sign-in, `spectate`, `views/spectator` enabled/disabled, `castVote` `s:{uid}` replace (ID13); g1 seat on g2 `command` rejected (ID2); each section 9 row trips at N+1, hashed keys (ID11); 71 h code resolves, 73 h not, uniform `lobbyInfo` (ID10, ID14) `castVote` replace: not built (M8). |
+| Spectator/cross/limits/codes | Anonymous sign-in, `spectate`, `views/spectator` enabled/disabled, `castVote` `s:{uid}` replace (ID13); g1 seat on g2 `command` rejected (ID2); each section 9 row trips at N+1, hashed keys (ID11); 71 h code resolves, 73 h not, uniform `lobbyInfo` (ID10, ID14). `castVote` replace: not built (M8). |
 | Host email/suites | Emulator `oobCodes`: same-page/cross-device redeem, second fails (I3), wrong email fails, clean URL; `ensureHostProfile` idempotent; emulator prints recipient/link documented/not sentinel, random address. Suites `join.test.ts` J12-J20, `limits.test.ts` J21, `rejoin.test.ts` V13-V15, `reissue.test.ts` V16-V19, `revoke.test.ts` V20, `delete.test.ts` V21, `spectate.test.ts` V22, `game.test.ts` V23; emulator reuses `auth_time` so V18/demo delete Auth user (test-only); P19 literals scanned by `bun run test:integration:logs` |
 | Disabled-user/sentinel | Emulator asserts disabled/tombstone (V20) but not second sign-in; staging probe (mint, sign in, disable, second sign-in must fail, delete) = `scripts/smoke.ts` signer-gated probe run by `deploy-staging`; **unproven in emulator**. No secrets/tokens/emails/names in emulator logs (ID4, ID15) |
 

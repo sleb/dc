@@ -13,10 +13,10 @@ Maps the components in [high-level-design.md](./high-level-design.md) onto Fireb
 | Hosting | Firebase Hosting (SPA, preview channels per PR) |
 | API | Cloud Functions for Firebase (2nd gen), callable functions behind one `defineCallable` wrapper (LLD 5) |
 | Database | Cloud Firestore (Native mode) |
-| Auth | Firebase Authentication (upgraded to Identity Platform, LLD 4 section 13): email-link for hosts; custom tokens for player seats; anonymous for spectators Spectator sign-in not built (M8). |
+| Auth | Firebase Authentication (upgraded to Identity Platform, LLD 4 section 13): email-link for hosts; custom tokens for player seats; anonymous for spectators. Spectator sign-in not built (M8). |
 | Realtime | Firestore `onSnapshot` on per-viewer view documents |
-| Push | Firebase Cloud Messaging (Web Push) Not built (M7). |
-| Scheduling | Cloud Scheduler via scheduled Cloud Functions Not built (M7). |
+| Push | Firebase Cloud Messaging (Web Push). Not built (M7). |
+| Scheduling | Cloud Scheduler via scheduled Cloud Functions. Not built (M7). |
 | Abuse protection | Firebase App Check + Firestore-backed counters; `beforeEmailSent` for host sign-in emails |
 | Repo | **Bun** workspace monorepo (package manager, scripts and unit-test runner) |
 | Tests | `bun test`, fast-check, Firebase Emulator Suite, Playwright |
@@ -142,7 +142,7 @@ Rules are covered by `@firebase/rules-unit-testing` tests (the LLD 3 section 3.3
 
 ## 6. Notifications and scheduling
 
-**Not built (M7).** Only the outbox rows, `reminderDueAt` and `markReminded` exist.
+**Not built (M7).** Only the outbox rows, `reminderDueAt`, `markReminded`, the reminder query `listWaitingOn`, `clearSeatPush` on reissue and the `pushSubs` stage of the delete cascade exist.
 
 - **Push:** FCM web push via the Firebase JS SDK and the single `/sw.js` service worker. A client registers its token through a callable (`registerPush`), which stores it in `pushSubs/{uid}_{gameId}` (a `devices` map, up to 5 tokens). Notifications cover the WRITING phase as well as turns and judging (U1; LLD 6 section 3.2), round results, and game end: a finished game and a host-ended game (`GameEnded`, kind `game_ended`, "The host ended the game.") notify every seated player, including late joiners still writing.
 - **Outbox to FCM:** `notifyOutbox`, triggered by `onDocumentCreated('games/{gameId}/outbox/{rowId}')`, fans out per the HLD trigger table. Triggers are at-least-once, so the function creates a `notifLog/{rowId}_{uid}` doc before sending (N1). Payloads are ids and generic copy only (N2).

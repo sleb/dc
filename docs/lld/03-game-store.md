@@ -29,7 +29,7 @@ Extends tech-stack section 5; **new** marks additions.
 | `games/{gameId}/outbox/{rowId}` | `v{version}_{i}` | `runCommand` | never | `expiresAt`, 14 days |
 | `games/{gameId}/idem/{hash}` | base64url SHA-256 of `actor \0 key` (for `join`, `key` is the `keyHash`, never the raw key, 6.2) | `runCommand` | never | `expiresAt`, 7 days |
 | `games/{gameId}/seats/{playerId}` **new** | `playerId` | Identity (LLD 4), atomically with `join` via `extraWrites` | never | none |
-| `games/{gameId}/notifLog/{eventId}_{uid}` **new** | per N1 | Notifications (LLD 6) | never | `expiresAt`, 30 days Not built (M7). |
+| `games/{gameId}/notifLog/{eventId}_{uid}` **new** | per N1 | Notifications (LLD 6) | never | `expiresAt`, 30 days. Not built (M7). |
 | `roomCodes/{code}` | 4 letters, uppercase | `createGame`; deleted at FINISHED/ENDED/delete | never | none |
 | `joinIdem/{keyHash}` **new** | base64url `sha256(idempotencyKey)` of a join (K-C; same form `idemId` uses) | Identity's pure `extraWrites`, in the `join` transaction | never | `expiresAt`, 7 days |
 | `deletions/{gameId}` **new** | `gameId` | `runCommand` (phase 0), deletion runner | never | `expiresAt` set when done, +7 days |
@@ -38,7 +38,7 @@ Extends tech-stack section 5; **new** marks additions.
 | `hosts/{hostUid}/decks/{deckId}` | auto-id | Deck Library (functions) | that host only | none |
 | `hosts/{hostUid}/deckMeta/count` | `count` | Deck Library (functions), `editDeck` `create`/`delete` | never | none |
 | `hosts/{hostUid}/idem/{hash}` **new** | as above | `createGame`; cascade's `hostIdem` stage removes rows under that host whose `gameId` is the deleted game | never | `expiresAt`, 7 days |
-| `pushSubs/{uid}_{gameId}` | per tech-stack | Notifications callable | never | none; pruned on 404/410 Writer not built (M7). |
+| `pushSubs/{uid}_{gameId}` | per tech-stack | Notifications callable | never | none; pruned on 404/410. Writer not built (M7). |
 | `rateLimits/{kind}_{key}` | per tech-stack section 7 | callables | never | `expiresAt`, 2 windows |
 
 **TTL groups (single list; LLD 0 configures exactly these).** One policy per collection group on `expiresAt`: `idem` (covers `games/*/idem`, `hosts/*/idem`), `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`, `claims`. Nothing else expires (ST11).

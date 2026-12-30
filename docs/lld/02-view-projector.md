@@ -400,7 +400,7 @@ On by default: one `JSON.stringify` compare (<20 KiB) avoids snapshots/renders/b
 | Command | Views that change | Typical writes saved of ~11 |
 |---|---|---|
 | `markReminded` (hourly, per waiting game) | none | all 11 |
-| `castVote` | voter's own `myVotes` (and all at game end) | ~10 Command not built (M8). |
+| `castVote` | voter's own `myVotes` (and all at game end) | ~10. Command not built (M8). |
 | `confirmSubmission`, `finishWriting`, `saveDraft` with count change, `closeSubmissions`, `pickWinner`, membership | essentially all | none |
 | `updateSettings` | all (settings public) | none |
 

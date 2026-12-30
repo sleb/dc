@@ -98,7 +98,7 @@ Each component lists **responsibility**, **owns**, **invariants**, **interface**
 |---|---|---|---|
 | `Host` | Email + single-use sign-in link (SDK email-link flow); Auth session | Verified email | Create games; host controls on own games; deck library |
 | `Seat` | Display-name join; server mints one-time custom token bound to `(gameId, playerId)`; personal rejoin link holds long-lived secret | Bearer secret | That player in that game only |
-| `Spectator` | Opens link; anonymous session (dedupes People's Choice votes) | Weak | Read-only; vote if enabled Web entry and votes not built (M8). |
+| `Spectator` | Opens link; anonymous session (dedupes People's Choice votes) | Weak | Read-only; vote if enabled. Web entry and votes not built (M8). |
 
 **Owns.** Host profile; per-seat records (rejoin-secret hash, `epoch`, revocation markers; LLD 4). Sign-in links/sessions belong to Firebase Auth.
 
@@ -231,11 +231,11 @@ execute(gameId, cmd, principal, idempotencyKey) -> CommandResult      // Store.r
 | `closeSubmissions()` | Host | SUBMITTING | To `JUDGING` with current submissions (>=1 required) |
 | `pickWinner(submissionId)` | Judge | JUDGING | E11, E14; scores, deals, opens next round or finishes |
 | `passJudging()` | Host | SUBMITTING, JUDGING | Judge becomes next active player; gameplay.md "Stalled judge" |
-| `writeIn(text)` / `redraw()` | Player | SUBMITTING | Variants, once each Not built (M8). |
-| `castVote(submissionId)` | Player/Spectator | PLAYING, FINISHED (resolved rounds) | People's Choice if enabled; `vote_cap` at `MAX_VOTES` Not built (M8). |
+| `writeIn(text)` / `redraw()` | Player | SUBMITTING | Variants, once each. Not built (M8). |
+| `castVote(submissionId)` | Player/Spectator | PLAYING, FINISHED (resolved rounds) | People's Choice if enabled; `vote_cap` at `MAX_VOTES`. Not built (M8). |
 | `endGame()` | Host | LOBBY, WRITING, PLAYING, FINISHED | To `ENDED` |
 | `deleteGame()` | Host (own callable) | any | Permanently deletes game, history, seats; only removal path (S5) |
-| `markReminded(episode)` | System (Scheduler) | WRITING, PLAYING | Advances reminder clock, records reminder intent (section 3.9); no-op if episode changed or not due Built; no Scheduler calls it (not built, M7). |
+| `markReminded(episode)` | System (Scheduler) | WRITING, PLAYING | Advances reminder clock, records reminder intent (section 3.9); no-op if episode changed or not due. Built; no Scheduler calls it (not built, M7). |
 
 **Domain events** (consumed by event log and Notifications; ids and kinds, never card text): `GameCreated`, `SettingsUpdated`, `PlayerJoined`, `PlayerLeft`, `PlayerRemoved`, `WritingStarted`, `PlayerFinishedWriting`, `PlayStarted`, `PlayerActivated`, `RoundOpened{judge}`, `SubmissionConfirmed{playerId}`, `HandRedrawn`, `SubmissionsClosed`, `JudgeChanged{reason: passed|left|removed|resumed}`, `RoundVoided`, `WinnerPicked`, `VoteCast`, `CardRemoved`, `GameFinished`, `GameEnded`, `GameDeleted`, `PausedChanged` (LLD 1 section 11). Notifying subset: section 3.8.
 
@@ -370,7 +370,7 @@ check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, 
 
 ### 3.11 Deck Library (M10, in progress)
 
-**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Contracts, Engine, Store, rules and all five deck/claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`) are shipped (10.1–10.5), and the web bookmark controls, shared lazy saves listener and seat leave warning are shipped (10.6); the remaining web screens (claim/sort/share/deck screens), the privacy extension and e2e remain (10.7–10.10). Not built (M10).
+**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Contracts, Engine, Store, rules and all five deck/claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`) are shipped (10.1–10.5), and the web bookmark controls, shared lazy saves listener and seat leave warning are shipped (10.6); the remaining web screens (claim/sort/share/deck screens), the privacy extension and e2e remain (10.7–10.10). Not built (M10): claim, sort, share and deck screens, privacy extension, e2e.
 
 **Invariants.**
 - D1. Decks belong to one account (email-link user), invisible to others.
@@ -477,7 +477,7 @@ rounds  (ordered by `round`)          -> resolved RoundDocs  (the catch-up feed)
 |---|---|---|
 | R1 | **Anonymity leak** via overlooked field, log, event log or notification | Single Projector path (V1); property tests (V2–V5); no authorship after pooling or from events/ids (E8); no card text in push/logs (N2, section 4.5) |
 | R2 | **4-letter codes guessable**; open late joins admit strangers | Long unguessable invite token in shareable link; 72 h code window, rate-limited lookups (A4); no room lock (Q2), so token, window and rate limit are the gates |
-| R3 | **Push unreliable**, especially iOS without installed PWA | Works without push (C4); onboarding prompts install; daily reminder; v1 accepted; revisit email if insufficient (Q4) Push, install prompt and reminder not built (M7). |
+| R3 | **Push unreliable**, especially iOS without installed PWA | Works without push (C4); onboarding prompts install; daily reminder; v1 accepted; revisit email if insufficient (Q4). Push, install prompt and reminder not built (M7). |
 | R4 | **Lost seat token** (cleared storage, new phone) | Persistent personal rejoin link, host-reissuable (Q3, I2) |
 | R5 | **Host absence stalls game** (accepted in gameplay.md) | Accepted v1; `hostId` indirection makes transfer a small later change |
 | R6 | Lost updates under concurrent commands | S1/S2 single writer (lock + version assertion), plus idempotency |
