@@ -1,6 +1,6 @@
 # Deep Cuts: LLD 8, Deck Library
 
-Status: draft v0.1, M10. Nothing here is built. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD 3.11), [LLD 1](./01-game-engine.md) (engine), [LLD 3](./03-game-store.md) (store), [LLD 4](./04-identity-sessions.md) (identity), [LLD 5](./05-command-api-contracts.md) (contracts) and [LLD 7](./07-web-client.md) (web). Screens: [mockups](../mockups/m10-decks.html).
+Status: draft v0.1, M10 in progress. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD 3.11), [LLD 1](./01-game-engine.md) (engine), [LLD 3](./03-game-store.md) (store), [LLD 4](./04-identity-sessions.md) (identity), [LLD 5](./05-command-api-contracts.md) (contracts) and [LLD 7](./07-web-client.md) (web). Screens: [mockups](../mockups/m10-decks.html).
 
 Players keep red cards in private decks and bring some of them into later games: an in-joke that only one group understands is saved once and reused with that group.
 
@@ -17,28 +17,28 @@ Players keep red cards in private decks and bring some of them into later games:
 | Game deck | New and shared cards shuffled together, then the pack's red reserve, then the discard pile | No new pool and no new deal rule |
 | Deck privacy | Owner only; cards are plain text with no author, game or player id | D1, D2 (HLD 3.11) |
 
-This replaces the earlier seam (LLD 1 section 13): host-only `saveDeck`/`importDeck` of a whole finished game, with players writing fewer cards. Those callables are never built.
+The earlier finished-game deck-import seam (LLD 1 section 13) was never built; the library replaces it.
 
 ## 2. Data
 
 ```ts
-// private, owner-readable
+// @dc/contracts (deck.ts): private, owner-readable
 interface DeckDoc  { name: string; cards: string[]; createdAt: number; updatedAt: number }  // hosts/{uid}/decks/{deckId}
-// per seat per game
+// @dc/contracts (deck.ts): per seat per game
 interface SavesDoc { cards: string[] }                                                     // games/{gameId}/saves/{uid}
-// server only
+// functions/src/store/types.ts (uses firebase-admin Timestamp): server only
 interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: Uid | null } // claims/{sha256(ticket)}
 ```
 
 - `hosts/{uid}` keeps its path and name for every account (`ensureHostProfile` creates it on first use). Renaming it buys nothing.
-- A card's identity inside a deck is `cardKey(text)`: NFC, trimmed, whitespace collapsed, lower-cased. It lives in `@dc/contracts`. It is deliberately weaker than Moderation's `nameKey` (no leet fold), so near-spellings stay separate cards. Adding a card whose key is present does nothing.
-- Caps (`@dc/contracts`): `MAX_DECKS` 20, `MAX_DECK_CARDS` 500, deck name `TEXT_LIMITS.name`, card `TEXT_LIMITS.card`, `MAX_HELD_CARDS` 100 per seat, `SHARE_CAP` 10.
+- A card's identity inside a deck is `cardKey(text)`: NFC, trimmed, whitespace collapsed, lower-cased. It lives in `@dc/contracts` (`deck.ts`). It is deliberately weaker than Moderation's `nameKey` (no leet fold), so near-spellings stay separate cards. Adding a card whose key is present does nothing.
+- Caps (`@dc/contracts` limits): `MAX_DECKS` 20, `MAX_DECK_CARDS` 500, deck name `TEXT_LIMITS.name`, card `TEXT_LIMITS.card`, `MAX_HELD_CARDS` 100 per seat, `SHARE_CAP` 10. Wire ids and bounds (`@dc/contracts` `deck.ts`): `DeckIdSchema` is 20 alphanumerics, `TicketSchema` is opaque and bounded 1..`WIRE_TEXT_MAX`, and every card/name/list string at the edge is bounded by `WIRE_TEXT_MAX`/`MAX_DECK_CARDS`/`MAX_HELD_CARDS`/`MAX_DECKS` (LLD 5 section 3.3).
 - `SavesDoc` has no source, card id or timestamp.
 - `claims` expire after 7 days and join the TTL groups (LLD 3 section 2.1).
 
 **Rules.** `decks`: owner `get`/`list`, no client writes (as LLD 3 section 3.1 already states). `saves/{uid}`: `get` by that uid only, with the same seat-epoch check as `views/{uid}`, no `list`, no writes. `claims`: deny all.
 
-**Deletion.** The cascade (LLD 3 section 6.4) gains a `saves` stage before `aggregate`. Decks are never touched by it. A claim whose game is gone answers `NOT_FOUND` and expires by TTL.
+**Deletion.** The cascade (LLD 3 section 6.4) has a `saves` stage immediately before `aggregate`. Hosts' `decks` and unexpired `claims` rows are never touched by it; a claim whose game is gone answers `NOT_FOUND` and expires by the 7-day TTL.
 
 ## 3. Saving and claiming
 
@@ -73,22 +73,21 @@ A claim needs two identities (the seat that holds the cards and the account that
 
 ### 5.1 Draft
 
-`Draft` gains `shared?: string[]`; `saveDraft` accepts it. Absent means unchanged, so a client built before M10 cannot clear it.
+`Draft` gains `shared?: string[]`; `saveDraft` accepts it. In contracts, `DraftSchema.shared` and `saveDraft.shared` are optional and additive (`DraftSchema` strict, loose draft region tolerant); `saveDraft.shared` is edge-bounded by `WIRE_DRAFT_MAX` strings of `WIRE_TEXT_MAX` characters.
 
-- At most `SHARE_CAP` entries (`INVALID_ARGUMENT`), no two with the same `cardKey`, each passing Moderation as `card` under the game's mode (`CONTENT_REJECTED`, the whole call).
-- `writeProgress`, `writeTarget` and `cardsStillToWrite` ignore `shared`: a player still writes 10.
+- Stored drafts and the viewer draft region carry `shared` only when non-empty, in key order red, green, shared (`Draft.shared` omitted otherwise). An absent `shared` in a command preserves the stored list (so a client built before M10 cannot clear it); `shared: []` clears it; a present non-empty list replaces it. A malformed stored `shared` is treated as absent.
+- Guard 7 (`payload`) rejects a non-string array or more than `SHARE_CAP` entries, or any two entries with the same `cardKey`, as `INVALID_ARGUMENT` (no detail). Near-spellings stay distinct (`cardKey`: NFC, trim, whitespace collapse, lowercase; no leet or diacritic fold). Guard 8 moderates every text on every call, red then green then the effective shared list (`cmd.shared` when present, otherwise the preserved stored shared list); the first failure rejects the whole call `CONTENT_REJECTED`, and cleaned texts (NFC, trim, collapsed whitespace) are stored.
+- A shared-only change leaves `aggregateChanged` false and writes only the drafts doc and the actor's draft region; `writeProgress`, `writeTarget` and `cardsStillToWrite` ignore `shared`: a player still writes 10.
 - Sharing has the same window as writing (status `writing`, including late joiners) and is final at `finishWriting`.
 - The draft is returned to its owner only, as red drafts are.
 
 ### 5.2 `finishWriting`
 
-After minting the player's written cards, mint one card per `shared` entry, **skipping** any whose `cardKey` matches a red card already in the registry (the reserve included, since `startGame` materialises it first). Then shuffle as today. Shared cards get no marker and no author link (E8), and the event omits `seed` and actor as today.
-
-A card written later that matches an earlier shared one stays: written duplicates are accepted today (gameplay.md "Setup"), and a writer always contributes their full count.
+The red/green count precondition ignores `shared`; a malformed stored `shared` is treated as absent and `finishWriting` still finishes. Mint order is written red then green, then one red card per `shared` entry, **skipping** any whose `cardKey` matches a red card already in the registry: the reserve (materialised by `startGame`), pack reds, this finisher's written reds, earlier shared mints, and any red card already in the registry. A green match is not skipped, and a defensive duplicate stored shared key is skipped by the same rule. A written card minted later that matches an earlier shared one stays: written duplicates are accepted (gameplay.md "Setup"), and a writer always contributes their full count. Minted shared red ids join the written reds in the `redDeck` shuffle (green shuffle unchanged; `redReserve` stays the untouched tail). Shared cards are ordinary `{kind:"red",text}` cards with no marker and no author link (E8), and the event omits `seed` and actor as today.
 
 ### 5.3 What this does to playability
 
-Shared cards only add red cards. `writeCounts`, `lateJoinerRequirement` and the minimums are unchanged. The `importDeck` command, the `DeckImported` event, `settings.writeCountsOverride` and the imported-deck branches of LLD 1 section 9.3 lose their only caller. Step 10.2 removes what the compat baseline (LLD 5 section 2.6) allows and leaves the rest unused.
+Shared cards only add red cards. `writeCounts`, `lateJoinerRequirement` and the minimums are unchanged. There is no deck-import command or event (LLD 1 section 13 no longer declares one). `settings.writeCountsOverride` and the pre-populated-registry branches of LLD 1 section 9.3 have no caller and stay unused, pinned by the compat baseline (LLD 5 section 2.6; `CONTRACT_V` 1, snapshot unchanged).
 
 A written deck now holds up to 20 cards per player. With 4 players that is up to 80, of which 28 are dealt at once.
 
@@ -114,8 +113,9 @@ Per uid, starting values: `saveCard` 120/min, `editDeck` 60/min, claim callables
 
 ## 9. Testing
 
-- Engine: `shared` cap, dedupe, moderation; no change to write counts; shuffled with written cards ahead of the reserve; property that shared cards leave no author link (E8).
-- Store and rules: the denial matrix for `saves` and `claims`; `decks` owner-only; cascade removes `saves` and leaves decks.
+- Contracts: `packages/contracts/test/deck.test.ts`, `commands.test.ts`, `view.test.ts` and `ids-limits-errors.test.ts` pin the caps, `DeckIdSchema`, opaque bounded `TicketSchema`, `cardKey` (NFC, trim, whitespace collapse, lowercase, idempotent, empty-safe, near-spellings distinct), `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards` request/response schemas (strict success/rejection arms, bounds, no authority fields) and optional additive `Draft.shared`/`saveDraft.shared`; the compat snapshot adds only the optional `shared` property and `CONTRACT_V` stays 1. `ClaimDoc` lives in `functions/src/store/types.ts` and is type-checked there.
+- Engine: `shared` guard 7 cap/duplicate `cardKey` and guard 8 moderation red then green then shared; absent preserves, `[]` clears, shared-only change not an aggregate change; no change to write counts/targets/`lateJoinerRequirement`; `finishWriting` mint/skip/shuffle into `redDeck` ahead of the reserve, malformed stored `shared` ignored; property that shared cards leave no author link (E8) and the conservation checker models skipped shared keys; the retired deck-import seam is gone and the compat snapshot is unchanged (`CONTRACT_V` 1).
+- Store and rules: planner reads/writes `shared` in the drafts doc and draft region (P4, emulator `I5b`); the denial matrix covers `saves` (row 22 seat epoch-checked, row 23 host owner-only, and collection-group row 17), deny-all `claims` (rows 13/17), `decks` owner-only (row 15) and collection-group queries; the cascade removes `saves` immediately before `aggregate` and leaves decks and unexpired claims; `claims` has its TTL config and wait/deploy checks (`firestore.indexes.json`, `wait-indexes.ts`, `verify-staging.sh`).
 - API: claim across two identities; ticket expiry, reuse, wrong account; replay.
 - Privacy: extend the oracle and add a mutant that leaks another seat's held list.
 - e2e: save while writing, finish a game, sign in from a second browser context, sort, share into a new game, see the card dealt.
@@ -125,7 +125,7 @@ Per uid, starting values: `saveCard` 120/min, `editDeck` 60/min, claim callables
 | Step | Content |
 |---|---|
 | 10.1 | Contracts: docs, caps, `cardKey`, callable schemas, `Draft.shared`; compat snapshot |
-| 10.2 | Engine: `shared` in `saveDraft` and `finishWriting`; retire the `importDeck` seam |
+| 10.2 | Engine: `shared` in `saveDraft` and `finishWriting`; retire the deck-import seam |
 | 10.3 | Store, rules, TTL, cascade: `saves`, `claims`, `decks` |
 | 10.4 | Callables: `saveCard`, `editDeck` |
 | 10.5 | Callables: `startClaim`, `previewClaim`, `claimCards` |

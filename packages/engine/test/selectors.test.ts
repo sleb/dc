@@ -1,4 +1,4 @@
-// #26 (1.9): the selectors of LLD 1 section 14 (all but `exportPools`, which is M10): total, pure, non-mutating, and the two that touch hidden state (`revealList`, `ownSubmission`) leak nothing they should not.
+// #26 (1.9): the selectors of LLD 1 section 14: total, pure, non-mutating, and the two that touch hidden state (`revealList`, `ownSubmission`) leak nothing they should not.
 // SEL1 each selector is total and does not mutate over random games, SEL2 revealList (JUDGING only, revealOrder, no owner, V3/E9), SEL3 ownSubmission (the viewer's own play only),
 // SEL4 awards and votesFor on fabricated votes (no vote exists before M8, so these are fixture-proven only; open question 8), SEL5 the public export list.
 import { describe, expect, test } from "bun:test";
@@ -235,10 +235,9 @@ describe("SEL6 the seated and departed status predicates", () => {
 });
 
 describe("SEL5 the public export list is pinned; two selectors are server-only", () => {
-  test("index exports every selector but exportPools (M10), and the server-only ones are named so in their doc comment", async () => {
+  test("index exports every selector, and the server-only ones are named so in their doc comment", async () => {
     const names = Object.keys(engine);
     for (const n of ["seated", "activePlayers", "isPaused", "effectiveTarget", "expectedSubmitters", "waitingOn", "submittedBy", "cardText", "handOf", "revealList", "ownSubmission", "submissionOwner", "shownToTable", "cardsStillToWrite", "playabilityReport", "awards", "votesFor", "pauseReason"]) expect(names).toContain(n);
-    expect(names).not.toContain("exportPools");
     const src = await Bun.file(new URL("../src/selectors.ts", import.meta.url)).text();
     for (const n of ["submissionOwner", "shownToTable"]) {
       const at = src.indexOf(`export function ${n}`);

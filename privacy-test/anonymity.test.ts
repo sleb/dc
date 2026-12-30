@@ -23,7 +23,7 @@ describe("K3 the real projector survives the suite; H3 the counters are positive
     expect(r.counters.steps).toBeGreaterThan(3_500);
     expect(r.counters.roundDocs).toBeGreaterThan(100);
     expect(r.counters.rejected).toBeGreaterThan(100);
-    for (const k of ["revealDiffers", "timeVsJoin", "evictionInJudging", "passJudgingInJudging", "removeCardInJudging", "spectatorsOn", "spectatorsOff", "pitchOn", "pitchOff", "paused", "finishedWithVotes", "injectedWriteIn", "injectedRedraw", "injectedVotes"] as const) expect(r.counters[k], k).toBeGreaterThan(0);
+    for (const k of ["revealDiffers", "timeVsJoin", "evictionInJudging", "passJudgingInJudging", "removeCardInJudging", "spectatorsOn", "spectatorsOff", "pitchOn", "pitchOff", "paused", "finishedWithVotes", "injectedWriteIn", "injectedRedraw", "injectedVotes", "sharedDrafts"] as const) expect(r.counters[k], k).toBeGreaterThan(0);
     for (const n of ["N1", "N2", "N3", "N4", "N5", "N6"] as const) expect(r.counters.ni[n], n).toBeGreaterThan(0);
   }, 600_000);
 

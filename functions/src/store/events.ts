@@ -1,4 +1,4 @@
-// The event log (LLD 3 section 9): one doc per committed version. With `redactEnvelope` (finishWriting, importDeck, writeIn) neither the seed nor the
+// The event log (LLD 3 section 9): one doc per committed version. With `redactEnvelope` (finishWriting, writeIn) neither the seed nor the
 // actor is stored, so no stored event can be joined with the state to recover who authored a pooled card (E8, C-EV, ST15).
 import type { Command, PlayerId } from "@dc/contracts";
 import type { Accepted } from "@dc/engine";

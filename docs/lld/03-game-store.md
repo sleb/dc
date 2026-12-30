@@ -22,6 +22,7 @@ Extends tech-stack section 5; **new** marks additions.
 | `games/{gameId}/drafts/{playerId}` | `playerId` (`p_`+8) | `runCommand` | never (own text returns in the view doc, LLD 2) | none; deleted on finish/evict |
 | `games/{gameId}/rounds/{n}` | round number, decimal (`"7"`) | `runCommand` at `pickWinner`; redaction (6.3) | any signed-in user (decision, 3.2) | none |
 | `games/{gameId}/views/{docId}` | viewer uid (`seat:{g}:{p}`, or `hostId`) or `spectator` | `runCommand` (fan-out, draft region) | `{uid}`: that uid only; `spectator`: signed-in if `enabled` | none |
+| `games/{gameId}/saves/{uid}` **new** | viewer uid (`seat:{g}:{p}`, or host uid) | `saveCard`, `claimCards` (LLD 8) | `{uid}`: that uid only, seat uids with current `ep` (same check as views); no list | none; removed by `deleteGame` cascade |
 | `games/{gameId}/events/{version}` | decimal version | `runCommand` | never | none (9) |
 | `games/{gameId}/outbox/{rowId}` | `v{version}_{i}` | `runCommand` | never | `expiresAt`, 14 days |
 | `games/{gameId}/idem/{hash}` | base64url SHA-256 of `actor \0 key` (for `join`, `key` is the `keyHash`, never the raw key, 6.2) | `runCommand` | never | `expiresAt`, 7 days |
@@ -30,13 +31,14 @@ Extends tech-stack section 5; **new** marks additions.
 | `roomCodes/{code}` | 4 letters, uppercase | `createGame`; deleted at FINISHED/ENDED/delete | never | none |
 | `joinIdem/{keyHash}` **new** | base64url `sha256(idempotencyKey)` of a join (K-C; same form `idemId` uses) | Identity's pure `extraWrites`, in the `join` transaction | never | `expiresAt`, 7 days |
 | `deletions/{gameId}` **new** | `gameId` | `runCommand` (phase 0), deletion runner | never | `expiresAt` set when done, +7 days |
+| `claims/{sha256(ticket)}` **new** | `sha256(ticket)` of the one-time claim ticket | claim callables (LLD 8) | never | `expiresAt`, 7 days |
 | `hosts/{hostUid}` | Auth uid | Identity (LLD 4) | never | none |
 | `hosts/{hostUid}/decks/{deckId}` | auto-id | Deck Library (functions) | that host only | none |
 | `hosts/{hostUid}/idem/{hash}` **new** | as above | `createGame`; cascade's `hostIdem` stage removes rows under that host whose `gameId` is the deleted game | never | `expiresAt`, 7 days |
 | `pushSubs/{uid}_{gameId}` | per tech-stack | Notifications callable | never | none; pruned on 404/410 |
 | `rateLimits/{kind}_{key}` | per tech-stack section 7 | callables | never | `expiresAt`, 2 windows |
 
-**TTL groups (single list; LLD 0 configures exactly these).** One policy per collection group on `expiresAt`: `idem` (covers `games/*/idem`, `hosts/*/idem`), `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`. Nothing else expires (ST11).
+**TTL groups (single list; LLD 0 configures exactly these).** One policy per collection group on `expiresAt`: `idem` (covers `games/*/idem`, `hosts/*/idem`), `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`, `claims`. Nothing else expires (ST11).
 
 ### 2.2 The aggregate document
 
@@ -59,9 +61,9 @@ interface StoreMeta {
 ### 2.3 Other document shapes
 
 ```ts
-interface DraftDoc { red: string[]; green: string[]; seq: number; updatedAt: number }   // seq: draftSeq source
+interface DraftDoc { red: string[]; green: string[]; shared?: string[]; seq: number; updatedAt: number }   // shared omitted when empty; seq: draftSeq source
 interface EventDoc { version: number; at: number; commandType: Command["type"]; events: DomainEvent[];   // events may be []
-                     seed?: string; actorPlayerId?: PlayerId }   // both OMITTED for finishWriting, importDeck, writeIn (E8); writeIn records commandType "confirmSubmission" (K-A)
+                     seed?: string; actorPlayerId?: PlayerId }   // both OMITTED for finishWriting, writeIn (E8); writeIn records commandType "confirmSubmission" (K-A)
 interface OutboxRow {
   id: string; gameId: GameId; version: number; i: number;   // id `v{version}_{i}`; i = event index (0 for Reminder)
   topic: "notify" | "identity";
@@ -83,7 +85,9 @@ interface JoinIdemDoc { gameId: GameId; playerId: PlayerId; uid: Uid; createdAt:
 interface DeletionJob { gameId: GameId; hostId: Uid; requestedAt: number; status: "running" | "done";
                         stagesDone: string[]; seatUids: Uid[]; heartbeatAt: number; attempts: number; expiresAt?: Timestamp }
 interface RateLimitDoc { kind: string; windowStart: number; count: number; lockedUntil: number | null; expiresAt: Timestamp }
-interface DeckDoc { name: string; red: string[]; green: string[]; createdAt: number; updatedAt: number }  // no gameId/authorship (D2); cap 2000 cards
+interface DeckDoc { name: string; cards: string[]; createdAt: number; updatedAt: number }  // no gameId/authorship (D2); cap MAX_DECK_CARDS 500, MAX_DECKS 20 (LLD 8 section 2)
+interface SavesDoc { cards: string[] }                                                     // games/{gameId}/saves/{uid}, per seat or host (LLD 8 section 2)
+interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: Uid | null }   // claims/{sha256(ticket)}, server only
 ```
 `DeletionJob.attempts` counts invocations (`runDeletion` increments once at start); `expiresAt` written only when `status` becomes `done`.
 
@@ -114,11 +118,11 @@ interface DeckDoc { name: string; red: string[]; green: string[]; createdAt: num
 - Adversarial bound holds only with Engine caps: 50 joins (`MAX_TOTAL_JOINS`, monotonic `totalJoins`, LOBBY leavers count) and 1500 votes (`MAX_VOTES`), in LLD 1/`@dc/contracts` (C-CAPS). Store guard is backstop.
 - **Guard (ST6).** `estimateBytes(nextDoc)`: > 600 KiB log `store.size.warn`; > 900 KiB fail `AGGREGATE_TOO_LARGE` (nothing commits) **unless** `estimateBytes(next) <= estimateBytes(prev)`; `endGame` exempt (digits can grow it).
 - **Spills out:** `drafts`, `rounds`, `events`, `views`. **Stays in:** card registry, id-only `history`, `votes`, `players` — all `decide` needs in one read.
-- Other docs: views ≤ 64 KiB tested, 512 KiB cap (PJ14; `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES`, in `fanOut`); drafts ~4 KiB; rounds ≤ ~10 KiB; events 0.2–2 KiB; outbox 1–3 KiB; idem < 2 KiB; decks < 700 KiB at 2000 cards.
+- Other docs: views ≤ 64 KiB tested, 512 KiB cap (PJ14; `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES`, in `fanOut`); drafts ≤ ~6 KiB (red, green and up to `SHARE_CAP` 10 shared texts); rounds ≤ ~10 KiB; events 0.2–2 KiB; outbox 1–3 KiB; idem < 2 KiB; decks < ~200 KiB at MAX_DECK_CARDS 500 and TEXT_LIMITS.card 80 (well under Firestore's 1 MiB document limit).
 
 ### 2.6 Retention and TTL
 
-S5: games persist until host deletion. TTL covers operational scaffolding only (six groups of 2.1).
+S5: games persist until host deletion. TTL covers operational scaffolding only (seven groups of 2.1).
 
 | Data | Retention | Why |
 |---|---|---|
@@ -129,6 +133,8 @@ S5: games persist until host deletion. TTL covers operational scaffolding only (
 | `rateLimits` | 2 x window | counters |
 | `deletions` | 7 days after `done` | delete audit |
 | `joinIdem` | 7 days (`expiresAt = createdAt + 7d`) | outlives room code so same-key join retry recovers its seat (K-C); after first sign-in replay returns `NOT_FOUND` |
+| `saves` | until `deleteGame` (removed by the cascade's `saves` stage) | held cards per seat or host; `claimCards` removes claimed texts |
+| `claims` | 7 days (`expiresAt`) | one-time claim tickets; survive `deleteGame` and expire by TTL |
 | `roomCodes` | released at FINISHED/ENDED/delete (not TTL) | finished games cannot be joined (LLD 1 7.1); game-id link works (Q10) |
 | `pushSubs` | until pruned (404/410, LLD 6) or game deleted | |
 | `hosts/*/decks` | until host deletes; **not** touched by `deleteGame` | D2: no game/player ids |
@@ -170,6 +176,16 @@ service cloud.firestore {
         allow get: if signedIn() && resource.data.enabled == true;
         allow list, write: if false;
       }
+
+      // Held cards (LLD 8 section 2): the owner reads their own saves doc, single-document only, and seat uids must
+      // present the seat's current epoch as the `ep` claim (K-B), as for views. There is no shared spectator saves doc,
+      // so no `uid != 'spectator'` guard.
+      match /saves/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid
+                   && (!uid.matches('^seat:.*')
+                       || request.auth.token.ep == get(/databases/$(database)/documents/games/$(gameId)/seats/$(uid.split(':')[2])).data.epoch);
+        allow list, write: if false;
+      }
     }
 
     // A host reads only their own saved decks. The profile and the createGame ledger stay server-only.
@@ -181,13 +197,18 @@ service cloud.firestore {
       }
     }
 
+    // Claim tickets are credentials (LLD 8 section 2): server-only, denied to every client.
+    match /claims/{ticketHash} {
+      allow read, write: if false;
+    }
+
     // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/idem, and anything unlisted.
     match /{document=**} { allow read, write: if false; }
   }
 }
 ```
 
-Only `get()` is the seat-epoch check on `views/{uid}` for seat uids (`seats` keyed by `playerId`, third uid segment): each seat `get`/listener attach costs one extra billed read. Collection-group queries (`collectionGroup('rounds')`) don't match `games/{gameId}/rounds/{n}` and hit the final deny: no cross-game enumeration.
+The only `get()` calls are the seat-epoch checks on `views/{uid}` and `saves/{uid}` for seat uids (`seats` keyed by `playerId`, third uid segment): each seat `get`/listener attach costs one extra billed read. Collection-group queries (`collectionGroup('rounds')`) don't match `games/{gameId}/rounds/{n}` and hit the final deny: no cross-game enumeration.
 
 ### 3.2 Semantics and decisions
 
@@ -195,6 +216,7 @@ Only `get()` is the seat-epoch check on `views/{uid}` for seat uids (`seats` key
 - **Seat/host reads.** Seat reads only `views/{own uid}`, only while `token.ep === seats/{playerId}.epoch` (K-B; LLD 4 open question 20). Host uses `hostUid` (no `seat:`/`ep`); revocation leaves `epoch` unchanged so a removed player reads their tombstone; unseated host keeps a doc. Removed player's ID token valid ≤ 1 h (LLD 2 4.3), reading only their tombstone.
 - **World-readable rounds (LLD 2 open question 2): accepted for v1.** Game id is in every invite link and late joins are open to holders (Q2); a `get()` gate adds a billed read per listener. Tighten with one line (`exists(.../views/$(request.auth.uid)) || get(.../views/spectator).data.enabled == true`); HLD F4 relaxed.
 - **No list on views** (`getDoc`/`onSnapshot` on one path). **App Check** enforced project-level (LLD 0); smoke covers it.
+- **Held cards and claims.** `saves/{uid}` is owner-only `get`, with the same seat-epoch check on `seat:` uids as `views/{uid}`; no `list`, no client writes, and no shared spectator saves doc. `claims/{sha256(ticket)}` is denied to every client; claim callables are its only reader and writer, and tickets travel in the email link (LLD 8 section 2).
 - **Table talk.** Optional `Player.talk` in existing `players[]`; `setTableTalk` is an aggregate-change command: bumps `version`, writes aggregate, one `events/{version}` with `events: []` (no tag, no outbox), ledger and view fan-out, carrying `players[].talk` through existing rules. No new collection/index/exemption/rules. `onRound`/terminal/eviction clearing is Engine's (LLD 1 8.3/8.5).
 
 ### 3.3 Denial matrix (`rules-test/`, `@firebase/rules-unit-testing`)
@@ -227,17 +249,19 @@ The Admin SDK bypasses rules and is not a rules-test principal. Cells list the *
 | 10 | `games/g1/views/spectator`, document missing | none |
 | 11 | `games/g1/views` (collection `list`, any query) | none |
 | 12 | `games/g1/events/1`, `outbox/v1_0`, `idem/x`, `seats/pA`, `notifLog/k` | none |
-| 13 | `roomCodes/ABCD`, `joinIdem/h`, `pushSubs/seat:g1:pA_g1`, `rateLimits/join_x`, `deletions/g1` | none (including `seatA` on its own `pushSubs` and on the `joinIdem` row of its own join) |
+| 13 | `roomCodes/ABCD`, `joinIdem/h`, `pushSubs/seat:g1:pA_g1`, `rateLimits/join_x`, `deletions/g1`, `claims/{sha256(ticket)}` | none (including `seatA` on its own `pushSubs` and on the `joinIdem` row of its own join) |
 | 14 | `hosts/hostUid` | none (including `host`) |
 | 15 | `hosts/hostUid/decks/d1` and `list` of `hosts/hostUid/decks` | `get`, `list` by `host` only; no writes; `host2` denied |
 | 16 | `hosts/hostUid/idem/x` | none |
-| 17 | `collectionGroup` queries: `rounds`, `views`, `outbox`, `idem`, `decks`, `events`, `seats` | none, even for signed-in principals |
+| 17 | `collectionGroup` queries: `rounds`, `views`, `outbox`, `idem`, `decks`, `events`, `seats`, `saves`, `claims` | none, even for signed-in principals |
 | 18 | `games` collection query (`where hostId == hostUid`) | none |
 | 19 | any unlisted path (`foo/bar`, `games/g1/unknown/x`) | none |
 | 20 | a user whose uid is the literal `spectator` reading `views/spectator` while `enabled: false` | none (documents the `uid != 'spectator'` guard) |
 | 21 | `games/g1/views/seat:g1:pA` read with uid `seat:g1:pA` and no `ep` claim, or `ep` of a different type (`"1"`) | `get` by `seatA` only: both tokens denied (the epoch check, K-B; `seatAold` is covered by row 4) |
+| 22 | `games/g1/saves/seat:g1:pA` | `get` by `seatA` only (`seatB`, `seatAold`, `seatAnoEp`, `seatAstrEp`, `seatOther`, `host`, `host2`, `spec`, `gone` denied); no `list`, no writes |
+| 23 | `games/g1/saves/hostUid` | `get` by `host` only (`host2` denied); no `list`, no writes |
 
-`rules-test/matrix.ts` holds the data; `store.rules.test.ts` generates one test per (row, target, principal, operation). Rows 20/21 add tokens `specLiteral` (uid `spectator`), `seatAnoEp` (no `ep`), `seatAstrEp` (`ep: "1"`); all 11 principals run every row. Document target: `get`=`getDoc`, `list`=parent query, `create`=`setDoc` new id in collection (path itself for missing row 10), `update`=`updateDoc`, `delete`=`deleteDoc`; query targets (11, 17, 18) run `list`. Allowed `get` sees the seeded doc; denied cells fail exactly `permission-denied`. 1595 cases (27 doc targets × 5 + 10 query targets, × 11 principals); R2 guard fails on count mismatch or missing row/principal.
+`rules-test/matrix.ts` holds the data; `store.rules.test.ts` generates one test per (row, target, principal, operation). Rows 20/21 add tokens `specLiteral` (uid `spectator`), `seatAnoEp` (no `ep`), `seatAstrEp` (`ep: "1"`), and `seatOther` (LLD 4 12.3) joins the 8 row principals: all 12 principals run every row. Rows 22/23 exercise `saves` for a seat uid (epoch-checked) and a host uid. Document target: `get`=`getDoc`, `list`=parent query, `create`=`setDoc` new id in collection (path itself for missing row 10), `update`=`updateDoc`, `delete`=`deleteDoc`; query targets (11, 17, 18) run `list`. Allowed `get` sees the seeded doc; denied cells fail exactly `permission-denied`. 1944 cases (30 doc targets × 5 + 12 query targets, × 12 principals); R2 guard fails on count mismatch or missing row/principal.
 
 `scripts/rules-coverage.test.ts` (LLD 0 P10, `bun run test`, ST7) normalizes paths (`games/{}/views`), failing named path if a `match` collection is unexercised (C1), 2.1 differs from matrix set (C2, row 19 aside; `games/{}/idem`, `hosts/{}/idem` distinct), or tech-stack section 5 differs from 2.1 (C3); checks 3.1 is `firestore.rules` verbatim and tables match matrix.
 
@@ -280,13 +304,14 @@ The Admin SDK bypasses rules and is not a rules-test principal. Cells list the *
     { "collectionGroup": "notifLog",   "fieldPath": "expiresAt", "ttl": true, "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION" } ] },
     { "collectionGroup": "rateLimits", "fieldPath": "expiresAt", "ttl": true, "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION" } ] },
     { "collectionGroup": "deletions",  "fieldPath": "expiresAt", "ttl": true, "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION" } ] },
-    { "collectionGroup": "joinIdem",   "fieldPath": "expiresAt", "ttl": true, "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION" } ] }
+    { "collectionGroup": "joinIdem",   "fieldPath": "expiresAt", "ttl": true, "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION" } ] },
+    { "collectionGroup": "claims",     "fieldPath": "expiresAt", "ttl": true, "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION" } ] }
   ]
 }
 ```
 
 - Map/array exemptions cover subfields. `games.reminderDueAt`, `hostId`, `createdAt`, `phase`, `paused`, `store.viewsRev`, `pushSubs.gameId`, `joinIdem.gameId` keep automatic single-field indexes.
-- `firebase-tools` 15.37.0 accepts `"ttl": true`; six TTL policies deploy from this file (four composites, 17 exemptions, no enabled collection-group single-field index). Cascade scans the host ledger as a plain collection, so `idem.gameId` keeps automatic indexing. `scripts/firestore-indexes.test.ts` asserts set equality and file match.
+- `firebase-tools` 15.37.0 accepts `"ttl": true`; seven TTL policies (incl. `claims`) deploy from this file (four composites, 17 exemptions, no enabled collection-group single-field index). Cascade scans the host ledger as a plain collection, so `idem.gameId` keeps automatic indexing. `scripts/firestore-indexes.test.ts` asserts set equality and file match.
 - Composites: outbox redrive (`processedAt == null`, old); identity push-cleanup (`topic == "identity"`, `notifDoneAt == null`, old; independent of `processedAt`, 8); deletions stuck sweep (6.4).
 - **Index check.** Emulator enforces no composites. `queries.ts` declares production queries (`gamesByHost`, `waitingOn`, `outboxRedrive`, `identityCleanup`, `stuckDeletions`, `pushSubsByGame`, `joinIdemByGame`, `seatBySecret`, `outboxSiblings`, `roundsByNumber` as `{id, collectionGroup, scope, parent, where, orderBy, source}`); `queries.test.ts` checks Q1 (automatic single-field, enabled CG single-field—none, or matching composite), Q2 (no exemption on queried field/parent map), Q3 (every composite serves a declared query); plain collection scans (`deleteHostLedger`) undeclared. `smoke.ts` runs each declared query with `limit 1` via REST (`FAILED_PRECONDITION` names query, `PERMISSION_DENIED` role). Consumers import shapes.
 
@@ -329,7 +354,7 @@ runCommand(db, d, i):
     extra = tx.getAll(...extraRefs); myDraft = actor's draft; codeSnap = roomCodes/{prev.roomCode}
     # 2. DECIDE (pure)
     now = d.clock(); seed = d.newSeed()
-    res = decide(prev, i.cmd, {now, rng: makeRng(seed), mintId: d.mintId, actor, drafts: myDraft})
+    res = decide(prev, i.cmd, {now, rng: makeRng(seed), mintId: d.mintId, actor, drafts: me && myDraft ? {[me]: toDraft(myDraft)} : {}})
     if !res.ok: return {kind:"rejected", rejection: res.error, version: prev.version}   # nothing written
     a = res.value; w = WriteSet(tx, max: MAX_WRITES)        # one write/doc (5.2a, 5.7)
     # 3. WRITES (buffered, one commit)
@@ -344,7 +369,7 @@ runCommand(db, d, i):
       next = a.state; assert next.version === prev.version + 1     # ST4
       doc = {...next, store: {schema:1, viewsRev:PROJECTOR_REV, updatedAt:now, deleting:null}}
       guardSize(doc, prev); w.set(gameRef, doc)                    # ST6; full replace
-      w.create(events/{next.version}, eventDoc(next.version, now, a, i, seed, me))   # events:[] allowed; omits seed/actor for finishWriting/importDeck/writeIn; writeIn -> "confirmSubmission"
+      w.create(events/{next.version}, eventDoc(next.version, now, a, i, seed, me))   # events:[] allowed; omits seed/actor for finishWriting/writeIn; writeIn -> "confirmSubmission"
       for rec of a.roundRecords: w.create(rounds/{rec.round}, toRoundDoc(rec))       # S3 create
       if removeCard: for existing round docs: w.set(ref, redact(doc, cmd.cardId))    # ST13
       for row of buildOutbox(prev, next, cmd, a, now): w.create(outbox/{row.id}, row)
@@ -356,7 +381,7 @@ runCommand(db, d, i):
     readMine = myDraft read; seq = (myDraft.seq ?? 0) + 1
     for c of a.draftChanges:
       absolute = readMine and c.playerId === me; docId = viewDocIdOf(a.state, c.playerId)
-      if c.draft: assert absolute; w.set(drafts/{c.playerId}, {...c.draft, seq, updatedAt: now});
+      if c.draft: assert absolute; w.set(drafts/{c.playerId}, {...draftFields(c.draft), seq, updatedAt: now});   # shared only when non-empty
                   w.merge(views/{docId}, draftRegion(c.draft, seq), DRAFT_FIELDS)
       else: w.delete(drafts/{c.playerId});
             w.merge(views/{docId}, absolute ? draftRegion(null, seq) : {draft:null, draftSeq: increment(1)}, DRAFT_FIELDS)
@@ -378,6 +403,7 @@ runCommand(db, d, i):
 - `w.merge` unions `mergeFields`; same field/value counts once. `VIEW_FIELDS`/`DRAFT_FIELDS` disjoint; only `draft`/`draftSeq` collide.
 - **Draft-region precedence.** View doc getting fan-out `clearDraft` (`{draft: null, draftSeq: increment(1)}`) and a `draftChanges` write (absolute-`seq` only when step 1 read that player's drafts doc; else `increment(1)`, incl. self-`leave`/`removePlayer`) gets one merged write: absolute `draftSeq` beats `increment` (read `seq + 1`, never below stored); two `increment`s collapse to one; `draft` takes `draftChanges`. `draftSeq` advances once per command per view doc (LLD 2 8.4).
 - Other same-field conflicts throw `INVARIANT`. Merged draft region computed once per doc id before `w.merge`, order-independent (`WriteSet` unit tests both orders).
+- **Shared cards in the drafts doc and region.** `toDraft` reads `red`, `green` and a valid non-empty `shared` list from the stored drafts doc into `ctx.drafts`; a malformed stored `shared` is treated as absent (so `finishWriting` still finishes). `draftFields` writes `{red, green, shared?}` with `shared` omitted when empty (key order red, green, shared, then `seq`/`updatedAt`); `draftRegion` copies the same shape into the actor's view region. An absent `shared` in a command preserves the stored list (old clients cannot clear it); `shared: []` clears it; finish/eviction deletes the drafts doc and sets `draft: null`.
 
 ### 5.3 Ordering rules
 
@@ -396,17 +422,17 @@ runCommand(db, d, i):
 ### 5.5 Retries and purity
 
 - Admin-SDK transactions are **pessimistic**: `getAll` locks aggregate, so concurrent commands queue. HLD S1 compare-and-set = lock + SDK retry on `ABORTED`, `maxAttempts: 8`, exponential backoff; callback reruns from top on fresh reads. Version assertion + `create()` on `events/{version}` make lost updates impossible even if locking changes (ST4).
-- **Callback re-executable (ST2).** Only Firestore reads/buffered writes via `tx`, `d.clock()`, `d.newSeed()`, `d.mintId()` (fresh per attempt; committing attempt's values committed; its seed stored in event except `finishWriting`/`importDeck`/`writeIn`, LLD 1 section 10), and pure functions. No Auth, FCM, Identity, `fetch`, `Math.random`, log counters; mutates only `attempts`/`loadedVersion` (5.9). `extraWrites` pure too (Identity mints `playerId`/secret/hash **before** `runCommand`).
+- **Callback re-executable (ST2).** Only Firestore reads/buffered writes via `tx`, `d.clock()`, `d.newSeed()`, `d.mintId()` (fresh per attempt; committing attempt's values committed; its seed stored in event except `finishWriting`/`writeIn`, LLD 1 section 10), and pure functions. No Auth, FCM, Identity, `fetch`, `Math.random`, log counters; mutates only `attempts`/`loadedVersion` (5.9). `extraWrites` pure too (Identity mints `playerId`/secret/hash **before** `runCommand`).
 - `command.done` carries `attempts`; `attempts > 1` feeds `dc_txn_retry_total` (LLD 0).
 
 ### 5.6 Drafts and the version bump
 
 | `saveDraft` case | `aggregateChanged` | Writes |
 |---|---|---|
-| Text edits, count unchanged | false | `drafts/{pid}` (seq+1), `views/{uid}` draft region only, ledger. **No** aggregate write, events, fan-out, or other view touched |
+| Text edits, count unchanged (including a shared-only change) | false | `drafts/{pid}` (seq+1, `shared` written only when non-empty), `views/{uid}` draft region only, ledger. **No** aggregate write, events, fan-out, or other view touched |
 | Card added/removed (counts change `writeProgress`) | true | aggregate, `events/{version}` (`events: []`, 9), `views` fan-out (all viewers; `cardsLeft` public), actor's draft region same merge, drafts doc, ledger |
 
-- Draft/view regions of `views/{uid}` are disjoint `mergeFields`, so another's `finishWriting` never wipes your draft and a draft save never touches `version`/`view` (LLD 2 8.4).
+- Draft/view regions of `views/{uid}` are disjoint `mergeFields`, so another's `finishWriting` never wipes your draft and a draft save never touches `version`/`view` (LLD 2 8.4). The drafts doc and draft region carry the player's `shared` list (up to `SHARE_CAP`, omitted when empty); an absent `shared` preserves the stored list, `shared: []` clears it, and `finishWriting` clears both regions and pools the shared cards.
 - `finishWriting`/eviction return `draftChanges: [{playerId, draft: null}]`; Store deletes drafts doc, sets `draft: null`. For `finishWriting` actor, `draftSeq` = absolute `seq+1` (draft read); every other clear, incl. self-`leave`/`removePlayer` eviction, uses `FieldValue.increment(1)` because step 1 didn't read that draft and absolute would lower `draftSeq`. No extra read; fan-out `clearDraft` merges into one write (5.2a).
 - **Stale views on draft-only command (K-F).** If `store.viewsRev !== PROJECTOR_REV` (behind after deploy, or ahead after non-conforming rollback: fail safe) when a user command commits with `aggregateChanged: false`, Store rebuilds every view (`fanOut(null, prev, {now, storedRev})`), sets `store.viewsRev`/`store.updatedAt` without bumping `version`; rebuilt docs carry same `version` and running envelope `viewsRev`. Behind wins on `(version, viewsRev)`. Ahead only from rollback without higher `PROJECTOR_REV`; rebuild writes lower constant, clients discard at same version. Only no-op system `markReminded` skips (zero-write; next user command or `rebuildViews` refreshes). `rebuildViews` (6.5) is second caller.
 - Ledger written for draft-only saves too, so delayed retry of older save can't overwrite newer text. Reordering in-flight saves is client's concern (LLD 7 serializes).
@@ -527,6 +553,7 @@ const STAGES = [
   ["joinIdem", c => deleteWhere(joinIdem where gameId == c.gameId)],
   ["hostIdem", c => deleteHostLedger(c.job.hostId, c.gameId)], // plain __name__ scan, no field index
   ["history",  c => recursiveDelete(rounds, events, outbox, idem, seats, notifLog)],
+  ["saves",    c => recursiveDelete(c.game/saves)],           // held cards; decks and claims left alone
   ["aggregate", c => c.game.delete()],                         // last: resume marker
 ];
 runDeletion(db, deps, gameId):
@@ -539,9 +566,9 @@ runDeletion(db, deps, gameId):
 ```
 
 - **Batching/failure/order.** `recursiveDelete` uses `BulkWriter`; ≤ a few thousand docs (12), fits 540 s, else retry resumes at first unfinished stage. Progress commits per stage; crash leaves `running`; retry/hourly redrive skips completed (partial stages idempotent); > 1 h raises `deletion.stuck`. Identity failure stalls at `identity`; nothing later runs, so seat Auth users never orphaned. Views first (only client-readable data besides `rounds`); Identity before `history`/aggregate so `seats`/`seatUids` exist; aggregate last.
-- **Not deleted / replay.** `hosts/*/decks` (D2) survive; `hosts/*/idem` rows naming another game or under another host (`hostIdem` scans only `hosts/{job.hostId}/idem`; 7-day TTL); `rateLimits`; backups (12). Phase 0 writes no ledger; step 1 of 5.2 returns `rejected NOT_FOUND` before ledger: same-key replay, second `deleteGame` with new key, and post-cascade `deleteGame` all return `rejected NOT_FOUND` (never `replay: true`); client treats `NOT_FOUND` as success.
+- **Not deleted / replay.** `hosts/*/decks` (D2) and unexpired `claims` rows (expire by TTL; claim callables answer `NOT_FOUND` when the game is gone, LLD 8 section 2) survive; `hosts/*/idem` rows naming another game or under another host (`hostIdem` scans only `hosts/{job.hostId}/idem`; 7-day TTL); `rateLimits`; backups (12). Phase 0 writes no ledger; step 1 of 5.2 returns `rejected NOT_FOUND` before ledger: same-key replay, second `deleteGame` with new key, and post-cascade `deleteGame` all return `rejected NOT_FOUND` (never `replay: true`); client treats `NOT_FOUND` as success.
 
-**Implementation.** Phase 0 in `planCommand` (`extraReadPaths` reads `roomCodes/{prev.roomCode}`; `newDeletionJob` sets `seatUids` = all `players[].uid` except host). `runDeletion` applies `DELETION_STAGES`: `identity` unions `seats/*` via `identityUids` → `IdentityPort.purgeSeats`; `push`/`joinIdem` use `deleteWhere` (400-row batches; `recursiveDelete` takes no `Query`); `hostIdem` uses `deleteHostLedger` (400-doc `__name__` pages, filters `gameId`, no index); rest `recursiveDelete`. `attempts` once/invocation; `stagesDone`/`heartbeatAt` per stage; done → `{status:"done", expiresAt: now+7d}`. `faults.afterStage(stage,"work"|"commit")`; log only `deletion.stuck` (> 1 h). Missing/`done` → `{kind:"noop"}`; second run no-op. Harness `runDeletion` returns `{result, purged, logs}` with recording port. Callable must deploy with/after runner (else phase 0 hides game until M7 redrive).
+**Implementation.** Phase 0 in `planCommand` (`extraReadPaths` reads `roomCodes/{prev.roomCode}`; `newDeletionJob` sets `seatUids` = all `players[].uid` except host). `runDeletion` applies `DELETION_STAGES`: `identity` unions `seats/*` via `identityUids` → `IdentityPort.purgeSeats`; `push`/`joinIdem` use `deleteWhere` (400-row batches; `recursiveDelete` takes no `Query`); `hostIdem` uses `deleteHostLedger` (400-doc `__name__` pages, filters `gameId`, no index); `saves` removes `games/{id}/saves` immediately before `aggregate`; rest `recursiveDelete`. Host decks and unexpired `claims` are never touched. `attempts` once/invocation; `stagesDone`/`heartbeatAt` per stage; done → `{status:"done", expiresAt: now+7d}`. `faults.afterStage(stage,"work"|"commit")`; log only `deletion.stuck` (> 1 h). Missing/`done` → `{kind:"noop"}`; second run no-op. Harness `runDeletion` returns `{result, purged, logs}` with recording port. Callable must deploy with/after runner (else phase 0 hides game until M7 redrive).
 
 **Deployed runner.** `identity/delete.ts` trigger on `deletions/{gameId}`, `retry:true`, `us-central1`, `fn-runtime`, 540 s; `runDeletion` with real `purgeSeats` (`seat:{gameId}:*`, dedupe, 1000-chunk `deleteUsers`, unknown uid ok, log `auth.purge.partial`, throw `IdentityPurgeError` after all chunks). Deployed triggers return early for emulator-only `harnessGames/{gameId}`. **Not proven:** deploy checks trigger shape only; real redelivery, 540 s deployed budget and second deployed run unproven until first staging `deleteGame` (or M7 redrive); second `runDeletion` no-op emulator-only (`delete.test.ts` fake port).
 
@@ -589,7 +616,7 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 ## 9. Event log
 
 - **Shape.** `EventDoc` (2.3) at `games/{id}/events/{version}`, written by `create()`. **Version rule (LLD 1 4.1):** every accepted aggregate-changing command, incl. `markReminded`, gets exactly one event doc, so event versions are contiguous with aggregate `version`, no gaps; `events` may be `[]` (`markReminded`, count-only `saveDraft`, `setTableTalk`). No-op `markReminded`/text-only `saveDraft` change nothing, write no event doc or version.
-- **Seed/actor.** Stored only for commands minting no card ids: support replays shuffle order, nothing else (card ids from `ctx.mintId()`, CSPRNG, not reproducible from stored seed). For `finishWriting`/`importDeck`/`writeIn` both **omitted**, so no stored event + final state reveals pooled-card authorship (E8, C-EV). `writeIn` records `commandType: "confirmSubmission"` and same events as hand play (K-A, LLD 1 section 11). Committing attempt's seed (5.5) stored where stored.
+- **Seed/actor.** Stored only for commands minting no card ids: support replays shuffle order, nothing else (card ids from `ctx.mintId()`, CSPRNG, not reproducible from stored seed). For `finishWriting`/`writeIn` both **omitted**, so no stored event + final state reveals pooled-card authorship (E8, C-EV). `writeIn` records `commandType: "confirmSubmission"` and same events as hand play (K-A, LLD 1 section 11). Committing attempt's seed (5.5) stored where stored.
 - **Purpose.** Support/debugging (what happened, in order; shuffle replayable from `seed` for non-minting commands), future analytics, tripwire: `create()` on existing `events/{version}` fails loudly on desync. No runtime consumer/client access; notifications read outbox, clients read views.
 - **Content.** Ids, counts, enum kinds only (LLD 1 section 11, N2); never text/names/pitches.
 - **Implementation.** `eventDoc` omits `seed`/`actorPlayerId` when `a.redactEnvelope` or `writeIn`; `actorPlayerId` = pre-state seat else post-state seat (a `join`), omitted for system actor and unseated host (5.9).
@@ -621,18 +648,18 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 | **Same-key race** | 8 concurrent, one key | `version` +1; same `version`; one ledger | Proved (`idempotency.test.ts`) |
 | **Idempotent replay** | Resend after staleness; after `expiresAt` before sweep | Original `version` + current view; no write; new-key stale `pickWinner` → `STALE` | Proved (`idempotency.test.ts`), incl. past `expiresAt` |
 | **Crash between steps** | `faults.fire("afterWritesBuffered")`; kill post-commit; forced `ABORTED` | Throw: unchanged (ST1); post-commit replay; abort: once, stored seed = committing attempt's | Proved (`crash.test.ts`): throw, replay, ABORTED attempt 1, 8 → `CONTENTION` |
-| **Draft path** | 30 text saves, then count change | Text: aggregate `version`/other views `updateTime` unchanged, `draftSeq` +1, ledger each. Count: `version` +1, `cardsLeft` all views; `finishWriting` clears draft; count-only save → `events: []` | Proved (`drafts.test.ts`); PJ10; disabled spectator no view |
+| **Draft path** | 30 text saves, then count change; shared cards saved, preserved by an absent-shared save, cleared by `[]`, minted at finish | Text: aggregate `version`/other views `updateTime` unchanged, `draftSeq` +1, ledger each. Count: `version` +1, `cardsLeft` all views; `finishWriting` clears draft; count-only save → `events: []`; drafts doc and view draft region hold `shared` (omitted when empty) and finish mints the shared cards | Proved (`drafts.test.ts` I5/I5b); PJ10; disabled spectator no view |
 | **Skip-unchanged/`viewsRev`** | `castVote`, `markReminded`; `viewsStale` + aggregate; `viewsStale` + text save | `markReminded`: aggregate, events `[]`, ledger, outbox only; stale rebuilds once then skips; text save rebuilds views, sets `store.viewsRev`, `version` unchanged, envelope `viewsRev` (K-F) | Proved (`views.test.ts`): `I6`, `I23`-`I26`; `castVote` M8 |
 | **Write budget/size** | `departed40`, `midsize10` | Within 5.7 totals; < 600 KiB; oversize → `AGGREGATE_TOO_LARGE` unchanged; `endGame` succeeds | Proved (`budget.test.ts`, `fixtures-size.test.ts`, P5): `departed40` 55 writes = diff; `midsize10` 118,925 B; stale `endGame` 15 |
 | **createGame** | Six docs vs diff; 7, then 8 occupied codes; replay past `expiresAt`/after re-take; parallel same-key/same-code; rejected name/settings | Six docs; LOBBY v1 fresh store, derived `p_`, host view = `makeProjector(load())`, spectator off, ledger +7 d, join accepted; 7 collisions → attempt 8 one game/ledger; 8 → `ROOM_CODES_EXHAUSTED`; replay same ids/no writes; same-key one game, same-code two codes | Proved (`create.test.ts`); `CodeTaken`; fixed `gameId` I22b/`harness.test.ts` H3 |
 | **join** | Rejected `NAME_TAKEN`; `extraWrites`; replay; after code release | Rejected: no `seats`/`joinIdem`. Accepted: `seats/{pid}` (`epoch:0`, `firstSignInAt:null`), `joinIdem/{keyHash}`, `views/{uid}`; no raw key (sentinel); `idem` id from `keyHash`; replay `meta.playerId`; `joinIdem` finds seat after code gone | Proved (`join.test.ts`); real Identity writes in `test-integration/identity/join.test.ts` (J13/J15/J16; LLD 4) |
 | **Room-code release** | FINISHED; `endGame`; newer `createGame` takes code; `deleteGame` finished | Code deleted same commit; `findByRoomCode` null then newer `gameId`; `load` works; later delete leaves newer code | Proved (`room-code.test.ts`); I30 (2 writes); LOBBY delete removes code |
 | **removeCard redaction** | Played/green resolved cards; recycled; hand; below R_min/G_min | Text/pitch `null`, `redacted:true`, other fields equal; refused writes nothing | Proved (`remove-card.test.ts`); 91-round card on planner (P5) |
-| **deleteGame** | Cascade fixture (`support/cascade.ts`), side rows; phase 0; faults each stage boundary; rerun; commands during | Phase 0 `deleting` 3 writes (2 if other game has code), no events/idem/version/views change; after `done`: subcollections empty, no `roomCodes`/`pushSubs`/`joinIdem`/`notifLog`, job `done` +7 d, fake Identity got non-host uids incl. LOBBY leaver (`seats/*`, C-SEATS); resume skips completed; second run no-op; commands `NOT_FOUND`; key replay `rejected NOT_FOUND`; own ledger gone, `hosts/*/decks`/other-game/cross-host survive; same-key `createGame` new game; stale job logs `deletion.stuck`; 451 `pushSubs`/501 ledger rows cover second pages | Proved (`delete.test.ts`) I28-I37; `midsize10` in `fixtures-size.test.ts`; deployed in `identity/delete.test.ts` + `test-integration/identity/delete.test.ts`; redrive M7; `deleting.test.ts` |
+| **deleteGame** | Cascade fixture (`support/cascade.ts`), side rows; phase 0; faults each stage boundary; rerun; commands during | Phase 0 `deleting` 3 writes (2 if other game has code), no events/idem/version/views/saves/claims change; after `done`: subcollections (incl. `saves`) empty, no `roomCodes`/`pushSubs`/`joinIdem`/`notifLog`, job `done` +7 d, fake Identity got non-host uids incl. LOBBY leaver (`seats/*`, C-SEATS); resume skips completed; second run no-op; commands `NOT_FOUND`; key replay `rejected NOT_FOUND`; own ledger gone, `hosts/*/decks`/unexpired `claims`/other-game/cross-host survive; same-key `createGame` new game; stale job logs `deletion.stuck`; 451 `pushSubs`/501 ledger rows cover second pages | Proved (`delete.test.ts`) I28-I39; `midsize10` in `fixtures-size.test.ts`; deployed in `identity/delete.test.ts` + `test-integration/identity/delete.test.ts`; redrive M7; `deleting.test.ts` |
 | **Reminders** | 250 past, 50 future, 50 `null` | No dupes/gaps, ignores null/future; `markReminded` writes events, one `Reminder` row (context), advances due; 3 phases; replay; changed episode/`episodeGen` no-op; `episodeGen` on row; late joiner in `waitingOn`, `waitingSince` unchanged | Proved (`reminders.test.ts`): phases, replay, no-op, late joiner; paging 250/50/50 (default 100, id tie-break, 5 pages + empty at limit 50, real game = aggregate); `seedPaging()` not built; sweep/scale M7 |
 | **Outbox** | `startGame`, full round, pass-judging, pause/unpause, `markReminded` | Stable `v{n}_{i}`, `id`=doc id, post-state `roster`/`round`/`waitingOn` (no `round` in WRITING), inert `paused:true`, no card text (P19); `PlayerRemoved` → `identity` row `notifDoneAt:null` selected after `processedAt`; `buildOutbox` takes `cmd`, Reminder only for accepted aggregate-changing `markReminded` | Proved (`outbox.test.ts`, U3), incl. `identityCleanup` |
 | **WriteSet merge** | `removePlayer` departed viewer with draft; both orders | One write; `draftSeq` +1 once; conflict → `INVARIANT`; `draftSeq=7` + self-`leave` → 8 | Proved (`merge.test.ts`, U2) |
-| **E8 event log** | `finishWriting`, `importDeck`, `writeIn`, shuffle | No `seed`/`actorPlayerId` on those docs; no stored seed reproduces minted id; shuffle has both; K-A: no stored doc marks write-in (`powerUsage` only owner view/aggregate) | Partial (`event-log.test.ts`, U4): `finishWriting`/shuffle; `importDeck` M10; `writeIn`/K-A M8 |
+| **E8 event log** | `finishWriting`, `writeIn`, shuffle | No `seed`/`actorPlayerId` on those docs; no stored seed reproduces minted id; shuffle has both; K-A: no stored doc marks write-in (`powerUsage` only owner view/aggregate) | Partial (`event-log.test.ts`, U4): `finishWriting`/shuffle; `writeIn`/K-A M8 |
 | **Aggregate-only load (S4)** | Delete subcollections, `load`, `decide` | Game continues from aggregate alone | Proved (`load.test.ts`) |
 
 A rebuilt view doc's `version` is the **unchanged aggregate version**: a disabled spectator doc can sit at an older envelope version until a rebuild moves it.
@@ -643,7 +670,7 @@ A rebuilt view doc's `version` is the **unchanged aggregate version**: a disable
 
 ### 10.4 Rules tests
 
-`rules-test/store.rules.test.ts` implements 3.3 table from `rules-test/matrix.ts`, with R2 case-count guard; table-vs-2.1 name check is `scripts/rules-coverage.test.ts` (pure, `bun run test`). Seeding uses `withSecurityRulesDisabled`; `enabled` flip (R4) rewrites spectator doc true/false/true between assertions. Proven: content of `firestore.rules`. Not proven: deployed ruleset equals it, App Check enforcement (LLD 0 smoke).
+`rules-test/store.rules.test.ts` implements 3.3 table from `rules-test/matrix.ts` (rows 1–23: `saves` row 22 seat epoch-checked, row 23 host own-uid only; deny-all `claims` rows 13/17), with R2 case-count guard; table-vs-2.1 name check is `scripts/rules-coverage.test.ts` (pure, `bun run test`). Seeding uses `withSecurityRulesDisabled`; `enabled` flip (R4) rewrites spectator doc true/false/true between assertions. Proven: content of `firestore.rules`. Not proven: deployed ruleset equals it, App Check enforcement (LLD 0 smoke).
 
 ## 11. Invariants
 
@@ -655,7 +682,7 @@ A rebuilt view doc's `version` is the **unchanged aggregate version**: a disable
 | **S2** State, events, ledger, outbox in one txn | One `runTransaction` per command; every write via `WriteSet` (5.2); views, rounds, drafts, room code join same commit (ST1, ST5) | Crash between steps; all-or-nothing assertions |
 | **S3** Round history append-only | Rounds written by `create()` at `pickWinner` only; rules deny client writes; only mutation `redact` (6.3, ST13) | Rules row 3, redaction test, scan that only `redact` calls `set`/`update` on `rounds` |
 | **S4** Loadable from stored state alone | `GameDoc` holds all `decide` inputs except actor's draft; no in-memory cache (stateless) | Aggregate-only load test |
-| **S5** Persist until host deletes | No TTL on aggregate/rounds/views/events; `deleteGame` only deletion path, cascades (6.4, ST9, ST11) | deleteGame test; lint-style test TTL fields exist only on six collection groups of 2.1 |
+| **S5** Persist until host deletes | No TTL on aggregate/rounds/views/events; `deleteGame` only deletion path, cascades (6.4, ST9, ST11) | deleteGame test; lint-style test TTL fields exist only on seven collection groups of 2.1 |
 
 ### 11.2 New Store invariants (ST)
 
@@ -669,13 +696,13 @@ A rebuilt view doc's `version` is the **unchanged aggregate version**: a disable
 | **ST6** | Aggregate size and txn writes bounded: 900 KiB guard (non-growing exempt), `MAX_WRITES = 200`; fail without commit. | Size/budget tests |
 | **ST7** | Server-only data unreachable: only 3.3 rows readable, none writable; every 2.1 collection has a denial test. | Rules matrix; name-coverage |
 | **ST8** | Room code maps to ≤ 1 game; only LOBBY/WRITING/PLAYING hold one (released FINISHED/ENDED/delete). | `create()` + in-txn read; `ALREADY_EXISTS` same lost race; ledger-first 8-attempt loop replays re-used key even when code moved; `deleteGame` deletes code only if `roomCodes/{code}.gameId` matches; `create.test.ts`, `room-code.test.ts` I30 |
-| **ST9** | After `deleteGame`, no command accepted; cascade ordered, idempotent, resumable; `done` leaves nothing referencing game (only `hosts/*/decks`, other games' rows). | `delete.test.ts` I28-I35: stage-boundary faults, second run, commands during/after; same-key `createGame` after `done` new game |
+| **ST9** | After `deleteGame`, no command accepted; cascade ordered, idempotent, resumable; `done` leaves nothing referencing game (only `hosts/*/decks`, unexpired `claims`, other games' rows). | `delete.test.ts` I28-I39: stage-boundary faults, second run, commands during/after; saves stage leaves decks and unexpired claims; same-key `createGame` after `done` new game |
 | **ST10** | Outbox rows exactly for qualifying events of committed commands, no card text, self-contained (`roster`, `judgeId`, `paused`, `round?`, `waitingOn`), stable unique ids = doc id; `processedAt` on `identity` rows one writer (LLD 4). | Outbox test; sentinel scan |
-| **ST11** | Only operational scaffolding TTL'd, exactly six groups of 2.1; nothing S5 protects expires. | Collection-group TTL listing test |
+| **ST11** | Only operational scaffolding TTL'd, exactly seven groups of 2.1; nothing S5 protects expires. | Collection-group TTL listing test |
 | **ST12** | Scheduler fields (`reminderDueAt`, `waitingOn`, `episode`, `waitingSince`) written only in a `Game` returned by `decide`. | Code scan; reminder tests; Engine X8 |
 | **ST13** | Round doc created once, changed only by `redact` in `removeCard` (blanks text/pitch, sets `redacted`). | Redaction test; `create()` |
 | **ST14** | `WriteSet` one write/doc, order-independent merge; `draftSeq` advances once per command per view doc, never decreases: absolute only from step-1 drafts read, else `increment(1)` (5.2a, 5.6). | `WriteSet` unit both orders; merge integration |
-| **ST15** | Event log hides authorship: `EventDoc`s for `finishWriting`/`importDeck`/`writeIn` omit `seed` and `actorPlayerId`; `writeIn` records `commandType:"confirmSubmission"` (K-A); minted ids not derivable from stored seed (E8, C-EV). | E8 event-log test |
+| **ST15** | Event log hides authorship: `EventDoc`s for `finishWriting`/`writeIn` omit `seed` and `actorPlayerId`; `writeIn` records `commandType:"confirmSubmission"` (K-A); minted ids not derivable from stored seed (E8, C-EV). | E8 event-log test |
 | **ST16** | `deleteGame` `identity` stage purges union of `job.seatUids` and every uid in `seats/*`, so LOBBY leavers' Auth users never orphaned. | `delete.test.ts` I32 with LOBBY leaver + host seat row |
 
 ## 12. Backup, export and cost
@@ -714,7 +741,7 @@ Resolved decisions (behavior in body): collections match tech-stack (#32, C3); H
 
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
-| 0 Platform | `firestore.rules`, `firestore.indexes.json`, `rules-test/` matrix, integration suites, logs `command.done`/`command.rejected`/`txn.retry` (`attempts`, `latencyMs`), `deletion.stuck`, `store.size.warn` | Emulator harness on Node bundle (P9); `fn-runtime` role; TTL for six groups (incl. `joinIdem`); deploy order rules→indexes→functions (P16); P10 name-coverage; emulator-only `storeHarness` knobs; env clock for real callables |
+| 0 Platform | `firestore.rules`, `firestore.indexes.json`, `rules-test/` matrix, integration suites, logs `command.done`/`command.rejected`/`txn.retry` (`attempts`, `latencyMs`), `deletion.stuck`, `store.size.warn` | Emulator harness on Node bundle (P9); `fn-runtime` role; TTL for seven groups (incl. `joinIdem`, `claims`); deploy order rules→indexes→functions (P16); P10 name-coverage; emulator-only `storeHarness` knobs; env clock for real callables |
 | 1 Engine | Only caller of `decide`; `expectedVersion` untouched; `ctx` (`now`, `makeRng(seed)`, `actor`, actor-only `drafts`); persists `state`, `events`, `draftChanges`, `roundRecords`, `seed` (non-minting only); `ctx.mintId`; handles `deleteGame` (6.4), `aggregateChanged:false` (5.6); adopts `markReminded` (7) | LLD 1 section 10 + Interfaces; join/vote caps (8), event-doc-per-version (9), plain JSON `Game` (X2), `markReminded` kept, scheduler fields in `settle` (X8) |
 | 2 Projector | `fanOut(prev, next, {now, storedRev})`, strict-parses `ViewDoc` (PJ2), writes `mergeFields` (8.4), `draftSeq`, `viewsRev` (rebuild whenever behind, even `aggregateChanged:false`, K-F), tombstones/`clearDraft`, `rounds/{n}` via `toRoundDoc`, redacts on `removeCard`, rules per 11.8 | `fanOut`, `viewersOf`, `viewerFor`, `makeProjector`, `toRoundDoc`, `draftRegion`, `VIEW_REGION_FIELDS`, `DRAFT_REGION_FIELDS`, `PROJECTOR_REV`, `ViewDocSchema`, `RoundDocSchema` (strict); `redacted` on `RoundDoc` |
 | 4 Identity | `findByRoomCode` (`{gameId, createdAt}`, no time window; Identity applies 72 h rule); `runCommand` with `meta` + pure `extraWrites` (seat commits with `join`); `identity` outbox rows for `PlayerLeft`/`PlayerRemoved`; `deletions` job, `seatUids` + `seats/*` union for `purgeSeats`; `games/{g}/seats/*` reservation | Mint `playerId`/secret/hash deterministically from `(gameId, idemKey)` pre-call; tokens after commit; `purgeSeats(gameId, uids)` idempotent, revokes refresh tokens; own `seats` (`uid`, `secretHash` nullable, `epoch`/`ep`, `notBefore` strict, `firstSignInAt`, `revokedAt`); hash join key, write `joinIdem/{keyHash}` in `extraWrites` (K-C); export `handleIdentityRow`; sole `processedAt` writer on `identity` rows and `hosts/{uid}`; host Auth never cascade-deleted |

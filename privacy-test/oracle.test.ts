@@ -39,16 +39,19 @@ describe("O1 allowed(t) equals the 11.2 table, per audience and phase", () => {
     expect(allowedFor(g, NONE, P(4)).pitches.size).toBe(0);
   });
 
-  test("LOBBY and WRITING: nothing public; the own draft texts are allowed to their author only", () => {
+  test("LOBBY and WRITING: nothing public; the own draft texts (red, green and shared) are allowed to their author only", () => {
     const g = writing();
-    const drafts: GameDrafts = { [pid(0)]: { red: ["R0001x", "R0002x"], green: ["G0001x"] }, [pid(2)]: { red: ["R0003x"], green: [] } };
-    expect([...allowedFor(g, drafts, P(0)).texts].sort()).toEqual(["G0001x", "R0001x", "R0002x"]);
-    expect([...allowedFor(g, drafts, P(2)).texts]).toEqual(["R0003x"]);
+    const drafts: GameDrafts = { [pid(0)]: { red: ["R0001x", "R0002x"], green: ["G0001x"], shared: ["S0001x"] }, [pid(2)]: { red: ["R0003x"], green: [], shared: ["S0002x"] } };
+    expect([...allowedFor(g, drafts, P(0)).texts].sort()).toEqual(["G0001x", "R0001x", "R0002x", "S0001x"]);
+    expect([...allowedFor(g, drafts, P(2)).texts].sort()).toEqual(["R0003x", "S0002x"]);
     expect(allowedFor(g, drafts, SPEC).texts.size).toBe(0);
     const f = forbiddenFor(g, drafts, P(2));
     expect(f.draftTexts.has("R0001x")).toBe(true); // another player's draft
+    expect(f.draftTexts.has("S0001x")).toBe(true); // another player's shared card
     expect(f.draftTexts.has("R0003x")).toBe(false);
+    expect(f.draftTexts.has("S0002x")).toBe(false);
     expect(f.texts.has("R0003x")).toBe(false);
+    expect(f.texts.has("S0002x")).toBe(false);
     expect(f.texts.has("POOLRED00")).toBe(true);
     expect(f.ids.has(cid(2000))).toBe(true);
   });
@@ -88,11 +91,14 @@ describe("O2 each forbidden class flags a planted leak in a golden-doc copy", ()
     expect(plant((d) => { view(d).players[0]!.name = cid(5003); })).toContain("cards");
   });
 
-  test("drafts: another player's draft text, including a player whose draft is the only copy", () => {
+  test("drafts: another player's draft text, shared card text included, and a planted shared list in a viewer's draft region", () => {
     const w = writing();
-    const drafts: GameDrafts = { [pid(0)]: { red: ["R0001x"], green: [] } };
+    const drafts: GameDrafts = { [pid(0)]: { red: ["R0001x"], green: [], shared: ["S0001x"] } };
     expect(plant((d) => { view(d).players[1]!.name = "R0001x"; }, w, drafts, P(2))).toContain("drafts");
     expect(plant((d) => { d.draft = { red: ["R0001x"], green: [] }; }, w, drafts, P(2))).toContain("othersData"); // a draft region that is not the viewer's own
+    expect(plant((d) => { view(d).players[1]!.name = "S0001x"; }, w, drafts, P(2))).toContain("drafts"); // another player's shared card
+    expect(plant((d) => { d.draft = { red: [], green: [], shared: ["S0001x"] }; }, w, drafts, P(2))).toContain("othersData");
+    expect(checkDoc(w, drafts, P(0), live(w, P(0), drafts))).toEqual([]); // the owner's own shared list is clean
   });
 
   test("pending ownership: a pending card id beside a playerId (as a key, as a value), or at a path off the whitelist", () => {
@@ -196,7 +202,7 @@ describe("O2 each forbidden class flags a planted leak in a golden-doc copy", ()
     }
   });
 
-  test("RoundDoc: votes, hands, drafts, another round's card, an owner of a pending card", () => {
+  test("RoundDoc: votes, hands, drafts (shared included), another round's card, an owner of a pending card", () => {
     const rec = { round: 1, judgeId: pid(1), greenCardId: cid(900), plays: [], winnerCardId: cid(206), winnerId: pid(2), green: { id: cid(900), text: "the green card" }, playsDetail: [{ playerId: pid(2), cardId: cid(206), text: g.cards[cid(206)]!.text }], absent: [], resolvedAt: 5 };
     const base = toRoundDoc(rec);
     const bad = (m: (d: Record<string, unknown>) => void): string[] => { const d = structuredClone(base) as unknown as Record<string, unknown>; m(d); return kinds(checkRoundDoc(g, rec, d as unknown as RoundDoc)); };
@@ -205,12 +211,16 @@ describe("O2 each forbidden class flags a planted leak in a golden-doc copy", ()
     expect(bad((d) => { (d.plays as Record<string, unknown>[])[0]!.text = g.cards[cid(100)]!.text; })).toContain("cards");
     expect(bad((d) => { (d.plays as Record<string, unknown>[])[0]!.pitch = "PITCH-P3"; })).toContain("cards");
     expect(bad((d) => { d.owner = pid(3); (d.plays as Record<string, unknown>[])[0]!.cardId = cid(306); })).toContain("ownership");
+    const sharedDrafts: GameDrafts = { [pid(4)]: { red: [], green: [], shared: ["S0009x"] } };
+    const planted = structuredClone(base) as unknown as Record<string, unknown> & { plays: Record<string, unknown>[] };
+    planted.plays[0]!.pitch = "S0009x";
+    expect(kinds(checkRoundDoc(g, rec, planted as unknown as RoundDoc, sharedDrafts))).toContain("drafts");
   });
 });
 
 describe("O3 no false positives on the real projector", () => {
   test("every fixture, every viewer of viewersOf, with and without drafts", () => {
-    const drafts: GameDrafts = { [pid(0)]: { red: ["R0001x"], green: ["G0001x"] }, [pid(2)]: { red: ["R0002x"], green: [] } };
+    const drafts: GameDrafts = { [pid(0)]: { red: ["R0001x"], green: ["G0001x"], shared: ["S0001x"] }, [pid(2)]: { red: ["R0002x"], green: [], shared: ["S0002x"] } };
     let docs = 0;
     for (const [name, make] of Object.entries(FIXTURES)) {
       const g = make();
@@ -253,10 +263,11 @@ describe("O3 no false positives on the real projector", () => {
     for (const g of [maximalJudging(), maximalFinished()]) for (const t of viewersOf(g)) expect(checkDoc(g, NONE, t.viewer, storedDoc(g, NONE, t.viewer, project(g, t.viewer))), t.docId).toEqual([]);
   });
 
-  test("the stored doc is the envelope the Store writes: view region plus the viewer's own draft region only", () => {
+  test("the stored doc is the envelope the Store writes: view region plus the viewer's own draft region only, shared cards included when non-empty", () => {
     const w = writing();
-    const drafts: GameDrafts = { [pid(2)]: { red: ["R0003x"], green: [] } };
-    expect((storedDoc(w, drafts, P(2), project(w, P(2))) as { draft: unknown }).draft).toEqual({ red: ["R0003x"], green: [] });
+    const drafts: GameDrafts = { [pid(2)]: { red: ["R0003x"], green: [], shared: ["S0003x"] }, [pid(3)]: { red: ["R0004x"], green: [], shared: [] } };
+    expect((storedDoc(w, drafts, P(2), project(w, P(2))) as { draft: unknown }).draft).toEqual({ red: ["R0003x"], green: [], shared: ["S0003x"] });
+    expect((storedDoc(w, drafts, P(3), project(w, P(3))) as { draft: unknown }).draft).toEqual({ red: ["R0004x"], green: [] });
     expect(Object.hasOwn(storedDoc(w, drafts, SPEC, project(w, SPEC)) as object, "draft")).toBe(false);
     expect((storedDoc(w, drafts, P(1), project(w, P(1))) as { draft: unknown }).draft).toBeNull();
     expect((storedDoc(w, drafts, P(1), project(w, P(1))) as { viewsRev: number }).viewsRev).toBe(PROJECTOR_REV);
@@ -278,7 +289,7 @@ describe("O5 gating by detector is the full result filtered", () => {
   const ALL: readonly Detector[] = ["cards", "drafts", "ownership", "identity", "internals", "strictParse", "othersData", "writeInMarker"];
   const g = judging();
   const w = writing();
-  const wDrafts: GameDrafts = { [pid(0)]: { red: ["R0001x"], green: [] } };
+  const wDrafts: GameDrafts = { [pid(0)]: { red: ["R0001x"], green: [], shared: ["S0001x"] } };
   type V = Record<string, unknown> & { players: Record<string, unknown>[]; round: { reveal: Record<string, unknown>[] } & Record<string, unknown>; you: Record<string, unknown> };
   const leaky = (game: Game, viewer: OracleViewer & Parameters<typeof project>[1], drafts: GameDrafts, m: (v: V, d: Doc) => void): Doc => { const d = structuredClone(live(game, viewer, drafts)); m(d.view as V, d); return d; };
   // every class at once, in one doc, so a gate that drops or reorders a class shows up

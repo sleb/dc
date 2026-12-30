@@ -14,7 +14,7 @@ import type { WaitDeps } from "./wait-indexes";
 
 const PROJECT = "deepcuts-staging";
 const GROUP_PREFIX = `projects/${PROJECT}/databases/(default)/collectionGroups`;
-const GROUPS = ["idem", "outbox", "notifLog", "rateLimits", "deletions", "joinIdem"];
+const GROUPS = ["idem", "outbox", "notifLog", "rateLimits", "deletions", "joinIdem", "claims"];
 
 const composite = (state: string, group = "outbox") => [
   {
@@ -64,7 +64,7 @@ function deps(gcloud: Gcloud): { deps: Partial<WaitDeps>; lines: string[]; sleep
   };
 }
 
-test("V4 no composite indexes and six ACTIVE TTL field configs returns at once", async () => {
+test("V4 no composite indexes and seven ACTIVE TTL field configs returns at once", async () => {
   const calls: string[][] = [];
   const gcloud: Gcloud = async (args) => {
     calls.push(args);
@@ -76,7 +76,7 @@ test("V4 no composite indexes and six ACTIVE TTL field configs returns at once",
   expect(d.sleeps).toEqual([]);
   expect(calls[0]).toEqual(["firestore", "indexes", "composite", "list", "--project", PROJECT, "--format=json"]);
   expect(calls[1]).toEqual(["firestore", "fields", "ttls", "list", "--project", PROJECT, "--format=json"]);
-  expect(d.lines.at(-1)).toContain("6 TTL field configs ACTIVE");
+  expect(d.lines.at(-1)).toContain("7 TTL field configs ACTIVE");
 });
 
 test("V4 a CREATING field config is retried, and the next poll passes", async () => {
@@ -84,14 +84,14 @@ test("V4 a CREATING field config is retried, and the next poll passes", async ()
   const gcloud: Gcloud = async (args) => {
     if (args.includes("composite")) return { code: 0, stdout: "[]", stderr: "" };
     poll += 1;
-    const state = (g: string) => (g === "joinIdem" && poll === 1 ? "CREATING" : "ACTIVE");
+    const state = (g: string) => (g === "claims" && poll === 1 ? "CREATING" : "ACTIVE");
     return { code: 0, stdout: JSON.stringify(ttls(state)), stderr: "" };
   };
   const d = deps(gcloud);
   const out = await waitForIndexes({ project: PROJECT, timeoutMin: 30, deps: d.deps });
   expect(out).toEqual({ ok: true, polls: 2 });
   expect(d.sleeps).toEqual([30_000]);
-  expect(d.lines.some((l) => l.includes("joinIdem") && l.includes("CREATING"))).toBe(true);
+  expect(d.lines.some((l) => l.includes("claims") && l.includes("CREATING"))).toBe(true);
 });
 
 test("V4 a CREATING composite index is retried, and the next poll passes", async () => {
@@ -156,11 +156,11 @@ test("V4 a TTL field config that is not ACTIVE and will not change fails at once
 
 test("V4 a missing TTL field config fails, naming the group, instead of waiting for it", async () => {
   const gcloud: Gcloud = async (args) =>
-    args.includes("composite") ? { code: 0, stdout: "[]", stderr: "" } : { code: 0, stdout: JSON.stringify(ttls("ACTIVE", GROUPS.filter((g) => g !== "joinIdem"))), stderr: "" };
+    args.includes("composite") ? { code: 0, stdout: "[]", stderr: "" } : { code: 0, stdout: JSON.stringify(ttls("ACTIVE", GROUPS.filter((g) => g !== "claims"))), stderr: "" };
   const d = deps(gcloud);
   const out = await waitForIndexes({ project: PROJECT, timeoutMin: 30, deps: d.deps });
   expect(out.ok).toBe(false);
-  expect(out.ok ? "" : out.reason).toContain("joinIdem.expiresAt is absent");
+  expect(out.ok ? "" : out.reason).toContain("claims.expiresAt is absent");
   expect(d.sleeps).toEqual([]);
 });
 
@@ -218,7 +218,7 @@ test("V4 the CLI exits 0 and prints what it saw; an absent TTL config exits 1", 
     Bun.spawnSync(["bun", "scripts/wait-indexes.ts", "--project", PROJECT, "--timeout-min", "1"], { cwd: join(import.meta.dir, ".."), env, stdin: "ignore" });
   const good = run();
   expect(good.exitCode).toBe(0);
-  expect(good.stdout.toString()).toContain("0 composite indexes READY, 6 TTL field configs ACTIVE");
+  expect(good.stdout.toString()).toContain("0 composite indexes READY, 7 TTL field configs ACTIVE");
 
   await writeFile(join(state, "ttls.json"), JSON.stringify(ttls("ACTIVE", GROUPS.filter((g) => g !== "outbox"))));
   const bad = run();

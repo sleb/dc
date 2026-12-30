@@ -30,6 +30,16 @@ service cloud.firestore {
         allow get: if signedIn() && resource.data.enabled == true;
         allow list, write: if false;
       }
+
+      // Held cards (LLD 8 section 2): the owner reads their own saves doc, single-document only, and seat uids must
+      // present the seat's current epoch as the `ep` claim (K-B), as for views. There is no shared spectator saves doc,
+      // so no `uid != 'spectator'` guard.
+      match /saves/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid
+                   && (!uid.matches('^seat:.*')
+                       || request.auth.token.ep == get(/databases/$(database)/documents/games/$(gameId)/seats/$(uid.split(':')[2])).data.epoch);
+        allow list, write: if false;
+      }
     }
 
     // A host reads only their own saved decks. The profile and the createGame ledger stay server-only.
@@ -39,6 +49,11 @@ service cloud.firestore {
         allow get, list: if signedIn() && request.auth.uid == hostUid;
         allow write: if false;
       }
+    }
+
+    // Claim tickets are credentials (LLD 8 section 2): server-only, denied to every client.
+    match /claims/{ticketHash} {
+      allow read, write: if false;
     }
 
     // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/idem, and anything unlisted.

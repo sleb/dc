@@ -1,13 +1,13 @@
 // #25 (1.8): guard 8 wired into the four M1 entry points (createGame, join, saveDraft, confirmSubmission) through the real REGISTRY: V4 (M1), V5 (pitch), V6 (saveDraft), V7 (NAME_TAKEN), V8 (M2).
-// `writeIn` and `importDeck` have no M1 owner (M8, M10); `finishWriting` does not re-moderate by design.
+// `writeIn` has no M1 owner (M8); `finishWriting` does not re-moderate by design.
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { TEXT_LIMITS } from "@dc/contracts";
+import { SHARE_CAP, TEXT_LIMITS } from "@dc/contracts";
 import type { Command } from "@dc/contracts";
 import { decide } from "../src/decide";
 import { check } from "../src/moderation";
 import { TERMS } from "../src/moderation/wordlist";
-import type { Accepted, Actor, Ctx, Draft, Game, Rejection, Result } from "../src/types";
+import type { Accepted, Actor, Ctx, Draft, Game, GameDrafts, Rejection, Result } from "../src/types";
 import { checkAll } from "./support/checks";
 import { DEFAULT_SETTINGS, GAME_ID, HOST_UID, cid, ctxFor, makeGame, makePlayer, pid, seatUidOf, userActor } from "./support/factories";
 import { cmd, seat } from "./support/run";
@@ -67,6 +67,11 @@ const ROWS: Row[] = [
     name: "saveDraft (card text, green)", kind: "card", blankOk: false,
     build: (text, mode) => ({ state: writing(mode), cmd: { type: "saveDraft", red: [], green: ["fine", text] }, ctx: as(1) }),
     stored: (v) => v.draftChanges[0]?.draft?.green[1],
+  },
+  {
+    name: "saveDraft (card text, shared)", kind: "card", blankOk: false,
+    build: (text, mode) => ({ state: writing(mode), cmd: { type: "saveDraft", red: [], green: [], shared: [text] }, ctx: as(1) }),
+    stored: (v) => v.draftChanges[0]?.draft?.shared?.[0],
   },
   {
     name: "confirmSubmission (pitch)", kind: "pitch", blankOk: true,
@@ -156,15 +161,24 @@ describe("guard 8 sits after guard 7 and before guard 9 (5.3)", () => {
     expect(rejected({ ...full, totalJoins: 50 }, { type: "join", playerId: pid(20), name: "zorblat" }, as(20))).toStrictEqual(CONTENT("PROFANITY"));
   });
 
-  test("saveDraft: too many cards (guard 7) beats a profane text; a profane text beats nothing else at guard 9", () => {
+  test("saveDraft: too many cards, an over-cap shared list and a duplicate shared cardKey (guard 7) beat a profane text; a profane text beats nothing else at guard 9", () => {
     expect(rejected(writing("on"), { type: "saveDraft", red: ["zorblat", "b", "c"], green: [] }, as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
     expect(rejected(writing("on"), { type: "saveDraft", red: ["zorblat"], green: [] }, as(1))).toStrictEqual(CONTENT("PROFANITY"));
     expect(rejected(writing("on", { phase: "PLAYING" }), { type: "saveDraft", red: ["zorblat"], green: [] }, as(2, {}))).toStrictEqual(CONTENT("PROFANITY"));
+    expect(rejected(writing("on"), { type: "saveDraft", red: [], green: [], shared: ["zorblat", "ZORBLAT"] }, as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    const overCap = ["zorblat", ...Array.from({ length: SHARE_CAP }, (_, i) => `other ${i}`)];
+    expect(overCap).toHaveLength(SHARE_CAP + 1);
+    expect(rejected(writing("on"), { type: "saveDraft", red: [], green: [], shared: overCap }, as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
   });
 
-  test("saveDraft: the first failing text decides the reason (red before green, in order)", () => {
+  test("saveDraft: the first failing text decides the reason (red before green before shared, in order)", () => {
     expect(rejected(writing("on"), { type: "saveDraft", red: ["ok", "bad\u0000"], green: ["zorblat"] }, as(1))).toStrictEqual(CONTENT("INVALID_CHARS"));
     expect(rejected(writing("on"), { type: "saveDraft", red: ["ok"], green: ["", "zorblat"] }, as(1))).toStrictEqual(CONTENT("EMPTY"));
+    expect(rejected(writing("on"), { type: "saveDraft", red: ["ok"], green: ["bad\u0000"], shared: ["zorblat"] }, as(1))).toStrictEqual(CONTENT("INVALID_CHARS"));
+    expect(rejected(writing("on"), { type: "saveDraft", red: ["ok"], green: ["fine"], shared: ["", "zorblat"] }, as(1))).toStrictEqual(CONTENT("EMPTY"));
+    expect(rejected(writing("on"), { type: "saveDraft", red: ["ok"], green: ["fine"], shared: ["ok", "zorblat"] }, as(1))).toStrictEqual(CONTENT("PROFANITY"));
+    // the whole call is rejected, so nothing is stored
+    expect(run(writing("on"), { type: "saveDraft", red: [], green: [], shared: ["ok", "zorblat"] }, as(1)).ok).toBe(false);
   });
 
   test("confirmSubmission: the judge is NOT_AUTHORIZED, a missing expectedVersion INVALID_ARGUMENT and a stale one STALE, all before a profane pitch", () => {
@@ -238,6 +252,22 @@ describe("V6 saveDraft: every text, every call, the cleaned form is stored", () 
     const v = accepted(writing("on"), { type: "saveDraft", red: ["  one   two ", "café"], green: ["\tthree\n"] }, as(1));
     expect(v.draftChanges).toEqual([{ playerId: pid(1), draft: { red: ["one two", "café"], green: ["three"] } satisfies Draft }]);
     expect(JSON.stringify(v.state)).not.toContain("one two");
+  });
+
+  test("shared texts are moderated under the game's mode and stored cleaned", () => {
+    const v = accepted(writing("on"), { type: "saveDraft", red: [], green: [], shared: ["  shared \t one ", "cafe\u0301"] }, as(1));
+    expect(v.draftChanges).toEqual([{ playerId: pid(1), draft: { red: [], green: [], shared: ["shared one", "café"] } }]);
+    expect(accepted(writing("off"), { type: "saveDraft", red: [], green: [], shared: ["zorblat"] }, as(1)).draftChanges[0]?.draft?.shared).toEqual(["zorblat"]);
+  });
+
+  test("an absent-shared save re-moderates the preserved stored shared list under the current mode; a valid stored list still saves", () => {
+    const drafts = { [pid(1)]: { red: ["fine"], green: [], shared: ["zorblat"] } } as GameDrafts;
+    expect(rejected(writing("on"), { type: "saveDraft", red: ["fine"], green: [] }, as(1, { drafts }))).toStrictEqual(CONTENT("PROFANITY"));
+    const off = accepted(writing("off"), { type: "saveDraft", red: ["fine"], green: [] }, as(1, { drafts }));
+    expect(off.draftChanges[0]?.draft).toEqual({ red: ["fine"], green: [], shared: ["zorblat"] });
+    const validDrafts = { [pid(1)]: { red: ["fine"], green: [], shared: ["Kept shared"] } } as GameDrafts;
+    const ok = accepted(writing("on"), { type: "saveDraft", red: ["fine"], green: [] }, as(1, { drafts: validDrafts }));
+    expect(ok.draftChanges[0]?.draft).toEqual({ red: ["fine"], green: [], shared: ["Kept shared"] });
   });
 
   test("an empty draft (no texts) is fine: nothing to moderate", () => {

@@ -316,6 +316,55 @@ describe("P4 drafts and draftSeq", () => {
     expect(theirs[0]?.op === "merge" ? theirs[0].data["draftSeq"] : null).toEqual(increment(1));
     expect(byPath(p.writes).get(draftPath(m.game.id, other.id))?.op).toBe("delete");
   });
+
+  test("shared cards: read and written in the drafts doc and view draft region; absent preserves; [] clears; finish mints from the stored list", () => {
+    const shared = ["Shared one", "Shared two"];
+    const full = m.fullDraft(me.id);
+    const saved = plan({ game: docOf(m.game), idem: null }, input(m.game, userOf(me.uid), { type: "saveDraft", ...full, shared } as Command), draftDocs(m));
+    const ddoc = byPath(saved.writes).get(draftPath(m.game.id, me.id));
+    expect(ddoc?.op === "set" ? ddoc.data : null).toMatchObject({ red: full.red, green: full.green, shared, seq: 5, updatedAt: NOW });
+    const vw = byPath(saved.writes).get(viewPath(m.game.id, me.uid));
+    expect(vw?.op === "merge" ? vw.data["draft"] : null).toEqual({ red: full.red, green: full.green, shared });
+
+    // An old-client save with shared absent preserves the stored list.
+    m.run(userOf(me.uid), { type: "saveDraft", ...full, shared } as Command);
+    const edited = { ...full, red: full.red.map((t, i) => (i === 0 ? `${t}!` : t)) };
+    const preserved = plan({ game: docOf(m.game), idem: null }, input(m.game, userOf(me.uid), { type: "saveDraft", ...edited } as Command), draftDocs(m));
+    const pd = byPath(preserved.writes).get(draftPath(m.game.id, me.id));
+    expect(pd?.op === "set" ? pd.data : null).toMatchObject({ red: edited.red, green: edited.green, shared });
+    const pv = byPath(preserved.writes).get(viewPath(m.game.id, me.uid));
+    expect(pv?.op === "merge" ? pv.data["draft"] : null).toEqual({ red: edited.red, green: edited.green, shared });
+
+    // shared: [] clears it from both the drafts doc and the draft region.
+    const cleared = plan({ game: docOf(m.game), idem: null }, input(m.game, userOf(me.uid), { type: "saveDraft", ...edited, shared: [] } as Command), draftDocs(m));
+    const cd = byPath(cleared.writes).get(draftPath(m.game.id, me.id));
+    expect(cd?.op === "set" ? Object.hasOwn(cd.data, "shared") : null).toBe(false);
+    const cv = byPath(cleared.writes).get(viewPath(m.game.id, me.uid));
+    expect(cv?.op === "merge" ? cv.data["draft"] : null).toEqual({ red: edited.red, green: edited.green });
+
+    // finishWriting reads the stored shared list and mints it; the draft doc and region are cleared.
+    const fin = plan({ game: docOf(m.game), idem: null }, input(m.game, userOf(me.uid), { type: "finishWriting" } as Command), draftDocs(m));
+    const agg = byPath(fin.writes).get(gamePath(m.game.id));
+    if (agg?.op !== "set") throw new Error("finishWriting did not write the aggregate");
+    const cards = agg.data["cards"] as Record<string, { kind: string; text: string }>;
+    expect(Object.values(cards).some((c) => c.kind === "red" && c.text === "Shared one")).toBe(true);
+    expect(Object.values(cards).some((c) => c.kind === "red" && c.text === "Shared two")).toBe(true);
+    expect(byPath(fin.writes).get(draftPath(m.game.id, me.id))?.op).toBe("delete");
+    const fv = byPath(fin.writes).get(viewPath(m.game.id, me.uid));
+    expect(fv?.op === "merge" ? fv.data["draft"] : null).toBeNull();
+  });
+
+  test("shared: malformed stored shared is ignored by the planner and finishWriting still succeeds", () => {
+    const full = m.fullDraft(me.id);
+    const malformed = { ...draftDocs(m)[draftPath(m.game.id, me.id)]!, shared: "not-a-list" };
+    const p = plan({ game: docOf(m.game), idem: null }, input(m.game, userOf(me.uid), { type: "finishWriting" } as Command), { [draftPath(m.game.id, me.id)]: malformed });
+    expect(p.outcome.kind).toBe("accepted");
+    const agg = byPath(p.writes).get(gamePath(m.game.id));
+    if (agg?.op !== "set") throw new Error("finishWriting did not write the aggregate");
+    const cards = agg.data["cards"] as Record<string, { kind: string; text: string }>;
+    const beforeRed = Object.values(m.game.cards).filter((c) => c.kind === "red").length;
+    expect(Object.values(cards).filter((c) => c.kind === "red")).toHaveLength(beforeRed + full.red.length);
+  });
 });
 
 describe("P5 the write budget (LLD 3 section 5.7)", () => {

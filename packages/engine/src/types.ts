@@ -114,8 +114,8 @@ export interface Game {
   episodeGen: number;
 }
 
-/** Not part of Game: games/{id}/drafts/{playerId}, the only place authorship exists (E8). */
-export interface Draft { red: string[]; green: string[] }
+/** Not part of Game: games/{id}/drafts/{playerId}, the only place authorship exists (E8). `shared` is omitted when empty. */
+export interface Draft { red: string[]; green: string[]; shared?: string[] }
 export type GameDrafts = Readonly<Record<PlayerId, Draft>>;
 
 export type DomainEvent =
@@ -124,7 +124,6 @@ export type DomainEvent =
   | { t: "PlayerJoined"; playerId: PlayerId }
   | { t: "PlayerLeft"; playerId: PlayerId }
   | { t: "PlayerRemoved"; playerId: PlayerId }
-  | { t: "DeckImported"; red: number; green: number }
   | { t: "WritingStarted"; target: number; writeCounts: { red: number; green: number } }
   | { t: "PlayerFinishedWriting"; playerId: PlayerId }
   | { t: "PlayStarted"; playerIds: PlayerId[]; firstJudgeId: PlayerId }

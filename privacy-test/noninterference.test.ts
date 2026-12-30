@@ -79,19 +79,23 @@ describe("N2 swap two pending submissions neither of which belongs to t: cards, 
   });
 });
 
-describe("N3 others' drafts, uids and powerUsage, the order of the pools", () => {
-  test("t's uid and the host's uid are never rewritten; the view does not move", () => {
+describe("N3 others' drafts, shared cards, uids and powerUsage, the order of the pools", () => {
+  test("t's uid, t's own draft (shared included) and the host's uid are never rewritten; the view does not move", () => {
     const g = judging();
-    const drafts: GameDrafts = { [pid(2)]: { red: ["R0001x"], green: [] }, [pid(5)]: { red: ["R0002x"], green: ["G0001x"] } };
+    const drafts: GameDrafts = { [pid(2)]: { red: ["R0001x"], green: [], shared: ["S0001x"] }, [pid(5)]: { red: ["R0002x"], green: ["G0001x"], shared: ["S0002x", "S0003x"] } };
     const out = byId("N3")[0]!.apply(g, drafts, P(3))!;
     expect(out.game.players.find((p) => p.id === pid(3))?.uid).toBe(g.players.find((p) => p.id === pid(3))?.uid as string);
     expect(out.game.players.find((p) => p.id === pid(0))?.uid).toBe(g.hostId);
     expect(out.game.players.find((p) => p.id === pid(2))?.uid).not.toBe(g.players.find((p) => p.id === pid(2))?.uid as string);
     expect(out.game.players.find((p) => p.id === pid(2))?.powerUsage).not.toEqual(g.players.find((p) => p.id === pid(2))?.powerUsage as never);
     expect(out.drafts[pid(5)]).not.toEqual(drafts[pid(5)] as never);
+    expect(out.drafts[pid(5)]?.shared).not.toEqual(drafts[pid(5)]?.shared as never);
     expect(out.drafts[pid(3)]).toBeUndefined();
     for (const v of [P(3), P(0), P(1), SPEC]) expect(holds("N3", judging(), drafts, v)).toBe(1);
     expect(holds("N3", writing(), drafts, P(2))).toBe(1);
+    const ownOut = byId("N3")[0]!.apply(g, drafts, P(5))!;
+    expect(ownOut.drafts[pid(5)]).toEqual(drafts[pid(5)] as never);
+    expect(ownOut.drafts[pid(2)]?.shared).not.toEqual(drafts[pid(2)]?.shared as never);
   });
 });
 

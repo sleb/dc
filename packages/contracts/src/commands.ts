@@ -17,6 +17,7 @@ const env = <T extends string, P extends z.ZodRawShape>(type: T, payload: P, nee
   });
 const Text = z.string().max(WIRE_TEXT_MAX);
 const Pitch = Text.optional();
+const DraftList = z.array(Text).max(WIRE_DRAFT_MAX);
 
 export const CommandEnvelopeSchema = z.discriminatedUnion("type", [
   env("updateSettings", { patch: SettingsPatchSchema }),
@@ -24,7 +25,11 @@ export const CommandEnvelopeSchema = z.discriminatedUnion("type", [
   env("removePlayer", { playerId: PlayerIdSchema }),
   env("removeCard", { cardId: CardIdSchema }),
   env("startGame", {}),
-  env("saveDraft", { red: z.array(Text).max(WIRE_DRAFT_MAX), green: z.array(Text).max(WIRE_DRAFT_MAX) }),
+  env("saveDraft", {
+    red: DraftList,
+    green: DraftList,
+    shared: DraftList.optional(),
+  }),
   env("finishWriting", {}),
   env("confirmSubmission", { cardId: CardIdSchema, pitch: Pitch }, true),
   env("writeIn", { text: Text, pitch: Pitch }, true),
@@ -41,7 +46,7 @@ export type CommandEnvelope = z.infer<typeof CommandEnvelopeSchema>;
 export type ClientCommandType = CommandEnvelope["type"];
 
 /** Commands that never arrive through `command`: they need no aggregate, a host-only principal or are system-issued. */
-export const SERVER_ONLY_COMMANDS = ["createGame", "join", "importDeck", "deleteGame", "markReminded"] as const;
+export const SERVER_ONLY_COMMANDS = ["createGame", "join", "deleteGame", "markReminded"] as const;
 export type ServerOnlyCommandType = (typeof SERVER_ONLY_COMMANDS)[number];
 
 /** The Engine command for each client type: the payload fields flattened, plus `expectedVersion`. */
@@ -55,7 +60,6 @@ export type ClientCommand = CommandEnvelope extends infer E
 export type ServerOnlyCommand =
   | { type: "createGame"; gameId: GameId; roomCode: string; hostId: Uid; hostPlayerId: PlayerId; hostName: string; settings?: Partial<Settings>; expectedVersion?: number }
   | { type: "join"; playerId: PlayerId; name: string; expectedVersion?: number }
-  | { type: "importDeck"; red: string[]; green: string[]; expectedVersion?: number }
   | { type: "deleteGame"; expectedVersion?: number }
   | { type: "markReminded"; episode: string; episodeGen: number; expectedVersion?: number };
 

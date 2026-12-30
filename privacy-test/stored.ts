@@ -9,6 +9,9 @@ import type { Game, GameDrafts } from "@dc/engine";
 export function storedDoc(game: Game, drafts: GameDrafts, viewer: Viewer, view: GameView | null): Record<string, unknown> {
   const off = viewer.kind === "spectator" && viewer.uid === null && !game.settings.spectators.enabled;
   const doc: Record<string, unknown> = { schema: VIEW_SCHEMA, viewsRev: PROJECTOR_REV, gameId: game.id, enabled: !off, version: game.version, generatedAt: 0, view: off ? null : view };
-  if (viewer.kind === "player") { const d = drafts[viewer.playerId]; doc.draft = d === undefined ? null : { red: [...d.red], green: [...d.green] }; }
+  if (viewer.kind === "player") {
+    const d = drafts[viewer.playerId];
+    doc.draft = d === undefined ? null : { red: [...d.red], green: [...d.green], ...(d.shared !== undefined && d.shared.length > 0 ? { shared: [...d.shared] } : {}) };
+  }
   return doc;
 }

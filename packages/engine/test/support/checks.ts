@@ -1,3 +1,4 @@
+import { cardKey } from "@dc/contracts";
 import { assertDeepEqual } from "./assert";
 import { meetsMinimums, totals } from "../../src/rules/playability";
 import { modelShown } from "./removal";
@@ -80,7 +81,10 @@ export function zoneIds(g: Game): string[] {
 }
 const countKind = (g: Game | null, kind: "red" | "green"): number => (g === null ? 0 : Object.values(g.cards).filter((c) => c.kind === kind).length);
 
-/** E5: after every accepted command each registry card is in exactly one zone, the zone union equals keys(cards), cards are created only by finishWriting (importDeck, writeIn) and removed only by removeCard, and finishWriting adds exactly the finisher's draft. */
+/** The stored draft's shared list: malformed stored shared is treated as absent (LLD 8 section 5.1). */
+const sharedOf = (draft: Draft): readonly string[] => (Array.isArray(draft.shared) && draft.shared.every((t) => typeof t === "string") ? draft.shared : []);
+
+/** E5: after every accepted command each registry card is in exactly one zone, the zone union equals keys(cards), cards are created only by finishWriting (writeIn) and removed only by removeCard, and finishWriting adds exactly the finisher's draft (written, then shared entries whose cardKey is not already a red card in the registry). */
 export const checkConservation: Checker = ({ before, cmd, result, drafts }) => {
   if (!result.ok) return;
   const after = result.value.state;
@@ -105,12 +109,21 @@ export const checkConservation: Checker = ({ before, cmd, result, drafts }) => {
     // The step must carry the drafts the command ran with: without them the delta check would pass vacuously. A finisher with no stored draft finished an empty one.
     if (drafts === undefined) throw new Error("checkConservation needs the step's drafts for a finishWriting");
     const draft: Draft = drafts[who.id] ?? { red: [], green: [] };
+    const redKeys = new Set(Object.values(before.cards).filter((c) => c.kind === "red").map((c) => cardKey(c.text)));
+    for (const t of draft.red) redKeys.add(cardKey(t));
+    const mintedShared: string[] = [];
+    for (const t of sharedOf(draft)) {
+      const key = cardKey(t);
+      if (redKeys.has(key)) continue;
+      redKeys.add(key);
+      mintedShared.push(t);
+    }
     const dRed = countKind(after, "red") - countKind(before, "red");
     const dGreen = countKind(after, "green") - countKind(before, "green");
-    if (dRed !== draft.red.length || dGreen !== draft.green.length) throw new Error(`finishWriting added ${dRed} red and ${dGreen} green for a draft of ${draft.red.length} and ${draft.green.length}`);
+    if (dRed !== draft.red.length + mintedShared.length || dGreen !== draft.green.length) throw new Error(`finishWriting added ${dRed} red and ${dGreen} green for a draft of ${draft.red.length} red, ${draft.green.length} green and ${mintedShared.length} minted shared`);
     // The new registry entries are the draft's cards: same colors and texts, with multiplicity.
     const kindText = (kind: string, text: string): string => JSON.stringify([kind, text.trim()]);
-    const want = [...draft.red.map((t) => kindText("red", t)), ...draft.green.map((t) => kindText("green", t))].sort();
+    const want = [...draft.red.map((t) => kindText("red", t)), ...draft.green.map((t) => kindText("green", t)), ...mintedShared.map((t) => kindText("red", t))].sort();
     const got = added.map((k) => kindText(after.cards[k]?.kind ?? "", after.cards[k]?.text ?? "")).sort();
     if (want.join("\n") !== got.join("\n")) throw new Error("finishWriting registered cards that are not the finisher's draft (colors and texts differ)");
   }
@@ -130,7 +143,7 @@ export const checkHands: Checker = ({ before, result }) => {
 /** Accepted without bumping the version by design: deleteGame (the app deletes the game) and markReminded (7.4), and the draft-only fixture. */
 const NO_OP_OK = new Set(["deleteGame", "markReminded", "fxDraft"]);
 /** Commands that may register cards; fxShuffle is the 1.2 fixture that mints one. `startGame` seeds the built-in pack (5.11). */
-const CREATORS = new Set(["finishWriting", "importDeck", "writeIn", "fxShuffle", "startGame"]);
+const CREATORS = new Set(["finishWriting", "writeIn", "fxShuffle", "startGame"]);
 
 /** E3: only a count-changing saveDraft leaves the aggregate unchanged-or-not by counts; every other accepted command changes the aggregate. */
 export const checkAggregateChanged: Checker = ({ before, cmd, result, actor }) => {
@@ -177,7 +190,7 @@ export const checkNoAuthorship: Checker = ({ before, cmd, result, drafts }) => {
   // Whole values: a one-letter draft text is a substring of every event name, so only a string that is exactly a draft text (or an id) counts as a leak.
   const leaves = new Set(stringLeaves(events.map(({ t: _t, ...fields }) => fields))); // `t` is the event type, never a copy of a draft text
   for (const id of added) if (leaves.has(id)) throw new Error(`an event holds the new card id ${id}`);
-  for (const text of [...(draft?.red ?? []), ...(draft?.green ?? [])]) if (leaves.has(text) || leaves.has(text.trim())) throw new Error("an event holds draft text");
+  for (const text of [...(draft === undefined ? [] : [...draft.red, ...draft.green, ...sharedOf(draft)])]) if (leaves.has(text) || leaves.has(text.trim())) throw new Error("an event holds draft text");
   if (JSON.stringify(v.draftChanges).match(/c_[a-z0-9]{10}/) !== null) throw new Error("draftChanges holds a card id");
   if (!v.events.some((e) => e.t === "PlayStarted" || e.t === "PlayerActivated")) { // activation (begin play, or a paused recovery in the same command) deals from the freshly pooled decks
     const held = JSON.stringify(v.state.players);

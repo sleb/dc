@@ -21,6 +21,7 @@ import {
   WIRE_DRAFT_MAX,
   WIRE_TEXT_MAX,
 } from "../src/index";
+import * as contracts from "../src";
 
 const uuid = (...p: string[]) => p.join("-"); // parts, not a literal: a whole UUID trips the secret scanner
 const ok = (s: { safeParse(v: unknown): { success: boolean } }, v: unknown) => s.safeParse(v).success;
@@ -74,6 +75,12 @@ describe("C7 limits and details", () => {
     expect(MAX_VOTES).toBe(1500);
     expect({ ...TEXT_LIMITS }).toEqual({ name: 24, card: 80, pitch: 140 });
     expect(WIRE_DRAFT_MAX).toBe(40);
+  });
+  test("deck library caps (LLD 8 section 2)", () => {
+    expect(contracts.MAX_DECKS).toBe(20);
+    expect(contracts.MAX_DECK_CARDS).toBe(500);
+    expect(contracts.MAX_HELD_CARDS).toBe(100);
+    expect(contracts.SHARE_CAP).toBe(10);
   });
   test("view doc size constants (PJ14): a 64 KiB test budget under a 512 KiB runtime cap, under Firestore's 1 MiB", () => {
     expect(VIEW_DOC_BUDGET_BYTES).toBe(64 * 1024);

@@ -28,8 +28,10 @@ export type YouTurn = z.infer<typeof YouTurnSchema>;
 export type DepartedReason = z.infer<typeof DepartedReasonSchema>;
 export type PauseCause = z.infer<typeof PauseCauseSchema>;
 
+/** Shared fields of the strict and loose draft schemas (LLD 1 `Draft`, LLD 8 `Draft.shared`). */
+const DraftFields = { red: z.array(z.string()), green: z.array(z.string()), shared: z.array(z.string()).optional() };
 /** The viewer's own unfinished draft text (LLD 1 `Draft`). */
-export const DraftSchema = z.strictObject({ red: z.array(z.string()), green: z.array(z.string()) });
+export const DraftSchema = z.strictObject(DraftFields);
 export type Draft = z.infer<typeof DraftSchema>;
 
 const Int = z.number().int();
@@ -116,7 +118,7 @@ export const makeViewSchemas = (mode: "strict" | "loose") => {
   // written independently; absent in a `view` write, so they are optional here.
   const ViewDoc = obj({
     schema: z.literal(VIEW_SCHEMA), viewsRev: NonNeg, gameId: GameIdSchema, enabled: z.boolean(), version: NonNeg, generatedAt: NonNeg,
-    view: GameView.nullable(), draftSeq: NonNeg.optional(), draft: (mode === "strict" ? DraftSchema : obj({ red: z.array(z.string()), green: z.array(z.string()) })).nullable().optional(),
+    view: GameView.nullable(), draftSeq: NonNeg.optional(), draft: (mode === "strict" ? DraftSchema : obj(DraftFields)).nullable().optional(),
   });
   const RoundDoc = obj({
     schema: z.literal(VIEW_SCHEMA), round: Pos, judgeId: PlayerIdSchema, winnerId: PlayerIdSchema, winnerCardId: CardIdSchema,

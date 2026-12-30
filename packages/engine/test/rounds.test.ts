@@ -48,7 +48,7 @@ describe("N1 nextJudge (8.3)", () => {
   });
 });
 
-/** A WRITING-phase game of `n` ready players with an imported-style deck: 10 red and `t` green per player, ids from cid(1), reds first. */
+/** A WRITING-phase game of `n` ready players with a pre-populated-registry deck: 10 red and `t` green per player, ids from cid(1), reds first. */
 const readyGame = (n: number, over: Partial<Game> = {}): Game => {
   const t = n <= 4 ? 8 : 7;
   return gameWithDeck(n, 10 * n, t * n, { phase: "WRITING", version: 9, target: t, writeCounts: { red: 10, green: t }, ...over }, "ready");

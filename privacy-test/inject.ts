@@ -6,10 +6,10 @@ import type { Command } from "@dc/contracts";
 import type { Game, Player, Vote } from "@dc/engine";
 import type { Driver } from "@dc/engine/test-support/scenario";
 
-const KINDS = { R: "red card", G: "green card", P: "pitch" } as const;
+const KINDS = { R: "red card", G: "green card", P: "pitch", S: "shared card" } as const;
 export type SentinelKind = keyof typeof KINDS;
 
-/** `R0007x`: a letter for the kind, four digits, `x`. Fixed width, so none is a substring of another, and Moderation leaves each of them as it is (checked for all 30000 in inject.test.ts). */
+/** `R0007x`: a letter for the kind, four digits, `x`. Fixed width, so none is a substring of another, and Moderation leaves each of them as it is (checked for all 40000 in inject.test.ts). */
 export function sentinel(kind: SentinelKind, n: number): string {
   if (!Number.isInteger(n) || n < 0 || n > 9999) throw new Error(`sentinel ${kind} ${n} out of range`);
   return `${kind}${String(n).padStart(4, "0")}x`;
@@ -20,13 +20,15 @@ export function sentinel(kind: SentinelKind, n: number): string {
  * (they are public). One instance per scenario: the counters start at zero, so a scenario replays.
  */
 export function sentinelDriver(inner: Driver): Driver {
-  const next = { R: 0, G: 0, P: 0 };
+  const next = { R: 0, G: 0, P: 0, S: 0 };
   const take = (k: SentinelKind): string => sentinel(k, next[k]++);
   return (state, drafts, i) => {
     const e = inner(state, drafts, i);
     if (e === undefined) return e;
     const c = e.cmd as Command;
-    if (c.type === "saveDraft") return { actor: e.actor, cmd: { ...c, red: c.red.map(() => take("R")), green: c.green.map(() => take("G")) } };
+    if (c.type === "saveDraft") {
+      return { actor: e.actor, cmd: { ...c, red: c.red.map(() => take("R")), green: c.green.map(() => take("G")), ...(c.shared === undefined ? {} : { shared: c.shared.map(() => take("S")) }) } };
+    }
     if (c.type === "confirmSubmission" && c.pitch !== undefined) return { actor: e.actor, cmd: { ...c, pitch: take("P") } };
     return e;
   };

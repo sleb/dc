@@ -1,4 +1,5 @@
-import { CALLABLES, CommandResponseLooseSchema, CONTRACT_V, LOOSE_RESPONSES, type CommandResponseLoose } from "@dc/contracts";
+import { CommandResponseLooseSchema, CONTRACT_V, LOOSE_RESPONSES, type CommandResponseLoose } from "@dc/contracts";
+import type { CALLABLES } from "@dc/contracts";
 type Name = keyof typeof CALLABLES;
 /** Distributes over a union request (`command`), which a plain `Omit` would merge into one shape. */
 type WithoutV<T> = T extends unknown ? Omit<T, "v"> : never;
@@ -10,7 +11,7 @@ export type CallResponse<N extends Name> = N extends "command"
     : (typeof CALLABLES)[N]["res"]["_zod"]["output"];
 
 const responseSchema = (name: Name) =>
-  name === "command" ? CommandResponseLooseSchema : name in LOOSE_RESPONSES ? LOOSE_RESPONSES[name as keyof typeof LOOSE_RESPONSES] : CALLABLES[name].res;
+  name === "command" ? CommandResponseLooseSchema : LOOSE_RESPONSES[name as Exclude<Name, "command">];
 
 /** Transport failure or an unparseable response; `code` is the SDK's (`functions/...`) or `invalid_response`. */
 export class CallError extends Error {
@@ -22,7 +23,7 @@ export type CallDeps = { call(name: string, payload: unknown): Promise<unknown>;
 
 /**
  * The only transport to the callables (5.3's command client wraps it): adds `v`, validates the response, no retry.
- * `command` and the `LOOSE_RESPONSES` callables parse leniently (LLD 5 section 2.6); the others are still strict.
+ * `command` and every `LOOSE_RESPONSES` callable parse leniently (LLD 5 section 2.6); the map covers every callable.
  */
 export async function callCallable<N extends Name>(name: N, req: CallRequest<N>, deps: CallDeps): Promise<CallResponse<N>> {
   let data: unknown;

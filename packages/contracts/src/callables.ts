@@ -48,11 +48,13 @@ export const CommandResponseSchema = z.union([
 ]);
 export type CommandResponse = z.infer<typeof CommandResponseSchema>;
 
+const LooseRejectionSchema = z.looseObject({ ok: z.literal(false), reason: z.string(), version: NonNegInt, detail: z.string().optional(), retryAfterMs: z.number().int().positive().optional(), sv: NonNegInt });
+
 // What the web client parses with (LLD 5 section 2.6): added fields pass, and `reason`, `detail` and the view's enums are any
 // string. Not in `CALLABLES`, so the server's strict pair and the compat snapshot are unchanged.
 export const CommandResponseLooseSchema = z.union([
   z.looseObject({ ok: z.literal(true), version: NonNegInt, view: GameViewLooseSchema, draftSeq: NonNegInt.optional(), replay: z.boolean(), sv: NonNegInt }),
-  z.looseObject({ ok: z.literal(false), reason: z.string(), version: NonNegInt, detail: z.string().optional(), retryAfterMs: z.number().int().positive().optional(), sv: NonNegInt }),
+  LooseRejectionSchema,
 ]);
 export type CommandResponseLoose =
   | { ok: true; version: number; view: GameViewLoose; draftSeq?: number | undefined; replay: boolean; sv: number }
@@ -61,7 +63,6 @@ export type CommandResponseLoose =
 // The same rule for the other callables the web's screens and session call (LLD 7 section 5.1; #48): added fields pass and
 // `reason`, `detail` and `phase` are any string; ids and numbers stay exact. #51 added the host console's two callables.
 // Not in `CALLABLES`, like the pair above.
-const LooseRejectionSchema = z.looseObject({ ok: z.literal(false), reason: z.string(), version: NonNegInt, detail: z.string().optional(), retryAfterMs: z.number().int().positive().optional(), sv: NonNegInt });
 const success = <S extends z.ZodRawShape>(shape: S) => z.looseObject({ ok: z.literal(true), ...shape, sv: NonNegInt });
 const loose = <S extends z.ZodRawShape>(shape: S) => z.union([success(shape), LooseRejectionSchema]);
 const Seat = { playerId: PlayerIdSchema, customToken: z.string().min(1) };

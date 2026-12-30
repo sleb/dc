@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUDGET_AMOUNT="${BUDGET_AMOUNT:-10}"
 BUDGET_THRESHOLDS="0.5 0.9 1"
 FIRESTORE_LOCATION="nam5"
-TTL_GROUPS="idem outbox notifLog rateLimits deletions joinIdem"
+TTL_GROUPS="idem outbox notifLog rateLimits deletions joinIdem claims"
 APIS="cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com
 artifactregistry.googleapis.com eventarc.googleapis.com cloudscheduler.googleapis.com secretmanager.googleapis.com
 iamcredentials.googleapis.com recaptchaenterprise.googleapis.com firebaseappcheck.googleapis.com
@@ -423,7 +423,7 @@ for t in gcloud firebase gh jq curl; do have "$t" || echo "WARNING: $t is not in
 check V1  "Project exists, Blaze billing attached" v1
 check V2  "Budget \$${BUDGET_AMOUNT}/mo, alerts at 50/90/100%" v2
 check V3  "Firestore Native at ${FIRESTORE_LOCATION}" v3
-check V4  "TTL on expiresAt for the six groups, ACTIVE" v4
+check V4  "TTL on expiresAt for the seven groups, ACTIVE" v4
 check V5  "All required APIs enabled" v5
 check V6  "Identity Platform: Email link + Anonymous only, auto-cleanup, authorized domains" v6
 check V7  "Web app, App Check reCAPTCHA Enterprise, enforcement, debug token" v7

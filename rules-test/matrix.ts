@@ -37,8 +37,10 @@ export interface Principal {
 
 export const GAME = "g1";
 export const HOST_UID = "hostUid";
+/** A stand-in `sha256(ticket)` claim doc id (LLD 8 section 2): any hex id is denied to clients. */
+export const CLAIM_HASH = "a".repeat(64);
 
-/** The eight principals of LLD 3 section 3.3, plus the three tokens rows 20 and 21 name; all run on every row. */
+/** The eight principals of LLD 3 section 3.3, plus `seatOther` (LLD 4 12.3) and the three tokens rows 20 and 21 name; all 12 run on every row. */
 export const PRINCIPALS: readonly Principal[] = [
   { id: "anon0", uid: null, note: "not signed in" },
   { id: "spec", uid: "anonSpectatorUid", claims: { firebase: { sign_in_provider: "anonymous" } }, note: "spectator, anonymous Auth" },
@@ -118,7 +120,7 @@ export const ROWS: readonly Row[] = [
   {
     n: 13,
     title: "server-only top-level collections, including a seat's own pushSubs and joinIdem rows",
-    targets: [doc("roomCodes/ABCD"), doc("joinIdem/h"), doc("pushSubs/seat:g1:pA_g1"), doc("rateLimits/join_x"), doc("deletions/g1")],
+    targets: [doc("roomCodes/ABCD"), doc("joinIdem/h"), doc("pushSubs/seat:g1:pA_g1"), doc("rateLimits/join_x"), doc("deletions/g1"), doc(`claims/${CLAIM_HASH}`)],
     allow: {},
   },
   { n: 14, title: "the host profile, even for its host", targets: [doc("hosts/hostUid")], allow: {} },
@@ -127,13 +129,15 @@ export const ROWS: readonly Row[] = [
   {
     n: 17,
     title: "collection-group queries",
-    targets: ["rounds", "views", "outbox", "idem", "decks", "events", "seats"].map((group): Target => ({ kind: "collectionGroup", group })),
+    targets: ["rounds", "views", "outbox", "idem", "decks", "events", "seats", "saves", "claims"].map((group): Target => ({ kind: "collectionGroup", group })),
     allow: {},
   },
   { n: 18, title: "a games query by host", targets: [{ kind: "collection", path: "games", where: { field: "hostId", op: "==", value: HOST_UID } }], allow: {} },
   { n: 19, title: "unlisted paths", targets: [doc("foo/bar"), doc("games/g1/unknown/x")], allow: {}, unlisted: true },
   { n: 20, title: "the literal `spectator` uid on a disabled spectator view (the uid != 'spectator' guard)", targets: [doc("games/g1/views/spectator")], allow: {}, spectator: "disabled", traces: ["ID-R5"] },
   { n: 21, title: "seat A's view with no `ep` claim or a string `ep` (K-B)", targets: [doc("games/g1/views/seat:g1:pA")], allow: { get: ["seatA"] }, traces: ["ID-R6"] },
+  { n: 22, title: "seat A's saves: its own epoch-current session only", targets: [doc("games/g1/saves/seat:g1:pA")], allow: { get: ["seatA"] } },
+  { n: 23, title: "the host's saves", targets: [doc("games/g1/saves/hostUid")], allow: { get: ["host"] } },
 ];
 
 /** Documents seeded (rules disabled) before any case runs. `seats/*.epoch` is what the `ep` check compares. */
@@ -153,11 +157,14 @@ export const SEED: Readonly<Record<string, Record<string, unknown>>> = {
   "games/g1/seats/pB": { uid: "seat:g1:pB", epoch: 0 },
   "games/g1/seats/pR": { uid: "seat:g1:pR", epoch: 0 },
   "games/g1/notifLog/k": { at: 1 },
+  "games/g1/saves/seat:g1:pA": { cards: ["SAVE-SENTINEL"] },
+  "games/g1/saves/hostUid": { cards: ["HOST-SAVE-SENTINEL"] },
   "roomCodes/ABCD": { gameId: GAME },
   "joinIdem/h": { gameId: GAME, playerId: "pA" },
   "pushSubs/seat:g1:pA_g1": { gameId: GAME, uid: "seat:g1:pA", devices: {} },
   "rateLimits/join_x": { count: 1 },
   "deletions/g1": { status: "running" },
+  [`claims/${CLAIM_HASH}`]: { gameId: GAME, uid: "seat:g1:pA", claimedBy: null },
   "hosts/hostUid": { schema: 1 },
   "hosts/hostUid/decks/d1": { name: "deck" },
   "hosts/hostUid/idem/x": { meta: {} },

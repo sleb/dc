@@ -89,7 +89,19 @@ function replay(prev: Game, i: CommandInput, idem: IdemDoc): Plan {
   };
 }
 
-const toDraft = (d: Data): Draft => ({ red: d["red"] as string[], green: d["green"] as string[] });
+const toDraft = (d: Data): Draft => {
+  const shared = d["shared"];
+  return {
+    red: d["red"] as string[],
+    green: d["green"] as string[],
+    ...(Array.isArray(shared) && shared.length > 0 && shared.every((t) => typeof t === "string") ? { shared: [...shared] } : {}),
+  };
+};
+const draftFields = (d: Draft): { red: string[]; green: string[]; shared?: string[] } => ({
+  red: [...d.red],
+  green: [...d.green],
+  ...(d.shared !== undefined && d.shared.length > 0 ? { shared: [...d.shared] } : {}),
+});
 
 const uidOf = (game: Game, playerId: string): string => {
   const p = game.players.find((x) => x.id === playerId);
@@ -164,7 +176,7 @@ export function planCommand(r: Reads, extra: ReadonlyMap<string, Data | null>, i
     const docId = uidOf(a.state, c.playerId);
     if (c.draft !== null) {
       if (!absolute) throw new StoreError("INVARIANT", "a text draft that is not the actor's own save");
-      w.set(draftPath(i.gameId, c.playerId), { red: [...c.draft.red], green: [...c.draft.green], seq, updatedAt: now });
+      w.set(draftPath(i.gameId, c.playerId), { ...draftFields(c.draft), seq, updatedAt: now });
       w.merge(viewPath(i.gameId, docId), draftRegion(c.draft, seq), DRAFT_REGION_FIELDS);
     } else {
       w.delete(draftPath(i.gameId, c.playerId));

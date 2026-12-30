@@ -160,7 +160,7 @@ export function recordingRng(seed: string): Rng & { readonly log: readonly (read
   };
 }
 
-/** A LOBBY, WRITING or PLAYING-ready fixture with `n` players (player 0 is the host) and, optionally, imported cards in the decks. Card ids are cid(1) up, reds first. */
+/** A LOBBY, WRITING or PLAYING-ready fixture with `n` players (player 0 is the host) and, optionally, existing cards in the decks (fixture-only pre-populated registry). Card ids are cid(1) up, reds first. */
 export function gameWithDeck(n: number, red: number, green: number, over: Partial<Game> = {}, status: Player["status"] = "writing"): Game {
   let g = makeGame({ players: Array.from({ length: n }, (_, i) => makePlayer(i, { status })), ...over });
   for (let k = 0; k < red; k++) g = addCard(g, cid(1 + k), "red", "redDeck");

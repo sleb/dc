@@ -78,6 +78,27 @@ describe("C1 fixtures per command", () => {
   });
 });
 
+describe("C12 saveDraft shared (LLD 8 section 5.1)", () => {
+  const s = fixtures.find((x) => x.type === "saveDraft")!;
+  const arr = (n: number) => Array.from({ length: n }, () => "c");
+  test("absent parses and maps unchanged", () => {
+    const env = CommandEnvelopeSchema.parse(make(s));
+    expect(toEngineCommand(env) as unknown).toEqual({ type: "saveDraft", red: ["a"], green: [] });
+    expect("shared" in (toEngineCommand(env) as unknown as Record<string, unknown>)).toBe(false);
+  });
+  test("present parses and copies through toEngineCommand", () => {
+    const env = CommandEnvelopeSchema.parse({ ...make(s), payload: { red: ["a"], green: [], shared: ["saved one"] } });
+    expect(toEngineCommand(env) as unknown).toEqual({ type: "saveDraft", red: ["a"], green: [], shared: ["saved one"] });
+  });
+  test("bounded by WIRE_DRAFT_MAX and string items", () => {
+    expect(ok({ ...make(s), payload: { red: [], green: [], shared: arr(WIRE_DRAFT_MAX) } })).toBe(true);
+    expect(ok({ ...make(s), payload: { red: [], green: [], shared: arr(WIRE_DRAFT_MAX + 1) } })).toBe(false);
+    expect(ok({ ...make(s), payload: { red: [], green: [], shared: ["x".repeat(WIRE_TEXT_MAX + 1)] } })).toBe(false);
+    expect(ok({ ...make(s), payload: { red: [], green: [], shared: [1] } })).toBe(false);
+    expect(ok({ ...make(s), payload: { red: [], green: [], shared: "x" } })).toBe(false);
+  });
+});
+
 describe("C2 toEngineCommand", () => {
   for (const f of fixtures) {
     test(`${f.type} maps to the LLD 1 section 7 shape`, () => {
@@ -124,7 +145,7 @@ describe("C3 required expectedVersion", () => {
 
 describe("C4 server-only commands", () => {
   const llD1Names = [
-    "createGame", "updateSettings", "join", "leave", "removePlayer", "removeCard", "importDeck", "startGame",
+    "createGame", "updateSettings", "join", "leave", "removePlayer", "removeCard", "startGame",
     "saveDraft", "finishWriting", "confirmSubmission", "writeIn", "redraw", "closeSubmissions", "pickWinner",
     "passJudging", "castVote", "setTableTalk", "endGame", "deleteGame", "markReminded",
   ];

@@ -48,7 +48,7 @@ export { makeRng } from "./rng";
 export { check as checkText } from "./moderation";
 export { PACK_IDS, getPack } from "./content";
 export type { Pack, PackId } from "./content";
-export * from "./selectors";          // section 14: every selector but exportPools (M10)
+export * from "./selectors";          // section 14: every selector
 export * as playability from "./rules/playability";
 export type { Game, GameDrafts, Draft, Player, Card, Round, RoundSummary, RoundRecord, Settings, Vote,
               DomainEvent, Accepted, DraftChange, Phase, PlayerStatus, RoundPhase, Pools, Submission, Rejection, Ctx, Rng, Actor, Roles, CardKind, Result, Awards, Podium } from "./types";
@@ -103,7 +103,7 @@ interface Settings {
   pack: "family" | "adult";               // built-in pack; LOBBY-only, materialised at startGame
   variants: { pitch: boolean; writeIn: boolean; redraw: boolean; peoplesChoice: boolean };
   spectators: { enabled: boolean; vote: boolean };    // vote meaningful only with peoplesChoice
-  writeCountsOverride: { red: number; green: number } | null;  // only with imported deck (9.3)
+  writeCountsOverride: { red: number; green: number } | null;  // unused by any command; compat-pinned (9.3)
 }
 
 interface Pools { redDeck: CardId[]; redReserve: CardId[]; redDiscard: CardId[]; greenDeck: CardId[]; greenDiscard: CardId[] }
@@ -159,8 +159,8 @@ interface Game {
   episodeGen: number;                     // +1 per episode start (incl. un-pause); 0 at createGame (K-E)
 }
 
-// Not in Game; games/{id}/drafts/{playerId}; only place authorship exists (E8).
-interface Draft { red: string[]; green: string[] }
+// Not in Game; games/{id}/drafts/{playerId}; only place authorship exists (E8). `shared` is written only when non-empty.
+interface Draft { red: string[]; green: string[]; shared?: string[] }
 type GameDrafts = Readonly<Record<PlayerId, Draft>>;
 ```
 
@@ -175,9 +175,9 @@ type GameDrafts = Readonly<Record<PlayerId, Draft>>;
 | Engine concept | Stored in | Notes |
 |---|---|---|
 | `Game` (3.2) | `games/{gameId}` | Includes `cards`, `history` (id-only summaries), `votes`. Worst case 10 players, 180 written cards, ~90 rounds: well under 1 MiB. Votes capped `MAX_VOTES`. |
-| `Draft` per player | `games/{gameId}/drafts/{playerId}` | Engine never holds drafts in `Game`; app reads actor's draft doc in transaction, passes `ctx.drafts`. |
+| `Draft` per player | `games/{gameId}/drafts/{playerId}` | Engine never holds drafts in `Game`; app reads actor's draft doc in transaction, passes `ctx.drafts`. `Draft.shared?` (up to `SHARE_CAP`; omitted when empty) is the player's optional shared-card list from the deck library (LLD 8 5.1). |
 | `RoundRecord` | `games/{gameId}/rounds/{n}` | Returned in `Accepted.roundRecords` by `pickWinner` only; never edited (S3). |
-| Domain events | `games/{gameId}/events/{version}` | One doc per `aggregateChanged:true` accepted command (versions contiguous; `events` may be `[]` for `markReminded`, count-only `saveDraft`, `setTableTalk`). `{version,at,commandType,events[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`importDeck`/`writeIn` (C-EV, E8). `writeIn` records `commandType:"confirmSubmission"` (K-A). |
+| Domain events | `games/{gameId}/events/{version}` | One doc per `aggregateChanged:true` accepted command (versions contiguous; `events` may be `[]` for `markReminded`, count-only `saveDraft`, `setTableTalk`). `{version,at,commandType,events[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`writeIn` (C-EV, E8). `writeIn` records `commandType:"confirmSubmission"` (K-A). |
 | `Draft` changes | drafts doc | `Accepted.draftChanges` (`draft:null` = delete). |
 
 `writeProgress` mirrors draft counts on aggregate so host/player see "cards still to write" without drafts; `saveDraft` bumps aggregate only when counts change (typing/editing does not), avoiding per-keystroke fan-out; other effects go to drafts doc.
@@ -224,7 +224,7 @@ interface Accepted {
   draftChanges: { playerId: PlayerId; draft: Draft | null }[];
   roundRecords: RoundRecord[];
   seed: string;                // ctx.rng.seed
-  redactEnvelope: boolean;     // true finishWriting/importDeck/writeIn: app writes neither seed nor actorPlayerId (C-EV)
+  redactEnvelope: boolean;     // true finishWriting/writeIn: app writes neither seed nor actorPlayerId (C-EV)
   deleteGame?: true;           // deleteGame only: app performs S5 instead of committing state
 }
 ```
@@ -246,7 +246,7 @@ declare function makeRng(seed: string): Rng;  // xmur3(seed) -> sfc32; pure, no 
 
 `int(1)`=0 no draw; invalid max (not integer 1..2^32) throws `EngineInvariantError`. `rngFromRaw(seed,nextU32)` same sampling over raw uint32 source; tests pin rejection sampling/draw order with scripted source; `test/rng.test.ts` golden vectors pin `makeRng` stream (in-test copy of algorithm).
 
-- App draws fresh 128-bit seed/request from CSPRNG, calls `makeRng(seed)`, stores `seed` in EventDoc for non-id-minting commands. Repeating `decide(stateBefore,cmd,{now,rng:makeRng(seed),...})` reproduces shuffles/first judge (debugging). Card ids from `ctx.mintId()` never stored with seed. `finishWriting`/`importDeck`/`writeIn` EventDocs omit `seed` and `actorPlayerId` (replaying known appended batch would reveal author, E8). Payload not logged; reproducing needs client payload or idempotency ledger.
+- App draws fresh 128-bit seed/request from CSPRNG, calls `makeRng(seed)`, stores `seed` in EventDoc for non-id-minting commands. Repeating `decide(stateBefore,cmd,{now,rng:makeRng(seed),...})` reproduces shuffles/first judge (debugging). Card ids from `ctx.mintId()` never stored with seed. `finishWriting`/`writeIn` EventDocs omit `seed` and `actorPlayerId` (replaying known appended batch would reveal author, E8). Payload not logged; reproducing needs client payload or idempotency ledger.
 - Draw order = algorithms in 8; non-shuffling/non-minting commands never touch `rng`.
 - Uses: deck shuffles (`beginPlay`, `finishWriting`, red reshuffle, returned hands/piles), first judge (`rng.int(active.length)` over actives by `joinOrder`), `revealOrder` at close.
 - Tests: `scriptedRng`, counter `mintId`.
@@ -282,7 +282,7 @@ Engine `Rejection` != wire `Rejection` in `@dc/contracts` (adds `ok`,`version`,`
 
 ### 5.5 Registry and `CommandSpec` (1.2)
 
-`decide=makeDecide(REGISTRY)`. `registry.ts` one row per command: five lobby, `startGame`, `saveDraft`, `finishWriting`, `confirmSubmission`, `closeSubmissions`, `pickWinner`, `passJudging`, `endGame`, `markReminded`, `removeCard`, `deleteGame`, `setTableTalk`; `writeIn`/`redraw`/`castVote` M8, `importDeck` M10 (unregistered -> guard 0 `INVALID_ARGUMENT`; E16, heavy-redraw X6, castVote-X9, importDeck proofs deferred with them, #54). Ladder also proved via `makeDecide(fixtureRegistry)`.
+`decide=makeDecide(REGISTRY)`. `registry.ts` one row per command: five lobby, `startGame`, `saveDraft`, `finishWriting`, `confirmSubmission`, `closeSubmissions`, `pickWinner`, `passJudging`, `endGame`, `markReminded`, `removeCard`, `deleteGame`, `setTableTalk`; `writeIn`/`redraw`/`castVote` M8 (unregistered -> guard 0 `INVALID_ARGUMENT`; E16, heavy-redraw X6, castVote-X9 proofs deferred with them, #54). Ladder also proved via `makeDecide(fixtureRegistry)`.
 
 Row maps 5.3 to `actor`(2), `stale`(3), `phases`/`phase`(4), `needsPlay`(5), `role`(6), `payload`(7), `moderation`(8), `preconditions`(9), `handle`. `handle` returns `{state,events,draftChanges,roundRecords,redactEnvelope,aggregateChanged}` (optional `deleteGame`,`episodeStarted`); `decide` runs `settle` with `ctx.now`/`ctx.rng` and bumps `version` once; handlers set `round.changedAtVersion=state.version+1` and never touch `version`. Guard 2 reads `cmd` defensively. `createGame` is `CreateSpec` (no state; guards 2,7,8; handler `version:0`, `decide` sets 1). No catch-all `try/catch`: only `EngineInvariantError` escapes.
 
@@ -317,9 +317,8 @@ type Command =
   | { type: "leave" }
   | { type: "removePlayer"; playerId: PlayerId }
   | { type: "removeCard"; cardId: CardId }
-  | { type: "importDeck"; red: string[]; green: string[] }            // seam, section 13
   | { type: "startGame" }
-  | { type: "saveDraft"; red: string[]; green: string[] }
+  | { type: "saveDraft"; red: string[]; green: string[]; shared?: string[] }
   | { type: "finishWriting" }
   | { type: "confirmSubmission"; cardId: CardId; pitch?: string }
   | { type: "writeIn"; text: string; pitch?: string }
@@ -341,15 +340,14 @@ type Command =
 | Command | Actor | Phases | Extra preconditions/rejections |
 |---|---|---|---|
 | `createGame` | `uid===hostId` | (null state) | Host name Moderation `name` under new mode (`CONTENT_REJECTED` guard 8; cleaned stored); settings range (pack default `family`), ids well-formed, no `writeCountsOverride` (`INVALID_ARGUMENT`); non-null state `WRONG_PHASE` no detail |
-| `updateSettings` | host | LOBBY any key; WRITING/PLAYING `profanity` only | Other key outside LOBBY incl. pack `WRONG_PHASE`; bad range/unknown pack/`writeCountsOverride` without imported deck `INVALID_ARGUMENT`; `variants`/`spectators` patch replaces whole object |
+| `updateSettings` | host | LOBBY any key; WRITING/PLAYING `profanity` only | Other key outside LOBBY incl. pack `WRONG_PHASE`; bad range/unknown pack/`writeCountsOverride` without existing cards `INVALID_ARGUMENT`; `variants`/`spectators` patch replaces whole object |
 | `join` | uid=seatUid | LOBBY, WRITING, PLAYING | Guard 9: `NAME_TAKEN` (case-insensitive normalized, seated), `ROOM_FULL` seated>=10 (no detail), `ROOM_FULL` `join_cap` if `totalJoins>=50`; guard 8 `CONTENT_REJECTED` before `NAME_TAKEN` (via `nameKey`); FINISHED `WRONG_PHASE`; existing `playerId` record (incl. departed)/malformed id/non-string name `INVALID_ARGUMENT` |
 | `leave` | seated player | LOBBY, WRITING, PLAYING | Evicts actor (8.5); FINISHED `WRONG_PHASE` |
 | `removePlayer` | host | LOBBY, WRITING, PLAYING | Target seated (`NOT_FOUND`); evicts (8.5); host may remove own seat |
 | `removeCard` | host | LOBBY, WRITING, PLAYING | Unknown/unshown (8.6) `NOT_FOUND` no detail; below `G_min`/`R_min` at current N past LOBBY `NOT_PLAYABLE` `below_minimum` |
-| `importDeck` | host | LOBBY | Only when registry empty (`NOT_PLAYABLE`); all texts Moderation `card` (`CONTENT_REJECTED` whole batch) |
 | `startGame` | host | LOBBY | seated>=3, playability resolvable (`NOT_PLAYABLE` `players`/`minimums`) |
-| `saveDraft` | seated `writing` | WRITING, PLAYING (late joiner) | Counts<=`writeTarget` (`INVALID_ARGUMENT`); every text Moderation `card` (`CONTENT_REJECTED`); `ready` `WRONG_PHASE` `finished` |
-| `finishWriting` | seated `writing` | WRITING, PLAYING (late joiner) | Counts==`writeTarget` (`NOT_PLAYABLE` `incomplete`) |
+| `saveDraft` | seated `writing` | WRITING, PLAYING (late joiner) | Counts<=`writeTarget`, `shared`<=`SHARE_CAP` and no duplicate `cardKey` (`INVALID_ARGUMENT` guard 7); every text red then green then shared Moderation `card` (`CONTENT_REJECTED` guard 8); absent `shared` preserves the stored list, `[]` clears; `ready` `WRONG_PHASE` `finished` |
+| `finishWriting` | seated `writing` | WRITING, PLAYING (late joiner) | Red/green counts==`writeTarget` (`NOT_PLAYABLE` `incomplete`); `shared` ignored for the count and a malformed stored `shared` is treated as absent |
 | `confirmSubmission` | seated non-judge in `roster` | PLAYING/SUBMITTING | NP. Off roster `NOT_AUTHORIZED` `sitting_out`; `ALREADY_SUBMITTED`; not in hand `NOT_IN_HAND`; blank pitch=none else Moderation `pitch` (guard 8 `CONTENT_REJECTED`, `TOO_LONG` >140 code points) before guard 9 `VARIANT_UNAVAILABLE` if variant off |
 | `writeIn` | as `confirmSubmission` | PLAYING/SUBMITTING | NP. Variant on+unused (`VARIANT_UNAVAILABLE`); `ALREADY_SUBMITTED`; Moderation `card` |
 | `redraw` | seated active, no submission | PLAYING/SUBMITTING | NP. Variant on+unused (`VARIANT_UNAVAILABLE`); submitted `ALREADY_SUBMITTED` |
@@ -363,8 +361,8 @@ type Command =
 | `markReminded` | system | WRITING, PLAYING | `episode===state.episode`, `episodeGen===state.episodeGen`, `now>=reminderDueAt` else no-op (`aggregateChanged:false`, nothing written); no-op paused/empty `waitingOn`; not round command; LOBBY/FINISHED/ENDED `WRONG_PHASE`; malformed `episode`/`episodeGen` `INVALID_ARGUMENT`; user actor `NOT_AUTHORIZED` (guard 2 before payload), except ENDED guard 1 `WRONG_PHASE` first |
 
 Notes:
-- Membership: `join`/`leave`/`removePlayer` phases LOBBY/WRITING/PLAYING. LOBBY host may `leave` (seat record deleted; host powers via `hostId`) or remove own seat. `createGame`/`join` guard 8 stores cleaned name. `updateSettings` "`writeCountsOverride` requires imported deck" = registry non-empty (`importDeck` M10); empty patch `SettingsUpdated{keys:[]}`, unknown keys ignored.
-- Writing: `saveDraft` moderates every text each call (red then green, first failure; blank `EMPTY`), stores cleaned (NFC/trim/collapsed whitespace). `finishWriting` no re-Moderation (M2). Guard 2 seated (non-departed) both; `ready`/`active` guard 4 `WRONG_PHASE` `finished`; system/spectator/unseated host `NOT_AUTHORIZED`; no `writeTarget`: non-empty draft `INVALID_ARGUMENT`, finish `NOT_PLAYABLE` `incomplete`; late joiner PLAYING via `join`; works paused; finished final v1.
+- Membership: `join`/`leave`/`removePlayer` phases LOBBY/WRITING/PLAYING. LOBBY host may `leave` (seat record deleted; host powers via `hostId`) or remove own seat. `createGame`/`join` guard 8 stores cleaned name. `updateSettings` "`writeCountsOverride` requires existing cards" = registry non-empty (no command creates a pre-populated registry; the setting and pre-populated-registry branch stays unused by any command, compat-pinned); empty patch `SettingsUpdated{keys:[]}`, unknown keys ignored.
+- Writing: `saveDraft` moderates every text each call (red then green then the effective shared list: submitted `shared`, or the preserved stored list when `shared` is omitted; first failure; blank `EMPTY`), stores cleaned (NFC/trim/collapsed whitespace) and omits `shared` when empty; absent `shared` preserves the stored list (old clients cannot clear it), `shared: []` clears it; `shared` is capped at `SHARE_CAP` with unique `cardKey` in guard 7. `finishWriting` no re-Moderation (M2), mints written red/green then each `shared` entry as an ordinary red card, skipping any whose `cardKey` matches a red card already in the registry (reserve, pack, written or earlier shared; written duplicates stay; green matches still mint), and joins shared red ids with written reds in the red `redDeck` shuffle; shared cards carry no marker or author link (E8). Guard 2 seated (non-departed) both; `ready`/`active` guard 4 `WRONG_PHASE` `finished`; system/spectator/unseated host `NOT_AUTHORIZED`; no `writeTarget`: non-empty draft `INVALID_ARGUMENT`, finish `NOT_PLAYABLE` `incomplete`; late joiner PLAYING via `join`; works paused; finished final v1.
 - Round commands: PLAYING, `stale`, `needsPlay`. Guard 2: confirm/pick need non-departed seat; close needs seat or host (seated non-host/judge passes 2 fails 6); stranger/spectator/system/unseated host `NOT_AUTHORIZED`, learn nothing else; seated non-judge stale `STALE`. Guard 4: missing/wrong round phase `WRONG_PHASE` (repeat `pickWinner` `WRONG_PHASE` or `STALE` with old `expectedVersion`). Guard 6: judge `NOT_AUTHORIZED` for confirm; non-roster `sitting_out`; close host only (judge `NOT_AUTHORIZED` with/without submissions; host-judge allowed); pick judge only (non-judge host `NOT_AUTHORIZED`). Guard 7: `expectedVersion` required integer (absent/NaN/Infinity/fraction `INVALID_ARGUMENT` after guards 2–6), `cardId`/`submissionId` strings, trimmed `pitch`<=140 code points (`[...trimmed].length`). Guard 9: `ALREADY_SUBMITTED`, `NOT_IN_HAND` (same unknown/other's/deck/green/malformed), `VARIANT_UNAVAILABLE` for pitch variant off; close empty `NOT_PLAYABLE` `no_submissions`; pick bad id `NOT_FOUND` no detail (unknown == other-round). Pitch stored cleaned on `Submission`; blank=none (skips Moderation), only `RoundRecord.playsDetail`; over-long `CONTENT_REJECTED` `TOO_LONG` guard 8 even variant off. Unregistered M8/M10 -> guard 0 `INVALID_ARGUMENT`. `round.changedAtVersion=version+1` only round phase/judge change.
 - Event docs: `aggregateChanged:true` -> one `events/{version}` doc (incl. `markReminded`/count-only `saveDraft`/`setTableTalk`, `events:[]`), versions contiguous; `aggregateChanged:false` none.
 - Mid-game: `join` in WRITING/PLAYING sets `writeTarget=lateJoinerRequirement(game,seated+1)` (9.4); `leave`/`removePlayer` outside LOBBY run `evictPlayer` (8.5), emit departure event first then side effects (`JudgeChanged`); host own-seat removal allowed. `passJudging`: host only (others `NOT_AUTHORIZED`), `stale`, PLAYING with round (`WRONG_PHASE`), `PAUSED`, integer `expectedVersion`; runs `reassignJudge("passed")`, new episode. `endGame`: host, four phases, works paused.
@@ -382,10 +380,9 @@ Events named in 11. Settle = 8.2 post-step.
 | `join` | `totalJoins+=1`; append, `joinOrder=max(totalJoins,every joinOrder so far)+1` (never reused after LOBBY leaver deleted), `writing`; LOBBY `writeTarget:null` else `lateJoinerRequirement` (9.4) | `PlayerJoined{playerId}` |
 | `leave`, `removePlayer` | `evictPlayer` (8.5); LOBBY deletes record; `draftChanges` null draft only evicted `writing` seat | `PlayerLeft`/`PlayerRemoved{playerId}`, then evict side effects (`JudgeChanged`; settle adds `RoundVoided`/`RoundOpened`,`PausedChanged`,`PlayStarted`, etc.) |
 | `removeCard` | Shown only (8.6); delete registry+zone (`removeCardFromGame`); special cases 8.6; emptied JUDGING voided settle slot 4 | `CardRemoved{cardId,kind}` (+ settle `RoundVoided`/`JudgeChanged`) |
-| `importDeck` | Mint ids, add `redDeck`/`greenDeck`, shuffle | `DeckImported{red,green}` counts |
 | `startGame` | `phase=WRITING`; `target=targetOverride??defaultTarget(N)`; `writeCounts` 9.3; each seated `writeTarget=writeCounts`; `{0,0}`->`ready`; `writeCounts` `"invalid"` -> guard 7 `INVALID_ARGUMENT` before guard 9 `players`, `"unmet"` -> `NOT_PLAYABLE` `minimums` after `players` | `WritingStarted{target,writeCounts}` (episode `"writing"` starts); all-ready -> settle play-start |
-| `saveDraft` | `draftChanges` replaces draft (cleaned, 12); update `writeProgress`; `aggregateChanged` only if counts differ from `Player.writeProgress`, then version+1, `events:[]` | none (settle may emit `PausedChanged`) |
-| `finishWriting` | Mint ids (red then green, draft order, register each before next), register `cards` (sorted-key rebuild 3.1), append decks, **reshuffle both decks** (`rng`, red then green, unconditional), `status=ready`, `writeProgress=writeTarget`, `draftChanges:[{playerId,null}]`, `redactEnvelope:true`; draft from `ctx.drafts[actor]` (missing/malformed=empty) | `PlayerFinishedWriting{playerId}`, then (last) settle play-start |
+| `saveDraft` | `draftChanges` replaces draft (cleaned, 12; `shared` omitted when empty; absent `shared` keeps the stored list); update `writeProgress` from red/green counts only; `aggregateChanged` only if those counts differ from `Player.writeProgress` (a shared-only change is not an aggregate change), then version+1, `events:[]` | none (settle may emit `PausedChanged`) |
+| `finishWriting` | Mint ids (written red then green, then shared reds in draft order, register each before next; shared skips any `cardKey` matching a red registry card, written reds included), register `cards` (sorted-key rebuild 3.1), append written green to green deck and written+shared reds to red `redDeck` then **reshuffle both decks** (`rng`, red then green, unconditional; `redReserve` untouched), `status=ready`, `writeProgress=writeTarget`, `draftChanges:[{playerId,null}]`, `redactEnvelope:true`; draft from `ctx.drafts[actor]` (missing/malformed red or green=empty; malformed `shared` ignored) | `PlayerFinishedWriting{playerId}`, then (last) settle play-start |
 | `confirmSubmission` | Remove hand card, append `Submission`; all expected submitted -> settle close | `SubmissionConfirmed{round,playerId}` (+ settle `SubmissionsClosed`) |
 | `writeIn` | Mint red card, register, append `Submission{...,writeIn:true}` directly (never hand), `powerUsage.writeIn=true`; same follow-up | `SubmissionConfirmed{round,playerId}` (same as hand play, K-A) |
 | `redraw` | Hand->`redDiscard`; draw 7 (8.4); `powerUsage.redraw=true` | `HandRedrawn{playerId}` |
@@ -500,7 +497,7 @@ redraw(p): redDiscard.push(...p.hand); p.hand = []; draw(7, p.hand)
 
 ### 8.6 `removeCard` preconditions and special cases
 
-**Shown to table (user decision U3).** Removable only if shown: current `greenCardId`, current `revealOrder` card (JUDGING), or card in any `history` summary (played red or resolved-round green wherever now: discard/hand/pile). Else (deck, never-played hand, unrevealed SUBMITTING, imported/pooled) `NOT_FOUND` no detail == unknown id; possible only after play begun. `shownToTable(g,id)` (selector, never exposed): in registry AND (current green OR `revealOrder` OR any `history` summary); card in unrevealed SUBMITTING play not shown even if in history (hidden info). Minimum guard kept; escape `endGame` (open question 11). **Conservative:** guard counts `seated` incl. writing late joiner, but owed `writeTarget` cards absent from registry; in X7 window (e.g. fifth joining four at exact minimums, 9.4) every `removeCard` `NOT_PLAYABLE` `below_minimum` until joiner finishes, even green when only red short; `checkPlayable` counts owed, guard does not; accepted; oracle `modelBlock` mirrors handler.
+**Shown to table (user decision U3).** Removable only if shown: current `greenCardId`, current `revealOrder` card (JUDGING), or card in any `history` summary (played red or resolved-round green wherever now: discard/hand/pile). Else (deck, never-played hand, unrevealed SUBMITTING, unshown/pooled) `NOT_FOUND` no detail == unknown id; possible only after play begun. `shownToTable(g,id)` (selector, never exposed): in registry AND (current green OR `revealOrder` OR any `history` summary); card in unrevealed SUBMITTING play not shown even if in history (hidden info). Minimum guard kept; escape `endGame` (open question 11). **Conservative:** guard counts `seated` incl. writing late joiner, but owed `writeTarget` cards absent from registry; in X7 window (e.g. fifth joining four at exact minimums, 9.4) every `removeCard` `NOT_PLAYABLE` `below_minimum` until joiner finishes, even green when only red short; `checkPlayable` counts owed, guard does not; accepted; oracle `modelBlock` mirrors handler.
 
 By zone: deck/discard deleted; hand deleted (shrinks, topped up next resolve); score pile deleted (score drops); `round.submissions`: only card already in `revealOrder` (JUDGING), remove from `submissions`/`revealOrder`, void if none remain (settle slot 4; paused keeps JUDGING empty reveal until recovery, 8.2), owner not asked replay; `round.played` untouched (public `submittedBy` keeps author, reveal loses card). As `greenCardId`: replace with next `greenDeck` card (`NOT_PLAYABLE` `no_replacement` if empty), bump `changedAtVersion`. Minimum guard uses post-removal `totals` as 9.1 (all registry cards of kind, any zone incl. piles/hands/discards/current round) vs `meetsMinimums` (9.2). Bump `round.changedAtVersion` when a round zone touched (revealed submission/current green; hand/pile/pool not). Guard 9: `NOT_FOUND` (unshown/unknown, no detail), `NOT_PLAYABLE` `below_minimum` (post-removal totals at seated count; not LOBBY/no target), `NOT_PLAYABLE` `no_replacement`. Not round command. Events `CardRemoved{cardId,kind}`, then settle (`RoundVoided`,`RoundOpened`). `history`/`RoundSummary` ids/votes unchanged (LLD 2 tolerates missing). **Known limitation (M2/M4 revisit):** recycled history card now in unrevealed SUBMITTING play answers `NOT_FOUND`; same id elsewhere accepted/`NOT_PLAYABLE` -> host learns it is played (never by whom); accepted v1.
 
@@ -544,16 +541,16 @@ meetsMinimums(totals, n, t): boolean   // totals.red >= rMin(n) && totals.green 
 ### 9.3 Per-player write counts at `startGame`
 
 ```ts
-interface Existing { red: number; green: number }       // pool sizes at startGame (imported cards)
+interface Existing { red: number; green: number }       // pool sizes at startGame (fixture-only: no command creates a pre-populated registry)
 function writeCounts(n: number, t: number, existing: Existing, override: {red:number; green:number} | null,
                      greenFromPack: boolean)          // pack supplies every green
   : { red: number; green: number } | "unmet" | "invalid"
 ```
 - `greenFromPack`: green result 0; override green range-checked but unwritten; green minimum never constrains override.
-- No imported (`existing={0,0}`): `override` null else `"invalid"` (`startGame` `INVALID_ARGUMENT`); pack `{red:10,green:0}` (no pack legacy `{red:10,green:t}`).
-- Imported no override: `{red:ceil(max(0,rMin(n)-existing.red)/n), green:greenFromPack?0:ceil(max(0,gMin(n,t)-existing.green)/n)}`; red<=new-deck count.
-- Imported+override: accept iff `0<=red<=10`, `0<=green<=t`, `existing.red+n*red>=rMin(n)` (and no pack `existing.green+n*green>=gMin(n,t)`), else `"unmet"` (`NOT_PLAYABLE` `minimums`; out-of-range also unmet); result `{red:override.red, green:greenFromPack?0:override.green}`.
-- 150 reserve never `existing`; check at `startGame`, not `updateSettings`; built paths pass `greenFromPack:true` (`false` pre-5.11, unit-pinned for M10).
+- No existing cards (`existing={0,0}`, the only production case): `override` null else `"invalid"` (`startGame` `INVALID_ARGUMENT`); pack `{red:10,green:0}` (no pack legacy `{red:10,green:t}`).
+- Existing cards, no override (unused by any command; fixture-proven, compat-kept): `{red:ceil(max(0,rMin(n)-existing.red)/n), green:greenFromPack?0:ceil(max(0,gMin(n,t)-existing.green)/n)}`; red<=new-deck count.
+- Existing cards+override (unused by any command; `settings.writeCountsOverride` is compat-pinned and fixture-proven): accept iff `0<=red<=10`, `0<=green<=t`, `existing.red+n*red>=rMin(n)` (and no pack `existing.green+n*green>=gMin(n,t)`), else `"unmet"` (`NOT_PLAYABLE` `minimums`; out-of-range also unmet); result `{red:override.red, green:greenFromPack?0:override.green}`.
+- 150 reserve never `existing`; check at `startGame`, not `updateSettings`; built paths pass `greenFromPack:true` (`false` pre-5.11, unit-pinned for compat).
 
 `defaultSettings().variants.pitch=true`; `writeIn`/`redraw`/`peoplesChoice` off. `updateSettings` accepts `variants.pitch:false` in LOBBY (`WRONG_PHASE` after). Test `DEFAULT_SETTINGS` keeps all off; real `createGame` tests on-by-default. Proven `test/lobby.test.ts`, `test/round-commands.test.ts`. Old-default games keep `pitch:false`. Pack = `settings.pack` at `startGame` (family fallback); `createGame` defaults `family`; `updateSettings` LOBBY only.
 
@@ -583,9 +580,9 @@ Counts pending writers' obligations so simultaneous joiners don't each cover the
 
 Example (pack, new deck, n=4, T=8): 40 written red + 150 reserve = 190 red, green 119 (configured `{10,0}`). Fifth joins: `R_min(5)=45`,`G_min(5)=40` covered -> 10/0. Sixth while fifth writing: red 200/green 119; `R_min(6)=54`,`G_min(6)=48` -> 10/0.
 
-**With pack.** New-deck late joiner writes configured 10 red/0 green (pack green covers `G_min`, reserve covers `R_min`; `totals` counts reserve, 9.1). Only reused/imported deck can raise red; reused `{0,0}` may need `{0,0}` -> empty `saveDraft`/`finishWriting`. `test/packs.test.ts` pins 10/0 both phases.
+**With pack.** New-deck late joiner writes configured 10 red/0 green (pack green covers `G_min`, reserve covers `R_min`; `totals` counts reserve, 9.1). Only a reused deck (fixture-only; no command creates one) can raise red; reused `{0,0}` may need `{0,0}` -> empty `saveDraft`/`finishWriting`. `test/packs.test.ts` pins 10/0 both phases.
 
-`lateJoinerRequirement(game,nAfterJoin)` in `rules/playability.ts`; `writeCounts`/`target` read 0 if never started; `join` passes `seated+1`. X7 proved for new-deck joins. **Not proven:** pending writer leaving after later joiner sized against them can leave later joiner's `writeTarget` short on reused deck (new deck 10/0 slack; churn no counterexample); `checkPlayable` would catch; no scenario reuses deck before M10 (`importDeck`). Pack reserve alone exceeds `rMin(n)` all legal n -> requirement always configured red; only pack-less/imported can raise red.
+`lateJoinerRequirement(game,nAfterJoin)` in `rules/playability.ts`; `writeCounts`/`target` read 0 if never started; `join` passes `seated+1`. X7 proved for new-deck joins. **Not proven:** pending writer leaving after later joiner sized against them can leave later joiner's `writeTarget` short on a reused deck (new deck 10/0 slack; churn no counterexample); `checkPlayable` would catch; no command creates a reused deck (the deck-import seam is retired; reuse is fixture-proven only). Pack reserve alone exceeds `rMin(n)` all legal n -> requirement always configured red; only fixture-only pack-less/reused decks can raise red.
 
 Removals (E17): hands return red deck, green piles green deck -> totals unchanged while n shrinks; minimums easier. Example: 5-player loses player -> n=4, red 50 vs `R_min(4)=36`.
 
@@ -607,7 +604,7 @@ Removals (E17): hands return red deck, green piles green deck -> totals unchange
 
 ## 11. Domain events
 
-Events: ids, counts, enum kinds only; never card text, names, pitches, drafts (N2, HLD 3.4). EventDoc: `{version,at,commandType,events:DomainEvent[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`importDeck`/`writeIn` (`Accepted.redactEnvelope`, C-EV); one doc per `aggregateChanged` command; `events` may be `[]` (7.1).
+Events: ids, counts, enum kinds only; never card text, names, pitches, drafts (N2, HLD 3.4). EventDoc: `{version,at,commandType,events:DomainEvent[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`writeIn` (`Accepted.redactEnvelope`, C-EV); one doc per `aggregateChanged` command; `events` may be `[]` (7.1).
 
 ```ts
 type DomainEvent =
@@ -616,7 +613,6 @@ type DomainEvent =
   | { t: "PlayerJoined"; playerId: PlayerId }
   | { t: "PlayerLeft"; playerId: PlayerId }
   | { t: "PlayerRemoved"; playerId: PlayerId }
-  | { t: "DeckImported"; red: number; green: number }
   | { t: "WritingStarted"; target: number; writeCounts: { red: number; green: number } }
   | { t: "PlayerFinishedWriting"; playerId: PlayerId }
   | { t: "PlayStarted"; playerIds: PlayerId[]; firstJudgeId: PlayerId }
@@ -636,9 +632,9 @@ type DomainEvent =
   | { t: "PausedChanged"; paused: boolean };
 ```
 
-HLD events kept: `PlayerJoined`, `PlayerRemoved`, `WritingStarted`, `PlayerFinishedWriting`, `RoundOpened{judge}`, `SubmissionConfirmed{playerId}`, `SubmissionsClosed`, `WinnerPicked`, `JudgeChanged`, `GameFinished`, `GameEnded`, `PausedChanged`. Additions: `GameCreated`, `SettingsUpdated`, `PlayerLeft` (voluntary), `DeckImported`, `PlayStarted`, `PlayerActivated`, `HandRedrawn`, `RoundVoided`, `VoteCast`, `CardRemoved`, `GameDeleted`.
+HLD events kept: `PlayerJoined`, `PlayerRemoved`, `WritingStarted`, `PlayerFinishedWriting`, `RoundOpened{judge}`, `SubmissionConfirmed{playerId}`, `SubmissionsClosed`, `WinnerPicked`, `JudgeChanged`, `GameFinished`, `GameEnded`, `PausedChanged`. Additions: `GameCreated`, `SettingsUpdated`, `PlayerLeft` (voluntary), `PlayStarted`, `PlayerActivated`, `HandRedrawn`, `RoundVoided`, `VoteCast`, `CardRemoved`, `GameDeleted`.
 
-Order deterministic (7.2). `SubmissionConfirmed` public (who, not what; V3); log client-denied. No event/EventDoc (`writeIn` `commandType:"confirmSubmission"`)/outbox/`RoundRecord` marks write-in (K-A); only server-only `powerUsage`/`Submission.writeIn`. Catalog == `DomainEvent` union (tested). Unemitted: `DeckImported` (M10), `HandRedrawn`, `VoteCast` (M8); `GameDeleted` emitted by `deleteGame`; `writeIn` (M8) reuses `SubmissionConfirmed`. Engine has no `EventDoc` builder: hands Store `events`/`seed`/`redactEnvelope`; Store assembles (LLD 3 2.3). `redactEnvelope` true only `finishWriting` (`importDeck`/`writeIn` M10/M8); `events:[]` for `markReminded`, count-only `saveDraft`, `setTableTalk` (always bumps/writes EventDoc; 23 tags); no-count-change `saveDraft` `aggregateChanged:false`, no doc. N2: per-tag field whitelist + text scan. E9: no event pairs card+player; exception `CardRemoved{cardId,kind}` in JUDGING names already-revealed ownerless card (no player field); leak in view diff (open question 20).
+Order deterministic (7.2). `SubmissionConfirmed` public (who, not what; V3); log client-denied. No event/EventDoc (`writeIn` `commandType:"confirmSubmission"`)/outbox/`RoundRecord` marks write-in (K-A); only server-only `powerUsage`/`Submission.writeIn`. Catalog == `DomainEvent` union (tested). Unemitted: `HandRedrawn`, `VoteCast` (M8); `GameDeleted` emitted by `deleteGame`; `writeIn` (M8) reuses `SubmissionConfirmed`. Engine has no `EventDoc` builder: hands Store `events`/`seed`/`redactEnvelope`; Store assembles (LLD 3 2.3). `redactEnvelope` true only `finishWriting` (`writeIn` M8); `events:[]` for `markReminded`, count-only `saveDraft`, `setTableTalk` (always bumps/writes EventDoc; 22 tags); no-count-change `saveDraft` `aggregateChanged:false`, no doc. N2: per-tag field whitelist + text scan. E9: no event pairs card+player; exception `CardRemoved{cardId,kind}` in JUDGING names already-revealed ownerless card (no player field); leak in view diff (open question 20).
 
 ### 11.1 Events that drive notifications (HLD 3.8)
 
@@ -671,16 +667,16 @@ declare function check(text: string, kind: TextKind, mode: "on" | "off"): CheckR
 - **Profanity (`on` only).** Deterministic, local (M4). `wordlist.ts`: `TERMS` (`{term,match:"word"|"substring"}`), `ALLOW`. `normalize(text)`: (1) NFKC, NFD, strip combining marks; (2) lowercase, strip zero-width/soft-hyphen; (3) confusable fold: Cyrillic/Greek/full-width lookalikes to Latin (`а->a`,`е->e`,`о->o`,`ρ->p`, etc.); (4) leet fold `0->o,1->i,3->e,4->a,5->s,7->t,@->a,$->s,!->i,|->i,+->t` only next to a letter ("2024"/"100%" untouched); (5) collapse >=3 identical letters to 2, also test collapsed-to-1 ("fuuuuck").
   Matching: (a) token pass: split non-letters, token == `word` entry (never "Scunthorpe"/"class"/"assassin"); (b) token substring pass for `substring` entries (long unambiguous 5+ letters); (c) squash pass: remove non-letters, only 5+ `substring` entries ("f.u.c.k","s p a c e d"). `ALLOW` token skipped all passes. Names checked whole and per token.
 - **Result/reason.** Failure `PROFANITY`; Engine maps to `CONTENT_REJECTED` with `detail`=reason. Matched word never returned/logged (M3; client renders per reason code, "this word isn't allowed in this game" for `PROFANITY`).
-- **Invocation (M1).** Guard 8; four entry points: `createGame` (host name, new mode), `join` (name), `saveDraft` (all texts every call; blank `EMPTY`), `confirmSubmission` (pitch; blank=none). Later `writeIn` (text+pitch, M8), `importDeck` (all, M10). Not re-run `finishWriting` (validated at save, M2). Uses `game.settings.profanity` at command time; `updateSettings` never rewrites cards.
+- **Invocation (M1).** Guard 8; four entry points: `createGame` (host name, new mode), `join` (name), `saveDraft` (all texts every call: red, green and the effective shared list, submitted or preserved, in order; blank `EMPTY`), `confirmSubmission` (pitch; blank=none). Later `writeIn` (text+pitch, M8). Not re-run `finishWriting` (validated at save, M2). Uses `game.settings.profanity` at command time; `updateSettings` never rewrites cards.
 - **Implementation.** `normalize` fixed point. `check` matches three folds (leet; no leet so "!" separator; leet with <=3 edge symbols trimmed) each plus letter-runs-to-one ("zorrblat","z0rbl@7!","zorblat!"). Optional list arg (default placeholder fake tokens). `moderation/` imports only itself + `@dc/contracts` (`TEXT_LIMITS`); exported `checkText`. Terms collapsed like text ("bas" from "bass" can match "bas", accepted cost). Fixed-point cap `16+2*length`. `INVALID_CHARS`: control chars, soft hyphen, U+061C, U+180E, U+200B–U+200F, U+202A–U+202E, U+2060–U+2064, U+2066–U+206F, U+FEFF, U+FFF9–U+FFFB, tag block U+E0000–U+E007F, lone surrogates.
 - **Wordlist.** Checked-in TS constant; content unspecified (open question 11).
 - Cleaned `text` stored in `Game.cards`/`Player.name`; `NAME_TAKEN` key `nameKey(name)` = `normalize` of cleaned name with whitespace removed first ("a 1"=="a1"). Leet fold gives digit/symbol-for-letter collisions ("Team A"/"Team 4", "Ann3"/"Anne"): deliberate impersonation protection, test-pinned.
 
-## 13. Deck Library seam (D1 to D3)
+## 13. Deck Library (D1 to D3)
 
-**Built-in packs are not the library.** Family/adult packs are in-repo content behind `getPack`/`PACK_IDS` (2.1), chosen in LOBBY (`settings.pack`, default `family`), frozen at start; `startGame` materialises red reserve + green deck as ordinary authorless cards. M10 saved decks are host-owned written-only user content (no green/reserve); `importDeck` is the single reserved entry, unreachable via `command`; packs create no `DeckDoc`, `hosts/{uid}/decks` row or callable (HLD 3.11). No new selector: `totals` counts all registry cards incl. reserve. `PACK_VERSION` 2: family 150 red/119 green, adult 210/158 (39 extras). Source headers rule no near-synonym greens; `content.test.ts` V9 guards curated `legal` keyword family (<=1 matching green, all named) with planted-pair self-test; other clusters unguarded.
+**Built-in packs are not the library.** Family/adult packs are in-repo content behind `getPack`/`PACK_IDS` (2.1), chosen in LOBBY (`settings.pack`, default `family`), frozen at start; `startGame` materialises red reserve + green deck as ordinary authorless cards. Saved decks are host-owned written-only user content (no green/reserve); packs create no `DeckDoc`, `hosts/{uid}/decks` row or callable (HLD 3.11). No new selector: `totals` counts all registry cards incl. reserve. `PACK_VERSION` 2: family 150 red/119 green, adult 210/158 (39 extras). Source headers rule no near-synonym greens; `content.test.ts` V9 guards curated `legal` keyword family (<=1 matching green, all named) with planted-pair self-test; other clusters unguarded.
 
-[LLD 8](./08-deck-library.md) designs the library and replaces this seam: shared cards arrive in the player's draft, and `importDeck` is retired in M10 step 10.2 (LLD 8 section 5.3). Until then the command is declared, with no handler or caller.
+[LLD 8](./08-deck-library.md) designs the library: shared cards arrive in the player's draft (`Draft.shared?`, 5.1) and are pooled at `finishWriting` (5.2); there is no deck-import command or event.
 
 ## 14. Selectors exposed to the Projector (LLD 2) and the app
 
@@ -699,10 +695,9 @@ cardsStillToWrite(g, playerId): { red: number; green: number }
 playabilityReport(g): { n; target; totals; rMin; gMin; meets: boolean }
 awards(g): { peoplesChoice: PlayerId[]; podium: { rank: 1|2|3; round: number; cardId: CardId; playerId: PlayerId; votes: number }[] } | null
 votesFor(g, round, cardId): number
-exportPools(g): { red: string[]; green: string[] }
 ```
 
-Engine doesn't decide visibility (LLD 2); guarantees no authorship in `Game` (E8) and `RoundRecord` as sole resolved-text source. `pauseReason` (via `./selectors`, `src/index.test.ts`) gives counts behind `paused` (Projector base reads for view `pause`). `settings.pack` carried by Projector base. `selectors.ts`/`rules/awards.ts` hold them; all exported except `exportPools` (M10). Every selector total (unknown card `""`, unknown player `[]`/`null`/0) and returns copies. `effectiveTarget = target ?? settings.targetOverride ?? defaultTarget(seated)`. `waitingOn` is settled field (4.2). `expectedSubmitters` = active roster minus judge; `submittedBy` confirm order. `revealList` `[]` unless JUDGING. `ownSubmission` only viewer-keyed read. `submissionOwner`/`shownToTable` server-only (E9 pairing hidden until `WinnerPicked`; `removeCard` prerequisite). `awards` null variant off; on no votes `{peoplesChoice:[],podium:[]}`; People's Choice co-winners seat order; podium top 3 votes/round/`history` order, rank by position (8.8). `votesFor`/`awards` fixture-proven only (no `castVote` before M8; open question 8 tie-breaks this LLD's). M2 uses these.
+Engine doesn't decide visibility (LLD 2); guarantees no authorship in `Game` (E8) and `RoundRecord` as sole resolved-text source. `pauseReason` (via `./selectors`, `src/index.test.ts`) gives counts behind `paused` (Projector base reads for view `pause`). `settings.pack` carried by Projector base. `selectors.ts`/`rules/awards.ts` hold them; all exported. Every selector total (unknown card `""`, unknown player `[]`/`null`/0) and returns copies. `effectiveTarget = target ?? settings.targetOverride ?? defaultTarget(seated)`. `waitingOn` is settled field (4.2). `expectedSubmitters` = active roster minus judge; `submittedBy` confirm order. `revealList` `[]` unless JUDGING. `ownSubmission` only viewer-keyed read. `submissionOwner`/`shownToTable` server-only (E9 pairing hidden until `WinnerPicked`; `removeCard` prerequisite). `awards` null variant off; on no votes `{peoplesChoice:[],podium:[]}`; People's Choice co-winners seat order; podium top 3 votes/round/`history` order, rank by position (8.8). `votesFor`/`awards` fixture-proven only (no `castVote` before M8; open question 8 tie-breaks this LLD's). M2 uses these.
 
 Write-in rule (K-A): `Player.powerUsage`/`Submission.writeIn` server-only; Projector exposes `powerUsage` (and "you used your write-in") only in owner's view, never others/spectators/reveal/history/round docs/feed.
 
@@ -716,7 +711,7 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 - `enumerators` (`legal.ts`; `removeCard` from 8.6 in `support/removal.ts`) + `exemptions` (`createGame`); meta-test requires each. X2–X5/G1 run fixture + real registry; `Step` carries `drafts`/`actor` (E3/E5/E8 oracle).
 - Drivers: legal whole games; churn (joins/leaves/removals, late joiners, recovery, `removeCard`, `endGame`).
 - `checkAll` append-only checkers: `checkSerializable`, `checkVersion`, `checkUnchangedWhenNotAggregate`, `checkConservation`, `checkHands`, `checkAggregateChanged`, `checkNoAuthorship`, `checkOwnerHidden`, `checkRevealOrder`, `checkJudges` (independent rotation), `checkRoundMoves`, `checkTopUp`, `checkPlayable`, `checkScoring`, `checkFinished`, `checkEviction`, `checkLateJoin`, `checkWaiting`, `checkRemoveCard`, `checkTalk`; `deepFreeze` every `decide` input (X4).
-- `legalCommands` independently enumerates accepted commands with payloads (all accepted, G1); `junkCommands` illegal typed + arbitrary JSON (X1). `arbScenario` (`n:3..10`, target, variants, profanity, importDeck, `steps<=400`; legal/junk/membership steps) drives `runScenario` (per-step seed, `draftChanges`, `RoundRecord`s, `checkAll` every step, observe-only `afterStep` hook).
+- `legalCommands` independently enumerates accepted commands with payloads (all accepted, G1), including `saveDraft` with shared cards, a preserved-shared old-client save and a clearing `[]`; `junkCommands` illegal typed + arbitrary JSON (X1). `arbScenario` (`n:3..10`, target, variants, profanity, `steps<=400`; legal/junk/membership steps) drives `runScenario` (per-step seed, `draftChanges`, `RoundRecord`s, `checkAll` every step, observe-only `afterStep` hook).
 - Global: `checkConservation` (E5), `checkHands` (E6), `checkGreenSufficiency` (E7), `checkNoAuthorship` (E8), `checkRound` (E9–E14), `checkVariants` (E16), `checkMembership` (E17/E18), `checkVersion` (E3), `checkSerializable` (X2).
 
 ### 15.2 Matrix
@@ -727,10 +722,10 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 | **E2** atomic | accepted state+events+side docs; rejection none | P-E2: no partial; events unless `!aggregateChanged` or `markReminded`/`setTableTalk`/count-only `saveDraft` |
 | **E3** version +1 | text-only `saveDraft` same version; count change +1 | P-E3: delta == `aggregateChanged?1:0`; contiguous; event-doc == aggregate |
 | **E4** idempotency | same input twice deep-equal; ledger LLD 3 | P-X3 repeat purity; no Engine ledger property |
-| **E5** conservation | zone moves (deal/submit/resolve/redraw/reshuffle/evict/`removeCard`/abort); pack seeding | P-E5: zones duplicate-free == `keys(cards)`; key delta documented; per-kind deltas; pack all checkers |
+| **E5** conservation | zone moves (deal/submit/resolve/redraw/reshuffle/evict/`removeCard`/abort); pack seeding; `finishWriting` mints shared reds after written, skipping red registry `cardKey` matches | P-E5: zones duplicate-free == `keys(cards)`; key delta documented; per-kind deltas; pack all checkers |
 | **E6** hands <= 7, top-up | initial/post-resolve 7; reshuffle; redraw; reserve-before-discard | P-E6: hands <= 7; post-`pickWinner` 7 |
-| **E7** green sufficiency, minimums | imported below minimum; late-join requirement; min-deck win; pack covers `G_min`; no-repeat envelope | P-E7: `greenDeck>=1` when opening; `meetsMinimums` with late-join; `startGame` iff formulas |
-| **E8** no authorship | no draft/player link; non-sequential ids; no `drafts`; pack no origin/inert setting | P-E8: no card/writer link pre-resolution; pool order independent of finishing order; envelope redaction (no `seed`/`actorPlayerId`, `mintId` non-replayable); K-A write-in indistinguishable (`powerUsage` owner-only); pack no origin; anonymity |
+| **E7** green sufficiency, minimums | fixture deck below minimum; late-join requirement; min-deck win; pack covers `G_min`; no-repeat envelope | P-E7: `greenDeck>=1` when opening; `meetsMinimums` with late-join; `startGame` iff formulas |
+| **E8** no authorship | no draft/player link; non-sequential ids; no `drafts`; pack no origin/inert setting; shared cards carry no marker and no event/player/draft link | P-E8: no card/writer link pre-resolution; pool order independent of finishing order; envelope redaction (no `seed`/`actorPlayerId`, `mintId` non-replayable); K-A write-in indistinguishable (`powerUsage` owner-only); pack no origin; shared cards leave no author link; anonymity |
 | **E9** owner hidden | owners only `submissions`; no cardId/playerId event pair pre-`WinnerPicked` | P-E9: submit/close events no `cardId`; `revealList` no playerId (V3 LLD 2) |
 | **E10** revealOrder fixed | set at close; `passJudging` drops only new judge entry (order; write-in->`redDiscard`) | P-E10: later same-round state subsequence; set == submission cards |
 | **E11** judge only picks revealed, only JUDGING | SUBMITTING `WRONG_PHASE`; bad id `NOT_FOUND`; non-judge `NOT_AUTHORIZED` | P-E11: outside `revealOrder` rejected; inside accepted by judge |
@@ -741,7 +736,7 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 | **E16** variants | write-in/redraw once/disabled `VARIANT_UNAVAILABLE`; own-card `NOT_AUTHORIZED`; vote replace; scoring vote-independent | P-E16: `powerUsage` false->true; scoring vote-independent; no own-card vote |
 | **E17** removal | judge/player/score-pile/writer/paused/host-self removals; `departure`; last submitter `allIn`; `endGame` write-in; removeCard counts piles | P-E17: evicted zones empty, in decks; no departed `waitingOn`; judge active/paused-null; conservation |
 | **E18** late join | writing no cards; ready until `RoundOpened`; activation 7/0; recovery sits out | P-E18: writing/ready no cards/submission; activation boundary/`PlayStarted`/recovery; score 0 |
-| **M1** server-side at write | `check` at four entry points (12); writeIn/importDeck M8/M10; modes | P-M1: `check(on)` reject -> all entry points reject; none accepts rejected |
+| **M1** server-side at write | `check` at four entry points (12); `saveDraft` red, green and shared; writeIn M8; modes | P-M1: `check(on)` reject -> all entry points reject; none accepts rejected |
 | **M2** mode affects future writes only | mid-game `profanity` leaves cards; later `writeIn` follows mode | P-M2: `updateSettings{profanity}` leaves `cards` |
 | **M3** reason | each reason crafted; matched word absent | P-M3: rejection JSON no input substring beyond enum |
 | **M4** deterministic, local | repeated `check` equal; `moderation/` imports only itself | P-M4: pure/total full Unicode; fold idempotent; variants caught; `ALLOW` passes |
@@ -751,7 +746,7 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 | **X4** no mutation | deepFreeze inputs | P-X4: frozen runs, no `TypeError` |
 | **X5** `now`-independence | different `now` runs | P-X5: equal after zeroing five timestamps |
 | **X6** red supply never short | min-deck N=3/10 all-variant games; pack reserve before discard; no-repeat envelope 3/T8..6/T6, 7/T5 final-only repeats, 8–10/T4 tail | P-X6: `draw` never short for valid minimums + late-join requirement |
-| **X7** late-join sufficiency | examples 9.4 | P-X7: after pending writers finish `meetsMinimums` holds |
+| **X7** late-join sufficiency | examples 9.4; shared entries leave write counts/targets and late-join requirement unchanged | P-X7: after pending writers finish `meetsMinimums` holds |
 | **X8** waiting fields | episode/gen on start/open/close/judge/void/un-pause not submit/finish; WRITING `waitingOn`; late joiner clock untouched, leaves finish; late joiner saveDraft; stale-gen no-op; null `reminderDueAt` inactive | P-X8: `waitingOn` == independent; `reminderDueAt` null iff episode null; offset 24 h at start, always >=24 h; accepted `markReminded` sets `now+24 h`, leaves waiting; gen non-decreasing, changes iff episode starts |
 | **X9** caps | `totalJoins=50` `join_cap`; 50 LOBBY cycles refused; votes 1500 `vote_cap`, replace accepted | P-X9: `totalJoins` monotonic == accepted joins; `votes.length<=MAX_VOTES` |
 | **X10** removeCard reach | shown greens/discard red accepted; deck/hand/unrevealed `NOT_FOUND`; below-minimum `NOT_PLAYABLE`; variants replace | P-X10: accepted iff `shownToTable`+guard; unshown == unknown-id rejection |
@@ -760,17 +755,17 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 **Coverage over real `REGISTRY`.** Every registered command has enumerator/exemption + junk rows; X1–X5, G1, global checkers cover all.
 
 - **Lobby**: E1 five commands; E7 formulas vs independent; X9 caps/monotonic; `createGame` exemption.
-- **Writing**: E1 start/draft/finish; E3 saveDraft; E5 zones/creation; E6 top-up; E7 start; E8 ids/redaction/spread/no `Game.drafts`; slot 1/first judge; scripted phases.
+- **Writing**: E1 start/draft/finish; E3 saveDraft (shared-only no aggregate change); E5 zones/creation (shared mint/skip); E6 top-up; E7 start; E8 ids/redaction/spread/no `Game.drafts`, shared leave no author link; shared guard 7 cap/duplicate `cardKey`, guard 8 red-then-green-then-shared moderation, absent-preserve, `[]` clear, shuffle with written reds ahead of the reserve; slot 1/first judge; scripted phases.
 - **Rounds**: E1 round commands; E5 zones/whole games; E6 top-up; E7 PLAYING; E10; E11 property; E12 rotation; E13/E14; E15 reachable; X6; scripted win + churn.
 - **Membership/stalls**: E1 passJudging/endGame/membership; E10 pass; E12 stalls/paused judge; E15 endGame; E17 units+churn property; E18; X7; slots 3/3a/4 + pause cancel.
 - **Waiting**: E1 markReminded/no-ops; 24 h advance; X8 real commands; P-X8 churn+clock; same-key void-reopen hand-built only.
 - **Moderation/removeCard**: V1/V2; M1–M4; pitch; saveDraft texts; nameKey; M2; removeCard guards/reach/zones/minimums/conservation.
-- **Events/selectors**: catalog 23 tags (3 emitter-less); ordered events; EventDoc/redaction; N2 scan; E9 churn; selectors 14, revealList V3, awards fixtures; exports.
+- **Events/selectors**: catalog 22 tags (2 emitter-less); ordered events; EventDoc/redaction; N2 scan; E9 churn; selectors 14, revealList V3, awards fixtures; exports.
 - **`deleteGame`**: D1–D5; cascade/job/stuck line LLD 3 10.3, callable/ID12 LLD 4.
 - **Built-in packs**: reserve zone/order/shuffle; mint counts/sorted/no rng; writeCounts 10/0; all checkers; no-repeat envelope (3/T8 65/180, 4/T8 115/190, 5/T7 159/200, 6/T6 197/210, 7/T5 final-only repeats, 10/T4 tail); determinism; settings.pack; aggregate 25,499/33,288 bytes.
 - **Table talk**: eight-id catalog; strict payload; guard ladder/errors; `ALREADY_TALKED` once/epoch (property); clear paths; no talk in history/record/doc/events; `checkTalk`.
 
-**Not covered by Engine suites.** E4 idempotency/CAS, stored `EventDoc`, `Reminder` outbox, Store `draftChanges`: LLD 3. Sweep/recipients/`JudgeChanged`: LLD 6. Client `markReminded`: LLD 5 (API4). Auth deletion: LLD 4. Null `judgeId`/removed history card projection: LLD 2. Open: `writeIn`/`redraw`/`castVote`/E16/X6 heavy redraw/E15 vote accept/vote awards/write-in moderation = M8 (write-in branches of `reassignJudge`/`evictPlayer`/`abortRound` fixture-only); `importDeck` (moderation/redaction/`DeckImported`/`exportPools`/reuse) = M10; real wordlist = M8. Talk on devices/i18n not proven.
+**Not covered by Engine suites.** E4 idempotency/CAS, stored `EventDoc`, `Reminder` outbox, Store `draftChanges`: LLD 3. Sweep/recipients/`JudgeChanged`: LLD 6. Client `markReminded`: LLD 5 (API4). Auth deletion: LLD 4. Null `judgeId`/removed history card projection: LLD 2. Open: `writeIn`/`redraw`/`castVote`/E16/X6 heavy redraw/E15 vote accept/vote awards/write-in moderation = M8 (write-in branches of `reassignJudge`/`evictPlayer`/`abortRound` fixture-only); `settings.writeCountsOverride` and the pre-populated-registry branches of 9.3 are unreachable by any command and fixture-proven only (compat-pinned); real wordlist = M8. Talk on devices/i18n not proven.
 
 Extra scripted unit scenarios: 3-player win; stalled judge/void; exhausted-deck redraw; paused recovery; tie awards; stale `passJudging`.
 
@@ -791,7 +786,7 @@ Extra scripted unit scenarios: 3-player win; stalled judge/void; exhausted-deck 
 13. **`updateSettings` phase:** `profanity` only allowed WRITING/PLAYING.
 14. **Name uniqueness:** departed names freed (unique among seated).
 15. **Id/uid conventions:** app mints `PlayerId`; seat uid `seat:{gameId}:{playerId}`; `createGame` takes `gameId`/`roomCode`/`hostPlayerId`; LLD 4/3 confirm.
-16. **Event docs/versions (decided):** `aggregateChanged:true` writes `events/{version}` (possibly `events:[]`), contiguous, no gaps (LLD 3 2.3/5.5); Engine half proven (`test/events.test.ts`), stored doc/omission LLD 3; `finishWriting`/`importDeck`/`writeIn` omit `seed`/`actorPlayerId`.
+16. **Event docs/versions (decided):** `aggregateChanged:true` writes `events/{version}` (possibly `events:[]`), contiguous, no gaps (LLD 3 2.3/5.5); Engine half proven (`test/events.test.ts`), stored doc/omission LLD 3; `finishWriting`/`writeIn` omit `seed`/`actorPlayerId`.
 17. **Leaver score pile (declared, U2):** returns to green deck; points leave with player (8.5 step 2).
 18. **Write-ins indistinguishable (K-A, decided):** recirculate via `redDiscard`; no event/EventDoc (`commandType:"confirmSubmission"`)/outbox/`RoundRecord`/history/other view marks write-in; `powerUsage` owner-only; residual familiar-text guessing.
 19. **Judge evicted while paused (decided):** no other active (paused only) -> `judgeId=null` until resume, then `nextJudge(active,judgeCursor)` + `JudgeChanged{from:null,reason:"resumed"}` (8.2 3a, 8.3); LLD 2 tolerates null, LLD 6 maps `resumed` like `left`; proven `test/stalls.test.ts`.

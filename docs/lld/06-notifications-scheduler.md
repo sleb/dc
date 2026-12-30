@@ -172,7 +172,7 @@ Source: LLD 1 §11.1, LLD 3 `NOTIFY_EVENTS` (`RoundOpened`, `SubmissionsClosed`,
 | `Reminder` | `event.waitingOn` roster `active`/`writing` ∩ live `waitingOn`; live `episode==event.episode`, `episodeGen` same | `reminder_write` (`writing`), `reminder_play` (non-judge), `reminder_judge` (judge) | HLD amended/U1 |
 | `RoundVoided` | none | | then `RoundOpened` |
 | `PlayerJoined`, `PlayerFinishedWriting`, `PlayerActivated`, `HandRedrawn`, `SubmissionConfirmed`, `VoteCast`, `SettingsUpdated`, `CardRemoved`, `PlayStarted` | none | | not in `NOTIFY_EVENTS`; late joiner in app; `writing` joins `waitingOn` without changing episode/others' `waitingSince` (LLD 1 4.2); PLAYING late joiner activates next `RoundOpened`; paused-recovery sits out |
-| `PlayerLeft`, `PlayerRemoved`, `GameCreated`, `GameDeleted`, `DeckImported` | none (removals cleanup §2.4) | | nobody newly waits |
+| `PlayerLeft`, `PlayerRemoved`, `GameCreated`, `GameDeleted` | none (removals cleanup §2.4) | | nobody newly waits |
 
 Transitions: writing start, round open, close, judge change (both), resume; spectators/unseated hosts never `pushSubs`/pushes (NT3).
 
@@ -248,7 +248,7 @@ export const topicFor = (gameId: GameId) => base64url(sha256(`dc-topic:${gameId}
 | `Urgency` | `high`: `turn`, `turn_after_result`, `judge`, `judge_now`, `judge_assigned`, `owe_card`, `resumed`; `normal`: rest | Android Doze wake |
 | Deep link | relative `/g/{gameId}`, no fragment | no rejoin secret (LLD 4 ID4) |
 
-Never in payload/log/`notifLog`: card text/ids, names, other `playerId`, uids, `roomCode`, tokens, winner/judge, scores. Outbox rows (C-EV, NT13): roster ids, phase, round, `waitingOn` ids only; **no `seed`, `actorPlayerId`, `commandType` or card id**; minting events (`PlayerFinishedWriting`, `DeckImported`, write-ins) never reach outbox.
+Never in payload/log/`notifLog`: card text/ids, names, other `playerId`, uids, `roomCode`, tokens, winner/judge, scores. Outbox rows (C-EV, NT13): roster ids, phase, round, `waitingOn` ids only; **no `seed`, `actorPlayerId`, `commandType` or card id**; minting events (`PlayerFinishedWriting`, write-ins) never reach outbox.
 
 ### 3.5 Copy (English only)
 
@@ -597,7 +597,7 @@ LLD 0 harness: unit `functions/src/notify/*.test.ts` (`bun test`); integration `
 
 ### 10.3 Anonymity tests (R1, N2)
 
-LLD 2 oracle (§11.2): LLD 1 legal commands, fixed-width sentinels (names/card texts/drafts), all variants, 3–10 players, churn; per accepted command run `buildOutbox`, `planVersion`/`planReminder`, `buildMessage`, capture `PushMessage`s. Check `JSON.stringify({data,webpush})` **minus `token`**: no card id/text/draft/name sentinel; no uid/`hostId`/`seat:`/`#k=`/token-like/room code/`playerId`; only allowed `data` keys; `title`/`body` a `COPY` entry; kind derivable from `project(game,viewer)` (write→WRITING+unfinished, resumed→`waitingOn`, judge_assigned→judge SUBMITTING, turn→non-judge `waitingOn` open, judge→judge JUDGING, result/turn_after_result→resolved history, game_over→FINISHED, game_ended→ENDED, reminder_write→unfinished). Outbox rows (incl. `finishWriting`/`importDeck`/write-ins): no `seed`/`actorPlayerId`/`commandType`/card-id, no author row (NT13). Mutants (winner in copy, `playerId` payload, actor in row) fail (LLD 2 §11.4).
+LLD 2 oracle (§11.2): LLD 1 legal commands, fixed-width sentinels (names/card texts/drafts), all variants, 3–10 players, churn; per accepted command run `buildOutbox`, `planVersion`/`planReminder`, `buildMessage`, capture `PushMessage`s. Check `JSON.stringify({data,webpush})` **minus `token`**: no card id/text/draft/name sentinel; no uid/`hostId`/`seat:`/`#k=`/token-like/room code/`playerId`; only allowed `data` keys; `title`/`body` a `COPY` entry; kind derivable from `project(game,viewer)` (write→WRITING+unfinished, resumed→`waitingOn`, judge_assigned→judge SUBMITTING, turn→non-judge `waitingOn` open, judge→judge JUDGING, result/turn_after_result→resolved history, game_over→FINISHED, game_ended→ENDED, reminder_write→unfinished). Outbox rows (incl. `finishWriting`/write-ins): no `seed`/`actorPlayerId`/`commandType`/card-id, no author row (NT13). Mutants (winner in copy, `playerId` payload, actor in row) fail (LLD 2 §11.4).
 
 ### 10.4 Manual device checklist (staging, before launch; repeated after any service-worker change)
 

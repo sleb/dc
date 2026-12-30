@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { TTL_GROUPS } from "./wait-indexes";
 
 // V3 (issue #15) and I1 to I3 (#32): the file `firebase deploy --only firestore` uploads is LLD 3 section 4: the four
-// composite indexes, the 17 field exemptions, no enabled single-field index (#82) and the six TTL
+// composite indexes, the 17 field exemptions, no enabled single-field index (#82) and the seven TTL
 // overrides, set equality in each case. The TTL group list
 // has one source (`TTL_GROUPS` in wait-indexes.ts, which is what waits for them) and one other copy, in
 // verify-staging.sh, which cannot import TypeScript: the last test here keeps the two from drifting apart. That every
@@ -65,6 +65,17 @@ test("I2c no fieldOverride enables a single-field index, and idem.gameId is abse
 test("V3 exactly one TTL fieldOverride per TTL group, set equality in both directions", async () => {
   const config = await readFile();
   expect(ttlOnly(config.fieldOverrides).map((o) => o.collectionGroup).sort()).toEqual([...TTL_GROUPS].sort());
+});
+
+test("V4 firestore.indexes.json declares the claims.expiresAt TTL override", async () => {
+  const config = await readFile();
+  const claims = (config.fieldOverrides ?? []).find((o) => o.collectionGroup === "claims" && o.fieldPath === "expiresAt");
+  expect(claims).toEqual({
+    collectionGroup: "claims",
+    fieldPath: "expiresAt",
+    ttl: true,
+    indexes: [{ order: "ASCENDING", queryScope: "COLLECTION" }],
+  });
 });
 
 test("V3 every TTL fieldOverride is expiresAt with ttl true and one ASCENDING COLLECTION index", async () => {
