@@ -5,8 +5,8 @@ import { seedTable } from "./support/seed";
 
 // LC2 (#209) and #233 lobby layout (LLD 7 sections 7.1a, 7.2, 7.4, 9.1 and 11.2), Pixel 390x844: the shared read-only chip
 // row, host-only roster, one editable copy of each host setting with one static pack chip, no standings band/header slot,
-// host Start inside the viewport at scroll 0, pack-chip geometry, seated "here" captions, no sideways scroll and
-// light/dark screenshots. Sticky confirm region and pack-chip `self-start` classes are owned by `Lobby.test.tsx`; chip
+// host Start inside the viewport at scroll 0, pack-chip geometry, seated "here" captions and no sideways scroll.
+// Sticky confirm region and pack-chip `self-start` classes are owned by `Lobby.test.tsx`; chip
 // wording by `Lobby.test.tsx`/`rounds.test.tsx`; lobby host/seat axe by `table-a11y`; the host Pitch off reaching seated
 // chips cross-device state is owned by the `join` journey. LC2 keeps its original title (#209); #233 is titled for its
 // actual outcome (host Start in viewport at scroll 0), since the sticky class assertion lives in `Lobby.test.tsx`.
@@ -81,8 +81,8 @@ async function expectPackChip(page: Page, expected: string, label: string): Prom
 }
 
 // LC2 and #233 share one seeded three-seat 390x844 lobby (Q3): LC2 asserts the chips, roster and seated chips, then
-// #233 asserts the same state's geometry, captions and screenshots in a test.step; no state is shared across tests.
-test("LC2 and #233 lobby at 390x844: settings once, host-only roster, seated chips, no standings, host Start in viewport, here captions, light/dark", async ({ page, device }, testInfo) => {
+// #233 asserts the same state's geometry and captions in a test.step; no state is shared across tests.
+test("LC2 and #233 lobby at 390x844: settings once, host-only roster, seated chips, no standings, host Start in viewport, here captions", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   const table = await seedTable(page, device, { seats: 3, open: "all", prepare: (p) => p.setViewportSize(PHONE) });
@@ -177,19 +177,5 @@ test("LC2 and #233 lobby at 390x844: settings once, host-only roster, seated chi
       expect(seatRead.scrollY, `seat scroll ${seatReport}`).toBe(0);
       expect(seatRead.sideways, `seat no sideways scroll ${seatReport}`).toBeLessThanOrEqual(0);
       expect(seatRead.captions, `seat here captions ${seatReport}`).toEqual(["here", "here", "here"]);
-
-      for (const [p, name] of [[page, "lobby-host"], [ana, "lobby-seat"]] as const) {
-        for (const scheme of ["light", "dark"] as const) {
-          await p.evaluate((theme) => {
-            document.documentElement.dataset["theme"] = theme;
-          }, scheme);
-          const path = testInfo.outputPath(`${name}-layout-${scheme}-390x844.png`);
-          await p.screenshot({ path });
-          await testInfo.attach(`${name} layout ${scheme} at 390x844`, { path, contentType: "image/png" });
-          await p.evaluate(() => {
-            delete document.documentElement.dataset["theme"];
-          });
-        }
-      }
   });
 });

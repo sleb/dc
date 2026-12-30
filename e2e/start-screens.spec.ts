@@ -1,12 +1,12 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, openHostConsole, signInAsHost } from "./support/game";
 
 // #259/#277 (LLD 7 sections 2.2, 7.2, 9.1, 11.2 and 11.3): Home, Past games and Host home at 390x844: the shared Games
-// switch, 44 px targets, keyboard order and visible focus, no sideways scroll and 390x844 light/dark screenshots for the
-// eye check (no pixel diff). The M6 pixel styling (ink borders, hard shadows, mono uppercase, gold current tab) is owned
-// by `startScreens.guard.test.ts` and `tokens.test.ts`, and the exact focus-ring rule by `styles/focus.test.ts`; axe on the
-// Home, Past games and Host home states (fresh, signed out/in, finished) is owned by the both-project `a11y` non-table walk.
+// switch, 44 px targets, keyboard order and visible focus, no sideways scroll. The M6 pixel styling (ink borders, hard
+// shadows, mono uppercase, gold current tab) is owned by `startScreens.guard.test.ts` and `tokens.test.ts`, and the exact
+// focus-ring rule by `styles/focus.test.ts`; axe on the Home, Past games and Host home states (fresh, signed out/in,
+// finished) is owned by the both-project `a11y` non-table walk.
 const PHONE = { width: 390, height: 844 };
 
 async function expectNoSidewaysScroll(page: Page, label: string): Promise<void> {
@@ -70,20 +70,6 @@ async function expectSwitch(page: Page, current: "live" | "past", label: string)
   }
 }
 
-async function attachScreenshots(page: Page, testInfo: TestInfo, name: string): Promise<void> {
-  for (const scheme of ["light", "dark"] as const) {
-    await page.evaluate((theme) => {
-      document.documentElement.dataset["theme"] = theme;
-    }, scheme);
-    const path = testInfo.outputPath(`${name}-${scheme}-390x844.png`);
-    await page.screenshot({ path });
-    await testInfo.attach(`${name} ${scheme} at 390x844`, { path, contentType: "image/png" });
-    await page.evaluate(() => {
-      delete document.documentElement.dataset["theme"];
-    });
-  }
-}
-
 test("#259 Home at 390x844: 44 px targets and focus order", async ({ page }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the start-screen checks pin 390x844");
   await page.setViewportSize(PHONE);
@@ -111,7 +97,6 @@ test("#259 Home at 390x844: 44 px targets and focus order", async ({ page }, tes
     expect(focused.outlineWidth, `Home focus ring width on ${focused.name}`).toBeGreaterThan(0);
   }
   expect(order, "Home keyboard order").toEqual(["Room code", "Your name", "Paste a link", "Host a game"]);
-  await attachScreenshots(page, testInfo, "home");
 });
 
 test("#259 Host home, Past games and Home switch at 390x844: create-first, filtered list, conditional Past games", async ({ page }, testInfo) => {
@@ -124,7 +109,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   await expect(page.getByRole("navigation", { name: "Games" })).toHaveCount(0);
   await expectTouchTargets(page, "host signed out");
   await expectNoSidewaysScroll(page, "host signed out");
-  await attachScreenshots(page, testInfo, "host-signed-out");
 
   await signInAsHost(page);
   await expect(page.getByRole("heading", { level: 1, name: "Your games" })).toBeVisible();
@@ -164,7 +148,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   expect(pastBox!.height, "Past games link height").toBeGreaterThanOrEqual(43.5);
   await expectTouchTargets(page, "host with finished game");
   await expectNoSidewaysScroll(page, "host with finished game");
-  await attachScreenshots(page, testInfo, "host-signed-in");
 
   await page.goto("/games");
   await expect(page.getByRole("heading", { level: 1, name: "Past games" })).toBeVisible();
@@ -176,7 +159,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   expect(rowText, "finished hosted row players").toContain("1 player");
   await expectTouchTargets(page, "past games");
   await expectNoSidewaysScroll(page, "past games");
-  await attachScreenshots(page, testInfo, "past-games");
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Deep Cuts" })).toBeVisible();
@@ -184,7 +166,6 @@ test("#259 Host home, Past games and Home switch at 390x844: create-first, filte
   await expect(page.locator('main[data-screen="home"] a[href^="/g/"]')).toHaveCount(0);
   await expectTouchTargets(page, "home with finished game known");
   await expectNoSidewaysScroll(page, "home with finished game known");
-  await attachScreenshots(page, testInfo, "home-finished");
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const order: string[] = [];

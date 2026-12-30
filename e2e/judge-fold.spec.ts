@@ -89,9 +89,9 @@ test("E1/E3/E4 at 390x844 with 6 seats and Pitch on, all 5 plays sit above the c
 
 // #239 (LLD 7 sections 7.4 and 11.2): at 390x844 with six seats and every play given an unbroken 140-character pitch, each
 // quote sits beside its card (a sibling <q><em> outside the radio, described by it), wraps within its column and stays
-// inside the viewport with no sideways scroll; at 320x844 the quote wraps under its card. Light/dark screenshots attach for
-// the eye check; axe on the judging screens (pitch quote markup included) is owned by table-a11y.
-test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit beside their cards and wrap under at 320x844", async ({ page, device }, testInfo) => {
+// inside the viewport with no sideways scroll; at 320x844 the quote wraps under its card. Axe on the judging screens
+// (pitch quote markup included) is owned by table-a11y.
+test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit beside their cards and wrap under at 320x844", async ({ page, device }) => {
   const { judge, others } = await reachJudging(page, device, 6, PHONE, () => UNBROKEN_PITCH);
   const measure = (p: Page, sel: string) => p.evaluate((s) => [...document.querySelectorAll<HTMLElement>(s)].map((card) => {
     const row = card.parentElement!;
@@ -151,15 +151,6 @@ test("E7 at 390x844 with 5 plays of unbroken 140-character pitches, quotes sit b
     expect(row.card.top, `${i} waiting card shares row band`).toBeLessThan(row.quote!.bottom);
   }
   expect(waitRows[0]!.scrollWidth, "no sideways scroll on judgingWait").toBeLessThanOrEqual(waitRows[0]!.innerWidth);
-
-  await judge.emulateMedia({ reducedMotion: "reduce" });
-  for (const scheme of ["light", "dark"] as const) {
-    await judge.evaluate((theme) => { document.documentElement.dataset["theme"] = theme; }, scheme);
-    const shot = testInfo.outputPath(`pitch quote ${scheme} at 390x844.png`);
-    await judge.screenshot({ path: shot });
-    await testInfo.attach(`pitch quote ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
-  }
-  await judge.evaluate(() => { delete document.documentElement.dataset["theme"]; });
 
   await judge.setViewportSize({ width: 320, height: 844 });
   await top(judge);

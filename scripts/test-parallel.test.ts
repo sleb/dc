@@ -77,6 +77,7 @@ describe("bun run test runs its files in parallel, slowest first", () => {
       "scripts/e2e-seeding.test.ts",
       "scripts/e2e-a11y.test.ts",
       "scripts/e2e-journeys.test.ts",
+      "scripts/e2e-output.test.ts",
       "scripts/skills.test.ts",
       "scripts/firestore-indexes.test.ts",
       "scripts/ci-policy.test.ts",

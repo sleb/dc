@@ -8,7 +8,7 @@ import { seedTable } from "./support/seed";
 // open/Escape/focus return/Enter choose, touch and pointer activation, the remote live line/bubble and the
 // reduced-motion static bubble, with the AX1 allowlisted scans of the open picker and N=4 bubble kept here. Dialog
 // semantics, copy and 44 px classes are owned by `TalkPicker.test.tsx`; compact talk structure/placement by
-// `Seat.test`/`TableScene.test`/`markers.test`; open-picker 44 px targets, E1 strip-row geometry/screenshots and the
+// `Seat.test`/`TableScene.test`/`markers.test`; open-picker 44 px targets, E1 strip-row geometry and the
 // compact-bubble clearance loop are owned by `e2e/table-talk-layout.spec.ts`; the native <dialog> focus trap is platform
 // behaviour and intentionally unasserted (TT3). Written, typechecked and linted in 6.11; runs at the batch PR's slice gate
 // with the emulator harness.

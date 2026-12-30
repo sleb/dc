@@ -47,7 +47,7 @@ async function expectChips(page: Page): Promise<void> {
   await expect(primer).toContainText("Examples only. Your round's green cards come from the game.");
 }
 
-test("the writing primer panel and chips fit 390x844 in light and dark with no sideways scroll (#234)", async ({ page, device }, testInfo) => {
+test("the writing primer panel and chips fit 390x844 in light and dark with no sideways scroll (#234)", async ({ page, device }) => {
   await seedTable(page, device, {
     seats: 3,
     target: 2,
@@ -119,9 +119,6 @@ test("the writing primer panel and chips fit 390x844 in light and dark with no s
         expect(chip.bottom, `${scheme}: ${chip.kind} chip bottom in viewport`).toBeLessThanOrEqual(geometry.view.height + 0.5);
         expect(chip.scrollWidth, `${scheme}: ${chip.kind} chip scroll`).toBeLessThanOrEqual(chip.clientWidth + 1);
       }
-      const shot = testInfo.outputPath(`writing-primer-${scheme}-390x844.png`);
-      await page.screenshot({ path: shot });
-      await testInfo.attach(`writing primer ${scheme} at 390x844`, { path: shot, contentType: "image/png" });
     }
   } finally {
     await page.evaluate(() => {

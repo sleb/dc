@@ -311,7 +311,8 @@ describe("duration shard docs and budget stay in sync", () => {
 
     const gaps = sectionStarting(testing, "## 6. ");
     expect(gaps).not.toContain("CI shards split by test count");
-    expect(gaps).toContain("Screenshots are captured on every run");
+    expect(gaps).not.toContain("Screenshots are captured on every run");
+    expect(gaps).toContain("None.");
   });
 
   test("LLD 0, LLD 7, README and scripts README describe the duration-grouped shards and budget wrapper", () => {

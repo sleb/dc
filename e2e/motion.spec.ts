@@ -132,8 +132,8 @@ test("MO20 reduced motion shows the same end state with no flight and no flip", 
 // solid-red face-down back centred in the measured deck box and grows transform-only to the viewer's hand card. This normal-motion
 // 390x844 run records the seven deal WAAPI calls on a hand page (first and last transforms + node box: first-frame width
 // <= 24 px and height ~36 px, non-identity last frame ending on a measured hand-card box, 240 ms, 80 ms stagger, no text or
-// seat identity) and attaches viewport screenshots 150 ms and 500 ms into the deal step for the slice-gate human eye check
-// (no pixel-diff gate). Written red at base (the old full-hand-box flight starts about 143 px wide); Chromium is the slice gate.
+// seat identity), then asserts the animations are quiet and the end state matches. Written red at base (the old
+// full-hand-box flight starts about 143 px wide); Chromium is the slice gate.
 const DEAL_RECORDER = `(() => {
   const w = window;
   w.__dcDeals = [];
@@ -228,16 +228,7 @@ test("#199/#231 deal flights start as 24x36 pool-card backs inside the measured 
     return 0;
   }, { timeout: 30_000 }).toBe(7);
   expect(hand, "a hand page dealt seven cards").toBeDefined();
-  // The deal step starts at the first deal call's schedule time plus its delay (after the scene and green steps).
-  const dealStart = calls[0]!.at + calls[0]!.delay;
-  await hand!.waitForFunction((target: number) => performance.now() >= target, dealStart + 150, { polling: 5 });
-  const shot150 = testInfo.outputPath("deal-150ms-390x844.png");
-  await hand!.screenshot({ path: shot150 });
-  await testInfo.attach("deal 150 ms into the deal step at 390x844", { path: shot150, contentType: "image/png" });
-  await hand!.waitForFunction((target: number) => performance.now() >= target, dealStart + 500, { polling: 5 });
-  const shot500 = testInfo.outputPath("deal-500ms-390x844.png");
-  await hand!.screenshot({ path: shot500 });
-  await testInfo.attach("deal 500 ms into the deal step at 390x844", { path: shot500, contentType: "image/png" });
+  await expectQuiet(hand!, false);
   calls = await dealRecords(hand!);
   expect(calls, "seven deal WAAPI calls on the hand page").toHaveLength(7);
   const handBoxes = await hand!.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-screen="hand"] [data-card-id]')].map((el) => {

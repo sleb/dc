@@ -115,7 +115,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Owns.**
 - Geometry: pure tests (`slots.test.ts`, `clearance.test.ts`) for every player count, viewer slot and width.
 - Real CSS: browser specs `lobby-layout`, `host-console-layout`, `table-talk-layout`, `table-clearance` (table against header and viewport), `scene-header`, `hand-fold`, `judge-fold`, `writing-layout`, `writing-primer`, `start-screens`, and `table-scene` for the table's own contents.
-- Component/static rules: design tokens, component classes, computed-style rules and the exact `:focus-visible` ring (`styles/tokens.test.ts`, `styles/focus.test.ts`, `styles/felt-surface.test.ts`, component tests). Browser specs assert outcomes only: geometry, reachability/focus, semantics, animation counts and screenshots.
+- Component/static rules: design tokens, component classes, computed-style rules and the exact `:focus-visible` ring (`styles/tokens.test.ts`, `styles/focus.test.ts`, `styles/felt-surface.test.ts`, component tests). Browser specs assert outcomes only: geometry, reachability/focus, semantics and animation counts.
 
 **Invariants.**
 - L1. The reference sizes are phone portrait 390x844, phone landscape 844x390 and desktop 1280x720. A narrower floor (320 px) is used only where text wraps under pressure.
@@ -184,6 +184,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 **Invariants.**
 - B1. A policy that can be checked by reading files is a unit test, not a CI-only step.
 - B2. Setup ownership is checked by reading files: `scripts/e2e-seeding.test.ts` enforces the strict UI-flow owners and the helper-only setup rule (4.10 J4).
+- B3. Output ownership is checked by reading files: `scripts/e2e-output.test.ts` fails any `screenshot`, `attach` or `toHaveScreenshot` call in e2e sources (TT10; stop capturing screenshots, #279).
 
 ## 5. Browser budget
 
@@ -191,6 +192,4 @@ Agreed: the slowest CI e2e shard (the `bun run test:e2e` step wall time) finishe
 
 ## 6. Where the suite does not yet meet this
 
-Open cleanup work. Remove each line as it is done.
-
-- Screenshots are captured on every run, but CI uploads the report only on failure (TT10). LLD 7 section 11.3 expects them for review.
+None.
