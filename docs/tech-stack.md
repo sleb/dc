@@ -146,7 +146,7 @@ Rules are covered by `@firebase/rules-unit-testing` tests (the LLD 3 section 3.3
 
 - **Push:** FCM web push via the Firebase JS SDK and the single `/sw.js` service worker. A client registers its token through a callable (`registerPush`), which stores it in `pushSubs/{uid}_{gameId}` (a `devices` map, up to 5 tokens). Notifications cover the WRITING phase as well as turns and judging (U1; LLD 6 section 3.2), round results, and game end (an episode, and so a `reminderDueAt`, exists in WRITING): a finished game and a host-ended game (`GameEnded`, kind `game_ended`, "The host ended the game.") notify every seated player, including late joiners still writing.
 - **Outbox to FCM:** `notifyOutbox`, triggered by `onDocumentCreated('games/{gameId}/outbox/{rowId}')`, fans out per the HLD trigger table. Triggers are at-least-once, so the function creates a `notifLog/{rowId}_{uid}` doc before sending (N1). Payloads are ids and generic copy only (N2).
-- **Failure isolation (N4):** this function runs outside the command transaction; a push failure can never fail a command. Tokens that return `registration-token-not-registered` or `invalid-registration-token` are removed; `invalid-argument` never prunes a token, it is counted and alerted on (LLD 6 section 4.4).
+- **Failure isolation (N4):** this function runs outside the command transaction; a push failure can never fail a command. Tokens that return `registration-token-not-registered` or `invalid-registration-token` are removed, as is a lone `sender-id-mismatch` token (LLD 6 section 4.4); `invalid-argument` never prunes a token, it is counted and alerted on (LLD 6 section 4.4).
 - **Daily reminders:** the hourly `reminderSweep` queries games with `reminderDueAt <= now` (a denormalized top-level field the Engine maintains on the aggregate; automatic single-field index, no composite index and no `phase`/`paused` filters, because the field is non-null only while the game is waiting on someone and unpaused). For each due game it calls the Engine's `markReminded` system command through `runCommand`, which advances `reminderDueAt` and writes a `Reminder` outbox row in one transaction; the row is delivered like any other notification. Reminders cover every phase in which the game waits on someone: WRITING, SUBMITTING and JUDGING. A replayed idempotency key writes nothing, which makes the sweep idempotent (T2).
 - **iOS:** web push requires iOS 16.4+ and the PWA installed to the home screen. The client onboarding must prompt for install (R3).
 
@@ -217,9 +217,3 @@ Confirmed in PR review:
 - **Firebase's built-in email-link sign-in** instead of a separate email provider.
 - **Firestore region `nam5`** (US multi-region). This can't be changed after project creation.
 - **Two Firebase projects**, staging and prod.
-
-## 12. Next steps
-
-1. Create the Firebase projects, enable Auth providers (email link, anonymous) and upgrade to Identity Platform, then enable Firestore, Functions, Hosting, App Check and the FCM APIs, and configure the seven TTL groups (LLD 0).
-2. Scaffold the Bun monorepo and CI, including the functions bundling step, and verify a deploy to staging early since it is the riskiest tooling seam.
-3. Build `packages/engine` with its property tests first, as in the HLD build order, before touching Firebase.

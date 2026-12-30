@@ -40,7 +40,7 @@ Fill in `<SEAT>`, `<NAME>`, `<PERSONA>` and `<ROOM>`.
 
 ## What to report
 
-Each agent ends with a short report (the playability answers are opinion; the rest is evidence). The human collects them and records the table on #53.
+Each agent ends with a short report (the playability answers are opinion; the rest is evidence). The human collects them; no open issue tracks playtest results.
 
 - **Outcome:** how far the game got, your final score, whether you were judge, the rounds you saw.
 - **Friction:** places the output did not tell you what to do next, or where you did the wrong thing because of what the view said. Quote the field and value.
@@ -71,4 +71,4 @@ Agents report what they saw and felt; they do not diagnose the server.
 
 ## Limits
 
-An emulator accepts any App Check header, so real App Check enforcement, the Identity Toolkit exchange and the rules-gated view and round reads are proven only by the first staging table. The lock's liveness probe is same-host `process.kill(pid, 0)` (EPERM counts as alive); a foreign-host lock is conservatively refused, and a real two-OS-process race on one `.playtest/` or lock behavior on network filesystems is not proven here. Two checkouts sharing staging keep separate states, but the same label can hold a seat in two games; real multi-driver behavior is proven at the next staging table (#169). Agent behaviour is not tested; the agents are only a way to fill seats.
+An emulator accepts any App Check header, so only staging proves real App Check enforcement, the Identity Toolkit exchange and the rules-gated view reads; a mixed table there has proven them (#53). Behaviour across a seat reissue or a 1 h token expiry mid-session is not proven, and no open issue tracks it. The lock's liveness probe is same-host `process.kill(pid, 0)` (EPERM counts as alive); a foreign-host lock is conservatively refused, and a real two-OS-process race on one `.playtest/` or lock behavior on network filesystems is not proven here. Two checkouts sharing staging keep separate states, but the same label can hold a seat in two games; real multi-driver behavior is not proven, and no open issue tracks it. Agent behaviour is not tested; the agents are only a way to fill seats.

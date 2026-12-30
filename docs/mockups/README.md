@@ -99,7 +99,7 @@ differ, [LLD 7](../lld/07-web-client.md) wins.
 | Pool cards | Face-up cards on the felt carry no text, only a small mark; the reveal list carries the text. |
 | Felt centre | Lobby and writing show a 68 by 96 px label: room code and "Waiting for the host to start.", or "Writing" and the done count. |
 | Scene width | Fluid, 360 to 480 px with side gutters; the mockup uses a fixed width. |
-| `host-pitch` | Player rows stack name and badges above short "Reissue link" and "Remove" buttons. |
+| `host-pitch` | The frame has a "Spectators may vote" toggle, which the console does not, and omits the player rows. |
 | `result` | The winning card is wider and shorter (116 by 64 px full, 104 by 72 px compact), so the 80-code-point worst case fits; sparkles sit slightly inboard, seat bubbles sit inside the seat, and the standalone green card hides. |
 | `over` | The mockup's "See every round" and "Back to home" actions are not built; History and My seat links stay. |
 | `home`, `past-games`, `host-games` | Mockup-only: the gold square before section headings, the 24 px centred room-code input, the panel rows and toggle in the create form, 46 to 52 px controls and 10 to 12 px micro-type. The app uses a 44 px target floor, a 14 px type floor and no row avatars. |

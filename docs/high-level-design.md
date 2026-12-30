@@ -490,14 +490,13 @@ Firebase backend (Firestore, Cloud Functions, Auth, FCM, Hosting) with a TypeScr
 - Store interface is `runCommand` (3.5); S1 is lock + version assertion.
 - Identity uses Firebase SDK email-link flow and Auth custom tokens (3.3).
 
-## 9. Suggested build order
+## 9. Build order
 
-0. **Platform** (LLD 0): Bun workspace, CI, emulator harness, Firebase projects, rules/indexes/TTL deploy. Everything lands on it.
-1. **Engine + Projector + property tests** (no I/O): full ruleset incl. anonymity, runnable in tests.
-2. **Store + API + Identity** with view-doc listeners: playable end to end.
-3. **Deck Library** (M10).
-4. **Production launch** (M9), no push, no optional variants other than pitch.
-5. After launch: **Notifications + Scheduler** (M7) for practical async play; **variants** and **spectators / People's Choice** (M8). Independent.
+Built: the platform (LLD 0, staging only), the Engine and Projector with their property tests, and the Store, API and Identity with view-doc listeners and the web client, playable end to end. What remains, in order:
+
+1. **Deck Library** screens (M10).
+2. **Production launch** (M9), no push, no optional variants other than pitch.
+3. After launch: **Notifications + Scheduler** (M7) for practical async play; **variants** and **spectators / People's Choice** (M8). Independent.
 
 ## 10. Decisions and open questions
 

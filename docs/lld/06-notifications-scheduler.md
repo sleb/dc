@@ -383,9 +383,10 @@ export async function deliver(d: Deps, row: OutboxRow, p: Plan): Promise<"done" 
 | `messaging/registration-token-not-registered`, `messaging/invalid-registration-token` | `not-registered`, `invalid-token` | `dead`; remove in txn if stored token matches (rotation safe); delete empty doc; log `push.result pruned` |
 | `messaging/invalid-argument` | bad token **or** payload | **Never pruned**, even only device; `lost` (not resent), stays registered. `reportInvalidArgument` logs `push.result result=invalid_argument`/device (metric `dc_push_invalid_argument_total`, alert §7.3); if **all** tokens (≥2) return it, log `notify.payload_invalid` error. Dead token prunes later on not-registered |
 | `messaging/internal-error`, `server-unavailable`, `unavailable`, `message-rate-exceeded`, `device-message-rate-exceeded`, quota | `transient`, `quota` | In-process backoff, platform retry |
-| `messaging/third-party-auth-error`, `messaging/sender-id-mismatch`, else | `auth`, `unknown` | `lost` (no retry); logged; failed-share alert catches systemic cause |
+| `messaging/sender-id-mismatch` | `invalid-token` if one token of several returns it, else `auth` | One: as the first row. All: `lost` (no retry), systemic, as the next row |
+| `messaging/third-party-auth-error`, else | `auth`, `unknown` | `lost` (no retry); logged; failed-share alert catches systemic cause |
 
-`sender-id-mismatch`=another project's token (e.g. staging in prod): pruned as `invalid-token` on single token, systemic if all. Only this + not-registered/invalid-registration-token prune.
+`sender-id-mismatch` means another project's token (e.g. staging in prod). Only this single-token case and not-registered/invalid-registration-token prune. The design does not say which way a recipient with one device goes (one is also all); decide it when delivery is built (M7).
 
 ### 4.5 The `PushSender` port
 
