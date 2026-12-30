@@ -208,8 +208,8 @@ for (const [, , param, limit] of ROWS) process.env[param] = String(limit);
 
 describe("V4 the 24-row bucket table", () => {
   test("V4 every row of section 7.3 is present, with its key kind, param name, default, window, lock, mode and refund flag", () => {
-    expect(ROWS).toHaveLength(23);
-    expect(Object.keys(BUCKETS)).toHaveLength(23);
+    expect(ROWS).toHaveLength(24);
+    expect(Object.keys(BUCKETS)).toHaveLength(24);
     for (const [kind, key, param, limit, windowMs, lockMs, mode, refund] of ROWS) {
       const row = BUCKETS[kind as keyof typeof BUCKETS];
       expect(row).toBeDefined();
