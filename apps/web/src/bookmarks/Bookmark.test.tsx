@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import { renderGame } from "../../test/game";
 import { flush, snap } from "../../test/fakes/fakeGameDeps";
 import { G } from "../../test/fakes/fakeServices";
@@ -43,7 +43,8 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
     const button = await v.findByRole("button", { name: "Save: The DMV" });
     expect(isBookmarkToggle(button), "bookmark is a native 44 px aria-pressed button").toBe(true);
     expect(button.getAttribute("aria-pressed")).toBe("false");
-    expect(v.getAllByRole("button")).toHaveLength(1);
+    // Scoped to this render: bun:test preload shares document.body across files, so an unscoped count could see another file's DOM.
+    expect(within(v.container).getAllByRole("button")).toHaveLength(1);
     expect(button.tabIndex).not.toBe(-1);
     // Native buttons handle Enter and Space; the control never intercepts them (TT3).
     for (const key of [" ", "Enter"]) expect(fireEvent.keyDown(button, { key })).toBe(true);
