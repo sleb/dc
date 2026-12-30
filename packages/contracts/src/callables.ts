@@ -63,7 +63,8 @@ export type CommandResponseLoose =
 
 // The same rule for the other callables the web's screens and session call (LLD 7 section 5.1; #48): added fields pass and
 // `reason`, `detail` and `phase` are any string; ids and numbers stay exact. #51 added the host console's two callables;
-// #265 added the two deck callables (`saveCard`, `editDeck`) ahead of their web screens. Not in `CALLABLES`, like the pair above.
+// #265 added the two deck callables (`saveCard`, `editDeck`) ahead of their web screens. This loose table itself lives
+// outside `CALLABLES`, like the loose pair above; `saveCard` and `editDeck` are also in `CALLABLES` below.
 const success = <S extends z.ZodRawShape>(shape: S) => z.looseObject({ ok: z.literal(true), ...shape, sv: NonNegInt });
 const loose = <S extends z.ZodRawShape>(shape: S) => z.union([success(shape), LooseRejectionSchema]);
 const Seat = { playerId: PlayerIdSchema, customToken: z.string().min(1) };

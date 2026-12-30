@@ -1,7 +1,9 @@
 // `editDeck` (LLD 8 section 4, LLD 5 section 3.1; #265 M10 10.4): the five account operations over
-// hosts/{uid}/decks. Each call is one transaction; create checks the MAX_DECKS count in that transaction, add and remove
-// skip duplicate cardKeys and check MAX_DECK_CARDS atomically. A missing deck (including another account's deck id) is
-// NOT_FOUND; bad text is CONTENT_REJECTED; editDeck never calls ensureHostProfile and logs nothing itself.
+// hosts/{uid}/decks. Each call is one transaction; create and delete read and write the server-only per-host counter
+// guard hosts/{uid}/deckMeta/count so concurrent creates conflict and retry (a collection query does not conflict with a
+// concurrent insert), and create checks MAX_DECKS from that count. add and remove skip duplicate cardKeys and check
+// MAX_DECK_CARDS atomically. A missing deck (including another account's deck id) is NOT_FOUND; bad text is
+// CONTENT_REJECTED; editDeck never calls ensureHostProfile and logs nothing itself.
 import { EditDeckRequestSchema, EditDeckResponseSchema, MAX_DECK_CARDS } from "@dc/contracts";
 import type { DeckDoc, DeckId, DeckOp, EditDeckRequest, EditDeckResponse, Uid } from "@dc/contracts";
 import type { DocumentReference, Firestore, Transaction } from "firebase-admin/firestore";
@@ -12,9 +14,20 @@ import type { LimitFn } from "../api/limits";
 import { reject } from "../api/reject";
 import { db } from "../firebase";
 import { addCards, cardsOf, checkDeckText, ensureDeckRoom, removeCard } from "./logic";
-import { deckPath, decksCollectionPath } from "./refs";
+import { deckCountPath, deckPath, decksCollectionPath } from "./refs";
 
 export type EditDeckBody = HandlerBody<EditDeckResponse>;
+
+/** `hosts/{uid}/deckMeta/count`, server-only (denied by rules): the per-host deck counter and create/delete guard. */
+export interface DeckCountDoc {
+  count: number;
+}
+
+function storedCount(data: unknown): number | null {
+  if (typeof data !== "object" || data === null) return null;
+  const count = (data as { count?: unknown }).count;
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
 
 async function readDeck(tx: Transaction, ref: DocumentReference): Promise<DeckDoc> {
   const snap = await tx.get(ref);
@@ -36,9 +49,15 @@ export async function editDeckWrite(firestore: Firestore, uid: Uid, op: DeckOp, 
       const collection = firestore.collection(decksCollectionPath(uid));
       const ref = collection.doc();
       const deckId = ref.id as DeckId;
+      const countRef = firestore.doc(deckCountPath(uid));
       return firestore.runTransaction(async (tx) => {
-        const existing = await tx.get(collection);
-        ensureDeckRoom(existing.size);
+        const countSnap = await tx.get(countRef);
+        const stored = storedCount(countSnap.exists ? countSnap.data() : undefined);
+        // If the counter is absent (or malformed), seed it from the existing decks. The counter write below still makes
+        // concurrent creates conflict and retry, even though a collection query cannot see a concurrent phantom insert.
+        const count = stored ?? (await tx.get(collection)).size;
+        ensureDeckRoom(count);
+        tx.set(countRef, { count: count + 1 } satisfies DeckCountDoc);
         tx.set(ref, { name, cards: [], createdAt: now, updatedAt: now } satisfies DeckDoc);
         return { ok: true as const, deckId };
       });
@@ -54,9 +73,16 @@ export async function editDeckWrite(firestore: Firestore, uid: Uid, op: DeckOp, 
     }
     case "delete": {
       const ref = firestore.doc(deckPath(uid, op.deckId));
+      const countRef = firestore.doc(deckCountPath(uid));
       return firestore.runTransaction(async (tx) => {
         await readDeck(tx, ref);
+        const countSnap = await tx.get(countRef);
+        const stored = storedCount(countSnap.exists ? countSnap.data() : undefined);
+        // Seed an absent counter from the collection (which still includes the deck being deleted), then decrement;
+        // writing the counter keeps create and delete serialized on the same document.
+        const count = stored ?? (await tx.get(firestore.collection(decksCollectionPath(uid)))).size;
         tx.delete(ref);
+        tx.set(countRef, { count: Math.max(0, count - 1) } satisfies DeckCountDoc);
         return { ok: true as const };
       });
     }
