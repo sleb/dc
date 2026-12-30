@@ -5,7 +5,7 @@
 // and an open disclosure pause it and resume the remaining time. The one polite `LiveRegion` announces it; this is
 // `role="region"`, never a second live region. Dismissal advances the registry's `lastSeenResolved`; never a
 // sessionStorage flag.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from "react";
 import { useServices } from "../app/services";
 import { useGame, useGameSession } from "../game/GameSession";
 import { h } from "../i18n/lazyCopy";
@@ -14,6 +14,8 @@ import { RESULT_TOAST_MS } from "../lib/resultToast";
 import { Button } from "../ui/kit";
 
 export { RESULT_TOAST_MS };
+
+const Bookmark = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Bookmark })));
 
 type Player = { id: string; name: string };
 const playerName = (view: { players: readonly Player[] }, id: string | null): string | null => (id === null ? null : view.players.find((p) => p.id === id)?.name ?? null);
@@ -149,7 +151,10 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
             {also.flatMap((play) => {
               const owner = name(play.playerId);
               return owner === null ? [] : [
-                <li key={play.cardId}>{h("result.play", { name: owner, text: play.text ?? h("result.cardRemoved") })}</li>,
+                <li key={play.cardId} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1">{h("result.play", { name: owner, text: play.text ?? h("result.cardRemoved") })}</span>
+                  {play.text != null && play.text.trim() !== "" && <Suspense fallback={null}><Bookmark text={play.text} /></Suspense>}
+                </li>,
               ];
             })}
           </ul>
@@ -174,7 +179,10 @@ export function ResultPanel({ bottomInset = 0, onShown }: { bottomInset?: number
       className={`${panelClass} flex max-h-[min(45dvh,22rem)] flex-col gap-2 overflow-y-auto rounded-lg border border-muted p-4 shadow-lg`}
     >
       <h2 className="text-xl font-semibold">{h("result.title", { n: round.round, text: greenText })}</h2>
-      <p>{h("result.winner", { name: winner ?? "", card: winningText })}</p>
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1">{h("result.winner", { name: winner ?? "", card: winningText })}</p>
+        {winningPlay?.text != null && winningPlay.text.trim() !== "" && <Suspense fallback={null}><Bookmark text={winningPlay.text} /></Suspense>}
+      </div>
       {!more ? null : (
         <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)} className="flex flex-col gap-1">
           <summary className="min-h-11 cursor-pointer py-3 font-medium">{h("result.more")}</summary>

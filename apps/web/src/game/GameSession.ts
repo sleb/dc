@@ -3,7 +3,7 @@ import { createContext, useContext } from "react";
 import { checkEnvelope, probeAppCheck } from "../app/blocked";
 import { createCommandClient, type Outcome } from "../commands/client";
 import type { PayloadOf, Slot, SlotState } from "../commands/intent";
-import type { CallRequest } from "../firebase/callable";
+import type { CallRequest, CallResponse } from "../firebase/callable";
 import { backoffMs } from "../lib/retryPolicy";
 import type { SafeStorage } from "../lib/storage";
 import { createStore, useStore, type Store } from "../lib/store";
@@ -38,6 +38,8 @@ export type GameDeps = {
   cleanup(gameId: string, options?: { revoked?: boolean; secret?: string }): Promise<void>;
   /** One `command` call on the named app; the transport adds `v`. Throws `CallError`. */
   command(appName: string, request: CallRequest<"command">): Promise<CommandResponseLoose>;
+  /** One `saveCard` call on the named app; the transport adds `v`. Throws `CallError`. */
+  saveCard(appName: string, request: CallRequest<"saveCard">): Promise<CallResponse<"saveCard">>;
   /** Forces a new App Check token and ID token. */
   refreshTokens(appName: string): Promise<unknown>;
   uuid(): string;
@@ -138,6 +140,66 @@ export class GameSession {
   /** The manual Retry: sends the slot's request again now, with the same key. */
   retry(slot: Slot): void {
     this.client.retry(slot);
+  }
+
+  /** The uid whose own docs this session reads: seat uid on the game app, host uid on the default app. */
+  ownerUid(): Promise<string | null> {
+    return this.deps.uid(this.appName).catch(() => null);
+  }
+
+  /** One snapshot listener on this session's app; closed by the returned function or on dispose. */
+  listen(path: string, next: (s: Snap) => void, error: (e: unknown) => void): () => void {
+    if (this.signal.aborted) return () => {};
+    const off = this.deps.listen(this.appName, path, next, error);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      off();
+      this.signal.removeEventListener("abort", close);
+    };
+    this.signal.addEventListener("abort", close, { once: true });
+    return close;
+  }
+
+  /** One `saveCard` call on this session's app. Throws `CallError`. */
+  saveCard(request: CallRequest<"saveCard">): Promise<CallResponse<"saveCard">> {
+    return this.deps.saveCard(this.appName, request);
+  }
+
+  /** A timer on this session's injected clock; cancelled by the returned function or on dispose, and released when it fires. */
+  after(ms: number, cb: () => void): () => void {
+    if (this.signal.aborted) return () => {};
+    let closed = false;
+    let cancelTimer: (() => void) | undefined;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      cancelTimer?.();
+      this.signal.removeEventListener("abort", close);
+    };
+    cancelTimer = this.deps.after(ms, () => {
+      if (closed) return;
+      close();
+      cb();
+    });
+    this.signal.addEventListener("abort", close, { once: true });
+    return close;
+  }
+
+  /** Refreshes both App Check and ID tokens on this session's app (LLD 7 section 3.3). */
+  refreshTokens(): Promise<unknown> {
+    return this.deps.refreshTokens(this.appName);
+  }
+
+  /** Reads an App Check token on this session's app; rejects when the probe fails. */
+  appCheckToken(): Promise<unknown> {
+    return this.deps.appCheckToken(this.appName);
+  }
+
+  /** Forces the seat token refresh and classifies the seat (LLD 7 section 3.3). */
+  probeSeat(): Promise<"live" | "revoked" | "transient"> {
+    return probeSeat(this.appName, this.deps.probe);
   }
 
   /** A command response (section 4.2), with the same side effects as a snapshot. A no-op once disposed. */

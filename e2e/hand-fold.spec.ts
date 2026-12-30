@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { ADULT_RED } from "../packages/engine/src/content/adult";
 import { FAMILY_RED } from "../packages/engine/src/content/family";
-import { fitFontPx } from "../apps/web/src/table/slots";
+import { fitFontPx, HAND_CARD_FIT_K } from "../apps/web/src/table/slots";
 import { CONFIRM_BAR, PHONE, reachHand } from "./support/fold";
 
 // #221 (LLD 7 sections 7.1a, 7.3 and 11.2): the hand is 144 px compact cards in wrapping rows, under the table and above
@@ -311,7 +311,7 @@ test("E5, H1, F1 and W6 at 390x844 with Pitch on: the wrapped hand folds, the do
         span.textContent = original;
         first.style.fontSize = originalSize;
         return out;
-      }, { sel: CARDS, samples: HAND_SAMPLES, sizes: HAND_SAMPLES.map((t) => fitFontPx(t, 200, 18, 11)) });
+      }, { sel: CARDS, samples: HAND_SAMPLES, sizes: HAND_SAMPLES.map((t) => fitFontPx(t, HAND_CARD_FIT_K, 18, 11)) });
       for (const row of rows) {
         const whole = row.lines.every((line, i) => i === row.lines.length - 1 || /[\s-]$/.test(line) || row.phrase[row.lines.slice(0, i + 1).join("").length] === " ");
         expect(whole, `"${row.phrase}" breaks only at whitespace or a hyphen: ${JSON.stringify(row.lines)}`).toBe(true);

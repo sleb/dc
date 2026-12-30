@@ -11,11 +11,12 @@ import { Button, Screen } from "../ui/kit";
 import { SceneHeading } from "../ui/SceneHeading";
 import { PauseReason, type LivePlayer } from "./roundUi";
 
-// The primer and its copy ride the lazy Sheets chunk (LLD 7 section 10.1); its null fallback leaves the red list's layout.
-const WritingPrimer = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WritingPrimer })));
+// The primer, explainer lines and empty note ride the lazy Sheets chunk (LLD 7 section 10.1); its null fallback leaves the red list's layout.
+const WriteIntro = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteIntro })));
 // The examples button and list (#228, entry budget) ride the same chunk, after the Add button; the prompts load on the first tap.
 const WriteExamples = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteExamples })));
 const WriteLegacy = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteLegacy })));
+const Bookmark = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Bookmark })));
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -147,10 +148,7 @@ export function Write({ draft }: WriteProps = {}) {
       {live.phase === "PLAYING" && <p role="status">{t("write.lateJoiner")}</p>}
       <PauseReason view={live} writer />
       <section className="flex flex-col gap-2">
-        <Suspense fallback={null}><WritingPrimer /></Suspense>
-        <p className="text-sm text-muted">{t("write.redWhat")}</p>
-        <p className="text-sm text-muted">{t("write.greenWhat")}</p>
-        {written === 0 && <p className="text-sm text-muted">{t("write.empty")}</p>}
+        <Suspense fallback={null}><WriteIntro empty={written === 0} /></Suspense>
         <ul className="flex flex-col gap-2">
           {rows.map((text, index) => {
             const id = `red-${index}`;
@@ -171,8 +169,9 @@ export function Write({ draft }: WriteProps = {}) {
                       setFocused((current) => (current === index ? null : current));
                       store.flush();
                     }}
-                    className="min-h-11 grow rounded-lg border border-muted bg-bg px-3"
+                    className="min-h-11 min-w-0 grow rounded-lg border border-muted bg-bg px-3"
                   />
+                  {text.trim() !== "" && <Suspense fallback={null}><Bookmark text={text} /></Suspense>}
                   <Button
                     look="ghost"
                     aria-label={t("write.removeRed", { n: index + 1 })}

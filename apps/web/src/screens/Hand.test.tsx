@@ -7,7 +7,7 @@ import { flush } from "../../test/fakes/fakeGameDeps";
 import { parsed } from "../../test/fixtures";
 import { keys } from "../lib/storage";
 import { resetSessions } from "../session/sessionStore";
-import { fitFontPx } from "../table/slots";
+import { fitFontPx, HAND_CARD_FIT_K } from "../table/slots";
 import { GameBody } from "./Game";
 
 // 6.5 (#161; LLD 7 sections 7.2, 9.2, 9.4): the hand on the table. Roving tabindex, the pitch dock above the Play bar (#206),
@@ -103,7 +103,13 @@ describe("Hand wraps without sideways scroll (H1, #221)", () => {
       expect(` ${r.className} `).toContain(" !w-36 ");
       expect(r.className, "hand card hyphenates before it breaks anywhere").toContain("[hyphens:auto]");
       const text = r.querySelector("[data-card-text]")!.textContent ?? "";
-      expect(r.style.fontSize, "hand card text shrinks to its longest word").toBe(`${fitFontPx(text, 200, 18, 11)}px`);
+      const size = fitFontPx(text, HAND_CARD_FIT_K, 18, 11);
+      expect(r.style.fontSize, "hand card text shrinks to its longest word in the 84 px content width").toBe(`${size}px`);
+      const longest = Math.max(...text.split(/[ -]/).map((word) => word.length));
+      expect(longest * size * 0.6, `${text} fits its longest word whole`).toBeLessThanOrEqual(84 + 0.01);
+      // Planted stale k=200 (the 120 px full-width width) would let a 13-letter word overflow 84 px and break mid-word.
+      const stale = fitFontPx("Scientifically", 200, 18, 11);
+      expect(13 * stale * 0.6).toBeGreaterThan(84);
       expect(` ${r.className} `).toContain(" shrink-0 ");
       for (const el of [r, ...r.querySelectorAll("*")]) expect(clamp.test(el.getAttribute("class") ?? "")).toBe(false);
     }
@@ -247,5 +253,42 @@ describe("Hand invariants for the skip handler and flights (HT8b, HT9)", () => {
     const bad = /(^|\s)(absolute|fixed|transform|animate-\S*)(\s|$)/;
     const group = v.container.querySelector("[role='radiogroup']")!;
     for (const el of [group, ...radios(v)]) expect(bad.test(el.className)).toBe(false);
+  });
+});
+
+// 10.6 V5: a bookmark beside each hand card, separate from card selection.
+describe("Hand bookmarks (V5, 10.6)", () => {
+  test("V5 each card has a sibling 44 px bookmark outside its radio; pressing it neither selects, roves nor sends confirmSubmission", async () => {
+    const v = await open();
+    const bookmarks = await v.findAllByRole("button", { name: /^Save: / });
+    expect(bookmarks).toHaveLength(7);
+    expect(radios(v)).toHaveLength(7);
+    expect(tabs(v)).toEqual([0, -1, -1, -1, -1, -1, -1]);
+    const view = parsed(FIXTURE).view as Extract<GameViewLoose, { kind: "live"; audience: "player" }>;
+    bookmarks.forEach((bookmark, i) => {
+      expect(bookmark.tagName).toBe("BUTTON");
+      expect(bookmark.getAttribute("aria-pressed")).toBe("false");
+      expect(bookmark.className).toContain("size-11");
+      expect(bookmark.getAttribute("aria-label")).toBe(`Save: ${view.you.hand[i]!.text}`);
+      const radio = radios(v)[i]!;
+      expect(radio.contains(bookmark)).toBe(false);
+      expect(bookmark.closest('[role="radio"]')).toBeNull();
+      expect(radio.parentElement!.contains(bookmark)).toBe(true);
+      expect(radio.parentElement!.getAttribute("data-hand-cell")).toBe("");
+    });
+
+    await act(async () => void fireEvent.click(bookmarks[1]!));
+    expect(v.f.saveCalls).toHaveLength(1);
+    expect(v.f.saveCalls[0]!.request).toEqual({ gameId: G, text: view.you.hand[1]!.text, saved: true });
+    expect(v.sent()).toEqual([]);
+    expect(v.queryByRole("radio", { checked: true })).toBeNull();
+    expect(tabs(v)).toEqual([0, -1, -1, -1, -1, -1, -1]);
+
+    await act(async () => radios(v)[0]!.click());
+    expect(radios(v)[0]!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => void fireEvent.click(bookmarks[2]!));
+    expect(radios(v)[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(v.sent()).toEqual([]);
+    for (const key of [" ", "Enter"]) expect(fireEvent.keyDown(bookmarks[2]!, { key })).toBe(true);
   });
 });
