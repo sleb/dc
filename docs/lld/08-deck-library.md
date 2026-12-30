@@ -38,7 +38,7 @@ interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: 
 
 **Rules.** `decks`: owner `get`/`list`, no client writes (as LLD 3 section 3.1 already states). `saves/{uid}`: `get` by that uid only, with the same seat-epoch check as `views/{uid}`, no `list`, no writes. `claims`: deny all.
 
-**Deletion.** The cascade (LLD 3 section 6.4) gains a `saves` stage before `aggregate`. Decks are never touched by it. A claim whose game is gone answers `NOT_FOUND` and expires by TTL.
+**Deletion.** The cascade (LLD 3 section 6.4) has a `saves` stage immediately before `aggregate`. Hosts' `decks` and unexpired `claims` rows are never touched by it; a claim whose game is gone answers `NOT_FOUND` and expires by the 7-day TTL.
 
 ## 3. Saving and claiming
 
@@ -115,7 +115,7 @@ Per uid, starting values: `saveCard` 120/min, `editDeck` 60/min, claim callables
 
 - Contracts: `packages/contracts/test/deck.test.ts`, `commands.test.ts`, `view.test.ts` and `ids-limits-errors.test.ts` pin the caps, `DeckIdSchema`, opaque bounded `TicketSchema`, `cardKey` (NFC, trim, whitespace collapse, lowercase, idempotent, empty-safe, near-spellings distinct), `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards` request/response schemas (strict success/rejection arms, bounds, no authority fields) and optional additive `Draft.shared`/`saveDraft.shared`; the compat snapshot adds only the optional `shared` property and `CONTRACT_V` stays 1. `ClaimDoc` lives in `functions/src/store/types.ts` and is type-checked there.
 - Engine: `shared` guard 7 cap/duplicate `cardKey` and guard 8 moderation red then green then shared; absent preserves, `[]` clears, shared-only change not an aggregate change; no change to write counts/targets/`lateJoinerRequirement`; `finishWriting` mint/skip/shuffle into `redDeck` ahead of the reserve, malformed stored `shared` ignored; property that shared cards leave no author link (E8) and the conservation checker models skipped shared keys; the retired deck-import seam is gone and the compat snapshot is unchanged (`CONTRACT_V` 1).
-- Store and rules: planner reads/writes `shared` in the drafts doc and draft region (P4, emulator `I5b`); the denial matrix for `saves` and `claims`; `decks` owner-only; cascade removes `saves` and leaves decks.
+- Store and rules: planner reads/writes `shared` in the drafts doc and draft region (P4, emulator `I5b`); the denial matrix covers `saves` (seat-epoch rows 22–23 and collection-group row 17), deny-all `claims` (rows 13/17), `decks` owner-only (row 15) and collection-group queries; the cascade removes `saves` immediately before `aggregate` and leaves decks and unexpired claims; `claims` has its TTL config and wait/deploy checks (`firestore.indexes.json`, `wait-indexes.ts`, `verify-staging.sh`).
 - API: claim across two identities; ticket expiry, reuse, wrong account; replay.
 - Privacy: extend the oracle and add a mutant that leaks another seat's held list.
 - e2e: save while writing, finish a game, sign in from a second browser context, sort, share into a new game, see the card dealt.

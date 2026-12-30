@@ -77,6 +77,7 @@ games/{gameId}/drafts/{playerId}    // private drafts; the ONLY place authorship
 games/{gameId}/rounds/{n}           // resolved RoundDocs, append-only (S3) except `removeCard` redaction. Written only at resolution. Read: any signed-in user
 games/{gameId}/views/{uid}          // `ViewDoc` envelope {schema, viewsRev, enabled, version, view, draftSeq, draft}: a view region and the player's own draft region. Read: auth.uid == {uid} (seat uids also need token `ep` == the seat's `epoch`)
 games/{gameId}/views/spectator      // projected spectator view. Read: any signed-in user, if `enabled`
+games/{gameId}/saves/{uid}          // held red cards per seat or host (SavesDoc). Read: auth.uid == {uid} (seat uids also need token `ep` == the seat's `epoch`); no list, no client writes
 games/{gameId}/events/{version}     // domain event log, one doc per version, no gaps (ids and kinds only; seed and actor omitted for card-minting commands)
 games/{gameId}/outbox/{rowId}       // transactional outbox, id `v{version}_{i}`; triggers Notifications and Identity. Denied to clients.
 games/{gameId}/idem/{hash}          // idempotency ledger (E4)
@@ -85,6 +86,7 @@ games/{gameId}/notifLog/{rowId}_{uid}   // notification dedupe record (N1). Deni
 roomCodes/{code}                    // -> gameId; released at FINISHED/ENDED/delete. Denied to clients.
 joinIdem/{keyHash}                  // join replay index, keyHash = sha256(idempotencyKey) -> {gameId, playerId, uid, createdAt, expiresAt}; lets a same-key retry recover a seat after the code expired (LLD 4). Denied to clients.
 deletions/{gameId}                  // deleteGame cascade job. Denied to clients.
+claims/{sha256(ticket)}             // one-time claim ticket hash (ClaimDoc); server only, expires by TTL (7 days). Denied to clients.
 hosts/{hostUid}                     // host profile
 hosts/{hostUid}/decks/{deckId}      // saved decks (D1, D2); read by that host only, written only by functions
 hosts/{hostUid}/idem/{hash}         // createGame ledger. Denied to clients.
@@ -92,7 +94,7 @@ pushSubs/{uid}_{gameId}             // FCM tokens for a seat: a `devices` map of
 rateLimits/{kind}_{key}             // abuse counters. Denied to clients.
 ```
 
-**TTL** (Firestore TTL policies on field `expiresAt`, exactly six collection groups; LLD 3 section 2.1): `idem` (both `games/*/idem`, 7 days, and `hosts/*/idem`), `outbox` (14 days), `notifLog` (30 days), `rateLimits` (two windows), `deletions` (7 days after `done`) and `joinIdem` (7 days). Nothing that defines a game expires (S5). The pinned firebase-tools applies them from `fieldOverrides` in `firestore.indexes.json` (proven in #15). `roomCodes` does not expire: a code is released when its game reaches FINISHED or ENDED, or is deleted (LLD 3 sections 2.1 and 6.4).
+**TTL** (Firestore TTL policies on field `expiresAt`, exactly seven collection groups; LLD 3 section 2.1): `idem` (both `games/*/idem`, 7 days, and `hosts/*/idem`), `outbox` (14 days), `notifLog` (30 days), `rateLimits` (two windows), `deletions` (7 days after `done`), `joinIdem` (7 days) and `claims` (7 days). Nothing that defines a game expires (S5). The pinned firebase-tools applies them from `fieldOverrides` in `firestore.indexes.json` (proven in #15). `roomCodes` does not expire: a code is released when its game reaches FINISHED or ENDED, or is deleted (LLD 3 sections 2.1 and 6.4).
 
 The list above is the LLD 3 section 2.1 collection map, path for path (`scripts/rules-coverage.test.ts` fails if they differ, and if the rules denial matrix misses one; #32).
 
@@ -121,14 +123,18 @@ match /games/{gameId} {
                            && (!uid.matches('^seat:.*') || request.auth.token.ep == get(.../seats/$(playerIdOf(uid))).data.epoch);   // seat epoch claim (K-B)
                            allow list, write: if false; }
   match /views/spectator { allow get: if signedIn() && resource.data.enabled == true; allow list, write: if false; }
+  match /saves/{uid}     { allow get: if signedIn() && request.auth.uid == uid
+                           && (!uid.matches('^seat:.*') || request.auth.token.ep == get(.../seats/$(playerIdOf(uid))).data.epoch);   // seat epoch claim (K-B)
+                           allow list, write: if false; }
 }
 match /hosts/{hostUid} {
   allow read, write: if false;                                  // profile and the createGame ledger
   match /decks/{deckId}  { allow get, list: if signedIn() && request.auth.uid == hostUid; allow write: if false; }
 }
+match /claims/{ticketHash} { allow read, write: if false; }     // one-time claim tickets, server-only
 match /{document=**} { allow read, write: if false; }           // roomCodes, joinIdem, pushSubs, rateLimits, deletions, anything unlisted
 ```
-(Final rules text: LLD 3 section 3.1. The only `get()` is the seat-epoch check on seat view reads, one extra document read per seat read or listener attach.)
+(Final rules text: LLD 3 section 3.1. The only `get()` calls are the seat-epoch checks on seat view and saves reads, one extra document read per seat read or listener attach.)
 Rules are covered by `@firebase/rules-unit-testing` tests (the LLD 3 section 3.3 denial matrix) that attempt every forbidden read (another player's view, the aggregate, drafts, seats, outbox) and expect denial.
 
 ## 6. Notifications and scheduling
@@ -209,6 +215,6 @@ Confirmed in PR review:
 
 ## 12. Next steps
 
-1. Create the Firebase projects, enable Auth providers (email link, anonymous) and upgrade to Identity Platform, then enable Firestore, Functions, Hosting, App Check and the FCM APIs, and configure the six TTL groups (LLD 0).
+1. Create the Firebase projects, enable Auth providers (email link, anonymous) and upgrade to Identity Platform, then enable Firestore, Functions, Hosting, App Check and the FCM APIs, and configure the seven TTL groups (LLD 0).
 2. Scaffold the Bun monorepo and CI, including the functions bundling step, and verify a deploy to staging early since it is the riskiest tooling seam.
 3. Build `packages/engine` with its property tests first, as in the HLD build order, before touching Firebase.
