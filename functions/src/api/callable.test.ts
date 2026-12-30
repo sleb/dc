@@ -43,6 +43,7 @@ await import("../index");
 // integration harness writes to functions/dist/.secret.local. Nothing here is a real secret.
 process.env["RATE_LIMIT_HASH_SALT"] = "unit-rate-salt";
 process.env["LOG_HASH_SALT"] = "unit-log-salt";
+process.env["RATE_LIMIT_CLAIM_UID"] = "20";
 
 // The full pipeline (LLD 5 section 4.2, API1/API2/API3/API8 to API11, issue #38). Order, mapping, strict output and the
 // registry are asserted here, through the built function's `run` (the wrapped handler, without the HTTP layer); the HTTP

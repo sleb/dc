@@ -3,16 +3,31 @@
 // claims/{hash}, with `{gameId, uid, expiresAt, claimedBy}` and never logged. The ticket is never stored or echoed.
 import { createHash, randomBytes } from "node:crypto";
 import {
+  ClaimCardsRequestSchema,
+  ClaimCardsResponseSchema,
   GameIdSchema,
+  MAX_DECK_CARDS,
   PreviewClaimRequestSchema,
   PreviewClaimResponseSchema,
   StartClaimRequestSchema,
   StartClaimResponseSchema,
   cardKey,
 } from "@dc/contracts";
-import type { GameId, PreviewClaimRequest, PreviewClaimResponse, StartClaimRequest, StartClaimResponse, Uid } from "@dc/contracts";
+import type {
+  ClaimCardsRequest,
+  ClaimCardsResponse,
+  DeckDoc,
+  DeckId,
+  GameId,
+  PreviewClaimRequest,
+  PreviewClaimResponse,
+  SavesDoc,
+  StartClaimRequest,
+  StartClaimResponse,
+  Uid,
+} from "@dc/contracts";
 import { Timestamp } from "firebase-admin/firestore";
-import type { Firestore } from "firebase-admin/firestore";
+import type { DocumentReference, Firestore } from "firebase-admin/firestore";
 import { defineCallable, RT } from "../api/callable";
 import type { HandlerBody } from "../api/callable";
 import { bucket } from "../api/limits";
@@ -23,8 +38,8 @@ import { db } from "../firebase";
 import { isDeleting } from "../store/predicates";
 import { gamePath } from "../store/refs";
 import type { ClaimDoc, GameDoc } from "../store/types";
-import { cardsOf } from "./logic";
-import { claimPath, savesPath } from "./refs";
+import { addCards, cardsOf } from "./logic";
+import { claimPath, deckPath, savesPath } from "./refs";
 
 export const CLAIM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TICKET_BYTES = 16;
@@ -185,5 +200,98 @@ export const previewClaim = defineCallable({
   handler: async ({ input, principal, deps }): Promise<PreviewClaimBody> => {
     if (principal.kind !== "host") throw reject("NOT_AUTHORIZED");
     return previewClaimWrite(db(), principal.uid, input, deps.clock());
+  },
+});
+
+export type ClaimCardsBody = HandlerBody<ClaimCardsResponse>;
+
+interface ClaimDeck {
+  name: string;
+  cards: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A stored deck for the claim transaction; malformed fields coerce the same way editDeck reads a deck. */
+function claimDeckOf(data: unknown): ClaimDeck {
+  const o = (typeof data === "object" && data !== null ? data : {}) as Partial<DeckDoc>;
+  return {
+    name: typeof o.name === "string" ? o.name : "",
+    cards: cardsOf(o),
+    createdAt: typeof o.createdAt === "number" ? o.createdAt : 0,
+    updatedAt: typeof o.updatedAt === "number" ? o.updatedAt : 0,
+  };
+}
+
+/**
+ * claimCards: one transaction over the claim, game, owner saves and every unique target deck under the caller's uid.
+ * Unknown/expired/malformed tickets, missing/deleting games and another account's claim are NOT_FOUND; a same-account
+ * repeat is a no-op success ignoring `adds`. Adds map requested cards to current held texts by cardKey (unheld is
+ * INVALID_ARGUMENT), accumulate duplicate deckIds in add order with the atomic MAX_DECK_CARDS cap, remove only the
+ * claimed texts from the claim owner's saves and set `claimedBy`.
+ */
+export async function claimCardsWrite(
+  firestore: Firestore,
+  uid: Uid,
+  input: ClaimCardsRequest,
+  now: number,
+): Promise<ClaimCardsBody> {
+  const claimRef = firestore.doc(claimPath(ticketHash(input.ticket)));
+  return firestore.runTransaction(async (tx) => {
+    const claimSnap = await tx.get(claimRef);
+    const claim = claimSnap.exists ? parseClaimDoc(claimSnap.data()) : null;
+    if (claim === null || isExpired(claim, now)) throw reject("NOT_FOUND");
+    const gameSnap = await tx.get(firestore.doc(gamePath(claim.gameId)));
+    const game = gameSnap.exists ? gameSnap.data() : undefined;
+    if (game === undefined || isDeleting(game)) throw reject("NOT_FOUND");
+    if (claim.claimedBy !== null && claim.claimedBy !== uid) throw reject("NOT_FOUND");
+    if (claim.claimedBy === uid) return { ok: true as const };
+    const savesRef = firestore.doc(savesPath(claim.gameId, claim.uid));
+    const savesSnap = await tx.get(savesRef);
+    const held = cardsOf(savesSnap.exists ? savesSnap.data() : undefined);
+    const plan = planClaimAdds(held, input.adds);
+    const deckRefs = new Map<DeckId, DocumentReference>();
+    const decks = new Map<DeckId, ClaimDeck>();
+    for (const deckId of plan.textsByDeck.keys()) {
+      const ref = firestore.doc(deckPath(uid, deckId as DeckId));
+      deckRefs.set(deckId as DeckId, ref);
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw reject("NOT_FOUND");
+      decks.set(deckId as DeckId, claimDeckOf(snap.data()));
+    }
+    const updates: { ref: DocumentReference; deck: DeckDoc }[] = [];
+    for (const [deckId, texts] of plan.textsByDeck) {
+      const id = deckId as DeckId;
+      const deck = decks.get(id);
+      const ref = deckRefs.get(id);
+      if (deck === undefined || ref === undefined) throw new Error("unreachable: planned deck was not read");
+      const change = addCards(deck.cards, texts, MAX_DECK_CARDS);
+      if (change.changed) {
+        updates.push({
+          ref,
+          deck: { name: deck.name, cards: change.cards, createdAt: deck.createdAt, updatedAt: now },
+        });
+      }
+    }
+    for (const { ref, deck } of updates) tx.set(ref, deck);
+    const remaining = held.filter((text) => !plan.claimedKeys.has(cardKey(text)));
+    if (remaining.length !== held.length) tx.set(savesRef, { cards: remaining } satisfies SavesDoc);
+    tx.set(claimRef, { gameId: claim.gameId, uid: claim.uid, expiresAt: claim.expiresAt, claimedBy: uid } satisfies ClaimDoc);
+    return { ok: true as const };
+  });
+}
+
+export const claimCardsLimits: LimitFn<ClaimCardsRequest> = ({ uid }) => [bucket("claim_uid", uid)];
+
+export const claimCards = defineCallable({
+  name: "claimCards",
+  input: ClaimCardsRequestSchema,
+  output: ClaimCardsResponseSchema,
+  allow: ["host"],
+  limits: claimCardsLimits,
+  runtime: RT.host,
+  handler: async ({ input, principal, deps }): Promise<ClaimCardsBody> => {
+    if (principal.kind !== "host") throw reject("NOT_AUTHORIZED");
+    return claimCardsWrite(db(), principal.uid, input, deps.clock());
   },
 });
