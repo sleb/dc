@@ -108,7 +108,7 @@ A written deck now holds up to 20 cards per player. With 4 players that is up to
 - **Screens** (mockups): a bookmark on writing rows, hand cards and played cards; the "Your decks" share panel and picker on the writing screen; the claim prompt on game over; sort; `/decks` and `/decks/:deckId`; a "Your decks" entry on Home.
 - A bookmark is its own control (`aria-pressed`, 44 px), never part of card selection.
 - "Surprise me" is a client-side random pick up to the cap.
-- **Size.** The entry chunk is 115 B under its 300 KB cap (LLD 7 section 10.1). Bookmarks sit on table screens, so their code, copy and the saves listener must load lazily. Step 10.6 measures this first.
+- **Size.** The entry chunk is 584 B under its 300 KB cap (LLD 7 section 10.1). Bookmarks sit on table screens, so their code, copy and the saves listener must load lazily. Step 10.6 measures this first.
 
 ## 8. Rate limits
 
