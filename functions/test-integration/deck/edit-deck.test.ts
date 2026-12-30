@@ -4,6 +4,7 @@ import type { DeckDoc } from "@dc/contracts";
 import {
   counter,
   db,
+  deckCountDoc,
   deckDoc,
   decksCollection,
   hostSession,
@@ -58,6 +59,7 @@ describe("I2 editDeck", () => {
     expect(firstData).toEqual({ name: "DECK-SENTINEL-1", cards: [], createdAt: expect.any(Number), updatedAt: expect.any(Number) });
     expect(firstData.createdAt).toBe(firstData.updatedAt);
     expect(Object.keys(firstData).sort()).toEqual(["cards", "createdAt", "name", "updatedAt"]);
+    expect((await deckCountDoc(host.uid).get()).data()).toEqual({ count: 1 });
     expect((await db.doc(`hosts/${host.uid}`).get()).exists).toBe(false);
 
     const renamed = await edit(host, { type: "rename", deckId, name: "  Renamed \t Deck " });
@@ -102,7 +104,9 @@ describe("I2 editDeck", () => {
 
     expect(await edit(host, { type: "delete", deckId })).toEqual({ ok: true, sv: CONTRACT_V });
     expect((await deckDoc(host.uid, deckId).get()).exists).toBe(false);
+    expect((await deckCountDoc(host.uid).get()).data()).toEqual({ count: 0 });
     expect(await edit(host, { type: "delete", deckId })).toEqual(NOT_FOUND);
+    expect((await deckCountDoc(host.uid).get()).data()).toEqual({ count: 0 });
     expect((await db.doc(`hosts/${host.uid}`).get()).exists).toBe(false);
   });
 
@@ -113,25 +117,33 @@ describe("I2 editDeck", () => {
     const twentieth = await createDeck(host, "DECK-SENTINEL-twentieth");
     expect(DeckIdSchema.safeParse(twentieth).success).toBe(true);
     expect((await decksCollection(host.uid).get()).size).toBe(MAX_DECKS);
+    expect((await deckCountDoc(host.uid).get()).data()).toEqual({ count: MAX_DECKS });
     const over = await edit(host, { type: "create", name: "DECK-SENTINEL-over-decks" });
     expect(over).toEqual(INVALID);
     expect(over).not.toHaveProperty("detail");
     expect((await decksCollection(host.uid).get()).size).toBe(MAX_DECKS);
 
-    // Concurrent creates at the cap: one wins, one rejects; the collection stays at 20.
+    // Deleting a deck decrements the guard; a new create refills the freed slot, then the cap holds again.
+    expect(await edit(host, { type: "delete", deckId: "seedDeck000000000000" })).toEqual({ ok: true, sv: CONTRACT_V });
+    expect((await deckCountDoc(host.uid).get()).data()).toEqual({ count: MAX_DECKS - 1 });
+    await createDeck(host, "DECK-SENTINEL-refill");
+    expect((await deckCountDoc(host.uid).get()).data()).toEqual({ count: MAX_DECKS });
+    expect(await edit(host, { type: "create", name: "DECK-SENTINEL-refill2" })).toEqual(INVALID);
+    expect((await decksCollection(host.uid).get()).size).toBe(MAX_DECKS);
+
+    // A real concurrent-create race below the cap: five creates from 17 decks leave exactly three winners, two
+    // INVALID_ARGUMENT, 20 decks and a guard count of 20.
     const racer = await hostSession();
-    await seedDecks(racer.uid, MAX_DECKS - 1);
-    const outcomes = await Promise.all([
-      edit(racer, { type: "create", name: "DECK-SENTINEL-race-a" }),
-      edit(racer, { type: "create", name: "DECK-SENTINEL-race-b" }),
-    ]);
+    await seedDecks(racer.uid, MAX_DECKS - 3);
+    const outcomes = await Promise.all(Array.from({ length: 5 }, (_, i) => edit(racer, { type: "create", name: `DECK-SENTINEL-race-${i}` })));
     const winners = outcomes.filter((r) => r.ok);
     const losers = outcomes.filter((r) => !r.ok);
-    expect(winners).toHaveLength(1);
-    expect(losers).toHaveLength(1);
-    expect(losers[0]).toMatchObject({ ok: false, reason: "INVALID_ARGUMENT", version: 0 });
+    expect(winners).toHaveLength(3);
+    expect(losers).toHaveLength(2);
+    for (const loser of losers) expect(loser).toMatchObject({ ok: false, reason: "INVALID_ARGUMENT", version: 0 });
     for (const w of winners) if ("deckId" in w) await recordSentinels([w.deckId]);
     expect((await decksCollection(racer.uid).get()).size).toBe(MAX_DECKS);
+    expect((await deckCountDoc(racer.uid).get()).data()).toEqual({ count: MAX_DECKS });
 
     // MAX_DECK_CARDS: a full deck rejects a new card and stays unchanged; duplicates do not count towards the cap.
     const capped = await hostSession();

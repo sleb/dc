@@ -43,6 +43,7 @@ export const gameDoc = (gameId: string) => db.doc(`games/${gameId}`);
 export const savesDoc = (gameId: string, uid: string) => db.doc(`games/${gameId}/saves/${uid}`);
 export const deckDoc = (uid: string, deckId: string) => db.doc(`hosts/${uid}/decks/${deckId}`);
 export const decksCollection = (uid: string) => db.collection(`hosts/${uid}/decks`);
+export const deckCountDoc = (uid: string) => db.doc(`hosts/${uid}/deckMeta/count`);
 
 const RATE_SALT = EMULATOR_SECRETS.RATE_LIMIT_HASH_SALT;
 export const counter = (kind: string, raw: string) => db.doc(`rateLimits/${kind}_${keyHash(RATE_SALT, kind, raw)}`);
