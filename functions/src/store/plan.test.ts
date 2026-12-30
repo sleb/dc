@@ -362,7 +362,8 @@ describe("P4 drafts and draftSeq", () => {
     const agg = byPath(p.writes).get(gamePath(m.game.id));
     if (agg?.op !== "set") throw new Error("finishWriting did not write the aggregate");
     const cards = agg.data["cards"] as Record<string, { kind: string; text: string }>;
-    expect(Object.values(cards).filter((c) => c.kind === "red")).toHaveLength(full.red.length);
+    const beforeRed = Object.values(m.game.cards).filter((c) => c.kind === "red").length;
+    expect(Object.values(cards).filter((c) => c.kind === "red")).toHaveLength(beforeRed + full.red.length);
   });
 });
 

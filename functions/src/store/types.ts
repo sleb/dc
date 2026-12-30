@@ -15,7 +15,7 @@ export interface StoreMeta {
 }
 export interface GameDoc extends Game { store: StoreMeta }
 
-export interface DraftDoc { red: string[]; green: string[]; seq: number; updatedAt: number }
+export interface DraftDoc { red: string[]; green: string[]; shared?: string[]; seq: number; updatedAt: number }
 export interface IdemDoc { at: number; expiresAt: Timestamp; commandType: string; version: number; draftSeq?: number; meta?: Json }
 /** `hosts/{hostUid}/idem/{hash}` for createGame (LLD 3 sections 2.3 and 6.1, #34): `IdemDoc` plus the ids a replay returns. */
 export interface CreateLedgerDoc extends IdemDoc { commandType: "createGame"; version: 1; gameId: GameId; roomCode: string }
