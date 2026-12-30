@@ -19,8 +19,9 @@ export const ping = defineCallable({
 
 // `command` (LLD 5 section 6, #40): every in-game command; the deploy shape of section 3.2 and both limiter salts.
 export { command } from "./command";
-// The deck library callables (LLD 8 sections 3.1 and 4, #265): `saveCard` and `editDeck`, both on the host shape.
-export { editDeck, saveCard } from "./deck";
+// The deck library callables (LLD 8 sections 3.1, 3.2 and 4, #265 and #266): `saveCard`, `editDeck` and `startClaim`
+// so far, all on the host shape.
+export { editDeck, saveCard, startClaim } from "./deck";
 export { createGame, hostProfile, listGamesByHost, signOutEverywhere } from "./identity/host";
 export { joinGame, lobbyInfo } from "./identity/join";
 export { rejoin } from "./identity/rejoin";
