@@ -61,13 +61,18 @@ export interface ParsedClaim {
   claimedBy: Uid | null;
 }
 
-/** Parse a stored claim doc, failing closed (null) on any malformed or missing field. */
+/** A safe single Firestore document path segment: non-empty, not `.`/`..`, no `/`, at most 1500 UTF-8 bytes. */
+function isPathSafeUid(uid: string): boolean {
+  return uid.length > 0 && uid !== "." && uid !== ".." && !uid.includes("/") && Buffer.byteLength(uid, "utf8") <= 1500;
+}
+
+/** Parse a stored claim doc, failing closed (null) on any malformed or missing field or a path-unsafe uid. */
 export function parseClaimDoc(data: unknown): ParsedClaim | null {
   if (typeof data !== "object" || data === null || Array.isArray(data)) return null;
   const o = data as Record<string, unknown>;
   const gameId = GameIdSchema.safeParse(o.gameId);
   if (!gameId.success) return null;
-  if (typeof o.uid !== "string" || o.uid.length === 0) return null;
+  if (typeof o.uid !== "string" || !isPathSafeUid(o.uid)) return null;
   const expiresAt = o.expiresAt;
   if (expiresAt === null || typeof expiresAt !== "object" || typeof (expiresAt as { toMillis?: unknown }).toMillis !== "function") {
     return null;
