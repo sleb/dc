@@ -24,9 +24,10 @@ export interface ViewWrite {
 export const VIEW_REGION_FIELDS = ["schema", "viewsRev", "gameId", "enabled", "version", "generatedAt", "view"] as const;
 export const DRAFT_REGION_FIELDS = ["draftSeq", "draft"] as const;
 
-/** The draft region for a draft save: a fresh copy of the draft and its counter. */
+/** The draft region for a draft save: a fresh copy of the draft (shared included when non-empty) and its counter. */
 export function draftRegion(draft: Draft | null, seq: number): { draftSeq: number; draft: Draft | null } {
-  return { draftSeq: seq, draft: draft === null ? null : { red: [...draft.red], green: [...draft.green] } };
+  const copy = (d: Draft): Draft => ({ red: [...d.red], green: [...d.green], ...(d.shared !== undefined && d.shared.length > 0 ? { shared: [...d.shared] } : {}) });
+  return { draftSeq: seq, draft: draft === null ? null : copy(draft) };
 }
 
 /** The fan-out inputs that are not `Game`s: the Store's own `viewsRev` and `now`, and the test seam's projector and revision. */

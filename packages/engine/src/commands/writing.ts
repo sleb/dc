@@ -1,6 +1,7 @@
 // The writing commands (LLD 1 sections 7.1, 7.2, 8.4, 8.7, 9.3): startGame, saveDraft, finishWriting.
 // Guard 8 (#25): `saveDraft` moderates every text on every call (so the stored draft is always clean) and stores the cleaned form; a blank text is CONTENT_REJECTED EMPTY.
 // `finishWriting` does not re-run moderation (M2), so what `saveDraft` stored goes straight into the pool.
+import { cardKey, SHARE_CAP } from "@dc/contracts";
 import type { Command } from "@dc/contracts";
 import { getPack } from "../content";
 import { EngineInvariantError, reject } from "../errors";
@@ -77,14 +78,23 @@ export const saveDraft: CommandSpec<Of<"saveDraft">> = {
   actor: (i) => i.roles.playerId !== null,
   phase: notFinished,
   payload: (i) => {
-    const { red, green } = i.cmd as { red: unknown; green: unknown };
+    const { red, green, shared } = i.cmd as { red: unknown; green: unknown; shared?: unknown };
     if (!isStrings(red) || !isStrings(green)) return invalid();
+    if (shared !== undefined) {
+      if (!isStrings(shared) || shared.length > SHARE_CAP) return invalid();
+      const seen = new Set<string>();
+      for (const t of shared) {
+        const key = cardKey(t);
+        if (seen.has(key)) return invalid();
+        seen.add(key);
+      }
+    }
     const cap = seatOf(i).writeTarget ?? { red: 0, green: 0 };
     return red.length > cap.red || green.length > cap.green ? invalid() : null;
   },
-  // Guard 8: every text of the draft, red then green, in order; the first failure is the rejection.
+  // Guard 8: every text of the draft, red then green then shared, in order; the first failure is the rejection.
   moderation: (i) => {
-    for (const t of [...i.cmd.red, ...i.cmd.green]) {
+    for (const t of [...i.cmd.red, ...i.cmd.green, ...(i.cmd.shared ?? [])]) {
       const bad = textRejection(t, "card", i.state.settings.profanity);
       if (bad !== null) return bad;
     }
@@ -92,7 +102,12 @@ export const saveDraft: CommandSpec<Of<"saveDraft">> = {
   },
   handle: (i) => {
     const me = seatOf(i);
-    const draft: Draft = { red: i.cmd.red.map((t) => cleanedText(t, "card")), green: i.cmd.green.map((t) => cleanedText(t, "card")) };
+    const shared = i.cmd.shared === undefined ? storedShared(i, me.id) : i.cmd.shared.map((t) => cleanedText(t, "card"));
+    const draft: Draft = {
+      red: i.cmd.red.map((t) => cleanedText(t, "card")),
+      green: i.cmd.green.map((t) => cleanedText(t, "card")),
+      ...(shared.length > 0 ? { shared } : {}),
+    };
     const draftChanges: DraftChange[] = [{ playerId: me.id, draft }];
     // Counts, not text, are what the aggregate mirrors; compared to `writeProgress`, not to the stored draft document.
     if (draft.red.length === me.writeProgress.red && draft.green.length === me.writeProgress.green) {
@@ -104,12 +119,21 @@ export const saveDraft: CommandSpec<Of<"saveDraft">> = {
   },
 };
 
-/** The actor's stored draft, or null when it is missing or malformed (which counts as empty). */
+/** The actor's stored shared list; a missing or malformed value is treated as absent (LLD 8 section 5.1). */
+function storedShared(i: Input<Command>, id: string): string[] {
+  const raw: unknown = Object.hasOwn(i.ctx.drafts, id) ? i.ctx.drafts[id] : undefined;
+  if (typeof raw !== "object" || raw === null) return [];
+  const shared = (raw as { shared?: unknown }).shared;
+  return isStrings(shared) ? [...shared] : [];
+}
+
+/** The actor's stored draft, or null when it is missing or malformed (which counts as empty); a malformed shared list is ignored. */
 function storedDraft(i: Input<Command>, id: string): Draft | null {
   const raw: unknown = Object.hasOwn(i.ctx.drafts, id) ? i.ctx.drafts[id] : undefined;
   if (typeof raw !== "object" || raw === null) return null;
-  const { red, green } = raw as { red?: unknown; green?: unknown };
-  return isStrings(red) && isStrings(green) ? { red, green } : null;
+  const { red, green, shared } = raw as { red?: unknown; green?: unknown; shared?: unknown };
+  if (!isStrings(red) || !isStrings(green)) return null;
+  return { red, green, ...(isStrings(shared) && shared.length > 0 ? { shared } : {}) };
 }
 
 export const finishWriting: CommandSpec<Of<"finishWriting">> = {
@@ -126,15 +150,25 @@ export const finishWriting: CommandSpec<Of<"finishWriting">> = {
   handle: (i) => {
     const me = seatOf(i);
     const d = storedDraft(i, me.id) as Draft;
-    // Mint red then green in draft order, registering each id before the next so a batch cannot collide with itself.
+    // Mint written red then green, then shared reds in draft order, registering each id before the next so a batch cannot collide with itself.
     const minted: Record<CardId, Card> = { ...i.state.cards };
     const redIds: CardId[] = [];
     const greenIds: CardId[] = [];
-    for (const text of d.red) { const id = mintCardId(i.ctx, minted); minted[id] = { kind: "red", text }; redIds.push(id); }
+    const sharedIds: CardId[] = [];
+    const redKeys = new Set(Object.values(minted).filter((c) => c.kind === "red").map((c) => cardKey(c.text)));
+    for (const text of d.red) { const id = mintCardId(i.ctx, minted); minted[id] = { kind: "red", text }; redIds.push(id); redKeys.add(cardKey(text)); }
     for (const text of d.green) { const id = mintCardId(i.ctx, minted); minted[id] = { kind: "green", text }; greenIds.push(id); }
+    for (const text of d.shared ?? []) {
+      const key = cardKey(text);
+      if (redKeys.has(key)) continue;
+      redKeys.add(key);
+      const id = mintCardId(i.ctx, minted);
+      minted[id] = { kind: "red", text };
+      sharedIds.push(id);
+    }
     // Canonical key order: insertion order would group one author's batch (E8).
     const cards: Record<CardId, Card> = Object.fromEntries(Object.keys(minted).sort(byKey).map((k) => [k, minted[k] as Card]));
-    const redDeck = i.ctx.rng.shuffle([...i.state.pools.redDeck, ...redIds]);
+    const redDeck = i.ctx.rng.shuffle([...i.state.pools.redDeck, ...redIds, ...sharedIds]);
     const greenDeck = i.ctx.rng.shuffle([...i.state.pools.greenDeck, ...greenIds]);
     const players = i.state.players.map((p): Player => (p.id === me.id ? { ...p, status: "ready", writeProgress: { ...(me.writeTarget as Player["writeProgress"]) } } : p));
     return {
