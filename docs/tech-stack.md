@@ -97,9 +97,9 @@ pushSubs/{uid}_{gameId}             // FCM tokens for a seat: a `devices` map of
 rateLimits/{kind}_{key}             // abuse counters. Denied to clients.
 ```
 
-**TTL** (Firestore TTL policies on field `expiresAt`, exactly seven collection groups; LLD 3 section 2.1): `idem` (both `games/*/idem`, 7 days, and `hosts/*/idem`), `outbox` (14 days), `notifLog` (30 days), `rateLimits` (two windows), `deletions` (7 days after `done`), `joinIdem` (7 days) and `claims` (7 days). Nothing that defines a game expires (S5). The pinned firebase-tools applies them from `fieldOverrides` in `firestore.indexes.json` (proven in #15). `roomCodes` does not expire: a code is released when its game reaches FINISHED or ENDED, or is deleted (LLD 3 sections 2.1 and 6.4).
+**TTL** (Firestore TTL policies on field `expiresAt`, exactly seven collection groups; LLD 3 section 2.1): `idem` (both `games/*/idem`, 7 days, and `hosts/*/idem`), `outbox` (14 days), `notifLog` (30 days), `rateLimits` (two windows), `deletions` (7 days after `done`), `joinIdem` (7 days) and `claims` (7 days). Nothing that defines a game expires (S5). The pinned firebase-tools applies them from `fieldOverrides` in `firestore.indexes.json` (proven on staging). `roomCodes` does not expire: a code is released when its game reaches FINISHED or ENDED, or is deleted (LLD 3 sections 2.1 and 6.4).
 
-The list above is the LLD 3 section 2.1 collection map, path for path (`scripts/rules-coverage.test.ts` fails if they differ, and if the rules denial matrix misses one; #32).
+The list above is the LLD 3 section 2.1 collection map, path for path (`scripts/rules-coverage.test.ts` fails if they differ, and if the rules denial matrix misses one).
 
 **Why this shape**
 - *Rounds are world-readable to any signed-in user who knows the game id.* Only resolved rounds are ever written there, and players and spectators see the same resolved history (V5, V7), so correctness holds by construction. Unguessable game ids give the same "anyone with the link" access the gameplay doc specifies for spectators and finished games (Q10).
