@@ -15,7 +15,9 @@ import { checkDocRefs } from "./docs-refs";
 // - a bare undotted number after testing, gameplay or documentation written without `.md` (they are ordinary words);
 // - reversed forms ("section N of the X") outside docs/; inside docs/ the number is read against its own file;
 // - reference-style link definitions, external URLs and issue numbers;
-// - anything inside Markdown fences.
+// - anything inside Markdown fences;
+// - a reference cut off from its document name: after a semicolon, wrapped onto the next Markdown line, or following a
+//   plural ("LLDs 1 and 2"). In docs/ it is read against its own file; in code it is not read.
 //
 // Every citation below is assembled from fragments so the scan of this file never reads one.
 
@@ -154,8 +156,22 @@ describe("planted: document-prefixed IDs and open questions", () => {
     stale(`// ${H}P1\n`, "ID");
   });
 
+  test("a line that merely begins with an ID does not define it", () => {
+    const doc = (line: string) => run({ "docs/lld/02-view.md": `# V\n\n${line}\n`, "src/a.ts": `// ${L}2 P7\n` });
+    for (const line of ["P7 is only mentioned here.", "P7/opaque ids: more prose", "  P7 on an indented line"]) {
+      expect([line, doc(line)]).toEqual([line, [expect.stringMatching(/^ID src\/a\.ts:1: /)]]);
+    }
+    for (const line of ["- P7 item", "1. P7 item", "**P7** lead", "- **P7.** both", "## P7 heading", "| P7 | cell |"]) {
+      expect([line, doc(line)]).toEqual([line, []]);
+    }
+  });
+
   test("an open question number with no entry is reported", () => {
     for (const cite of [`${OQ}2`, "OQ1", "OQ 2", `open ques${""}tions 1 and 2`]) clean(`// ${L}1 ${cite}\n`);
+    for (const form of ["open q", "open q ", "open qs ", "oq", "Open Q"]) {
+      clean(`// ${L}1 ${form}2\n`);
+      stale(`// ${L}1 ${form}7\n`, "QUESTION");
+    }
     for (const cite of [`${OQ}7`, "OQ7", "OQ 7", `open ques${""}tions 1 and 7`]) stale(`// ${L}1 ${cite}\n`, "QUESTION");
   });
 });
@@ -165,6 +181,20 @@ describe("planted: fences", () => {
     const bad = `[x](./gone.md) and ${L}1 ${SEC}9 and ${SEC}9`;
     for (const fence of ["```", "~~~", "  ```"]) expect(run({ "docs/a.md": `${fence}\n${bad}\n${fence.trim()}\n` })).toEqual([]);
     expect(run({ "docs/a.md": `\`\`\`\nx\n\`\`\`\n\n${L}1 ${SEC}9\n` })).toEqual([expect.stringMatching(/^SECTION docs\/a\.md:5: /)]);
+  });
+});
+
+describe("planted: fence openers and closers", () => {
+  const bad = `[x](./gone.md)`;
+
+  test("a line starting with an inline triple-backtick span opens no fence", () => {
+    expect(run({ "docs/a.md": `\`\`\`x\`\`\` is inline\n${bad}\n` })).toEqual([expect.stringMatching(/^LINK docs\/a\.md:2: /)]);
+  });
+
+  test("a fence still open at the end of the file is reported at its opener", () => {
+    for (const body of [`x\n\n\`\`\`\n${bad}\n`, `x\n\n~~~~\n~~~\n`, `x\n\n\`\`\`\n\`\`\` not a closer\n`]) {
+      expect(run({ "docs/a.md": body })).toEqual([expect.stringMatching(/^FENCE docs\/a\.md:3: /)]);
+    }
   });
 });
 
