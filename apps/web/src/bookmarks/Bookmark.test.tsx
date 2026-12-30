@@ -197,6 +197,7 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
 
     const still = await renderGame(<Bookmark text="Beta" />, "submitting__player-unsubmitted");
     const stillButton = await still.findByRole("button", { name: "Save: Beta" });
+    still.f.refreshes = 0;
     await act(async () => void fireEvent.click(stillButton));
     await act(async () => {
       still.f.saveCalls[0]!.fail(new CallError("functions/unauthenticated"));
@@ -218,6 +219,7 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
     const Bookmark = await loadBookmark();
     const v = await renderGame(<Bookmark text="Alpha" />, "submitting__player-unsubmitted");
     v.f.appCheckError = new Error("blocked");
+    v.f.refreshes = 0;
     const button = await v.findByRole("button", { name: "Save: Alpha" });
     await act(async () => void fireEvent.click(button));
     await act(async () => {
@@ -237,6 +239,7 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
   test("seat NOT_AUTHORIZED seat_revoked goes straight to NeedsLink without probing; no detail probes; host never probes", async () => {
     const Bookmark = await loadBookmark();
     const revoked = await renderGame(<Bookmark text="Alpha" />, "submitting__player-unsubmitted");
+    revoked.f.refreshes = 0;
     const revokedButton = await revoked.findByRole("button", { name: "Save: Alpha" });
     await act(async () => void fireEvent.click(revokedButton));
     await act(async () => {
@@ -251,6 +254,7 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
 
     const probed = await renderGame(<Bookmark text="Beta" />, "submitting__player-unsubmitted");
     probed.f.refreshError = Object.assign(new Error("expired"), { code: "auth/user-token-expired" });
+    probed.f.refreshes = 0;
     const probedButton = await probed.findByRole("button", { name: "Save: Beta" });
     await act(async () => void fireEvent.click(probedButton));
     await act(async () => {

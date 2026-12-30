@@ -536,13 +536,18 @@ test("own-doc timer seam: after fires on the injected clock, removes its abort l
     return realRemove(type, fn, opts);
   }) as typeof signal.removeEventListener;
 
+  const baselineTimers = r.f.timerCount();
+  const allCleared = () => {
+    expect(added.filter((fn) => !removed.includes(fn))).toEqual([]);
+    expect([...new Set(removed)].filter((fn) => !added.includes(fn))).toEqual([]);
+  };
   let fired = 0;
   const cancel = r.game.after(1000, () => fired++);
   await r.f.advance(999);
   expect(fired).toBe(0);
   await r.f.advance(1);
   expect(fired).toBe(1);
-  expect(removed).toEqual(added); // natural fire removed the abort listener
+  allCleared(); // natural fire removed the abort listener
   expect(typeof cancel).toBe("function");
 
   let cancelled = 0;
@@ -551,13 +556,13 @@ test("own-doc timer seam: after fires on the injected clock, removes its abort l
   cancel2();
   await r.f.advance(1000);
   expect(cancelled).toBe(0);
-  expect(removed).toEqual(added);
-  expect(r.f.timerCount()).toBe(0);
+  allCleared();
+  expect(r.f.timerCount()).toBe(baselineTimers);
 
   let disposed = 0;
   r.game.after(1000, () => disposed++);
   r.game.dispose();
   await r.f.advance(1000);
   expect(disposed).toBe(0);
-  expect(removed).toEqual(added);
+  allCleared();
 });

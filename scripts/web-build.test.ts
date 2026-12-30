@@ -179,16 +179,25 @@ async function lazyMarkerProblems(out: string): Promise<string[]> {
   const files = await readdir(out, { recursive: true, withFileTypes: true });
   const js = files.filter((f) => f.isFile() && f.name.endsWith(".js")).map((f) => join(f.parentPath, f.name));
   const chunks = await Promise.all(js.map(async (file) => ({ file, text: await readFile(file, "utf8") })));
+  const sizes = new Map<string, number>();
+  const gzipOf = async (file: string) => {
+    let size = sizes.get(file);
+    if (size === undefined) sizes.set(file, (size = gzipSync(await readFile(file), { level: 9 }).length));
+    return size;
+  };
   const problems: string[] = [];
   for (const marker of LAZY_MARKERS) {
-    const chunk = chunks.find((c) => c.text.includes(marker));
-    if (!chunk) {
+    const matches = chunks.filter((c) => c.text.includes(marker));
+    if (matches.length === 0) {
       problems.push(`${marker}: marker not found in any chunk`);
       continue;
     }
-    if (html.includes(basename(chunk.file))) problems.push(`${marker}: lazy chunk ${basename(chunk.file)} is referenced by index.html`);
-    const gzip = gzipSync(await readFile(chunk.file), { level: 9 }).length;
-    if (gzip > 60_000) problems.push(`${marker}: chunk ${basename(chunk.file)} is ${gzip} B gzip, over 60 KB`);
+    for (const chunk of matches) {
+      const name = basename(chunk.file);
+      if (html.includes(name)) problems.push(`${marker}: marker in entry-referenced chunk ${name}`);
+      const gzip = await gzipOf(chunk.file);
+      if (gzip > 60_000) problems.push(`${marker}: chunk ${name} is ${gzip} B gzip, over 60 KB`);
+    }
   }
   return problems;
 }
@@ -287,7 +296,19 @@ describe("web build", () => {
     expect(bookmarkChunk).toBeDefined();
     const html = await readFile(join(planted, "index.html"), "utf8");
     await writeFile(join(planted, "index.html"), `${html}<script type="module" src="/assets/${bookmarkChunk}"></script>`);
-    expect(await lazyMarkerProblems(planted)).toContain(`Saved: {text}: lazy chunk ${bookmarkChunk} is referenced by index.html`);
+    expect(await lazyMarkerProblems(planted)).toContain(`Saved: {text}: marker in entry-referenced chunk ${bookmarkChunk}`);
+
+    // Duplicate planted control: copy the marker into an entry-referenced chunk while the lazy chunk still carries it.
+    const duplicated = join(await tmp("web"), "dist");
+    await cp(b.out, duplicated, { recursive: true });
+    const dupHtml = await readFile(join(duplicated, "index.html"), "utf8");
+    const entryRef = [...dupHtml.matchAll(/(?:src|href)="\/?([^"]+\.js)"/g)].map((m) => m[1]!).find(Boolean);
+    expect(entryRef).toBeDefined();
+    const entryFile = join(duplicated, entryRef!);
+    await writeFile(entryFile, `${await readFile(entryFile, "utf8")}\n;globalThis.__dcPlantedMarker = "Saved: {text}";`);
+    const duplicateProblems = await lazyMarkerProblems(duplicated);
+    expect(duplicateProblems).toContain(`Saved: {text}: marker in entry-referenced chunk ${basename(entryFile)}`);
+    expect(duplicateProblems.some((p) => p.startsWith("Saved: {text}: chunk ") && p.endsWith("over 60 KB"))).toBe(true);
   }, SLOW);
 
   // S2 (LLD 7 section 8.3): executing the built worker proves both fetch rejection branches answer with a controlled

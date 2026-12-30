@@ -2,10 +2,11 @@
 // pending per card key, and rejection copy. State only changes from the authoritative `saves` snapshot, never optimistically.
 import { cardKey, type GameViewLoose } from "@dc/contracts";
 import { useEffect } from "react";
+import { probeAppCheck } from "../app/blocked";
 import { useGameSession, type GameSession, type Snap } from "../game/GameSession";
 import { backoffMs, codeOf, isClientOutdated } from "../lib/retryPolicy";
 import { createStore, useStore } from "../lib/store";
-import { blockApp, sessionStore } from "../session/sessionStore";
+import { blockApp, markNeedsLink, sessionStore } from "../session/sessionStore";
 import type { LazyKey } from "../i18n/lazyCopy";
 import { savedKeys, savesPath } from "./model";
 
@@ -167,17 +168,46 @@ export class SavesController {
       errors.delete(key);
       return { ...s, pending, errors };
     });
+    const request = { gameId: this.session.gameId, text, saved };
+    const signal = this.session.signal;
     let response: Awaited<ReturnType<GameSession["saveCard"]>>;
     try {
-      response = await this.session.saveCard({ gameId: this.session.gameId, text, saved });
+      try {
+        response = await this.session.saveCard(request);
+      } catch (error) {
+        if (signal.aborted || codeOf(error) !== "functions/unauthenticated") throw error;
+        await this.session.refreshTokens().catch(() => {});
+        if (signal.aborted) return this.finish(key);
+        try {
+          response = await this.session.saveCard(request);
+        } catch (again) {
+          if (signal.aborted || codeOf(again) !== "functions/unauthenticated") throw again;
+          const token = () => this.session.appCheckToken().catch((e: unknown) => (signal.aborted ? undefined : Promise.reject(e)));
+          if (!(await probeAppCheck(token)) || signal.aborted) return this.finish(key);
+          await this.seatRefused();
+          return this.finish(key, { key: "bookmark.signIn" });
+        }
+      }
     } catch (error) {
-      this.finish(key, thrownCopy(error));
-      return;
+      return this.finish(key, signal.aborted ? undefined : thrownCopy(error));
     }
+    if (!response.ok && response.reason === "NOT_AUTHORIZED") void this.seatRefused(response.detail);
     this.finish(key, response.ok ? undefined : rejectionCopy(response));
   }
 
-  private finish(key: string, error: SaveError | undefined): void {
+  /** Mirrors `onNotAuthorized` (§3.3): seat_revoked is direct; no detail probes the seat; a host is never probed. */
+  private async seatRefused(detail?: string): Promise<void> {
+    if (this.session.kind !== "seat" || this.session.signal.aborted) return;
+    if (detail === "seat_revoked") {
+      markNeedsLink(this.session.gameId, "revoked");
+      return;
+    }
+    if (detail === undefined && (await this.session.probeSeat()) === "revoked" && !this.session.signal.aborted) {
+      markNeedsLink(this.session.gameId, "revoked");
+    }
+  }
+
+  private finish(key: string, error?: SaveError): void {
     this.store.set((s) => {
       const pending = new Set(s.pending);
       pending.delete(key);

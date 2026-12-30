@@ -66,7 +66,16 @@ async function playFromKeyboard(page: Page): Promise<string> {
   expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-checked")), "an arrow does not select").toBe("false");
   await page.keyboard.press("Space"); // select
   expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-checked")), "Space selects the focused card").toBe("true");
-  // The roving radios stay one tab stop; each non-empty card's bookmark is a separate native stop before the dock.
+  // The roving radios stay one tab stop; the selected card's bookmark is its own native stop before the dock.
+  const cellIndex = await page.evaluate(() => {
+    const cell = document.activeElement?.closest("[data-hand-cell]");
+    return cell ? [...document.querySelectorAll('[data-screen="hand"] [data-hand-cell]')].indexOf(cell) : -1;
+  });
+  expect(cellIndex, "the selected radio sits in a hand card cell").toBeGreaterThanOrEqual(0);
+  const bookmark = page.locator('[data-screen="hand"] [data-hand-cell]').nth(cellIndex).locator("[data-bookmark]");
+  await page.keyboard.press("Tab");
+  await expect(bookmark).toBeFocused();
+  await expect(bookmark).toHaveAttribute("aria-pressed", "false");
   await tabTo(page, page.getByLabel("Pitch it (optional)"));
   await expect(page.locator("[data-pitch-dock]").getByLabel("Pitch it (optional)")).toBeFocused();
   await page.keyboard.type("Keyboard pitch");

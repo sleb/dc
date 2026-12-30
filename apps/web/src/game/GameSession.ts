@@ -167,19 +167,39 @@ export class GameSession {
     return this.deps.saveCard(this.appName, request);
   }
 
-  /** A timer on this session's injected clock; cancelled by the returned function or on dispose. */
+  /** A timer on this session's injected clock; cancelled by the returned function or on dispose, and released when it fires. */
   after(ms: number, cb: () => void): () => void {
     if (this.signal.aborted) return () => {};
-    const cancelTimer = this.deps.after(ms, cb);
     let closed = false;
+    let cancelTimer: (() => void) | undefined;
     const close = () => {
       if (closed) return;
       closed = true;
-      cancelTimer();
+      cancelTimer?.();
       this.signal.removeEventListener("abort", close);
     };
+    cancelTimer = this.deps.after(ms, () => {
+      if (closed) return;
+      close();
+      cb();
+    });
     this.signal.addEventListener("abort", close, { once: true });
     return close;
+  }
+
+  /** Refreshes both App Check and ID tokens on this session's app (LLD 7 section 3.3). */
+  refreshTokens(): Promise<unknown> {
+    return this.deps.refreshTokens(this.appName);
+  }
+
+  /** Reads an App Check token on this session's app; rejects when the probe fails. */
+  appCheckToken(): Promise<unknown> {
+    return this.deps.appCheckToken(this.appName);
+  }
+
+  /** Forces the seat token refresh and classifies the seat (LLD 7 section 3.3). */
+  probeSeat(): Promise<"live" | "revoked" | "transient"> {
+    return probeSeat(this.appName, this.deps.probe);
   }
 
   /** A command response (section 4.2), with the same side effects as a snapshot. A no-op once disposed. */

@@ -24,10 +24,12 @@ export function Bookmark({ text, className = "" }: BookmarkProps) {
         type="button"
         data-bookmark=""
         aria-pressed={pressed}
+        aria-disabled={pending}
         aria-label={h(pressed ? "bookmark.saved" : "bookmark.save", { text })}
-        disabled={pending}
-        onClick={() => void controller.toggle(text)}
-        className={`inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-muted p-0 disabled:opacity-50 ${pressed ? "bg-fg text-bg" : "bg-bg text-fg"}`}
+        onClick={() => {
+          if (!pending) void controller.toggle(text);
+        }}
+        className={`inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-muted p-0 ${pending ? "cursor-wait opacity-50" : ""} ${pressed ? "bg-fg text-bg" : "bg-bg text-fg"}`}
       >
         <svg aria-hidden="true" focusable="false" viewBox="0 0 18 22" className="h-[22px] w-[18px]" fill={pressed ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
           <path d="M2 2h14v18l-7-6-7 6z" />
