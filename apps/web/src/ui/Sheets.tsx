@@ -69,7 +69,7 @@ function SaveLinkSheet({ gameId, link: fromJoin }: { gameId: string; link?: stri
 
 /** The writing primer and the table-talk picker ride this lazy chunk like the sheets (LLD 7 section 10.1); Write and
  * GameBody mount them through null Suspense fallbacks. */
-export { WritingPrimer } from "../screens/writingPrimer";
+export { WritingPrimer, WriteIntro } from "../screens/writingPrimer";
 export { WriteExamples, WriteLegacy } from "../screens/writeExtras";
 export { TalkPicker } from "../screens/TalkPicker";
 export { JudgeReveal } from "../screens/JudgeReveal";
