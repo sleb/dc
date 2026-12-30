@@ -32,8 +32,8 @@ describe("U5 newDeletionJob", () => {
 });
 
 describe("U5 DELETION_STAGES", () => {
-  test("hostIdem runs before history; the aggregate stays last", () => {
-    expect([...DELETION_STAGES]).toEqual(["views", "drafts", "identity", "push", "joinIdem", "hostIdem", "history", "aggregate"]);
+  test("hostIdem runs before history; saves runs before the aggregate, which stays last", () => {
+    expect([...DELETION_STAGES]).toEqual(["views", "drafts", "identity", "push", "joinIdem", "hostIdem", "history", "saves", "aggregate"]);
   });
 });
 

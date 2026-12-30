@@ -51,8 +51,13 @@ async function gameWithPlayers(): Promise<{ gameId: string; host: Session; aUid:
 describe("V21 deleteGame", () => {
   test("answers deleting:true, refuses a repeat and an absent game as NOT_FOUND, and the cascade runs unaided", async () => {
     const g = await gameWithPlayers();
-    // Seed the side rows the cascade must remove.
+    // Seed the side rows the cascade must remove, plus a host deck and saves docs it must remove or keep as specified.
     await db.doc(`pushSubs/${g.aUid}_${g.gameId}`).set({ uid: g.aUid, gameId: g.gameId, devices: {} });
+    const deckPath = `hosts/${g.host.uid}/decks/deck-1`;
+    const deck = { name: "Deck", cards: ["DECK-SENTINEL"], createdAt: 1, updatedAt: 2 };
+    await db.doc(deckPath).set(deck);
+    await db.doc(`games/${g.gameId}/saves/${g.aUid}`).set({ cards: ["SAVE-SENTINEL"] });
+    await db.doc(`games/${g.gameId}/saves/${g.host.uid}`).set({ cards: ["HOST-SAVE-SENTINEL"] });
     const key = crypto.randomUUID();
     const first = await del(g.host, g.gameId, key);
     expect(first).toEqual({ ok: true, deleting: true, sv: CONTRACT_V });
@@ -67,11 +72,12 @@ describe("V21 deleteGame", () => {
     const job = await db.doc(`deletions/${g.gameId}`).get();
     expect(job.get("status")).toBe("done");
     // Every collection the cascade owns is empty.
-    for (const collection of ["views", "drafts", "seats", "outbox", "idem", "notifLog", "events", "rounds"]) {
+    for (const collection of ["views", "drafts", "seats", "outbox", "idem", "notifLog", "events", "rounds", "saves"]) {
       expect((await db.collection(`games/${g.gameId}/${collection}`).get()).size).toBe(0);
     }
     expect((await db.collection("joinIdem").where("gameId", "==", g.gameId).get()).size).toBe(0);
     expect((await db.collection("pushSubs").where("gameId", "==", g.gameId).get()).size).toBe(0);
+    expect((await db.doc(deckPath).get()).data()).toEqual(deck);
     // Every seat user, including the LOBBY leaver's tombstone, is deleted; the host's own user survives.
     expect(await authUserExists(g.aUid)).toBe(false);
     expect(await authUserExists(g.bUid)).toBe(false);

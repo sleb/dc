@@ -101,9 +101,9 @@ const techSet = new Set(techStackPaths(techStack).map(collectionOfDocPath));
 const matrixSet = matrixCollections();
 
 describe("P10 rules coverage", () => {
-  test("the parsers read something: the rules match at least the games collection, the 2.1 map has 17 rows", () => {
+  test("the parsers read something: the rules match at least the games collection, the 2.1 map has 19 rows", () => {
     expect(rulesSet.has("games")).toBe(true);
-    expect(collectionMapPaths(lld3)).toHaveLength(17);
+    expect(collectionMapPaths(lld3)).toHaveLength(19);
   });
 
   test("C1 every collection a match in firestore.rules names is exercised by a matrix row", () => {
@@ -155,7 +155,7 @@ describe("docs current (LLD 3 sections 3.1 and 3.3)", () => {
 
   const matrixSection = section(lld3, "### 3.3 Denial matrix (`rules-test/`, `@firebase/rules-unit-testing`)");
 
-  test("the section 3.3 denial table has the matrix's rows, 1 to 21", () => {
+  test("the section 3.3 denial table has the matrix's rows, 1 to 23", () => {
     const numbers = matrixSection
       .split("\n")
       .map((l) => /^\|\s*(\d+)\s*\|/.exec(l)?.[1])

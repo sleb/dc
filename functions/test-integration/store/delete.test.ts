@@ -8,13 +8,14 @@ import { clear, create, db, runDeletion, runDeletionError } from "./support/harn
 import { diff, snapshot } from "./support/inspect";
 import { newKey } from "./support/ids";
 
-// I28-I38 (LLD 3 sections 6.4 and 10.3, S5, ST8, ST9, ST16): phase 0, the ordered resumable cascade, the identity
-// union, replay/commands during deletion, room-code ownership, the stuck-job line and the host-ledger keyset scan. The
+// I28-I39 (LLD 3 sections 6.4 and 10.3, S5, ST8, ST9, ST16; LLD 8 section 2): phase 0, the ordered resumable cascade,
+// the identity union, replay/commands during deletion, room-code ownership, the stuck-job line, the host-ledger keyset
+// scan, and the saves stage leaving decks and claims alone. The
 // runner is the emulator-only harness op; the deployed trigger, the real purgeSeats and the hourly redrive are #43/M7.
 const NOW = 5_000_000;
 const HOUR = 3_600_000;
 const TTL = 7 * 86_400_000;
-const STAGES = ["views", "drafts", "identity", "push", "joinIdem", "hostIdem", "history", "aggregate"] as const;
+const STAGES = ["views", "drafts", "identity", "push", "joinIdem", "hostIdem", "history", "saves", "aggregate"] as const;
 
 beforeAll(clear);
 
@@ -28,6 +29,7 @@ const extraPaths = (c: Cascade): string[] => [
   "pushSubs/other-push",
   "joinIdem/other-join",
   `hosts/${c.game.hostId}/decks/${c.deckId}`,
+  `claims/${c.claimId}`,
   `hosts/${c.game.hostId}/idem/${c.hostIdemId}`,
   `hosts/${c.game.hostId}/idem/${c.otherHostIdemId}`,
   `hosts/${c.crossHostId}/idem/${c.crossHostLedgerId}`,
@@ -115,6 +117,7 @@ interface Inventory {
   joinIdem: string[];
   job: { status: string; stagesDone: string[]; expiresAt: number } | null;
   decks: string[];
+  claim: string | null;
   hostIdem: string[];
   crossHostIdem: string | null;
   other: { code: boolean; push: boolean; join: boolean };
@@ -132,6 +135,7 @@ async function inventory(c: Cascade): Promise<Inventory> {
     joinIdem: (await db.collection("joinIdem").where("gameId", "==", c.game.id).get()).docs.map((d) => d.id).sort(),
     job: jd === undefined ? null : { status: String(jd["status"]), stagesDone: (jd["stagesDone"] as string[]).slice().sort(), expiresAt: (jd["expiresAt"] as Timestamp).toMillis() },
     decks: (await db.collection(`hosts/${c.game.hostId}/decks`).get()).docs.map((d) => d.id).sort(),
+    claim: (await db.doc(`claims/${c.claimId}`).get()).get("gameId") ?? null,
     hostIdem: (await db.collection(`hosts/${c.game.hostId}/idem`).get()).docs.map((d) => (d.id === c.otherHostIdemId ? "other" : d.id === c.hostIdemId ? "deleted" : d.id)).sort(),
     crossHostIdem: (await db.doc(`hosts/${c.crossHostId}/idem/${c.crossHostLedgerId}`).get()).get("gameId") ?? null,
     other: {
@@ -272,6 +276,31 @@ describe("I38 the host ledger cursor advances past a full page that deletes noth
     expect((await db.doc(`hosts/${c.game.hostId}/idem/${c.hostIdemId}`).get()).exists).toBe(false);
     expect((await db.collection(`hosts/${c.game.hostId}/idem`).where("gameId", "==", "another-game").get()).size).toBe(401); // the 400 plus the fixture's other-game row
   }, 20_000);
+});
+
+describe("I39 the saves stage removes saves and leaves decks and claims untouched", () => {
+  test("seeded saves docs gone; phase 0 writes no saves or claims; deck byte-identical; the game's unexpired claim survives", async () => {
+    const c = buildCascade({ hostId: "host-i39" });
+    const t = await setup(c);
+    const deckPath = `hosts/${c.game.hostId}/decks/${c.deckId}`;
+    const claimPath = `claims/${c.claimId}`;
+    const deckBefore = (await db.doc(deckPath).get()).data();
+    const claimBefore = (await db.doc(claimPath).get()).data();
+    expect((await db.collection(`games/${c.game.id}/saves`).get()).size).toBe(c.saveUids.length);
+    expect(claimBefore?.["gameId"]).toBe(c.game.id);
+
+    expect((await phase0(t, c)).outcome).toEqual({ kind: "deleting" });
+    // Phase 0 writes no saves or claims.
+    expect((await db.collection(`games/${c.game.id}/saves`).get()).size).toBe(c.saveUids.length);
+    expect((await db.doc(claimPath).get()).data()).toEqual(claimBefore);
+    expect((await db.doc(deckPath).get()).data()).toEqual(deckBefore);
+
+    const r = await runDeletion(c.game.id, { now: NOW });
+    expect(r.result.kind).toBe("done");
+    expect((await db.collection(`games/${c.game.id}/saves`).get()).empty).toBe(true);
+    expect((await db.doc(deckPath).get()).data()).toEqual(deckBefore);
+    expect((await db.doc(claimPath).get()).data()).toEqual(claimBefore);
+  }, 120_000);
 });
 
 describe("I32 the identity stage purges exactly the non-host union", () => {

@@ -3,6 +3,7 @@
 // uid survives only in `seatUids`. The documentation shapes of pushSubs, joinIdem, notifLog, seats, hosts decks and
 // hosts idem are seeded here because their real writers are #41/#42/#43/M7; the cascade must still remove the ones that
 // name the game and leave the other game's rows alone.
+import { createHash } from "node:crypto";
 import type { Firestore } from "firebase-admin/firestore";
 import { Timestamp } from "firebase-admin/firestore";
 import type { Command } from "@dc/contracts";
@@ -24,6 +25,10 @@ export interface Cascade {
   joinIdemId: string;
   notifLogId: string;
   deckId: string;
+  /** Saves docs (`games/{id}/saves/{uid}`) the cascade must remove. */
+  saveUids: string[];
+  /** An unexpired claim (`claims/{sha256(ticket)}`) naming this game; the cascade leaves it to TTL. */
+  claimId: string;
   /** The host's createGame ledger for this game; the cascade must remove it (ST9). */
   hostIdemId: string;
   hostIdemKey: string;
@@ -65,6 +70,8 @@ export function buildCascade(o: { gameId?: string; roomCode?: string; hostId?: s
     joinIdemId: `join-${gameId}`,
     notifLogId: `notif-${gameId}`,
     deckId: `deck-${gameId}`,
+    saveUids: [hostId, late.uid],
+    claimId: createHash("sha256").update(`ticket-${gameId}`).digest("hex"),
     hostIdemId: idemId({ kind: "user", uid: hostId }, hostIdemKey),
     hostIdemKey,
     otherHostIdemId: idemId({ kind: "user", uid: hostId }, `other-key-${gameId}`),
@@ -82,6 +89,8 @@ export interface CascadeExtras {
   joinIdemId: string;
   notifLogId: string;
   deckId: string;
+  saveUids: string[];
+  claimId: string;
   hostIdemId: string;
   otherHostIdemId: string;
   otherPushSubId: string;
@@ -104,6 +113,9 @@ export async function seedCascade(db: Firestore, c: Cascade, o: { now?: number }
   batch.set(db.doc(`joinIdem/${c.joinIdemId}`), { gameId: c.game.id, playerId: pid(5), uid: c.lateUid, createdAt: now, expiresAt });
   batch.set(db.doc(`games/${c.game.id}/notifLog/${c.notifLogId}`), { gameId: c.game.id, uid: c.game.hostId, at: now, title: "NOTIF-SENTINEL" });
   batch.set(db.doc(`hosts/${c.game.hostId}/decks/${c.deckId}`), { name: "Deck", red: ["DECK-SENTINEL-red"], green: ["DECK-SENTINEL-green"], createdAt: now, updatedAt: now });
+  for (const uid of c.saveUids) batch.set(db.doc(`games/${c.game.id}/saves/${uid}`), { cards: ["SAVE-SENTINEL"] });
+  // A claim for this game survives the cascade and expires by TTL (LLD 8 section 2).
+  batch.set(db.doc(`claims/${c.claimId}`), { gameId: c.game.id, uid: c.lateUid, expiresAt, claimedBy: null });
   batch.set(db.doc(`hosts/${c.game.hostId}/idem/${c.hostIdemId}`), { at: now, expiresAt, commandType: "createGame", version: 1, gameId: c.game.id, roomCode: c.game.roomCode });
   batch.set(db.doc(`hosts/${c.game.hostId}/idem/${c.otherHostIdemId}`), { at: now, expiresAt, commandType: "createGame", version: 1, gameId: "another-game", roomCode: otherCode });
   // A crafted row under another host naming this game: no writer produces it, and the cascade reads only the host's own ledger (#82).
@@ -121,6 +133,8 @@ export async function seedCascade(db: Firestore, c: Cascade, o: { now?: number }
     joinIdemId: c.joinIdemId,
     notifLogId: c.notifLogId,
     deckId: c.deckId,
+    saveUids: c.saveUids,
+    claimId: c.claimId,
     hostIdemId: c.hostIdemId,
     otherHostIdemId: c.otherHostIdemId,
     otherPushSubId,

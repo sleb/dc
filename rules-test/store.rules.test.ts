@@ -135,8 +135,8 @@ describe("R4 the enabled flip: the same spectator doc rewritten between assertio
 });
 
 describe("R2 case-count guard", () => {
-  test("the matrix has rows 1 to 21, every LLD 3 section 3.3 principal, and every case ran", () => {
-    expect(ROWS.map((r) => r.n)).toEqual(Array.from({ length: 21 }, (_, i) => i + 1));
+  test("the matrix has rows 1 to 23, every LLD 3 section 3.3 principal, and every case ran", () => {
+    expect(ROWS.map((r) => r.n)).toEqual(Array.from({ length: 23 }, (_, i) => i + 1));
     for (const id of LLD_PRINCIPALS) expect(PRINCIPALS.map((p) => p.id)).toContain(id);
     expect(executed).toBe(caseCount());
   });
