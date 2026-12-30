@@ -1,7 +1,5 @@
-// The fold at a phone viewport (#201, LLD 7 sections 7.1a and 11.2): which rows sit fully above the sticky confirm bar, and
-// round setups that bring N seats to the hand (#202) or the judging screens with Pitch on.
 import { expect, type Locator, type Page } from "@playwright/test";
-import { createGame, joinByCode, signInAsHost, writeCards } from "./game";
+import { expectScreen, seedTable, type SeedController } from "./seed";
 
 /** The phone the fold is measured on. */
 export const PHONE = { width: 390, height: 844 } as const;
@@ -43,71 +41,69 @@ export const LONG_PITCH = "This one is the pick because it is the only card on t
 /** A 140-character pitch (TEXT_LIMITS.pitch) with no whitespace, so only long-word wrapping keeps it inside the viewport. */
 export const UNBROKEN_PITCH = "x".repeat(140);
 
-export type Judging = { judge: Page; others: Page[]; pages: Page[] };
+export type Judging = { judge: Page; others: Page[]; pages: Page[]; controller: SeedController };
+
+const pagesFor = (table: Awaited<ReturnType<typeof seedTable>>, names: readonly string[]): Page[] => names.map((name) => table.pageOf(name));
 
 /**
  * A game of `n` seats (the host is seated) brought to the judging screens at `viewport` (390x844 by default) with Pitch on
- * (the default): everyone writes the ten `Red card N` texts, then each non-judge plays (`playAll`). Returns the judge (on
- * judgeReveal) and the others (on judgingWait).
+ * (the default), seeded through the emulator helper (no UI join/write): every seat finishes ten `Red card N` texts, then
+ * each non-judge plays (`controller.playAll`) with the first 140-character pitch (or `pitch(i)` when given), the others
+ * `Pitch N`. Returns the judge (on judgeReveal) and the others (on judgingWait).
  */
 export async function reachJudging(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, pitch?: (i: number) => string, cardText?: (i: number) => string): Promise<Judging> {
-  const { judge, players, pages } = await reachHand(page, device, n, viewport, undefined, cardText);
-  await playAll(judge, players, pitch);
-  return { judge, others: players, pages };
+  const table = await seedTable(page, device, {
+    seats: n,
+    target: 2,
+    phase: "judging",
+    prepare: (p) => p.setViewportSize(viewport),
+    ...(cardText === undefined ? {} : { cardText: (i) => cardText(i) }),
+    pitch: (i) => (pitch ? pitch(i) : i === 0 ? LONG_PITCH : `Pitch ${i + 1}`),
+  });
+  const judgeName = await table.controller.judgeName();
+  const names = await table.controller.nonJudgeNames();
+  expect(judgeName, "one judge").not.toBeNull();
+  const judge = table.pageOf(judgeName!);
+  await expectScreen(judge, "judgeReveal");
+  const others = pagesFor(table, names);
+  for (const p of others) await expectScreen(p, "judgingWait");
+  await expect(judge.locator('[data-screen="judgeReveal"] [role="radio"]')).toHaveCount(n - 1);
+  return { judge, others, pages: pagesFor(table, table.names), controller: table.controller };
 }
 
-/**
- * Each player on the hand screen plays its first card with a short pitch, except the first with the 140-character pitch (or
- * `pitch(i)` when given), each waiting for its submitted screen; then the judge is on judgeReveal with one row per play and
- * the players on judgingWait.
- */
-export async function playAll(judge: Page, players: Page[], pitch?: (i: number) => string): Promise<void> {
-  for (const [i, p] of players.entries()) {
-    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByLabel(/^pitch/i).fill(pitch ? pitch(i) : i === 0 ? LONG_PITCH : `Pitch ${i + 1}`);
-    await p.getByRole("button", { name: /^Play "/ }).click();
-    if (i < players.length - 1) await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
-  }
-  await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
-  for (const p of players) await expect(p.locator('[data-screen="judgingWait"]')).toBeVisible({ timeout: 30_000 });
-  await expect(judge.locator('[data-screen="judgeReveal"] [role="radio"]')).toHaveCount(players.length);
-}
-
-export type Hands = { judge: Page; players: Page[]; pages: Page[] };
+export type Hands = { judge: Page; players: Page[]; pages: Page[]; controller: SeedController };
 
 /**
  * A game of `n` seats (the host is seated) brought to round 1 at `viewport` (390x844 by default) with Pitch on (the
- * default): everyone writes the ten `Red card N` texts. `onWrite`, if given, runs once every seat is on the write screen.
- * Returns the judge (on judgeWait) and the players (on the hand screen, seven cards each).
+ * default), seeded through the emulator helper (no UI join/write). With `onWrite`, the seats are seeded on the writing
+ * screen (their drafts saved and finished through the helper) so `onWrite` runs once every seat is on it; without it the
+ * pages open only on the hand/judgeWait screens. Returns the judge (on judgeWait) and the players (on the hand screen,
+ * seven cards each).
  */
 export async function reachHand(page: Page, device: () => Promise<Page>, n: number, viewport: Viewport = PHONE, onWrite?: (pages: Page[]) => Promise<void>, cardText?: (i: number) => string): Promise<Hands> {
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const joined: Page[] = [];
-  for (let i = 1; i < n; i++) {
-    const p = await device();
-    p.setDefaultTimeout(30_000);
-    await joinByCode(p, game.code, `P${i}`);
-    joined.push(p);
+  const base = {
+    seats: n,
+    target: 2,
+    prepare: (p: Page) => p.setViewportSize(viewport),
+    ...(cardText === undefined ? {} : { cardText: (i: number) => cardText(i) }),
+  } as const;
+  let table: Awaited<ReturnType<typeof seedTable>>;
+  if (onWrite === undefined) {
+    table = await seedTable(page, device, { ...base, phase: "hand" });
+  } else {
+    table = await seedTable(page, device, { ...base, phase: "writing" });
+    const all = pagesFor(table, table.names);
+    for (const p of all) await expectScreen(p, "write");
+    await onWrite(all);
+    await table.controller.writeAll();
   }
-  const pages = [page, ...joined];
-  for (const p of pages) await expect(p.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(n, { timeout: 30_000 });
-  await page.getByRole("button", { name: "Start game" }).click();
-  if (onWrite !== undefined) {
-    for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
-    await onWrite(pages);
-  }
-  // One writer at a time: the seats share one IP, and the per-IP rate buckets with it.
-  for (const p of pages) await writeCards(p, cardText);
-  for (const p of pages) await p.setViewportSize(viewport);
+  const pages = pagesFor(table, table.names);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  let judge: Page | undefined;
-  const players: Page[] = [];
-  for (const p of pages) {
-    if (await p.locator('[data-screen="judgeWait"]').isVisible()) judge = p;
-    else players.push(p);
-  }
-  expect(judge, "one judge").toBeDefined();
+  const judgeName = await table.controller.judgeName();
+  const names = await table.controller.nonJudgeNames();
+  expect(judgeName, "one judge").not.toBeNull();
+  const judge = table.pageOf(judgeName!);
+  const players = pagesFor(table, names);
   expect(players).toHaveLength(n - 1);
-  return { judge: judge!, players, pages };
+  return { judge, players, pages, controller: table.controller };
 }

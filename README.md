@@ -38,7 +38,7 @@ bun run test:integration:logs   # test:integration plus the P19 log-sentinel har
 bun scripts/scan-secrets.ts     # P13 secret scan over the source tree (betterleaks 1.10.1; scripts/install-betterleaks.sh installs it)
 bash scripts/check-bundle-no-bun.sh   # after build:functions: the bundle loads under Node with Bun off PATH
 actionlint                      # lint .github/workflows (1.7.12)
-bun run test:e2e                # Playwright (chromium desktop and Pixel 7) against the Auth, Firestore and Functions emulators and vite preview of an emulator-mode build; E2E_SHARD=<i>/3 runs one CI shard
+bun run test:e2e                # Playwright (chromium desktop and Pixel 7) against the Auth, Firestore and Functions emulators and vite preview of an emulator-mode build; local runs all specs, E2E_SHARD=<i>/3 runs one of the 3 duration-grouped CI shards from e2e/shards.json; CI warns over the 8-minute (480 s) budget
 FC_SEED=<n> bun run test        # replay a failed property test; the seed is printed on failure
 FC_NUM_RUNS=2000 bun run test   # more fast-check runs (CI default 200; the anonymity suite's random run is 40 unless this is set)
 bun test privacy-test/anonymity.test.ts privacy-test/mutants.test.ts   # the M2 exit demo: the anonymity suite on the real projector, and its 14 leaky mutants killed
@@ -88,7 +88,7 @@ Dependencies are the latest stable at the time they were added, exact-pinned (`b
 | `scripts` | | environment provisioning and verification, the secret scan, the log-sentinel harness, `check-web-size.ts`, the workflow policy test and the skill-layout check (see `scripts/README.md`) |
 | `.github/workflows` | | `ci.yml`: verify, emulator, preview, deploy-staging, check-tag and a guarded deploy-prod stub (LLD 0 section 8) |
 | `hosting-test` | | bun tests that run against the Hosting emulator (`bun run test:hosting`) |
-| `e2e` | | Playwright specs (`bun run test:e2e`; `playwright.config.ts` at the root) |
+| `e2e` | | Playwright specs (`bun run test:e2e`; `playwright.config.ts` at the root), the seeded setup helper `e2e/support/seed.ts`, and the duration-grouped shard manifest `e2e/shards.json` |
 | `privacy-test` | | the Projector's privacy proof (LLD 2 section 11): oracle, non-interference and the 14 mutants; own `tsconfig.json`, run by `bun run test:privacy` (and by `bun run test`) |
 
 The Projector's privacy proof is `privacy-test/` (LLD 2 section 11): a forbidden-values oracle, a non-interference test, fourteen leaky mutants that must each be killed by named detectors alone, and type-level guards (`types.test-d.ts`, run by `bun run typecheck`). `anonymity.test.ts` is the entry point. **The proof is partial**: write-in, redraw and vote behaviour is checked on states a test-side injector models, not on real commands (those arrive in M8), and the `draftSeq` clause and `removeCard` round-doc redaction are proved against the real Store by #33 (`functions/test-integration/store/`), not here; LLD 2 section 11.7 lists what is built, modelled and deferred. Cost: after the test-bloat trim, `anonymity.test.ts` about 48 s and `mutants.test.ts` about 25 s on the dev box (down from about 88 s and 30 s; LLD 2 section 11.1 has the history and the 4-core figures); the 150-step fallback cap of the plan was not needed (games end at about 130 steps, so the 400-step cap is never reached): the scenario count was cut instead (40 fixed-seed, plus a random arm that only runs when `FC_SEED` or `FC_NUM_RUNS` is set).

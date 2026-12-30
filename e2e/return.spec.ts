@@ -1,5 +1,6 @@
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, expectPlayers, joinByCode, joinByLink, LOBBY, personalLink, signInAsHost } from "./support/game";
+import { expectPlayers, LOBBY, personalLink } from "./support/game";
+import { seedTable } from "./support/seed";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -7,11 +8,10 @@ const NAMES = ["Maya", "Ana", "Sam"];
 
 test("reload and a second tab restore the lobby, and a personal link moves the seat", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "reload, tab and personal-link restoration are viewport-neutral");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya");
-  const [ana, sam] = [await device(), await device()];
-  await joinByCode(ana, game.code, "Ana");
-  await joinByLink(sam, game.invite, "Sam");
+  const table = await seedTable(page, device, { seats: 3 });
+  const game = table.game;
+  const ana = table.pageOf("Ana");
+  const sam = table.pageOf("Sam");
 
   await ana.reload();
   await expect(ana.locator(LOBBY)).toBeVisible();

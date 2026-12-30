@@ -1,15 +1,14 @@
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
+import { expectPlayers } from "./support/game";
+import { seedTable } from "./support/seed";
 
 test("remove and leave update every lobby without a reload, then the start moves everyone on", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the membership flow is viewport-neutral; 390x844 lobby layout is owned by lobby-layout");
-  await signInAsHost(page);
-  const { code } = await createGame(page, "Maya");
-  const [ana, sam, lee, kit] = [await device(), await device(), await device(), await device()];
-  await joinByCode(ana, code, "Ana");
-  await joinByCode(sam, code, "Sam");
-  await joinByCode(lee, code, "Lee");
-  await joinByCode(kit, code, "Kit");
+  const table = await seedTable(page, device, { names: ["Maya", "Ana", "Sam", "Lee", "Kit"] });
+  const ana = table.pageOf("Ana");
+  const sam = table.pageOf("Sam");
+  const lee = table.pageOf("Lee");
+  const kit = table.pageOf("Kit");
   await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee", "Kit"]);
 
   await page.getByRole("button", { name: "Remove Sam" }).click();

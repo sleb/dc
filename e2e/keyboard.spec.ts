@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, hoverResult, joinByCode, signInAsHost } from "./support/game";
+import { hoverResult } from "./support/game";
+import { seedTable } from "./support/seed";
 
 // X3 (#166; LLD 7 section 7.1a, AC2): a whole round from the keyboard at 390x844 and 1280x720, reduced motion on. Every table
 // control is reached with Tab and activated with Enter or Space; the draft is typed, not filled. Stated relaxation (the plan's
@@ -91,16 +92,15 @@ async function pickFromKeyboard(page: Page): Promise<void> {
 }
 
 async function runRound(page: Page, device: () => Promise<Page>, viewport: { width: number; height: number }): Promise<void> {
-  const [ana, sam] = [await device(), await device()];
-  const pages = [page, ana, sam];
-  for (const p of pages) {
-    await p.setViewportSize(viewport);
-    await p.emulateMedia({ reducedMotion: "reduce" });
-  }
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    prepare: async (p) => {
+      await p.setViewportSize(viewport);
+      await p.emulateMedia({ reducedMotion: "reduce" });
+    },
+  });
+  const pages = table.pages;
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of pages) await writeFromKeyboard(p);
 

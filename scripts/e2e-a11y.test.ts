@@ -1,7 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { checkE2eA11y, type A11ySource, type A11yViolation, type FeatureScanException } from "./e2e-a11y";
+import { discoverE2eFiles } from "./e2e-files";
 
 // Policy test for accessibility scan ownership (LLD 7 section 11.3, AX1, B1, TT9): only the one axe helper, the two
 // walk specs (`a11y` for non-table screens, `table-a11y` for table scenes/layers) and the exact allowlisted feature-spec
@@ -53,17 +55,8 @@ export const FEATURE_SCAN_ALLOWLIST: readonly FeatureScanException[] = [
   },
 ];
 
-function realSources(): A11ySource[] {
-  const out: A11ySource[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.name.endsWith(".ts")) out.push({ path: relative(ROOT, full).split(sep).join("/"), text: readFileSync(full, "utf8") });
-    }
-  };
-  walk(join(ROOT, "e2e"));
-  return out.sort((a, b) => a.path.localeCompare(b.path));
+function realSources(root = ROOT): A11ySource[] {
+  return discoverE2eFiles(root).map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 }
 
 const spec = (path: string, body: string): A11ySource[] => [{ path, text: body }];
@@ -74,6 +67,26 @@ describe("e2e accessibility scan ownership", () => {
   test("every real e2e scan call is owned by a11y, table-a11y, the axe helper or an exact feature exception", () => {
     const violations = checkE2eA11y(realSources(), FEATURE_SCAN_ALLOWLIST);
     expect(report(violations), `e2e scan ownership violations:\n${report(violations)}`).toBe("");
+  });
+
+  test("planted: nested and symlinked e2e sources are discovered and checked for scan ownership", () => {
+    const root = mkdtempSync(join(tmpdir(), "dc-e2e-a11y-"));
+    try {
+      mkdirSync(join(root, "e2e", "nested"), { recursive: true });
+      mkdirSync(join(root, "shared"), { recursive: true });
+      const source = `import { scan } from "../support/a11y";\nawait scan(page, "nested state");`;
+      writeFileSync(join(root, "e2e", "nested", "feature.spec.ts"), source);
+      writeFileSync(join(root, "shared", "linked.spec.ts"), source);
+      symlinkSync(join(root, "shared"), join(root, "e2e", "linked"), "dir");
+      const discovered = realSources(root);
+      expect(discovered.map((s) => s.path)).toEqual(["e2e/linked/linked.spec.ts", "e2e/nested/feature.spec.ts"]);
+      expect(checkE2eA11y(discovered, []).map((v) => [v.code, v.file, v.label])).toEqual([
+        ["A1", "e2e/linked/linked.spec.ts", '"nested state"'],
+        ["A1", "e2e/nested/feature.spec.ts", '"nested state"'],
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("planted: an unallowlisted feature-spec scan fails A1", () => {

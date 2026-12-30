@@ -4,8 +4,9 @@ import type { Page, TestInfo } from "@playwright/test";
 import { createRequire } from "node:module";
 import { Avatar } from "../apps/web/src/table/Avatar";
 import { SHAPES, spriteFor, type Shape } from "../apps/web/src/table/sprite";
-import { createGame, dismissResult, expectPlayers, joinByCode, openHostConsole, signInAsHost, writeCards } from "./support/game";
+import { createGame, dismissResult, expectPlayers, openHostConsole, signInAsHost } from "./support/game";
 import { reachHand, reachJudging } from "./support/fold";
+import { expectScreen, seedTable } from "./support/seed";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
 import { feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
@@ -20,13 +21,16 @@ const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.g
 test("four seats fit the table at 390x844 and 360x800", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "390x844 and the 360 px phone cover the full-seat geometry; desktop's 360 px table column has the same geometry and its clearance is owned by table-clearance at 1280x720");
   // #196 slice-gate fix: the 120 px full-seat stack fits exactly, so geometry reads must not race the idle avatar-bob animation.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam, lee] = [await device(), await device(), await device()];
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"], [lee, "Lee"]] as const) await joinByCode(p, game.code, name);
-  for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
+  await seedTable(page, device, {
+    seats: 4,
+    target: 2,
+    open: ["Maya"],
+    prepare: async (p) => {
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.setViewportSize({ width: 390, height: 844 });
+    },
+  });
+  await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
 
   await expect(page.locator("[data-table-scene]")).toBeVisible();
   const seats = page.locator("ol[aria-label='Seats at the table'] > li");
@@ -64,13 +68,7 @@ test("four seats fit the table at 390x844 and 360x800", async ({ page, device },
 // owned by table-a11y's both-project table walk. Desktop's 360 px table column has the same geometry.
 test("the writing scene's seat counts and meters fit", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the four-seat writing layout runs on the phone project; desktop's 360 px table column has the same geometry and table-a11y owns the both-project table axe walk");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam, lee] = [await device(), await device(), await device()];
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"], [lee, "Lee"]] as const) await joinByCode(p, game.code, name);
-  for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-
+  await seedTable(page, device, { seats: 4, target: 2, phase: "writing", open: ["Maya"] });
   await expect(page.locator('[data-screen="write"]')).toBeVisible();
   const seats = page.locator("ol[aria-label='Seats at the table'] > li");
   await expect(seats).toHaveCount(4);
@@ -96,15 +94,14 @@ test("the writing scene's seat counts and meters fit", async ({ page, device }, 
 // as an ordinary face-down back in the seat-less pool and no seat marker.
 test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows Played with a plain face-down pool card and no seat marker", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam] = [await device(), await device()];
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
-  const pages = [page, ana, sam];
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "hand",
+    prepare: (p) => p.setViewportSize({ width: 390, height: 844 }),
+  });
+  const pages = table.pages;
   for (const p of pages) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
-  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
 
   const players: Page[] = [];
@@ -208,8 +205,7 @@ test("felt surface at 390x844 for N=3, 6 and 10 in light and dark attaches scree
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
+  const table = await seedTable(page, device, { seats: 1, target: 2, open: ["Maya"], prepare: (p) => p.setViewportSize({ width: 390, height: 844 }) });
   await page.setViewportSize({ width: 390, height: 844 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
   const joined = ["Maya"];
@@ -227,17 +223,17 @@ test("felt surface at 390x844 for N=3, 6 and 10 in light and dark attaches scree
     await page.evaluate(() => { delete document.documentElement.dataset["theme"]; });
   };
   for (const name of names.slice(0, 2)) {
-    await joinByCode(await device(), game.code, name);
+    await table.join(name);
     joined.push(name);
   }
   await check(3);
   for (const name of names.slice(2, 5)) {
-    await joinByCode(await device(), game.code, name);
+    await table.join(name);
     joined.push(name);
   }
   await check(6);
   for (const name of names.slice(5)) {
-    await joinByCode(await device(), game.code, name);
+    await table.join(name);
     joined.push(name);
   }
   await check(10);
@@ -251,19 +247,15 @@ for (const n of [3, 6, 10] as const) {
     onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
     test.slow();
     test.setTimeout(240_000);
-    await signInAsHost(page);
-    await page.setViewportSize({ width: 390, height: 844 });
-    const game = await createGame(page, "Maya", { target: 2 });
-    const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
-    const joined = ["Maya"];
-    let viewer = page;
-    for (const name of names.slice(0, n - 1)) {
-      const p = await device();
-      await p.setViewportSize({ width: 390, height: 844 });
-      await joinByCode(p, game.code, name);
-      joined.push(name);
-      viewer = p;
-    }
+    const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
+    const table = await seedTable(page, device, {
+      names: ["Maya", ...names],
+      target: 2,
+      prepare: (p) => p.setViewportSize({ width: 390, height: 844 }),
+    });
+    const game = table.game;
+    const joined = table.names;
+    const viewer = table.pages[table.pages.length - 1]!;
     const check = async (phase: "lobby" | "writing", screen: string) => {
       await expect(viewer.locator(`[data-screen="${screen}"]`)).toBeVisible({ timeout: 30_000 });
       const label = viewer.locator("[data-area='label']");
@@ -371,16 +363,14 @@ test("reduced motion draws every avatar as one still frame and runs no animation
 test("reduced motion keeps thinking and played-waiting poses as still frames with no animation, flight or toss", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the reduced-motion poses and zero-animation checks are viewport-neutral; phone table geometry is owned by the pixel table-scene tests");
   test.slow();
-  const [ana, sam] = [await device(), await device()];
-  const pages = [page, ana, sam];
-  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "hand",
+    prepare: (p) => p.emulateMedia({ reducedMotion: "reduce" }),
+  });
+  const pages = table.pages;
   await expectPlayers(page, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
   for (const p of pages) {
     for (const tile of await p.locator("[data-avatar]").all()) {
@@ -415,9 +405,15 @@ test("six and ten compact seats fit a 360 px phone", async ({ page, device }, te
   onlyInProject(testInfo, "pixel", "the test pins the page to the 360 px phone viewport");
   test.setTimeout(240_000);
   // #196 slice-gate fix: measure the static 32 px compact layout, not the animated idle tile.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
+  const table = await seedTable(page, device, {
+    seats: 1,
+    target: 2,
+    open: ["Maya"],
+    prepare: async (p) => {
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.setViewportSize({ width: 360, height: 800 });
+    },
+  });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
   const joined: string[] = ["Maya"];
   await page.setViewportSize({ width: 360, height: 800 });
@@ -472,12 +468,12 @@ test("six and ten compact seats fit a 360 px phone", async ({ page, device }, te
     }
   };
   for (const name of names.slice(0, 5)) {
-    await joinByCode(await device(), game.code, name);
+    await table.join(name);
     joined.push(name);
   }
   await check(6);
   for (const name of names.slice(5)) {
-    await joinByCode(await device(), game.code, name);
+    await table.join(name);
     joined.push(name);
   }
   await check(10);
@@ -599,19 +595,15 @@ async function assertFeltGreenAt390x844(page: Page, testInfo: TestInfo, density:
 
 test("G2/G3 felt green card at 390x844 N=4: unclipped text, the one-line green copy and screenshots", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee"];
-  const others: Page[] = [];
-  for (const name of names) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    others.push(p);
-  }
+  await seedTable(page, device, {
+    seats: 4,
+    target: 2,
+    phase: "hand",
+    open: ["Maya"],
+    prepare: (p) => p.setViewportSize({ width: 390, height: 844 }),
+  });
   await expectPlayers(page, ["Maya", ...names]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of [page, ...others]) await writeCards(p);
-  await page.setViewportSize({ width: 390, height: 844 });
   await assertFeltGreenAt390x844(page, testInfo, "full", "N4");
 });
 
@@ -783,21 +775,13 @@ function overProblems(m: OverMeasure): string[] {
 
 test("over result scene fits at 390x844 (#192, #227)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the observed seat to 390x844");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const others: Page[] = [];
-  for (const name of ["Ana", "Sam"]) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    others.push(p);
-  }
+  const table = await seedTable(page, device, { seats: 3, target: 2, phase: "writing" });
+  const ana = table.pageOf("Ana");
   await expectPlayers(page, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
   await expect(page.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
   await openHostConsole(page);
   await page.getByRole("button", { name: "End game" }).click();
   await page.getByRole("dialog", { name: "End this game?" }).getByRole("button", { name: "End game" }).click();
-  const ana = others[0]!;
   await ana.setViewportSize({ width: 390, height: 844 });
   await expect(ana.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
   const result = ana.locator('[data-result-scene][data-phase="ended"]');
@@ -855,54 +839,13 @@ test("over result scene fits at 390x844 (#192, #227)", async ({ page, device }, 
 test("#227 over FINISHED layout at 390x844 and 1280x800 light and dark", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test sets both explicit viewports itself");
   test.setTimeout(300_000);
-  const pages: Page[] = [page];
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam] = [await device(), await device()];
-  pages.push(ana, sam);
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await expectPlayers(page, ["Maya", "Ana", "Sam"]);
-  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  const over = async (p: Page): Promise<boolean> => {
-    await p.locator('[data-screen="loading"]').waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
-    return p.locator('[data-screen="over"]').isVisible().catch(() => false);
-  };
-  for (let round = 1; round <= 6; round++) {
-    if (await over(ana)) break;
-    for (const p of pages) await dismissResult(p);
-    const liveScreens = ["hand", "judgeReveal", "judgeWait", "judgingWait", "submitted", "over"];
-    for (const p of pages) {
-      await expect
-        .poll(async () => {
-          for (const name of liveScreens) if (await p.locator(`[data-screen="${name}"]`).isVisible().catch(() => false)) return true;
-          return false;
-        }, { timeout: 30_000 })
-        .toBe(true);
-      if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
-      await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-      await p.getByRole("button", { name: /^Play "/ }).click();
-      await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
-    }
-    let judge: Page | undefined;
-    await expect
-      .poll(async () => {
-        for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
-        return false;
-      }, { timeout: 30_000 })
-      .toBe(true);
-    await dismissResult(judge!);
-    const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
-    await expect(card).toBeEnabled({ timeout: 30_000 });
-    await card.click();
-    const pick = judge!.getByRole("button", { name: /^Pick "/ });
-    await expect(pick).toBeEnabled({ timeout: 30_000 });
-    await pick.click();
-    await expect(judge!.locator('[data-screen="judgeReveal"]')).toHaveCount(0, { timeout: 30_000 });
-  }
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "finished",
+    prepare: (p) => p.emulateMedia({ reducedMotion: "reduce" }),
+  });
+  const ana = table.pageOf("Ana");
   await expect(ana.locator('[data-screen="over"]')).toBeVisible({ timeout: 30_000 });
   const result = ana.locator('[data-result-scene][data-phase="finished"]');
   await expect(result).toBeVisible();
@@ -1050,19 +993,15 @@ test("G2/G3 felt green card at 390x844 N=10 compact: unclipped text, the one-lin
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"];
-  const others: Page[] = [];
-  for (const name of names) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    others.push(p);
-  }
+  await seedTable(page, device, {
+    seats: 10,
+    target: 2,
+    phase: "hand",
+    open: ["Maya"],
+    prepare: (p) => p.setViewportSize({ width: 390, height: 844 }),
+  });
   await expectPlayers(page, ["Maya", ...names]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of [page, ...others]) await writeCards(p);
-  await page.setViewportSize({ width: 390, height: 844 });
   await assertFeltGreenAt390x844(page, testInfo, "compact", "N10");
 });
 
@@ -1152,8 +1091,7 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
   onlyInProject(testInfo, "pixel", "the test pins its own 390, 360 and 768 px phone widths");
   test.slow();
   test.setTimeout(300_000);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
+  const table = await seedTable(page, device, { seats: 1, target: 2, open: ["Maya"] });
   for (const [width, expected] of [[390, 360], [360, 360], [768, 480]] as const) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator("[data-felt]")).toBeVisible();
@@ -1167,7 +1105,7 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
   for (let count = 3; count <= 10; count++) {
     while (joined.length < count) {
       const name = names[joined.length - 1]!;
-      await joinByCode(await device(), game.code, name);
+      await table.join(name);
       joined.push(name);
     }
     await expectPlayers(page, joined);
@@ -1224,9 +1162,7 @@ test("gutter at 390x844 for N 3 to 10 and fluid box widths (#195)", async ({ pag
 // scroll. The short-landscape hand fold (vertical fit at scroll 0) is #206's L1 in hand-fold; this case keeps the gutter pin.
 test("landscape 844x390 N=4 keeps the right gutter and horizontal seat edges 8 px clear (#195)", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins the page to the 844x390 landscape phone viewport");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  for (const name of ["Ana", "Sam", "Lee"]) await joinByCode(await device(), game.code, name);
+  await seedTable(page, device, { seats: 4, target: 2, open: ["Maya"] });
   await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.locator("ol[aria-label='Seats at the table'] > li")).toHaveCount(4);
@@ -1464,11 +1400,8 @@ test("E5 desktop negative control 1280x720: the short-landscape rule is inactive
 test("#206 short landscape 844x390: the Spectating banner sits clear of the screen and table, and the table top sits under the band", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the short-landscape phone check runs on the pixel project");
   test.slow();
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam, lee] = [await device(), await device(), await device()];
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"], [lee, "Lee"]] as const) await joinByCode(p, game.code, name);
-  for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
+  await seedTable(page, device, { seats: 4, target: 2, open: ["Maya"] });
+  await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
   // The unseated host is the spectator scene: leave the seat before starting.
   await page.getByRole("link", { name: "My seat" }).click();
   await page.getByRole("button", { name: "Leave game" }).click();
@@ -1527,16 +1460,22 @@ test("full seats at 390x844 for N=3, 4 and 5 in light and dark: 40 px avatar, fe
   onlyInProject(testInfo, "pixel", "the test pins the page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
+  const table = await seedTable(page, device, {
+    seats: 1,
+    target: 2,
+    open: ["Maya"],
+    prepare: async (p) => {
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.setViewportSize({ width: 390, height: 844 });
+    },
+  });
   await page.setViewportSize({ width: 390, height: 844 });
   const names = ["Ana", "Sam", "Lee", "Kai"];
   const joined = ["Maya"];
   for (let count = 3; count <= 5; count++) {
     while (joined.length < count) {
       const name = names[joined.length - 1]!;
-      await joinByCode(await device(), game.code, name);
+      await table.join(name);
       joined.push(name);
     }
     await expectPlayers(page, joined);
@@ -1606,19 +1545,17 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const ana = await device();
-  const sam = await device();
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
-  const pages = [page, ana, sam];
-  for (const p of pages) {
-    await p.setViewportSize({ width: 390, height: 844 });
-    await p.emulateMedia({ reducedMotion: "reduce" });
-  }
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "hand",
+    prepare: async (p) => {
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.emulateMedia({ reducedMotion: "reduce" });
+    },
+  });
+  const pages = table.pages;
   await expectPlayers(page, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
   for (const p of pages) {
     if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
@@ -1671,56 +1608,22 @@ test("scored N=3 round at 390x844 shows Judge, Leader, Host and caption on full 
 // renders a clamped text span); Chromium is the slice gate.
 const LONG_CARD_TOKENS = Array.from({ length: 10 }, (_, i) => `Supercalifragilisticexpialidocious${String.fromCharCode(97 + i)}`);
 
-async function writeLongCards(page: Page, tokens: readonly string[] = LONG_CARD_TOKENS): Promise<void> {
-  await expect(page.locator('[data-screen="write"]')).toBeVisible();
-  for (let i = 1; i <= 10; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(tokens[i - 1]!);
-  }
-  await page.keyboard.press("Tab");
-  await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
-  const finish = page.getByRole("button", { name: "Finish writing" });
-  await expect(finish).toBeEnabled({ timeout: 30_000 });
-  await finish.click();
-}
-
 async function assertFaceUpPoolAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
-  const others: Page[] = [];
-  for (const name of names) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    others.push(p);
-  }
-  const pages = [page, ...others];
-  for (const p of pages) {
-    await p.setViewportSize({ width: 390, height: 844 });
-    await p.emulateMedia({ reducedMotion: "reduce" });
-  }
+  const table = await seedTable(page, device, {
+    names: ["Maya", ...names],
+    target: 2,
+    phase: "judging",
+    cardText: (i) => LONG_CARD_TOKENS[i - 1] ?? `Red card ${i}`,
+    prepare: async (p) => {
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.emulateMedia({ reducedMotion: "reduce" });
+    },
+  });
   await expectPlayers(page, ["Maya", ...names]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeLongCards(p);
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  // Every non-judge plays their first long-word card; the last play moves the round to judging.
-  let plays = 0;
-  for (const p of pages) {
-    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
-    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByRole("button", { name: /^Play "/ }).click();
-    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
-    plays += 1;
-  }
-  expect(plays, `N=${n} non-judge plays`).toBe(n - 1);
-  let observer: Page | undefined;
-  await expect
-    .poll(async () => {
-      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"], [data-screen="judgingWait"]').isVisible().catch(() => false)) { observer = p; return true; }
-      return false;
-    }, { timeout: 30_000 })
-    .toBe(true);
-  const view = observer!;
+  const judgeName = (await table.controller.judgeName())!;
+  const view = table.pageOf(judgeName);
+  await expectScreen(view, "judgeReveal");
   await expect(view.locator("[data-area='pool'] [data-pool-card]:not([data-pool-facedown])")).toHaveCount(n - 1);
   await expect(view.locator("[data-screen] [data-card][data-submission-id]")).toHaveCount(n - 1);
   await settled(view);
@@ -1811,36 +1714,27 @@ test("face-up pool cards are text-free shapes at 390x844 for N=10 compact with f
 // and table box, clear of every seat; light/dark screenshots and pool close-ups attach; axe on the submitting table scenes
 // is owned by table-a11y.
 async function assertSubmittedBacksAt390x844(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo): Promise<void> {
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
-  const others: Page[] = [];
-  for (const name of names) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    others.push(p);
-  }
-  const pages = [page, ...others];
-  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  const table = await seedTable(page, device, {
+    names: ["Maya", ...names],
+    target: 2,
+    phase: "hand",
+    prepare: async (p) => {
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.emulateMedia({ reducedMotion: "reduce" });
+    },
+  });
+  const pages = table.pages;
   await expectPlayers(page, ["Maya", ...names]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  const players: Page[] = [];
-  for (const p of pages) if (await p.locator('[data-screen="hand"]').isVisible()) players.push(p);
-  expect(players, `N=${n} non-judge seats`).toHaveLength(n - 1);
+  const judgeName = (await table.controller.judgeName())!;
+  const nonJudgeNames = await table.controller.nonJudgeNames();
   const viewerIndex = n - 3;
-  const viewer = players[viewerIndex]!;
-  const remaining = players[viewerIndex + 1]!;
-  for (const p of pages) await p.emulateMedia({ reducedMotion: "reduce" });
-  const playFirst = async (p: Page) => {
-    await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
-    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByRole("button", { name: /^Play "/ }).click();
-    await expect(p.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
-  };
-  for (const p of players.slice(0, viewerIndex)) await playFirst(p);
-  await playFirst(viewer);
+  const viewerName = nonJudgeNames[viewerIndex]!;
+  const remainingName = nonJudgeNames[viewerIndex + 1]!;
+  const viewer = table.pageOf(viewerName);
+  const remaining = table.pageOf(remainingName);
+  for (const name of nonJudgeNames.slice(0, viewerIndex + 1)) await table.controller.play(name);
+  await expect(viewer.locator('[data-screen="submitted"]')).toBeVisible({ timeout: 30_000 });
   await expect(remaining.locator('[data-screen="hand"]')).toBeVisible();
   await expect(viewer.locator("[data-area='pool'] [data-pool-card]")).toHaveCount(n - 2, { timeout: 30_000 });
   await expect(viewer.locator("[data-area='pool'] [data-pool-card][data-pool-facedown]")).toHaveCount(n - 2);
@@ -1955,37 +1849,21 @@ type BurstRecord = { text: string | null; attrs: string[]; inLayer: boolean };
 async function assertRoundResultFrame(page: Page, device: () => Promise<Page>, n: number, testInfo: TestInfo, viewport: { width: number; height: number } | null): Promise<void> {
   expect(LONG_WINNER_WORD.length).toBe(80);
   const label = `${n} at ${viewport ? `${viewport.width}x${viewport.height}` : "desktop"}`;
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
   const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Eli", "Ora", "Uma", "Ivo"].slice(0, n - 1);
-  const others: Page[] = [];
-  for (const name of names) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    others.push(p);
-  }
-  const pages = [page, ...others];
-  if (viewport) for (const p of pages) await p.setViewportSize(viewport);
+  const table = await seedTable(page, device, {
+    names: ["Maya", ...names],
+    target: 2,
+    phase: "judging",
+    cardText: (i) => LONG_WINNER_TOKENS[i - 1] ?? `Red card ${i}`,
+    prepare: async (p) => {
+      if (viewport !== null) await p.setViewportSize(viewport);
+    },
+  });
+  const pages = table.pages;
   await expectPlayers(page, ["Maya", ...names]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeLongCards(p, LONG_WINNER_TOKENS);
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  let plays = 0;
-  for (const p of pages) {
-    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
-    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByRole("button", { name: /^Play "/ }).click();
-    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
-    plays += 1;
-  }
-  expect(plays, `N=${n} non-judge plays`).toBe(n - 1);
-  let judge: Page | undefined;
-  await expect
-    .poll(async () => {
-      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
-      return false;
-    }, { timeout: 30_000 })
-    .toBe(true);
+  const judgeName = (await table.controller.judgeName())!;
+  let judge: Page | undefined = table.pageOf(judgeName);
+  await expectScreen(judge, "judgeReveal");
   const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
   await expect(card).toBeEnabled({ timeout: 30_000 });
   await card.click();
@@ -2312,30 +2190,17 @@ test("round 2 at 390x844 shows only the new green card over an empty pool (#241)
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(300_000);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const ana = await device();
-  const sam = await device();
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
-  const pages = [page, ana, sam];
-  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "judging",
+    prepare: (p) => p.setViewportSize({ width: 390, height: 844 }),
+  });
+  const pages = table.pages;
   await expectPlayers(page, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-  for (const p of pages) {
-    if (!(await p.locator('[data-screen="hand"]').isVisible().catch(() => false))) continue;
-    await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-    await p.getByRole("button", { name: /^Play "/ }).click();
-    await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
-  }
-  let judge: Page | undefined;
-  await expect
-    .poll(async () => {
-      for (const p of pages) if (await p.locator('[data-screen="judgeReveal"]').isVisible().catch(() => false)) return (judge = p), true;
-      return false;
-    }, { timeout: 30_000 })
-    .toBe(true);
+  const judgeName = (await table.controller.judgeName())!;
+  let judge: Page | undefined = table.pageOf(judgeName);
+  await expectScreen(judge, "judgeReveal");
   const card = judge!.locator('[data-screen="judgeReveal"] [role="radio"]').first();
   await expect(card).toBeEnabled({ timeout: 30_000 });
   await card.click();
@@ -2364,77 +2229,57 @@ test("M5 N=4 Judge+Leader+Host chip clearance, Judging caption and played marker
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   test.slow();
   test.setTimeout(420_000);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 10 });
-  const others: Page[] = [];
-  for (const name of ["Ana", "Sam", "Lee"]) {
-    const p = await device();
-    await joinByCode(p, game.code, name);
-    others.push(p);
-  }
-  const pages = [page, ...others];
-  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  const table = await seedTable(page, device, {
+    seats: 4,
+    target: 10,
+    phase: "hand",
+    prepare: async (p) => {
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.setViewportSize({ width: 390, height: 844 });
+    },
+  });
+  const pages = table.pages;
   await expectPlayers(page, ["Maya", "Ana", "Sam", "Lee"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of pages) await writeCards(p);
   for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
 
+  const hostName = "Maya";
+  const controller = table.controller;
   let targetReached = false;
   for (let round = 1; round <= 6 && !targetReached; round++) {
-    let judge: Page | undefined;
-    for (const p of pages) if (await p.locator('[data-screen="judgeWait"]').isVisible().catch(() => false)) { judge = p; break; }
-    expect(judge, `round ${round} judge`).toBeDefined();
-    const judgePage = judge!;
-    if (judgePage === page) {
-      // Host judges: she already leads only if her score is non-zero and no other seat is above her (ties still earn Leader).
-      const seatScores = await page.locator("ol[aria-label='Seats at the table'] > li[data-seat]").evaluateAll((seats) =>
-        seats.map((li) => ({
-          viewer: li.hasAttribute("data-viewer"),
-          score: Number((li.querySelector("[data-score]")?.textContent ?? "").replace(/\D/g, "")),
-        })),
-      );
-      const hostScore = seatScores.find((s) => s.viewer)?.score ?? 0;
-      const top = Math.max(...seatScores.map((s) => s.score));
-      if (hostScore > 0 && hostScore === top) {
-        targetReached = true;
-        break;
-      }
+    const state = await controller.state();
+    const hostPlayer = state.players.find((p) => p.name === hostName)!;
+    const judgeName = (await controller.judgeName())!;
+    const hostScore = hostPlayer.scorePile.length;
+    const top = Math.max(...state.players.filter((p) => p.status === "active").map((p) => p.scorePile.length));
+    if (judgeName === hostName && hostScore > 0 && hostScore === top) {
+      targetReached = true;
+      break;
     }
     // The host's card wins every round she does not judge, so she stays the top scorer into her next judging turn.
-    const pickHost = judgePage !== page;
-    for (const p of pages) {
-      if (p === judgePage) continue;
-      await expect(p.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
-      await p.locator('[data-screen="hand"] [role="radio"]').first().click();
-      if (p === page && pickHost) await p.getByLabel(/^pitch/i).fill("host pick");
-      await p.getByRole("button", { name: /^Play "/ }).click();
-      await expect(p.locator('[data-screen="hand"]')).toBeHidden({ timeout: 30_000 });
+    const pickHost = judgeName !== hostName;
+    for (const name of await controller.nonJudgeNames()) {
+      await controller.play(name, name === hostName && pickHost ? { pitch: "host pick" } : {});
     }
-    await expect(judgePage.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
-    const rows = judgePage.locator('[data-screen="judgeReveal"] [role="radio"]');
-    await expect(rows).toHaveCount(3);
-    // The reveal is anonymous: the host's own unique pitch is the sibling [data-pitch] quote beside its radio, so the
-    // judge picks the row whose quote reads "host pick" and can make Maya the Leader.
-    const hostPick = judgePage.locator('[data-screen="judgeReveal"] [data-pitch]').filter({ hasText: "host pick" });
-    if (pickHost) await expect(hostPick).toHaveCount(1);
-    const card = pickHost ? hostPick.locator("..").locator('[role="radio"]') : rows.first();
-    if (pickHost) await expect(card).toHaveCount(1);
-    await expect(card).toBeEnabled({ timeout: 30_000 });
-    await card.click();
-    const pick = judgePage.getByRole("button", { name: /^Pick "/ });
-    await expect(pick).toBeEnabled({ timeout: 30_000 });
-    await pick.click();
+    if (pickHost) {
+      const submission = (await controller.state()).round?.submissions.find((s) => s.playerId === hostPlayer.id);
+      if (submission === undefined) throw new Error(`round ${round}: host submission missing`);
+      await controller.pick({ choose: () => submission.cardId });
+    } else {
+      await controller.pick();
+    }
     for (const p of pages) {
-      await expect(p.locator("[data-result]")).toBeVisible({ timeout: 30_000 });
+      await expect(p.locator("[data-result]")).toBeVisible({ timeout: 10_000 });
       await dismissResult(p);
     }
     for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
   }
   expect(targetReached, "host became judge while leading within 6 rounds").toBe(true);
+  await expectScreen(page, "judgeWait");
 
-  // The host (viewer) is the judge this round; one non-judge plays so the round stays SUBMITTING and shows the played marker.
-  const actor = others[0]!;
+  // The host (viewer) is the judge this round; one non-judge plays through the UI so the round stays SUBMITTING and shows
+  // the played marker.
+  const actorName = (await controller.nonJudgeNames())[0]!;
+  const actor = table.pageOf(actorName);
   await expect(actor.locator('[data-screen="hand"]')).toBeVisible({ timeout: 30_000 });
   await actor.locator('[data-screen="hand"] [role="radio"]').first().click();
   await actor.getByRole("button", { name: /^Play "/ }).click();

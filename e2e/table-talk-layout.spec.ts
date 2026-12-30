@@ -2,8 +2,9 @@ import type { Locator, Page } from "@playwright/test";
 import { TALK_EMOTES } from "@dc/contracts";
 import { bothProjects, expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
-import { PHONE, playAll, reachHand } from "./support/fold";
+import { expectPlayers } from "./support/game";
+import { PHONE, reachHand } from "./support/fold";
+import { seedTable } from "./support/seed";
 
 // Table talk layout owners (LLD 7 sections 7.1a, 11.2 and 11.3; #168, #204, #277):
 // - V7 open-picker 44 px targets at the pinned 390x844 phone reference viewport on every page (emote buttons, Cancel, trigger);
@@ -30,16 +31,14 @@ async function targetBox(locator: Locator, label: string): Promise<{ width: numb
 
 test("V7 the talk trigger, picker emote buttons and Cancel are 44 px targets on the phone project", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the 44 px trigger and open-picker targets are measured at the pinned 390x844 phone viewport");
-  const [ana, sam] = [await device(), await device()];
-  for (const p of [page, ana, sam]) await p.setViewportSize(PHONE);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  for (const p of [page, ana, sam]) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
-
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of [page, ana, sam]) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "writing",
+    prepare: (p) => p.setViewportSize(PHONE),
+  });
+  const ana = table.pageOf("Ana");
+  for (const p of table.pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
 
   const trigger = ana.locator("[data-talk-trigger]");
   await expect(trigger).toBeVisible({ timeout: 30_000 });
@@ -67,19 +66,15 @@ for (const seats of [6, 10]) {
   test(`V7 compact plates at ${seats} seats carry talk text, title and a visible bubble clear of the plates${seats === 10 ? " and pass axe in both themes" : ""}`, async ({ page, device }, testInfo) => {
     onlyInProject(testInfo, "pixel", "the six- and ten-seat compact plate layout is the tightest 390x844 phone layout");
     test.setTimeout(seats * 60_000);
-    await page.setViewportSize(PHONE);
-    await signInAsHost(page);
-    const game = await createGame(page, "Maya", { target: 2 });
     const names = ["Ana", "Sam", "Lee", "Kai", "Noa", "Rey", "Jo", "Dee", "Eli"].slice(0, seats - 1);
-    const pages: Page[] = [page];
-    for (const name of names) {
-      const p = await device();
-      await p.setViewportSize(PHONE);
-      await joinByCode(p, game.code, name);
-      pages.push(p);
-    }
+    const table = await seedTable(page, device, {
+      names: ["Maya", ...names],
+      target: 2,
+      phase: "writing",
+      prepare: (p) => p.setViewportSize(PHONE),
+    });
+    const pages = table.pages;
     await expectPlayers(page, ["Maya", ...names]);
-    await page.getByRole("button", { name: "Start game" }).click();
     for (const p of pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
 
     const ana = pages[1]!;
@@ -154,11 +149,12 @@ test("E1 the talk trigger is a compact 44 px control on the strip row, above the
     await testInfo.attach(`${name}-${size.width}`, { body: await p.screenshot(), contentType: "image/png" });
   };
 
-  const { judge, players } = await reachHand(page, device, 3, size, (pages) => besideStrip(pages[1]!, "write"));
+  const { judge, players, controller } = await reachHand(page, device, 3, size, (pages) => besideStrip(pages[1]!, "write"));
   await besideStrip(players[0]!, "hand");
   await shot(players[0]!, "hand");
 
-  await playAll(judge, players);
+  await controller.playAll();
+  await expect(judge.locator('[data-screen="judgeReveal"]')).toBeVisible({ timeout: 30_000 });
   await besideStrip(judge, "judgeReveal");
   await shot(judge, "judgeReveal");
 });

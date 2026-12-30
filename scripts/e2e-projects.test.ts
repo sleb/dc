@@ -1,9 +1,11 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
+import { discoverE2eSpecs } from "./e2e-files";
 import { checkE2eProjects, type AllowlistEntry, type SpecSource, type Violation } from "./e2e-projects";
 
-// Policy test for the browser suite's project declarations (LLD 7 section 11.2, TT6, B1): every `e2e/*.spec.ts` test
+// Policy test for the browser suite's project declarations (LLD 7 section 11.2, TT6, B1): every `e2e/**/*.spec.ts` test
 // declares one project or intentionally runs in both, with a visible non-empty reason; a test that sizes by
 // `testInfo.project.name` must run in both; and the both-project set is exactly the deliberate allowlist below.
 
@@ -18,11 +20,8 @@ export const BOTH_PROJECT_ALLOWLIST: readonly AllowlistEntry[] = [
   { file: "e2e/table-talk-layout.spec.ts", title: "E1 the talk trigger is a compact 44 px control on the strip row, above the felt" },
 ];
 
-const realSpecs = (): SpecSource[] =>
-  readdirSync(join(ROOT, "e2e"))
-    .filter((f) => f.endsWith(".spec.ts"))
-    .sort()
-    .map((f) => ({ path: `e2e/${f}`, text: readFileSync(join(ROOT, "e2e", f), "utf8") }));
+const realSpecs = (root = ROOT): SpecSource[] =>
+  discoverE2eSpecs(root).map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 
 const spec = (path: string, body: string): SpecSource[] => [{ path, text: body }];
 const report = (violations: readonly Violation[]): string =>
@@ -32,6 +31,31 @@ describe("e2e project declarations", () => {
   test("every real e2e test declares one project or a reason for both, and the kept-both set is exactly the allowlist", () => {
     const violations = checkE2eProjects(realSpecs(), BOTH_PROJECT_ALLOWLIST);
     expect(report(violations), `e2e project policy violations:\n${report(violations)}`).toBe("");
+  });
+
+  test("planted: nested and symlinked specs are discovered and checked for project declarations", () => {
+    const root = mkdtempSync(join(tmpdir(), "dc-e2e-projects-"));
+    try {
+      mkdirSync(join(root, "e2e", "nested"), { recursive: true });
+      mkdirSync(join(root, "shared"), { recursive: true });
+      writeFileSync(join(root, "e2e", "nested", "bare.spec.ts"), `test("nested bare", async ({ page }) => {});`);
+      writeFileSync(join(root, "shared", "linked.spec.ts"), `test("linked bare", async ({ page }) => {});`);
+      symlinkSync(join(root, "shared"), join(root, "e2e", "linked"), "dir");
+      symlinkSync(join(root, "e2e", "nested", "bare.spec.ts"), join(root, "e2e", "linked-file.spec.ts"));
+      const paths = discoverE2eSpecs(root);
+      expect(paths).toEqual(["e2e/linked-file.spec.ts", "e2e/linked/linked.spec.ts", "e2e/nested/bare.spec.ts"]);
+      const violations = checkE2eProjects(
+        paths.map((path) => ({ path, text: readFileSync(join(root, path), "utf8") })),
+        [],
+      );
+      expect(violations.map((v) => [v.code, v.file])).toEqual([
+        ["P1", "e2e/linked-file.spec.ts"],
+        ["P1", "e2e/linked/linked.spec.ts"],
+        ["P1", "e2e/nested/bare.spec.ts"],
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("planted: a bare test with no declaration fails P1", () => {

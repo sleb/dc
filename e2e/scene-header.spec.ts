@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, joinByCode, signInAsHost, writeCards } from "./support/game";
 import { PHONE, reachHand } from "./support/fold";
+import { seedTable } from "./support/seed";
 
 // #228 (LLD 7 sections 7.1a, 7.2 and 9.2): every table screen carries its title and subtitle in one header bar above the
 // standings band, with My seat and, for the host, Host console as icon links; nothing is repeated under the felt. Written,
@@ -65,26 +65,22 @@ async function expectBar(page: Page, want: Expected, at: string): Promise<void> 
 
 test("SH11 lobby, write and ready carry their title and subtitle in the bar, host-only Host console, at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the bar is measured on the phone project");
-  const ana = await device();
-  const sam = await device();
-  for (const p of [page, ana, sam]) await p.setViewportSize(PHONE);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
+  const table = await seedTable(page, device, { seats: 3, target: 2, open: "all", prepare: (p) => p.setViewportSize(PHONE) });
+  const game = table.game;
+  const ana = table.pageOf("Ana");
   const room = new RegExp(`^Room ${game.code} · works 72 h$`);
   await expectBar(page, { title: "Lobby", subtitle: room, host: true, band: false }, "lobby host");
   await expectBar(ana, { title: "Lobby", subtitle: room, host: false, band: false }, "lobby player");
   await expect(page.locator('[data-screen="lobby"] h1')).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of [page, ana, sam]) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  await table.controller.start();
+  for (const p of table.pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
   await expectBar(page, { title: "Write your cards", subtitle: "Still to go: 10 red", host: true }, "write host");
   await expectBar(ana, { title: "Write your cards", subtitle: "Still to go: 10 red", host: false }, "write player");
   await expect(ana.locator('[data-screen="write"] [data-save]')).toHaveCount(0);
   await expect(ana.locator("[data-scene-bar] [data-save]")).toHaveCount(1);
 
-  await writeCards(ana);
+  await table.controller.write("Ana");
   await expect(ana.locator('[data-screen="ready"]')).toBeVisible({ timeout: 30_000 });
   await expectBar(ana, { title: "You're ready", host: false }, "ready");
   await ana.setViewportSize(LANDSCAPE);
@@ -136,11 +132,8 @@ test("SH12 the 1280x720 desktop control keeps the bar above the band and the tab
 
 test("SH11 the Board of a seatless host shows Spectating with Host console and no My seat", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the bar is measured on the phone project");
-  const [ana, sam, lee] = [await device(), await device(), await device()];
-  for (const p of [page, ana, sam, lee]) await p.setViewportSize(PHONE);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"], [lee, "Lee"]] as const) await joinByCode(p, game.code, name);
+  const table = await seedTable(page, device, { seats: 4, target: 2, open: ["Maya"], prepare: (p) => p.setViewportSize(PHONE) });
+  const game = table.game;
   await page.getByRole("link", { name: "My seat" }).click();
   await page.getByRole("button", { name: "Leave game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();

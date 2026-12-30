@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
+import { seedTable } from "./support/seed";
 
 // #234 (LLD 7 sections 7.2, 9.1 and 11.2): the writing primer is a bordered panel with a heading, an ordered list of three
 // steps, three green-to-red chip pairs with visible GREEN/RED labels and shapes, and the examples-only note. At 390x844
@@ -48,13 +48,13 @@ async function expectChips(page: Page): Promise<void> {
 }
 
 test("the writing primer panel and chips fit 390x844 in light and dark with no sideways scroll (#234)", async ({ page, device }, testInfo) => {
-  await page.setViewportSize(PHONE);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam] = [await device(), await device()];
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
-  for (const p of [page, ana, sam]) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
+  await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "writing",
+    open: ["Maya"],
+    prepare: (p) => p.setViewportSize(PHONE),
+  });
   await expect(page.locator('[data-screen="write"]')).toBeVisible();
   await expectChips(page);
 

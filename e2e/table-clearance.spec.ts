@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, joinByCode, signInAsHost } from "./support/game";
 import { PHONE, reachHand } from "./support/fold";
+import { seedTable } from "./support/seed";
 
 // #224 (LLD 7 section 7.1a Layout and header cell): the table box clears the header cell (chrome, bar, standings band, talk
 // trigger and the Spectating banner) by the `.tbl` top margin, 12 px = the felt's 6 px outward rim plus a 6 px visible gap. The
@@ -205,35 +205,39 @@ test("CL1 N=4 at 1280x720, talk unset then set, clears the two-column header", a
   await expectClear(p, "N=4 1280x720 talk set", { talk: true });
 });
 
-test("CL2 N=6 compact at 390x844, talk unset then set, clears the header", async ({ page, device }, testInfo) => {
+// CL2 and SL1 share one N=6 seeded hand (Q3): SL1 measures the fresh hand at the 844x390 landscape viewport with talk
+// unset first, then CL2 returns to portrait for the talk-unset-then-set assertions, so neither step depends on the other's
+// talk mutation.
+test("CL2 and SL1 N=6 compact at 390x844 and 844x390: talk toggles clear the header, the landscape fit keeps the column 328 px", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the phone project measures the phone viewports");
   const { players } = await reachHand(page, device, 6);
   const p = players[0]!;
-  await expectClear(p, "N=6 390x844 talk unset", { talk: true });
-  await expectBandSpans(p, "N=6 390x844", false);
-  await sayGG(p);
-  await expectClear(p, "N=6 390x844 talk set", { talk: true });
-});
-
-test("SL1 N=6 compact at 844x390 fits the viewport, the band spans, the column is 328 px", async ({ page, device }, testInfo) => {
-  onlyInProject(testInfo, "pixel", "the phone project measures the phone viewports");
-  const { players } = await reachHand(page, device, 6);
-  const p = players[0]!;
-  await p.setViewportSize(LANDSCAPE);
-  await p.evaluate(() => window.scrollTo(0, 0));
-  await expectClear(p, "N=6 844x390", { talk: true });
-  await expectInsideViewport(p, "N=6 844x390");
-  await expectBandSpans(p, "N=6 844x390", true);
-  await expectFeltSize(p, "N=6 844x390", { size: 328, top: 56 });
+  await test.step("SL1 N=6 compact at 844x390 fits the viewport, the band spans, the column is 328 px", async () => {
+    await p.setViewportSize(LANDSCAPE);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await expectClear(p, "N=6 844x390", { talk: true });
+    await expectInsideViewport(p, "N=6 844x390");
+    await expectBandSpans(p, "N=6 844x390", true);
+    await expectFeltSize(p, "N=6 844x390", { size: 328, top: 56 });
+  });
+  await test.step("CL2 N=6 compact at 390x844, talk unset then set, clears the header", async () => {
+    await p.setViewportSize(PHONE);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    await expectClear(p, "N=6 390x844 talk unset", { talk: true });
+    await expectBandSpans(p, "N=6 390x844", false);
+    await sayGG(p);
+    await expectClear(p, "N=6 390x844 talk set", { talk: true });
+  });
 });
 
 test("CL1 the Spectating banner and the table keep the clearance for a seatless host at 390x844", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the phone project measures the phone viewports");
-  const [ana, sam, lee] = [await device(), await device(), await device()];
-  for (const p of [page, ana, sam, lee]) await p.setViewportSize(PHONE);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"], [lee, "Lee"]] as const) await joinByCode(p, game.code, name);
+  await seedTable(page, device, {
+    seats: 4,
+    target: 2,
+    open: ["Maya"],
+    prepare: (p) => p.setViewportSize(PHONE),
+  });
   await page.getByRole("link", { name: "My seat" }).click();
   await page.getByRole("button", { name: "Leave game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();

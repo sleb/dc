@@ -1,6 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, joinByCode, signInAsHost } from "./support/game";
+import { createGame, signInAsHost } from "./support/game";
+import { seedTable } from "./support/seed";
 
 // E9/E11 (LLD 7 sections 6.4 and 11.2): the precached shell loads offline with a cached view, commands stay disabled
 // until a server answer, a reconnect enables them, and two tabs on one seat submit one card.
@@ -234,13 +235,16 @@ test("the precached shell paints the cached view offline, and reconnect enables 
   const consoleErrors: string[] = [];
   watchPageErrors(page, consoleErrors);
   try {
-    await signInAsHost(page);
-    const game = await createGame(page, "Maya", { target: 2 });
-    const [ana, sam] = [await device(), await device()];
-    watchPageErrors(ana, consoleErrors);
-    watchPageErrors(sam, consoleErrors);
-    await joinByCode(ana, game.code, "Ana");
-    await joinByCode(sam, game.code, "Sam");
+    const table = await seedTable(page, device, {
+      seats: 3,
+      target: 2,
+      prepare: (p, name) => {
+        if (name !== "Maya") watchPageErrors(p, consoleErrors);
+      },
+    });
+    const game = table.game;
+    const ana = table.pageOf("Ana");
+    const sam = table.pageOf("Sam");
     await page.getByRole("button", { name: "Start game" }).click();
 
     // A dirty draft typed before the connection drops: the online event must flush it to the server, so a reload with the
@@ -308,11 +312,10 @@ test("the precached shell paints the cached view offline, and reconnect enables 
 
 test("two tabs on one seat submit exactly one card", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the two-tab submission race is viewport-neutral");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam] = [await device(), await device()];
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
+  const table = await seedTable(page, device, { seats: 3, target: 2 });
+  const game = table.game;
+  const ana = table.pageOf("Ana");
+  const sam = table.pageOf("Sam");
   await page.getByRole("button", { name: "Start game" }).click();
   for (const p of [page, ana, sam]) await writeAll(p);
   // Either joiner may be the judge: the race runs on whichever one is on the hand screen.

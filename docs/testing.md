@@ -164,6 +164,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 - J1. A journey asserts that each step arrives and that state reaches the other devices. It does not assert layout, geometry, styling, screenshots or axe except the AX1 allowlisted feature scans (4.8); layout lives in the 4.7 layout specs. Journey copy and roles are state locators/values (for example the chosen emote or a chip state), while wording and structure are owned by the 4.6 component tests. Layout/browser APIs are enforced by `scripts/e2e-journeys.test.ts`, AX1 scans by `scripts/e2e-a11y.test.ts`, and copy/structure by the 4.6 component tests.
 - J2. One journey plays to the end of a game. Others start as late as they can.
 - J3. A new feature extends an existing journey unless it adds a new way through the product.
+- J4. Setup is not the subject (TT7): only `join` drives UI join and only `draft`, `offline`, `keyboard` drive UI writing/typing/Finish; specs that seed additional seats or a post-lobby phase use the emulator seeding helper `e2e/support/seed.ts` (host sign-in/create UI, real guest `joinGame` links, emulator-only `storeHarness` `run`/`load`), while host-only lobby/home setups keep the host sign-in/create UI. `scripts/e2e-seeding.test.ts` enforces the strict join/write UI owners and that no join/write UI controls run outside them, with exact owner allowlists and planted controls.
 
 ### 4.11 Offline and updates
 
@@ -182,15 +183,14 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 
 **Invariants.**
 - B1. A policy that can be checked by reading files is a unit test, not a CI-only step.
+- B2. Setup ownership is checked by reading files: `scripts/e2e-seeding.test.ts` enforces the strict UI-flow owners and the helper-only setup rule (4.10 J4).
 
 ## 5. Browser budget
 
-Proposed, not yet met or enforced: the slowest CI shard finishes its tests within **8 minutes**. When a change would break the budget, move or remove a test before adding a shard.
+Agreed: the slowest CI e2e shard (the `bun run test:e2e` step wall time) finishes within **8 minutes**. CI shards are grouped by recorded per-spec duration (3 shards, `e2e/shards.json` with its CI provenance), and `scripts/e2e-shards.test.ts` fails the static plan if a spec is unassigned, duplicated or stale. A shard over 480 s emits a CI `::warning::` and does not fail the job; the command's own exit code is preserved. When a change would break the budget, move or remove a test before adding a shard.
 
 ## 6. Where the suite does not yet meet this
 
 Open cleanup work. Remove each line as it is done.
 
-- Table specs build large tables repeatedly through the UI; there is no API seeding helper (TT7, TT8).
 - Screenshots are captured on every run, but CI uploads the report only on failure (TT10). LLD 7 section 11.3 expects them for review.
-- CI shards split by test count, so shard times are uneven (section 5).

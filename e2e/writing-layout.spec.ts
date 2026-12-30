@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
+import { seedTable } from "./support/seed";
 
 // #235/#277 (LLD 7 sections 6.3, 7.2, 7.3, 10.1 and 11.2): the compact writing screen keeps Finish writing in the viewport
 // at scroll 0 and at the page bottom with 0 and 10 cards written. "Still to go: N red" is the header bar's subtitle (#228).
@@ -78,14 +78,14 @@ async function expectStickyFinish(page: Page, stillToGo: string): Promise<void> 
 }
 
 test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 and 10 cards (#235)", async ({ page, device }, testInfo) => {
-  await page.setViewportSize(PHONE);
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const [ana, sam] = [await device(), await device()];
-  for (const [p, name] of [[ana, "Ana"], [sam, "Sam"]] as const) await joinByCode(p, game.code, name);
-  for (const p of [page, ana, sam]) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of [page, ana, sam]) await expect(p.locator(WRITE)).toBeVisible({ timeout: 30_000 });
+  const table = await seedTable(page, device, {
+    seats: 3,
+    target: 2,
+    phase: "writing",
+    open: ["Maya"],
+    prepare: (p) => p.setViewportSize(PHONE),
+  });
+  await expect(page.locator(WRITE)).toBeVisible({ timeout: 30_000 });
 
   // 0 cards written: Finish is in the viewport at scroll 0, in the sticky region, with Still to go in the header above.
   await expectStickyFinish(page, "Still to go: 10 red");
@@ -108,12 +108,9 @@ test("compact writing layout at 390x844 keeps Finish visible at scroll 0 with 0 
     .evaluateAll((els) => els.map((el) => el.hasAttribute("data-save")));
   expect(screenStatuses).toEqual([]);
 
-  // 10 cards written: Finish still sits in the viewport at scroll 0 after the page grows, with 0 red to go.
-  for (let i = 1; i <= 10; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
-  }
-  await page.keyboard.press("Tab");
+  // 10 cards written: the emulator helper saves the full draft (no typing); Finish still sits in the viewport at
+  // scroll 0 after the page grows, with 0 red to go.
+  await table.controller.saveDraft("Maya");
   await expect(page.getByText(/^Still to go: 0 red$/)).toBeVisible({ timeout: 30_000 });
   await expectStickyFinish(page, "Still to go: 0 red");
   await expect(page.getByRole("heading", { name: "Others writing" })).toHaveCount(0);

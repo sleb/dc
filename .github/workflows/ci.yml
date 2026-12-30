@@ -94,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Three shards split the Playwright suite across runners; each shard has its own emulators.
+        # Three duration-grouped shards from e2e/shards.json (LLD 0 section 8, #281); each shard has its own emulators.
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
@@ -117,7 +117,8 @@ jobs:
       - run: bun install --frozen-lockfile
       # LLD 7 section 11.2 (#48): Playwright against the emulators and a preview of the emulator-mode build. Chromium only.
       - run: bunx playwright install --with-deps chromium
-      - run: bun run test:e2e
+      - name: Run bun run test:e2e
+        run: bun scripts/e2e-budget.ts -- bun run test:e2e
         env:
           E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v7

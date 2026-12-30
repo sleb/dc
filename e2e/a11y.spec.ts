@@ -1,9 +1,8 @@
 import type { Page } from "@playwright/test";
 import { bothProjects, expect, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import {
-  createGame, expectPlayers, holdResult, joinByCode, joinByLink, openHostConsole, personalLink, signInAsHost,
-} from "./support/game";
+import { expectPlayers, holdResult, openHostConsole, personalLink, signInAsHost } from "./support/game";
+import { expectScreen, seedTable } from "./support/seed";
 
 // X1 (LLD 7 sections 9.2 and 11.3): axe on every reachable non-table screen in the section 7.2 inventory, in both
 // schemes, at the pinned reference viewports: Pixel 390x844 and desktop 1280x720 (every page, including `device()` pages).
@@ -19,17 +18,6 @@ const visible = (page: Page, selector: string) => page.locator(selector).isVisib
 type Box = { x: number; y: number; width: number; height: number };
 const intersects = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-async function writeAll(page: Page): Promise<void> {
-  await expect(screen(page, "write")).toBeVisible();
-  for (let i = 1; i <= 10; i++) {
-    if (i > 1) await page.getByRole("button", { name: "Add a card" }).click();
-    await page.getByRole("textbox", { name: `Red card ${i}`, exact: true }).fill(`Red card ${i}`);
-  }
-  const finish = page.getByRole("button", { name: "Finish writing" });
-  await expect(finish).toBeEnabled({ timeout: 30_000 });
-  await finish.click();
-}
 
 async function pollScreen(pages: Page[], name: string): Promise<Page> {
   let found: Page | undefined;
@@ -64,14 +52,21 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
 
   await signInAsHost(page);
   await scan(page, "host-home");
-  const game = await createGame(page, "Maya", { target: 2 });
+  const table = await seedTable(page, device, { names: ["Maya"], target: 2, open: "none", signInHost: false });
+  const game = table.game;
 
-  const [ana, sam, lee] = [await pinDevice(), await pinDevice(), await pinDevice()];
+  const ana = await pinDevice();
   await ana.goto(game.invite);
   await scan(ana, "invite");
-  await joinByLink(ana, game.invite, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await joinByCode(lee, game.code, "Lee");
+  const sam = await pinDevice();
+  const lee = await pinDevice();
+  await table.join("Ana");
+  await table.open("Ana", ana);
+  await table.join("Sam");
+  await table.open("Sam", sam);
+  await table.join("Lee");
+  await table.open("Lee", lee);
+  await table.open("Maya", page);
   for (const p of [page, ana, sam, lee]) await expectPlayers(p, ["Maya", "Ana", "Sam", "Lee"]);
 
   // Sam opens Ana's personal link while seated: the switch question is a real screen, not a redirect.
@@ -93,38 +88,34 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
   await ana.getByRole("link", { name: "Back to the game" }).click();
   await expect(screen(ana, "lobby")).toBeVisible();
 
-  // The host leaves the seat, then starts with the three joiners: the host lands on the read-only Board.
+  // The host leaves the seat, then the emulator helper starts and writes the three joiners while the pages are away, so
+  // the non-table walk never renders the write screen; the host lands on the read-only Board and the seats on hand/judgeWait.
   await page.getByRole("link", { name: "My seat" }).click();
   await page.getByRole("button", { name: "Leave game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
   await expect(screen(page, "lobby")).toBeVisible();
+  const players = [ana, sam, lee];
+  for (const p of players) await p.goto("about:blank");
   await page.getByRole("button", { name: "Start game" }).click();
   await expect(screen(page, "board")).toBeVisible({ timeout: 30_000 });
-
-  const players = [ana, sam, lee];
-  await writeAll(ana);
-  await expect(screen(ana, "ready")).toBeVisible({ timeout: 30_000 });
-  for (const p of [sam, lee]) await writeAll(p);
-  await pollScreen(players, "hand");
-  const judge = await pollScreen(players, "judgeWait");
-
-  // One non-judge plays before the round's other submission is in; the last submission then closes the round
-  // automatically (`allIn`), which is why the judge never presses reveal here.
-  const [first, second] = players.filter((p) => p !== judge);
-  await expect(screen(first!, "hand")).toBeVisible({ timeout: 30_000 });
-  await screen(first!, "hand").locator('[role="radio"]').first().click();
-  await first!.getByRole("button", { name: /^Play "/ }).click();
-  await expect(screen(first!, "submitted")).toBeVisible();
-  await screen(second!, "hand").locator('[role="radio"]').first().click();
-  await second!.getByRole("button", { name: /^Play "/ }).click();
-  const reveal = await pollScreen(players, "judgeReveal");
-  await pollScreen(players, "judgingWait");
+  await table.controller.writeAll();
+  for (const name of ["Ana", "Sam", "Lee"]) await table.open(name, table.pageOf(name));
+  const judgeName = (await table.controller.judgeName())!;
+  const judge = table.pageOf(judgeName);
+  const nonJudges = await table.controller.nonJudgeNames();
+  const [first, second] = nonJudges.map((name) => table.pageOf(name)) as [Page, Page];
+  await expect(screen(first, "hand")).toBeVisible({ timeout: 30_000 });
+  await table.controller.play(nonJudges[0]!);
+  await expect(screen(first, "submitted")).toBeVisible();
+  // The second play closes the round automatically (`allIn`), which is why the judge never presses reveal here.
+  await table.controller.play(nonJudges[1]!);
+  await expectScreen(judge, "judgeReveal");
+  await expectScreen(second, "judgingWait");
 
   await openHostConsole(page);
   await scan(page, "host-console");
 
-  await reveal.locator('[role="radio"]').first().click();
-  await reveal.getByRole("button", { name: /^Pick "/ }).click();
+  await table.controller.pick();
   // The geometry needs the next-round screen that has a confirm bar (a hand), so the bar is measured rather than skipped
   // (#115 review 4821445446); all pages are pinned to the reference viewport (390x844 Pixel, 1280x720 desktop).
   let resultPage: Page | undefined;
@@ -217,17 +208,14 @@ test("every reachable non-table screen passes axe in both schemes", async ({ pag
   const paused = await pollScreen(rest, "paused");
   await expect(paused.locator("[data-layer='pause']")).toHaveAttribute("data-active", "true", { timeout: 30_000 });
 
-  // A mid-game join is seated but not in the open round's roster: the sit-out screen.
+  // A mid-game join is seated but not in the open round's roster: the sit-out screen. The helper joins and writes while no
+  // page is open; the page then opens on sitOut directly (no write screen rendered).
+  await table.join("Rin");
+  await table.controller.write("Rin");
   const rin = await pinDevice();
-  await rin.goto("/");
-  await rin.getByLabel("Room code").fill(game.code);
-  await rin.getByLabel("Your name").fill("Rin");
-  await rin.getByRole("button", { name: "Join game" }).click();
-  const saveSheet = rin.getByRole("dialog", { name: "Save your personal link" });
-  await saveSheet.getByRole("button", { name: "Continue" }).click({ timeout: 15_000 }).catch(() => {});
-  // A mid-game joiner writes for the next round; once ready, the recovery activates them outside the open roster.
-  await writeAll(rin);
-  const sitting = await pollScreen([rin], "sitOut");
+  await table.open("Rin", rin);
+  const sitting = rin;
+  await expectScreen(sitting, "sitOut");
   await expect(sitting.locator("[data-table-scene]")).toBeVisible();
 
   // Reissue one seat: a reload makes the old device find its seat gone and land on NeedsLink.

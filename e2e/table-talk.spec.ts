@@ -1,7 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { scan } from "./support/a11y";
-import { createGame, expectPlayers, joinByCode, signInAsHost } from "./support/game";
+import { expectPlayers } from "./support/game";
+import { seedTable } from "./support/seed";
 
 // V7 (#168/#277; LLD 7 sections 7.1a, 9.1, 9.2 and 11.3): the table talk picker journey on the phone project: keyboard
 // open/Escape/focus return/Enter choose, touch and pointer activation, the remote live line/bubble and the
@@ -25,16 +26,14 @@ async function tabTo(page: Page, target: Locator, max = 40): Promise<void> {
 
 test("V7 the talk picker is keyboard and touch reachable, axe clean and announces one remote line", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the talk picker keyboard, touch and pointer flow is exercised on the phone project");
-  const [ana, sam] = [await device(), await device()];
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  for (const p of [page, ana, sam]) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
+  const table = await seedTable(page, device, { seats: 3, target: 2, open: "all" });
+  const sam = table.pageOf("Sam");
+  const ana = table.pageOf("Ana");
+  for (const p of table.pages) await expectPlayers(p, ["Maya", "Ana", "Sam"]);
   await expect(ana.locator("[data-talk-trigger]")).toHaveCount(0); // no talk in the lobby
 
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of [page, ana, sam]) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
+  await table.controller.start();
+  for (const p of table.pages) await expect(p.locator('[data-screen="write"]')).toBeVisible({ timeout: 30_000 });
 
   // The remote viewer uses reduced motion for the bubble assertion below.
   await sam.emulateMedia({ reducedMotion: "reduce" });

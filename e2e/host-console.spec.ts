@@ -1,8 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
-import {
-  createGame, gameKeys, joinByCode, openHostConsole, personalLink, registryEntry, seedGameKeys, signInAsHost, writeCards,
-} from "./support/game";
+import { gameKeys, openHostConsole, personalLink, registryEntry, seedGameKeys } from "./support/game";
+import { seedTable } from "./support/seed";
 
 test.slow();
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -34,19 +33,9 @@ async function playNonJudges(pages: Page[]): Promise<void> {
 // Dialog copy is owned by `HostConsole.test.tsx` (U2).
 test("a stalled judge is passed by the host and the next judge picks", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const ana = await device();
-  const sam = await device();
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await page.getByRole("button", { name: "Start game" }).click();
-  const pages = [page, ana, sam];
-  for (const p of pages) await writeCards(p);
-  // Finish writing scrolls into the first round on each device; wait for hand/judgeWait before playing.
-  for (const p of pages) await expect(p.locator('[data-screen="hand"], [data-screen="judgeWait"]')).toBeVisible({ timeout: 30_000 });
-
-  await playNonJudges(pages);
+  const table = await seedTable(page, device, { seats: 3, target: 2, phase: "judging" });
+  const game = table.game;
+  const pages = table.pages;
   const before = await waitForScreen(pages, '[data-screen="judgeReveal"]');
   const oldCards = await before.locator('[data-screen="judgeReveal"] [role="radio"]').allInnerTexts();
   expect(oldCards.length).toBeGreaterThan(0);
@@ -85,11 +74,9 @@ test("a stalled judge is passed by the host and the next judge picks", async ({ 
 // `NeedsLink.test.tsx` (U2).
 test("a reissue sends the old device to NeedsLink and shows the new link", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya");
-  const ana = await device();
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(await device(), game.code, "Sam");
+  const table = await seedTable(page, device, { seats: 3 });
+  const game = table.game;
+  const ana = table.pageOf("Ana");
 
   const link = await personalLink(ana);
   const second = await device();
@@ -115,13 +102,10 @@ test("a reissue sends the old device to NeedsLink and shows the new link", async
 // E-3 (E7, WC15): removal clears that device's four key families and leaves another game's keys alone.
 test("a mid-game removal clears that device's game keys and shows Departed", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya");
-  const ana = await device();
-  const sam = await device();
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await page.getByRole("button", { name: "Start game" }).click();
+  const table = await seedTable(page, device, { seats: 3, phase: "writing" });
+  const game = table.game;
+  const ana = table.pageOf("Ana");
+  const sam = table.pageOf("Sam");
   for (const p of [page, ana, sam]) await expect(write(p)).toBeVisible();
 
   const other = "ZzYyXxWwVvUuTtSsRrQq";
@@ -143,14 +127,10 @@ test("a mid-game removal clears that device's game keys and shows Departed", asy
 // Gone copy is owned by `Game.test.tsx`/`routes.test.tsx` (U2).
 test("a delete sends every open device to Gone and clears the host's registry entry", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya");
-  const ana = await device();
-  const sam = await device();
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
-  await page.getByRole("button", { name: "Start game" }).click();
-  for (const p of [page, ana, sam]) await expect(write(p)).toBeVisible();
+  const table = await seedTable(page, device, { seats: 3, phase: "writing" });
+  const game = table.game;
+  const pages = table.pages;
+  for (const p of pages) await expect(write(p)).toBeVisible();
 
   await openHostConsole(page);
   await page.getByRole("button", { name: "Delete game..." }).click();
@@ -158,7 +138,7 @@ test("a delete sends every open device to Gone and clears the host's registry en
   await dialog.getByLabel("Room code").fill(game.code);
   await dialog.getByRole("button", { name: "Delete game" }).click();
 
-  for (const p of [page, ana, sam]) await expect(p.locator(GONE)).toBeVisible({ timeout: 60_000 });
+  for (const p of pages) await expect(p.locator(GONE)).toBeVisible({ timeout: 60_000 });
   await expect.poll(async () => registryEntry(page, game.gameId), { timeout: 15_000 }).toBeNull();
 });
 
@@ -167,12 +147,8 @@ test("a delete sends every open device to Gone and clears the host's registry en
 // at the slice gate.
 test("the host turns Pitch off in the lobby and a seat's hand has no pitch field", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "desktop", "the host console command flow is viewport-neutral; the 390x844 host-console row layout is owned by E-6");
-  await signInAsHost(page);
-  const game = await createGame(page, "Maya", { target: 2 });
-  const ana = await device();
-  const sam = await device();
-  await joinByCode(ana, game.code, "Ana");
-  await joinByCode(sam, game.code, "Sam");
+  const table = await seedTable(page, device, { seats: 3, target: 2 });
+  const pages = table.pages;
 
   const pitch = page.getByRole("checkbox", { name: "Pitch" });
   await expect(pitch).toBeChecked();
@@ -184,9 +160,8 @@ test("the host turns Pitch off in the lobby and a seat's hand has no pitch field
   await pitch.click();
   await expect(pitch).not.toBeChecked();
 
-  await page.getByRole("button", { name: "Start game" }).click();
-  const pages = [page, ana, sam];
-  for (const p of pages) await writeCards(p);
+  await table.controller.start();
+  await table.controller.writeAll();
   const seat = await waitForScreen(pages, '[data-screen="hand"]');
   await seat.locator('[data-screen="hand"] [role="radio"]').first().click();
   await expect(seat.getByRole("button", { name: /^Play "/ })).toBeVisible();
