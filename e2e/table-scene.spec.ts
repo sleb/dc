@@ -535,8 +535,8 @@ async function assertNoMidWordBreaks(page: Page, density: "full" | "compact", la
   expect(rows.filter((row) => row.lang !== "en").map((row) => row.phrase), `${label} lang`).toEqual([]);
   // Controls for the reader: a drawn hyphen passes, a bare split is caught.
   const [, hyphenated, bare] = await readGreenRows(page, [
-    { phrase: "Some assembly required", size: 11, hyphens: "auto" },
-    { phrase: "Scientifically", size: 11, hyphens: "manual" },
+    { phrase: "responsibility", size: 16, hyphens: "auto" }, // too wide at this size in any font
+    { phrase: "Scientifically", size: 40, hyphens: "manual" }, // too wide at this size in any font
   ]);
   expect(hyphenated!.lines.some((l) => l.drawnHyphen), `${label} control: a drawn hyphen is read`).toBe(true);
   expect(bareSplit(hyphenated!), `${label} control: a drawn hyphen is allowed`).toBe(false);
