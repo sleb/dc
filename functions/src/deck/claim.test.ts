@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { Timestamp } from "firebase-admin/firestore";
 import type { DeckId } from "@dc/contracts";
 import { RejectionError } from "../api/reject";
+import { gamePath } from "../store/refs";
 import type { ParsedClaim } from "./claim";
-import { CLAIM_TTL_MS, isExpired, newTicket, parseClaimDoc, planClaimAdds, resolveHeldTexts, ticketHash } from "./claim";
+import { CLAIM_TTL_MS, isExpired, newTicket, parseClaimDoc, planClaimAdds, resolveHeldTexts, startClaimWrite, ticketHash } from "./claim";
 import { claimPath } from "./refs";
 
 // U1 (LLD 8 sections 2 and 3.2, LLD 5 section 3.3; #266 M10 10.5): the pure claim helpers. Ticket bytes and the
@@ -147,5 +148,99 @@ describe("U1 held-text mapping and claim adds planning", () => {
       [DECK_B, ["Caf\u00e9"]],
     ]);
     expect([...planned.claimedKeys].sort()).toEqual(["caf\u00e9", "card one", "card-sentinel-held"]);
+  });
+});
+
+// U2 (LLD 8 section 3.2; #266 review): startClaim reads the game and writes the claim doc in one transaction, so a
+// concurrent deleting marker or deletion conflicts, retries and answers NOT_FOUND without minting a ticket.
+class ClaimFakeDb {
+  readonly store = new Map<string, unknown>();
+  private readonly versions = new Map<string, number>();
+  transactionCalls = 0;
+  onFirstGameRead?: () => void;
+
+  constructor(initial: Record<string, unknown>) {
+    for (const [path, data] of Object.entries(initial)) this.store.set(path, data);
+  }
+
+  private write(path: string, data: unknown): void {
+    this.versions.set(path, (this.versions.get(path) ?? 0) + 1);
+    this.store.set(path, data);
+  }
+
+  mutate(path: string, data: unknown): void {
+    this.write(path, data);
+  }
+
+  doc(path: string) {
+    return {
+      path,
+      get: async () => {
+        const data = this.store.get(path);
+        const snap = { exists: data !== undefined, data: () => data };
+        if (path === gamePath(G) && this.onFirstGameRead !== undefined) {
+          const hook = this.onFirstGameRead;
+          this.onFirstGameRead = undefined;
+          hook();
+        }
+        return snap;
+      },
+      set: async (data: unknown) => {
+        this.write(path, data);
+      },
+    };
+  }
+
+  async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+    this.transactionCalls += 1;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const reads = new Map<string, number>();
+      const writes: { path: string; data: unknown }[] = [];
+      const tx = {
+        get: async (ref: { path: string }) => {
+          reads.set(ref.path, this.versions.get(ref.path) ?? 0);
+          const data = this.store.get(ref.path);
+          const snap = { exists: data !== undefined, data: () => data };
+          if (ref.path === gamePath(G) && this.onFirstGameRead !== undefined) {
+            const hook = this.onFirstGameRead;
+            this.onFirstGameRead = undefined;
+            hook();
+          }
+          return snap;
+        },
+        set: (ref: { path: string }, data: unknown) => void writes.push({ path: ref.path, data }),
+      };
+      const out = await fn(tx);
+      if ([...reads].some(([path, version]) => (this.versions.get(path) ?? 0) !== version)) continue;
+      for (const write of writes) this.write(write.path, write.data);
+      return out;
+    }
+    throw new Error("ABORTED: too much contention");
+  }
+}
+
+describe("U2 startClaimWrite transaction", () => {
+  const OWNER = "host-owner";
+  const gameDocPath = gamePath(G);
+  const deletingGame = { hostId: OWNER, store: { deleting: { at: 1_000, by: OWNER } } };
+  const activeGame = { hostId: OWNER, store: { deleting: null } };
+
+  test("a concurrent deleting marker between read and commit retries and rejects NOT_FOUND with no claim written", async () => {
+    const fake = new ClaimFakeDb({ [gameDocPath]: activeGame });
+    fake.onFirstGameRead = () => fake.mutate(gameDocPath, deletingGame);
+    const result = startClaimWrite(fake as never, { kind: "host", uid: OWNER }, { v: 1, gameId: G }, 1_000);
+    await expect(result).rejects.toMatchObject({ reason: "NOT_FOUND", version: 0 });
+    expect(fake.transactionCalls).toBe(1);
+    expect([...fake.store.keys()].filter((path) => path.startsWith("claims/"))).toEqual([]);
+  });
+
+  test("a missing or already deleting game rejects NOT_FOUND and writes no claim", async () => {
+    for (const initial of [{}, { [gameDocPath]: deletingGame }]) {
+      const fake = new ClaimFakeDb(initial);
+      const result = startClaimWrite(fake as never, { kind: "host", uid: OWNER }, { v: 1, gameId: G }, 1_000);
+      await expect(result).rejects.toMatchObject({ reason: "NOT_FOUND", version: 0 });
+      expect(fake.transactionCalls).toBe(1);
+      expect([...fake.store.keys()].filter((path) => path.startsWith("claims/"))).toEqual([]);
+    }
   });
 });

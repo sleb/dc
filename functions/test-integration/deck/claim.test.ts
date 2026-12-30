@@ -213,6 +213,7 @@ describe("I1 claim callables", () => {
     await gameDoc(g.gameId).update({ players: players.map((p) => (p.uid === owner.uid ? { ...p, status: "left" } : p)) });
     expect((await savesDoc(g.gameId, owner.uid).get()).exists).toBe(false);
     await startOk(owner, g.gameId);
+    const claimsBeforeRefusals = new Set((await db.collection("claims").get()).docs.map((d) => d.id));
 
     expect(await startRaw(owner, MISSING_DECK)).toEqual(NOT_FOUND);
     await gameDoc(g.gameId).update({ "store.deleting": { at: Date.now(), by: owner.uid } });
@@ -232,6 +233,8 @@ describe("I1 claim callables", () => {
     if (goneSeat === undefined) throw new Error("expected a seat");
     await gameDoc(gone.gameId).delete();
     expect(await startRaw(goneSeat.session, gone.gameId)).toEqual(NOT_FOUND);
+    const newClaims = (await db.collection("claims").get()).docs.map((d) => d.id).filter((id) => !claimsBeforeRefusals.has(id));
+    expect(newClaims).toEqual([]);
 
     for (const uid of [intruder.uid, spectator.uid]) {
       expect((await db.collection("claims").where("uid", "==", uid).get()).size).toBe(0);
