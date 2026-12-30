@@ -67,5 +67,5 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 
 ## 6. Where the docs do not yet meet this
 
-- **Open questions (section 5).** LLDs 1, 2, 4 and 5 keep the full argument in resolved entries, not one line and a pointer.
+- **Open questions (section 5).** LLDs 1, 2, 4, 5 and 7 keep the full argument in resolved entries, not one line and a pointer.
 - **Scanability (DT9).** LLD 7 is over a quarter of all design text, and many table cells and lines across the LLDs run to several hundred characters.
