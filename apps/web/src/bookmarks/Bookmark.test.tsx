@@ -78,13 +78,21 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
     );
     const alpha = await v.findByRole("button", { name: "Save: Alpha" });
     const beta = v.getByRole("button", { name: "Save: Beta" });
+    act(() => alpha.focus());
+    expect(document.activeElement).toBe(alpha);
     await act(async () => void fireEvent.click(alpha));
-    expect((alpha as HTMLButtonElement).disabled).toBe(true);
-    expect((beta as HTMLButtonElement).disabled).toBe(false);
+    expect(alpha.hasAttribute("disabled")).toBe(false);
+    expect(alpha.getAttribute("aria-disabled")).toBe("true");
+    expect(beta.getAttribute("aria-disabled")).toBe("false");
+    expect(document.activeElement).toBe(alpha);
     expect(v.f.saveCalls).toHaveLength(1);
     expect(v.f.saveCalls[0]!.appName).toBe(`game-${G}`);
     expect(v.f.saveCalls[0]!.request).toEqual({ gameId: G, text: "Alpha", saved: true });
     expect(alpha.getAttribute("aria-pressed")).toBe("false");
+    // A second activation while pending is ignored and sends no duplicate saveCard.
+    await act(async () => void fireEvent.click(alpha));
+    expect(v.f.saveCalls).toHaveLength(1);
+    expect(document.activeElement).toBe(alpha);
 
     const sequence: boolean[] = [alpha.getAttribute("aria-pressed") === "true"];
     await act(async () => {
@@ -92,7 +100,8 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
       await flush();
     });
     sequence.push(alpha.getAttribute("aria-pressed") === "true");
-    expect((alpha as HTMLButtonElement).disabled).toBe(false);
+    expect(alpha.getAttribute("aria-disabled")).toBe("false");
+    expect(document.activeElement).toBe(alpha);
     // The ok reply alone never flips the toggle; a planted optimistic flip would be [false, true].
     expect(sequence).toEqual([false, false]);
     expect([false, true]).not.toEqual(sequence);
@@ -118,7 +127,8 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
       v.f.saveCalls[0]!.reply({ ok: false, reason: "CONTENT_REJECTED", detail: "PROFANITY", version: 0, sv: 1 });
       await flush();
     });
-    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("false");
     expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(button.getAttribute("aria-label")).toBe("Save: Alpha");
     expect(v.getByRole("alert").textContent).toBe("This word isn't allowed in this game.");
@@ -155,9 +165,115 @@ describe("bookmarks/Bookmark (V1, V3, 10.6)", () => {
       broken.f.saveCalls[0]!.fail(new CallError("functions/unavailable"));
       await flush();
     });
-    expect((brokenButton as HTMLButtonElement).disabled).toBe(false);
+    expect(brokenButton.hasAttribute("disabled")).toBe(false);
+    expect(brokenButton.getAttribute("aria-disabled")).toBe("false");
     expect(brokenButton.getAttribute("aria-pressed")).toBe("false");
     expect(broken.getByRole("alert").textContent).toBe("Couldn't save that card. Try again.");
+  });
+
+  test("unauthenticated refreshes tokens once and retries the same saveCard; the second failure probes App Check and the seat", async () => {
+    const Bookmark = await loadBookmark();
+    const v = await renderGame(<Bookmark text="Alpha" />, "submitting__player-unsubmitted");
+    const button = await v.findByRole("button", { name: "Save: Alpha" });
+    act(() => button.focus());
+    await act(async () => void fireEvent.click(button));
+    await act(async () => {
+      v.f.saveCalls[0]!.fail(new CallError("functions/unauthenticated"));
+      await flush();
+    });
+    expect(v.f.tokenRefreshes).toBe(1);
+    expect(v.f.saveCalls).toHaveLength(2);
+    expect(v.f.saveCalls[1]!.appName).toBe(`game-${G}`);
+    expect(v.f.saveCalls[1]!.request).toEqual(v.f.saveCalls[0]!.request);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(button);
+    await act(async () => {
+      v.f.saveCalls[1]!.reply({ ok: true, sv: 1 });
+      await flush();
+    });
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+
+    const still = await renderGame(<Bookmark text="Beta" />, "submitting__player-unsubmitted");
+    const stillButton = await still.findByRole("button", { name: "Save: Beta" });
+    await act(async () => void fireEvent.click(stillButton));
+    await act(async () => {
+      still.f.saveCalls[0]!.fail(new CallError("functions/unauthenticated"));
+      await flush();
+    });
+    await act(async () => {
+      still.f.saveCalls[1]!.fail(new CallError("functions/unauthenticated"));
+      await flush();
+    });
+    expect([still.f.tokenRefreshes, still.f.appCheckProbes, still.f.saveCalls.length]).toEqual([1, 1, 2]);
+    expect(still.f.refreshes).toBe(1); // seat probed once after passing App Check
+    expect(sessionStore.get().sessions[G]?.status).toBe("live");
+    expect(stillButton.getAttribute("aria-disabled")).toBe("false");
+    expect(stillButton.getAttribute("aria-pressed")).toBe("false");
+    expect(still.getByRole("alert").textContent).toBe("Please sign in again.");
+  });
+
+  test("persistent unauthenticated with App Check failing blocks the app and skips the seat probe", async () => {
+    const Bookmark = await loadBookmark();
+    const v = await renderGame(<Bookmark text="Alpha" />, "submitting__player-unsubmitted");
+    v.f.appCheckError = new Error("blocked");
+    const button = await v.findByRole("button", { name: "Save: Alpha" });
+    await act(async () => void fireEvent.click(button));
+    await act(async () => {
+      v.f.saveCalls[0]!.fail(new CallError("functions/unauthenticated"));
+      await flush();
+    });
+    await act(async () => {
+      v.f.saveCalls[1]!.fail(new CallError("functions/unauthenticated"));
+      await flush();
+    });
+    expect(sessionStore.get().blocked).toBe("appcheck");
+    expect([v.f.tokenRefreshes, v.f.appCheckProbes, v.f.refreshes, v.f.saveCalls.length]).toEqual([1, 1, 0, 2]);
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+  });
+
+  test("seat NOT_AUTHORIZED seat_revoked goes straight to NeedsLink without probing; no detail probes; host never probes", async () => {
+    const Bookmark = await loadBookmark();
+    const revoked = await renderGame(<Bookmark text="Alpha" />, "submitting__player-unsubmitted");
+    const revokedButton = await revoked.findByRole("button", { name: "Save: Alpha" });
+    await act(async () => void fireEvent.click(revokedButton));
+    await act(async () => {
+      revoked.f.saveCalls[0]!.reply({ ok: false, reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 0, sv: 1 });
+      await flush();
+    });
+    expect(sessionStore.get().sessions[G]).toMatchObject({ status: "needsLink", reason: "revoked" });
+    expect(revoked.f.refreshes).toBe(0);
+    expect(revokedButton.getAttribute("aria-pressed")).toBe("false");
+    revoked.unmount();
+    resetSessions();
+
+    const probed = await renderGame(<Bookmark text="Beta" />, "submitting__player-unsubmitted");
+    probed.f.refreshError = Object.assign(new Error("expired"), { code: "auth/user-token-expired" });
+    const probedButton = await probed.findByRole("button", { name: "Save: Beta" });
+    await act(async () => void fireEvent.click(probedButton));
+    await act(async () => {
+      probed.f.saveCalls[0]!.reply({ ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: 1 });
+      await flush();
+    });
+    expect(probed.f.refreshes).toBe(1);
+    expect(sessionStore.get().sessions[G]).toMatchObject({ status: "needsLink", reason: "revoked" });
+    probed.unmount();
+    resetSessions();
+
+    const host = await renderGame(<Bookmark text="Gamma" />, "lobby__host", { kind: "host" });
+    const hostButton = await host.findByRole("button", { name: "Save: Gamma" });
+    await act(async () => void fireEvent.click(hostButton));
+    await act(async () => {
+      host.f.saveCalls[0]!.reply({ ok: false, reason: "NOT_AUTHORIZED", detail: "seat_revoked", version: 0, sv: 1 });
+      await flush();
+    });
+    expect(host.f.refreshes).toBe(0);
+    expect(sessionStore.get().sessions[G]).toMatchObject({ status: "live", kind: "host" });
+    expect(hostButton.getAttribute("aria-pressed")).toBe("false");
+    expect(host.getByRole("alert").textContent).toBe("You can't save cards in this game.");
+    host.unmount();
   });
 
   test("lazyCopy owns the bookmark and leave-warning copy; en.ts does not", async () => {

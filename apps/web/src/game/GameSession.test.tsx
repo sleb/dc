@@ -520,23 +520,44 @@ describe("own-doc seam (10.6 V2/V3)", () => {
   });
 });
 
-test("own-doc timer seam: after fires on the injected clock and cancels on returned detach or dispose", async () => {
+test("own-doc timer seam: after fires on the injected clock, removes its abort listener naturally, and cancels on detach or dispose", async () => {
   const r = await start("seat");
+  const signal = r.game.signal;
+  const added: unknown[] = [];
+  const removed: unknown[] = [];
+  const realAdd = signal.addEventListener.bind(signal);
+  const realRemove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+    if (type === "abort") added.push(fn);
+    return realAdd(type, fn, opts);
+  }) as typeof signal.addEventListener;
+  signal.removeEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | EventListenerOptions) => {
+    if (type === "abort") removed.push(fn);
+    return realRemove(type, fn, opts);
+  }) as typeof signal.removeEventListener;
+
   let fired = 0;
   const cancel = r.game.after(1000, () => fired++);
   await r.f.advance(999);
   expect(fired).toBe(0);
   await r.f.advance(1);
   expect(fired).toBe(1);
+  expect(removed).toEqual(added); // natural fire removed the abort listener
   expect(typeof cancel).toBe("function");
+
   let cancelled = 0;
   const cancel2 = r.game.after(1000, () => cancelled++);
   cancel2();
+  cancel2();
   await r.f.advance(1000);
   expect(cancelled).toBe(0);
+  expect(removed).toEqual(added);
+  expect(r.f.timerCount()).toBe(0);
+
   let disposed = 0;
   r.game.after(1000, () => disposed++);
   r.game.dispose();
   await r.f.advance(1000);
   expect(disposed).toBe(0);
+  expect(removed).toEqual(added);
 });
