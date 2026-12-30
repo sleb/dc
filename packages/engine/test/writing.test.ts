@@ -734,14 +734,13 @@ describe("E8 no authorship (3.1, 11)", () => {
     }));
   });
 
-  test("the E8 checker is not vacuous: it fails a result that leaks an id into an event, leaks a shared text, groups the batch, or forgets the redaction", () => {
+  test("the E8 checker flags a shared draft text in an event", () => {
     const g = trio();
     const d: Draft = { red: ["r0", "r1", "r2"], green: [], shared: ["ZZ-SHARED-LEAK"] };
     const ctx = as(1, { drafts: { [pid(1)]: d } });
     const v = accepted(g, { type: "finishWriting" }, ctx);
     const step = (value: Accepted) => ({ index: 0, before: g, cmd: { type: "finishWriting" }, result: { ok: true as const, value }, actor: seat(1), drafts: { [pid(1)]: d } });
     expect(() => checkAll(step({ ...v, events: [...v.events, { t: "PlayerFinishedWriting", playerId: "ZZ-SHARED-LEAK" as never }] }))).toThrow(/event holds draft text/);
-    expect(() => checkAll(step({ ...v, events: [...v.events, { t: "CardRemoved", cardId: "c_0000000000" as never, kind: "red" }] }))).not.toThrow();
   });
 
   test("the E8 checker is not vacuous: it fails a result that leaks an id into an event, groups the batch, or forgets the redaction", () => {

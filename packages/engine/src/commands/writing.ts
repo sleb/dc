@@ -92,9 +92,10 @@ export const saveDraft: CommandSpec<Of<"saveDraft">> = {
     const cap = seatOf(i).writeTarget ?? { red: 0, green: 0 };
     return red.length > cap.red || green.length > cap.green ? invalid() : null;
   },
-  // Guard 8: every text of the draft, red then green then shared, in order; the first failure is the rejection.
+  // Guard 8: every text of the draft, red then green then the effective shared list (submitted, or preserved stored when omitted), in order; the first failure is the rejection.
   moderation: (i) => {
-    for (const t of [...i.cmd.red, ...i.cmd.green, ...(i.cmd.shared ?? [])]) {
+    const shared = i.cmd.shared === undefined ? storedShared(i, seatOf(i).id) : i.cmd.shared;
+    for (const t of [...i.cmd.red, ...i.cmd.green, ...shared]) {
       const bad = textRejection(t, "card", i.state.settings.profanity);
       if (bad !== null) return bad;
     }

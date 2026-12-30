@@ -7,7 +7,7 @@ import type { Command } from "@dc/contracts";
 import { decide } from "../src/decide";
 import { check } from "../src/moderation";
 import { TERMS } from "../src/moderation/wordlist";
-import type { Accepted, Actor, Ctx, Draft, Game, Rejection, Result } from "../src/types";
+import type { Accepted, Actor, Ctx, Draft, Game, GameDrafts, Rejection, Result } from "../src/types";
 import { checkAll } from "./support/checks";
 import { DEFAULT_SETTINGS, GAME_ID, HOST_UID, cid, ctxFor, makeGame, makePlayer, pid, seatUidOf, userActor } from "./support/factories";
 import { cmd, seat } from "./support/run";
@@ -258,6 +258,16 @@ describe("V6 saveDraft: every text, every call, the cleaned form is stored", () 
     const v = accepted(writing("on"), { type: "saveDraft", red: [], green: [], shared: ["  shared \t one ", "cafe\u0301"] }, as(1));
     expect(v.draftChanges).toEqual([{ playerId: pid(1), draft: { red: [], green: [], shared: ["shared one", "café"] } }]);
     expect(accepted(writing("off"), { type: "saveDraft", red: [], green: [], shared: ["zorblat"] }, as(1)).draftChanges[0]?.draft?.shared).toEqual(["zorblat"]);
+  });
+
+  test("an absent-shared save re-moderates the preserved stored shared list under the current mode; a valid stored list still saves", () => {
+    const drafts = { [pid(1)]: { red: ["fine"], green: [], shared: ["zorblat"] } } as GameDrafts;
+    expect(rejected(writing("on"), { type: "saveDraft", red: ["fine"], green: [] }, as(1, { drafts }))).toStrictEqual(CONTENT("PROFANITY"));
+    const off = accepted(writing("off"), { type: "saveDraft", red: ["fine"], green: [] }, as(1, { drafts }));
+    expect(off.draftChanges[0]?.draft).toEqual({ red: ["fine"], green: [], shared: ["zorblat"] });
+    const validDrafts = { [pid(1)]: { red: ["fine"], green: [], shared: ["Kept shared"] } } as GameDrafts;
+    const ok = accepted(writing("on"), { type: "saveDraft", red: ["fine"], green: [] }, as(1, { drafts: validDrafts }));
+    expect(ok.draftChanges[0]?.draft).toEqual({ red: ["fine"], green: [], shared: ["Kept shared"] });
   });
 
   test("an empty draft (no texts) is fine: nothing to moderate", () => {
