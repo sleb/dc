@@ -9,7 +9,7 @@ import { reachHand, reachJudging } from "./support/fold";
 import { expectScreen, seedTable } from "./support/seed";
 import { ADULT_GREEN } from "../packages/engine/src/content/adult";
 import { FAMILY_GREEN } from "../packages/engine/src/content/family";
-import { feltGreenFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
+import { feltGreenFontPx, feltGreenHyphens, feltGreenText, GREEN_AREA_FULL_PX, GREEN_AREA_PX, MEASURED_1280x720, POOL_TOP, POOL_WIDTH, TABLE_CLEARANCE_PX } from "../apps/web/src/table/slots";
 import { RESULT_LAYOUT, RESULT_SPARKLES } from "../apps/web/src/table/resultLayout";
 
 // V8 (#158; LLD 7 sections 7.1a and 11.3): four seats on the table scene at 390x844 and a 360 px phone: every seat inside the table box, nothing wider than the viewport and no private text; axe on the lobby seat scenes is owned by table-a11y. Desktop's 360 px table column has the same geometry; table-clearance owns the 1280x720 desktop clearance.
@@ -470,52 +470,77 @@ test("six and ten compact seats fit a 360 px phone", async ({ page, device }, te
 const FELT_GREEN = "[data-felt-green]";
 const SCREEN_GREEN = "[data-screen] [data-green-line]";
 
-// #225 (W1, W2): every line break of the felt green phrase is at whitespace or after a hyphen, never inside a word, and the
-// text stays unclipped. The live span is read as rendered; each sample then replaces its text, sized by the same helper.
-// The fitted font 8..11 px, hyphens and wrapping classes are owned by `slots.test.ts` (W3/G1-G2) and `TableScene.test.tsx`.
-const longestWord = (phrase: string): number => Math.max(...phrase.split(/[\s]+/).flatMap((w) => w.split(/(?<=-)/)).map((w) => w.length));
-const longestPhrase = (pack: readonly string[]): string => [...pack].sort((a, b) => longestWord(b) - longestWord(a))[0]!;
-const GREEN_SAMPLES = ["Surprisingly kinky", longestPhrase(FAMILY_GREEN), longestPhrase(ADULT_GREEN)];
+// #225 (W1, W2), #289: every line break of a felt green phrase is at whitespace, after a hyphen or soft hyphen in the text, or at a hyphen
+// the browser draws itself, never a bare split, and the text stays unclipped. The live span is read as rendered; then every
+// shipped phrase replaces its text, sized and hyphenated by the same helpers, so the check does not depend on the card dealt.
+// The fitted font 8..11 px, the hyphenation rule and the wrapping classes are owned by `slots.test.ts` and `TableScene.test.tsx`.
+const GREEN_SAMPLES = [...FAMILY_GREEN, ...ADULT_GREEN];
+type GreenLine = { text: string; drawnHyphen: boolean };
+type GreenRow = { phrase: string; lines: GreenLine[]; fits: boolean; lang: string };
+type GreenSample = { phrase: string; size: number; hyphens: "auto" | "manual" };
 
-async function assertNoMidWordBreaks(page: Page, density: "full" | "compact", label: string): Promise<void> {
-  const rows = await page.evaluate(({ samples, sizes }) => {
+const readGreenRows = (page: Page, samples: GreenSample[]): Promise<GreenRow[]> =>
+  page.evaluate((samples) => {
     const card = document.querySelector<HTMLElement>("[data-felt-green]")!;
     const span = card.querySelector<HTMLElement>("span")!;
-    const lines = (): { lines: string[]; fits: boolean } => {
+    const read = (): GreenRow => {
       const node = span.firstChild as Text;
       const range = document.createRange();
-      const out: string[] = [];
-      let line = "";
+      const lines: GreenLine[] = [{ text: "", drawnHyphen: false }];
       let top: number | null = null;
       for (let i = 0; i < node.length; i++) {
         range.setStart(node, i);
         range.setEnd(node, i + 1);
-        const rect = range.getClientRects()[0];
-        if (rect === undefined) { line += node.data[i]; continue; }
-        if (top !== null && Math.abs(rect.top - top) > 2) { out.push(line); line = ""; }
-        top = rect.top;
-        line += node.data[i];
+        // The first character after a drawn hyphen reports two boxes: the hyphen's, on the line above, then its own.
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+        const own = rects.at(-1);
+        if (own !== undefined) {
+          if (top !== null && Math.abs(own.top - top) > 2) {
+            lines.at(-1)!.drawnHyphen = rects.length > 1 && Math.abs(rects[0]!.top - top) <= 2;
+            lines.push({ text: "", drawnHyphen: false });
+          }
+          top = own.top;
+        }
+        lines.at(-1)!.text += node.data[i];
       }
-      out.push(line);
-      return { lines: out, fits: span.scrollWidth <= span.clientWidth && card.scrollHeight <= card.clientHeight && card.scrollWidth <= card.clientWidth };
+      return {
+        phrase: node.data,
+        lines,
+        fits: span.scrollWidth <= span.clientWidth && card.scrollHeight <= card.clientHeight && card.scrollWidth <= card.clientWidth,
+        lang: span.closest<HTMLElement>("[lang]")?.lang ?? "",
+      };
     };
-    const result = [{ phrase: span.textContent ?? "", ...lines(), lang: span.closest<HTMLElement>("[lang]")?.lang ?? "" }];
-    const original = span.textContent ?? "";
-    for (const [i, phrase] of samples.entries()) {
-      span.textContent = phrase;
-      span.style.fontSize = `${sizes[i]}px`;
-      result.push({ phrase, ...lines(), lang: span.closest<HTMLElement>("[lang]")?.lang ?? "" });
+    const original = { text: span.textContent ?? "", size: span.style.fontSize, hyphens: span.style.hyphens };
+    const rows = [read()];
+    for (const sample of samples) {
+      span.textContent = sample.phrase;
+      span.style.fontSize = `${sample.size}px`;
+      span.style.hyphens = sample.hyphens;
+      rows.push(read());
     }
-    span.textContent = original;
-    return result;
-  }, { samples: GREEN_SAMPLES, sizes: GREEN_SAMPLES.map((phrase) => feltGreenFontPx(phrase, density)) });
-  for (const row of rows) {
-    // A break is mid-word when a line does not end at whitespace or a hyphen and the phrase continues.
-    const wholeWords = row.lines.every((line, i) => i === row.lines.length - 1 || /[\s-]$/.test(line) || row.phrase[row.lines.slice(0, i + 1).join("").length] === " ");
-    expect(wholeWords, `${label} "${row.phrase}" breaks only at whitespace or a hyphen: ${JSON.stringify(row.lines)}`).toBe(true);
-    expect(row.fits, `${label} "${row.phrase}" unclipped`).toBe(true);
-    expect(row.lang, `${label} lang`).toBe("en");
-  }
+    span.textContent = original.text;
+    span.style.fontSize = original.size;
+    span.style.hyphens = original.hyphens;
+    return rows;
+  }, samples);
+
+// A break is bare when a line ends inside a word with no hyphen, neither in the text nor drawn by the browser.
+const bareSplit = (row: GreenRow): boolean =>
+  row.lines.some((line, i) => i < row.lines.length - 1 && !line.drawnHyphen && !/[\s\u00AD-]$/.test(line.text) && row.phrase[row.lines.slice(0, i + 1).map((l) => l.text).join("").length] !== " ");
+
+async function assertNoMidWordBreaks(page: Page, density: "full" | "compact", label: string): Promise<void> {
+  const rows = await readGreenRows(page, GREEN_SAMPLES.map((phrase) => ({ phrase: feltGreenText(phrase, density), size: feltGreenFontPx(phrase, density), hyphens: feltGreenHyphens(phrase, density) })));
+  expect(rows.filter(bareSplit).map((row) => `${row.phrase}: ${row.lines.map((l) => l.text).join("|")}`), `${label} no word is split without a hyphen`).toEqual([]);
+  expect(rows.filter((row) => !row.fits).map((row) => row.phrase), `${label} every phrase unclipped`).toEqual([]);
+  expect(rows.filter((row) => row.lang !== "en").map((row) => row.phrase), `${label} lang`).toEqual([]);
+  // Controls for the reader: a drawn hyphen passes, a bare split is caught.
+  const [, hyphenated, bare] = await readGreenRows(page, [
+    { phrase: "Some assembly required", size: 11, hyphens: "auto" },
+    { phrase: "Scientifically", size: 11, hyphens: "manual" },
+  ]);
+  expect(hyphenated!.lines.some((l) => l.drawnHyphen), `${label} control: a drawn hyphen is read`).toBe(true);
+  expect(bareSplit(hyphenated!), `${label} control: a drawn hyphen is allowed`).toBe(false);
+  expect(bareSplit(bare!), `${label} control: a bare split is caught`).toBe(true);
 }
 
 async function assertFeltGreenAt390x844(page: Page, density: "full" | "compact", label: string): Promise<void> {
@@ -563,7 +588,7 @@ async function assertFeltGreenAt390x844(page: Page, density: "full" | "compact",
   expect(r.clip.span.scrollWidth, `${label} span width clip`).toBeLessThanOrEqual(r.clip.span.clientWidth);
   expect(r.clip.span.scrollHeight, `${label} span height clip`).toBeLessThanOrEqual(r.clip.span.clientHeight);
   // #205 B: the screen's accessible copy is one compact line, "Green: {text}", whole; no card banner.
-  const phrase = r.text.trim();
+  const phrase = r.text.replaceAll("\u00AD", "").trim();
   expect(r.screen.tag, `${label} green line element`).toBe("P");
   expect(r.screenText.trim(), `${label} green line full text`).toBe(`Green: ${phrase}`);
   expect(r.screen.lines, `${label} green line is one line for a short phrase`).toBe(1);

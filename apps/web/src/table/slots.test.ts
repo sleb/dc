@@ -8,7 +8,7 @@ import { BUBBLE_PX, bubblePlacement, MARKER_ZONE } from "./bubbles";
 import * as slotsModule from "./slots";
 import * as resultLayoutModule from "./resultLayout";
 import { POOL_CARD_PX, TABLE_BOX_PX } from "./box";
-import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
+import { assignSlots, COMPACT_FROM, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, feltGreenHyphens, feltGreenText, fitFontPx, GREEN_AREA_FULL_PX, GREEN_AREA_PX, GREEN_TOP, layoutFor, MEASURED_1280x720, MEASURED_390x844, METER_PX, POOL_TOP, POOL_WIDTH, SEAT_COMPACT_LINES_PX, SEAT_COMPACT_PX, SEAT_FRACTION, SEAT_LINES_PX, SEAT_PX, seatHeightCss, seatPositions, seatWidthCss, TABLE_CLEARANCE_PX, viewerSlotOf, type Density, type SlotPlayer } from "./slots";
 
 // V1 and V2 (LLD 7 section 7.1a Slots): the slot rule and the layout are pure functions of the current view.
 const seat = (joinOrder: number, departure: SlotPlayer["departure"] = null): SlotPlayer => ({
@@ -941,7 +941,25 @@ describe("felt green card (G1, G2, #190)", () => {
     // #231: the 3 px card edge shrinks the inner content width to 46 (full) and 58 (compact) px, so the shrink rule is
     // calibrated on k = 92 / 116 (0.5 em a glyph), not the old un-edged 104 / 128.
     expect(feltGreenFontPx("Commitment-phobic", "full")).toBe(8);
-    expect(feltGreenFontPx("Commitment-phobic", "compact")).toBe(10);
+    expect(feltGreenFontPx("Commitment-phobic", "compact")).toBe(9);
+  });
+
+  test("#289 feltGreenHyphens hyphenates only when the longest word cannot fit at the fitted size", () => {
+    for (const density of ["full", "compact"] as const) {
+      expect(feltGreenHyphens("Some assembly required", density)).toBe("manual");
+      expect(feltGreenHyphens("Pneumonoultramicroscopic kinky", density)).toBe("auto");
+    }
+    // Full (k = 92) holds 10 letters at the 8 px floor, compact (k = 116) holds 13.
+    expect(feltGreenHyphens("Surprisingly kinky", "full")).toBe("auto");
+    expect(feltGreenHyphens("Surprisingly kinky", "compact")).toBe("manual");
+    // A compound breaks at its own hyphen, so only its longest segment counts.
+    expect(feltGreenHyphens("Commitment-phobic", "compact")).toBe("manual");
+  });
+
+  test("#289 feltGreenText adds soft hyphens to the long words the browser leaves whole, at full density only", () => {
+    expect(feltGreenText("Scientifically accurate", "full")).toBe("Sci\u00ADen\u00ADtif\u00ADi\u00ADcal\u00ADly accurate");
+    expect(feltGreenText("Scientifically accurate", "compact")).toBe("Scientifically accurate");
+    expect(feltGreenText("Some assembly required", "full")).toBe("Some assembly required");
   });
 
   test("W5 fitFontPx(text, k, max, min) is the shared shrink-to-longest-word rule: between min and max, monotone in the word (#225 hand)", () => {
@@ -969,7 +987,7 @@ describe("felt green card (G1, G2, #190)", () => {
     if (!block.includes("borderRadius")) problems.push("inline borderRadius");
     if (!block.includes("[overflow-wrap:anywhere]")) problems.push("[overflow-wrap:anywhere]");
     if (!block.includes("feltGreenFontPx")) problems.push("feltGreenFontPx");
-    if (!block.includes('hyphens: "auto"')) problems.push("hyphens auto");
+    if (!block.includes("feltGreenHyphens")) problems.push("feltGreenHyphens");
     if (!block.includes("p-0.5") || !block.includes("p-2")) problems.push("density padding p-0.5/p-2");
     if (!block.includes("border-[3px]") || !block.includes("border-card-edge")) problems.push("card edge border-[3px] border-card-edge");
     for (const old of ["rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate"]) if (block.includes(old)) problems.push(old);
@@ -981,7 +999,7 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(guardFeltGreen(source)).toEqual([]);
     const planted = `<div data-felt-green aria-hidden="true" className="flex h-full w-full items-center justify-center overflow-hidden rounded-t-[26px] rounded-b-lg bg-card-green p-2 text-center"><span className="${["line", "clamp", "6"].join("-")} truncate">{model.green.text}</span></div>`;
     expect(guardFeltGreen(planted)).toEqual(expect.arrayContaining([
-      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-0.5/p-2", "feltGreenFontPx", 'hyphens auto',
+      "FELT_GREEN_RADIUS", "inline borderRadius", "[overflow-wrap:anywhere]", "density padding p-0.5/p-2", "feltGreenFontPx", "feltGreenHyphens",
       "card edge border-[3px] border-card-edge",
       "rounded-t-[26px]", "rounded-b-lg", "overflow-hidden", "line-clamp", "truncate",
     ]));
