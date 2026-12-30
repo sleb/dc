@@ -431,7 +431,7 @@ Worst case 10 players: ~8 KiB reveal (9 cards + 140-char pitches, ~220 chars/car
 
 ### 9.1 What the feed carries (F1)
 
-HLD F1 to F6 (section 3.7) restated as the Projector's contract.
+HLD section 3.7 F1 to F6, restated as the Projector's contract.
 
 | # | Guarantee |
 |---|---|
