@@ -1,6 +1,6 @@
 # Deep Cuts: LLD 2, View Projector & GameView
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1). Specifies `project` and helpers in `packages/engine/src/project/`: viewers, per-phase visibility, fan-out, stored round records, anonymity tests. Builds on LLD 1 types unchanged (`Game`, `Player`, `Round`, `RoundRecord`, `RoundSummary`, `Draft`, `Roles`, `actorRole`, §14 selectors, §11 events). HLD V1–V7 stand; additions are **PJ1 onward**. Conflicts: "Open questions / conflicts"; "must" is testable.
+Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1). Specifies `project` and helpers in `packages/engine/src/project/`: viewers, per-phase visibility, fan-out, stored round records, anonymity tests. Builds on LLD 1 types unchanged (`Game`, `Player`, `Round`, `RoundRecord`, `RoundSummary`, `Draft`, `Roles`, `actorRole`, LLD 1 §14 selectors, LLD 1 §11 events). HLD V1–V7 stand; additions are **PJ1 onward**. Conflicts: "Open questions / conflicts"; "must" is testable.
 
 ## 1. Scope and principles
 
@@ -444,14 +444,14 @@ tech-stack §2 already revises F1; restated as the Projector's contract.
 
 Supersedes these HLD passages for Firebase (HLD remains fallback if Firestore is left, tech-stack §2):
 
-- §2 diagram: dashed `SSE: version hints` edge, `BUS --> CF` edge, legend "Dashed = hint-only channel carrying no game data".
-- §3.1 C2 → "listens to its view doc and the rounds collection".
-- §3.6 `projectFeed(game, viewer, sinceRound?)` and `Viewer` `{kind: 'player'|'spectator', playerId?, isHost}` → 3.1/7.1; V1–V7 unchanged.
-- §3.7 in full: F1, F4 ("valid principal for that game"), `GET /games/{id}/events` (SSE).
-- §5 queries: `/view` → `views/{uid}` listener; `/feed?since=N` → `rounds` ordered by `round`; `/events`.
-- §5 "Representative `GameView`" → 4.2 (no `result`; top-level `waitingOn`; adds `you.turn`, `resolved`, `host`).
-- §6 flow step 3 and §6 "Returning after two days" `GET /feed`.
-- §9 build-order step 3 ("Change Feed (SSE hints)"): not built; listeners arrive with step 2.
+- HLD §2 diagram: dashed `SSE: version hints` edge, `BUS --> CF` edge, legend "Dashed = hint-only channel carrying no game data".
+- HLD §3.1 C2 → "listens to its view doc and the rounds collection".
+- HLD §3.6 `projectFeed(game, viewer, sinceRound?)` and `Viewer` `{kind: 'player'|'spectator', playerId?, isHost}` → 3.1/7.1; V1–V7 unchanged.
+- HLD §3.7 in full: F1, F4 ("valid principal for that game"), `GET /games/{id}/events` (SSE).
+- HLD §5 queries: `/view` → `views/{uid}` listener; `/feed?since=N` → `rounds` ordered by `round`; `/events`.
+- HLD §5 "Representative `GameView`" → 4.2 (no `result`; top-level `waitingOn`; adds `you.turn`, `resolved`, `host`).
+- HLD §6 flow step 3 and HLD §6 "Returning after two days" `GET /feed`.
+- HLD §9 build-order step 3 ("Change Feed (SSE hints)"): not built; listeners arrive with step 2.
 - tech-stack §5 comment "`views/{uid}` projected `GameView` for one player" (now `ViewDoc` with two regions) and rounds rules sentence (open question 2); tech-stack §2 F1 stays correct.
 
 ## 10. Determinism and performance
@@ -604,7 +604,7 @@ LLD 3 owns `rules-test`, covering: another player's `views/{uid}` denied; `views
 
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
-| 1 Engine | Exports `project`, `makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV` from `packages/engine/src/project`; lint rules on `project/`; test hooks (`runScenario` `afterStep`, `privacy-test/mutants.ts`) | `Game`, `RoundRecord`, `Draft`, `actorRole`, `Roles`, §14 selectors; adds `pitch` in `revealList`, `ownSubmission`; `Accepted.roundRecords` at `pickWinner`; E8/E9 hold; reuses `legalCommands`, `runScenario`, `scriptedRng`; tolerates missing card text for `history`/`RoundRecord` ids after `removeCard` |
+| 1 Engine | Exports `project`, `makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV` from `packages/engine/src/project`; lint rules on `project/`; test hooks (`runScenario` `afterStep`, `privacy-test/mutants.ts`) | `Game`, `RoundRecord`, `Draft`, `actorRole`, `Roles`, LLD 1 §14 selectors; adds `pitch` in `revealList`, `ownSubmission`; `Accepted.roundRecords` at `pickWinner`; E8/E9 hold; reuses `legalCommands`, `runScenario`, `scriptedRng`; tolerates missing card text for `history`/`RoundRecord` ids after `removeCard` |
 | 1 Engine, OQ 20 (#28) | `submittedBy` from `Round.played` in JUDGING; `expected` unchanged; null `judgeId` and paused JUDGING with `reveal: []` project as-is | `Round.played` (LLD 1 3): set by `closeRound`, pruned by eviction/`reassignJudge`, never `removeCard`; `resolveRound` takes `absent` from it; no 8.6 change |
 | 3 Store | `fanOut(prev, next, {now, storedRev})` → all `ViewWrite`s (tombstones, `clearDraft`); `draftRegion`; `ViewDoc`/`RoundDoc`; `VIEW_REGION_FIELDS`/`DRAFT_REGION_FIELDS` (8.4); `PROJECTOR_REV`; `fanOut` already strict-parses/size-caps (PJ2, PJ14), so Store `ViewDocSchema.parse` is redundant | One transaction: views, round docs from `roundRecords`, state, events; pass `storedRev = store.viewsRev`, update it; maintain `seq`/`draftSeq`, write draft on `saveDraft`; skip `fanOut` when `aggregateChanged` false unless `store.viewsRev !== PROJECTOR_REV` (rebuild, K-F); `viewsRev` in each doc; rules per 11.8 + open question 2; delete `views/`/`rounds/` on `deleteGame`; `removeCard` redaction |
 | 4 Identity | `Viewer`/doc key: key = uid, stable across rejoin/reissue; host key = `hostId` | `seat:{gameId}:{playerId}` (LLD 1 `seatUid`); revoke on removal (tombstone covers ID-token window); anonymous spectator sign-in; `spectate` callable |

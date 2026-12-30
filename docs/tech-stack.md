@@ -169,7 +169,7 @@ dc/
 - **Bun is a dev tool, not a runtime.** Cloud Functions for Firebase run Node, not Bun. So `packages/engine`, `packages/contracts` and `functions/` must use only standard Web/Node APIs; no `Bun.*` globals or `bun:*` imports in anything that ships to Functions (lint-enforced; `bun:test` is allowed in test files only).
 - **Deploying functions from a workspace.** The Firebase CLI uploads the functions directory and installs its dependencies in the cloud, which can't resolve `workspace:*` packages and doesn't read `bun.lock`. So the functions build script bundles `functions/`, `engine` and `contracts` into one Node-target file in `functions/dist`, and generates a minimal `package.json` there that lists only the external runtime deps (`firebase-admin`, `firebase-functions`) at pinned versions. `firebase.json` points `source` at that directory.
 - **Contracts:** zod schemas in `packages/contracts` generate the types for the command envelope, `GameView` and error codes, so the client and server can't drift. Every callable goes through `defineCallable` (the only module that imports `onCall`); the web client is one bundle with a single `/sw.js` worker.
-- **Engine isolation rule:** `packages/engine` may not import `firebase-*`, `node:*` I/O or read the clock; a lint rule enforces this (T3, section 3.4 of the HLD).
+- **Engine isolation rule:** `packages/engine` may not import `firebase-*`, `node:*` I/O or read the clock; a lint rule enforces this (T3, HLD section 3.4).
 
 **Testing**
 | Level | Tool | Covers |

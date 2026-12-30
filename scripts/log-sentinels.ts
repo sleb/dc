@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-// The log half of LLD 0 R1 / P19: sentinel strings are planted in every user-supplied field of the integration
+// The log half of HLD R1 / LLD 0 P19: sentinel strings are planted in every user-supplied field of the integration
 // requests; if one reaches a log line, the run fails. This is the detector. It reports where a sentinel is, never the
 // line itself (the line is the thing that leaked).
 

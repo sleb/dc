@@ -1,7 +1,7 @@
 # Game UI mockups
 
 `m6-table-ui.html` is a static, self-contained gallery of the live game UI as of M6 in
-[LLD 7](../lld/07-web-client.md) §7.2–§7.3, drawn with the tokens from §9.1. It covers the start
+[LLD 7](../lld/07-web-client.md) §7.2–§7.3, drawn with the tokens from LLD 7 §9.1. It covers the start
 screens (home, past games, host games) and the polished table screens. It is a design aid:
 hand-written HTML/CSS, not production code, not wired to the app and not a test. Where a mockup and
 the LLD disagree, the LLD wins. The older M5 `game-ui.html` gallery was removed once the live table
@@ -13,7 +13,7 @@ UI replaced those screens.
 open docs/mockups/m6-table-ui.html
 ```
 
-The page has a light/dark toggle (the design supports both from §9.1) and each phone has a caption
+The page has a light/dark toggle (the design supports both from LLD 7 §9.1) and each phone has a caption
 naming the `you.turn` or `audience` value it represents. `preview/` holds full-page light and dark
 renders for review without a browser tab.
 
@@ -49,8 +49,8 @@ hosting flow is Maya's, signed in as `maya@example.com` (a reserved example addr
 ## What is deliberately not drawn
 
 Loading skeletons, toasts, inline form errors, the confirm and dialog sheets, the iOS install
-flow, the save-your-link sheet, `Gone` and the error boundaries. Those are specified in LLD 7
-sections 7.2, 8 and 9.4 and are state, not layout; they belong in the component work rather than a
+flow, the save-your-link sheet, `Gone` and the error boundaries. Those are specified in
+LLD 7 sections 7.2, 8 and 9.4 and are state, not layout; they belong in the component work rather than a
 visual mock.
 
 ## Regenerating the previews
@@ -74,7 +74,7 @@ HEIGHT=$("$CHROME" --headless=new --disable-gpu --window-size=1500,1300 \
 ## Ground rules for changing these
 
 - Keep the LLD tokens: red `#B3261E`, green `#1B6B3A`, the light/dark surface and focus values,
-  the 390 px phone width and the bottom-bar layout (§9.1).
+  the 390 px phone width and the bottom-bar layout (LLD 7 §9.1).
 - Red and green cards must differ by shape and label chip as well as colour; colour is never the
   only signal.
 - Never put an owner on an unrevealed card. The judge's “Yours” tag and the result panel's names

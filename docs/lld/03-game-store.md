@@ -731,12 +731,13 @@ Typical 600-command game: ~6,000 writes, ~1,200 command reads, ~4,000 listener r
 
 2. **Composite `(phase, paused, reminderDueAt)`.** Unneeded: single-field `reminderDueAt` index exact (7).
 3. **HLD T1.** Resolved: `markReminded` via `runCommand`; reword T1 ("no game logic, writes only through `markReminded`"; needs HLD/LLD 6 sign-off).
+4. **HLD 3.5 interface.** Resolved (issue #32): the current Store interface is in 5.1, and LLD 5 exposes the host game list (`listGamesByHost`).
 10. **Replay returns current view.** `result.version` may be < `result.view.version`; LLD 5 documents, LLD 7 orders by `view.version`.
 11. **Backups outlive `deleteGame`.** ≤ 14 days; accepted; decide delete UI wording.
 14. **Draft region Store-owned (LLD 2 8.4).** Optional `getDraft` if LLD 5 prefers.
 20. **`deleteGame` replay.** `rejected NOT_FOUND`, never `replay: true` (6.4); LLD 5 treats success.
 
-Resolved decisions (behavior in body): collections match tech-stack (#32, C3); HLD 3.5 replaced by current interface list (5.5), host list exposed by LLD 5; reminder outbox row accepted by LLD 6 (7); TTL from 2.1/section 4 (#15 decision #5); `viewsRev` = `store.viewsRev` (here authoritative); joins 50/votes 1500 (C-CAPS; size guard backstop); no event gaps (9); `createGame` inputs resolved (#37 harness only; `Deps.newGameId?()` fixtures only, production auto-id); rounds world-readable with spectators off (3.2); pessimistic lock fine for ≤ 10 actors; `removeCard` reach resolved (U3; 6.3/5.7); E8 omits `seed`/`actorPlayerId`, `ctx.mintId`; C-SEATS cascade union (6.4; pre-cascade window LLD 4's); outbox row context, LLD 4 owns `processedAt` on identity, LLD 6 `notifDoneAt`; round-2 decisions K-B/C/E/F/R2/R4 implemented above.
+Resolved decisions (behavior in body): collections match tech-stack (#32, C3); reminder outbox row accepted by LLD 6 (7); TTL from 2.1/section 4 (#15 decision #5); `viewsRev` = `store.viewsRev` (here authoritative); joins 50/votes 1500 (C-CAPS; size guard backstop); no event gaps (9); `createGame` inputs resolved (#37 harness only; `Deps.newGameId?()` fixtures only, production auto-id); rounds world-readable with spectators off (3.2); pessimistic lock fine for ≤ 10 actors; `removeCard` reach resolved (U3; 6.3/5.7); E8 omits `seed`/`actorPlayerId`, `ctx.mintId`; C-SEATS cascade union (6.4; pre-cascade window LLD 4's); outbox row context, LLD 4 owns `processedAt` on identity, LLD 6 `notifDoneAt`; round-2 decisions K-B/C/E/F/R2/R4 implemented above.
 
 ## Interfaces to other LLDs
 

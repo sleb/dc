@@ -16,7 +16,7 @@ beforeEach(() => (resetSessions(), resetUi(), resetCommandNotice()));
 const triggerOf = (c: HTMLElement) => c.querySelector<HTMLButtonElement>("[data-talk-trigger]");
 const click = (el: Element) => act(async () => void fireEvent.click(el));
 
-// #168 V6 (LLD 7 sections 7.1a, 9.2 and 9.3; LLD 5 sections 2.4 and 5.3): one 44 px "Say something" trigger for seated
+// #168 V6 (LLD 7 sections 7.1a, 9.2 and 9.3; LLD 5 sections 2.3 and 2.4): one 44 px "Say something" trigger for seated
 // players on every live table screen, opening the existing Dialog sheet of the eight TALK_EMOTES buttons; no text field.
 describe("table talk picker (#168 V6)", () => {
   const SCREENS: [string, string][] = [
