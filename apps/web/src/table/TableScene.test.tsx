@@ -17,7 +17,7 @@ import { setReduceMotion } from "../lib/reduceMotion";
 import { MotionDepsContext } from "../motion/useMotion";
 import { Seat } from "./Seat";
 import { TableScene } from "./TableScene";
-import { DECK_BACKS, DECK_CARD_PX, DECK_STEP_PX, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, SEAT_LINES_PX } from "./slots";
+import { DECK_BACKS, DECK_CARD_PX, DECK_STEP_PX, densityFor, FELT_GREEN_RADIUS, feltGreenFontPx, feltGreenHyphens, SEAT_LINES_PX } from "./slots";
 import * as slotsModule from "./slots";
 import * as resultLayoutModule from "./resultLayout";
 
@@ -2163,14 +2163,25 @@ describe("felt green card shape and wrapping (G1, G2, #190)", () => {
     }
   });
 
+  test("#289 the felt green phrase hyphenates only when its longest word cannot fit", async () => {
+    for (const [phrase, hyphens] of [["Some assembly required", "manual"], ["Scientifically accurate", "auto"]] as const) {
+      const v = await scene({ n: 4, ...playing, green: phrase });
+      const span = v.container.querySelector<HTMLElement>("[data-felt-green] span")!;
+      expect(feltGreenHyphens(phrase, "full"), phrase).toBe(hyphens);
+      expect(span.style.hyphens, phrase).toBe(hyphens);
+      v.unmount();
+    }
+  });
+
   test("G2 long shipped greens render whole at both densities with no clamp, ellipsis or hidden lines", async () => {
     for (const n of [4, 10]) for (const phrase of LONG) {
       const v = await scene({ n, ...playing, green: phrase });
       const card = v.container.querySelector<HTMLElement>("[data-felt-green]")!;
       expect(card, `N=${n} ${phrase}`).not.toBeNull();
       const span = card.querySelector("span")!;
-      expect(span.textContent, `N=${n} ${phrase}`).toBe(phrase);
-      expect(card.textContent, `N=${n} ${phrase}`).toBe(phrase);
+      // #289: at full density the felt may carry soft hyphens; no letter is lost or added.
+      expect(span.textContent!.replaceAll("\u00AD", ""), `N=${n} ${phrase}`).toBe(phrase);
+      expect(card.textContent, `N=${n} ${phrase}`).toBe(span.textContent);
       expect(span.className, `N=${n} ${phrase}`).toContain("[overflow-wrap:anywhere]");
       expect(span.className, `N=${n} ${phrase}`).not.toMatch(/line-clamp|truncate|overflow-hidden/);
       v.unmount();
