@@ -250,7 +250,7 @@ describe("L4 updateSettings (7.1, 7.2)", () => {
     expect(accepted(game(3), patch({ targetOverride: 10 })).state.settings.targetOverride).toBe(10);
   });
 
-  test("writeCountsOverride needs an imported deck (cards non-empty); with cards it applies; clearing it never needs one", () => {
+  test("writeCountsOverride needs existing cards (registry non-empty); with cards it applies; clearing it never needs one", () => {
     const o = { red: 3, green: 2 };
     expect(rejected(game(3), patch({ writeCountsOverride: o }))).toStrictEqual({ code: "INVALID_ARGUMENT" });
     const withCards = addCard(game(3), cid(1), "red", "redDeck");

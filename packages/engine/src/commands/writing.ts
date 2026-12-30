@@ -48,7 +48,7 @@ export const startGame: CommandSpec<Of<"startGame">> = {
   type: "startGame",
   phases: ["LOBBY"],
   actor: (i) => i.roles.host,
-  // An override with no imported cards cannot apply: INVALID_ARGUMENT (guard 7), ahead of the player count.
+  // An override with no existing cards cannot apply: INVALID_ARGUMENT (guard 7), ahead of the player count.
   payload: ({ state }) => (plan(state).counts === "invalid" ? invalid() : null),
   preconditions: ({ state }) => {
     if (seated(state).length < MIN_PLAYERS) return reject("NOT_PLAYABLE", "players");

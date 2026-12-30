@@ -106,7 +106,7 @@ export const updateSettings: CommandSpec<Of<"updateSettings">> = {
   payload: ({ state, cmd }) => {
     const patch = parsePatch(field(cmd, "patch"));
     if (patch === null) return invalid();
-    return (patch.writeCountsOverride ?? null) !== null && !hasCards(state) ? invalid() : null; // an override needs an imported deck
+    return (patch.writeCountsOverride ?? null) !== null && !hasCards(state) ? invalid() : null; // an override needs existing cards (no command creates them; compat-pinned and unused by any command)
   },
   handle: ({ state, cmd }) => {
     const patch = parsePatch(cmd.patch) ?? {};

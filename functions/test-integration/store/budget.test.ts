@@ -42,7 +42,7 @@ test("I7 on 10 seated and 40 departed, the harness write count equals an indepen
   expect(estimateBytes((await db.doc(`games/${t.gameId}`).get()).data())).toBeLessThan(600 * 1024);
 }, 120_000);
 
-/** A LOBBY game padded with registry cards (imported-deck shape) to just over the 900 KiB estimate, under Firestore's 1 MiB. */
+/** A LOBBY game padded with registry cards (fixture-only pre-populated-registry shape) to just over the 900 KiB estimate, under Firestore's 1 MiB. */
 function oversized(): Game {
   const g = craftedGame();
   const cards: Game["cards"] = {};

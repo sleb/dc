@@ -6,7 +6,7 @@ export const MAX_VOTES = 1500;
 export const TEXT_LIMITS = { name: 24, card: 80, pitch: 140 } as const;
 /** UTF-16 units per card, name or pitch string at the edge; above every TEXT_LIMITS value. */
 export const WIRE_TEXT_MAX = 400;
-/** Strings per color in saveDraft. */
+/** Strings per draft list (`red`, `green`, `shared`) in saveDraft. */
 export const WIRE_DRAFT_MAX = 40;
 /** Deck library caps (LLD 8 section 2): semantic caps enforced by the Engine/handlers, not only the edge. */
 export const MAX_DECKS = 20;

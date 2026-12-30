@@ -30,7 +30,7 @@ const draft = (red: number, green: number, tag = "t"): Draft => ({ red: Array.fr
 // S1, S2 startGame (7.1, 7.2, 9.3)
 
 const lobby = (n: number, over: Partial<Game> = {}): Game => makeGame({ version: 3, players: Array.from({ length: n }, (_, i) => makePlayer(i)), ...over });
-/** A LOBBY with an imported deck: `red` and `green` cards in the decks. */
+/** A LOBBY with existing registry cards (fixture-only pre-populated registry): `red` and `green` cards in the decks. */
 const lobbyWithDeck = (n: number, red: number, green: number, over: Partial<Game> = {}): Game => gameWithDeck(n, red, green, { version: 3, ...over });
 
 describe("S1 startGame preconditions (7.1, 5.3)", () => {
@@ -69,7 +69,7 @@ describe("S1 startGame preconditions (7.1, 5.3)", () => {
     expect(rejected(lobby(2, { phase: "PLAYING" }), { type: "startGame" })).toStrictEqual({ code: "WRONG_PHASE" });
   });
 
-  test("an unmet writeCountsOverride on an imported deck is NOT_PLAYABLE minimums: 4 players, T=8, existing 30 red and 32 green, override (1, 0)", () => {
+  test("an unmet writeCountsOverride on a pre-populated registry is NOT_PLAYABLE minimums: 4 players, T=8, existing 30 red and 32 green, override (1, 0)", () => {
     const g = lobbyWithDeck(4, 30, 32, { settings: { ...lobby(1).settings, writeCountsOverride: { red: 1, green: 0 } } });
     expect(rejected(g, { type: "startGame" })).toStrictEqual({ code: "NOT_PLAYABLE", detail: "minimums" });
   });
@@ -79,7 +79,7 @@ describe("S1 startGame preconditions (7.1, 5.3)", () => {
     expect(rejected(g, { type: "startGame" })).toStrictEqual({ code: "NOT_PLAYABLE", detail: "minimums" });
   });
 
-  test("an override with no imported cards is INVALID_ARGUMENT, and it is guard 7: it wins over too few players", () => {
+  test("an override with no existing cards is INVALID_ARGUMENT, and it is guard 7: it wins over too few players", () => {
     expect(accepted(lobby(4), { type: "startGame" }).state.phase).toBe("WRITING"); // control: the same game without the override starts
     const s = { ...lobby(1).settings, writeCountsOverride: { red: 1, green: 1 } };
     expect(rejected(lobby(4, { settings: s }), { type: "startGame" })).toStrictEqual({ code: "INVALID_ARGUMENT" });
@@ -144,7 +144,7 @@ describe("S2 startGame effects (7.2, 9.3)", () => {
     expect(v.state.version).toBe(4);
   });
 
-  test("a valid override on an imported deck is honoured: players with {0,0} are ready, the rest write", () => {
+  test("a valid override on a pre-populated registry is honoured: players with {0,0} are ready, the rest write", () => {
     const g = lobbyWithDeck(4, 36, 32, { settings: { ...lobby(1).settings, writeCountsOverride: { red: 1, green: 0 } } });
     const v = accepted(g, { type: "startGame" });
     expect(v.state.writeCounts).toEqual({ red: 1, green: 0 });
@@ -187,7 +187,7 @@ function expectedStart(n: number, ex: Counts, tOverride: number | null, override
 }
 
 describe("E7s startGame is accepted iff the formulas say so", () => {
-  test("property over player count, imported counts, target override and write-count override (fixture decks)", () => {
+  test("property over player count, existing counts, target override and write-count override (fixture decks)", () => {
     const arbCounts = fc.record({ red: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 120 })), green: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 60 })) });
     assertProperty(fc.property(
       fc.integer({ min: 0, max: 10 }), arbCounts, fc.option(fc.integer({ min: 2, max: 10 }), { nil: null }),

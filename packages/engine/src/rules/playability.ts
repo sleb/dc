@@ -30,8 +30,9 @@ export function meetsMinimums(counts: Counts, n: number, t: number): boolean {
 }
 
 /**
- * Per-player write counts at `startGame` (section 9.3). `existing` is the pool sizes already in the registry.
- * "unmet": an override out of range or below the minimums (NOT_PLAYABLE `minimums`). "invalid": an override with no imported cards (INVALID_ARGUMENT).
+ * Per-player write counts at `startGame` (section 9.3). `existing` is the pool sizes already in the registry
+ * (fixture-only: no command creates a pre-populated registry; `writeCountsOverride` is compat-pinned and unused by any command).
+ * "unmet": an override out of range or below the minimums (NOT_PLAYABLE `minimums`). "invalid": an override with no existing cards (INVALID_ARGUMENT).
  * `greenFromPack` (5.11): a chosen pack supplies every green card, so the green component written is always 0; the red logic is unchanged and the
  * 150-card reserve is never `existing`. An override's green value stays range-checked but is not written.
  */

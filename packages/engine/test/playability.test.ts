@@ -41,7 +41,7 @@ describe("E7 formulas (9.1)", () => {
 });
 
 describe("E7 writeCounts (9.3), one test per worked example", () => {
-  test("new deck, small: n=3, T=8, nothing imported -> 10 red, 8 green, which meets both minimums", () => {
+  test("new deck, small: n=3, T=8, empty registry -> 10 red, 8 green, which meets both minimums", () => {
     expect(writeCounts(3, 8, { red: 0, green: 0 }, null, false)).toEqual({ red: 10, green: 8 });
     expect(meetsMinimums({ red: 30, green: 24 }, 3, 8)).toBe(true);
   });
@@ -77,7 +77,7 @@ describe("E7 writeCounts (9.3), one test per worked example", () => {
     expect(writeCounts(3, 8, { red: 50, green: 50 }, { red: -1, green: 0 }, false)).toBe("unmet");
   });
 
-  test("override without imported cards is invalid, not unmet", () => {
+  test("override without existing cards is invalid, not unmet", () => {
     expect(writeCounts(3, 8, { red: 0, green: 0 }, { red: 10, green: 8 }, false)).toBe("invalid");
   });
 });
@@ -88,13 +88,13 @@ describe("E7 writeCounts with a built-in pack (9.3, #135)", () => {
     expect(writeCounts(10, 4, { red: 0, green: 0 }, null, true)).toEqual({ red: 10, green: 0 });
   });
 
-  test("an imported deck with a pack writes no green; the red logic is unchanged", () => {
+  test("a pre-populated registry with a pack writes no green; the red logic is unchanged", () => {
     expect(writeCounts(5, 7, { red: 20, green: 10 }, null, true)).toEqual({ red: 5, green: 0 });
     expect(writeCounts(4, 8, { red: 40, green: 32 }, null, true)).toEqual({ red: 0, green: 0 });
     expect(writeCounts(4, 8, { red: 30, green: 32 }, null, true)).toEqual({ red: 2, green: 0 });
   });
 
-  test("an override with no imported deck is still invalid, reserve or not", () => {
+  test("an override with no existing cards is still invalid, reserve or not", () => {
     expect(writeCounts(3, 8, { red: 0, green: 0 }, { red: 10, green: 0 }, true)).toBe("invalid");
   });
 

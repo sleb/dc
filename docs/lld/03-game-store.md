@@ -118,7 +118,7 @@ interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: 
 - Adversarial bound holds only with Engine caps: 50 joins (`MAX_TOTAL_JOINS`, monotonic `totalJoins`, LOBBY leavers count) and 1500 votes (`MAX_VOTES`), in LLD 1/`@dc/contracts` (C-CAPS). Store guard is backstop.
 - **Guard (ST6).** `estimateBytes(nextDoc)`: > 600 KiB log `store.size.warn`; > 900 KiB fail `AGGREGATE_TOO_LARGE` (nothing commits) **unless** `estimateBytes(next) <= estimateBytes(prev)`; `endGame` exempt (digits can grow it).
 - **Spills out:** `drafts`, `rounds`, `events`, `views`. **Stays in:** card registry, id-only `history`, `votes`, `players` — all `decide` needs in one read.
-- Other docs: views ≤ 64 KiB tested, 512 KiB cap (PJ14; `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES`, in `fanOut`); drafts ≤ ~6 KiB (red, green and up to `SHARE_CAP` 10 shared texts); rounds ≤ ~10 KiB; events 0.2–2 KiB; outbox 1–3 KiB; idem < 2 KiB; decks < 700 KiB at 2000 cards.
+- Other docs: views ≤ 64 KiB tested, 512 KiB cap (PJ14; `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES`, in `fanOut`); drafts ≤ ~6 KiB (red, green and up to `SHARE_CAP` 10 shared texts); rounds ≤ ~10 KiB; events 0.2–2 KiB; outbox 1–3 KiB; idem < 2 KiB; decks < ~200 KiB at MAX_DECK_CARDS 500 and TEXT_LIMITS.card 80 (well under Firestore's 1 MiB document limit).
 
 ### 2.6 Retention and TTL
 
