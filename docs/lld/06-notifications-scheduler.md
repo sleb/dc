@@ -16,7 +16,7 @@ Sections marked **Not built (M7)** are design only. The one module in `functions
 | Multi-seat token | ≤1 seat/game; B removes A; cross-game normal | last registrant |
 | Reminder row vs direct (LLD 3 c5) | **outbox row**; sweep calls `markReminded` | atomic; inherits delivery |
 | `markReminded` vs T1 (LLD 1 oq2, LLD 3 c3) | accepted; HLD T1 | serialized |
-| Sweep index (tech-stack 6, LLD 3 c2) | none; single-field `reminderDueAt` | only unpaused wait |
+| Sweep index (LLD 3 c2) | none; single-field `reminderDueAt` | only unpaused wait |
 | `JudgeChanged` (LLD 1 oq5) | merged/version §3.3; new always, old only owing | new obligation |
 | Principle (U1) | push on **becoming** waited-on + daily reminder: WRITING unfinished, SUBMITTING non-judge unsubmitted, JUDGING judge | no polling |
 | Pause/unpause/join/removal/end | pause silent; **unpause notifies waited-on**; late joiner no push, `writing` in `waitingOn`+reminders; removal silent; **host `GameEnded` all seated**, even paused | no polling |
@@ -299,7 +299,7 @@ interface NotifLogDoc {
 }
 ```
 
-Tech-stack `eventId` = outbox `rowId` (`v{version}_{i}`, stable across commits, LLD 3 §8); doc id `{eventId}_{uid}` (tech-stack §6).
+The event id in the dedupe key is the outbox `rowId` (`v{version}_{i}`, stable across commits, LLD 3 §8).
 
 ### 4.2 Claim before send
 

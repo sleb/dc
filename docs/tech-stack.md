@@ -97,7 +97,7 @@ pushSubs/{uid}_{gameId}             // FCM tokens for a seat: a `devices` map of
 rateLimits/{kind}_{key}             // abuse counters. Denied to clients.
 ```
 
-**TTL** (Firestore TTL policies on field `expiresAt`, exactly seven collection groups; LLD 3 section 2.1): `idem` (both `games/*/idem`, 7 days, and `hosts/*/idem`), `outbox` (14 days), `notifLog` (30 days), `rateLimits` (two windows), `deletions` (7 days after `done`), `joinIdem` (7 days) and `claims` (7 days). Nothing that defines a game expires (S5). The pinned firebase-tools applies them from `fieldOverrides` in `firestore.indexes.json` (proven on staging). `roomCodes` does not expire: a code is released when its game reaches FINISHED or ENDED, or is deleted (LLD 3 sections 2.1 and 6.4).
+**TTL.** Operational documents expire through Firestore TTL policies on `expiresAt`; nothing that defines a game expires (S5). Which collection groups, and for how long: LLD 3 sections 2.1 and 2.6.
 
 The list above is the LLD 3 section 2.1 collection map, path for path (`scripts/rules-coverage.test.ts` fails if they differ, and if the rules denial matrix misses one).
 
@@ -112,43 +112,22 @@ The list above is the LLD 3 section 2.1 collection map, path for path (`scripts/
 3. Run `decide(state, cmd, {now, rng})`.
 4. In the same transaction, write: new state with `version + 1`, any `rounds/{n}`, `events/{v}`, `outbox/*`, the idempotency doc, and **every affected `views/*` doc** (all players, the spectator doc, an unseated host, and tombstones for departed players).
 
-Firestore retries a transaction on contention, which gives per-game serialization without a lock service. A game's write rate is far below the ~1 write/second/document guideline, and a command stays well under the 500-write transaction limit (about 74 writes worst case; a `removeCard` that redacts many round docs about 146; the Store enforces 200, LLD 3 section 5.7).
+Firestore retries a transaction on contention, which gives per-game serialization without a lock service. A game's write rate is far below the ~1 write/second/document guideline, and a command stays well under the 500-write transaction limit (budget and enforced cap: LLD 3 section 5.7).
 
 `rng` for shuffles comes from a per-command seed stored in the event, so shuffle order is reproducible for debugging. For commands that mint card ids (`finishWriting`, `writeIn`) neither seed nor actor is stored, and card ids come from a CSPRNG `mintId` port, so no event can be combined with the final state to recover authorship (E8).
 
-**Rules, in outline**
-```
-// signedIn() is request.auth != null
-match /games/{gameId} {
-  allow read, write: if false;                                  // aggregate, drafts, events, outbox, idem, seats, notifLog
-  match /rounds/{n}      { allow get, list: if signedIn(); allow write: if false; }
-  match /views/{uid}     { allow get: if signedIn() && request.auth.uid == uid && uid != 'spectator'
-                           && (!uid.matches('^seat:.*') || request.auth.token.ep == get(.../seats/$(playerIdOf(uid))).data.epoch);   // seat epoch claim (K-B)
-                           allow list, write: if false; }
-  match /views/spectator { allow get: if signedIn() && resource.data.enabled == true; allow list, write: if false; }
-  match /saves/{uid}     { allow get: if signedIn() && request.auth.uid == uid
-                           && (!uid.matches('^seat:.*') || request.auth.token.ep == get(.../seats/$(playerIdOf(uid))).data.epoch);   // seat epoch claim (K-B)
-                           allow list, write: if false; }
-}
-match /hosts/{hostUid} {
-  allow read, write: if false;                                  // profile and the createGame ledger
-  match /decks/{deckId}  { allow get, list: if signedIn() && request.auth.uid == hostUid; allow write: if false; }
-}
-match /claims/{ticketHash} { allow read, write: if false; }     // one-time claim tickets, server-only
-match /{document=**} { allow read, write: if false; }           // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/deckMeta, anything unlisted
-```
-(Final rules text: LLD 3 section 3.1. The only `get()` calls are the seat-epoch checks on seat view and saves reads, one extra document read per seat read or listener attach.)
-Rules are covered by `@firebase/rules-unit-testing` tests (the LLD 3 section 3.3 denial matrix) that attempt every forbidden read (another player's view, the aggregate, drafts, seats, outbox) and expect denial.
+**Rules, in outline.** Clients never write. A signed-in client reads only resolved rounds, its own view and saves documents, the spectator view while it is enabled, and, for a host, their own decks; everything else is denied. The rules text is LLD 3 section 3.1, and the denial matrix that `rules-test` runs is LLD 3 section 3.3.
 
 ## 6. Notifications and scheduling
 
-**Not built (M7).** Only the outbox rows, `reminderDueAt`, `markReminded`, the reminder query `listWaitingOn`, `clearSeatPush` on reissue and the `pushSubs` stage of the delete cascade exist.
+**Not built (M7).** LLD 6's status line lists the parts that already exist.
 
-- **Push:** FCM web push via the Firebase JS SDK and the single `/sw.js` service worker. A client registers its token through a callable (`registerPush`), which stores it in `pushSubs/{uid}_{gameId}` (a `devices` map, up to 5 tokens). Notifications cover the WRITING phase as well as turns and judging (U1; LLD 6 section 3.2), round results, and game end (an episode, and so a `reminderDueAt`, exists in WRITING): a finished game and a host-ended game (`GameEnded`, kind `game_ended`, "The host ended the game.") notify every seated player, including late joiners still writing.
-- **Outbox to FCM:** `notifyOutbox`, triggered by `onDocumentCreated('games/{gameId}/outbox/{rowId}')`, fans out per the HLD trigger table. Triggers are at-least-once, so the function creates a `notifLog/{rowId}_{uid}` doc before sending (N1). Payloads are ids and generic copy only (N2).
-- **Failure isolation (N4):** this function runs outside the command transaction; a push failure can never fail a command. Tokens that return `registration-token-not-registered` or `invalid-registration-token` are removed, as is a lone `sender-id-mismatch` token (LLD 6 section 4.4); `invalid-argument` never prunes a token, it is counted and alerted on (LLD 6 section 4.4).
-- **Daily reminders:** the hourly `reminderSweep` queries games with `reminderDueAt <= now` (a denormalized top-level field the Engine maintains on the aggregate; automatic single-field index, no composite index and no `phase`/`paused` filters, because the field is non-null only while the game is waiting on someone and unpaused). For each due game it calls the Engine's `markReminded` system command through `runCommand`, which advances `reminderDueAt` and writes a `Reminder` outbox row in one transaction; the row is delivered like any other notification. Reminders cover every phase in which the game waits on someone: WRITING, SUBMITTING and JUDGING. A replayed idempotency key writes nothing, which makes the sweep idempotent (T2).
-- **iOS:** web push requires iOS 16.4+ and the PWA installed to the home screen. The client onboarding must prompt for install (R3).
+- **Push:** FCM web push through the Firebase JS SDK and the single `/sw.js` service worker. A client registers its token through a callable (`registerPush`), stored in `pushSubs/{uid}_{gameId}`.
+- **Outbox to FCM:** `notifyOutbox`, triggered by `onDocumentCreated('games/{gameId}/outbox/{rowId}')`, sends outside the command transaction, so a push failure never fails a command (HLD N4).
+- **Daily reminders:** `reminderSweep`, a scheduled function, finds games by `reminderDueAt` and writes through the Engine's `markReminded` command, so a reminder is delivered like any other outbox row.
+- **iOS:** web push needs iOS 16.4+ and the PWA installed to the home screen (LLD 7 section 8.1).
+
+Who is notified, the copy, delivery, dedupe, token pruning and the sweep are in LLD 6.
 
 ## 7. Abuse protection (A4, R2)
 
@@ -159,15 +138,7 @@ Firebase has no built-in rate limiter, so:
 
 ## 8. Repository and tooling
 
-```
-dc/
-  apps/web/            React PWA
-  functions/           Cloud Functions entry points (thin: `defineCallable` wrapper, rate limit, transaction, call engine); `exports.json` lists every deployed function
-  packages/engine/     pure domain core + Projector + Moderation (no I/O, no Firebase imports)
-  packages/contracts/  command/view/error types and zod schemas shared by web and functions
-  firebase.json, firestore.rules, firestore.indexes.json
-  docs/
-```
+The layout is the Layout table in the root `README.md` and LLD 0 section 3.
 
 - **Package manager and scripts:** Bun workspaces (`workspaces` in the root `package.json`, internal deps as `workspace:*`, one `bun.lock`). **Build:** Vite for web (runs fine under Bun); `bun build --target=node` for functions.
 - **Bun is a dev tool, not a runtime.** Cloud Functions for Firebase run Node, not Bun. So `packages/engine`, `packages/contracts` and `functions/` must use only standard Web/Node APIs; no `Bun.*` globals or `bun:*` imports in anything that ships to Functions (lint-enforced; `bun:test` is allowed in test files only).
@@ -175,18 +146,11 @@ dc/
 - **Contracts:** zod schemas in `packages/contracts` generate the types for the command envelope, `GameView` and error codes, so the client and server can't drift. Every callable goes through `defineCallable` (the only module that imports `onCall`); the web client is one bundle with a single `/sw.js` worker.
 - **Engine isolation rule:** `packages/engine` may not import `firebase-*`, `node:*` I/O or read the clock; a lint rule enforces this (T3, HLD section 3.4).
 
-**Testing**
-| Level | Tool | Covers |
-|---|---|---|
-| Engine unit and property | `bun test`, fast-check | Every rule in gameplay.md; E1 to E18; V2 to V5 over random games and every viewer role |
-| Security rules | Firebase Emulator + `@firebase/rules-unit-testing` | Section 5 denials |
-| Function integration | Emulator Suite (Firestore, Auth, Functions) | Transactions, idempotency, outbox, custom-token rejoin |
-| Web unit | `bun test` with happy-dom (separate process from engine/functions tests) | Client components and stores |
-| End to end | Playwright against emulators | Join, write, play a round, return after reload |
+**Testing.** `bun test` and fast-check, the Firebase Emulator Suite with `@firebase/rules-unit-testing`, happy-dom for web components, and Playwright end to end. [testing.md](./testing.md) says which tests own which claim.
 
-**Environments:** local Emulator Suite for development; two Firebase projects, `deepcuts-staging` and `deepcuts-prod`. Hosting preview channels for each PR. `deepcuts-prod` is not built (M9).
+**Environments:** local Emulator Suite for development; two Firebase projects, `deepcuts-staging` and `deepcuts-prod`. Hosting preview channels for each PR. `deepcuts-prod` is not built (M9). LLD 0 section 1 has each environment.
 
-**CI/CD:** GitHub Actions on every PR installs Bun (`oven-sh/setup-bun`), then runs lint, typecheck, `bun test`, and the emulator suites, then deploys a Hosting preview channel. Merge to `main` deploys staging; a tagged release deploys production (not built, M9).
+**CI/CD:** GitHub Actions deploys to Firebase: a preview channel per PR, staging on merge to `main`, and production from a release tag (not built, M9). The jobs and their order are in LLD 0 section 8.
 
 ## 9. Observability
 
