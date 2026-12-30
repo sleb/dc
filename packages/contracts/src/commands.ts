@@ -17,6 +17,7 @@ const env = <T extends string, P extends z.ZodRawShape>(type: T, payload: P, nee
   });
 const Text = z.string().max(WIRE_TEXT_MAX);
 const Pitch = Text.optional();
+const DraftList = z.array(Text).max(WIRE_DRAFT_MAX);
 
 export const CommandEnvelopeSchema = z.discriminatedUnion("type", [
   env("updateSettings", { patch: SettingsPatchSchema }),
@@ -25,9 +26,9 @@ export const CommandEnvelopeSchema = z.discriminatedUnion("type", [
   env("removeCard", { cardId: CardIdSchema }),
   env("startGame", {}),
   env("saveDraft", {
-    red: z.array(Text).max(WIRE_DRAFT_MAX),
-    green: z.array(Text).max(WIRE_DRAFT_MAX),
-    shared: z.array(Text).max(WIRE_DRAFT_MAX).optional(),
+    red: DraftList,
+    green: DraftList,
+    shared: DraftList.optional(),
   }),
   env("finishWriting", {}),
   env("confirmSubmission", { cardId: CardIdSchema, pitch: Pitch }, true),
