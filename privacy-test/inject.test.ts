@@ -47,6 +47,7 @@ describe("H2 sentinels", () => {
       const texts = Object.values(last.cards).map((c) => c.text).filter((t) => !publicTexts.has(t));
       expect(texts.length).toBeGreaterThan(50);
       for (const t of texts) expect(t).toMatch(/^[RGS]\d{4}x$/);
+      expect(texts.some((t) => t.startsWith("S"))).toBe(true); // shared cards from the legal saveDraft enumerator reach the pool
       expect(new Set(texts).size).toBe(texts.length);
       for (const id of Object.keys(last.cards)) expect(id).toMatch(/^c_[0-9a-z]{10}$/);
       const pitches = tr.states.flatMap((s) => (s?.round?.submissions ?? []).flatMap((x) => (x.pitch === undefined ? [] : [x.pitch])));

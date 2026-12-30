@@ -193,16 +193,18 @@ export interface Counters {
   /** Scenarios that started with a large table (9 or 10 players) and with the smallest (3). */
   largeTable: number; smallTable: number;
   injectedWriteIn: number; injectedRedraw: number; injectedVotes: number;
+  /** States whose draft documents hold at least one shared card list. */
+  sharedDrafts: number;
   ni: Record<NName, number>;
 }
 const newCounters = (): Counters => ({
   steps: 0, rejected: 0, docs: 0, roundDocs: 0, cells: {},
   revealDiffers: 0, timeVsJoin: 0, evictionInJudging: 0, passJudgingInJudging: 0, removeCardInJudging: 0,
   spectatorsOn: 0, spectatorsOff: 0, pitchOn: 0, pitchOff: 0, paused: 0, finishedWithVotes: 0, largeTable: 0, smallTable: 0,
-  injectedWriteIn: 0, injectedRedraw: 0, injectedVotes: 0,
+  injectedWriteIn: 0, injectedRedraw: 0, injectedVotes: 0, sharedDrafts: 0,
   ni: { N1: 0, N2: 0, N3: 0, N4: 0, N5: 0, N6: 0 },
 });
-const SCALARS = ["revealDiffers", "timeVsJoin", "evictionInJudging", "passJudgingInJudging", "removeCardInJudging", "spectatorsOn", "spectatorsOff", "pitchOn", "pitchOff", "paused", "finishedWithVotes", "largeTable", "smallTable", "injectedWriteIn", "injectedRedraw", "injectedVotes"] as const;
+const SCALARS = ["revealDiffers", "timeVsJoin", "evictionInJudging", "passJudgingInJudging", "removeCardInJudging", "spectatorsOn", "spectatorsOff", "pitchOn", "pitchOff", "paused", "finishedWithVotes", "largeTable", "smallTable", "injectedWriteIn", "injectedRedraw", "injectedVotes", "sharedDrafts"] as const;
 
 /** Counters that are zero, and (phase, audience) cells never seen. Empty means the generator reached everything H3 lists. */
 export function missingCoverage(c: Counters): string[] {
@@ -287,6 +289,7 @@ export function runAnonymitySuite(impl: ProjectorUnderTest, o: SuiteOptions): Su
       counters[game.settings.spectators.enabled ? "spectatorsOn" : "spectatorsOff"]++;
       counters[game.settings.variants.pitch ? "pitchOn" : "pitchOff"]++;
       if (game.paused) counters.paused++;
+      if (Object.values(drafts).some((x) => (x.shared?.length ?? 0) > 0)) counters.sharedDrafts++;
       const r = game.round;
       if (game.phase === "PLAYING" && r !== null) {
         if (r.phase === "JUDGING" && (r.revealOrder?.length ?? 0) >= 2 && r.revealOrder?.join() !== r.submissions.map((s) => s.cardId).join()) counters.revealDiffers++;
