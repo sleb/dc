@@ -12,6 +12,7 @@ import { Button, Loading, Note, Screen, Title } from "../ui/kit";
 import { Confirm } from "../ui/Sheets";
 import { LiveRegion } from "../ui/LiveRegion";
 import { usePersonalLink } from "../ui/Sheets";
+import { useSavedCards } from "../ui/Sheets";
 import { Standings } from "./standings";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { useOpenSession } from "./useOpenSession";
@@ -33,6 +34,8 @@ export function MeLive({ gameId }: { gameId: string }) {
   const { send, error } = useSend();
   const locked = useLocked("lifecycle");
   const host = game.kind === "host";
+  const saved = useSavedCards(game.kind === "seat");
+  const leaveWarning = game.kind === "seat" && saved.loaded && saved.count > 0 ? h("me.leaveSaved") : null;
   const you = view?.audience === "player" ? view.you : null;
   const seated = view !== null && view.kind === "live" && view.audience === "player" ? view : null;
   const name = view && view.audience !== "departed" && you ? view.players.find((p) => p.id === you.playerId)?.name : null;
@@ -63,7 +66,7 @@ export function MeLive({ gameId }: { gameId: string }) {
       )}
       <Link href={`/g/${gameId}`} className="underline">{h("me.back")}</Link>
       {asking && (
-        <Confirm title={h("me.leaveTitle")} body={h(host ? "me.leaveHost" : "me.leaveSeat")} action={h("me.leaveConfirm")} onConfirm={() => void leave()} onClose={() => setAsking(false)} />
+        <Confirm title={h("me.leaveTitle")} body={`${h(host ? "me.leaveHost" : "me.leaveSeat")}${leaveWarning === null ? "" : ` ${leaveWarning}`}`} action={h("me.leaveConfirm")} onConfirm={() => void leave()} onClose={() => setAsking(false)} />
       )}
     </Screen>
   );

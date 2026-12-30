@@ -61,6 +61,7 @@ const COPY = {
   "me.leaveTitle": "Leave this game?",
   "me.leaveSeat": "You'll give up your seat.",
   "me.leaveHost": "You'll give up your seat. You can't sit down again in this game.",
+  "me.leaveSaved": "Cards you saved haven't been kept yet. Leaving gives them up.",
   "me.leaveConfirm": "Leave",
   "me.back": "Back to the game",
   "theme.label": "Theme",
@@ -206,6 +207,20 @@ const COPY = {
   "over.rank": "#{rank}",
   "result.owner": "{name} played this",
   "result.cardRemoved": "[card removed]",
+  "bookmark.save": "Save: {text}",
+  "bookmark.saved": "Saved: {text}",
+  "bookmark.failed": "Couldn't save that card. Try again.",
+  "bookmark.content": "That text can't be saved. Change it and try again.",
+  "bookmark.contentEmpty": "Write something first.",
+  "bookmark.contentTooLong": "That's too long to save.",
+  "bookmark.contentChars": "That has characters we can't save.",
+  "bookmark.contentProfanity": "This word isn't allowed in this game.",
+  "bookmark.rateLimited": "Too many tries. Wait {seconds} seconds and try again.",
+  "bookmark.unauthorized": "You can't save cards in this game.",
+  "bookmark.notFound": "That game is no longer available.",
+  "bookmark.invalid": "That value isn't allowed. Check it and try again.",
+  "bookmark.outdated": "Update required",
+  "bookmark.signIn": "Please sign in again.",
 } as const;
 
 /** The raw catalogue, for tests that check its keys outside `h()`'s type. */

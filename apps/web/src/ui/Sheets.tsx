@@ -91,3 +91,5 @@ export { ResultFrame } from "../table/ResultFrame";
 export { feltGreenRadius, RESULT_SPARKLES, type ResultSparkleColour } from "../table/resultLayout";
 export { ResultScene } from "../table/ResultScene";
 export { UpdateBanner } from "../app/UpdateBanner";
+export { Bookmark } from "../bookmarks/Bookmark";
+export { useSavedCards } from "../bookmarks/state";

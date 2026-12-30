@@ -644,6 +644,9 @@ describe("ResultPanel bookmarks (V6, 10.6)", () => {
         { playerId: "p_aaaaaaaa", cardId: "c_0000000p02", text: "Other 2", pitch: null },
       ],
     }));
+    const nextDoc = parsed("submitting__player-submitted");
+    const nextView = nextDoc.view!;
+    await v.push({ ...nextDoc, version: nextDoc.version + 1, view: { ...nextView, version: nextView.version + 1, resolved: 2 } } as ViewDocLoose);
     await act(async () => {
       fireEvent.click(panel.querySelector("summary")!);
       await flush();

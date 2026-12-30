@@ -1,7 +1,7 @@
 // The hand (LLD 7 sections 7.2, 7.4 and 9.2): pick then confirm, one `confirmSubmission`, no optimistic game state. The pitch
 // lives in its dock after the hand row; the compact media rule makes the Play-only bar sticky below it (#206).
 import { TEXT_LIMITS } from "@dc/contracts";
-import { useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { t } from "../i18n/t";
 import { fitFontPx } from "../table/slots";
 import { Card } from "../ui/Card";
@@ -12,6 +12,8 @@ import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { GreenCard, JudgeLine, judgeSubtitle, useLiveView } from "./roundUi";
 import { useSelection } from "./selection";
+
+const Bookmark = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Bookmark })));
 
 export function Hand() {
   const view = useLiveView();
@@ -59,7 +61,10 @@ export function Hand() {
           CSS orders after `w-36`, so the width needs `!`. */}
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex flex-wrap gap-x-2 gap-y-3 px-1.5 pt-3 pb-2">
         {player.you.hand.map((card, i) => (
-          <Card key={card.id} cardId={card.id} kind="red" text={card.text} compact style={{ fontSize: fitFontPx(card.text, 200, 18, 11) }} className="!w-36 shrink-0" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
+          <div key={card.id} data-hand-cell="" className="grid !w-36 shrink-0">
+            <Card cardId={card.id} kind="red" text={card.text} compact style={{ fontSize: fitFontPx(card.text, 200, 18, 11) }} className="col-start-1 row-start-1 !w-36 shrink-0 !pr-12" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
+            {card.text.trim() !== "" && <Suspense fallback={null}><Bookmark text={card.text} className="col-start-1 row-start-1 justify-self-end self-end" /></Suspense>}
+          </div>
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}

@@ -16,6 +16,7 @@ const WritingPrimer = lazy(() => import("../ui/Sheets").then((m) => ({ default: 
 // The examples button and list (#228, entry budget) ride the same chunk, after the Add button; the prompts load on the first tap.
 const WriteExamples = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteExamples })));
 const WriteLegacy = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteLegacy })));
+const Bookmark = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Bookmark })));
 
 export type WriteProps = {
   /** The clock and mirror; the screens pass none, a test passes a manual clock. */
@@ -171,8 +172,9 @@ export function Write({ draft }: WriteProps = {}) {
                       setFocused((current) => (current === index ? null : current));
                       store.flush();
                     }}
-                    className="min-h-11 grow rounded-lg border border-muted bg-bg px-3"
+                    className="min-h-11 min-w-0 grow rounded-lg border border-muted bg-bg px-3"
                   />
+                  {text.trim() !== "" && <Suspense fallback={null}><Bookmark text={text} /></Suspense>}
                   <Button
                     look="ghost"
                     aria-label={t("write.removeRed", { n: index + 1 })}
