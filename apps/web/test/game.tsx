@@ -11,14 +11,26 @@ import { fakeGameDeps, flush, snap } from "./fakes/fakeGameDeps";
 import { fakeServices, G } from "./fakes/fakeServices";
 import { parsed } from "./fixtures";
 
-export type Options = { kind?: "seat" | "host" | "spectator"; fake?: ReturnType<typeof fakeServices>; path?: string; cached?: boolean };
+type LiveSession = Extract<SessionState, { status: "live" }>;
+export type Options = {
+  kind?: "seat" | "host" | "spectator";
+  fake?: ReturnType<typeof fakeServices>;
+  path?: string;
+  cached?: boolean;
+  /** A resolved live session (for example from startSession) to mount instead of a synthetic one. */
+  resolved?: LiveSession;
+  /** The session app's uid, when the test cares which saves path the session reads. */
+  uidValue?: string;
+};
 
-export async function renderGame(ui: ReactNode, fixture: string | null, { kind = "seat", fake = fakeServices(), path = `/g/${G}`, cached = false }: Options = {}) {
+export async function renderGame(ui: ReactNode, fixture: string | null, { kind = "seat", fake = fakeServices(), path = `/g/${G}`, cached = false, resolved, uidValue }: Options = {}) {
   const f = fakeGameDeps();
+  if (uidValue !== undefined) f.uidValue = uidValue;
   const appName = kind === "host" ? "[DEFAULT]" : `game-${G}`;
-  const live: SessionState = { status: "live", kind, gameId: G, appName };
+  const live: SessionState = resolved ?? { status: "live", kind, gameId: G, appName };
   sessionStore.set((r) => ({ ...r, sessions: { ...r.sessions, [G]: live } }));
-  const game = new GameSession({ gameId: G, kind, appName }, f.deps);
+  const target = live as LiveSession;
+  const game = new GameSession({ gameId: G, kind: target.kind, appName: target.appName, ...(target.playerId !== undefined && { playerId: target.playerId }), ...(target.secret !== undefined && { secret: target.secret }) }, f.deps);
   const loc = memoryLocation({ path, record: true });
   // The first view is applied before the screen renders, as `GameBody` only mounts a screen once there is one.
   await flush();

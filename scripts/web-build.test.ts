@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
+import { cp, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { tmp } from "../functions/scripts/fixtures";
@@ -171,6 +171,28 @@ async function allText(dir: string): Promise<string> {
   return parts.join("\n");
 }
 
+const LAZY_MARKERS = ["A surprisingly aggressive pigeon", "How a round works", "Say something", "data-talk-picker", "data-result-more", "Saved: {text}", "data-bookmark", "/saves/"];
+
+/** The V6/V7 guard over a built dist: every marker lives in a lazy chunk under 60 KB gzip and index.html does not reference it. */
+async function lazyMarkerProblems(out: string): Promise<string[]> {
+  const html = await readFile(join(out, "index.html"), "utf8");
+  const files = await readdir(out, { recursive: true, withFileTypes: true });
+  const js = files.filter((f) => f.isFile() && f.name.endsWith(".js")).map((f) => join(f.parentPath, f.name));
+  const chunks = await Promise.all(js.map(async (file) => ({ file, text: await readFile(file, "utf8") })));
+  const problems: string[] = [];
+  for (const marker of LAZY_MARKERS) {
+    const chunk = chunks.find((c) => c.text.includes(marker));
+    if (!chunk) {
+      problems.push(`${marker}: marker not found in any chunk`);
+      continue;
+    }
+    if (html.includes(basename(chunk.file))) problems.push(`${marker}: lazy chunk ${basename(chunk.file)} is referenced by index.html`);
+    const gzip = gzipSync(await readFile(chunk.file), { level: 9 }).length;
+    if (gzip > 60_000) problems.push(`${marker}: chunk ${basename(chunk.file)} is ${gzip} B gzip, over 60 KB`);
+  }
+  return problems;
+}
+
 describe("web build", () => {
   test("V1 vite build --mode staging yields an index.html with the no-referrer meta tag", async () => {
     const b = await build("staging");
@@ -252,28 +274,20 @@ describe("web build", () => {
   test("V6/V7 the prompts, primer copy, table-talk picker/copy and result toast are lazy chunks, absent from the entry and under 60 KB gzip", async () => {
     const b = await build("staging");
     expect({ code: b.code, log: b.code === 0 ? "" : b.log }).toEqual({ code: 0, log: "" });
-    const html = await readFile(join(b.out, "index.html"), "utf8");
-    const files = await readdir(b.out, { recursive: true, withFileTypes: true });
+    expect(await lazyMarkerProblems(b.out)).toEqual([]);
+    // Planted control on a copy of the actual build output: making index.html reference the bookmark chunk fails the same guard.
+    const planted = join(await tmp("web"), "dist");
+    await cp(b.out, planted, { recursive: true });
+    const files = await readdir(planted, { recursive: true, withFileTypes: true });
     const js = files.filter((f) => f.isFile() && f.name.endsWith(".js")).map((f) => join(f.parentPath, f.name));
-    const chunks = await Promise.all(js.map(async (file) => ({ file, text: await readFile(file, "utf8") })));
-    const markers = ["A surprisingly aggressive pigeon", "How a round works", "Say something", "data-talk-picker", "data-result-more", "Saved: {text}", "data-bookmark", "/saves/"];
-    for (const marker of markers) {
-      const chunk = chunks.find((c) => c.text.includes(marker));
-      expect(chunk, marker).toBeDefined();
-      // The entry is what `index.html` references; none of these lazy chunks may be one of those files.
-      expect(html, marker).not.toContain(basename(chunk!.file));
-      const gzip = gzipSync(await readFile(chunk!.file), { level: 9 }).length;
-      expect(gzip, marker).toBeLessThanOrEqual(60_000);
+    let bookmarkChunk: string | undefined;
+    for (const file of js) {
+      if ((await readFile(file, "utf8")).includes("Saved: {text}")) bookmarkChunk = basename(file);
     }
-    // Planted control: the same marker in an entry-referenced chunk fails the guard.
-    const markerCheck = (htmlText: string, files: Set<string>) =>
-      markers.filter((marker) => {
-        const chunk = chunks.find((c) => c.text.includes(marker));
-        return !chunk || files.has(basename(chunk.file));
-      });
-    expect(markerCheck(html, new Set())).toEqual([]);
-    const bookmarkChunk = chunks.find((c) => c.text.includes("Saved: {text}"))!;
-    expect(markerCheck(`${html}<script src="${basename(bookmarkChunk.file)}"></script>`, new Set([basename(bookmarkChunk.file)]))).toContain("Saved: {text}");
+    expect(bookmarkChunk).toBeDefined();
+    const html = await readFile(join(planted, "index.html"), "utf8");
+    await writeFile(join(planted, "index.html"), `${html}<script type="module" src="/assets/${bookmarkChunk}"></script>`);
+    expect(await lazyMarkerProblems(planted)).toContain(`Saved: {text}: lazy chunk ${bookmarkChunk} is referenced by index.html`);
   }, SLOW);
 
   // S2 (LLD 7 section 8.3): executing the built worker proves both fetch rejection branches answer with a controlled

@@ -3,11 +3,12 @@ import type { CommandResponseLoose, ViewDocLoose } from "@dc/contracts";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { rejection, renderGame } from "../../test/game";
 import { fakeServices, G } from "../../test/fakes/fakeServices";
+import { flush } from "../../test/fakes/fakeGameDeps";
 import { parsed } from "../../test/fixtures";
 import { CallError } from "../firebase/callable";
 import { en } from "../i18n/en";
 import { LAZY_COPY } from "../i18n/lazyCopy";
-import { resetSessions } from "../session/sessionStore";
+import { resetSessions, sessionStore, startSession, type SessionDeps } from "../session/sessionStore";
 import { GameBody } from "./Game";
 import { Lobby } from "./Lobby";
 
@@ -425,16 +426,51 @@ describe("Lobby host pitch switch (P1 to P8)", () => {
   });
 });
 
-// 10.6 V8: a signed-in non-host player keeps the seat view and sees no host controls.
+// 10.6 V8: a signed-in non-host genuinely resolves as the seat session, sees no host controls, and saves on the seat app/uid.
 describe("Lobby signed-in non-host (V8, 10.6)", () => {
-  test("V8 a signed-in non-host seat keeps its seat session view and sees no host controls", async () => {
+  test("V8 a signed-in non-host resolves first as seat, sees no host controls, and bookmarks save on the seat app under the seat uid", async () => {
+    const seatUid = `seat:${G}:p_aaaaaaab`;
+    const deps: SessionDeps = {
+      getPending: () => null,
+      facts: async () => ({
+        gameUserUid: seatUid,
+        gameUserAnonymous: false,
+        hostSignedIn: true,
+        registryRole: "seat",
+        storedSecret: "s",
+        hostViewDocExists: async () => false,
+      }),
+      redeem: async () => ({ kind: "seat", playerId: "p_aaaaaaab" }),
+    };
+    await startSession(G, deps);
+    const live = sessionStore.get().sessions[G]!;
+    expect(live).toEqual({ status: "live", kind: "seat", gameId: G, appName: `game-${G}`, playerId: "p_aaaaaaab", secret: "s" });
+    const resolved = live as Extract<typeof live, { status: "live" }>;
     const fake = fakeServices();
-    fake.setUser({ uid: "signed-in-player", email: null });
-    const v = await renderGame(<GameBody gameId={G} />, "lobby__player", { fake });
-    expect(v.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe(`/g/${G}/me`);
-    expect(v.queryByRole("link", { name: "Host console" })).toBeNull();
-    expect(v.queryByRole("button", { name: "Start game" })).toBeNull();
-    expect(v.queryByRole("list", { name: "Players" })).toBeNull();
-    expect(v.queryByRole("checkbox")).toBeNull();
+
+    const lobby = await renderGame(<GameBody gameId={G} />, "lobby__player", { fake, resolved });
+    expect(lobby.game.kind).toBe("seat");
+    expect(lobby.game.appName).toBe(`game-${G}`);
+    expect(lobby.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe(`/g/${G}/me`);
+    expect(lobby.queryByRole("link", { name: "Host console" })).toBeNull();
+    expect(lobby.queryByRole("button", { name: "Start game" })).toBeNull();
+    expect(lobby.queryByRole("list", { name: "Players" })).toBeNull();
+    expect(lobby.queryByRole("checkbox")).toBeNull();
+    lobby.unmount();
+
+    const hand = await renderGame(<GameBody gameId={G} />, "submitting__player-unsubmitted", { fake, resolved, uidValue: seatUid });
+    expect(hand.queryByRole("link", { name: "Host console" })).toBeNull();
+    expect(hand.getByRole("link", { name: "My seat" }).getAttribute("href")).toBe(`/g/${G}/me`);
+    const bookmark = await hand.findByRole("button", { name: "Save: card c_00000000b4" });
+    const saves = await (async () => {
+      for (let i = 0; i < 20 && hand.f.listens.filter((l) => l.path.includes("/saves/")).length === 0; i++) await act(flush);
+      return hand.f.listens.filter((l) => l.path.includes("/saves/"))[0]!;
+    })();
+    expect([saves.appName, saves.path]).toEqual([`game-${G}`, `games/${G}/saves/${seatUid}`]);
+    await click(bookmark);
+    expect(hand.f.saveCalls).toHaveLength(1);
+    expect(hand.f.saveCalls[0]!.appName).toBe(`game-${G}`);
+    expect(hand.f.saveCalls[0]!.request).toEqual({ gameId: G, text: "card c_00000000b4", saved: true });
+    hand.unmount();
   });
 });
