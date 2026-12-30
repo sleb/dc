@@ -233,7 +233,7 @@ export function applyCommandResult(s: GameState, r: { view: GameViewLoose; versi
 
 ### 5.1 Types and call path
 
-`commands/client.ts`: one client per `GameSession`, at `session.send`. Calls `command` callable via `callCallable` (LLD 5 3.3): adds `v = CONTRACT_V`, lenient parse (`CommandResponseLooseSchema`, LLD 5 2.6; `reason`, `detail`, view enums any string). Also lenient (`LOOSE_RESPONSES`, outside `CALLABLES`): `rejoin`, `joinGame`, `lobbyInfo`, `spectate`, `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `deleteGame`, `reissueRejoinLink`, `saveCard`, `editDeck`. `saveCard` and `editDeck` have no web caller until the deck screens (10.6–10.9). `sv > CONTRACT_V` → reload banner.
+`commands/client.ts`: one client per `GameSession`, at `session.send`. Calls `command` callable via `callCallable` (LLD 5 3.3): adds `v = CONTRACT_V`, lenient parse (`CommandResponseLooseSchema`, LLD 5 2.6; `reason`, `detail`, view enums any string). Also lenient (`LOOSE_RESPONSES`, outside `CALLABLES`): `rejoin`, `joinGame`, `lobbyInfo`, `spectate`, `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `deleteGame`, `reissueRejoinLink`, `saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`. `saveCard` and `editDeck` have no web caller until the deck screens (10.6–10.9); the three claim callables have no web caller until the claim flow (10.7). `sv > CONTRACT_V` → reload banner.
 
 ```ts
 type Slot = "submit" | "pick" | "host" | "draft" | "lifecycle" | "talk" | `vote:${number}`;
@@ -981,7 +981,7 @@ Gates and failures: `CLIENT_OUTDATED` "Update required" (reload); `unauthenticat
 | Service worker | 40 KB | same |
 | CSS | 20 KB | same |
 
-Clean build: entry **299,416 B**, 584 B under the 300 KB cap (never raised), with `@dc/contracts` marked side-effect-free so the web entry tree-shakes server-only schemas; entry CSS 7,202 B, lazy over CSS 833 B, `sw.js` ~1.1 KB; every lazy chunk under 60 KB (largest `Sheets` 9,238 B). Figures use `check-web-size.ts`'s Bun zlib; clean builds vary a few hundred bytes across machines, so measure on the build machine. Any entry-code addition must pay for itself. Lazy `Me` carries the Me route wrapper and `ResultPanel`; lazy `Sheets` carries banners, primer, talk picker/bubbles, notices, screens, sheets, `PasteLink` and result frame/scene; over CSS/layout/sparkles ride lazy `Sheets`/`resultLayout.ts`.
+Clean build: entry **299,452 B**, 548 B under the 300 KB cap (never raised), with `@dc/contracts` marked side-effect-free so the web entry tree-shakes server-only schemas; entry CSS 7,202 B, lazy over CSS 833 B, `sw.js` ~1.1 KB; every lazy chunk under 60 KB (largest `Sheets` 9,238 B). Figures use `check-web-size.ts`'s Bun zlib; clean builds vary a few hundred bytes across machines, so measure on the build machine. Any entry-code addition must pay for itself. Lazy `Me` carries the Me route wrapper and `ResultPanel`; lazy `Sheets` carries banners, primer, talk picker/bubbles, notices, screens, sheets, `PasteLink` and result frame/scene; over CSS/layout/sparkles ride lazy `Sheets`/`resultLayout.ts`.
 
 **How the entry is paid for** (in order):
 

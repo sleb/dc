@@ -79,7 +79,7 @@ export const RT = {
     concurrency: 20,
   },
   /** The host shape (LLD 5 section 3.2): `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `createGame`,
-   * `saveCard` and `editDeck`; both salts for their uid/IP buckets. */
+   * `saveCard`, `editDeck`, `startClaim`, `previewClaim` and `claimCards`; both salts for their uid/IP buckets. */
   host: {
     memory: "256MiB",
     cpu: 1,

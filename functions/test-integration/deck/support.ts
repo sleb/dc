@@ -1,6 +1,6 @@
-// Shared setup for the 10.4 deck callable suites (LLD 8 sections 3.1, 4 and 8; #265): a seeded game through the
-// emulator-only store harness (host seated, seats joined with the `testSeat` recipe), seat sessions, and the
-// one-minute rate counter helper. Nothing here logs card text, deck names or deck ids.
+// Shared setup for the deck and claim callable suites (LLD 8 sections 3.1, 3.2, 4 and 8; #265, #266): a seeded game
+// through the emulator-only store harness (host seated, seats joined with the `testSeat` recipe), seat sessions, and the
+// rate counter helpers. Nothing here logs card text, deck names, deck ids or tickets.
 import { beforeAll } from "bun:test";
 import { appendFile } from "node:fs/promises";
 import { Timestamp } from "firebase-admin/firestore";
@@ -61,8 +61,8 @@ export async function recordSentinels(values: string[]): Promise<void> {
   await appendFile(path, `${values.join("\n")}\n`, "utf8");
 }
 
-// Persistent-harness reruns share the rate counters: clear the two deck buckets once per suite file.
+// Persistent-harness reruns share the rate counters: clear the deck and claim buckets once per suite file.
 beforeAll(async () => {
-  const snap = await db.collection("rateLimits").where("kind", "in", ["save_uid", "deck_uid"]).get();
+  const snap = await db.collection("rateLimits").where("kind", "in", ["save_uid", "deck_uid", "claim_uid"]).get();
   await Promise.all(snap.docs.map((d) => d.ref.delete()));
 });

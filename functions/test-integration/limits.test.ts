@@ -11,7 +11,7 @@ import { RejectionError } from "../src/api/reject";
 // V3 (LLD 5 sections 7.1, 7.4 and 10.2; API2, API7): `consume` against the Firestore emulator with an injected clock.
 // Atomicity across buckets, exact counting under contention, refunds and failure-counted buckets are transactional
 // behaviour, so they cannot be proven by the pure `step` tests in functions/src/api/limits.test.ts.
-// Every kind here is synthetic and namespaced (`it_`), so nothing collides with the 23 real rows or other suites.
+// Every kind here is synthetic and namespaced (`it_`), so nothing collides with the 24 real rows or other suites.
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_700_000_000_000;

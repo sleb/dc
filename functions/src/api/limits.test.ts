@@ -195,19 +195,21 @@ const ROWS: readonly Row[] = [
   ["profile_uid", "uid", "RATE_LIMIT_PROFILE_UID", 60, HOUR, 0, "attempt", false],
   ["push_uid", "uid", "RATE_LIMIT_PUSH_UID", 20, HOUR, 0, "attempt", false],
   ["email_ip", "ip", "RATE_LIMIT_EMAIL_IP", 20, HOUR, HOUR, "attempt", false],
-  // LLD 8 section 8: the two deck callables count per uid in one-minute windows with no lock.
+  // LLD 8 section 8: the two deck callables count per uid in one-minute windows with no lock; the three claim
+  // callables share one hourly bucket.
   ["save_uid", "uid", "RATE_LIMIT_SAVE_UID", 120, MIN, 0, "attempt", false],
   ["deck_uid", "uid", "RATE_LIMIT_DECK_UID", 60, MIN, 0, "attempt", false],
+  ["claim_uid", "uid", "RATE_LIMIT_CLAIM_UID", 20, HOUR, 0, "attempt", false],
 ];
 
 // The table of section 7.3. At runtime an int param reads the deploy's env (the CLI resolves the default into it), so
 // the test does the same for every row below; `options.default` is asserted separately as the pinned default.
 for (const [, , param, limit] of ROWS) process.env[param] = String(limit);
 
-describe("V4 the 23-row bucket table", () => {
+describe("V4 the 24-row bucket table", () => {
   test("V4 every row of section 7.3 is present, with its key kind, param name, default, window, lock, mode and refund flag", () => {
-    expect(ROWS).toHaveLength(23);
-    expect(Object.keys(BUCKETS)).toHaveLength(23);
+    expect(ROWS).toHaveLength(24);
+    expect(Object.keys(BUCKETS)).toHaveLength(24);
     for (const [kind, key, param, limit, windowMs, lockMs, mode, refund] of ROWS) {
       const row = BUCKETS[kind as keyof typeof BUCKETS];
       expect(row).toBeDefined();
@@ -223,10 +225,11 @@ describe("V4 the 23-row bucket table", () => {
     }
     // The table is exactly the rows above: no extra kind survives a typo.
     expect(Object.keys(BUCKETS).sort()).toEqual(ROWS.map((r) => r[0]).sort());
-    // R2 (LLD 8 section 8): the deck buckets are 60 s windows with no lock.
+    // R2 (LLD 8 section 8): the deck buckets are 60 s windows with no lock; claim_uid is 20/h with no lock.
     expect(BUCKETS.save_uid).toMatchObject({ key: "uid", windowMs: MIN, lockMs: 0, mode: "attempt" });
     expect(BUCKETS.deck_uid).toMatchObject({ key: "uid", windowMs: MIN, lockMs: 0, mode: "attempt" });
-    expect([BUCKETS.save_uid.limit.options.default, BUCKETS.deck_uid.limit.options.default]).toEqual([120, 60]);
+    expect(BUCKETS.claim_uid).toMatchObject({ key: "uid", windowMs: HOUR, lockMs: 0, mode: "attempt" });
+    expect([BUCKETS.save_uid.limit.options.default, BUCKETS.deck_uid.limit.options.default, BUCKETS.claim_uid.limit.options.default]).toEqual([120, 60, 20]);
   });
 
   test("V4 bucket(name, raw) returns the spec a builder passes to the limiter", () => {

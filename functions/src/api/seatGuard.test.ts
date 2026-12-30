@@ -160,7 +160,7 @@ describe("V7 the default guard", () => {
     expect(defaultSeatGuard).not.toBe(rejectingGuards);
     // Every game-scoped spec gets the real guard: a spec without its own override reads the default.
     const scoped = [...REGISTRY].filter(([, entry]) => entry.gameIdOf !== undefined).map(([name]) => name).sort();
-    expect(scoped).toEqual(["command", "saveCard"]);
+    expect(scoped).toEqual(["command", "saveCard", "startClaim"]);
     for (const [, entry] of REGISTRY) {
       if (entry.gameIdOf === undefined) continue;
       expect(entry.seatGuard ?? defaultSeatGuard).toBe(defaultSeatGuard);
