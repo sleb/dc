@@ -1,6 +1,7 @@
 export * from "./canonical-json";
 export * from "./commands";
 export * from "./callables";
+export * from "./deck";
 export * from "./errors";
 export * from "./host";
 export * from "./identity";

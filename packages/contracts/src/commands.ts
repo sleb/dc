@@ -24,7 +24,11 @@ export const CommandEnvelopeSchema = z.discriminatedUnion("type", [
   env("removePlayer", { playerId: PlayerIdSchema }),
   env("removeCard", { cardId: CardIdSchema }),
   env("startGame", {}),
-  env("saveDraft", { red: z.array(Text).max(WIRE_DRAFT_MAX), green: z.array(Text).max(WIRE_DRAFT_MAX) }),
+  env("saveDraft", {
+    red: z.array(Text).max(WIRE_DRAFT_MAX),
+    green: z.array(Text).max(WIRE_DRAFT_MAX),
+    shared: z.array(Text).max(WIRE_DRAFT_MAX).optional(),
+  }),
   env("finishWriting", {}),
   env("confirmSubmission", { cardId: CardIdSchema, pitch: Pitch }, true),
   env("writeIn", { text: Text, pitch: Pitch }, true),

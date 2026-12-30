@@ -341,6 +341,14 @@
                     },
                     "maxItems": 40,
                     "type": "array"
+                  },
+                  "shared": {
+                    "items": {
+                      "maxLength": 400,
+                      "type": "string"
+                    },
+                    "maxItems": 40,
+                    "type": "array"
                   }
                 },
                 "required": [

@@ -23,6 +23,9 @@ export interface CreateLedgerDoc extends IdemDoc { commandType: "createGame"; ve
 export interface RoomCodeDoc { gameId: GameId; createdAt: number }
 export interface EventDoc { version: number; at: number; commandType: Command["type"]; events: DomainEvent[]; seed?: string; actorPlayerId?: PlayerId }
 
+/** `claims/{sha256(ticket)}` (LLD 8 section 2, #262): server only. Lives here because contracts cannot import firebase-admin's Timestamp. */
+export interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: Uid | null }
+
 export type ReminderEvent = { t: "Reminder"; episode: string; episodeGen: number; dueAt: number; waitingOn: PlayerId[] };
 export interface OutboxRow {
   id: string;
