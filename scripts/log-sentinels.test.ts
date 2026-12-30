@@ -37,6 +37,8 @@ test("L1c the sentinels the integration tests send are all detected", () => {
     readFileSync(join(import.meta.dir, "../functions/test-integration/sentinels.test.ts"), "utf8"),
     readFileSync(join(import.meta.dir, "../functions/test-integration/store/support/cascade.ts"), "utf8"),
     readFileSync(join(import.meta.dir, "../functions/test-integration/identity/join.test.ts"), "utf8"),
+    readFileSync(join(import.meta.dir, "../functions/test-integration/deck/save-card.test.ts"), "utf8"),
+    readFileSync(join(import.meta.dir, "../functions/test-integration/deck/edit-deck.test.ts"), "utf8"),
   ].join("\n");
   const sent = [...source.matchAll(/(?:(?:NAME|CARD|SEAT|DECK)-SENTINEL-\w+|(?:PUSH|NOTIF)-SENTINEL\w*|sentinel@example\.test|00000000-0000-4000-8000-000000000042)/g)].map((m) => m[0]);
   expect(sent.length).toBeGreaterThanOrEqual(9);

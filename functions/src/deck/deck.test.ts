@@ -54,7 +54,7 @@ describe("U1 checkDeckText", () => {
 describe("U1 addCard, addCards and removeCard", () => {
   test("addCard dedupes by cardKey, keeps near-spellings distinct and does not mutate its input", () => {
     const before = ["Caf\u00e9"];
-    const dup = addCard(before, "Caf\u00e9", MAX_HELD_CARDS);
+    const dup = addCard(before, "CAF\u00c9", MAX_HELD_CARDS);
     expect(dup.changed).toBe(false);
     expect(dup.cards).toEqual(before);
     const near = addCard(before, "Cafe", MAX_HELD_CARDS);
