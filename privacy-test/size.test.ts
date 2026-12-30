@@ -1,7 +1,7 @@
 // #29: S1 the UTF-8 counter, S2 the size budget at the worst case, S3 the hard cap (LLD 2 PJ14, 8.3).
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { VIEW_DOC_BUDGET_BYTES, VIEW_DOC_MAX_BYTES, VIEW_SCHEMA } from "@dc/contracts";
+import { SHARE_CAP, VIEW_DOC_BUDGET_BYTES, VIEW_DOC_MAX_BYTES, VIEW_SCHEMA } from "@dc/contracts";
 import type { GameView, ViewDoc } from "@dc/contracts";
 import { EngineInvariantError } from "@dc/engine";
 import { draftRegion, assertViewDoc, fanOut, fanOutWith } from "@dc/engine/test-support/project-seams";
@@ -30,7 +30,11 @@ describe("S1 utf8Length equals TextEncoder's length", () => {
 });
 
 describe("S2 every doc of the maximal fixtures stays within the 64 KiB budget", () => {
-  const worstDraft = { red: Array.from({ length: 10 }, (_, i) => text80(`r${i}`)), green: Array.from({ length: 8 }, (_, i) => text80(`g${i}`)) };
+  const worstDraft = {
+    red: Array.from({ length: 10 }, (_, i) => text80(`r${i}`)),
+    green: Array.from({ length: 8 }, (_, i) => text80(`g${i}`)),
+    shared: Array.from({ length: SHARE_CAP }, (_, i) => text80(`s${i}`)),
+  };
   for (const [name, make] of [["JUDGING, ten seated, nine reveal cards with pitches", maximalJudging], ["FINISHED, 1500 own votes", maximalFinished]] as const) {
     test(name, () => {
       const g = make();

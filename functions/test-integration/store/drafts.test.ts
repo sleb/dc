@@ -63,3 +63,41 @@ test("I5 text-only saves touch only the drafts doc, the actor's draft region and
   expect(done.get("draft")).toBeNull();
   expect(done.get("draftSeq")).toBe(seq + 3);
 }, 180_000);
+
+test("I5b shared cards live in the drafts doc and the actor's draft region, survive an absent-shared save, clear on [] and finishWriting, and mint at finish", async () => {
+  const t = await Table.lobby(3);
+  await t.host({ type: "startGame" } as Command);
+  const me = 1;
+  const uid = t.uidOf(me);
+  const draftRef = db.doc(`games/${t.gameId}/drafts/${pid(me)}`);
+  const viewRef = db.doc(`games/${t.gameId}/views/${uid}`);
+  const full = await t.fullDraft(me);
+  const shared = ["Shared card one", "Shared card two"];
+  await t.as(me, { type: "saveDraft", ...full, shared } as Command);
+  expect((await draftRef.get()).data()).toMatchObject({ red: full.red, green: full.green, shared });
+  expect((await viewRef.get()).data()?.["draft"]).toEqual({ red: full.red, green: full.green, shared });
+
+  // An old-client save without `shared` preserves the stored list.
+  const edited = { ...full, red: full.red.map((x, i) => (i === 0 ? `${x}!` : x)) };
+  await t.as(me, { type: "saveDraft", ...edited } as Command);
+  const keptDraft = (await draftRef.get()).data() ?? {};
+  expect(keptDraft).toMatchObject({ red: edited.red, green: edited.green, shared });
+  expect((await viewRef.get()).data()?.["draft"]).toEqual({ red: edited.red, green: edited.green, shared });
+
+  // `shared: []` clears it from both regions.
+  await t.as(me, { type: "saveDraft", ...edited, shared: [] } as Command);
+  expect(Object.hasOwn((await draftRef.get()).data() ?? {}, "shared")).toBe(false);
+  const clearedDraft = (await viewRef.get()).data()?.["draft"] as Record<string, unknown>;
+  expect(clearedDraft).toEqual({ red: edited.red, green: edited.green });
+  expect(Object.hasOwn(clearedDraft, "shared")).toBe(false);
+
+  // Save shared again, finish: both regions clear and the shared cards are minted into the game.
+  await t.as(me, { type: "saveDraft", ...edited, shared } as Command);
+  await t.as(me, { type: "finishWriting" } as Command);
+  expect((await draftRef.get()).exists).toBe(false);
+  const done = (await viewRef.get()).data() ?? {};
+  expect(done["draft"]).toBeNull();
+  const state = await t.state();
+  expect(Object.values(state.cards).some((c) => c.kind === "red" && c.text === "Shared card one")).toBe(true);
+  expect(Object.values(state.cards).some((c) => c.kind === "red" && c.text === "Shared card two")).toBe(true);
+}, 180_000);

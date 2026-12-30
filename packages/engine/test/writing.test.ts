@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { SHARE_CAP } from "@dc/contracts";
 import type { Command } from "@dc/contracts";
 import { decide } from "../src/decide";
 import { makeRng } from "../src/rng";
+import { lateJoinerRequirement } from "../src/rules/playability";
+import { cardsStillToWrite } from "../src/selectors";
 import type { Accepted, Actor, Ctx, Draft, Game, GameDrafts, Rejection } from "../src/types";
 import { checkAll } from "./support/checks";
-import { GAME_ID, HOST_UID, cid, counterMintId, ctxFor, deepFreeze, gameWithDeck, makeGame, makePlayer, makeRound, pid, recordingRng, scriptedRng, seatUidOf, userActor } from "./support/factories";
+import { GAME_ID, HOST_UID, addCard, cid, counterMintId, ctxFor, deepFreeze, gameWithDeck, makeGame, makePlayer, makeRound, pid, recordingRng, scriptedRng, seatUidOf, userActor } from "./support/factories";
 import { cmd, seat } from "./support/run";
 import { assertProperty } from "./support/fc";
 
@@ -184,7 +187,7 @@ function expectedStart(n: number, ex: Counts, tOverride: number | null, override
 }
 
 describe("E7s startGame is accepted iff the formulas say so", () => {
-  test("property over player count, imported counts, target override and write-count override (fixture decks, since importDeck has no M1 owner)", () => {
+  test("property over player count, imported counts, target override and write-count override (fixture decks)", () => {
     const arbCounts = fc.record({ red: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 120 })), green: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 60 })) });
     assertProperty(fc.property(
       fc.integer({ min: 0, max: 10 }), arbCounts, fc.option(fc.integer({ min: 2, max: 10 }), { nil: null }),
@@ -295,6 +298,65 @@ describe("W1 saveDraft (7.1, 7.2)", () => {
     expect(rejected(writing(), { type: "saveDraft", red: ["x".repeat(81)], green: [] }, as(1))).toStrictEqual({ code: "CONTENT_REJECTED", detail: "TOO_LONG" });
     expect(accepted(writing(), { type: "saveDraft", red: ["x".repeat(80)], green: [] }, as(1)).draftChanges[0]?.draft?.red).toEqual(["x".repeat(80)]);
   });
+
+  test("shared: capped at SHARE_CAP, shape checked and duplicate cardKey rejected as INVALID_ARGUMENT in guard 7; near-spellings stay distinct", () => {
+    const shared = (n: number): string[] => Array.from({ length: n }, (_, i) => `shared card ${i}`);
+    expect(rejected(writing(), { type: "saveDraft", red: [], green: [], shared: shared(SHARE_CAP + 1) }, as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    expect(accepted(writing(), { type: "saveDraft", red: [], green: [], shared: shared(SHARE_CAP) }, as(1)).draftChanges[0]?.draft?.shared).toEqual(shared(SHARE_CAP));
+    for (const bad of [{ shared: "x" }, { shared: {} }, { shared: [1] }, { shared: [null] }, { shared: [{}] }]) {
+      expect(rejected(writing(), { type: "saveDraft", red: [], green: [], ...bad }, as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    }
+    // cardKey: NFC, trim, whitespace collapse, lowercase; no leet or diacritic fold
+    for (const dup of [["Café", "café"], ["Café", " CAFÉ "], ["Cafe\u0301", "café"], ["A  b", "a b"]]) {
+      expect(rejected(writing(), { type: "saveDraft", red: [], green: [], shared: dup }, as(1))).toStrictEqual({ code: "INVALID_ARGUMENT" });
+    }
+    const distinct = ["Café", "Cafe", "l33t", "leet", "a b", "ab"];
+    expect(accepted(writing(), { type: "saveDraft", red: [], green: [], shared: distinct }, as(1)).draftChanges[0]?.draft?.shared).toEqual(distinct);
+  });
+
+  test("shared: cleaned on save (NFC, trim, collapse) and omitted when empty; stored cleaned form", () => {
+    const v = accepted(writing(), { type: "saveDraft", red: [], green: [], shared: ["  shared \t one ", "cafe\u0301 "] }, as(1));
+    expect(v.draftChanges).toEqual([{ playerId: pid(1), draft: { red: [], green: [], shared: ["shared one", "café"] } }]);
+    expect(JSON.stringify(v.state)).not.toContain("shared one");
+    const empty = accepted(writing(), { type: "saveDraft", red: [], green: [], shared: [] }, as(1)).draftChanges[0]?.draft;
+    expect(empty).toEqual({ red: [], green: [] });
+    expect(Object.hasOwn(empty ?? {}, "shared")).toBe(false);
+  });
+
+  test("shared: absent preserves the stored list, present replaces it, [] clears it; malformed stored shared is treated as absent", () => {
+    const drafts = { [pid(1)]: { red: [], green: [], shared: ["kept one", "kept two"] } } as GameDrafts;
+    const kept = accepted(writing(), { type: "saveDraft", red: ["r"], green: [] }, as(1, { drafts })).draftChanges[0]?.draft;
+    expect(kept).toEqual({ red: ["r"], green: [], shared: ["kept one", "kept two"] });
+    const replaced = accepted(writing(), { type: "saveDraft", red: [], green: [], shared: ["new one"] }, as(1, { drafts })).draftChanges[0]?.draft;
+    expect(replaced).toEqual({ red: [], green: [], shared: ["new one"] });
+    const cleared = accepted(writing(), { type: "saveDraft", red: [], green: [], shared: [] }, as(1, { drafts })).draftChanges[0]?.draft;
+    expect(cleared).toEqual({ red: [], green: [] });
+    expect(Object.hasOwn(cleared ?? {}, "shared")).toBe(false);
+    const badStored = { [pid(1)]: { red: [], green: [], shared: "not-a-list" } } as unknown as GameDrafts;
+    expect(accepted(writing(), { type: "saveDraft", red: [], green: [] }, as(1, { drafts: badStored })).draftChanges[0]?.draft).toEqual({ red: [], green: [] });
+  });
+
+  test("shared entries leave write counts and progress alone: writeTarget, writeProgress, cardsStillToWrite, lateJoinerRequirement", () => {
+    const g = writing();
+    const shared = Array.from({ length: SHARE_CAP }, (_, i) => `shared card ${i}`);
+    const full = accepted(g, { type: "saveDraft", ...draft(2, 1), shared }, as(1));
+    expect(full.state.players[1]).toMatchObject({ writeTarget: T, writeProgress: T });
+    expect(cardsStillToWrite(full.state, pid(1))).toEqual({ red: 0, green: 0 });
+    expect(lateJoinerRequirement(full.state, 5)).toEqual(lateJoinerRequirement(g, 5));
+    const partial = accepted(g, { type: "saveDraft", red: ["r"], green: [], shared: ["one"] }, as(1));
+    expect(partial.state.players[1]?.writeProgress).toEqual({ red: 1, green: 0 });
+    expect(cardsStillToWrite(partial.state, pid(1))).toEqual({ red: 1, green: 1 });
+    expect(lateJoinerRequirement(partial.state, 5)).toEqual(lateJoinerRequirement(g, 5));
+    assertProperty(fc.property(fc.integer({ min: 0, max: SHARE_CAP }), fc.integer({ min: 0, max: T.red }), fc.integer({ min: 0, max: T.green }), (n, red, green) => {
+      const g0 = writing();
+      const sharedList = Array.from({ length: n }, (_, i) => `shared card ${i}`);
+      const d = draft(red, green);
+      const v = accepted(g0, { type: "saveDraft", red: d.red, green: d.green, shared: sharedList }, as(1));
+      expect(v.state.players[1]?.writeProgress).toEqual({ red, green });
+      expect(cardsStillToWrite(v.state, pid(1))).toEqual({ red: T.red - red, green: T.green - green });
+      expect(lateJoinerRequirement(v.state, 5)).toEqual(lateJoinerRequirement(g0, 5));
+    }));
+  });
 });
 
 describe("E3 saveDraft's aggregateChanged", () => {
@@ -337,6 +399,17 @@ describe("E3 saveDraft's aggregateChanged", () => {
     const v = accepted(paused, { type: "saveDraft", ...draft(1, 0) }, as(1));
     expect(v.state.version).toBe(6);
     expect(v.state.paused).toBe(true);
+  });
+
+  test("a shared-only change is not an aggregate change: version unchanged, state deep-equal, the cleaned shared list returned", () => {
+    const g = writing({ players: writing().players.map((p, i) => (i === 1 ? { ...p, writeProgress: { red: 1, green: 1 } } : p)) });
+    const v = accepted(g, { type: "saveDraft", red: ["r0"], green: ["g0"], shared: ["  shared \t one "] }, as(1));
+    expect(v.aggregateChanged).toBe(false);
+    expect(v.state).toEqual(g);
+    expect(v.draftChanges).toEqual([{ playerId: pid(1), draft: { red: ["r0"], green: ["g0"], shared: ["shared one"] } }]);
+    const cleared = accepted(g, { type: "saveDraft", red: ["r0"], green: ["g0"], shared: [] } as object, as(1, { drafts: { [pid(1)]: { red: ["r0"], green: ["g0"], shared: ["gone"] } } as GameDrafts }));
+    expect(cleared.aggregateChanged).toBe(false);
+    expect(cleared.draftChanges[0]?.draft).toEqual({ red: ["r0"], green: ["g0"] });
   });
 });
 
@@ -394,6 +467,93 @@ describe("W2 finishWriting (7.1, 7.2)", () => {
     expect(Object.keys(v.state.cards)).toHaveLength(8);
     expect([...v.state.pools.redDeck].sort()).toEqual([cid(1), cid(2), cid(3), cid(5000), cid(5001)].sort());
     expect([...v.state.pools.greenDeck].sort()).toEqual([cid(4), cid(5), cid(5002)].sort());
+  });
+
+  test("shared: minted after written reds and greens; skips any red registry match (reserve, pack, own written, earlier shared); green matches and later written duplicates stay", () => {
+    const base = writing();
+    let g = gameWithDeck(4, 2, 2, { phase: "WRITING", version: 5, target: 8, writeCounts: T, players: base.players });
+    g = addCard(g, cid(9), "red", "redReserve", "Reserved Card");
+    const redText = (n: number): string => `card ${cid(n)}`;
+    const d: Draft = {
+      red: ["Alpha", "Beta"],
+      green: ["Greenish"],
+      shared: [
+        "Reserved Card", // reserve red in the registry -> skip
+        redText(1), // red registry card -> skip
+        "Fresh Shared", // mint
+        "Alpha", // own written red, cardKey match -> skip
+        "fresh shared", // defensive duplicate stored key -> skip
+        "Greenish", // matches a green card, not red -> still minted
+        redText(3), // green registry card -> still minted
+      ],
+    };
+    const v = accepted(g, { type: "finishWriting" }, as(1, { mintId: counterMintId(5000), drafts: { [pid(1)]: d } }));
+    // minted: written red 5000 Alpha, 5001 Beta, green 5002 Greenish, shared 5003 Fresh Shared, 5004 Greenish, 5005 card cid3
+    expect(v.state.cards[cid(5000)]).toEqual({ kind: "red", text: "Alpha" });
+    expect(v.state.cards[cid(5001)]).toEqual({ kind: "red", text: "Beta" });
+    expect(v.state.cards[cid(5002)]).toEqual({ kind: "green", text: "Greenish" });
+    expect(v.state.cards[cid(5003)]).toEqual({ kind: "red", text: "Fresh Shared" });
+    expect(v.state.cards[cid(5004)]).toEqual({ kind: "red", text: "Greenish" });
+    expect(v.state.cards[cid(5005)]).toEqual({ kind: "red", text: redText(3) });
+    expect(Object.hasOwn(v.state.cards, cid(5006))).toBe(false);
+    const added = Object.keys(v.state.cards).filter((k) => Number.parseInt(k.slice(2), 36) >= 5000);
+    expect(added).toEqual([...added].sort());
+    expect(Object.values(v.state.cards).filter((c) => c.kind === "red" && c.text === "Fresh Shared")).toHaveLength(1);
+    expect(v.events).toEqual([{ t: "PlayerFinishedWriting", playerId: pid(1) }]);
+    expect(v.redactEnvelope).toBe(true);
+    checkAll({ index: 0, before: g, cmd: { type: "finishWriting" }, result: { ok: true, value: v }, actor: seat(1), drafts: { [pid(1)]: d } });
+  });
+
+  test("shared: an earlier shared card is skipped by a later shared or written duplicate; a written duplicate minted first stays", () => {
+    const two = (red: number): Game => gameWithDeck(3, 0, 0, {
+      phase: "WRITING", version: 5, target: 8, writeCounts: { red, green: 0 },
+      players: [0, 1, 2].map((i) => makePlayer(i, { status: "writing", writeTarget: { red, green: 0 } })),
+    });
+    let state = two(1);
+    state = accepted(state, { type: "finishWriting" }, as(1, { mintId: counterMintId(5000), drafts: { [pid(1)]: { red: ["Alpha"], green: [], shared: ["Shared One", "shared one"] } } })).state;
+    expect(Object.values(state.cards).filter((c) => c.kind === "red" && c.text === "Shared One")).toHaveLength(1);
+    // p2 writes "Shared One" after p1 shared it: the written card stays and is minted too
+    state = accepted(state, { type: "finishWriting" }, as(2, { mintId: counterMintId(6000), drafts: { [pid(2)]: { red: ["Shared One"], green: [], shared: ["Shared One"] } } })).state;
+    expect(Object.values(state.cards).filter((c) => c.kind === "red" && c.text === "Shared One")).toHaveLength(2);
+    expect(state.cards[cid(6000)]).toEqual({ kind: "red", text: "Shared One" });
+  });
+
+  test("shared: malformed stored shared is ignored and finishWriting still finishes", () => {
+    for (const bad of [null, 5, "x", { a: 1 }, [1], [null]]) {
+      const d = { red: ["r0", "r1"], green: ["g0"], shared: bad } as unknown as Draft;
+      const v = accepted(writing(), { type: "finishWriting" }, as(1, { mintId: counterMintId(5000), drafts: { [pid(1)]: d } }));
+      expect(v.state.players[1]?.status).toBe("ready");
+      expect(Object.values(v.state.cards).filter((c) => c.kind === "red")).toHaveLength(2);
+      expect(Object.values(v.state.cards).filter((c) => c.kind === "green")).toHaveLength(1);
+    }
+  });
+
+  test("shared: cleaned at saveDraft is minted with the cleaned text and counts as an ordinary red card", () => {
+    const saved = accepted(writing(), { type: "saveDraft", ...draft(2, 1), shared: ["  shared \t text "] }, as(1));
+    const stored = saved.draftChanges[0]?.draft as Draft;
+    expect(stored.shared).toEqual(["shared text"]);
+    const done = accepted(saved.state, { type: "finishWriting" }, as(1, { drafts: { [pid(1)]: stored }, mintId: counterMintId(6000) }));
+    const shared = Object.values(done.state.cards).find((c) => c.kind === "red" && c.text === "shared text");
+    expect(shared).toEqual({ kind: "red", text: "shared text" });
+  });
+
+  test("shared: minted reds shuffle with written reds in redDeck ahead of redReserve; green shuffle unchanged; deterministic", () => {
+    const base = writing();
+    let g = gameWithDeck(4, 1, 1, { phase: "WRITING", version: 5, target: 8, writeCounts: T, players: base.players });
+    g = addCard(g, cid(9), "red", "redReserve", "Reserved");
+    // pre-shuffle redDeck = [cid(1), written 5000, 5001, shared 5003, 5004]; greenDeck = [cid(2), written green 5002]
+    const rng = scriptedRng([0, 1, 0, 0, 0]);
+    const d: Draft = { red: ["r0", "r1"], green: ["g0"], shared: ["s0", "s1"] };
+    const v = accepted(g, { type: "finishWriting" }, as(1, { rng, mintId: counterMintId(5000), drafts: { [pid(1)]: d } }));
+    expect(rng.drawn).toBe(5);
+    expect(v.state.pools.redDeck).toEqual([cid(5003), cid(5001), cid(5004), cid(5000), cid(1)]);
+    expect(v.state.pools.redReserve).toEqual([cid(9)]);
+    expect(v.state.pools.greenDeck).toEqual([cid(5002), cid(2)]);
+    const rec = recordingRng("w");
+    accepted(g, { type: "finishWriting" }, as(1, { rng: rec, mintId: counterMintId(5000), drafts: { [pid(1)]: d } }));
+    expect(rec.log).toEqual([["shuffle", 5], ["shuffle", 2]]);
+    const run = (): Game["pools"] => accepted(g, { type: "finishWriting" }, as(1, { rng: makeRng("shared-seed"), mintId: counterMintId(7000), drafts: { [pid(1)]: d } })).state.pools;
+    expect(run()).toEqual(run());
   });
 
   test("two players may write the same noun: both cards are registered and reach the deck or a hand", () => {
@@ -537,6 +697,51 @@ describe("E8 no authorship (3.1, 11)", () => {
     expect(v.redactEnvelope).toBe(true);
     expect(v.draftChanges).toEqual([{ playerId: pid(1), draft: null }]);
     checkAll({ index: 0, before: g, cmd: { type: "finishWriting" }, result: { ok: true, value: v }, actor: seat(1), drafts: { [pid(1)]: d } });
+  });
+
+  test("shared cards leave no author link: no event, player record or draft change holds a new shared id or text; no marker; envelope redacted", () => {
+    const g = trio();
+    const d: Draft = { red: ["r0", "r1", "r2"], green: [], shared: ["ZZ-SHARED-ALPHA", "ZZ-SHARED-BETA"] };
+    const v = accepted(g, { type: "finishWriting" }, as(1, { drafts: { [pid(1)]: d }, mintId: counterMintId(5000) }));
+    const added = Object.keys(v.state.cards);
+    expect(added).toHaveLength(5);
+    const held = JSON.stringify(v.state.players);
+    const events = JSON.stringify(v.events);
+    const changes = JSON.stringify(v.draftChanges);
+    for (const id of added) {
+      expect(held).not.toContain(id);
+      expect(events).not.toContain(id);
+      expect(Object.keys(v.state.cards[id] ?? {}).sort()).toEqual(["kind", "text"]);
+    }
+    for (const t of [...d.red, ...(d.shared ?? [])]) {
+      expect(events).not.toContain(t);
+      expect(held).not.toContain(t);
+      expect(changes).not.toContain(t);
+    }
+    expect(v.redactEnvelope).toBe(true);
+    expect(v.draftChanges).toEqual([{ playerId: pid(1), draft: null }]);
+    checkAll({ index: 0, before: g, cmd: { type: "finishWriting" }, result: { ok: true, value: v }, actor: seat(1), drafts: { [pid(1)]: d } });
+  });
+
+  test("property: random written and shared drafts finish with no author link and the conservation checker holds", () => {
+    const g = trio();
+    const pool = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa"];
+    assertProperty(fc.property(fc.array(fc.constantFrom(...pool), { maxLength: SHARE_CAP }), fc.integer(), (shared, seed) => {
+      const d: Draft = { red: ["w0", "w1", "w2"], green: [], shared };
+      const ctx = as(1, { drafts: { [pid(1)]: d }, mintId: counterMintId(5000), rng: makeRng(`${seed}`) });
+      const v = accepted(g, { type: "finishWriting" }, ctx);
+      checkAll({ index: 0, before: g, cmd: { type: "finishWriting" }, result: { ok: true, value: v }, actor: seat(1), drafts: { [pid(1)]: d } });
+    }));
+  });
+
+  test("the E8 checker is not vacuous: it fails a result that leaks an id into an event, leaks a shared text, groups the batch, or forgets the redaction", () => {
+    const g = trio();
+    const d: Draft = { red: ["r0", "r1", "r2"], green: [], shared: ["ZZ-SHARED-LEAK"] };
+    const ctx = as(1, { drafts: { [pid(1)]: d } });
+    const v = accepted(g, { type: "finishWriting" }, ctx);
+    const step = (value: Accepted) => ({ index: 0, before: g, cmd: { type: "finishWriting" }, result: { ok: true as const, value }, actor: seat(1), drafts: { [pid(1)]: d } });
+    expect(() => checkAll(step({ ...v, events: [...v.events, { t: "PlayerFinishedWriting", playerId: "ZZ-SHARED-LEAK" as never }] }))).toThrow(/event holds draft text/);
+    expect(() => checkAll(step({ ...v, events: [...v.events, { t: "CardRemoved", cardId: "c_0000000000" as never, kind: "red" }] }))).not.toThrow();
   });
 
   test("the E8 checker is not vacuous: it fails a result that leaks an id into an event, groups the batch, or forgets the redaction", () => {

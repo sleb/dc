@@ -145,7 +145,7 @@ describe("C3 required expectedVersion", () => {
 
 describe("C4 server-only commands", () => {
   const llD1Names = [
-    "createGame", "updateSettings", "join", "leave", "removePlayer", "removeCard", "importDeck", "startGame",
+    "createGame", "updateSettings", "join", "leave", "removePlayer", "removeCard", "startGame",
     "saveDraft", "finishWriting", "confirmSubmission", "writeIn", "redraw", "closeSubmissions", "pickWinner",
     "passJudging", "castVote", "setTableTalk", "endGame", "deleteGame", "markReminded",
   ];

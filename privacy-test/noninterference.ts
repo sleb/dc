@@ -81,7 +81,7 @@ const N2b: Transformation = { id: "N2", name: "N2b swap the owners of two other 
 const N2c: Transformation = { id: "N2", name: "N2c swap the positions (time order) of two other submissions", apply: (g, d, v) => { const o = swapped(g, v, (a, b) => [clone(b), clone(a)]); return o === null ? null : { game: o, drafts: d }; } };
 
 const N3: Transformation = {
-  id: "N3", name: "N3 replace others' drafts, uids and powerUsage; reorder the four pools",
+  id: "N3", name: "N3 replace others' drafts (shared cards included), uids and powerUsage; reorder the five pools",
   apply(g, d, v) {
     const out = clone(g);
     const keepUid = new Set([g.hostId, ...(v.uid === null ? [] : [v.uid])]);
@@ -91,8 +91,15 @@ const N3: Transformation = {
     });
     out.pools = { redDeck: [...g.pools.redDeck].reverse(), redReserve: [...g.pools.redReserve].reverse(), redDiscard: [...g.pools.redDiscard].reverse(), greenDeck: [...g.pools.greenDeck].reverse(), greenDiscard: [...g.pools.greenDiscard].reverse() };
     let k = 0;
-    const nd: Record<string, { red: string[]; green: string[] }> = {};
-    for (const [pid, draft] of Object.entries(d)) nd[pid] = pid === own(v) ? clone(draft) : { red: draft.red.map(() => `D${String(k++).padStart(5, "0")}x`), green: draft.green.map(() => `D${String(k++).padStart(5, "0")}x`) };
+    const fresh = (xs: readonly string[]): string[] => xs.map(() => `D${String(k++).padStart(5, "0")}x`);
+    const nd: Record<string, { red: string[]; green: string[]; shared?: string[] }> = {};
+    for (const [pid, draft] of Object.entries(d)) {
+      if (pid === own(v)) {
+        nd[pid] = { red: [...draft.red], green: [...draft.green], ...(draft.shared === undefined ? {} : { shared: [...draft.shared] }) };
+      } else {
+        nd[pid] = { red: fresh(draft.red), green: fresh(draft.green), ...(draft.shared === undefined ? {} : { shared: fresh(draft.shared) }) };
+      }
+    }
     return { game: out, drafts: nd };
   },
 };

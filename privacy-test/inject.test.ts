@@ -13,12 +13,12 @@ import { created } from "@dc/engine/test-support/project-scenarios";
 import { finished, judging, lobby, submitting } from "./fixtures";
 
 setDefaultTimeout(600_000);
-const SENT = /^[RGP]\d{4}x$/;
+const SENT = /^[RGPS]\d{4}x$/;
 
 describe("H2 sentinels", () => {
   test("fixed width, unique, no one a substring of another, and untouched by Moderation with the profanity filter on and off", () => {
     const all = new Set<string>();
-    for (const kind of ["R", "G", "P"] as const) {
+    for (const kind of ["R", "G", "P", "S"] as const) {
       for (let n = 0; n < 10_000; n++) {
         const s = sentinel(kind, n);
         expect(s).toMatch(SENT);
@@ -31,7 +31,7 @@ describe("H2 sentinels", () => {
         }
       }
     }
-    expect(all.size).toBe(30_000);
+    expect(all.size).toBe(40_000);
     expect(() => sentinel("R", 10_000)).toThrow();
   });
 
@@ -46,7 +46,7 @@ describe("H2 sentinels", () => {
       const publicTexts = new Set([...pack.red, ...pack.green]);
       const texts = Object.values(last.cards).map((c) => c.text).filter((t) => !publicTexts.has(t));
       expect(texts.length).toBeGreaterThan(50);
-      for (const t of texts) expect(t).toMatch(/^[RG]\d{4}x$/);
+      for (const t of texts) expect(t).toMatch(/^[RGS]\d{4}x$/);
       expect(new Set(texts).size).toBe(texts.length);
       for (const id of Object.keys(last.cards)) expect(id).toMatch(/^c_[0-9a-z]{10}$/);
       const pitches = tr.states.flatMap((s) => (s?.round?.submissions ?? []).flatMap((x) => (x.pitch === undefined ? [] : [x.pitch])));

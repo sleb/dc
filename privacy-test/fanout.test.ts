@@ -313,13 +313,16 @@ describe("F9 an unchanged state writes nothing", () => {
 });
 
 describe("D1 the draft region and the region field lists", () => {
-  test("draftRegion returns a fresh draft and the sequence number; null stays null", () => {
-    const d = { red: ["a"], green: ["b"] };
+  test("draftRegion returns a fresh draft copy (shared included), omits empty shared, and the sequence number; null stays null", () => {
+    const d = { red: ["a"], green: ["b"], shared: ["s"] };
     const r = draftRegion(d, 3);
-    expect(r).toStrictEqual({ draftSeq: 3, draft: { red: ["a"], green: ["b"] } });
+    expect(r).toStrictEqual({ draftSeq: 3, draft: { red: ["a"], green: ["b"], shared: ["s"] } });
     r.draft?.red.push("x");
+    r.draft?.shared?.push("y");
     expect(d.red).toEqual(["a"]);
+    expect(d.shared).toEqual(["s"]);
     expect(draftRegion(null, 0)).toStrictEqual({ draftSeq: 0, draft: null });
+    expect(draftRegion({ red: ["a"], green: ["b"], shared: [] }, 4)).toStrictEqual({ draftSeq: 4, draft: { red: ["a"], green: ["b"] } });
   });
   test("the two lists are disjoint and together are exactly the ViewDoc keys", () => {
     expect(VIEW_REGION_FIELDS.filter((f) => (DRAFT_REGION_FIELDS as readonly string[]).includes(f))).toEqual([]);

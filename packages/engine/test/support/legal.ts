@@ -59,14 +59,24 @@ export const enumerators: Record<string, Enumerator> = {
   deleteGame: (g) => [{ actor: { kind: "user", uid: g.hostId }, cmd: { type: "deleteGame" } as Command }],
   // startGame: the host, from a LOBBY of at least three seated players with no imported deck (a new deck is always playable; gameplay.md "Starting a game").
   startGame: (g) => (g.phase === "LOBBY" && g.players.filter((p) => p.status === "writing").length >= 3 && Object.keys(g.cards).length === 0 ? [{ actor: { kind: "user", uid: g.hostId }, cmd: { type: "startGame" } as Command }] : []),
-  // saveDraft: a player who has not finished writing, in WRITING or (a late joiner) in PLAYING: the full target, half of it, and a text-only rewrite of the saved counts.
+  // saveDraft: a player who has not finished writing, in WRITING or (a late joiner) in PLAYING: the full target with shared cards, half of it with one,
+  // a text-only rewrite of the saved counts without `shared` (old clients preserve the stored list), and an empty shared list (clears it).
   saveDraft: (g) => {
     if (g.phase !== "WRITING" && g.phase !== "PLAYING") return [];
     return g.players.filter((p) => p.status === "writing" && p.writeTarget !== null).flatMap((p) => {
       const t = p.writeTarget ?? { red: 0, green: 0 };
-      const draft = (red: number, green: number, tag: string) => ({ red: Array.from({ length: red }, (_, k) => `${p.id} red ${k} ${tag}`), green: Array.from({ length: green }, (_, k) => `${p.id} green ${k} ${tag}`) });
-      return [draft(t.red, t.green, "full"), draft(Math.floor(t.red / 2), Math.floor(t.green / 2), "half"), draft(p.writeProgress.red, p.writeProgress.green, "edit")]
-        .map((d) => ({ actor: { kind: "user", uid: p.uid } as Actor, cmd: { type: "saveDraft", ...d } as Command }));
+      const draft = (red: number, green: number, tag: string, shared?: string[]) => ({
+        red: Array.from({ length: red }, (_, k) => `${p.id} red ${k} ${tag}`),
+        green: Array.from({ length: green }, (_, k) => `${p.id} green ${k} ${tag}`),
+        ...(shared === undefined ? {} : { shared }),
+      });
+      const sharedTexts = (tag: string, n: number): string[] => Array.from({ length: n }, (_, k) => `${p.id} shared ${k} ${tag}`);
+      return [
+        draft(t.red, t.green, "full", sharedTexts("full", 2)),
+        draft(Math.floor(t.red / 2), Math.floor(t.green / 2), "half", sharedTexts("half", 1)),
+        draft(p.writeProgress.red, p.writeProgress.green, "edit"),
+        draft(p.writeProgress.red, p.writeProgress.green, "clear", []),
+      ].map((d) => ({ actor: { kind: "user", uid: p.uid } as Actor, cmd: { type: "saveDraft", ...d } as Command }));
     });
   },
   // finishWriting: a writer whose saved draft holds exactly the target counts (the draft map is the Store's drafts documents).
@@ -138,7 +148,6 @@ const MINIMAL: Record<Command["type"], Record<string, unknown>> = {
   leave: {},
   removePlayer: { playerId: pid(9) },
   removeCard: { cardId: cid(9999) },
-  importDeck: { red: [], green: [] },
   startGame: {},
   saveDraft: { red: [], green: [] },
   finishWriting: {},

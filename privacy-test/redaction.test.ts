@@ -395,9 +395,9 @@ describe("RD7 pause: the computed reason (#129)", () => {
 // #132 P1: per-player writing progress is counts only. Every seat has a non-empty saved draft; no seat's doc, the spectator's or the
 // unseated host's carries another player's draft text, and every players[].progress holds numbers and nothing else.
 describe("RD8 writing progress carries counts, never draft text (#132)", () => {
-  const drafts = (g: Game): GameDrafts => Object.fromEntries(g.players.map((p, i) => [p.id, { red: [`DRAFTRED-${i}-a`, `DRAFTRED-${i}-b`], green: [`DRAFTGRN-${i}`] }]));
+  const drafts = (g: Game): GameDrafts => Object.fromEntries(g.players.map((p, i) => [p.id, { red: [`DRAFTRED-${i}-a`, `DRAFTRED-${i}-b`], green: [`DRAFTGRN-${i}`], shared: [`DRAFTSHARED-${i}`] }]));
   const numbersOnly = (v: unknown): boolean => (v !== null && typeof v === "object" ? Object.values(v).every(numbersOnly) : typeof v === "number");
-  test("WRITING with a draft on every seat: the oracle's drafts detector and a direct scan find no other player's draft text; progress is numbers only", () => {
+  test("WRITING with a draft on every seat: the oracle's drafts detector and a direct scan find no other player's draft text (shared included); progress is numbers only", () => {
     for (const g of [writing(), unseatHost(writing()), lateJoiner()]) {
       const d = drafts(g);
       let withProgress = 0;
@@ -406,7 +406,7 @@ describe("RD8 writing progress carries counts, never draft text (#132)", () => {
         expect(checkDoc(g, d, t.viewer, doc), t.docId).toEqual([]);
         const own = t.viewer.kind === "player" ? t.viewer.playerId : null;
         const json = JSON.stringify(doc);
-        for (const [id, x] of Object.entries(d)) if (id !== own) for (const text of [...x.red, ...x.green]) expect(json, `${t.docId} has ${text}`).not.toContain(text);
+        for (const [id, x] of Object.entries(d)) if (id !== own) for (const text of [...x.red, ...x.green, ...(x.shared ?? [])]) expect(json, `${t.docId} has ${text}`).not.toContain(text);
         const view = doc.view as Live | null;
         if (view === null || view.kind !== "live") continue;
         for (const p of view.players) {
@@ -427,6 +427,8 @@ describe("RD8 writing progress carries counts, never draft text (#132)", () => {
     const planted = { ...doc, view: { ...doc.view, players: doc.view.players.map((p, i) => (i === 0 ? { ...p, progress: { ...p.progress, note: "DRAFTRED-0-a" } } : p)) } };
     expect(checkDoc(g, d, viewer, planted).map((f) => f.detector)).toContain("drafts");
     expect(JSON.stringify(planted)).toContain("DRAFTRED-0-a");
+    const plantedShared = { ...doc, view: { ...doc.view, players: doc.view.players.map((p, i) => (i === 0 ? { ...p, progress: { ...p.progress, note: "DRAFTSHARED-0" } } : p)) } };
+    expect(checkDoc(g, d, viewer, plantedShared).map((f) => f.detector)).toContain("drafts");
   });
   test("a departed viewer's doc has no players and no draft text", () => {
     const g = writing();

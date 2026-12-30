@@ -170,25 +170,25 @@ describe("EV1 exact ordered events per registered command (LLD 1 section 7.2), i
 describe("EV2 the catalog equals LLD 1 section 11; deferred tags have no emitter", () => {
   // Exhaustive by type: a tag added to or dropped from `DomainEvent` is a compile error here until section 11 and this list agree.
   const CATALOG: Record<DomainEvent["t"], true> = {
-    GameCreated: true, SettingsUpdated: true, PlayerJoined: true, PlayerLeft: true, PlayerRemoved: true, DeckImported: true, WritingStarted: true, PlayerFinishedWriting: true,
+    GameCreated: true, SettingsUpdated: true, PlayerJoined: true, PlayerLeft: true, PlayerRemoved: true, WritingStarted: true, PlayerFinishedWriting: true,
     PlayStarted: true, PlayerActivated: true, RoundOpened: true, SubmissionConfirmed: true, HandRedrawn: true, SubmissionsClosed: true, JudgeChanged: true, RoundVoided: true,
     WinnerPicked: true, VoteCast: true, CardRemoved: true, GameFinished: true, GameEnded: true, GameDeleted: true, PausedChanged: true,
   };
-  const DEFERRED = ["DeckImported", "HandRedrawn", "VoteCast"];
+  const DEFERRED = ["HandRedrawn", "VoteCast"];
   const src = (): string => [...new Glob("**/*.ts").scanSync(join(import.meta.dir, "../src"))].filter((f) => !f.endsWith(".test.ts"))
     .filter((f) => f !== "types.ts").map((f) => readFileSync(join(import.meta.dir, "../src", f), "utf8")).join("\n");
 
-  test("the tags in src/types.ts are exactly the 23 of section 11", () => {
+  test("the tags in src/types.ts are exactly the 22 of section 11", () => {
     const types = readFileSync(join(import.meta.dir, "../src/types.ts"), "utf8");
     const declared = [...types.matchAll(/\{ t: "(\w+)"/g)].map((m) => m[1]).sort();
     expect(declared).toStrictEqual(Object.keys(CATALOG).sort());
-    expect(declared).toHaveLength(23);
+    expect(declared).toHaveLength(22);
     const lld = readFileSync(join(import.meta.dir, "../../../docs/lld/01-game-engine.md"), "utf8");
     const section = lld.slice(lld.indexOf("## 11. Domain events"), lld.indexOf("### 11.1"));
     expect([...section.matchAll(/\{ t: "(\w+)"/g)].map((m) => m[1]).sort()).toStrictEqual(declared);
   });
 
-  test("DeckImported (M10), HandRedrawn and VoteCast (M8) are in the union but nothing emits them yet; GameDeleted is emitted since #36", () => {
+  test("HandRedrawn and VoteCast (M8) are in the union but nothing emits them yet; GameDeleted is emitted since #36", () => {
     const code = src();
     for (const t of DEFERRED) expect(code).not.toContain(`t: "${t}"`);
     for (const t of Object.keys(CATALOG).filter((k) => !DEFERRED.includes(k))) expect(code).toContain(`t: "${t}"`);
@@ -257,7 +257,6 @@ const SHAPE: Record<DomainEvent["t"], Record<string, Kind>> = {
   PlayerJoined: { playerId: "pid" },
   PlayerLeft: { playerId: "pid" },
   PlayerRemoved: { playerId: "pid" },
-  DeckImported: { red: "count", green: "count" },
   WritingStarted: { target: "count", writeCounts: "counts" },
   PlayerFinishedWriting: { playerId: "pid" },
   PlayStarted: { playerIds: "pids", firstJudgeId: "pid" },

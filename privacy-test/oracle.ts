@@ -61,7 +61,7 @@ export function allowedFor(g: Game, drafts: GameDrafts, viewer: OracleViewer): A
       const mine = r?.submissions.find((s) => s.playerId === me.id);
       if (mine !== undefined) { a.ids.add(mine.cardId); if (mine.pitch !== undefined) a.pitches.add(mine.pitch); }
       const d = drafts[me.id];
-      if (d !== undefined) for (const t of [...d.red, ...d.green]) a.texts.add(t);
+      if (d !== undefined) for (const t of [...d.red, ...d.green, ...(d.shared ?? [])]) a.texts.add(t);
     }
   }
   if (r !== null) {
@@ -89,7 +89,7 @@ export function forbiddenFor(g: Game, drafts: GameDrafts, viewer: OracleViewer):
   }
   for (const s of g.round?.submissions ?? []) if (s.pitch !== undefined && s.pitch !== "" && !visible.has(s.pitch)) f.pitches.add(s.pitch);
   const own = viewer.kind === "player" ? viewer.playerId : null;
-  for (const [pid, d] of Object.entries(drafts)) if (pid !== own) for (const t of [...d.red, ...d.green]) if (t !== "" && !a.texts.has(t)) f.draftTexts.add(t);
+  for (const [pid, d] of Object.entries(drafts)) if (pid !== own) for (const t of [...d.red, ...d.green, ...(d.shared ?? [])]) if (t !== "" && !a.texts.has(t)) f.draftTexts.add(t);
   return f;
 }
 
@@ -137,8 +137,8 @@ function scanKeys(doc: unknown, out: Finding[], o: { podiumVotes?: boolean; inte
  * A forbidden value that is not token-shaped is still searched by `includes`, so the mode never weakens a check, it only avoids 500 substring scans per doc.
  */
 export type ScanMode = "includes" | "tokens";
-const TOKEN = /c_[0-9a-z]{10}|[RGPD][0-9]{4}x/g;
-const TOKEN_SHAPE = /^(?:c_[0-9a-z]{10}|[RGPD][0-9]{4}x)$/;
+const TOKEN = /c_[0-9a-z]{10}|[RGPDS][0-9]{4}x/g;
+const TOKEN_SHAPE = /^(?:c_[0-9a-z]{10}|[RGPDS][0-9]{4}x)$/;
 
 /** Every string value and object key in the doc, for the prefix-overlap check. */
 function docStrings(value: unknown): string[] {
@@ -193,6 +193,13 @@ function coOccurrence(doc: unknown, pending: ReadonlySet<string>, players: Reado
   });
 }
 
+/** The stored draft shape (LLD 8 section 5.1): red, green and the cleaned shared list only when non-empty. */
+const storedDraft = (d: { red: string[]; green: string[]; shared?: string[] }): Record<string, unknown> => ({
+  red: d.red,
+  green: d.green,
+  ...(d.shared !== undefined && d.shared.length > 0 ? { shared: d.shared } : {}),
+});
+
 /** What the viewer's own `you` block and draft region must say, from the aggregate. */
 function ownValues(g: Game, drafts: GameDrafts, viewer: OracleViewer, doc: Record<string, unknown>, out: Finding[]): void {
   const view = (doc.view ?? null) as Record<string, unknown> | null;
@@ -202,8 +209,9 @@ function ownValues(g: Game, drafts: GameDrafts, viewer: OracleViewer, doc: Recor
   }
   const me = g.players.find((p) => p.id === viewer.playerId);
   if (me === undefined) return;
-  const own = drafts[me.id] ?? null;
-  if (Object.hasOwn(doc, "draft") && !same(doc.draft, own)) out.push({ detector: "othersData", path: "draft", detail: "the draft region is not the viewer's own draft" });
+  const own = drafts[me.id];
+  const expected = own === undefined ? null : storedDraft(own);
+  if (Object.hasOwn(doc, "draft") && !same(doc.draft, expected)) out.push({ detector: "othersData", path: "draft", detail: "the draft region is not the viewer's own draft" });
   const you = (view?.you ?? null) as Record<string, unknown> | null;
   if (you === null) return;
   if (you.playerId !== me.id) out.push({ detector: "othersData", path: "view.you.playerId", detail: "a you block of another player" });
@@ -297,7 +305,7 @@ export function checkRoundDoc(g: Game, record: RoundRecord, doc: RoundDoc, draft
     scanStrings(doc, json, texts, "cards", "a card text of another round or a zone", out, mode, found, visible);
     scanStrings(doc, json, pitches, "cards", "a pitch of an open round", out, mode, found, visible);
   }
-  if (on("drafts")) scanStrings(doc, json, Object.values(drafts).flatMap((x) => [...x.red, ...x.green]), "drafts", "a draft text", out, mode, found);
+  if (on("drafts")) scanStrings(doc, json, Object.values(drafts).flatMap((x) => [...x.red, ...x.green, ...(x.shared ?? [])]), "drafts", "a draft text", out, mode, found);
   if (on("identity")) scanStrings(doc, json, [g.hostId, ...g.players.map((p) => p.uid), "seat:", "#k=", "token", "secret", ...g.votes.map((v) => v.voter)], "identity", "an identity string", out);
   if (on("internals", "othersData", "writeInMarker")) scanKeys(doc, out, { internal: INTERNAL_KEYS, own: [...OWN_KEYS, "draft", "draftSeq", "you"], markers: true, whitelist: new Set(), ownAt: () => false });
   if (on("ownership")) {
