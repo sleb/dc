@@ -226,7 +226,8 @@ describe("V7 claim callables", () => {
     expect(ok(contracts.ClaimCardsRequestSchema, req({ adds: adds(1, arr(contracts.MAX_HELD_CARDS)) }))).toBe(true);
     expect(ok(contracts.ClaimCardsRequestSchema, req({ adds: adds(1, arr(contracts.MAX_HELD_CARDS + 1)) }))).toBe(false);
     expect(ok(contracts.ClaimCardsRequestSchema, req({ adds: adds(1, [text(contracts.WIRE_TEXT_MAX + 1)]) }))).toBe(false);
-    expect(ok(contracts.ClaimCardsRequestSchema, req({ adds: [{ deckId, cards: [], extra: 1 }] }))).toBe(false);
+    const parsed = contracts.ClaimCardsRequestSchema.parse(req({ adds: [{ deckId, cards: [], extra: 1 }] }));
+    expect(parsed.adds[0]).toEqual({ deckId, cards: [] }); // request rows are non-strict z.object: unknown keys strip
     expect(ok(contracts.ClaimCardsRequestSchema, req({ adds: [{ deckId: "short", cards: [] }] }))).toBe(false);
     expect(ok(contracts.ClaimCardsRequestSchema, req({ adds: "nope" }))).toBe(false);
     expect(ok(contracts.ClaimCardsRequestSchema, { v: 1, ticket })).toBe(false);

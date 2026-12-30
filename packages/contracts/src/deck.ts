@@ -88,7 +88,7 @@ export type PreviewClaimRequest = z.infer<typeof PreviewClaimRequestSchema>;
 export type PreviewClaimResponse = z.infer<typeof PreviewClaimResponseSchema>;
 
 // claimCards {v, ticket, adds:[{deckId, cards}]} -> {ok:true, sv} | Rejection.
-export const ClaimCardsAddSchema = z.strictObject({
+export const ClaimCardsAddSchema = z.object({
   deckId: DeckIdSchema,
   cards: Cards.max(MAX_HELD_CARDS),
 });
