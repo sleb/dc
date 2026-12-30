@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { GameIdSchema, PlayerIdSchema, ROOM_CODE_RE } from "./ids";
 import { CommandEnvelopeSchema } from "./commands";
+import { DeckIdSchema, EditDeckRequestSchema, EditDeckResponseSchema, SaveCardRequestSchema, SaveCardResponseSchema } from "./deck";
 import { RejectionSchema } from "./errors";
 import {
   CreateGameRequestSchema,
@@ -61,8 +62,8 @@ export type CommandResponseLoose =
   | { ok: false; reason: string; version: number; detail?: string | undefined; retryAfterMs?: number | undefined; sv: number };
 
 // The same rule for the other callables the web's screens and session call (LLD 7 section 5.1; #48): added fields pass and
-// `reason`, `detail` and `phase` are any string; ids and numbers stay exact. #51 added the host console's two callables.
-// Not in `CALLABLES`, like the pair above.
+// `reason`, `detail` and `phase` are any string; ids and numbers stay exact. #51 added the host console's two callables;
+// #265 added the two deck callables (`saveCard`, `editDeck`) ahead of their web screens. Not in `CALLABLES`, like the pair above.
 const success = <S extends z.ZodRawShape>(shape: S) => z.looseObject({ ok: z.literal(true), ...shape, sv: NonNegInt });
 const loose = <S extends z.ZodRawShape>(shape: S) => z.union([success(shape), LooseRejectionSchema]);
 const Seat = { playerId: PlayerIdSchema, customToken: z.string().min(1) };
@@ -79,14 +80,17 @@ export const LOOSE_RESPONSES = {
   signOutEverywhere: loose({}),
   reissueRejoinLink: loose({ rejoinUrl: z.string().min(1) }),
   deleteGame: loose({ deleting: z.literal(true) }),
+  saveCard: loose({}),
+  editDeck: loose({ deckId: DeckIdSchema.optional() }),
 } as const;
 
 /**
  * One request/response pair per callable (LLD 5 section 3.3), and the single source the typed web client will generate
- * from. All eleven v1 rows are here: `command` (#40), the four host pairs (#41), `joinGame`/`lobbyInfo` (#42) and the
- * four identity pairs (#43). `packages/contracts/compat/v{CONTRACT_V}.json` is the frozen JSON Schema of every pair,
- * compared on every PR by `bun run test:compat` under the additive rules of LLD 5 section 2.6; `bun run
- * contracts:snapshot` regenerates it. The push pair (`registerPush`/`unregisterPush`) stays in M7.
+ * from. All thirteen shipped rows are here: `command` (#40), the four host pairs (#41), `joinGame`/`lobbyInfo` (#42),
+ * the four identity pairs (#43) and the two deck callables (#265). The three claim pairs stay standalone in `deck.ts`
+ * until 10.5. `packages/contracts/compat/v{CONTRACT_V}.json` is the frozen JSON Schema of every pair, compared on every
+ * PR by `bun run test:compat` under the additive rules of LLD 5 section 2.6; `bun run contracts:snapshot` regenerates
+ * it. The push pair (`registerPush`/`unregisterPush`) stays in M7.
  */
 export const CALLABLES = {
   command: { req: CommandEnvelopeSchema, res: CommandResponseSchema },
@@ -100,4 +104,6 @@ export const CALLABLES = {
   spectate: { req: SpectateRequestSchema, res: SpectateResponseSchema },
   reissueRejoinLink: { req: ReissueRejoinLinkRequestSchema, res: ReissueRejoinLinkResponseSchema },
   deleteGame: { req: DeleteGameRequestSchema, res: DeleteGameResponseSchema },
+  saveCard: { req: SaveCardRequestSchema, res: SaveCardResponseSchema },
+  editDeck: { req: EditDeckRequestSchema, res: EditDeckResponseSchema },
 } as const;

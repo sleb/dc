@@ -1,1 +1,1 @@
-["beforeEmailSent", "command", "createGame", "deleteGame", "deletionRunner", "hostProfile", "identityOutbox", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "signOutEverywhere", "spectate"]
+["beforeEmailSent", "command", "createGame", "deleteGame", "deletionRunner", "editDeck", "hostProfile", "identityOutbox", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "saveCard", "signOutEverywhere", "spectate"]
