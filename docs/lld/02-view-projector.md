@@ -45,7 +45,7 @@ export const DRAFT_REGION_FIELDS: readonly [...];
 
 `project`/`projectFeed` are LLD 1 §2.1 re-exports; vs HLD 3.6, `project` unchanged, `projectFeed` takes records not `(game, viewer)` (3.1, 7). Imports in `project/`: LLD 1 types, `selectors.ts`, `@dc/contracts`. Lint (extends LLD 0 P5) on `project/**` (tested `lint-test/lint-policy.test.ts` L8):
 
-- `handOf`/`ownSubmission` only by `you.ts`; `submittedBy` (PJ6), `submissionOwner`, `exportPools` by no file (PJ4).
+- `handOf`/`ownSubmission` only by `you.ts`; `submittedBy` (PJ6), `submissionOwner` by no file (PJ4).
 - Only allowed object spread: `...base` (shared part from named fields); views built field by field. Syntactic rule (`Object.assign`/`structuredClone` bypass); strict schema (PJ2) + review backstop.
 - Base `CLOCK_AND_ENTROPY`/import rules re-spread in `project/**` (later flat-config block replaces options).
 
@@ -267,14 +267,14 @@ Legend: **Y** visible; **own** viewer's own only; **-** omitted; **host** only i
 | `you.roomCode` | own | own | own | - | - | - | not in spectator doc (R2) |
 | `you.turn`, `isJudge`, `isHost`, `score`, `status`, `playerId` | own | own | own | - | - | - | |
 | `host` (`roomCode`, `playability`, `writeCountsOverride`) | - | - | host | host | - | - | every phase incl. ENDED, seated/unseated (`HostView.host` required); pool sizes/thresholds only, no identities |
-| `draft` region (`ViewDoc.draft`) | own | own | own | - | - | - | WRITING, or PLAYING for late joiner `writing`; cleared (`null`) by `finishWriting`, eviction |
+| `draft` region (`ViewDoc.draft`) | own | own | own | - | - | - | WRITING, or PLAYING for late joiner `writing`; carries the viewer's own red, green and optional `shared` list (`Draft.shared?`, omitted when empty); cleared (`null`) by `finishWriting`, eviction |
 
 ### 5.3 What each phase contains
 
 | Phase | What the views carry |
 |---|---|
 | LOBBY | Players/statuses, effective target preview, settings, host panel (playability). No `round`, no hands, `you.turn = lobby`. Every seat `writing` but `writeTarget`/`cardsLeft` null until `startGame` |
-| WRITING | `cardsLeft`/`progress` per writer, `waitingOn` = unfinished writers, own `draft`. Others' drafts/pools absent (V4, E8). After `finishWriting` only `ready`; own cards not shown back |
+| WRITING | `cardsLeft`/`progress` per writer, `waitingOn` = unfinished writers, own `draft` (including any shared cards). Others' drafts (red, green and shared)/pools absent (V4, E8). After `finishWriting` only `ready`; own cards not shown back |
 | PLAYING / SUBMITTING | Green card, `expected`, `submittedBy`, own hand + `yourSubmission`. No others' submission texts; no owner/card pairing |
 | PLAYING / JUDGING | `reveal[]` for all in `revealOrder`, `submittedBy`, own hand. No owners (E9) |
 | PLAYING and `paused` | Underlying data + `paused: true`, `pause`; `you.turn = paused` for active players; hands visible. `round.judgeId` may be `null` (judge evicted, LLD 1 8.3): `isJudge` false for all, `turn` `paused`. Paused JUDGING may have empty reveal (`removeCard`, LLD 1 8.2, 8.6), voided on recovery; resume assigns judge (`JudgeChanged{from: null, reason: "resumed"}`) |
@@ -412,14 +412,14 @@ Hazard: stale stored doc after projector deploy. Guards:
 
 ### 8.3 Size budget
 
-Worst case 10 players: ~8 KiB reveal (9 cards + 140-char pitches, ~220 chars/card pair, ≤4 UTF-8 bytes/char), 3 KiB hand, 2 KiB `players` (ten seated; departed ~100 bytes), `myVotes` ~40 bytes/voted round (500 rounds = 20 KiB), `awards` <1 KiB. Typical 3–10 KiB; budget 64 KiB (PJ14); draft region <4 KiB (≤10 red + 8 green texts of 80 code points). `privacy-test/maximal.ts`: 10-player JUDGING (9 reveal cards of 80 four-byte code points, 140-code-point pitches, 24-code-point names, 7-card hands) + FINISHED host with 1500 votes; every doc + worst-case draft ≤64 KiB (`fanout-golden.test.ts`). 512 KiB cap tested at exactly 512 KiB (pass), one byte over (throw), inflated projector via `fanOut`.
+Worst case 10 players: ~8 KiB reveal (9 cards + 140-char pitches, ~220 chars/card pair, ≤4 UTF-8 bytes/char), 3 KiB hand, 2 KiB `players` (ten seated; departed ~100 bytes), `myVotes` ~40 bytes/voted round (500 rounds = 20 KiB), `awards` <1 KiB. Typical 3–10 KiB; budget 64 KiB (PJ14); draft region ≤10 red + 8 green + `SHARE_CAP` (10) shared texts of 80 code points, included in the worst-case draft of `privacy-test/size.test.ts` (S2). `privacy-test/maximal.ts`: 10-player JUDGING (9 reveal cards of 80 four-byte code points, 140-code-point pitches, 24-code-point names, 7-card hands) + FINISHED host with 1500 votes; every doc + worst-case draft (shared cards included) ≤64 KiB (`fanout-golden.test.ts`/`size.test.ts`). 512 KiB cap tested at exactly 512 KiB (pass), one byte over (throw), inflated projector via `fanOut`.
 
 ### 8.4 `version`, drafts and staleness
 
 - V6 = `view.version` + `ViewDoc.viewsRev` (PJ10, K-F). Client keeps highest view per doc ordered lexicographically by `(version, viewsRev)`, applying snapshot only if pair ≥ held. Equal = identical; lower = older (including older-projector at same `version`), discarded for rebuilt one. Command response carries only `version`, applied if ≥ held; a stale same-version snapshot arriving after it is followed by the rebuilt snapshot from the same transaction, so doc converges.
 - Skip-unchanged can lag doc `version` behind aggregate: it is the version when that viewer's content last changed, not latest commit. Safe both ways: response at v10 identical to stored v8 makes later v8 snapshot harmless (ignored, equal); real change has higher version. Client never infers "behind" from `view.version < aggregate version` on own doc; its command response `version` is freshness signal.
 - **Draft region.** Draft save changes only `draft`/`draftSeq`, never bumps aggregate (LLD 1 4.1). Store keeps `seq` in draft doc (read in transaction), increments per save, writes `draftSeq`; clients order draft by `draftSeq`, view by `(version, viewsRev)`.
-- **Disjoint writes.** `set(..., {mergeFields: [...]})`: fan-out `["schema","viewsRev","gameId","enabled","version","generatedAt","view"]` (draft fields untouched; another player's `finishWriting` can't wipe your draft); draft save `["draftSeq","draft"]`; `finishWriting` both (`clearDraft`). Top-level replacement removes old keys inside `view`. LLD 3 owns code; this LLD owns split. `VIEW_REGION_FIELDS`/`DRAFT_REGION_FIELDS` exported from Engine; test proves disjoint and union = `ViewDocSchema` keys; `ViewWrite.doc` omits draft at compile time. `draftRegion(draft, seq)` returns `{draftSeq, draft}` with fresh draft copy.
+- **Disjoint writes.** `set(..., {mergeFields: [...]})`: fan-out `["schema","viewsRev","gameId","enabled","version","generatedAt","view"]` (draft fields untouched; another player's `finishWriting` can't wipe your draft); draft save `["draftSeq","draft"]`; `finishWriting` both (`clearDraft`). Top-level replacement removes old keys inside `view`. LLD 3 owns code; this LLD owns split. `VIEW_REGION_FIELDS`/`DRAFT_REGION_FIELDS` exported from Engine; test proves disjoint and union = `ViewDocSchema` keys; `ViewWrite.doc` omits draft at compile time. `draftRegion(draft, seq)` returns `{draftSeq, draft}` with fresh copies of red, green and `shared` (an empty or absent `shared` is omitted). Draft saves merge the actor's region; `finishWriting` and eviction clear it to `null`.
 
 ### 8.5 Command response `view` (HLD 4.2)
 
@@ -476,7 +476,7 @@ interface ProjectorUnderTest {                 // real module or leaky mutant
 function runAnonymitySuite(impl: ProjectorUnderTest, o: { numRuns: number; seed?: number }): void;   // throws on first violation
 ```
 
-Scenarios: legal moves weighted to churn/progress, variants/spectators random, 3–10 players, `steps` ≤ 400; sentinels `R0007x`/`G0012q`/`NAME03`; real hand ids (`c_`+10). `runAnonymitySuite(impl, {numRuns, seed, detectors?, coverage?, weaken?})`; test impl adds draft maps/resolved state (ignored by real, E8) and `roundDocs` (M-resolve overrides). 24 detectors: `cards drafts ownership identity internals strictParse othersData writeInMarker` (oracle); `order time subset terminal size versioning stability determinism` (cross-viewer/step); `roundDocs keyOrder`; `N1`–`N6`. Traces: `progressDriver`/churned `membershipDriver`, ~1/9 junk commands, `inject.ts` (sentinels + LLD 1 §3 shapes; not fed back except H4 tests), ending with game. Privacy gate (`bun run test:privacy`, also `bun run test`): real projector, 40 fixed-seed (30 misses `FINISHED/unseatedHost`), H3 coverage: all `cells.ts` (phase, audience); reveal order ≠ submission order; submission time ≠ `joinOrder`; eviction; `passJudging`/`removeCard` in JUDGING; spectators/pitch toggle; paused; FINISHED votes; injected write-ins/redraws/votes; 3 and 9/10 players; N1–N6. `FC_SEED` arm optional (`FC_NUM_RUNS` overrides 40; nightly 2000; M9 9.5 release); cached scenarios deep-frozen; weakened generator fails (`weaken`).
+Scenarios: legal moves weighted to churn/progress, variants/spectators random, 3–10 players, `steps` ≤ 400; sentinels `R0007x`/`G0012q`/`S0003x` (shared card)/`NAME03`; real hand ids (`c_`+10). `runAnonymitySuite(impl, {numRuns, seed, detectors?, coverage?, weaken?})`; test impl adds draft maps/resolved state (ignored by real, E8) and `roundDocs` (M-resolve overrides). 24 detectors: `cards drafts ownership identity internals strictParse othersData writeInMarker` (oracle); `order time subset terminal size versioning stability determinism` (cross-viewer/step); `roundDocs keyOrder`; `N1`–`N6`. Traces: `progressDriver`/churned `membershipDriver`, ~1/9 junk commands, `inject.ts` (sentinels + LLD 1 §3 shapes; not fed back except H4 tests), ending with game. Privacy gate (`bun run test:privacy`, also `bun run test`): real projector, 40 fixed-seed (30 misses `FINISHED/unseatedHost`), H3 coverage: all `cells.ts` (phase, audience); reveal order ≠ submission order; submission time ≠ `joinOrder`; eviction; `passJudging`/`removeCard` in JUDGING; spectators/pitch toggle; paused; FINISHED votes; injected write-ins/redraws/votes; shared drafts (`sharedDrafts` counter; `saveDraft` shared lists through the legal enumerator and sentinel driver); 3 and 9/10 players; N1–N6. `FC_SEED` arm optional (`FC_NUM_RUNS` overrides 40; nightly 2000; M9 9.5 release); cached scenarios deep-frozen; weakened generator fails (`weaken`).
 
 ### 11.2 The forbidden-values oracle
 
@@ -484,8 +484,8 @@ For each `t` in `viewersOf(after)`, build stored doc (`view` + own `draft`) JSON
 
 | Class | Forbidden values for viewer `t` | Check |
 |---|---|---|
-| Cards | every `cards` registry id/text **except** `allowed(t)` = own hand, own submission, current green card, reveal list (JUDGING), podium card ids (id only), own draft texts | `json.includes(x)` fails step (PJ3) |
-| Drafts | every draft text of every other player, including finished | substring |
+| Cards | every `cards` registry id/text **except** `allowed(t)` = own hand, own submission, current green card, reveal list (JUDGING), podium card ids (id only), own draft texts (red, green and shared) | `json.includes(x)` fails step (PJ3) |
+| Drafts | every draft text of every other player (red, green and shared), including finished | substring |
 | Pending ownership | pending `cardId`s only at whitelisted paths (PJ4); no object holds pending `cardId` + `playerId` | path whitelist + co-occurrence walk |
 | Identity | every `players[].uid`, `hostId`, strings with `seat:`/`#k=`/`token`/`secret`; `roomCode` for audiences without it | substring (PJ7) |
 | Internals | keys `uid`, `hostId`, `seed`, `episode`, `waitingSince`, `reminderDueAt`, `changedAtVersion`, `openedAt`, `submissions`, `revealOrder`, `pools`, `cards`, `scorePile` anywhere | key walk (also strict schema) |
@@ -495,7 +495,7 @@ For each `t` in `viewersOf(after)`, build stored doc (`view` + own `draft`) JSON
 
 Cross-viewer per step: PJ6 (`reveal` = `revealOrder` projection for non-departed), PJ8 (spectator subset of every player and unseated host), PJ9 (minimal tombstones), PJ10 (`(version, viewsRev)` non-decreasing; draft-only keeps version, `draftSeq` +1), PJ14 (size). Cross-step: surviving reveal order unchanged in JUDGING (E10). Write-in indistinguishability (K-A, LLD 1 E8): other viewer `u` JSON and every `RoundDoc` unchanged when non-`u` write-in becomes a hand card with same id/text (non-interference (6)).
 
-`oracle.ts` (`@dc/contracts` + Engine types only, O4): `allowedFor` (O1), `forbiddenFor`, `checkDoc`/`checkRoundDoc` (optional `detectors`, O5). Beyond table: own vote ids (`myVotes`) allowed id-only (text forbidden); `myVotes.<round>` third pending-id path (own votes only); identity also forbids `roomCode` for non-host spectator/departed; `RoundDoc` scanned no-whitelist for other rounds/zones, pitches, drafts, votes/uids, internal/own/marker keys; values visible in one role never forbidden in another (control `oracle.test.ts`). Prefix-safe scans (`onlyInsideAllowed`); residual: hidden text strictly prefixing allowed value unflagged alone (non-interference/mutation cover). Unknown shape: `ViewDocSchema.safeParse` injected + sample; every `fanOut` write via `assertViewDoc` (A4). PJ8 chain spectator subset of seated viewers + unseated host (no comparable unseated-host-in-seated-host state; host panel oracle-checked). PJ10 `draftSeq` not asserted (Store owns counter; M3).
+`oracle.ts` (`@dc/contracts` + Engine types only, O4): `allowedFor` (O1), `forbiddenFor`, `checkDoc`/`checkRoundDoc` (optional `detectors`, O5); the viewer's own draft region is checked against the stored draft shape (red, green, `shared` only when non-empty) and shared card texts count as draft texts of their owner. Beyond table: own vote ids (`myVotes`) allowed id-only (text forbidden); `myVotes.<round>` third pending-id path (own votes only); identity also forbids `roomCode` for non-host spectator/departed; `RoundDoc` scanned no-whitelist for other rounds/zones, pitches, drafts, votes/uids, internal/own/marker keys; values visible in one role never forbidden in another (control `oracle.test.ts`). Prefix-safe scans (`onlyInsideAllowed`); residual: hidden text strictly prefixing allowed value unflagged alone (non-interference/mutation cover). Unknown shape: `ViewDocSchema.safeParse` injected + sample; every `fanOut` write via `assertViewDoc` (A4). PJ8 chain spectator subset of seated viewers + unseated host (no comparable unseated-host-in-seated-host state; host panel oracle-checked). PJ10 `draftSeq` not asserted (Store owns counter; M3).
 
 ### 11.3 Non-interference test (the strong form)
 
@@ -503,7 +503,7 @@ Oracles prove secrets absent; this proves view depends only on what `t` may know
 
 1. Re-mint ids/re-draw texts of cards outside `allowed(t)` consistently.
 2. Swap two non-`t` pending submissions separately: cards (id, pitch, write-in marker), owners, positions. Position-ordered owner swap doesn't move cards (reveal-in-submission-order survives); card swap doesn't move players (submittedBy-in-time-order survives).
-3. Replace others' draft texts, others' `uid`s (not `t`'s/host's — `isHost` visible), flip their `powerUsage`, reverse five pools.
+3. Replace others' draft texts (red, green and shared), others' `uid`s (not `t`'s/host's — `isHost` visible), flip their `powerUsage`, reverse five pools.
 4. Change `createdAt`, `openedAt`, `waitingSince`, `reminderDueAt`, `episode`, `episodeGen`, `changedAtVersion`, `totalJoins`; never `hostId` (drives `isHost`).
 5. Other players'/spectators' votes: before FINISHED/ENDED nothing moves (tallies hidden); after, tallies public (`awards`), voters hidden — re-label others, nothing moves; never touch `t`'s `myVotes`.
 6. Toggle non-`t` pending/resolved write-in to/from hand-card submission (same id/text; clear owner `powerUsage.writeIn`), also on `RoundDoc`s (K-A).
@@ -566,9 +566,9 @@ type _d = Expect<Equal<LiveViewBase["phase"], Game["phase"]>>;
 |---|---|
 | PJ1, PJ15 | Scenario replay byte-identical/step; deepFreeze; key order = schema order. `determinism` detector (replay every 8th run, frozen copy every 3rd, identical digest, A5); `keyorder.ts`/`keyOrder` all `fanOut` docs + `RoundDoc`s; M-keyorder |
 | PJ2 | Strict parse all docs; hard-cap fixture; `fanout.test.ts` P2a–c; oracle strict parse (injected + sample); `fanOut` parses every write; M-owner, M-spec |
-| PJ3 | Cards oracle; N1; M-hands, M-deck, M-draft; `cards`, `drafts` |
+| PJ3 | Cards oracle; N1; M-hands, M-deck, M-draft; `cards`, `drafts`; shared card texts examined as other players' draft texts (oracle `drafts`, RD8, planted shared leak) |
 | PJ4 | Path whitelist + co-occurrence walk; N2; `ownership`, N2a–c, M-owner |
-| PJ5 | Others'-data, marker walk, N3/N5/N6, M-power/M-writein; tallies absent until FINISHED (`redaction.test.ts`). **Partial:** proven for injector-modeled write-in/redraw/vote states; real-command proof deferred M8 8.2–8.4 (`writeIn`, `redraw`, `castVote`) |
+| PJ5 | Others'-data, marker walk, N3/N5/N6, M-power/M-writein; tallies absent until FINISHED (`redaction.test.ts`); N3 replaces others' shared cards while keeping `t`'s own; own draft region only (`othersData`). **Partial:** proven for injector-modeled write-in/redraw/vote states; real-command proof deferred M8 8.2–8.4 (`writeIn`, `redraw`, `castVote`) |
 | PJ6 | Reveal/`revealOrder` equality, `submittedBy` ordering, stability through `passJudging`/eviction; `order`/`time`/`stability`, N2a–c; M-order/M-time/M-shape |
 | PJ7 | Identity oracle + key walk; `identity`/`internals`, N3/N4, M-uid |
 | PJ8 | Subset checks spectator-in-player/unseated-host; `subset` (unseated-host-in-seated-host no comparable state); M-spec |

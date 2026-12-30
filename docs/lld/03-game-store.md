@@ -59,9 +59,9 @@ interface StoreMeta {
 ### 2.3 Other document shapes
 
 ```ts
-interface DraftDoc { red: string[]; green: string[]; seq: number; updatedAt: number }   // seq: draftSeq source
+interface DraftDoc { red: string[]; green: string[]; shared?: string[]; seq: number; updatedAt: number }   // shared omitted when empty; seq: draftSeq source
 interface EventDoc { version: number; at: number; commandType: Command["type"]; events: DomainEvent[];   // events may be []
-                     seed?: string; actorPlayerId?: PlayerId }   // both OMITTED for finishWriting, importDeck, writeIn (E8); writeIn records commandType "confirmSubmission" (K-A)
+                     seed?: string; actorPlayerId?: PlayerId }   // both OMITTED for finishWriting, writeIn (E8); writeIn records commandType "confirmSubmission" (K-A)
 interface OutboxRow {
   id: string; gameId: GameId; version: number; i: number;   // id `v{version}_{i}`; i = event index (0 for Reminder)
   topic: "notify" | "identity";
@@ -114,7 +114,7 @@ interface DeckDoc { name: string; cards: string[]; createdAt: number; updatedAt:
 - Adversarial bound holds only with Engine caps: 50 joins (`MAX_TOTAL_JOINS`, monotonic `totalJoins`, LOBBY leavers count) and 1500 votes (`MAX_VOTES`), in LLD 1/`@dc/contracts` (C-CAPS). Store guard is backstop.
 - **Guard (ST6).** `estimateBytes(nextDoc)`: > 600 KiB log `store.size.warn`; > 900 KiB fail `AGGREGATE_TOO_LARGE` (nothing commits) **unless** `estimateBytes(next) <= estimateBytes(prev)`; `endGame` exempt (digits can grow it).
 - **Spills out:** `drafts`, `rounds`, `events`, `views`. **Stays in:** card registry, id-only `history`, `votes`, `players` — all `decide` needs in one read.
-- Other docs: views ≤ 64 KiB tested, 512 KiB cap (PJ14; `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES`, in `fanOut`); drafts ~4 KiB; rounds ≤ ~10 KiB; events 0.2–2 KiB; outbox 1–3 KiB; idem < 2 KiB; decks < 700 KiB at 2000 cards.
+- Other docs: views ≤ 64 KiB tested, 512 KiB cap (PJ14; `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES`, in `fanOut`); drafts ≤ ~6 KiB (red, green and up to `SHARE_CAP` 10 shared texts); rounds ≤ ~10 KiB; events 0.2–2 KiB; outbox 1–3 KiB; idem < 2 KiB; decks < 700 KiB at 2000 cards.
 
 ### 2.6 Retention and TTL
 
@@ -329,7 +329,7 @@ runCommand(db, d, i):
     extra = tx.getAll(...extraRefs); myDraft = actor's draft; codeSnap = roomCodes/{prev.roomCode}
     # 2. DECIDE (pure)
     now = d.clock(); seed = d.newSeed()
-    res = decide(prev, i.cmd, {now, rng: makeRng(seed), mintId: d.mintId, actor, drafts: myDraft})
+    res = decide(prev, i.cmd, {now, rng: makeRng(seed), mintId: d.mintId, actor, drafts: me && myDraft ? {[me]: toDraft(myDraft)} : {}})
     if !res.ok: return {kind:"rejected", rejection: res.error, version: prev.version}   # nothing written
     a = res.value; w = WriteSet(tx, max: MAX_WRITES)        # one write/doc (5.2a, 5.7)
     # 3. WRITES (buffered, one commit)
@@ -344,7 +344,7 @@ runCommand(db, d, i):
       next = a.state; assert next.version === prev.version + 1     # ST4
       doc = {...next, store: {schema:1, viewsRev:PROJECTOR_REV, updatedAt:now, deleting:null}}
       guardSize(doc, prev); w.set(gameRef, doc)                    # ST6; full replace
-      w.create(events/{next.version}, eventDoc(next.version, now, a, i, seed, me))   # events:[] allowed; omits seed/actor for finishWriting/importDeck/writeIn; writeIn -> "confirmSubmission"
+      w.create(events/{next.version}, eventDoc(next.version, now, a, i, seed, me))   # events:[] allowed; omits seed/actor for finishWriting/writeIn; writeIn -> "confirmSubmission"
       for rec of a.roundRecords: w.create(rounds/{rec.round}, toRoundDoc(rec))       # S3 create
       if removeCard: for existing round docs: w.set(ref, redact(doc, cmd.cardId))    # ST13
       for row of buildOutbox(prev, next, cmd, a, now): w.create(outbox/{row.id}, row)
@@ -356,7 +356,7 @@ runCommand(db, d, i):
     readMine = myDraft read; seq = (myDraft.seq ?? 0) + 1
     for c of a.draftChanges:
       absolute = readMine and c.playerId === me; docId = viewDocIdOf(a.state, c.playerId)
-      if c.draft: assert absolute; w.set(drafts/{c.playerId}, {...c.draft, seq, updatedAt: now});
+      if c.draft: assert absolute; w.set(drafts/{c.playerId}, {...draftFields(c.draft), seq, updatedAt: now});   # shared only when non-empty
                   w.merge(views/{docId}, draftRegion(c.draft, seq), DRAFT_FIELDS)
       else: w.delete(drafts/{c.playerId});
             w.merge(views/{docId}, absolute ? draftRegion(null, seq) : {draft:null, draftSeq: increment(1)}, DRAFT_FIELDS)
@@ -378,6 +378,7 @@ runCommand(db, d, i):
 - `w.merge` unions `mergeFields`; same field/value counts once. `VIEW_FIELDS`/`DRAFT_FIELDS` disjoint; only `draft`/`draftSeq` collide.
 - **Draft-region precedence.** View doc getting fan-out `clearDraft` (`{draft: null, draftSeq: increment(1)}`) and a `draftChanges` write (absolute-`seq` only when step 1 read that player's drafts doc; else `increment(1)`, incl. self-`leave`/`removePlayer`) gets one merged write: absolute `draftSeq` beats `increment` (read `seq + 1`, never below stored); two `increment`s collapse to one; `draft` takes `draftChanges`. `draftSeq` advances once per command per view doc (LLD 2 8.4).
 - Other same-field conflicts throw `INVARIANT`. Merged draft region computed once per doc id before `w.merge`, order-independent (`WriteSet` unit tests both orders).
+- **Shared cards in the drafts doc and region.** `toDraft` reads `red`, `green` and a valid non-empty `shared` list from the stored drafts doc into `ctx.drafts`; a malformed stored `shared` is treated as absent (so `finishWriting` still finishes). `draftFields` writes `{red, green, shared?}` with `shared` omitted when empty (key order red, green, shared, then `seq`/`updatedAt`); `draftRegion` copies the same shape into the actor's view region. An absent `shared` in a command preserves the stored list (old clients cannot clear it); `shared: []` clears it; finish/eviction deletes the drafts doc and sets `draft: null`.
 
 ### 5.3 Ordering rules
 
@@ -396,17 +397,17 @@ runCommand(db, d, i):
 ### 5.5 Retries and purity
 
 - Admin-SDK transactions are **pessimistic**: `getAll` locks aggregate, so concurrent commands queue. HLD S1 compare-and-set = lock + SDK retry on `ABORTED`, `maxAttempts: 8`, exponential backoff; callback reruns from top on fresh reads. Version assertion + `create()` on `events/{version}` make lost updates impossible even if locking changes (ST4).
-- **Callback re-executable (ST2).** Only Firestore reads/buffered writes via `tx`, `d.clock()`, `d.newSeed()`, `d.mintId()` (fresh per attempt; committing attempt's values committed; its seed stored in event except `finishWriting`/`importDeck`/`writeIn`, LLD 1 section 10), and pure functions. No Auth, FCM, Identity, `fetch`, `Math.random`, log counters; mutates only `attempts`/`loadedVersion` (5.9). `extraWrites` pure too (Identity mints `playerId`/secret/hash **before** `runCommand`).
+- **Callback re-executable (ST2).** Only Firestore reads/buffered writes via `tx`, `d.clock()`, `d.newSeed()`, `d.mintId()` (fresh per attempt; committing attempt's values committed; its seed stored in event except `finishWriting`/`writeIn`, LLD 1 section 10), and pure functions. No Auth, FCM, Identity, `fetch`, `Math.random`, log counters; mutates only `attempts`/`loadedVersion` (5.9). `extraWrites` pure too (Identity mints `playerId`/secret/hash **before** `runCommand`).
 - `command.done` carries `attempts`; `attempts > 1` feeds `dc_txn_retry_total` (LLD 0).
 
 ### 5.6 Drafts and the version bump
 
 | `saveDraft` case | `aggregateChanged` | Writes |
 |---|---|---|
-| Text edits, count unchanged | false | `drafts/{pid}` (seq+1), `views/{uid}` draft region only, ledger. **No** aggregate write, events, fan-out, or other view touched |
+| Text edits, count unchanged (including a shared-only change) | false | `drafts/{pid}` (seq+1, `shared` written only when non-empty), `views/{uid}` draft region only, ledger. **No** aggregate write, events, fan-out, or other view touched |
 | Card added/removed (counts change `writeProgress`) | true | aggregate, `events/{version}` (`events: []`, 9), `views` fan-out (all viewers; `cardsLeft` public), actor's draft region same merge, drafts doc, ledger |
 
-- Draft/view regions of `views/{uid}` are disjoint `mergeFields`, so another's `finishWriting` never wipes your draft and a draft save never touches `version`/`view` (LLD 2 8.4).
+- Draft/view regions of `views/{uid}` are disjoint `mergeFields`, so another's `finishWriting` never wipes your draft and a draft save never touches `version`/`view` (LLD 2 8.4). The drafts doc and draft region carry the player's `shared` list (up to `SHARE_CAP`, omitted when empty); an absent `shared` preserves the stored list, `shared: []` clears it, and `finishWriting` clears both regions and pools the shared cards.
 - `finishWriting`/eviction return `draftChanges: [{playerId, draft: null}]`; Store deletes drafts doc, sets `draft: null`. For `finishWriting` actor, `draftSeq` = absolute `seq+1` (draft read); every other clear, incl. self-`leave`/`removePlayer` eviction, uses `FieldValue.increment(1)` because step 1 didn't read that draft and absolute would lower `draftSeq`. No extra read; fan-out `clearDraft` merges into one write (5.2a).
 - **Stale views on draft-only command (K-F).** If `store.viewsRev !== PROJECTOR_REV` (behind after deploy, or ahead after non-conforming rollback: fail safe) when a user command commits with `aggregateChanged: false`, Store rebuilds every view (`fanOut(null, prev, {now, storedRev})`), sets `store.viewsRev`/`store.updatedAt` without bumping `version`; rebuilt docs carry same `version` and running envelope `viewsRev`. Behind wins on `(version, viewsRev)`. Ahead only from rollback without higher `PROJECTOR_REV`; rebuild writes lower constant, clients discard at same version. Only no-op system `markReminded` skips (zero-write; next user command or `rebuildViews` refreshes). `rebuildViews` (6.5) is second caller.
 - Ledger written for draft-only saves too, so delayed retry of older save can't overwrite newer text. Reordering in-flight saves is client's concern (LLD 7 serializes).
@@ -589,7 +590,7 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 ## 9. Event log
 
 - **Shape.** `EventDoc` (2.3) at `games/{id}/events/{version}`, written by `create()`. **Version rule (LLD 1 4.1):** every accepted aggregate-changing command, incl. `markReminded`, gets exactly one event doc, so event versions are contiguous with aggregate `version`, no gaps; `events` may be `[]` (`markReminded`, count-only `saveDraft`, `setTableTalk`). No-op `markReminded`/text-only `saveDraft` change nothing, write no event doc or version.
-- **Seed/actor.** Stored only for commands minting no card ids: support replays shuffle order, nothing else (card ids from `ctx.mintId()`, CSPRNG, not reproducible from stored seed). For `finishWriting`/`importDeck`/`writeIn` both **omitted**, so no stored event + final state reveals pooled-card authorship (E8, C-EV). `writeIn` records `commandType: "confirmSubmission"` and same events as hand play (K-A, LLD 1 section 11). Committing attempt's seed (5.5) stored where stored.
+- **Seed/actor.** Stored only for commands minting no card ids: support replays shuffle order, nothing else (card ids from `ctx.mintId()`, CSPRNG, not reproducible from stored seed). For `finishWriting`/`writeIn` both **omitted**, so no stored event + final state reveals pooled-card authorship (E8, C-EV). `writeIn` records `commandType: "confirmSubmission"` and same events as hand play (K-A, LLD 1 section 11). Committing attempt's seed (5.5) stored where stored.
 - **Purpose.** Support/debugging (what happened, in order; shuffle replayable from `seed` for non-minting commands), future analytics, tripwire: `create()` on existing `events/{version}` fails loudly on desync. No runtime consumer/client access; notifications read outbox, clients read views.
 - **Content.** Ids, counts, enum kinds only (LLD 1 section 11, N2); never text/names/pitches.
 - **Implementation.** `eventDoc` omits `seed`/`actorPlayerId` when `a.redactEnvelope` or `writeIn`; `actorPlayerId` = pre-state seat else post-state seat (a `join`), omitted for system actor and unseated host (5.9).
@@ -621,7 +622,7 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 | **Same-key race** | 8 concurrent, one key | `version` +1; same `version`; one ledger | Proved (`idempotency.test.ts`) |
 | **Idempotent replay** | Resend after staleness; after `expiresAt` before sweep | Original `version` + current view; no write; new-key stale `pickWinner` → `STALE` | Proved (`idempotency.test.ts`), incl. past `expiresAt` |
 | **Crash between steps** | `faults.fire("afterWritesBuffered")`; kill post-commit; forced `ABORTED` | Throw: unchanged (ST1); post-commit replay; abort: once, stored seed = committing attempt's | Proved (`crash.test.ts`): throw, replay, ABORTED attempt 1, 8 → `CONTENTION` |
-| **Draft path** | 30 text saves, then count change | Text: aggregate `version`/other views `updateTime` unchanged, `draftSeq` +1, ledger each. Count: `version` +1, `cardsLeft` all views; `finishWriting` clears draft; count-only save → `events: []` | Proved (`drafts.test.ts`); PJ10; disabled spectator no view |
+| **Draft path** | 30 text saves, then count change; shared cards saved, preserved by an absent-shared save, cleared by `[]`, minted at finish | Text: aggregate `version`/other views `updateTime` unchanged, `draftSeq` +1, ledger each. Count: `version` +1, `cardsLeft` all views; `finishWriting` clears draft; count-only save → `events: []`; drafts doc and view draft region hold `shared` (omitted when empty) and finish mints the shared cards | Proved (`drafts.test.ts` I5/I5b); PJ10; disabled spectator no view |
 | **Skip-unchanged/`viewsRev`** | `castVote`, `markReminded`; `viewsStale` + aggregate; `viewsStale` + text save | `markReminded`: aggregate, events `[]`, ledger, outbox only; stale rebuilds once then skips; text save rebuilds views, sets `store.viewsRev`, `version` unchanged, envelope `viewsRev` (K-F) | Proved (`views.test.ts`): `I6`, `I23`-`I26`; `castVote` M8 |
 | **Write budget/size** | `departed40`, `midsize10` | Within 5.7 totals; < 600 KiB; oversize → `AGGREGATE_TOO_LARGE` unchanged; `endGame` succeeds | Proved (`budget.test.ts`, `fixtures-size.test.ts`, P5): `departed40` 55 writes = diff; `midsize10` 118,925 B; stale `endGame` 15 |
 | **createGame** | Six docs vs diff; 7, then 8 occupied codes; replay past `expiresAt`/after re-take; parallel same-key/same-code; rejected name/settings | Six docs; LOBBY v1 fresh store, derived `p_`, host view = `makeProjector(load())`, spectator off, ledger +7 d, join accepted; 7 collisions → attempt 8 one game/ledger; 8 → `ROOM_CODES_EXHAUSTED`; replay same ids/no writes; same-key one game, same-code two codes | Proved (`create.test.ts`); `CodeTaken`; fixed `gameId` I22b/`harness.test.ts` H3 |
@@ -632,7 +633,7 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 | **Reminders** | 250 past, 50 future, 50 `null` | No dupes/gaps, ignores null/future; `markReminded` writes events, one `Reminder` row (context), advances due; 3 phases; replay; changed episode/`episodeGen` no-op; `episodeGen` on row; late joiner in `waitingOn`, `waitingSince` unchanged | Proved (`reminders.test.ts`): phases, replay, no-op, late joiner; paging 250/50/50 (default 100, id tie-break, 5 pages + empty at limit 50, real game = aggregate); `seedPaging()` not built; sweep/scale M7 |
 | **Outbox** | `startGame`, full round, pass-judging, pause/unpause, `markReminded` | Stable `v{n}_{i}`, `id`=doc id, post-state `roster`/`round`/`waitingOn` (no `round` in WRITING), inert `paused:true`, no card text (P19); `PlayerRemoved` → `identity` row `notifDoneAt:null` selected after `processedAt`; `buildOutbox` takes `cmd`, Reminder only for accepted aggregate-changing `markReminded` | Proved (`outbox.test.ts`, U3), incl. `identityCleanup` |
 | **WriteSet merge** | `removePlayer` departed viewer with draft; both orders | One write; `draftSeq` +1 once; conflict → `INVARIANT`; `draftSeq=7` + self-`leave` → 8 | Proved (`merge.test.ts`, U2) |
-| **E8 event log** | `finishWriting`, `importDeck`, `writeIn`, shuffle | No `seed`/`actorPlayerId` on those docs; no stored seed reproduces minted id; shuffle has both; K-A: no stored doc marks write-in (`powerUsage` only owner view/aggregate) | Partial (`event-log.test.ts`, U4): `finishWriting`/shuffle; `importDeck` M10; `writeIn`/K-A M8 |
+| **E8 event log** | `finishWriting`, `writeIn`, shuffle | No `seed`/`actorPlayerId` on those docs; no stored seed reproduces minted id; shuffle has both; K-A: no stored doc marks write-in (`powerUsage` only owner view/aggregate) | Partial (`event-log.test.ts`, U4): `finishWriting`/shuffle; `writeIn`/K-A M8 |
 | **Aggregate-only load (S4)** | Delete subcollections, `load`, `decide` | Game continues from aggregate alone | Proved (`load.test.ts`) |
 
 A rebuilt view doc's `version` is the **unchanged aggregate version**: a disabled spectator doc can sit at an older envelope version until a rebuild moves it.
@@ -675,7 +676,7 @@ A rebuilt view doc's `version` is the **unchanged aggregate version**: a disable
 | **ST12** | Scheduler fields (`reminderDueAt`, `waitingOn`, `episode`, `waitingSince`) written only in a `Game` returned by `decide`. | Code scan; reminder tests; Engine X8 |
 | **ST13** | Round doc created once, changed only by `redact` in `removeCard` (blanks text/pitch, sets `redacted`). | Redaction test; `create()` |
 | **ST14** | `WriteSet` one write/doc, order-independent merge; `draftSeq` advances once per command per view doc, never decreases: absolute only from step-1 drafts read, else `increment(1)` (5.2a, 5.6). | `WriteSet` unit both orders; merge integration |
-| **ST15** | Event log hides authorship: `EventDoc`s for `finishWriting`/`importDeck`/`writeIn` omit `seed` and `actorPlayerId`; `writeIn` records `commandType:"confirmSubmission"` (K-A); minted ids not derivable from stored seed (E8, C-EV). | E8 event-log test |
+| **ST15** | Event log hides authorship: `EventDoc`s for `finishWriting`/`writeIn` omit `seed` and `actorPlayerId`; `writeIn` records `commandType:"confirmSubmission"` (K-A); minted ids not derivable from stored seed (E8, C-EV). | E8 event-log test |
 | **ST16** | `deleteGame` `identity` stage purges union of `job.seatUids` and every uid in `seats/*`, so LOBBY leavers' Auth users never orphaned. | `delete.test.ts` I32 with LOBBY leaver + host seat row |
 
 ## 12. Backup, export and cost

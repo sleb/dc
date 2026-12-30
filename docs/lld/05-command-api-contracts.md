@@ -7,7 +7,7 @@ Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-desi
 | Topic | Decision | Rationale |
 |---|---|---|
 | Rejection vs failure | Domain **rejection** = HTTP-success `{ok:false, reason, ...}`; gates (no auth, bad shape, outdated) and infrastructure **failures** = `HttpsError`s | HLD 4.2; "game said no" vs "system broke"; retry differs |
-| Create/delete games | Separate `createGame`/`deleteGame`; `command` rejects `createGame`, `join`, `deleteGame`, `importDeck`, `markReminded` at schema | Need no aggregate, host-only principal, Auth check (`deleteGame`), own limits/ledgers (LLD 3 6.1, 6.4) |
+| Create/delete games | Separate `createGame`/`deleteGame`; `command` rejects `createGame`, `join`, `deleteGame`, `markReminded` at schema | Need no aggregate, host-only principal, Auth check (`deleteGame`), own limits/ledgers (LLD 3 6.1, 6.4) |
 | Wire names | `idempotencyKey` on wire (HLD 4.2); `idemKey` internal Store name | One name; conflict 2 |
 | Request schemas | Non-strict (`z.object`, unknown keys stripped), except strict `setTableTalk` payload (`z.strictObject({emote})`, 2.4). **Server response/view strict** (`z.strictObject`, PJ2); client lenient | Deploy-skew compat vs fail-closed redaction; closed talk catalog |
 | Version signal | `v` request, `sv` response, `ViewDoc.schema`/`viewsRev` docs | 2.5 |
@@ -144,7 +144,7 @@ export const CommandEnvelopeSchema = z.discriminatedUnion("type", [
 ]);
 export type CommandEnvelope = z.infer<typeof CommandEnvelopeSchema>;
 export type ClientCommandType = CommandEnvelope["type"];
-export const SERVER_ONLY_COMMANDS = ["createGame", "join", "importDeck", "deleteGame", "markReminded"] as const;
+export const SERVER_ONLY_COMMANDS = ["createGame", "join", "deleteGame", "markReminded"] as const;
 
 // SettingsPatchSchema: targetOverride int 2..10 | null; profanity "on"|"off"; pack "family"|"adult"; variants and spectators as
 // COMPLETE objects (never partial inner objects: LLD 1 does not say whether a patch merges nested keys, conflict 10); writeCountsOverride
@@ -159,7 +159,7 @@ export function toEngineCommand(e: CommandEnvelope): ClientCommand {          //
 | `updateSettings` | `{patch}` | optional, ignored |
 | `leave`, `startGame`, `finishWriting`, `redraw`, `endGame` | `{}` | optional, ignored |
 | `removePlayer` / `removeCard` | `{playerId}` / `{cardId}` | optional, ignored |
-| `saveDraft` | `{red[], green[], shared?[]}` — absent `shared` leaves the stored list unchanged; edge max `WIRE_DRAFT_MAX`, Engine `SHARE_CAP`/duplicate/moderation rules in LLD 8 section 5.1 (10.2) | optional, ignored |
+| `saveDraft` | `{red[], green[], shared?[]}` — absent `shared` leaves the stored list unchanged, `[]` clears; edge max `WIRE_DRAFT_MAX`, Engine guard 7 `SHARE_CAP`/duplicate `cardKey` and guard 8 Moderation of red then green then shared (LLD 8 section 5.1) | optional, ignored |
 | `castVote` | `{round, submissionId}` | optional, ignored |
 | `setTableTalk` | `{emote}` — strict: one of the eight contracts `TALK_EMOTES` literals; no other payload key | optional, ignored |
 | `confirmSubmission` | `{cardId, pitch?}` | **required** |
@@ -253,7 +253,7 @@ All callables: region `us-central1`, service account `fn-runtime` (both from `se
 
 **Built-in pack.** Settings field: `createGame.settings.pack: "family"|"adult"` (default `"family"`); `updateSettings.patch` LOBBY-only, later non-`profanity` key = `WRONG_PHASE`; frozen at play start; no server pairing `adult` + `profanity:"off"`; views carry `settings.pack`.
 
-**Deck library (M10 in progress).** Request/response schemas for `saveCard`, `editDeck`, `startClaim`, `previewClaim` and `claimCards` are exported from `packages/contracts/src/deck.ts` (3.3), designed in [LLD 8](./08-deck-library.md) sections 3 and 4. None is in `CALLABLES`/`exports.json` until its callable ships: `saveCard`/`editDeck` in 10.4, the claim callables in 10.5 (CT1/V1). The server-only `importDeck` type is retired there (section 5.3). Packs are in-repo `getPack` content.
+**Deck library (M10 in progress).** Request/response schemas for `saveCard`, `editDeck`, `startClaim`, `previewClaim` and `claimCards` are exported from `packages/contracts/src/deck.ts` (3.3), designed in [LLD 8](./08-deck-library.md) sections 3 and 4. None is in `CALLABLES`/`exports.json` until its callable ships: `saveCard`/`editDeck` in 10.4, the claim callables in 10.5 (CT1/V1). The earlier server-only deck-import type is retired (LLD 8 section 5.3); there is no deck-import command or event. Packs are in-repo `getPack` content.
 
 ### 3.2 Runtime settings
 
@@ -429,7 +429,7 @@ export const command = defineCallable({
 });
 ```
 
-- **Envelope** (step 3, discriminated `type`): non-client types fail schema; `createGame`/`join`/`deleteGame`/`importDeck`/`markReminded` unreachable (API4).
+- **Envelope** (step 3, discriminated `type`): non-client types fail schema; `createGame`/`join`/`deleteGame`/`markReminded` unreachable (API4).
 - **Actor.** `toActor` → `{kind:"user", uid}` (LLD 4 2.2); no client role/`playerId`/`isHost`; Engine resolves role from `uid` (A2). `markReminded` Scheduler-only `{kind:"system"}`.
 - **Seat freshness.** `assertSeatLive` (step 5): one `seats/{playerId}` read outside txn; `ep` claim ≠ `seats/{uid}.epoch` or `authTime <= notBefore` → `NOT_AUTHORIZED`/`seat_revoked` (ID3); host/spectators skip.
 - **Store.** One `runCommand` (LLD 3 5.2); `expectedVersion` never interpreted here.
@@ -657,7 +657,7 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Push schemas | `RegisterPushRequestSchema` boundaries on LLD 6 regexes (`deviceId` 8/40; `fcmToken` 50/4096) |
 | Error closure | Every `DETAIL_BY_CODE` value in `RejectionSchema` enum; every Engine `Rejection.detail` in `DETAIL_BY_CODE[code]` (`reject()` site scan) |
 | No authority fields (A2) | No request `role`/`uid`/`hostId`/`isHost`/`actor`/`isJudge` |
-| Deck contracts (`deck.test.ts`, `ids-limits-errors.test.ts`, `commands.test.ts`, `view.test.ts`) | `DeckIdSchema` 20-char alnum, `TicketSchema` opaque bounded; `cardKey` NFC, trim, collapse whitespace, lowercase, idempotent, empty-safe, near-spellings distinct; strict success/rejection arms and bounds for `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards`, no authority fields; `saveDraft.shared` and strict/loose `Draft.shared` optional and additive (snapshot diff only the optional `shared` property); deck/claim names absent from `CALLABLES`/`exports.json` until their callables ship (10.4/10.5), when CT1/V1 require the pairs |
+| Deck contracts (`deck.test.ts`, `ids-limits-errors.test.ts`, `commands.test.ts`, `view.test.ts`; Engine `writing.test.ts`, `moderation-wiring.test.ts`) | `DeckIdSchema` 20-char alnum, `TicketSchema` opaque bounded; `cardKey` NFC, trim, collapse whitespace, lowercase, idempotent, empty-safe, near-spellings distinct; strict success/rejection arms and bounds for `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards`, no authority fields; `saveDraft.shared` and strict/loose `Draft.shared` optional and additive (snapshot diff only the optional `shared` property); `saveDraft` guard 7 cap/duplicate `cardKey` and guard 8 red-then-green-then-shared moderation, stored draft omits empty `shared` and preserves it when absent; deck/claim names absent from `CALLABLES`/`exports.json` until their callables ship (10.4/10.5), when CT1/V1 require the pairs |
 | Isolation | Deps exactly `{zod}`; no `node:*`/`bun:*`/`firebase*` imports; browser context (Playwright `evaluate`) |
 
 ### 10.2 Callable integration (Auth + Firestore + Functions emulators against the Node bundle, LLD 0 P9)
@@ -669,7 +669,7 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Wrong principal | spectator `pickWinner`; seat `createGame`; spectator `reissueRejoinLink` | body `NOT_AUTHORIZED`, `version: 0`, no game read |
 | Cross-game seat | g1 seat calls `command` for g2 | `NOT_AUTHORIZED`; g2 aggregate never read (ID2) |
 | Revoked seat | remove, immediate old-token `command` | `NOT_AUTHORIZED` before expiry (ID3) |
-| Server-only types | `command` `deleteGame`\|`join`\|`createGame`\|`markReminded`\|`importDeck` | `invalid-argument`; nothing written |
+| Server-only types | `command` `deleteGame`\|`join`\|`createGame`\|`markReminded` | `invalid-argument`; nothing written |
 | Version gate | `v: 0` below `MIN_V` test build | `failed-precondition` `CLIENT_OUTDATED`; body unparsed (garbage) |
 | Skew tolerance | extra field, `v` above server | accepted, field stripped |
 | STALE | host `passJudging`; judge old-`expectedVersion` `pickWinner`, new key | body `STALE`, no state change; fresh version succeeds |

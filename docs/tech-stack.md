@@ -109,7 +109,7 @@ The list above is the LLD 3 section 2.1 collection map, path for path (`scripts/
 
 Firestore retries a transaction on contention, which gives per-game serialization without a lock service. A game's write rate is far below the ~1 write/second/document guideline, and a command stays well under the 500-write transaction limit (about 74 writes worst case; a `removeCard` that redacts many round docs about 146; the Store enforces 200, LLD 3 section 5.7).
 
-`rng` for shuffles comes from a per-command seed stored in the event, so shuffle order is reproducible for debugging. For commands that mint card ids (`finishWriting`, `importDeck`, `writeIn`) neither seed nor actor is stored, and card ids come from a CSPRNG `mintId` port, so no event can be combined with the final state to recover authorship (E8).
+`rng` for shuffles comes from a per-command seed stored in the event, so shuffle order is reproducible for debugging. For commands that mint card ids (`finishWriting`, `writeIn`) neither seed nor actor is stored, and card ids come from a CSPRNG `mintId` port, so no event can be combined with the final state to recover authorship (E8).
 
 **Rules, in outline**
 ```
