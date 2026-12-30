@@ -1,5 +1,5 @@
 // The rate limiter (LLD 5 section 7, issue #39): the pure decision, the transactional multi-bucket consume, the refund
-// and failure-counted handle, the 21-row bucket table and the two salts. Counters live at `rateLimits/{kind}_{hash}`
+// and failure-counted handle, the 24-row bucket table and the two salts. Counters live at `rateLimits/{kind}_{hash}`
 // (`RateLimitDoc`, LLD 3 section 2.1) with the hashes of `api/hash.ts`: no raw IP, code, gameId, uid or email reaches a
 // document, a field or a log line. Windows are aligned and the counter is read and written in one transaction; if any
 // bucket denies, only that bucket's lock is written and no other bucket is incremented (section 7.1, API7).
@@ -132,8 +132,9 @@ const HOUR = 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
 const int = (name: string, value: number): Param<number> => defineInt(name, { default: value });
 
-// The table of section 7.3, row for row. Every window is one hour; the "folded" rows (`list_uid`, `profile_uid`) are
-// separate rows here because each is its own counter.
+// The table of section 7.3, row for row. Every window is one hour except the two deck rows, which are one-minute windows
+// (LLD 8 section 8); the three claim callables share the hourly `claim_uid` row. The "folded" rows (`list_uid`,
+// `profile_uid`) are separate rows here because each is its own counter.
 const ROWS = {
   code_ip: { key: "ip", limit: int("RATE_LIMIT_CODE_IP", 30), windowMs: HOUR, lockMs: HOUR, mode: "attempt", refund: true },
   code_code: { key: "code", limit: int("RATE_LIMIT_CODE_CODE", 120), windowMs: HOUR, lockMs: 15 * MINUTE, mode: "attempt", refund: false },
@@ -156,9 +157,14 @@ const ROWS = {
   profile_uid: { key: "uid", limit: int("RATE_LIMIT_PROFILE_UID", 60), windowMs: HOUR, lockMs: 0, mode: "attempt", refund: false },
   push_uid: { key: "uid", limit: int("RATE_LIMIT_PUSH_UID", 20), windowMs: HOUR, lockMs: 0, mode: "attempt", refund: false },
   email_ip: { key: "ip", limit: int("RATE_LIMIT_EMAIL_IP", 20), windowMs: HOUR, lockMs: HOUR, mode: "attempt", refund: false },
+  // LLD 8 section 8 (#265): the two deck callables count per uid in one-minute windows with no lock.
+  save_uid: { key: "uid", limit: int("RATE_LIMIT_SAVE_UID", 120), windowMs: MINUTE, lockMs: 0, mode: "attempt", refund: false },
+  deck_uid: { key: "uid", limit: int("RATE_LIMIT_DECK_UID", 60), windowMs: MINUTE, lockMs: 0, mode: "attempt", refund: false },
+  // LLD 8 section 8 (#266): startClaim, previewClaim and claimCards share one hourly bucket per uid.
+  claim_uid: { key: "uid", limit: int("RATE_LIMIT_CLAIM_UID", 20), windowMs: HOUR, lockMs: 0, mode: "attempt", refund: false },
 } as const satisfies Record<string, Bucket>;
 
-/** The 21 rows of section 7.3, keyed by bucket name. */
+/** The 24 rows of section 7.3, keyed by bucket name. */
 export const BUCKETS: Readonly<Record<keyof typeof ROWS, Bucket>> = ROWS;
 export type BucketName = keyof typeof BUCKETS;
 

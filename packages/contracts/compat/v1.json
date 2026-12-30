@@ -1,5 +1,150 @@
 {
   "callables": {
+    "claimCards": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "adds": {
+            "items": {
+              "properties": {
+                "cards": {
+                  "items": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                "deckId": {
+                  "pattern": "^[A-Za-z0-9]{20}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "deckId",
+                "cards"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "ticket": {
+            "maxLength": 400,
+            "minLength": 1,
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "ticket",
+          "adds"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
     "command": {
       "req": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3521,6 +3666,257 @@
         ]
       }
     },
+    "editDeck": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "op": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "create",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "name"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "deckId": {
+                    "pattern": "^[A-Za-z0-9]{20}$",
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "rename",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "deckId",
+                  "name"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "deckId": {
+                    "pattern": "^[A-Za-z0-9]{20}$",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "delete",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "deckId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "cards": {
+                    "items": {
+                      "maxLength": 400,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "type": "array"
+                  },
+                  "deckId": {
+                    "pattern": "^[A-Za-z0-9]{20}$",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "add",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "deckId",
+                  "cards"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "card": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "deckId": {
+                    "pattern": "^[A-Za-z0-9]{20}$",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "remove",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "deckId",
+                  "card"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "op"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "deckId": {
+                "pattern": "^[A-Za-z0-9]{20}$",
+                "type": "string"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "deckId",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
     "hostProfile": {
       "req": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4225,6 +4621,134 @@
         ]
       }
     },
+    "previewClaim": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "ticket": {
+            "maxLength": 400,
+            "minLength": 1,
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "ticket"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "cards": {
+                "items": {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "cards",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
     "reissueRejoinLink": {
       "req": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4488,6 +5012,133 @@
         ]
       }
     },
+    "saveCard": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "gameId": {
+            "pattern": "^[A-Za-z0-9]{20}$",
+            "type": "string"
+          },
+          "saved": {
+            "type": "boolean"
+          },
+          "text": {
+            "maxLength": 400,
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "gameId",
+          "text",
+          "saved"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
     "signOutEverywhere": {
       "req": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4647,6 +5298,130 @@
               "ok",
               "available",
               "vote",
+              "sv"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "enum": [
+                  "EMPTY",
+                  "TOO_LONG",
+                  "INVALID_CHARS",
+                  "PROFANITY",
+                  "below_minimum",
+                  "players",
+                  "minimums",
+                  "no_submissions",
+                  "incomplete",
+                  "no_replacement",
+                  "finished",
+                  "sitting_out",
+                  "own_card",
+                  "seat_revoked",
+                  "join_cap",
+                  "vote_cap",
+                  "seat_replaced"
+                ],
+                "type": "string"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "NOT_AUTHORIZED",
+                  "WRONG_PHASE",
+                  "STALE",
+                  "NOT_IN_HAND",
+                  "ALREADY_SUBMITTED",
+                  "ALREADY_TALKED",
+                  "ROOM_FULL",
+                  "NAME_TAKEN",
+                  "CONTENT_REJECTED",
+                  "PAUSED",
+                  "RATE_LIMITED",
+                  "NOT_FOUND",
+                  "NOT_PLAYABLE",
+                  "INVALID_ARGUMENT",
+                  "VARIANT_UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              "retryAfterMs": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "version",
+              "sv"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "startClaim": {
+      "req": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "gameId": {
+            "pattern": "^[A-Za-z0-9]{20}$",
+            "type": "string"
+          },
+          "v": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v",
+          "gameId"
+        ],
+        "type": "object"
+      },
+      "res": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "sv": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ticket": {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "ticket",
               "sv"
             ],
             "type": "object"

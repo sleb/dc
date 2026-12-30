@@ -78,8 +78,8 @@ describe("V2 CommandResponseSchema", () => {
 });
 
 describe("V2 CALLABLES", () => {
-  test("CALLABLES has the command pair, the four host pairs, the join/lobby pairs and #43's four pairs, and command's request is the envelope", () => {
-    expect(Object.keys(CALLABLES)).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "signOutEverywhere", "joinGame", "lobbyInfo", "rejoin", "spectate", "reissueRejoinLink", "deleteGame"]);
+  test("CALLABLES has the command pair, the four host pairs, the join/lobby pairs, #43's four pairs and the five deck and claim callables, and command's request is the envelope", () => {
+    expect(Object.keys(CALLABLES)).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "signOutEverywhere", "joinGame", "lobbyInfo", "rejoin", "spectate", "reissueRejoinLink", "deleteGame", "saveCard", "editDeck", "startClaim", "previewClaim", "claimCards"]);
     expect(CALLABLES.command.req).toBe(CommandEnvelopeSchema);
     expect(CALLABLES.command.res).toBe(CommandResponseSchema);
     expect(CALLABLES.command.req.safeParse(envelope).success).toBe(true);
@@ -119,6 +119,11 @@ describe("T1 LOOSE_RESPONSES", () => {
     signOutEverywhere: [{ ok: true, sv: 1 }],
     reissueRejoinLink: [{ ok: true, rejoinUrl: "u", sv: 1 }],
     deleteGame: [{ ok: true, deleting: true, sv: 1 }],
+    saveCard: [{ ok: true, sv: 1 }],
+    editDeck: [{ ok: true, deckId: "a".repeat(20), sv: 1 }, { ok: true, sv: 1 }],
+    startClaim: [{ ok: true, ticket: "t".repeat(22), sv: 1 }],
+    previewClaim: [{ ok: true, cards: ["a card"], sv: 1 }],
+    claimCards: [{ ok: true, sv: 1 }],
   };
   const names = Object.keys(bodies) as (keyof typeof LOOSE_RESPONSES)[];
 
@@ -144,10 +149,19 @@ describe("T1 LOOSE_RESPONSES", () => {
   test("ids and numbers stay exact", () => {
     expect(LOOSE_RESPONSES.joinGame.safeParse({ ...(bodies.joinGame[0] as object), gameId: "short" }).success).toBe(false);
     expect(LOOSE_RESPONSES.rejoin.safeParse({ ...(bodies.rejoin[0] as object), playerId: "x" }).success).toBe(false);
+    expect(LOOSE_RESPONSES.editDeck.safeParse({ ok: true, deckId: "short", sv: 1 }).success).toBe(false);
+    expect(LOOSE_RESPONSES.startClaim.safeParse({ ok: true, ticket: 1, sv: 1 }).success).toBe(false);
+    expect(LOOSE_RESPONSES.previewClaim.safeParse({ ok: true, cards: "not-an-array", sv: 1 }).success).toBe(false);
+    expect(LOOSE_RESPONSES.previewClaim.safeParse({ ok: true, cards: [1], sv: 1 }).success).toBe(false);
   });
   test("the server's pairs are still strict", () => {
     expect(CALLABLES.rejoin.res.safeParse({ ...(bodies.rejoin[0] as object), added: 1 }).success).toBe(false);
     expect(CALLABLES.deleteGame.res.safeParse({ ...(bodies.deleteGame[0] as object), added: 1 }).success).toBe(false);
     expect(CALLABLES.reissueRejoinLink.res.safeParse({ ...(bodies.reissueRejoinLink[0] as object), added: 1 }).success).toBe(false);
+    expect(CALLABLES.saveCard.res.safeParse({ ...(bodies.saveCard[0] as object), added: 1 }).success).toBe(false);
+    expect(CALLABLES.editDeck.res.safeParse({ ...(bodies.editDeck[0] as object), added: 1 }).success).toBe(false);
+    expect(CALLABLES.startClaim.res.safeParse({ ...(bodies.startClaim[0] as object), added: 1 }).success).toBe(false);
+    expect(CALLABLES.previewClaim.res.safeParse({ ...(bodies.previewClaim[0] as object), added: 1 }).success).toBe(false);
+    expect(CALLABLES.claimCards.res.safeParse({ ...(bodies.claimCards[0] as object), added: 1 }).success).toBe(false);
   });
 });

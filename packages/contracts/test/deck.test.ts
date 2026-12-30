@@ -275,15 +275,43 @@ describe("V5/V6/V7 deck and claim requests carry no authority fields", () => {
   });
 });
 
-describe("V8 deck and claim callables are not shipped yet", () => {
-  const names = ["saveCard", "editDeck", "startClaim", "previewClaim", "claimCards"] as const;
+describe("V8 deck and claim callables shipped", () => {
+  const shippedNames = ["saveCard", "editDeck", "startClaim", "previewClaim", "claimCards"] as const;
   const exports = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "functions", "exports.json"), "utf8")) as string[];
-  test("not in CALLABLES or functions/exports.json, and the shipped table is unchanged", () => {
+  test("saveCard, editDeck and the three claim callables are in CALLABLES as the 10.1 pairs, in functions/exports.json and LOOSE_RESPONSES", () => {
     const shipped = Object.keys(contracts.CALLABLES) as string[];
-    expect(shipped).toEqual(["command", "createGame", "hostProfile", "listGamesByHost", "signOutEverywhere", "joinGame", "lobbyInfo", "rejoin", "spectate", "reissueRejoinLink", "deleteGame"]);
-    for (const name of names) {
-      expect([name, shipped.includes(name)]).toEqual([name, false]);
-      expect([name, exports.includes(name)]).toEqual([name, false]);
+    expect(shipped).toEqual([
+      "command",
+      "createGame",
+      "hostProfile",
+      "listGamesByHost",
+      "signOutEverywhere",
+      "joinGame",
+      "lobbyInfo",
+      "rejoin",
+      "spectate",
+      "reissueRejoinLink",
+      "deleteGame",
+      "saveCard",
+      "editDeck",
+      "startClaim",
+      "previewClaim",
+      "claimCards",
+    ]);
+    expect(contracts.CALLABLES.saveCard.req).toBe(contracts.SaveCardRequestSchema);
+    expect(contracts.CALLABLES.saveCard.res).toBe(contracts.SaveCardResponseSchema);
+    expect(contracts.CALLABLES.editDeck.req).toBe(contracts.EditDeckRequestSchema);
+    expect(contracts.CALLABLES.editDeck.res).toBe(contracts.EditDeckResponseSchema);
+    expect(contracts.CALLABLES.startClaim.req).toBe(contracts.StartClaimRequestSchema);
+    expect(contracts.CALLABLES.startClaim.res).toBe(contracts.StartClaimResponseSchema);
+    expect(contracts.CALLABLES.previewClaim.req).toBe(contracts.PreviewClaimRequestSchema);
+    expect(contracts.CALLABLES.previewClaim.res).toBe(contracts.PreviewClaimResponseSchema);
+    expect(contracts.CALLABLES.claimCards.req).toBe(contracts.ClaimCardsRequestSchema);
+    expect(contracts.CALLABLES.claimCards.res).toBe(contracts.ClaimCardsResponseSchema);
+    for (const name of shippedNames) {
+      expect([name, shipped.includes(name)]).toEqual([name, true]);
+      expect([name, exports.includes(name)]).toEqual([name, true]);
+      expect([name, Object.hasOwn(contracts.LOOSE_RESPONSES, name)]).toEqual([name, true]);
     }
   });
 });

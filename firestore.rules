@@ -56,7 +56,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/idem, and anything unlisted.
+    // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/idem, hosts/*/deckMeta, and anything unlisted.
     match /{document=**} { allow read, write: if false; }
   }
 }

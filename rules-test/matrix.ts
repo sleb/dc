@@ -125,7 +125,7 @@ export const ROWS: readonly Row[] = [
   },
   { n: 14, title: "the host profile, even for its host", targets: [doc("hosts/hostUid")], allow: {} },
   { n: 15, title: "saved decks: get and list by their host only", targets: [doc("hosts/hostUid/decks/d1")], allow: { get: ["host"], list: ["host"] } },
-  { n: 16, title: "the createGame ledger", targets: [doc("hosts/hostUid/idem/x")], allow: {} },
+  { n: 16, title: "the createGame ledger and deck counter", targets: [doc("hosts/hostUid/idem/x"), doc("hosts/hostUid/deckMeta/count")], allow: {} },
   {
     n: 17,
     title: "collection-group queries",
@@ -168,6 +168,7 @@ export const SEED: Readonly<Record<string, Record<string, unknown>>> = {
   "hosts/hostUid": { schema: 1 },
   "hosts/hostUid/decks/d1": { name: "deck" },
   "hosts/hostUid/idem/x": { meta: {} },
+  "hosts/hostUid/deckMeta/count": { count: 1 },
   "foo/bar": { a: 1 },
   "games/g1/unknown/x": { a: 1 },
 };

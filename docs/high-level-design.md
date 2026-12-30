@@ -360,9 +360,9 @@ unregisterSubscription(uid, gameId, fcmToken) -> void
 check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, reason}
 ```
 
-### 3.11 Deck Library (M10, not built)
+### 3.11 Deck Library (M10, in progress)
 
-**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck.
+**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Contracts, Engine, Store, rules and all five deck/claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`) are shipped (10.1–10.5); web screens, the privacy extension and e2e remain (10.6–10.10).
 
 **Invariants.**
 - D1. Decks belong to one account (email-link user), invisible to others.
@@ -371,11 +371,11 @@ check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, 
 
 **Interface.**
 ```
-saveCard(seat, gameId, text, saved) -> void
-startClaim(seat, gameId) -> Ticket
+saveCard(seat or host with live seat, gameId, text, saved) -> void
+startClaim(seat or host, gameId) -> Ticket
 previewClaim(account, ticket) -> text[]
 claimCards(account, ticket, adds) -> void
-editDeck(account, op) -> void
+editDeck(account, op) -> { deckId } on create; void otherwise
 saveDraft(..., shared[]) -> void      // sharing is part of the draft
 ```
 

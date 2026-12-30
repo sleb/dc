@@ -274,7 +274,7 @@ Which level owns which claim: [testing.md](../testing.md).
 |Functions build scripts (`build`, `check-bundle`; fixtures, fake `npm`)|`bun test functions/scripts` (in `bun run test`)|Bun|every PR|
 |Lint/compiler policy|`bun test lint-test` (in `bun run test`, `test:policy`)|Bun|every PR|
 |Web unit (happy-dom, Testing Library)|`bun run test:web`|Bun, separate process (`happy-dom` globals isolated)|every PR|
-|Rules|`bun run test:rules`|Firestore emulator (Java; CI temurin 21). `rules-test/store.rules.test.ts`: LLD 3 section 3.3 matrix (`matrix.ts`, 1944 cases, 12 principals + count guard) against `firestore.rules` from disk|every PR|
+|Rules|`bun run test:rules`|Firestore emulator (Java; CI temurin 21). `rules-test/store.rules.test.ts`: LLD 3 section 3.3 matrix (`matrix.ts`, 2004 cases, 12 principals + count guard) against `firestore.rules` from disk|every PR|
 |Function integration|`bun run test:integration`; CI `test:integration:logs` (P19 sentinel harness)|Auth+Firestore+Functions emulators, **Node bundle** (Java; `functions/test-integration/store/` uses emulator-only `storeHarness` against deployed rules/indexes; seeded in-suite by `scripts/seed.ts`)|every PR|
 |Hosting config (headers, cache, SPA rewrite, `/__/`)|`bun run test:hosting`|Hosting emulator serving `--mode emulator` build of `apps/web/dist` (overwrites it; `emulator` job only, never after `build:web`)|every PR (`emulator`)|
 |Web build/size (`vite build` per mode, App Check token guard, `check-web-size`)|`bun test scripts` (in `bun run test`)|Bun, `vite build` into temp dirs|every PR|
