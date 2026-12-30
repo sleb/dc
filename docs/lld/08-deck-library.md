@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 8, Deck Library
 
-Status: draft v0.1, M10 in progress. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD 3.11), [LLD 1](./01-game-engine.md) (engine), [LLD 3](./03-game-store.md) (store), [LLD 4](./04-identity-sessions.md) (identity), [LLD 5](./05-command-api-contracts.md) (contracts) and [LLD 7](./07-web-client.md) (web). Screens: [mockups](../mockups/m10-decks.html).
+Status: Built: contracts, engine, store, rules and callables (sections 2–6, 8). Designed only: the web client, end-to-end run, privacy extension and playtest (sections 3, 7, 9, 10) (M10).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD 3.11), [LLD 1](./01-game-engine.md) (engine), [LLD 3](./03-game-store.md) (store), [LLD 4](./04-identity-sessions.md) (identity), [LLD 5](./05-command-api-contracts.md) (contracts) and [LLD 7](./07-web-client.md) (web). Screens: [mockups](../mockups/m10-decks.html).
 
 Players keep red cards in private decks and bring some of them into later games: an in-joke that only one group understands is saved once and reused with that group.
 
@@ -50,11 +52,13 @@ interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: 
 
 `saveCard {v, gameId, text, saved}` (seat, or host with a live seat: the game's player entry with the host uid, not left or removed; otherwise `NOT_AUTHORIZED`). One transaction: refuse a missing or deleting game (`NOT_FOUND`), then add or remove `text` in `saves/{uid}` (a seat uses its seat uid, a host saves under its host uid), matched by `cardKey`. Allowed in every phase, including FINISHED and ENDED. No aggregate change, no version, no event, no view fan-out; rejections carry `version: 0`. The text passes `check(text, "card", "off")` (length and characters only; the cleaned text is stored) and a new card over `MAX_HELD_CARDS` is `INVALID_ARGUMENT`; a duplicate add or an absent remove writes nothing. The game's filter applies if the card is later shared. Spectators cannot save; a seat token for another game is refused by the seat guard, and a guest is unauthenticated.
 
-The client listens to its own `saves` doc to draw bookmark state.
+The client listens to its own `saves` doc to draw bookmark state. **Not built (M10).**
 
 A player who leaves or is removed loses their seat session (LLD 4 section 6), so unclaimed cards are lost with it. The leave confirm says so when the list is non-empty.
 
 ### 3.2 Claiming
+
+**Not built (M10).** The email link, claim screen and confirm on the web. The three callables are built.
 
 A claim needs two identities (the seat that holds the cards and the account that receives them), and the email link may open in a browser that has no seat session. A one-time ticket joins them.
 
@@ -98,13 +102,15 @@ A written deck now holds up to 20 cards per player. With 4 players that is up to
 
 ## 6. Privacy
 
-- **One accepted exception to E8.** A card saved while writing is stored server-side under its author's uid until claimed or the game is deleted. Only that uid can read it, and it carries nothing that says whether it was written, held or seen. A server operator could infer authorship of a card saved before play began. The anonymity oracle (LLD 2 section 11) treats `saves/{uid}` as that owner's private data and asserts that no other audience receives it.
+- **One accepted exception to E8.** A card saved while writing is stored server-side under its author's uid until claimed or the game is deleted. Only that uid can read it, and it carries nothing that says whether it was written, held or seen. A server operator could infer authorship of a card saved before play began. The anonymity oracle (LLD 2 section 11) treats `saves/{uid}` as that owner's private data and asserts that no other audience receives it. The oracle's `saves` check is not built (M10).
 - Nobody else learns which cards a player shared. The host's playability totals rise by a finishing player's card count, so the number shared can be inferred.
 - `removeCard` does not reach held lists or decks: they are the owner's private copies.
 - Card texts, deck names, deck ids and tickets are never logged.
 - Accounts now include players, so more email addresses are stored by Auth (LLD 4 section 3.2 still copies none into Firestore).
 
 ## 7. Web client
+
+**Not built (M10).**
 
 - **Sessions.** The account lives on the default app, the seat on `game-{gameId}` (LLD 7 section 3.1), so a player holds both at once. Session resolution (LLD 7 section 3.2) already takes the seat first, and a signed-in non-host has no `views/{uid}` doc. Step 10.6 proves that a player signing in does not change their seat session or show host controls.
 - **Screens** (mockups): a bookmark on writing rows, hand cards and played cards; the "Your decks" share panel and picker on the writing screen; the claim prompt on game over; sort; `/decks` and `/decks/:deckId`; a "Your decks" entry on Home.
@@ -122,8 +128,8 @@ Per uid, starting values: `saveCard` 120/min (`save_uid`), `editDeck` 60/min (`d
 - Engine: `shared` guard 7 cap/duplicate `cardKey` and guard 8 moderation red then green then shared; absent preserves, `[]` clears, shared-only change not an aggregate change; no change to write counts/targets/`lateJoinerRequirement`; `finishWriting` mint/skip/shuffle into `redDeck` ahead of the reserve, malformed stored `shared` ignored; property that shared cards leave no author link (E8) and the conservation checker models skipped shared keys; the retired deck-import seam is gone and the engine changes added nothing further to the compat snapshot (`CONTRACT_V` 1).
 - Store and rules: planner reads/writes `shared` in the drafts doc and draft region (P4, emulator `I5b`); the denial matrix covers `saves` (row 22 seat epoch-checked, row 23 host owner-only, and collection-group row 17), deny-all `claims` (rows 13/17), `decks` owner-only (row 15) and collection-group queries; the cascade removes `saves` immediately before `aggregate` and leaves decks and unexpired claims; `claims` has its TTL config and wait/deploy checks (`firestore.indexes.json`, `wait-indexes.ts`, `verify-staging.sh`).
 - API: `functions/src/deck/deck.test.ts` owns the pure deck helpers (paths, cleaned text, `cardKey` dedupe, caps, no-op) and `functions/src/deck/claim.test.ts` owns the claim helpers (16-byte base64url ticket, unsalted lower-case hex SHA-256 hash, fail-closed claim parsing and `now >= expiresAt` expiry, held-text `cardKey` mapping, empty/duplicate `adds` planning). `functions/test-integration/deck/` owns `saveCard`, `editDeck` and the three claim callables over the Node bundle: `saveCard` and `editDeck` cover phases, host live seat, auth refusals, missing/deleting games, caps including concurrent attempts, duplicate `cardKey` no-ops, other-account isolation, `CONTENT_REJECTED`, no aggregate/view/event change, both per-minute buckets at N+1 and sentinel log check with no card text, deck name or deck id logged; the claim suite covers the two-identity seat-save/start/preview/claim flow including post-ticket saves, same-account preview and no-op repeat, byte-identical `NOT_FOUND` for unknown/expired/malformed/missing-or-deleting-game/other-account tickets, atomic unheld `INVALID_ARGUMENT` and missing/other-account deck `NOT_FOUND`, atomic `MAX_DECK_CARDS` including concurrent adds, duplicate/empty `adds` and same-deck order, role refusals, concurrent different-account and same-account claims, the shared `claim_uid` 20/h bucket at N+1, `startClaim` seat/host/phase/deletion rules, and sentinel checks with static card/deck/name sentinels and dynamically recorded tickets (rejections echo none). Web screens and e2e are 10.7–10.10.
-- Privacy: extend the oracle and add a mutant that leaks another seat's held list.
-- e2e: save while writing, finish a game, sign in from a second browser context, sort, share into a new game, see the card dealt.
+- Privacy: extend the oracle and add a mutant that leaks another seat's held list. Not built (M10).
+- e2e: save while writing, finish a game, sign in from a second browser context, sort, share into a new game, see the card dealt. Not built (M10).
 
 ## 10. Steps (M10)
 
@@ -141,6 +147,8 @@ Per uid, starting values: `saveCard` 120/min (`save_uid`), `editDeck` 60/min (`d
 | 10.10 | e2e, privacy, staging playtest |
 
 10.1 to 10.3 go in order; 10.4 and 10.5 follow; web steps follow their callables.
+
+**Not built (M10).** Steps 10.6 to 10.10.
 
 ## Open questions
 

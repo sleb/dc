@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 0, Platform, Build & Deploy
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) and [tech-stack.md](../tech-stack.md) (main source). Covers Firebase projects, Bun monorepo, bundling, lint/TS, CI/CD, emulator tests, config/secrets, observability, first staging deploy. No game logic/data model/rules content/UI. "Must" statements are testable, labeled P1 onward.
+Status: Built: repository, bundling, lint, tests, secrets, CI to staging and PR previews, observability tooling and the staging deploy (sections 1–9, 11). Designed only: the production project, deploy and release run (sections 1, 2, 7, 8, 10) (M9); notification and sweep functions, their parameters and log events (sections 4, 7, 9) (M7).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) and [tech-stack.md](../tech-stack.md) (main source). Covers Firebase projects, Bun monorepo, bundling, lint/TS, CI/CD, emulator tests, config/secrets, observability, first staging deploy. No game logic/data model/rules content/UI. "Must" statements are testable, labeled P1 onward.
 
 ## 1. Environments
 
@@ -9,7 +11,7 @@ Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-desi
 |local|`demo-deepcuts` (emulators only)|Emulator Suite, Functions emulator on Node bundle|`vite dev`/`vite preview`|developer|
 |PR preview|`deepcuts-staging`|Staging functions, Firestore and Auth (shared)|Hosting preview channel `pr-{n}`, 7-day expiry|CI on pull request|
 |staging|`deepcuts-staging`|Staging|Live channel|CI on push to `main`|
-|prod|`deepcuts-prod`|Prod|Live channel|CI on tag `v*.*.*`|
+|prod|`deepcuts-prod`|Prod|Live channel|CI on tag `v*.*.*` **Not built (M9).** |
 
 - P1. Every emulator run uses `demo-` project id prefix so tests cannot reach a real project. Test scripts must unset `GOOGLE_APPLICATION_CREDENTIALS` and fail if set.
 - P2. Real project ids appear only in `.firebaserc`, committed per-env web config files, `functions/.env.<projectId>` filenames (section 7), and CI's explicit `--project` flags. Function code reads `process.env.GCLOUD_PROJECT`, never a literal.
@@ -18,6 +20,8 @@ Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-desi
 ## 2. Firebase project setup
 
 Once per project (`deepcuts-staging`, `deepcuts-prod`), by hand in console or `gcloud`; section 11 sequences it; CI creates nothing.
+
+**Not built (M9).** Only `deepcuts-staging` exists; the prod project, its setup and `.env.production` are design.
 
 |Item|Setting|
 |---|---|
@@ -127,6 +131,8 @@ dc/
   docs/
 ```
 
+**Not built (M9).** `.env.production` and `.env.deepcuts-prod` in the tree above. **Not built (M7).** Of `src/notify/`, only `clearSeatPush` exists.
+
 Dependency direction (lint, P5): `contracts` imports no workspace package; `engine` imports only `contracts`; `functions` imports `engine` and `contracts`; `web` imports only `contracts` (client holds no authority, HLD C1; display data arrives in `GameView`).
 
 Root `package.json` scripts:
@@ -170,7 +176,7 @@ Firebase CLI uploads `source` and runs `npm install` in Cloud Build; it cannot r
 `functions/scripts/check-bundle.ts` `checkBundle(root)`: messages, empty = good; CLI prints/exits 1; `build` throws non-empty. Bad unless:
 1. `dist/index.cjs` has no `bun:`, `Bun.`, `@dc/` specifier.
 2. Every `require`/`__require`/dynamic `import` target is `node:` builtin or starts with a `dist/package.json` dependency name.
-3. Plain Node (`node -e` child `require('./dist/index.cjs')`, env only `PATH`, `HOME`, `GCLOUD_PROJECT=demo-deepcuts`; load failure shows first stderr lines; missing/non-major-22 `node` reported) exports every `functions/exports.json` name (LLDs 3-6: LLD 5 callables + `beforeEmailSent` when implemented, `identityOutbox`, `deletionRunner`, `notifyOutbox`, `reminderSweep`, `housekeeping`); missing/extra fails (`__esModule` not a function). **Emulator-only exports:** load twice, deployed and with `FUNCTIONS_EMULATOR=true`; `undefined` not an export. Deployed defined exports equal `exports.json`; a `functions/exports.emulator.json` name defined there fails ("would deploy"); emulator gate equals `exports.json` + `exports.emulator.json`; name in both fails; any `functions/.env*`/`dist/.env*` setting `FUNCTIONS_EMULATOR` fails. Holds because deploy discovery (firebase-tools 15.37.0, `deploy/functions/prepare.js`) passes only user `.env`, `FIREBASE_CONFIG`, `GCLOUD_PROJECT`, `GOOGLE_CLOUD_QUOTA_PROJECT`, `HOME`, `PATH`, `NODE_ENV`, while emulator adds `FUNCTIONS_EMULATOR=true` (`emulator/functionsEmulator.js` `getEmulatorEnvs`). Callable `REGISTRY` vs `exports.json` callable subset (LLD 5 API1) checked in `functions/src/api/callable.test.ts`.
+3. Plain Node (`node -e` child `require('./dist/index.cjs')`, env only `PATH`, `HOME`, `GCLOUD_PROJECT=demo-deepcuts`; load failure shows first stderr lines; missing/non-major-22 `node` reported) exports every `functions/exports.json` name (LLDs 3-6: LLD 5 callables + `beforeEmailSent` when implemented, `identityOutbox`, `deletionRunner`, `notifyOutbox`, `reminderSweep`, `housekeeping`; the last three are not built, M7); missing/extra fails (`__esModule` not a function). **Emulator-only exports:** load twice, deployed and with `FUNCTIONS_EMULATOR=true`; `undefined` not an export. Deployed defined exports equal `exports.json`; a `functions/exports.emulator.json` name defined there fails ("would deploy"); emulator gate equals `exports.json` + `exports.emulator.json`; name in both fails; any `functions/.env*`/`dist/.env*` setting `FUNCTIONS_EMULATOR` fails. Holds because deploy discovery (firebase-tools 15.37.0, `deploy/functions/prepare.js`) passes only user `.env`, `FIREBASE_CONFIG`, `GCLOUD_PROJECT`, `GOOGLE_CLOUD_QUOTA_PROJECT`, `HOME`, `PATH`, `NODE_ENV`, while emulator adds `FUNCTIONS_EMULATOR=true` (`emulator/functionsEmulator.js` `getEmulatorEnvs`). Callable `REGISTRY` vs `exports.json` callable subset (LLD 5 API1) checked in `functions/src/api/callable.test.ts`.
 
 - P6. `bun run build:functions` deterministically produces `functions/dist` from `bun.lock` + sources; `check-bundle` passes; `dist/package.json` lists exactly exact-pinned `RUNTIME_DEPS`; failed `npm install` retries next build; `dist/.env*` equals `functions/.env*` set byte-for-byte.
 - P7. Bundle loads/registers functions under Node 22 with no Bun on `PATH` (CI integration job removes Bun after building).
@@ -182,9 +188,9 @@ Firebase CLI uploads `source` and runs `npm install` in Cloud Build; it cannot r
 {"functions":[{"source":"functions/dist","codebase":"default","runtime":"nodejs22","ignore":["node_modules","*.log",".install-ok",".env.local",".env.*.local",".secret.local",".emulator-harness.json"],"predeploy":["bun run build:functions"]}],"firestore":{"rules":"firestore.rules","indexes":"firestore.indexes.json"},"hosting":{"public":"apps/web/dist","rewrites":[{"source":"**","destination":"/index.html"}],"headers":[{"source":"**","headers":[{"key":"Cache-Control","value":"no-cache"}]},{"source":"/assets/**","headers":[{"key":"Cache-Control","value":"public,max-age=31536000,immutable"}]},{"source":"**","headers":[{"key":"Referrer-Policy","value":"no-referrer"}]}]},"emulators":{"auth":{"port":9099},"functions":{"port":5001},"firestore":{"port":8181},"hosting":{"port":5002},"ui":{"enabled":true,"port":4000},"singleProjectMode":true}}
 ```
 
-`.firebaserc`: `{ "projects": { "default": "deepcuts-staging", "staging": "deepcuts-staging", "prod": "deepcuts-prod" } }`; CI always passes `--project`; default never `prod`.
+`.firebaserc`: `{ "projects": { "default": "deepcuts-staging", "staging": "deepcuts-staging", "prod": "deepcuts-prod" } }`; CI always passes `--project`; default never `prod`. The committed file has no `prod` alias yet (not built, M9).
 
-Cache headers match request path, not rewrite destination: `/` and deep links like `/g/{id}` need `**` no-cache first, `/assets/**` immutable later (later wins; `hosting-test`). `Referrer-Policy: no-referrer` prevents rejoin URL/game id leak in `Referer` (LLD 4, LLD 7 conflict 12). SPA rewrite needs no `/__/` exclusion: `/__/*` (Auth helpers) is reserved Hosting namespace (`hosting-test`, live). Hosting emulator 5002 (macOS AirPlay 5000), Firestore 8181 (S2 Sprite runtime/sandboxes use 8080). Single service worker `/sw.js` (vite-plugin-pwa `injectManifest`), shell precache only; M7 adds FCM handler; no `/firebase-messaging-sw.js`.
+Cache headers match request path, not rewrite destination: `/` and deep links like `/g/{id}` need `**` no-cache first, `/assets/**` immutable later (later wins; `hosting-test`). `Referrer-Policy: no-referrer` prevents rejoin URL/game id leak in `Referer` (LLD 4, LLD 7 conflict 12). SPA rewrite needs no `/__/` exclusion: `/__/*` (Auth helpers) is reserved Hosting namespace (`hosting-test`, live). Hosting emulator 5002 (macOS AirPlay 5000), Firestore 8181 (S2 Sprite runtime/sandboxes use 8080). Single service worker `/sw.js` (vite-plugin-pwa `injectManifest`), shell precache only; the FCM handler is not built (M7); no `/firebase-messaging-sw.js`.
 
 Functions emulator runs `source` from `firebase.json` = `functions/dist` bundle (P9). No `--no-install` shortcut: `build:functions` precedes every emulator script.
 
@@ -283,7 +289,7 @@ Which level owns which claim: [testing.md](../testing.md).
 |Release deep privacy (random arm)|`FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy`|Bun|before release tag (M9 step 9.5); not CI|
 |Persistent integration harness|`bun run emulators:start`, `bun scripts/emulators.ts exec -- bun test ...`, `bun run emulators:stop`|Auth+Firestore+Functions emulators, one process across slice|integration-facing steps; `test:integration:logs` isolated slice gate|
 |End to end (Playwright chromium: desktop 1280, Pixel 7)|`bun run test:e2e` (`E2E_SHARD=<i>/3` CI; 3 duration-grouped shards from `e2e/shards.json` resolved by `scripts/e2e-shards.ts`; CI step runs `bun scripts/e2e-budget.ts -- bun run test:e2e`)|Auth+Firestore+Functions emulators, `vite preview` of `--mode emulator` build (`apps/web/.env.emulator`)|every PR (`e2e` matrix, 3 shards; budget 480 s, warning not failure)|
-|Post-deploy smoke|`bun scripts/smoke.ts`|Real staging/prod|after each deploy|
+|Post-deploy smoke|`bun scripts/smoke.ts`|Real staging/prod|after each deploy. Prod: not built (M9). |
 
 - P9. Integration/e2e run against `functions/dist/index.cjs` through Functions emulator, never `functions/src` under Bun. `test:integration` rebuilds bundle; `verify` runs `scripts/check-bundle-no-bun.sh` (P7) after `build:functions` to prove Node load without Bun; `emulator` process still has Bun (test runner). The e2e seeding helper (`e2e/support/seed.ts`) uses the same emulator-only `storeHarness` (`run`/`load`, the real Store/projector on the Node bundle) and real guest `joinGame` `#k=` rejoin links; host sign-in/create stays the UI path, and the helper never deploys.
 - P10. Rules suites cover every tech-stack section 5 denial (aggregate, drafts, outbox, events, idem, `joinIdem`, `roomCodes`, `pushSubs`, `saves`, `claims`, another player's view, `views/spectator` when `enabled` false) and fail if any reads/writes. `scripts/rules-coverage.test.ts` (`bun run test`, verify job) lists `firestore.rules` collections and fails naming any collection in `firestore.rules`, LLD 3 section 2.1 map or tech-stack section 5 the matrix misses; case-count guard fails skipped rows/principals.
@@ -302,6 +308,8 @@ Which level owns which claim: [testing.md](../testing.md).
 |CI credentials|None stored; GitHub OIDC to Workload Identity Federation (P3)|Variables only provider/SA names: `WIF_PROVIDER_STAGING`, `DEPLOYER_SA_STAGING` (prod equivalents M9). GitHub environments: `staging` (exists, holds `APPCHECK_DEBUG_TOKEN`), `production` (M9)|
 |App Check debug tokens|GitHub environment secrets (`staging`, `production`)|`APPCHECK_DEBUG_TOKEN` used by `scripts/smoke.ts`; preview job web build exposes `staging` value to Vite as `VITE_APPCHECK_DEBUG_TOKEN` (step `env`, never env file)|
 
+**Not built (M9).** Every prod file, variable and environment in this table. **Not built (M7).** `REMINDER_SWEEP_CRON`.
+
 - P13. No secret value committed. CI `verify` runs `betterleaks` 1.10.1 (`.betterleaks.toml`) on every PR over **source tree only** (`git ls-files --cached --others --exclude-standard`, `scripts/scan-secrets.ts`), never build output (`apps/web/dist` legitimately inlines public config, outside allowlist). `scripts/install-betterleaks.sh` pins version, verifies asset sha256 (mismatch installs nothing, fails job). Secret Manager secrets created out of band (`gcloud secrets create`); `fn-runtime` only value reader; `ci-deployer` reads metadata (`roles/secretmanager.viewer`) to bind. Firebase web config/reCAPTCHA site keys are public by design, only credential-shaped repo values. **Emulator-only secrets:** emulator reads `.secret.local` from `functions/dist`; `test:integration` runs `bun scripts/write-emulator-secrets.ts` after `build:functions` writing obvious dummies for `RATE_LIMIT_HASH_SALT`, `LOG_HASH_SALT`, `SEAT_DERIVATION_KEY` (base64 of 32 obvious bytes). File `.gitignore`d, excluded by `firebase.json` functions `ignore`, removed by every `build:functions`; real secrets out-of-band, bound per function, read at call time. `command` spends `cmd_uid`/`draft_uid`/`vote_uid` in emulator suite; `joinGame` reads `SEAT_DERIVATION_KEY` (decoded, 32 bytes).
 - P14. Staging/prod secrets distinct. Function code has no `if (project === ...)` branches; differences only from params.
 - Preview builds are public staging URLs, embedding staging debug token via `VITE_APPCHECK_DEBUG_TOKEN`; only preview build sets it (`deploy-staging` live and prod builds leave unset, use reCAPTCHA Enterprise). Staging disposable, token rotatable; accepted (Open questions).
@@ -314,8 +322,8 @@ One workflow `.github/workflows/ci.yml`; fork PRs run `verify`, `emulator`, `e2e
 |---|---|
 |`pull_request`|`verify`, `emulator`, `e2e`, then `preview` (same-repo only)|
 |push to `main`|`verify`, `emulator`, `e2e`, then `deploy-staging`|
-|push tag `v*.*.*`|`verify`, `emulator`, `e2e`, `check-tag`, then `deploy-prod` (environment `production`, required reviewer)|
-|`workflow_dispatch` input `ref` (existing release tag, e.g. `v1.4.2`)|Rollback/redeploy from that tag: same as tag push|
+|push tag `v*.*.*`|`verify`, `emulator`, `e2e`, `check-tag`, then `deploy-prod` (environment `production`, required reviewer). Stub only: not built (M9). |
+|`workflow_dispatch` input `ref` (existing release tag, e.g. `v1.4.2`)|Rollback/redeploy from that tag: same as tag push. Not built (M9). |
 
 `scripts/ci-policy.test.ts` asserts this over parsed YAML on every PR; `actionlint` (pinned in README) checks syntax.
 
@@ -330,10 +338,10 @@ One workflow `.github/workflows/ci.yml`; fork PRs run `verify`, `emulator`, `e2e
 
 - P15. Deploys use `--non-interactive` and explicit `--project`. Only functions uses `--force`: `identityOutbox`/`deletionRunner` (`retry: true`) require it non-interactively; prior step fails if any project function is absent from `functions/exports.json`, so force cannot silently delete. Removing a function is manual `functions:delete`.
 - P16. Deploy order: Firestore rules/indexes → functions → Hosting. Between Firestore and functions, `scripts/wait-indexes.ts` polls `gcloud firestore indexes composite list` and `gcloud firestore fields ttls list` every 30 s (no `fields list`) until composites `READY` and seven TTL configs `ACTIVE` (incl. `claims`), failing after 30 min without deploying functions; `CREATING` retried, `NEEDS_REPAIR`/missing/non-zero `gcloud`/timeout fails immediately naming offender. After Hosting, before smoke: `scripts/ops-apply.ts` (P20).
-- P17. Prod deploys only from a tag whose commit is ancestor of `main`, after `production` approval. Tag push and `workflow_dispatch` rollback both pass `check-tag` (ref matches `refs/tags/v*.*.*`, commit ancestor of `origin/main`) and `production` gate. Prod rebuilt from tag with same `bun.lock`, not copied from staging; web differs by `--mode`.
+- P17. Prod deploys only from a tag whose commit is ancestor of `main`, after `production` approval. Tag push and `workflow_dispatch` rollback both pass `check-tag` (ref matches `refs/tags/v*.*.*`, commit ancestor of `origin/main`) and `production` gate. Prod rebuilt from tag with same `bun.lock`, not copied from staging; web differs by `--mode`. Only `check-tag` exists; the rest is not built (M9).
 - P18. Third-party actions pinned to a major at minimum; `scripts/ci-policy.test.ts` holds oldest accepted major of each (no deprecated Node runtimes; new actions added). Workflow default `permissions: contents: read`; `id-token: write` only on `preview` and `deploy-staging` (prod stub none until M9). Fork PRs cannot reach `preview` (same-repo `if`) or `staging`; no credentials/secrets/WIF variables outside those two jobs (asserted).
 - PR previews use staging backend on `main`; behavior changes verified by emulator jobs, not preview.
-- Rollback: manual `workflow_dispatch` (`gh workflow run ci -f ref=v1.4.1`) with previous release tag; every job checks out tag, reruns `verify`, `emulator`, `e2e`, `check-tag`, `deploy-prod` behind same `production` approval; functions, web, rules/indexes revert to tag versions. Contract/data-shape rollback follows LLD 5 version policy. CI never rolls back data. Staging: revert on `main`.
+- Rollback: manual `workflow_dispatch` (`gh workflow run ci -f ref=v1.4.1`) with previous release tag; every job checks out tag, reruns `verify`, `emulator`, `e2e`, `check-tag`, `deploy-prod` behind same `production` approval; functions, web, rules/indexes revert to tag versions. Contract/data-shape rollback follows LLD 5 version policy. CI never rolls back data. Staging: revert on `main`. Not built (M9).
 - Node/Bun pinned (`node-version: 22`, `.bun-version`); `firebase-tools` pinned root devDependency.
 
 ## 9. Observability
@@ -341,6 +349,8 @@ One workflow `.github/workflows/ci.yml`; fork PRs run `verify`, `emulator`, `e2e
 Mirrors HLD 4.5 and tech-stack section 9; this LLD fixes conventions.
 
 **Logger.** `functions/src/log.ts` wraps `firebase-functions/logger`, the only logging path (lint forbids `console.*` in `functions/src`); typed fields, unknown keys are type errors and dropped at runtime.
+
+**Not built (M7).** Nothing emits the notification, push, sweep or redrive events yet, so their metrics, dashboard tiles and alert policies are applied but have no data.
 
 |Field|Meaning|
 |---|---|
@@ -405,7 +415,7 @@ Twenty policies in `ops/alerts/`, on `dc-owner` email channel. Shapes: metric th
 
 CI-checked where marked: P5/P21 lint; P6/P7 bundle + `exports.json`; P9-P11 suites incl. `test:web`; P12 `defineCallable` (lint, LLD 5 registry tests); P13 secret scan; WC16 web size (`check-web-size.ts`); P15-P18 workflow (`scripts/ci-policy.test.ts`); P19 log sentinels (`ping`, rejected call, full game). Manual at project creation, re-verified by walkthrough: P1, P3, P4, P20, section 2 table (Identity Platform, seven TTL groups incl. `claims`, FCM APIs).
 
-Release deep privacy run (not CI): M9 step 9.5 runs `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy` on release commit before tag, recording seed/count; failure blocks tag.
+Release deep privacy run (not CI): M9 step 9.5 runs `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy` on release commit before tag, recording seed/count; failure blocks tag. Not built (M9): no release has run it.
 
 ## 11. First staging deploy, step by step
 

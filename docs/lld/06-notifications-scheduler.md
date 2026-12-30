@@ -1,8 +1,14 @@
 # Deep Cuts: LLD 6, Notifications & Scheduler (FCM, reminder sweep)
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [LLD 0](./00-platform-build-deploy.md), [LLD 1](./01-game-engine.md), [LLD 2](./02-view-projector.md), [LLD 3](./03-game-store.md), [LLD 4](./04-identity-sessions.md), [LLD 5](./05-command-api-contracts.md). LLD 0–5 names unchanged; conflicts at end. HLD N1–N5/T1–T3 kept (N1/N3/N4/T1 amended §9); new **NT1+**. Code in `functions/src/notify/` (Admin SDK, Node 22), imports only `@dc/engine` types and `@dc/contracts`.
+Status: Built: the reminder fields and `markReminded`, outbox rows, the reminder query, `clearSeatPush` and the cascade's push stage (sections 2.4, 5). Designed only: registration, fan-out, delivery, the sweep, preferences, logs, metrics emission and their tests (sections 2–7, 10, 11) (M7).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [LLD 0](./00-platform-build-deploy.md), [LLD 1](./01-game-engine.md), [LLD 2](./02-view-projector.md), [LLD 3](./03-game-store.md), [LLD 4](./04-identity-sessions.md), [LLD 5](./05-command-api-contracts.md). LLD 0–5 names unchanged; conflicts at end. HLD N1–N5/T1–T3 kept (N1/N3/N4/T1 amended §9); new **NT1+**. Code in `functions/src/notify/` (Admin SDK, Node 22), imports only `@dc/engine` types and `@dc/contracts`.
+
+Sections marked **Not built (M7)** are design only. The one module in `functions/src/notify/` is `subs.ts` (`clearSeatPush`).
 
 ## 1. Decisions at a glance
+
+**Not built (M7).** Except the Engine's `markReminded`, the outbox row and the reminder query.
 
 | Question (origin) | Resolution | Rationale |
 |---|---|---|
@@ -39,6 +45,8 @@ functions/src/notify/
 ```
 
 ## 2. Push architecture and device model
+
+**Not built (M7).** Except `clearSeatPush` on reissue and the `push` stage of the `deleteGame` cascade (2.4).
 
 ### 2.1 Contract with the client (detail in LLD 7)
 
@@ -118,6 +126,8 @@ export async function registerSub(db: Firestore, now: number, p: { uid: Uid; gam
 | Reissue | `clearSeatPush` | LLD 4 calls this LLD |
 
 ## 3. Fan-out
+
+**Not built (M7).**
 
 ### 3.1 Trigger and flow
 
@@ -275,6 +285,8 @@ No names in copy.
 
 ## 4. Delivery, dedupe, retry, pruning
 
+**Not built (M7).**
+
 ### 4.1 Dedupe record (N1)
 
 ```ts
@@ -395,6 +407,8 @@ export interface PushSender { sendEach(msgs: PushMessage[]): Promise<PushResult[
 
 ## 5. Scheduler
 
+**Not built (M7).** Except `reminderDueAt` maintenance, `markReminded` and `listWaitingOn`, which live in the Engine and Store.
+
 ### 5.1 Design and reconciliation with HLD T1
 
 `reminderDueAt` written **only by Engine** in `decide`/`settle` in `Game` (LLD 1 4.2/X8; LLD 3 ST12): `waitingSince+24 h` in wait episode, else `null` (paused/FINISHED/ENDED/LOBBY). Episode also WRITING: `waitingOn`=seated `writing`, `waitingSince`=writing start; `writing` late joiner joins without changing episode/others' `waitingSince`. `episodeGen` increments each start (incl. unpause); rows/sweep compare it. After reminder, Scheduler runs system `markReminded` via `runCommand`, writing new `reminderDueAt`+one `Reminder` row same txn.
@@ -477,6 +491,8 @@ Submit/finish between sweep and fan-out drops via live `waitingOn` intersection 
 
 ## 6. Preferences, permission state and fallback
 
+**Not built (M7).**
+
 **Preferences (v1).** No server mute/opt-out (gameplay.md); device list **is** preference (off=`unregisterPush`/game, on=register; per-game off flag stops re-register). Later mute=`muted` on `PushSubDoc` in `claim`.
 
 | Fact | Server knows? | Source |
@@ -494,6 +510,8 @@ Submit/finish between sweep and fan-out drops via live `waitingOn` intersection 
 **Fallback "not reaching you" (client-local).** Server can't signal (`pushSubs` unreadable, views no push data). LLD 7: worker records `{gameId,round,kind,at}`/displayed push (`receipts`); status `unsupported`/`ios_needs_install`/`permission_denied`/`permission_default`/`registration_failed`/`registered`; first five persistent "Turn on notifications"/"Notifications are off" banner+fix; `registered`→on open newly waited on (`waitingOn` flipped true since last open) with no receipt `at` after device `lastSeenAt`→"missed notice" (first snapshot only); 2 consecutive misses→"Turn alerts don't seem to be reaching this device. Check notification settings or re-enable them"+retry (`unregisterPush`→`deleteToken`→`getToken`→`registerPush`). Hint only; `testPush`=oq 7.
 
 ## 7. Data access, logging, metrics
+
+**Not built (M7).** The metric and alert files in `ops/` are applied, but nothing emits their log events.
 
 ### 7.1 Collections touched
 
@@ -575,6 +593,8 @@ tech-stack 6 additionally: "Notifications cover the WRITING phase as well as tur
 
 ## 10. Tests
 
+**Not built (M7).**
+
 LLD 0 harness: unit `functions/src/notify/*.test.ts` (`bun test`); integration `functions/test-integration/notify.test.ts` with emulators, `PUSH_SENDER=fake`, injected clock.
 
 ### 10.1 Unit (pure)
@@ -617,6 +637,8 @@ LLD 2 oracle (LLD 2 §11.2): LLD 1 legal commands, fixed-width sentinels (names/
 | 12 | Reminder | 24 h staging/emulator clock | 1 `Reminder`; none <24 h/after submit |
 
 ## 11. Invariants
+
+**Not built (M7).** These hold nothing yet, except T1's Engine and Store side and the lint rule that limits the sweep's imports.
 
 HLD invariants, restated testably:
 

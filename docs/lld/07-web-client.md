@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 7, Web Client (PWA)
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1), [02-view-projector.md](./02-view-projector.md) (LLD 2), [03-game-store.md](./03-game-store.md) (LLD 3), [04-identity-sessions.md](./04-identity-sessions.md), [05-command-api-contracts.md](./05-command-api-contracts.md) (LLD 5), [06-notifications-scheduler.md](./06-notifications-scheduler.md) (LLD 6). Issues → "Open questions / conflicts". HLD C1-C4 mapped (12); new **WC1 onward**.
+Status: Built: the app shell, sessions, data and command layers, drafts, screens, table scene, offline shell, update flow and tests (sections 1–12). Designed only: push, install and permission flows and the banner, title and badge turn cues (sections 8, 11, 12) (M7); spectator entry, voting, write-in and redraw (sections 3, 7) (M8); deck screens, designed in LLD 8 (M10); the production env file (section 2) (M9); host sign-out and nightly browser runs (sections 7, 11) (no milestone).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1), [02-view-projector.md](./02-view-projector.md) (LLD 2), [03-game-store.md](./03-game-store.md) (LLD 3), [04-identity-sessions.md](./04-identity-sessions.md), [05-command-api-contracts.md](./05-command-api-contracts.md) (LLD 5), [06-notifications-scheduler.md](./06-notifications-scheduler.md) (LLD 6). Issues → "Open questions / conflicts". HLD C1-C4 mapped (12); new **WC1 onward**.
 
 ## 1. Decisions at a glance
 
@@ -9,11 +11,11 @@ Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-desi
 | Framework and build | React 19, Vite, TypeScript strict, Tailwind CSS 4 (`@tailwindcss/vite`), `vite-plugin-pwa` | tech-stack 2 |
 | Router | `wouter` (~2 KB) | 6 routes, no loaders |
 | State management | **No state library.** Three `useSyncExternalStore` stores (`session`, `game`, `ui`) + component state | One doc/viewer; C1 boundary |
-| Firebase SDK | Modular: `app`, `auth`, `firestore`, `functions`, `app-check`, `messaging` (lazy) | Bundle budget (10) |
+| Firebase SDK | Modular: `app`, `auth`, `firestore`, `functions`, `app-check`, `messaging` (lazy) | Bundle budget (10) `messaging` not built (M7). |
 | Firebase app layout | Default app: host session; named `game-{gameId}` per game: seat/anonymous sessions (LLD 4 1) | Joining B must not sign out A/host |
 | Optimistic UI | **None for game state.** Only selection, draft + in-flight indicators | C1 |
 | Firestore persistence | **Enabled**, multi-tab, every Firebase app; cleared on sign-out/leave/removal; cache snapshots stale; commands wait for server-confirmed snapshot | Round-doc cache (LLD 2) |
-| Service worker | `vite-plugin-pwa` `injectManifest`, **one** worker `/sw.js`: precache, raw `push`, `notificationclick`, receipts; no Firebase SDK | Custom push |
+| Service worker | `vite-plugin-pwa` `injectManifest`, **one** worker `/sw.js`: precache, raw `push`, `notificationclick`, receipts; no Firebase SDK | Custom push `push`, `notificationclick` and receipts: not built (M7). |
 | Update flow | `registerType: "prompt"`; "Update available" banner; hard block `CLIENT_OUTDATED` | LLD 5 2.6; no reload while typing without consent |
 | i18n | English only; no library; typed `src/i18n/en.ts` + `t()`; lint bans literal UI strings | No ICU runtime |
 | Analytics | None; no third-party scripts except reCAPTCHA Enterprise (App Check) | Privacy, R1 |
@@ -27,7 +29,7 @@ Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-desi
 
 ```
 apps/web/
-  index.html  vite.config.ts  tsconfig.json  tsconfig.test.json  tsconfig.node.json  .env.staging  .env.emulator  .env.production   # Vite .env.<mode> names, LLD 0; .env.production arrives with M9 (no prod project yet); tsconfig.node.json covers vite.config.ts
+  index.html  vite.config.ts  tsconfig.json  tsconfig.test.json  tsconfig.node.json  .env.staging  .env.emulator  .env.production   # Vite .env.<mode> names, LLD 0; .env.production not built (M9, no prod project); tsconfig.node.json covers vite.config.ts
   public/  icon.svg (any and maskable)
   src/
     main.tsx                 # boot: capture #k, stored theme, default app (App Check first), render, register the worker (section 2.4)
@@ -53,6 +55,8 @@ Screens act only via `Services` (`app/services.ts`), faked in tests; tests besid
 
 ### 2.2 Routes and deep links
 
+**Not built (M7).** The push deep link, and notification settings on `/g/:gameId/me`.
+
 | Route | Screen | Notes |
 |---|---|---|
 | `/` | Home | join form (code + name), "Paste a link", "Your games" (unfinished: host list + remembered seats), shared Live/Past switch (`<nav aria-label="Games">`) once a finished game known (Live → `/`, Past → `/games`), "Host a game" |
@@ -68,6 +72,8 @@ Screens act only via `Services` (`app/services.ts`), faked in tests; tests besid
 - **Push deep link** `/g/{gameId}`: worker focuses open window + posts `{type: "navigate", url}` or opens one; no notification state (WC10). **Invite** `/g/{gameId}` no session → join form; 4-letter code via Home. **Rejoin** `/g/{gameId}#k={secret}` (2.4). Manifest `scope: "/"`, `start_url: "/"`, `launch_handler: { client_mode: "navigate-existing" }`.
 
 ### 2.3 State management
+
+**Not built (M7).** `installPrompt` and `notifStatus`.
 
 ```ts
 // Each store: getSnapshot(), subscribe(), plus a few actions. ~30 lines each; no library.
@@ -123,6 +129,8 @@ export function gameApp(gameId: GameId): FirebaseApp {
 
 ### 3.2 Session resolution at `/g/:gameId`
 
+**Not built (M8).** The two "Watch" transitions: nothing signs a browser in anonymously, so step 4 is never reached from the app.
+
 ```mermaid
 stateDiagram-v2
     [*] --> Boot
@@ -161,8 +169,8 @@ Resolution order (first match wins), `session/resolve.ts`:
 - **Installed iOS PWA** (LLD 4 oq 10): email link opens in Safari (separate storage). `/host/finish` + Home offer **"Paste your sign-in link"** → `signInWithEmailLink(auth, email, pastedUrl)` (code consumed there).
 - **Seat.** `signInWithCustomToken`; ID tokens refresh hourly (LLD 4 4.5). Detection explicit (not `onIdTokenChanged`): (a) forced `getIdToken(true)` at start, `visibilitychange` visible, `online`, listener `permission-denied`; rejection `auth/user-token-expired`/`user-disabled`/`user-not-found`/`invalid-user-token` → reissued/removed; (b) command `NOT_AUTHORIZED` + `detail: "seat_revoked"`. Either → `NeedsLink`: `probeSeat`, `watchSeat`, `onNotAuthorized` (`session/seatProbe.ts`), attached by `GameSession`/command client unless tombstone/deleted game explains removal (`gone`/`departed`; `markNeedsLink` ignored once set). Failed/transient refresh on denied listener is not revocation: backoff re-attach, "Reconnecting"; `seat_revoked` catches stale `ep` (LLD 4 K-B).
 - **Revoked-seat classification.** `assertSeatLive` failure → `NOT_AUTHORIZED` + `detail: "seat_revoked"` (`DETAIL_BY_CODE`) → `NeedsLink`, no probe. Without `detail`: `NOT_AUTHORIZED` forces `getIdToken(true)`; above-code rejection = revoked; success = role rejection (generic copy).
-- **Spectator.** `signInAnonymously(gameAuth)`, `spectate({v, gameId})`, `onSnapshot(views/spectator)`. `available:false`, or `permission-denied`/`view: null` → "Spectating isn't available for this game" (LLD 3 3.2). Votes local per game (`dc.votes.{gameId}`, LLD 2 oq 5).
-- **Leave this device** (`/g/:id/me`): `unregisterPush` (LLD 6 2.3), `signOut(gameAuth)`, delete IDB seat secret + registry entry, remove `dc.draft.{gameId}`, `dc.votes.{gameId}`, `dc.sel.{gameId}.*`, `dc.intent.{gameId}.*` (`sessionStorage`; `clearGameLocal`), then `terminate` + `clearIndexedDbPersistence` (10.2). Seat stays.
+- **Spectator.** `signInAnonymously(gameAuth)`, `spectate({v, gameId})`, `onSnapshot(views/spectator)`. `available:false`, or `permission-denied`/`view: null` → "Spectating isn't available for this game" (LLD 3 3.2). Votes local per game (`dc.votes.{gameId}`, LLD 2 oq 5). Sign-in, the `spectate` call and votes are not built (M8).
+- **Leave this device** (`/g/:id/me`): `unregisterPush` (LLD 6 2.3), `signOut(gameAuth)`, delete IDB seat secret + registry entry, remove `dc.draft.{gameId}`, `dc.votes.{gameId}`, `dc.sel.{gameId}.*`, `dc.intent.{gameId}.*` (`sessionStorage`; `clearGameLocal`), then `terminate` + `clearIndexedDbPersistence` (10.2). Seat stays. `unregisterPush` is not built (M7).
 
 ## 4. Data flow: views, rounds, staleness
 
@@ -254,13 +262,13 @@ readonly commands: Pick<Store<{ slots: Partial<Record<Slot, SlotState>> }>, "get
 
 | Slot | Commands |
 |---|---|
-| `submit` | `confirmSubmission`, `writeIn`, `redraw` |
+| `submit` | `confirmSubmission`, `writeIn`, `redraw` `writeIn`, `redraw` not built (M8). |
 | `pick` | `pickWinner` |
 | `draft` | `saveDraft` |
 | `lifecycle` | `startGame`, `finishWriting`, `leave`, `endGame` |
 | `talk` | `setTableTalk` |
 | `host` | `updateSettings`, `removePlayer`, `removeCard`, `closeSubmissions`, `passJudging` |
-| `vote:{round}` | `castVote` |
+| `vote:{round}` | `castVote` Not built (M8). |
 
 Map is a `Record` over command types: new type = compile error.
 
@@ -323,8 +331,8 @@ Exception: pending `leave` when session becomes `departed`: tombstone written in
 | In-flight idempotency key | memory + `sessionStorage` | `dc.intent.{gameId}.{slot}` | Cleared on definitive answer |
 | Pending join key | `sessionStorage` only | `dc.join.pending` = `{key, target, displayName}` | Credential: replay may return token + secret until first sign-in (LLD 4 K-C). Minted per attempt, reused on retries (incl. reload/expiry); deleted after persistence (token + `{secret, playerId}` in `seats`), definitive rejection, or "Keep this seat". `RATE_LIMITED` keeps it. Never in storage/route state/logs |
 | Draft mirror | `localStorage` | `dc.draft.{gameId}` = `{red, green, baseSeq, base, dirty}` | Survives reloads; cleared on `finishWriting` ok, `clearGameLocal` on leave/removal/revoked/Gone |
-| Spectator votes | `localStorage` | `dc.votes.{gameId}` | Lost with storage; new uid = new vote; cleared on leave/removal/Gone |
-| Notification state | IndexedDB `dc/meta`, `dc-sw/receipts` | `deviceId` (128-bit/install), last token hash, `notif.off.{gameId}`, prompt dismissals, `missedNotices` | Gone: re-register on next opt-in |
+| Spectator votes | `localStorage` | `dc.votes.{gameId}` | Lost with storage; new uid = new vote; cleared on leave/removal/Gone Writer not built (M8). |
+| Notification state | IndexedDB `dc/meta`, `dc-sw/receipts` | `deviceId` (128-bit/install), last token hash, `notif.off.{gameId}`, prompt dismissals, `missedNotices` | Gone: re-register on next opt-in Not built (M7). |
 | Host email | `localStorage` | `dc.hostEmail` | Removed after completion |
 | Sign-in sends | `localStorage` | `dc.hostSends` = send times last hour (60 s and 5/hour courtesy limits, 3.3) | Cosmetic; server own limit |
 | Theme | `localStorage` | `dc.theme` | Falls back to system |
@@ -381,7 +389,7 @@ export function merge3(base: string[], local: string[], remote: string[]): strin
 | Two devices, same seat (rejoin link) | Independent sessions on one uid/view doc; both receive every snapshot; each registers own `deviceId` for push; host reissue kills both (`NeedsLink`); drafts converge via `draftSeq` + `merge3` |
 | Host on several devices | Same as seat, default app |
 
-`e2e/offline.spec.ts` covers offline open, reconnect, two-tab rows (11.2); `navigator.locks` push-registration is M7.
+`e2e/offline.spec.ts` covers offline open, reconnect, two-tab rows (11.2); `navigator.locks` push registration is not built (M7).
 
 ## 7. Screens, flows and the table scene
 
@@ -619,21 +627,21 @@ Field names: LLD 2 §4.2; scenes/motions: 7.1a. Every live screen except loading
 | Lobby (`lobby`) | `you.turn = lobby` | `players[]` (`name`, `status`, `isHost`), `target`, `targetFrozen`, `settings`, `you.roomCode` | host: `startGame`, `updateSettings` (target, profanity filter, Pitch switch in LOBBY), `removePlayer` (confirm) | <3 players: "Need {n} more to start" in host confirm bar, Start off; `startGame` `NOT_PLAYABLE` copy. Header "Lobby", subtitle "Room {code} · works 72 h", icons My seat/Host console, Share button; no band/header slot. Share sheet: room code (72 h), link (no expiry). Host settings once: Score target select ("Automatic ({n})" from `view.target`), Profanity filter checkbox, Pitch switch (native 44 px checkbox, hint, only variant control; no write-in/redraw/vote/spectator toggles), static pack chip (`[data-pack-chip]`: "Family pack"/"Adult pack"/"Unknown pack"). Host sticky confirm region: Start game, "Need {n} more to start", host/lifecycle `SlotStatus`, alert/error; Start disabled <3 players/cached. Host-only `Players` roster: `data-name` rows, You/Host, 44 px Remove, `Remove {name}`; seated player no roster. Seated player: no controls/Start/roster; under Share, read-only `[data-chips]` "Target {n}"/"Filter on/off"/"Pitch on/off" + pack chip, no control/tab stop, then waiting note; lobby spectator Board same. Share/code/links stay; explainer/Copy link deferred. Pack frozen; filter on sends `{profanity: "on", pack: "family"}`. |
 | Writing (`write`) | `you.turn = write` (also late joiners in PLAYING) | `you.writeTarget` (red), `you.cardsLeft` (red), `draft` region, `players[].progress`, `waitingOn` | `saveDraft`, `finishWriting`, `leave` | Red-only numbered list (name "Red card n"), no green field/count/prompt or red-count heading; pack supplies green deck. Header "Write your cards", subtitle "Still to go: N red" (`you.cardsLeft`), Saved/Saving.../Not saved chip (`role="status"`, `data-save`). Static primer above list: "How a round works" 3-step `<ol>` (judge flips green adjective; others play fitting red noun; judge picks winner), 3 green→red examples, note "Examples only. Your round's green cards come from the game."; reads no view field/control, absent pre-5.11. Target `you.writeTarget.red`; gameplay.md unchanged. Per-row counter only on focus or >=70/80 code points (astral safe, no `maxLength`); not live region. Pre-5.11 (`writeTarget.green > 0`): title only, "This game predates the card pack and can't be finished here. The host must end it.", no editor.Sticky confirm region: error alert, full-draft prompt, Finish; "Still to go" is subtitle. Full draft while writing: prompt above Finish (only clean/no save in flight) says saving does not finish, names Finish writing. Late joiner banner: "You joined a game in progress. Write your cards, then you'll be dealt in next round". With `pause`: tinted banner (bold reason, late-writer lines, what happens next) below it, no Share invite. Band alone in header: HUD "Round {n}" only when round exists (empty before round 1 in WRITING; live for late joiner in PLAYING), "First to {target}", "You {score} of {target}"; sr-only "You 0 of {target}" + "· Round {n}" exactly when `round !== null`. Table: writing seats "Writing n of 10" + meter (`players[].progress` red counts; own seat too, never local draft), finished seat "Finished writing"; primer above red list. |
 | Ready (`ready`) | after `finishWriting`, or late joiner waiting | `players[].cardsLeft`, `players[].progress` (red counts only), `phase`, `pause` | `leave` | Header "You're ready", no subtitle. "Still to write": only seats with non-null `players[].cardsLeft` ("Name: 6 red to go" on rev-5 doc without `progress`), red-only ("Name: 4 of 10 red"); in PLAYING submitters/judge in `waitingOn` excluded; no writer: "Everyone else is ready.". WRITING "Waiting for others to finish"; PLAYING "You're in. You'll be dealt in at the next round". With `pause`: tinted banner with bold reason and watcher's resume line ("…everyone has finished writing", never "You can keep writing"), no Share invite. Band alone in header: round slot empty when `round === null`, "Round {n}" for late joiner's Ready in PLAYING; accessible "You 0 of {target}" + "· Round {n}" exactly when round exists. Table: viewer's seat "Finished writing" no meter; other writers keep counts/meters. |
-| Hand (`hand`) | `you.turn = submit` | `round.green`, `round.number`, `round.judgeId`, `you.hand`, `settings.variants`, `you.powerUsage` | `confirmSubmission` (`pitch?`: pitch field in dock above Play bar, only when `settings.variants.pitch` on, sent only when non-blank); `writeIn`/`redraw` are M8 | Hand is 7 cards; skeleton of 7 slots; `NOT_IN_HAND` (clears selection), `STALE`, `PAUSED`, `ALREADY_SUBMITTED` copy. Header "Round {n}", subtitle "{judge} is judging" (`round.judgeId`; judge line in screen). Above green line: band alone in header from `players[]` (`name`, `score`, `joinOrder`), `target`, `resolved`, `round.number`. |
+| Hand (`hand`) | `you.turn = submit` | `round.green`, `round.number`, `round.judgeId`, `you.hand`, `settings.variants`, `you.powerUsage` | `confirmSubmission` (`pitch?`: pitch field in dock above Play bar, only when `settings.variants.pitch` on, sent only when non-blank); `writeIn`/`redraw`: not built (M8) | Hand is 7 cards; skeleton of 7 slots; `NOT_IN_HAND` (clears selection), `STALE`, `PAUSED`, `ALREADY_SUBMITTED` copy. Header "Round {n}", subtitle "{judge} is judging" (`round.judgeId`; judge line in screen). Above green line: band alone in header from `players[]` (`name`, `score`, `joinOrder`), `target`, `resolved`, `round.number`. |
 | Submitted (`submitted`) | `you.turn = submitted` (non-last submitter; last closes round in same command and sees `judgingWait`) | `you.yourSubmission`, `round.green` | none (read-only) | One note callout: "You played: “{text}” with a pitch. The judge sees plays in a shuffled order, with no names." (pitch clause omitted when no pitch), keeping `You played:` prefix; no count, hint or list. Felt draws every submitted play, including own, as identical back, so callout is only play cue; who has played is on seats. Header "Round {n}", subtitle "{judge} is judging"; band alone in header. |
 | Judge waiting (`judgeWait`) | judge, SUBMITTING | `round.green`, `round.judgeId` | none (host's `closeSubmissions` in console) | Header "Round {n}", subtitle "You are judging"; judge line, green line, band alone in header; no progress (Judge badge and played marks on seats) |
 | Judging, judge (`judgeReveal`) | `you.turn = judge` | `round.reveal[]` (`submissionId`, `text`, `pitch`), `round.green`, `round.submittedBy` | `pickWinner`; host `passJudging` | Cards in `reveal` order; selection survives refresh; `STALE`, `NOT_FOUND` copy; header "Round {n}", subtitle "You are judging"; band alone in header |
 | Judging, non-judge (`judgingWait`) | `you.turn = judge_wait` | same `reveal[]` read-only, own card tagged "Yours" from `you.yourSubmission.cardId` | none | Reveal and cards-in group name only: no "Waiting on {name} to pick a winner" (judge is seat with Judge badge). Header "Round {n}", subtitle "{judge} is picking"; band alone in header |
-| Round result (toast only) | `resolved` advanced | `rounds/{resolved}`: `green`, `winnerId`, `winnerCardId`, `plays[]` (with owners), `absent`; names from `players[]` | `castVote` (variant, M8) | Fixed bottom slot, screen does not move; skeleton until doc arrives; winner line always, rest behind one native disclosure; redacted text "[card removed]". Over has no toast/inline panel: result is table scene's `ResultScene` |
+| Round result (toast only) | `resolved` advanced | `rounds/{resolved}`: `green`, `winnerId`, `winnerCardId`, `plays[]` (with owners), `absent`; names from `players[]` | `castVote` (not built, M8) | Fixed bottom slot, screen does not move; skeleton until doc arrives; winner line always, rest behind one native disclosure; redacted text "[card removed]". Over has no toast/inline panel: result is table scene's `ResultScene` |
 | Sit out (`sitOut`) | `you.turn = sit_out` | `round.green`, `round.judgeId` | none | "You're sitting this round out and will be dealt in next round"; header "Round {n}", subtitle "{judge} is judging"; band alone in header |
 | Paused (`paused`) | `you.turn = paused`, `paused` | same as underlying phase, `players[]`, `pause` | `leave`; host `endGame` on host console | Header "Round {n}" (or "Game paused" with no round), subtitle "Game paused", then tinted pause banner from `pause`: `aria-hidden` pause glyph and bold first reason — "Waiting for 1 more player" / "Waiting for {n} more players" (separate keys), or "Waiting for Sam to finish writing" when seats with status `writing` cover `needed` (otherwise one "{name} is still writing" line each after the count) — then "The game picks up again once enough players have joined and finished writing. The host can also end it.". Beyond resume line, only if count line applies (not `onlyYou`/`covered`), "Share invite" opens lazy share sheet; header has no Share. Host gets link "End the game from the host console" to `/g/:id/host` (link, not button; bar icon same route). `round.judgeId` may be `null`; band alone in header. |
-| Over (`over`) | FINISHED / ENDED | `winnerId`, `players[].score`, `resolved`, `phase`, `awards`, `rounds/{resolved}` | `castVote` (M8); host `endGame`/`deleteGame` | ENDED: "The host ended this game" in screen and scene. Header "Final results", subtitle "Finished"/"Ended"; keeps 44 px Home icon link to `/` beside History (accessible name "Home", both FINISHED/ENDED), People's Choice and `[data-podium]` awards; header is band alone. `ResultScene` and Over main share one centred `max-w-xl` column. Winner line (`over.winner`) or ended note, `aria-hidden` 2-1-3 podium (gold/silver/bronze 90/66/48 px, 40/34/34 avatars, names, scores), accessible ranked "Final standings" `<ol>` of all players ("#n", name, "(you)", score, proportional bar, "{n} rounds played") and, on FINISHED only, `Winning card · round {n}` panel with mini green→red cards and owner (`over.winningOwner`) from `rounds/{resolved}` are `ResultScene`. No inline result/Dismiss/second Winner line; ENDED has no winner line/winning-card block. |
-| Board (spectator, unseated host after lobby) | `audience` spectator, or host outside LOBBY | `LiveViewBase` only | spectator `castVote` (if `vote`; M8) | Header "Spectating", subtitle "{judge} is judging" when round exists, or "Game paused" when paused (no My seat for spectator/seatless host; Host console for host); no hand. In LOBBY: read-only chip row ("Target {n}", "Filter on/off", "Pitch on/off", pack) + waiting line `lobby.waiting` as plain text (accessible copy for decorative felt; no room code), no band/header slot. Later phases: no chips/pack. Disabled spectating: "Spectating isn't available". Paused: tinted pause banner, no Share invite; WRITING pause gets seat-neutral resume line, never "keep writing". Outside LOBBY band has no seat: HUD "First to {target}" + "Watching", "Round {n}" if `round !== null`; sr-only "First to {target} points · Round {n}" (no round when null). Band alone (plates carry scores). |
-| History | `/g/:id/history` | round docs, `players[]`, `awards`, `you.myVotes` | `castVote` | Empty: "No rounds yet"; own card has no vote button (server also rejects `own_card`) |
+| Over (`over`) | FINISHED / ENDED | `winnerId`, `players[].score`, `resolved`, `phase`, `awards`, `rounds/{resolved}` | `castVote` (not built, M8); host `endGame`/`deleteGame` | ENDED: "The host ended this game" in screen and scene. Header "Final results", subtitle "Finished"/"Ended"; keeps 44 px Home icon link to `/` beside History (accessible name "Home", both FINISHED/ENDED), People's Choice and `[data-podium]` awards; header is band alone. `ResultScene` and Over main share one centred `max-w-xl` column. Winner line (`over.winner`) or ended note, `aria-hidden` 2-1-3 podium (gold/silver/bronze 90/66/48 px, 40/34/34 avatars, names, scores), accessible ranked "Final standings" `<ol>` of all players ("#n", name, "(you)", score, proportional bar, "{n} rounds played") and, on FINISHED only, `Winning card · round {n}` panel with mini green→red cards and owner (`over.winningOwner`) from `rounds/{resolved}` are `ResultScene`. No inline result/Dismiss/second Winner line; ENDED has no winner line/winning-card block. |
+| Board (spectator, unseated host after lobby) | `audience` spectator, or host outside LOBBY | `LiveViewBase` only | spectator `castVote` (if `vote`; not built, M8) | Header "Spectating", subtitle "{judge} is judging" when round exists, or "Game paused" when paused (no My seat for spectator/seatless host; Host console for host); no hand. In LOBBY: read-only chip row ("Target {n}", "Filter on/off", "Pitch on/off", pack) + waiting line `lobby.waiting` as plain text (accessible copy for decorative felt; no room code), no band/header slot. Later phases: no chips/pack. Disabled spectating: "Spectating isn't available". Paused: tinted pause banner, no Share invite; WRITING pause gets seat-neutral resume line, never "keep writing". Outside LOBBY band has no seat: HUD "First to {target}" + "Watching", "Round {n}" if `round !== null`; sr-only "First to {target} points · Round {n}" (no round when null). Band alone (plates carry scores). |
+| History | `/g/:id/history` | round docs, `players[]`, `awards`, `you.myVotes` | `castVote` (not built, M8) | Empty: "No rounds yet"; own card has no vote button (server also rejects `own_card`) |
 | Host console | `/g/:id/host` | `host` (`roomCode`, `playability`, `writeCountsOverride`), `players[]`, `round`, `settings`, `phase` | `updateSettings`, `removePlayer`, `removeCard`, `closeSubmissions`, `passJudging`, `endGame`; `reissueRejoinLink`, `deleteGame` | See 7.5; "Back to the game" link to `/g/:id` under heading is first tab stop |
 | Departed | `DepartedView` | `reason` | none (Watch unowned) | "You left" / "The host removed you" / "This game has ended for you" (unknown reason reads as ended); Home only. Watch and Join remain unowned |
 | Gone | own view doc missing from server | none | none | "This game was deleted"; registry entry removed; `clearGameLocal` and cache clear run (WC15); no share or Me link |
-| Me | `/g/:id/me` | own `players[]` name, own link from IDB | `leave`; `registerPush`, `unregisterPush` (M7) | Seat: copy personal link (or "ask the host to reissue" when none stored), Leave (confirm). Copy uses shared control: "Copied" then back, or "Couldn't copy" until next attempt; link never shown. Host: no personal link, note to sign in, Leave confirms they cannot sit down again (conflict 9); host with no seat has no Leave. Leave sends command; WC15 cleanup on tombstone (§6.1). Seated player also sees band (HUD "Round {n}" if round exists, "First to {target}", "You {score} of {target}"; accessible "You {score} of {target}") from `players[]`/`target`, no list. |
+| Me | `/g/:id/me` | own `players[]` name, own link from IDB | `leave`; `registerPush`, `unregisterPush` (not built, M7) | Seat: copy personal link (or "ask the host to reissue" when none stored), Leave (confirm). Copy uses shared control: "Copied" then back, or "Couldn't copy" until next attempt; link never shown. Host: no personal link, note to sign in, Leave confirms they cannot sit down again (conflict 9); host with no seat has no Leave. Leave sends command; WC15 cleanup on tombstone (§6.1). Seated player also sees band (HUD "Round {n}" if round exists, "First to {target}", "You {score} of {target}"; accessible "You {score} of {target}") from `players[]`/`target`, no list. |
 | Blocked / Update | `CLIENT_OUTDATED`, unknown schema, App Check probe | none | none | Full-screen with Reload / Retry |
 
 **Table or page.** `SCREEN_MAP` maps 14 `ScreenKey`s: eleven `table`, `board` `board-if-view`, `departed`/`unknown` `page`. Ten full-screen routes have no table: Home, Past games, Join, Host sign-in/create, Host console, History, Me, Departed, Gone, Blocked/Update (last three routes lazy). Sitting-out seat reads "Dealt in next round"; disabled spectator doc (`view` null) shows "Spectating isn't available" on Board only.
@@ -644,10 +652,12 @@ Field names: LLD 2 §4.2; scenes/motions: 7.1a. Every live screen except loading
 
 **Who has played.** No round screen or Board shows aggregate progress/wait hints. Seats carry Played, Choosing, Waiting, Judging and Judge badge as text (sr-only on compact plates); `game/announce.ts` never announces progress; `round.nobody` stays only for host console's "Waiting on {names}". Not proven: seats alone on a ten-seat phone, low vision, or sole Judge-waiting cue (6.12, #169).
 
-**Not built.** "Watch" (Join/Departed) and host sign-out (`signOutEverywhere` parsed, unused). Left/removed devices show Departed; cold reopen can land on `NeedsLink` (conflict 24), and Home can rejoin by room code after asking to replace the held seat (§2.4).
+**Not built (M8).** "Watch" (Join/Departed). **Not built (no milestone).** Host sign-out (`signOutEverywhere` parsed, unused). Left/removed devices show Departed; cold reopen can land on `NeedsLink` (conflict 24), and Home can rejoin by room code after asking to replace the held seat (§2.4).
 
 
 ### 7.3 Wireframes
+
+**Not built (M8).** Redraw, write-in, vote and spectator controls in these wireframes. **Not built (M7).** Any notification control in them.
 
 `docs/mockups/m6-table-ui.html` renders static mockups (light/dark); design aid, not production code; this section is the specification.
 
@@ -799,6 +809,8 @@ Spectators: [on]  may vote [on]
 
 ## 8. Notifications, install onboarding, service worker
 
+**Not built (M7).** Sections 8.1 and 8.2, and the push parts of 8.3. The precaching worker (8.3), the update flow (8.4) and the version gates (8.5) are built. The only turn cue built is the screen itself and the polite live-region line (9.2): no in-page banner, title, favicon dot or app badge.
+
 ### 8.1 Permission status machine (LLD 6 section 6)
 
 ```ts
@@ -834,6 +846,8 @@ function status(): NotifStatus {
 - **"Not reaching you" heuristic** (LLD 6 section 6, conflict 3): at the **first server snapshot of a page load**, if `waitingOn` includes me, `registry.lastWaitingOnMe` was false, `lastSeenAt` is set and **no** receipt for this game has `at > lastSeenAt`, count one missed notice; two consecutive misses show "Turn alerts don't seem to be reaching this device" with a button running `unregisterPush`, `deleteToken`, `getToken`, `registerPush`. Live transitions never count; hint only.
 
 ### 8.3 Service worker (`src/sw/sw.ts`, `injectManifest`)
+
+**Not built (M7).** The `push` and `notificationclick` listeners, and the `onPush`, Collapse and `onClick` bullets.
 
 ```ts
 // vite.config.ts (excerpt)
@@ -1000,7 +1014,7 @@ Sprites are drawn in code; no dependency added. Not proven: real-phone loading o
 
 E2e runs email-link/custom-token sign-in, view listener and persistent cache across reloads/tabs in chromium with no console error; production, staging and other browsers unproven. Worker hand-registered so `workbox-window` stays out of bundle.
 
-Lazy chunks: motion stage, `HostConsole`, `History`, Past games, `Me` (route wrapper, `ResultPanel`), `GameSheets`/share-save `Sheets` (also `Dialog`, `Confirm`, `WritingPrimer`, writing examples/pre-pack notice, `TalkPicker`), `Home`, `HostHome`, `HostFinish` (email-link functions stay in entry via `app/live.ts`), writing prompts, `i18n/lazyCopy.ts` (all lazy copy incl. modal `cancel`, primer, talk picker, result toast, sign-in errors, landing copy, share/save sheets except `share.share`/`share.code`) and later `messaging`; V6 asserts prompts, primer, talk picker and result toast chunks absent from entry and under 60 KB. Firebase by function only (`firebase/app`, `auth`, `firestore`, `functions`, `app-check`, `messaging`; no Analytics/Storage/Database/compat; lint bans `firebase/compat`); contracts via package index; SVG/small PNG images; system-stack fonts.
+Lazy chunks: motion stage, `HostConsole`, `History`, Past games, `Me` (route wrapper, `ResultPanel`), `GameSheets`/share-save `Sheets` (also `Dialog`, `Confirm`, `WritingPrimer`, writing examples/pre-pack notice, `TalkPicker`), `Home`, `HostHome`, `HostFinish` (email-link functions stay in entry via `app/live.ts`), writing prompts, `i18n/lazyCopy.ts` (all lazy copy incl. modal `cancel`, primer, talk picker, result toast, sign-in errors, landing copy, share/save sheets except `share.share`/`share.code`) and `messaging` (not built, M7); V6 asserts prompts, primer, talk picker and result toast chunks absent from entry and under 60 KB. Firebase by function only (`firebase/app`, `auth`, `firestore`, `functions`, `app-check`, `messaging`; no Analytics/Storage/Database/compat; lint bans `firebase/compat`); contracts via package index; SVG/small PNG images; system-stack fonts.
 
 ### 10.2 Firestore persistence decision
 
@@ -1078,13 +1092,13 @@ Which tests own which claim: [testing.md](../testing.md).
 | Copy feedback | `CopyButton.test.tsx`: success ("Copied", one announcement, revert), failure ("Couldn't copy", persists, retryable), three labels one grid cell with inactive `invisible`, timer cleanup, overlapping copies latest wins. `Sheets`/`Me`/`HostConsole`/`Game`: five call sites, hidden personal link, visible new link on failure, dialog's own region, repeated copy changes region, one explicit `[aria-live="polite"].sr-only` region on `Game`/`MeLive` and inside open `Dialog`; console none at rest; route announcement lands in open dialog. |
 | Prompt set | `prompts.test.ts`: only `RED_PROMPTS` exported; `pickPrompts` returns three distinct red prompts with injected picker. |
 | Error copy | Every `ERROR_CODES` entry and `DETAIL_BY_CODE` pair has copy; every `en.ts` key used; lint finds no literal UI strings. |
-| Notification status | Table over (iOS) x standalone x PushManager x permission gives expected `NotifStatus`; permission request only reachable from click handler (M7). |
+| Notification status | Table over (iOS) x standalone x PushManager x permission gives expected `NotifStatus`; permission request only reachable from click handler. Not built (M7). |
 | Offline-ready note | `UpdateBanner.test.tsx`: offline-only branch fixed top-centre overlay and `pointer-events-none` `[data-offline-note]` with toast classes, no `[data-update-banner]`, exact copy as `role="status"` (never alert), clears after 8 s; soft/update banners stay in flow with `[data-update-banner]` and take precedence. |
 | Theme and gates | `dc.theme` System/Light/Dark, `data-theme` and two metas; soft `sv` once per higher version and dismissal; worker update store; own-change focus and one live region. |
 | Fragment | `#k=` captured, rejoin called, fragment stripped only after definitive result; transient failure keeps it; secret in no `history.state`, `console`, storage key or URL after redeem. |
 | Tokens | WCAG contrast of every token pair meets 4.5:1/3:1 (`styles/tokens.test.ts`); `styles/focus.test.ts` pins the exact `:focus-visible` 3 px focus-colour outline with a 2 px offset (planted mutations); `styles/felt-surface.test.ts` pins the rim/stripe/shadow rule; no motion utility lacks `motion-safe:` (`styles/motion.test.ts`). |
 | Local cleanup (WC15) | Seed four `dc.*.g` key families and another game's keys; leave, removal, Gone remove exactly game g's keys and cache, not the other game's. |
-| Notification coverage | WRITING, resumed-after-pause and judge-changed fixtures show your-turn banner, title, badge; finishing writing clears them. |
+| Notification coverage | WRITING, resumed-after-pause and judge-changed fixtures show your-turn banner, title, badge; finishing writing clears them. Not built (M7). |
 | Text limits | Counters and hints read `TEXT_LIMITS`; no numeric literal 24/80/140 in `src`. |
 | Error copy (revoked) | `NOT_AUTHORIZED/seat_revoked` goes straight to `NeedsLink`; no detail triggers token probe. |
 | Isolation | Static test: `apps/web/src` imports only `@dc/contracts` among workspace packages, no `@dc/engine` (LLD 0 P5). |
@@ -1101,7 +1115,7 @@ Which tests own which claim: [testing.md](../testing.md).
 
 ### 11.2 End to end (Playwright, `e2e/`, emulators, `vite preview` built with `--mode emulator` (`.env.emulator`), LLD 0 section 6)
 
-Multiple browser contexts play one game against the Node bundle with `PUSH_SENDER=fake` (LLD 6 section 4.5) and the emulator clock.
+Multiple browser contexts play one game against the Node bundle with `PUSH_SENDER=fake` (LLD 6 section 4.5; not built, M7) and the emulator clock.
 
 **Harness.** `bun run test:e2e`; `playwright.config.ts` runs chromium desktop (1280) and Pixel 7, one worker, no retries, against `vite preview` on `127.0.0.1:5002`. Contexts abort off-machine requests, fail on one (Firestore `cleardot.gif` excepted) or uncaught page errors; tests start from empty Firestore. Host signs in via Auth emulator `oobCodes`. Emulator clock and `PUSH_SENDER` are not used yet; three-seat round needs three pages (`MIN_PLAYERS` 3). Every browser test runs in one project via `onlyInProject(testInfo, project, why)` unless desktop and phone can fail differently, in which case it declares `bothProjects(testInfo, reason)` and records a `viewport-reason` annotation (TT6); `scripts/e2e-projects.test.ts` enforces the declaration (non-empty reasons; file-scope `test.beforeEach` guards count for the file), requires any test that sizes by `testInfo.project.name` to be `bothProjects`, and pins the exact kept-both set: `a11y` non-table axe walk, `scenes` PB1, `table-a11y` N=4 table walk, `table-scene` V4, `table-talk-layout` E1 talk trigger; `scripts/e2e-a11y.test.ts` pins scan ownership and the exact feature-scan exceptions, and `scripts/e2e-journeys.test.ts` pins journey-only assertions and contract 4.7's layout owners. Seeded setups use `e2e/support/seed.ts`: host sign-in/create stays the UI path, non-host seats join through real guest `joinGame` calls (real `#k=` rejoin links), players and phase advance through the emulator-only `storeHarness` (`run`/`load`, the real Store/projector on the Node bundle) with host/seat actors, and pages open only through the host game route or a seat's rejoin link. `scripts/e2e-seeding.test.ts` enforces the strict flow owners (UI join only in `join`; UI writing/typing/Finish only in `draft`, `offline`, `keyboard`) and that no join/write UI controls run outside them, with planted controls; specs that seed additional seats or a post-lobby phase use the helper, while host-only lobby/home setups keep the host sign-in/create UI, and folded same-state/same-viewport assertions run in `test.step`s within one seeded setup. `scripts/e2e-output.test.ts` enforces that e2e sources capture no screenshots or attachments (TT10, #279). The e2e static policies and shard planner share recursive, symlink-aware discovery (`scripts/e2e-files.ts`). Named `join`/`membership`/`return` checks and the moved `lobby-layout`/`host-console-layout`/`table-talk-layout` checks run at step gate (`bun scripts/emulators.ts exec -- ...`); full `test:e2e` only at batch slice gate, CI three duration-grouped shards from `e2e/shards.json` (`E2E_SHARD=<i>/3`, LLD 0 section 8).
 
@@ -1142,8 +1156,8 @@ Multiple browser contexts play one game against the Node bundle with `PUSH_SENDE
 | E4 | Return after reload / closing browser | Same screen/hand; cached paint then confirmed; "Saved copy" chip offline; stalled stream poll returns server's newer version (section 4.3) | `return`, `offline`; stalled stream is manual script's (section 4.3) |
 | E5 | Rejoin on second device via `#k` link | Fragment stripped after redeem; both devices live; host reissue sends first to `NeedsLink`; old link shows invalid-link copy | `return`, `host-console` |
 | E6 | STALE | Judge selects card, host passes judging, judge confirms: `STALE` toast, selection cleared, no state change | `host-console` |
-| E7 | Removed player | Local draft/votes/selection/intent keys cleared; tombstone screen; "Watch" fallback to spectator doc; spectator-disabled message | `host-console`; Watch not built |
-| E8 | Push denied and unsupported | Denied context: banner copy, your-turn banner on open, title/badge set; no `registerPush`; CDP `ServiceWorker.deliverPushMessage` shows notification with `tag`, click opens `/g/{id}` | M7 |
+| E7 | Removed player | Local draft/votes/selection/intent keys cleared; tombstone screen; "Watch" fallback to spectator doc; spectator-disabled message | `host-console`; Watch not built (M8) |
+| E8 | Push denied and unsupported | Denied context: banner copy, your-turn banner on open, title/badge set; no `registerPush`; CDP `ServiceWorker.deliverPushMessage` shows notification with `tag`, click opens `/g/{id}` | Not built (M7) |
 | E9 | Offline and reconnect | `setOffline(true)`: shell loads, commands wait, draft edits kept; online: poll, flush, retry same key (one version bump) | `offline` |
 | E10 | Outdated client | Server `MIN_V` raised in test build: hard block screen, reload recovers | Manual (needs raised `MIN_V` build); `app/outdatedRecovery.test.tsx` covers logic |
 | E11 | Two tabs, one seat | Double submit yields `ALREADY_SUBMITTED` info and one submission | `offline` |
@@ -1158,8 +1172,8 @@ Multiple browser contexts play one game against the Node bundle with `PUSH_SENDE
 | Tier | Targets | Gate |
 |---|---|---|
 | PR gate (LLD 0 e2e) | Chromium desktop 1280, Chromium mobile emulation (Pixel 7 profile) | Every PR |
-| Nightly | WebKit with iPhone 14 profile, Firefox desktop | Non-blocking (conflict 10) |
-| Manual before launch and after any worker change | LLD 6 section 10.4 checklist: Android Chrome (installed and tab), iOS 16.4+ Safari tab and installed PWA, desktop Chrome/Firefox/Safari | Release checklist |
+| Nightly | WebKit with iPhone 14 profile, Firefox desktop | Non-blocking (conflict 10) Not built (no milestone). |
+| Manual before launch and after any worker change | LLD 6 section 10.4 checklist: Android Chrome (installed and tab), iOS 16.4+ Safari tab and installed PWA, desktop Chrome/Firefox/Safari | Release checklist Push rows not built (M7). |
 
 ### Manual screen-reader script for 6.12 (#169)
 
@@ -1193,7 +1207,7 @@ Record in PR: device, OS, AT and version, theme, any merged/repeated/skipped lin
 | **C1** The client never computes outcomes | Imports only `@dc/contracts`; turn, counts, playability and awards come in `GameView` (`you.turn`, `cardsLeft`, `host.playability`); `screenFor` only maps enums; no optimistic state (WC2) | Isolation, render-per-fixture, command client tests |
 | **C2** Correct after being closed for days | Boot reads one view doc (at most one round doc); no prior-snapshot reliance; poll on open and focus | E4; reducer; cached-boot confirmation |
 | **C3** Every command carries an idempotency key; retries are safe | One UUIDv4 per intent reused for retries (WC3); frozen `expectedVersion`; server ledger and `fp` | Command client; E9 |
-| **C4** Degrades without push | Section 8.2: banners, your-turn banner on open, title/badge, `NotifStatus` UI; no feature needs push | Notification status; E8 |
+| **C4** Degrades without push | Section 8.2: banners, your-turn banner on open, title/badge, `NotifStatus` UI; no feature needs push | Notification status; E8 Banners, title/badge and `NotifStatus` UI not built (M7). |
 
 ### 12.2 New invariants (WC)
 
@@ -1208,7 +1222,7 @@ Record in PR: device, OS, AT and version, theme, any merged/repeated/skipped lin
 | **WC7** | A seat or spectator session lives only in its game's named app, host session only in default app; actions on one game never change another's session | E12 |
 | **WC8** | Unconfirmed selection keyed by `(gameId, round.number)`, discarded when either changes; never sent to server | Selection tests |
 | **WC9** | At most one `saveDraft` in flight; flush edits on blur, hide and before `finishWriting`; remote drafts three-way merge; own in-flight save snapshot is echo, never remote edit; older `draftSeq` never overwrites newer | Draft, [A]->[B]->[C] echo tests; E2 |
-| **WC10** | Push permission never requested on load or without a user gesture; every `NotifStatus` has visible UI and working non-push signal | Status tests; E8 |
+| **WC10** | Push permission never requested on load or without a user gesture; every `NotifStatus` has visible UI and working non-push signal | Status tests; E8 Not built (M7). |
 | **WC11** | `CLIENT_OUTDATED` and `ViewDoc.schema > VIEW_SCHEMA` hard-block; higher `sv` soft-warns; unknown enums parse loose to a default branch ("Update needed"), never crash | Reducer, envelope-and-enums, gate tests; E10 |
 | **WC12** | Remote screen changes never move focus; announced in polite live region; targets at least 44x44 CSS px; no literal UI strings in components | Component tests; axe; lint |
 | **WC13** | Every `ErrorCode` and `detail` has user copy (compile time and runtime) | Error-copy tests |
@@ -1216,7 +1230,7 @@ Record in PR: device, OS, AT and version, theme, any merged/repeated/skipped lin
 | **WC15** | Leave, removal, sign-out and deletion clear the game app's Firestore cache, seat secret, registry entry and its `localStorage`/`sessionStorage` keys (`dc.draft.{gameId}`, `dc.votes.{gameId}`, `dc.sel.{gameId}.*`, `dc.intent.{gameId}.*`) | `clearGameLocal` then `session/cleanup.ts`, each step guarded, once final; two-game tests assert one game clears on leave/removal/Gone; E7 |
 | **WC16** | Entry bundle for `/g/:id` at most 300 KB gzip; no chunk eagerly imports a second Firebase product set | Size check in CI |
 
-**Status.** WC15 covers leave, removal, Gone and a revoked seat (6.1); sign-out not built (`signOutEverywhere`). WC10 unenforced until M7: no permission prompt.
+**Status.** WC15 covers leave, removal, Gone and a revoked seat (6.1); sign-out not built (no milestone; `signOutEverywhere`). WC10 unenforced until M7: no permission prompt.
 
 ## Open questions / conflicts
 

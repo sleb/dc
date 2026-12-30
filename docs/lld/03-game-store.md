@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 3, Game Store & Command Transaction (Firestore)
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1) and [02-view-projector.md](./02-view-projector.md) (LLD 2). Specifies the Firestore data model, rules, indexes, `command` transaction, other Store write paths (`createGame`, join, `deleteGame` cascade), reminder query, outbox, event log, retention and tests. LLD 1's aggregate/`Accepted` and LLD 2's `ViewDoc`, `fanOut`, `viewsRev`, `draftSeq`, `RoundDoc` apply unchanged. HLD S1–S5 stand; Store invariants are **ST1 onward**. "Must" statements are testable. Code in `functions/src/store/` (Admin SDK, Node 22) imports `@dc/engine` and `@dc/contracts` and is the only code touching Firestore game data.
+Status: Built: data model, rules, indexes, the command transaction, other write paths, the reminder query, outbox writes and event log (sections 1–11). Designed only: delivery of `notify` rows, the sweep and redrive (sections 6, 7, 8) (M7); `writeIn` and `castVote` writes (sections 9, 10) (M8); production backups (section 12) (M9).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1) and [02-view-projector.md](./02-view-projector.md) (LLD 2). Specifies the Firestore data model, rules, indexes, `command` transaction, other Store write paths (`createGame`, join, `deleteGame` cascade), reminder query, outbox, event log, retention and tests. LLD 1's aggregate/`Accepted` and LLD 2's `ViewDoc`, `fanOut`, `viewsRev`, `draftSeq`, `RoundDoc` apply unchanged. HLD S1–S5 stand; Store invariants are **ST1 onward**. "Must" statements are testable. Code in `functions/src/store/` (Admin SDK, Node 22) imports `@dc/engine` and `@dc/contracts` and is the only code touching Firestore game data.
 
 ## 1. Scope and principles
 
@@ -27,7 +29,7 @@ Extends tech-stack section 5; **new** marks additions.
 | `games/{gameId}/outbox/{rowId}` | `v{version}_{i}` | `runCommand` | never | `expiresAt`, 14 days |
 | `games/{gameId}/idem/{hash}` | base64url SHA-256 of `actor \0 key` (for `join`, `key` is the `keyHash`, never the raw key, 6.2) | `runCommand` | never | `expiresAt`, 7 days |
 | `games/{gameId}/seats/{playerId}` **new** | `playerId` | Identity (LLD 4), atomically with `join` via `extraWrites` | never | none |
-| `games/{gameId}/notifLog/{eventId}_{uid}` **new** | per N1 | Notifications (LLD 6) | never | `expiresAt`, 30 days |
+| `games/{gameId}/notifLog/{eventId}_{uid}` **new** | per N1 | Notifications (LLD 6) | never | `expiresAt`, 30 days Not built (M7). |
 | `roomCodes/{code}` | 4 letters, uppercase | `createGame`; deleted at FINISHED/ENDED/delete | never | none |
 | `joinIdem/{keyHash}` **new** | base64url `sha256(idempotencyKey)` of a join (K-C; same form `idemId` uses) | Identity's pure `extraWrites`, in the `join` transaction | never | `expiresAt`, 7 days |
 | `deletions/{gameId}` **new** | `gameId` | `runCommand` (phase 0), deletion runner | never | `expiresAt` set when done, +7 days |
@@ -36,7 +38,7 @@ Extends tech-stack section 5; **new** marks additions.
 | `hosts/{hostUid}/decks/{deckId}` | auto-id | Deck Library (functions) | that host only | none |
 | `hosts/{hostUid}/deckMeta/count` | `count` | Deck Library (functions), `editDeck` `create`/`delete` | never | none |
 | `hosts/{hostUid}/idem/{hash}` **new** | as above | `createGame`; cascade's `hostIdem` stage removes rows under that host whose `gameId` is the deleted game | never | `expiresAt`, 7 days |
-| `pushSubs/{uid}_{gameId}` | per tech-stack | Notifications callable | never | none; pruned on 404/410 |
+| `pushSubs/{uid}_{gameId}` | per tech-stack | Notifications callable | never | none; pruned on 404/410 Writer not built (M7). |
 | `rateLimits/{kind}_{key}` | per tech-stack section 7 | callables | never | `expiresAt`, 2 windows |
 
 **TTL groups (single list; LLD 0 configures exactly these).** One policy per collection group on `expiresAt`: `idem` (covers `games/*/idem`, `hosts/*/idem`), `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`, `claims`. Nothing else expires (ST11).
@@ -539,6 +541,8 @@ Unshown card can't be named, so no round doc touched; refused removal writes not
 
 ### 6.4 `deleteGame` cascade (S5)
 
+**Not built (M7).** The hourly redrive of a stalled deletion.
+
 Cannot be one transaction (thousands of docs, external Auth call). **Phase 0** is atomic; rest is resumable cleanup.
 
 **Phase 0, in `runCommand` (5.2).** `decide` authorizes (host only, any phase incl. ENDED), returns `deleteGame: true`. Txn sets `store.deleting`, deletes `roomCodes/{code}` **only if** that doc (step-1 read) still has `gameId == this gameId` (ST8), creates `deletions/{gameId}` with `seatUids` (all `players[].uid` except `hostId`; host Auth never deleted). `seatUids` misses LOBBY leavers (records deleted, LLD 1 7.2), so `identity` also reads `seats/*` (C-SEATS). From commit on, commands reject `NOT_FOUND`; callable returns success immediately.
@@ -581,6 +585,8 @@ Admin-only function: one txn reads aggregate, runs `fanOut(null-as-all, game, {n
 
 ## 7. Reminder queries: `listWaitingOn`
 
+**Not built (M7).** The hourly sweep that calls the query. The query, `markReminded` and its outbox row are built.
+
 **Who maintains `reminderDueAt` (LLD 1 open question 2, HLD T1 conflict).** Engine only. `settle` sets `waitingOn`, `episode`, `episodeGen`, `waitingSince`, `reminderDueAt` on every aggregate-changing command (LLD 1 4.2, X8), in WRITING/SUBMITTING/JUDGING (C-WRITING). Definition (LLD 1 4.2, K-E): in WRITING `waitingOn` = seated players with status `writing`; a late joiner with status `writing` joins in any phase without changing episode/others' `waitingSince`; `episodeGen` increments per episode start (incl. after unpause); Store writes the given `Game` only. `markReminded` is Engine's system command via `runCommand` (serialized/retried, bumps `version`, writes `events/{version}` with `events: []`, no view fan-out under skip-unchanged). T1 should read "Scheduler holds no game logic and writes only via `markReminded`" (open question 3).
 
 ```ts
@@ -607,6 +613,8 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 - **Implementation.** `listWaitingOn` (`store/waiting.ts`) uses declared `waitingOn` via `registryQuery`; `waitingPageQuery` adds `.select(...)`, `.limit(limit)`, cursor `.startAfter(dueAt, gameId)`. Keyset `(reminderDueAt, document id)`; default 100. Pure `pageOf(docs, limit)` returns exactly `{gameId, episode, episodeGen, waitingOn, since, dueAt, version}` (`since`=stored `waitingSince`); `next` `{dueAt, gameId}` on full page only; full final page yields one empty page then null. No extra filter. Corpus `seedPaging()` (`support/fixtures.ts`): 249 lean Admin-written due games + one real `Table.lobby` patched due (checked vs aggregate), 50 future/50 null; seeded by `reminders.test.ts` (`test:integration`), documented not built. Sweep/production scale M7.
 
 ## 8. Outbox
+
+**Not built (M7).** Any consumer of `notify` rows, the push clean-up of `identity` rows and the hourly redrive. Rows are written, and `identity` rows are consumed for revocation.
 
 - **Shape.** `OutboxRow` (2.3). One row per qualifying event in the command txn: `NOTIFY_EVENTS = {WritingStarted, RoundOpened, SubmissionsClosed, WinnerPicked, GameFinished, GameEnded, JudgeChanged, PausedChanged}` (`topic:"notify"`; LLD 1 11.1; C-WRITING; `GameEnded` notifies every seated player, K-D; `PausedChanged` both directions: `paused:true` inert for LLD 6, `paused:false` unpause notice; `planVersion` relies on `paused:true` rows), `{PlayerLeft, PlayerRemoved}` (`topic:"identity"`, 6.2), and `Reminder` (7). `buildOutbox(prev, next, cmd, a, now)` is pure: `cmd` + `a.aggregateChanged` identify `markReminded`; events from `a.events`; others only in `events/{v}`. Row id `v{version}_{i}` unique, stable, dedupe key part for N1 (`{rowId}_{uid}`).
 - **Self-contained.** Snapshots post-state `roster` (`playerId`/`uid`/`status`), `judgeId`, `paused`, `round?: {number, phase}` (absent when none), `waitingOn` (ids), so LLD 6 decides `WritingStarted` (active players, `waitingOn` = writers), `JudgeChanged` (new judge, `round`/`phase`), unpause (`PausedChanged`, `waitingOn`), `Reminder` from row alone; never a live read of `games/{g}`. Ids only, never text/names (N2).
@@ -707,6 +715,8 @@ A rebuilt view doc's `version` is the **unchanged aggregate version**: a disable
 | **ST16** | `deleteGame` `identity` stage purges union of `job.seatUids` and every uid in `seats/*`, so LOBBY leavers' Auth users never orphaned. | `delete.test.ts` I32 with LOBBY leaver + host seat row |
 
 ## 12. Backup, export and cost
+
+**Not built (M9).** Production backup, point-in-time recovery and the export tooling.
 
 **Backup/export.** Prod: Firestore **point-in-time recovery** (7-day) and **daily scheduled backup, 14-day retention** (`gcloud firestore backups schedules create --recurrence=daily --retention=14d`); staging none. Backups are restores, not exports; `gcloud firestore export` manual before risky migrations. Deleted games remain in backups ≤ 14 days; accepted, state in delete confirmation if it matters (open question 11). Support export = fixture builder in reverse (aggregate, rounds, events via Admin SDK), not a product feature.
 

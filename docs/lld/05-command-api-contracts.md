@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 5, Command API & Contracts
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1), [02-view-projector.md](./02-view-projector.md) (LLD 2), [03-game-store.md](./03-game-store.md) (LLD 3), [04-identity-sessions.md](./04-identity-sessions.md) (LLD 4). Specifies callables, `packages/contracts`, pipeline/`defineCallable`, `command` handler, rate limiter, observability and tests. LLDs 0-4 names/types unchanged; HLD A1-A4 kept; new ones **API1 onward**. "Must" statements testable. Code in `functions/src/api/` and `packages/contracts/`.
+Status: Built: contracts, callables, the request pipeline, errors, `command`, the rate limiter, observability and tests (sections 1–11). Designed only: `registerPush` and `unregisterPush` (sections 2–4, 7, 10) (M7); vote and variant commands behind their schemas (sections 2, 3, 6, 8) (M8); the Auth email-volume alert (section 8) (no milestone).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1), [02-view-projector.md](./02-view-projector.md) (LLD 2), [03-game-store.md](./03-game-store.md) (LLD 3), [04-identity-sessions.md](./04-identity-sessions.md) (LLD 4). Specifies callables, `packages/contracts`, pipeline/`defineCallable`, `command` handler, rate limiter, observability and tests. LLDs 0-4 names/types unchanged; HLD A1-A4 kept; new ones **API1 onward**. "Must" statements testable. Code in `functions/src/api/` and `packages/contracts/`.
 
 ## 1. Decisions at a glance
 
@@ -111,6 +113,8 @@ export const RejectionSchema = z.strictObject({
 Every rejection body has `version`. `ALREADY_TALKED` = closed 15th code (second `setTableTalk` same round/epoch), no `detail`, additive within `CONTRACT_V` 1. Identity callables send decision version when a game was read, else `0` (rate limits, unresolved codes, uniform `NOT_FOUND`, principal refusals). `RATE_LIMITED` API-only; `CLIENT_OUTDATED` is a gate answer, not `ErrorCode`.
 
 ### 2.4 Command envelope and payloads
+
+**Not built (M8).** The Engine handlers for `writeIn`, `redraw` and `castVote`: their schemas parse, and the Engine answers `INVALID_ARGUMENT`.
 
 The envelope is HLD 4.2 with `v` added. Payloads match LLD 1 section 7 field for field.
 
@@ -230,15 +234,15 @@ All callables: region `us-central1`, service account `fn-runtime` (both from `se
 
 | Callable | Purpose | Principals (`allow`) | Request (3.3) | Success body | Rejection reasons in body | Idempotency | Buckets (7.3) |
 |---|---|---|---|---|---|---|---|
-| `command` | In-game commands (2.4) | seat, host, spectator (`castVote`) | `CommandEnvelope` | `{ok:true, version, view, draftSeq?, replay}` | all `ErrorCode`; `RATE_LIMITED` | ledger `(uid, idempotencyKey)` per game (LLD 3 5.4), required | `cmd_uid`; `draft_uid` (`saveDraft`); `vote_uid` (spectator `castVote`) |
+| `command` | In-game commands (2.4) | seat, host, spectator (`castVote`) | `CommandEnvelope` | `{ok:true, version, view, draftSeq?, replay}` | all `ErrorCode`; `RATE_LIMITED` | ledger `(uid, idempotencyKey)` per game (LLD 3 5.4), required | `cmd_uid`; `draft_uid` (`saveDraft`); `vote_uid` (spectator `castVote`) `castVote` not built (M8). |
 | `createGame` | Create game, room code, host seat | host | `{v, idempotencyKey, hostName, settings?}` | `{ok:true, gameId, roomCode, inviteUrl, replay}` | `CONTENT_REJECTED`, `INVALID_ARGUMENT`, `RATE_LIMITED` | `hosts/{uid}/idem`; replay same ids | `create_uid`, `create_ip` |
 | `deleteGame` | Phase 0 of S5, cascade follows | host | `{v, gameId, idempotencyKey}` | `{ok:true, deleting:true}` (no `replay`) | `NOT_AUTHORIZED`, `NOT_FOUND` (absent/deleting: client success), `RATE_LIMITED` | none: replay `NOT_FOUND`, never `replay:true`; helper maps success | `delete_uid` |
 | `joinGame` | Join by code/invite; mint seat | guest, spectator, host, seat | LLD 4 4.1 (`target`, `displayName`, `idempotencyKey`) | `{ok:true, gameId, playerId, customToken, rejoinUrl, version, replay}` | `NOT_FOUND`, `NAME_TAKEN`, `ROOM_FULL`, `CONTENT_REJECTED`, `WRONG_PHASE`, `RATE_LIMITED` | `joinIdem/{sha256(idempotencyKey)}` checked before code resolve, so retry recovers seat after code expiry; replay credentials only while `seats/{playerId}.firstSignInAt` is null, else `NOT_FOUND`; code-target retry whose live code names another game is `NOT_FOUND` (unresolved code still replays) (LLD 4 4.2, 6.3) | code: `code_ip`, `join_ip`, `join_game_code`; id: `invite_ip`, `join_ip`, `join_game_invite` |
 | `lobbyInfo` | Pre-join peek; never `gameId` | guest, spectator, host, seat | `{v, target:{code}\|{gameId}}` | `{ok:true, joinable:false}` or `{ok:true, joinable:true, playerCount}` | `RATE_LIMITED`; `NOT_FOUND` (`CODE_LOOKUP_ENABLED` kill switch) | read-only | code: `code_ip`, `code_code`; id: `invite_ip` |
 | `rejoin` | New-device seat recovery | guest, spectator, host, seat | `{v, gameId, secret}`, permissive (3.3): malformed = `NOT_FOUND`, never `invalid-argument` | `{ok:true, playerId, customToken}` | `NOT_FOUND` (uniform), `RATE_LIMITED` | none (token mint) | `rejoin_fail_ip`, `rejoin_fail_game` (failure) |
 | `spectate` | Spectator doc available; voting? | spectator, host, seat | `{v, gameId}` | `{ok:true, available, vote}` | `RATE_LIMITED` | read-only | `spectate_ip` |
-| `registerPush` | Store FCM token (seat/host) | seat, host | `{v, gameId, fcmToken, deviceId?}` (3.3) | `{ok:true}` | `NOT_AUTHORIZED`, `NOT_FOUND`, `RATE_LIMITED` | upsert `pushSubs/{uid}_{gameId}` | `push_uid` |
-| `unregisterPush` | Remove it | seat, host | `{v, gameId, fcmToken}` | `{ok:true}` | as above | natural | `push_uid` |
+| `registerPush` | Store FCM token (seat/host) | seat, host | `{v, gameId, fcmToken, deviceId?}` (3.3) | `{ok:true}` | `NOT_AUTHORIZED`, `NOT_FOUND`, `RATE_LIMITED` | upsert `pushSubs/{uid}_{gameId}` | `push_uid` Not built (M7). |
+| `unregisterPush` | Remove it | seat, host | `{v, gameId, fcmToken}` | `{ok:true}` | as above | natural | `push_uid` Not built (M7). |
 | `reissueRejoinLink` | Rotate player link | host | `{v, gameId, playerId}` | `{ok:true, rejoinUrl}` | `NOT_AUTHORIZED`, `NOT_FOUND`, `RATE_LIMITED` | **not idempotent** (LLD 4 6.1) | `reissue_uid` |
 | `signOutEverywhere` | Revoke host refresh tokens | host | `{v}` | `{ok:true}` | `RATE_LIMITED` | naturally idempotent | `signout_uid` |
 | `listGamesByHost` | Host's game list (LLD 3 OQ4) | host | `{v, limit?<=50, after?}` | `{ok:true, games:[{gameId, roomCode\|null, phase, playerCount (seated), createdAt}], next}` | `RATE_LIMITED` | read-only | `list_uid` |
@@ -270,7 +274,7 @@ All callables: region `us-central1`, service account `fn-runtime` (both from `se
 | `joinGame` | 256MiB / 1 | 20 | 0 | 10 | 40 | `SEAT_DERIVATION_KEY`, rate salt, log salt |
 | `lobbyInfo`, `spectate` | 256MiB / 1 | 10 | 0 | 10 | 80 | rate salt, log salt |
 | `rejoin` | 256MiB / 1 | 15 | 0 | 10 | 40 | rate salt, log salt |
-| `registerPush`, `unregisterPush` | 256MiB / 1 | 10 | 0 | 5 | 80 | rate salt, log salt |
+| `registerPush`, `unregisterPush` | 256MiB / 1 | 10 | 0 | 5 | 80 | rate salt, log salt Not built (M7). |
 | `reissueRejoinLink`, `signOutEverywhere`, `listGamesByHost`, `hostProfile`, `saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards` | 256MiB / 1 | 10 (reissue 20) | 0 | 3 | 20 | rate salt, log salt |
 
 1 vCPU, concurrency 40-80 (`concurrency > 1` needs cpu >= 1 gen2); `command` 512MiB (bundle + up to 40 `GameDoc`s); 30 s timeout covers 8-attempt retry loop (LLD 3 5.2), timeout = "maybe committed" → same-key retry; only `command` warm. `RT.command` = row + salts; `RT.probe` (256MiB / 10 s / 0 / 3 / 20, no secrets) for `ping`/`gate`; `RT.rejoin` (256MiB / 15 s / 0 / 10 / 40, salts); `RT.reissue` (256MiB / 20 s / 0 / 3 / 20); `RT.delete` (256MiB / 30 s / 0 / 5 / 20); `RT.host` (256MiB / 10 s / 0 / 3 / 20, salts: `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`). `beforeEmailSent`: `us-central1`, `fn-runtime`, 5 s (cap 7 s), salts. Triggers: `identityOutbox` (`us-central1`, `fn-runtime`, `retry: true`, 60 s), `deletionRunner` (same, 540 s). Salts read at call time; unbound fails closed.
@@ -299,6 +303,8 @@ export const CommandResponseSchema = z.union([
 // ...one Request/Response pair per row of 3.1, same pattern; all response arms are strictObject and end with RejectionSchema.
 export const CALLABLES = { command: { req: CommandEnvelopeSchema, res: CommandResponseSchema }, joinGame: {...}, /* ... */ } as const;
 ```
+
+**Not built (M7).** The push schemas below are not in `callables.ts`.
 
 ```ts
 // registerPush / unregisterPush constraints, copied from LLD 6 section 2.2 (deviceId is a Firestore map key)
@@ -558,7 +564,7 @@ Window 1 h unless stated; `lock` 0 = "to window end". LLD 4 numbers are those LL
 | `create_ip` | ipHash | 30 | 1 h | attempt | `createGame` |
 | `delete_uid` | host uid | 30 | 0 | attempt | `deleteGame` |
 | `list_uid`, `profile_uid` | host uid | 60 | 0 | attempt | `listGamesByHost`, `hostProfile` |
-| `push_uid` | uid | 20 | 0 | attempt | `registerPush`, `unregisterPush` |
+| `push_uid` | uid | 20 | 0 | attempt | `registerPush`, `unregisterPush` Bucket defined; its callables are not built (M7). |
 | `email_ip` | ipHash | 20 | 1 h | attempt | `beforeEmailSent` |
 | `save_uid` | uid | 120 / min (60 s window) | 0 | attempt | `saveCard` |
 | `deck_uid` | uid | 60 / min (60 s window) | 0 | attempt | `editDeck` |
@@ -602,7 +608,7 @@ Pure `step` tests (boundary `limit`/`limit+1`, rollover, lock expiry, refund flo
 | **`beforeEmailSent`** applying `email_ip` (20/h) via `limits.consume` | Yes; emulator loads; real invocation staging probe | `functions/src/api/emailGuard.ts`, in `exports.json`, `us-central1`, `fn-runtime`. Cap hit throws `HttpsError("resource-exhausted")` (`LIMIT_REACHED`) → "try again later". Infrastructure errors fail open, log `email.guard.error` (blocking error would block all host sign-in) |
 | Per-email cap (`email_addr`, 5/h) | **No** on pinned SDK | `firebase-functions` 7.4.0 `beforeSendEmail` has `ipAddress`, `userAgent`, `emailType`, **no recipient**. `email_addr`/`RATE_LIMIT_EMAIL_ADDR` removed; residual = Firebase quota + LLD 0 alert |
 | Client cooldown (60 s, 5/h/browser) | UX only | LLD 4 3.3 |
-| Auth email-volume alert | Yes | LLD 0 `ops/` |
+| Auth email-volume alert | Yes | LLD 0 `ops/` Not built (no milestone): `ops/alerts` has none. |
 
 Per-email residual = third-party inbox spam via Firebase sender, accepted v1 (LLD 4 conflict 1) with quota + alert as tripwire. Guard reads no recipient; event type names only `ipAddress`. GCIP deadline is a deploy observation (§10.5, R9).
 
@@ -611,7 +617,7 @@ Per-email residual = third-party inbox spam via Firebase sender, accepted v1 (LL
 | Cap | Raised by | Enforced where | Rejection | Notes |
 |---|---|---|---|---|
 | `MAX_TOTAL_JOINS = 50` | LLD 2 q9, LLD 3 q8 | **Engine** `join`: `totalJoins >= 50`, monotonic never-decremented counter (removed LOBBY leavers count), plus seated >= 10 | `ROOM_FULL`, `join_cap` | Bounds `players[]`/tombstones/writes (LLD 3 5.7); `lobbyInfo` reports `joinable:false` |
-| `MAX_VOTES = 1500` | LLD 1 q9, LLD 3 q8 | **Engine** `castVote`: `votes.length >= 1500` and not a replacement | `VARIANT_UNAVAILABLE`, `vote_cap` | Bounds aggregate (LLD 3 2.5) |
+| `MAX_VOTES = 1500` | LLD 1 q9, LLD 3 q8 | **Engine** `castVote`: `votes.length >= 1500` and not a replacement | `VARIANT_UNAVAILABLE`, `vote_cap` | Bounds aggregate (LLD 3 2.5) Not built (M8). |
 | Votes/spectator/hour | LLD 4 | **API** `vote_uid` 60/h | `RATE_LIMITED` | Slows vote floods before cap |
 | Payload/array size | LLD 1 X1 | **API schema** (`WIRE_TEXT_MAX`, `WIRE_DRAFT_MAX`); **Engine** `TEXT_LIMITS` (24/80/140 code points, `writeTarget`) | `invalid-argument` vs `INVALID_ARGUMENT`/`CONTENT_REJECTED` | Edge caps looser than Engine |
 | Aggregate size/writes | LLD 3 | **Store** `AGGREGATE_TOO_LARGE`, `TOO_MANY_WRITES` | `resource-exhausted` | Backstop if Engine caps missing |
@@ -662,7 +668,7 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Type equality | `ClientCommandType \| ServerOnly` = `Command["type"]`; `ErrorCode`/`Phase`/`PlayerStatus`/`RoundPhase` = Engine's (`YouTurn` exhaustive; Engine `youTurn` returns contracts type); `project` returns contracts `GameView` (LLD 2 11.6) |
 | View schemas (per-audience fixtures; extra/missing keys at every path; PJ7 fields; loose rule; enum tuples; settings pinned to `settings.ts`; `JSON.parse(JSON.stringify(game))` in `engine/test/view-schema-vs-game.test.ts`; 43 goldens + 7 envelope cells strict/loose in `privacy-test/golden-loose.test.ts`) | LLD 2 11.5 goldens parse strict+loose; strict rejects extra/missing keys, `uid`, `scorePile`, JSON round trip; loose accepts extra keys and `turn:"future_turn"`. `fixtures/views/*.json` (43 golden `ViewDoc`s) parsed with `ViewDocLooseSchema` by `views-fixtures.test.ts` (no engine import); `talk.test.ts` pins eight ids + strict payload; `view.test.ts` pins `players[].talk` |
 | Limits export | `MAX_SEATED`, `MAX_TOTAL_JOINS` (50), `MAX_VOTES` (1500), `MAX_DECKS` (20), `MAX_DECK_CARDS` (500), `MAX_HELD_CARDS` (100), `SHARE_CAP` (10), `TEXT_LIMITS` (`{name:24, card:80, pitch:140}`) exported; `WIRE_TEXT_MAX` > all `TEXT_LIMITS`; `DETAIL_BY_CODE.ROOM_FULL = ["join_cap"]`, `VARIANT_UNAVAILABLE = ["vote_cap"]`, `NOT_AUTHORIZED` has `seat_revoked`; Engine imports constants (no literal 50/1500) |
-| Push schemas | `RegisterPushRequestSchema` boundaries on LLD 6 regexes (`deviceId` 8/40; `fcmToken` 50/4096) |
+| Push schemas | `RegisterPushRequestSchema` boundaries on LLD 6 regexes (`deviceId` 8/40; `fcmToken` 50/4096) Not built (M7). |
 | Error closure | Every `DETAIL_BY_CODE` value in `RejectionSchema` enum; every Engine `Rejection.detail` in `DETAIL_BY_CODE[code]` (`reject()` site scan) |
 | No authority fields (A2) | No request `role`/`uid`/`hostId`/`isHost`/`actor`/`isJudge` |
 | Deck contracts (`deck.test.ts`, `callables.test.ts`, `ids-limits-errors.test.ts`, `commands.test.ts`, `view.test.ts`; Engine `writing.test.ts`, `moderation-wiring.test.ts`) | `DeckIdSchema` 20-char alnum, `TicketSchema` opaque bounded; `cardKey` NFC, trim, collapse whitespace, lowercase, idempotent, empty-safe, near-spellings distinct; strict success/rejection arms and bounds for `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards`, no authority fields; all five are in `CALLABLES`, `functions/exports.json` and the additions-only compat snapshot, and web `LOOSE_RESPONSES` covers all five; `saveDraft.shared` and strict/loose `Draft.shared` optional and additive (the snapshot adds those five callables plus the optional `shared` property); `saveDraft` guard 7 cap/duplicate `cardKey` and guard 8 red-then-green-then-shared moderation, stored draft omits empty `shared` and preserves it when absent |
@@ -693,7 +699,7 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Outcome mapping | injected `CONTENTION`/`UNAVAILABLE`/`INVARIANT`/oversize | `aborted`/`unavailable`/`internal`/`resource-exhausted`; never `reason` body |
 | Output strictness | extra field or `uid` view stub | `internal`; never reaches client (API8) |
 | `deleteGame` | revoked session; repeat | `NOT_AUTHORIZED` (LLD 4 ID12); repeat `NOT_FOUND` (no `replay`), helper success |
-| `registerPush` shape | `deviceId` 7/41/`.`; `fcmToken` 49/4097/space; omitted | `invalid-argument` each; omitted accepted |
+| `registerPush` shape | `deviceId` 7/41/`.`; `fcmToken` 49/4097/space; omitted | `invalid-argument` each; omitted accepted Not built (M7). |
 | Seat revoked detail | removed seat `command` | `NOT_AUTHORIZED`, `detail:"seat_revoked"`, `version: 0` |
 | `rejoin` malformed | missing/number/10 KB secret or non-GameId `gameId` | `NOT_FOUND`, `version: 0`, identical to wrong secret; one failure; never `invalid-argument` |
 | Join key replay | commit, release code, retry pre-sign-in, sign in, retry | first `replay:true` same seat; second `NOT_FOUND`; logs lack key/hash |

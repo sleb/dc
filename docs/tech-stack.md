@@ -1,6 +1,8 @@
 # Deep Cuts: Technology Stack
 
-Status: draft v0.2 (amended after LLD review). Maps the components in [high-level-design.md](./high-level-design.md) onto Firebase and picks the supporting tools. The HLD stays technology-neutral; this document is where Firebase-specific decisions live.
+Status: describes the whole design; what is unbuilt is marked "Not built" where it is described, and the LLDs hold the detail.
+
+Maps the components in [high-level-design.md](./high-level-design.md) onto Firebase and picks the supporting tools. The HLD stays technology-neutral; this document is where Firebase-specific decisions live.
 
 ## 1. Summary
 
@@ -11,10 +13,10 @@ Status: draft v0.2 (amended after LLD review). Maps the components in [high-leve
 | Hosting | Firebase Hosting (SPA, preview channels per PR) |
 | API | Cloud Functions for Firebase (2nd gen), callable functions behind one `defineCallable` wrapper (LLD 5) |
 | Database | Cloud Firestore (Native mode) |
-| Auth | Firebase Authentication (upgraded to Identity Platform, LLD 4 section 13): email-link for hosts; custom tokens for player seats; anonymous for spectators |
+| Auth | Firebase Authentication (upgraded to Identity Platform, LLD 4 section 13): email-link for hosts; custom tokens for player seats; anonymous for spectators Spectator sign-in not built (M8). |
 | Realtime | Firestore `onSnapshot` on per-viewer view documents |
-| Push | Firebase Cloud Messaging (Web Push) |
-| Scheduling | Cloud Scheduler via scheduled Cloud Functions |
+| Push | Firebase Cloud Messaging (Web Push) Not built (M7). |
+| Scheduling | Cloud Scheduler via scheduled Cloud Functions Not built (M7). |
 | Abuse protection | Firebase App Check + Firestore-backed counters; `beforeEmailSent` for host sign-in emails |
 | Repo | **Bun** workspace monorepo (package manager, scripts and unit-test runner) |
 | Tests | `bun test`, fast-check, Firebase Emulator Suite, Playwright |
@@ -36,15 +38,15 @@ Consequence for the HLD: the **Change Feed component dissolves into Firestore li
 
 | HLD component | Firebase realization |
 |---|---|
-| Web Client (PWA) | React app on Firebase Hosting. A single service worker, `/sw.js` (`vite-plugin-pwa` `injectManifest`), handles the offline shell and FCM background messages; there is no separate `/firebase-messaging-sw.js`. |
-| API Layer | One `command(envelope)` callable plus `createGame`, `deleteGame`, `joinGame`, `lobbyInfo`, `rejoin`, `spectate`, `registerPush`, `unregisterPush`, `reissueRejoinLink`, `signOutEverywhere`, `listGamesByHost` and `hostProfile` (LLD 5 section 3), all defined through `defineCallable` (`functions/src/api/callable.ts`). App Check is enforced by the framework and the wrapper resolves the Firebase Auth token to a `Principal` before our handler runs, giving us A1. |
+| Web Client (PWA) | React app on Firebase Hosting. A single service worker, `/sw.js` (`vite-plugin-pwa` `injectManifest`), handles the offline shell and FCM background messages; there is no separate `/firebase-messaging-sw.js`. FCM background messages not built (M7). |
+| API Layer | One `command(envelope)` callable plus `createGame`, `deleteGame`, `joinGame`, `lobbyInfo`, `rejoin`, `spectate`, `registerPush`, `unregisterPush`, `reissueRejoinLink`, `signOutEverywhere`, `listGamesByHost` and `hostProfile` (LLD 5 section 3), all defined through `defineCallable` (`functions/src/api/callable.ts`). App Check is enforced by the framework and the wrapper resolves the Firebase Auth token to a `Principal` before our handler runs, giving us A1. `registerPush`, `unregisterPush` not built (M7). |
 | Identity & Sessions | Firebase Auth. See section 4. The `identityOutbox` trigger revokes departed seats; `beforeEmailSent` is the optional email guard. |
 | Game Engine | Pure TypeScript package (`packages/engine`), imported by the `command` function. No Firebase imports. |
 | Game Store | Firestore transactions via the Admin SDK (`runCommand`). See section 5. The `deleteGame` cascade runs in the `deletionRunner` trigger. |
 | View Projector | Pure TypeScript package (`packages/engine`, `project`), invoked inside the command transaction. |
 | Change Feed | Firestore snapshot listeners on view docs (section 2). |
-| Notification Service | `notifyOutbox`, a Firestore-triggered function on the outbox collection, sending through FCM Admin. |
-| Scheduler | `reminderSweep`, an `onSchedule` function (Cloud Scheduler), hourly; `housekeeping` redrives stuck outbox rows and deletions. |
+| Notification Service | `notifyOutbox`, a Firestore-triggered function on the outbox collection, sending through FCM Admin. Not built (M7). |
+| Scheduler | `reminderSweep`, an `onSchedule` function (Cloud Scheduler), hourly; `housekeeping` redrives stuck outbox rows and deletions. Not built (M7). |
 | Moderation | In-process wordlist library inside the Engine's validation step; no outbound calls (M4). |
 | Deck Library | Firestore `hosts/{hostUid}/decks/{deckId}`, written only by functions. |
 
@@ -57,7 +59,7 @@ Every principal is a Firebase Auth user, so Firestore rules and callables share 
 | **Host** | Email-link (passwordless) sign-in | Firebase sends the link itself, so **no email provider is needed in v1** (N5). Optionally brand the sender domain later. The Auth `uid` is the `hostId`. |
 | **Player seat** | **Custom token**, `uid = seat:{gameId}:{playerId}` | `joinGame` mints it. The player's **rejoin link** carries a long-lived secret in the URL fragment (`/g/{gameId}#k=...`, so it never reaches server logs). A new device calls `rejoin(secret)`, which verifies the hash and mints a fresh custom token for the same uid. Seat custom tokens carry one developer claim, `ep` (seat epoch); there are no other custom claims. |
 | **Host's own seat** | The host's email-link `uid` | The host plays too (Q1), so their player record stores `uid = hostUid`. Commands resolve `request.auth.uid` to a playerId through the game's player list, so host powers and the host's seat share one identity. |
-| **Spectator** | Anonymous Auth | Their `uid` only dedupes People's Choice votes. |
+| **Spectator** | Anonymous Auth | Their `uid` only dedupes People's Choice votes. Not built (M8). |
 
 Mapping to HLD invariants:
 - I1: a seat's uid embeds `(gameId, playerId)`, and `command` rejects any uid not in that game's player list.
@@ -82,7 +84,7 @@ games/{gameId}/events/{version}     // domain event log, one doc per version, no
 games/{gameId}/outbox/{rowId}       // transactional outbox, id `v{version}_{i}`; triggers Notifications and Identity. Denied to clients.
 games/{gameId}/idem/{hash}          // idempotency ledger (E4)
 games/{gameId}/seats/{playerId}     // rejoin-secret hash, epoch, notBefore, revokedAt, firstSignInAt (LLD 4). Denied to clients.
-games/{gameId}/notifLog/{rowId}_{uid}   // notification dedupe record (N1). Denied to clients.
+games/{gameId}/notifLog/{rowId}_{uid}   // notification dedupe record (N1). Denied to clients. Not built (M7).
 roomCodes/{code}                    // -> gameId; released at FINISHED/ENDED/delete. Denied to clients.
 joinIdem/{keyHash}                  // join replay index, keyHash = sha256(idempotencyKey) -> {gameId, playerId, uid, createdAt, expiresAt}; lets a same-key retry recover a seat after the code expired (LLD 4). Denied to clients.
 deletions/{gameId}                  // deleteGame cascade job. Denied to clients.
@@ -91,7 +93,7 @@ hosts/{hostUid}                     // host profile
 hosts/{hostUid}/decks/{deckId}      // saved decks (D1, D2); read by that host only, written only by functions
 hosts/{hostUid}/deckMeta/count      // per-host deck counter/guard (DeckCountDoc); server only, denied by the catch-all rule
 hosts/{hostUid}/idem/{hash}         // createGame ledger. Denied to clients.
-pushSubs/{uid}_{gameId}             // FCM tokens for a seat: a `devices` map of up to 5. Denied to clients; written by callable.
+pushSubs/{uid}_{gameId}             // FCM tokens for a seat: a `devices` map of up to 5. Denied to clients; written by callable. Not built (M7).
 rateLimits/{kind}_{key}             // abuse counters. Denied to clients.
 ```
 
@@ -140,6 +142,8 @@ Rules are covered by `@firebase/rules-unit-testing` tests (the LLD 3 section 3.3
 
 ## 6. Notifications and scheduling
 
+**Not built (M7).** Only the outbox rows, `reminderDueAt` and `markReminded` exist.
+
 - **Push:** FCM web push via the Firebase JS SDK and the single `/sw.js` service worker. A client registers its token through a callable (`registerPush`), which stores it in `pushSubs/{uid}_{gameId}` (a `devices` map, up to 5 tokens). Notifications cover the WRITING phase as well as turns and judging (U1; LLD 6 section 3.2), round results, and game end: a finished game and a host-ended game (`GameEnded`, kind `game_ended`, "The host ended the game.") notify every seated player, including late joiners still writing.
 - **Outbox to FCM:** `notifyOutbox`, triggered by `onDocumentCreated('games/{gameId}/outbox/{rowId}')`, fans out per the HLD trigger table. Triggers are at-least-once, so the function creates a `notifLog/{rowId}_{uid}` doc before sending (N1). Payloads are ids and generic copy only (N2).
 - **Failure isolation (N4):** this function runs outside the command transaction; a push failure can never fail a command. Tokens that return `registration-token-not-registered` (or an equivalent unregistered-token error) are removed; `invalid-argument` never prunes a token, it is counted and alerted on (LLD 6 section 4.4).
@@ -180,9 +184,9 @@ dc/
 | Web unit | `bun test` with happy-dom (separate process from engine/functions tests) | Client components and stores |
 | End to end | Playwright against emulators | Join, write, play a round, return after reload |
 
-**Environments:** local Emulator Suite for development; two Firebase projects, `deepcuts-staging` and `deepcuts-prod`. Hosting preview channels for each PR.
+**Environments:** local Emulator Suite for development; two Firebase projects, `deepcuts-staging` and `deepcuts-prod`. Hosting preview channels for each PR. `deepcuts-prod` is not built (M9).
 
-**CI/CD:** GitHub Actions on every PR installs Bun (`oven-sh/setup-bun`), then runs lint, typecheck, `bun test`, and the emulator suites, then deploys a Hosting preview channel. Merge to `main` deploys staging; a tagged release deploys production.
+**CI/CD:** GitHub Actions on every PR installs Bun (`oven-sh/setup-bun`), then runs lint, typecheck, `bun test`, and the emulator suites, then deploys a Hosting preview channel. Merge to `main` deploys staging; a tagged release deploys production (not built, M9).
 
 ## 9. Observability
 

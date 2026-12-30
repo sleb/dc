@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 4, Identity & Sessions (Firebase Auth)
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1), [02-view-projector.md](./02-view-projector.md) (LLD 2), [03-game-store.md](./03-game-store.md) (LLD 3). Specifies how callers become a `Principal`, host email-link flow, seat join/rejoin/reissue/revocation, spectators, room codes/invites, identity limits, threat model and tests. Builds on `seatUid`, `actorRole`, `runCommand` `meta`/`extraWrites`, `seats` doc, `identity` outbox topic and `deletions` job unchanged; conflicts at end. Keeps HLD I1-I5, A1, A4; new invariants ID1 onward. Code in `functions/src/identity/` (Admin SDK, Node 22); imports `@dc/engine` (`seatUid`) and `@dc/contracts`; Store access only via `runCommand`, `findByRoomCode` and its `seats` docs.
+Status: Built: principals, host and seat flows, rejoin and revocation, the `spectate` callable, room codes and limits (sections 1–13). Designed only: the spectator client and voting (sections 2, 7, 9, 12) (M8); redrive and push clean-up consumers (section 6) (M7); host sign-out in the web client (section 3) (no milestone).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1), [02-view-projector.md](./02-view-projector.md) (LLD 2), [03-game-store.md](./03-game-store.md) (LLD 3). Specifies how callers become a `Principal`, host email-link flow, seat join/rejoin/reissue/revocation, spectators, room codes/invites, identity limits, threat model and tests. Builds on `seatUid`, `actorRole`, `runCommand` `meta`/`extraWrites`, `seats` doc, `identity` outbox topic and `deletions` job unchanged; conflicts at end. Keeps HLD I1-I5, A1, A4; new invariants ID1 onward. Code in `functions/src/identity/` (Admin SDK, Node 22); imports `@dc/engine` (`seatUid`) and `@dc/contracts`; Store access only via `runCommand`, `findByRoomCode` and its `seats` docs.
 
 ## 1. Decisions at a glance
 
@@ -54,7 +56,7 @@ const SEAT_UID = /^seat:([A-Za-z0-9]{20}):(p_[a-z2-7]{8})$/;
 |---|---|---|---|---|---|
 | `lobbyInfo`, `joinGame`, `rejoin` | yes | yes | yes | yes | pre-membership (`allow` contains `"guest"`) |
 | `spectate` | no | yes | yes | yes | needs signed-in user for follow-up read |
-| `command` | no | yes (`castVote`, reads) | yes | yes (after `assertSeatLive`) | Engine authorizes |
+| `command` | no | yes (`castVote`, reads) | yes | yes (after `assertSeatLive`) | Engine authorizes `castVote` not built (M8). |
 | `reissueRejoinLink`, `signOutEverywhere`, `createGame`, `listGamesByHost` | no | no | yes | no | host only |
 
 - **Only developer claim `ep`.** Minted only via `mintSeatToken`; copied into each session ID token. Claims can't be revoked short of expiry, so nothing granting power goes in one; `ep` grants nothing and lets `assertSeatLive` reject earlier-rotation sessions (`ep !== epoch`), closing reissue race (5). Reissue increments `epoch`, killing pre-reissue custom tokens, redeemed or not. No `setCustomUserClaims`; `createCustomToken` only in `mintSeatToken` (lint, ID12).
@@ -83,7 +85,7 @@ const SEAT_UID = /^seat:([A-Za-z0-9]{20}):(p_[a-z2-7]{8})$/;
 
 - `hosts/{hostUid}` created lazily/idempotently by `ensureHostProfile(uid)`, called by `hostProfile`, `createGame`, `listGamesByHost` before work (`create()` ignoring `ALREADY_EXISTS`); original `createdAt` returned on concurrent loss. Fields `{ schema: 1, createdAt: number }`. Email not copied (HLD 4.5). The deck and claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`) do not call it: `editDeck` never writes the `hosts/{uid}` profile document (its `create`/`delete` touch only nested `hosts/{uid}/decks/{deckId}` and `hosts/{uid}/deckMeta/count`).
 - **Session persistence.** Firebase default IndexedDB on default app; refresh token never expires; signed in until `signOut`, revocation or cleared storage.
-- **Sign-out.** `signOut(auth)` on this device. `signOutEverywhere` revokes refresh tokens for host uid: refresh stops at once, issued ID tokens live up to 1 h; idempotent. `deleteGame` compares `auth_time` with `getUser(uid).tokensValidAfterTime` (ID12). Auth emulator supports `revokeRefreshTokens` and advances `tokensValidAfterTime` (H12), proving callable/advance; real refresh-token rejection is staging smoke (`scripts/smoke.ts`), not a 4.4 row. Email-link sign-in is SDK's; no 4.4 path holds recipient address.
+- **Sign-out.** `signOut(auth)` on this device. `signOutEverywhere` revokes refresh tokens for host uid: refresh stops at once, issued ID tokens live up to 1 h; idempotent. `deleteGame` compares `auth_time` with `getUser(uid).tokensValidAfterTime` (ID12). Auth emulator supports `revokeRefreshTokens` and advances `tokensValidAfterTime` (H12), proving callable/advance; real refresh-token rejection is staging smoke (`scripts/smoke.ts`), not a 4.4 row. Email-link sign-in is SDK's; no 4.4 path holds recipient address. The callable is built; no web control signs out (not built, no milestone).
 - **Account lifecycle.** Cascade never deletes host Auth user (LLD 3 6.4); no self-service deletion v1. Same email → same uid; admin-deleted user gets new uid on sign-in and old games become unmanageable (`hostId` mismatch). Admin rule: don't delete host users with live games (open q9).
 
 ### 3.3 Email-link throttling and abuse (A4)
@@ -249,11 +251,11 @@ Triggered by `topic: "identity"` outbox rows for `PlayerLeft`, `PlayerRemoved` (
 // notBefore: ceilToSecond(now)}; updateUser disabled (or createUser disabled tombstone); revokeRefreshTokens; log auth.revoke.
 ```
 
-- Steps individually safe, whole idempotent; crash re-delivers trigger (at-least-once) or hourly redrive (LLD 3 8, LLD 6), which calls `handleIdentityRow(db, gameId, rowId)` for each unprocessed `identity` row past threshold. L6 `redriveOutbox` (hourly) imports `handleIdentityRow`; never calls `revokeSeat` directly. Trigger/function in `revoke.ts`; deployed trigger has `retry: true`. Uid not `seat:{gameId}:{playerId}` fails invariant before writes. `processedAt` written after effect (crash re-delivers); hourly redrive is M7. `seats/*`/`outbox/*` doc already deleted by cascade (Firestore `NOT_FOUND`) is completed no-op, never retry (ID18). Not proven by emulator: disabled user's real sign-in refusal (staging smoke), M7 redrive.
-- **Two consumers, one `processedAt` writer.** L4 (revocation) reads `identity` rows and alone writes `processedAt`; L6 (push cleanup) uses own fields (`notifDoneAt`, `notifAttempts`, `poisonedAt`; LLD 3 `OutboxRow`); neither gates the other.
+- Steps individually safe, whole idempotent; crash re-delivers trigger (at-least-once) or hourly redrive (LLD 3 8, LLD 6), which calls `handleIdentityRow(db, gameId, rowId)` for each unprocessed `identity` row past threshold. L6 `redriveOutbox` (hourly) imports `handleIdentityRow`; never calls `revokeSeat` directly. Trigger/function in `revoke.ts`; deployed trigger has `retry: true`. Uid not `seat:{gameId}:{playerId}` fails invariant before writes. `processedAt` written after effect (crash re-delivers); hourly redrive is M7. `seats/*`/`outbox/*` doc already deleted by cascade (Firestore `NOT_FOUND`) is completed no-op, never retry (ID18). Not proven by emulator: disabled user's real sign-in refusal (staging smoke), M7 redrive. The hourly redrive is not built (M7).
+- **Two consumers, one `processedAt` writer.** L4 (revocation) reads `identity` rows and alone writes `processedAt`; L6 (push cleanup) uses own fields (`notifDoneAt`, `notifAttempts`, `poisonedAt`; LLD 3 `OutboxRow`); neither gates the other. L6 is not built (M7).
 - **Revoked-seat errors.** Refused command/read carries `NOT_AUTHORIZED` detail `seat_revoked` (added to `DETAIL_BY_CODE` by LLD 5) for Gone screen. `assertSeatLive` uses detail for `revokedAt !== null`, missing seat doc, `ep !== epoch`, `auth_time <= notBefore`.
 - **Deletion vs disabling.** Task text (HLD, tech-stack 4) says "delete the Auth user"; a deleted user could be recreated by `signInWithCustomToken` with a token minted up to 1 h before removal, reopening tombstone and `rounds`. Disabled users cannot sign in; cascade deletes them (6.3). Cost ≤50 dormant users per game until deletion, budgeted by tech-stack 10 (open q3).
-- **Departing player's own client.** Receives tombstone view (LLD 2 4.3), must `signOut` its `game-{gameId}` app and may `signInAnonymously` to follow spectator doc. Removed player wanting back joins fresh: new `playerId`, uid, secret.
+- **Departing player's own client.** Receives tombstone view (LLD 2 4.3), must `signOut` its `game-{gameId}` app and may `signInAnonymously` to follow spectator doc. Removed player wanting back joins fresh: new `playerId`, uid, secret. Following the spectator doc is not built (M8).
 
 ### 6.3 `deleteGame` hand-off (LLD 3 6.4 stage `identity`)
 
@@ -282,6 +284,8 @@ export interface IdentityPort {
 | host sign-out everywhere | n/a | host tokens revoked | `deleteGame` rechecks |
 
 ## 7. Spectators
+
+**Not built (M8).** The web flow (anonymous sign-in and the `spectate` call) and `castVote`. The callable, the spectator doc and its rule are built.
 
 - **Flow.** Client opens `/g/{gameId}` with no seat session, calls `signInAnonymously` on `game-{gameId}` app, `spectate({ gameId })`, then `onSnapshot(views/spectator)`.
 - **`spectate` callable** (`{ gameId } -> { available: boolean; vote: boolean }`): signed-in non-guest, per-IP limited. One `games/{gameId}` read; `available = !deleting && settings.spectators.enabled`, `vote = available && variants.peoplesChoice && spectators.vote`. Grants **nothing**: access is rule `signedIn() && resource.data.enabled == true` on `views/spectator` (LLD 3 3.1). Jobs: rate limit, clean answer without `permission-denied` round trip, post-removal fallback (LLD 2 4.3). Unknown game returns `{ available:false, vote:false }` like spectators off (ID10). `spectate.ts` no `gameIdOf`, consumes `spectate_ip` 60/h; missing/partial doc or `store.deleting` → `{available:false, vote:false}`. Client copy/named-app behaviour are LLD 7's.
@@ -345,7 +349,7 @@ Counter mechanism (`rateLimits/{kind}_{key}`, fixed window, lockout, `expiresAt`
 | `signOutEverywhere` | `hostUid` | 5/h | `RATE_LIMITED` | required |
 | host sign-in email | per email, per IP | Firebase-managed (3.3) | Auth error | after Identity Platform |
 | anonymous sign-in | per IP | Firebase-managed | Auth error | after Identity Platform |
-| `command` (`castVote`, spectator) | `uid` | 60/h | `RATE_LIMITED` | required |
+| `command` (`castVote`, spectator) | `uid` | 60/h | `RATE_LIMITED` | required Command not built (M8). |
 
 - Client IP is **last** `X-Forwarded-For` entry, walked back by `TRUSTED_HOPS` (gen2 appends observed address; leftmost client-supplied). Socket address never fallback; missing header or excess hops is unresolved: per-IP buckets skipped, `ip.unresolved` logged (LLD 5 7.2, `api/ip.ts`). IPv6 reduced to `/64`, hashed twice: `keyHash(RATE_LIMIT_HASH_SALT, "ip", ip)` is builder `ipHash` (32 hex), counter id hashes that with bucket kind (double HMAC), so neither counter nor log has raw address. Limits sized for ten people joining from one Wi-Fi in an hour.
 - Counters never store code, game id or IP in clear text (LLD 0 P19; docs keyed by hash).
@@ -426,7 +430,7 @@ HLD I1-I5, A1, A4 map as follows; new invariants ID1 onward.
 | Reissue | Old secret/ID token fail, pre-reissue unredeemed token signs in then first `command` `seat_revoked` (`ep`), new secret works, `version` unchanged (ID7, ID16); before first sign-in swallows `auth/user-not-found`; existing refresh tokens revoked; same-second retry after 1 s succeeds |
 | Remove/leave | Outbox row processed; seat revoked, user disabled, pre-removal token sign-in fails, commands rejected, tombstone readable only by that uid; never-signed-in tombstone blocks sign-in; host leave no Auth effect (ID8) |
 | Purge/deletion | `purgeSeats` excludes host/foreign uids, chunks, idempotent, reruns after fault (ID9); LOBBY leaver tombstone purged via `seats/*` union; late redeem `command`/view denied (ID17); deployed `identityOutbox` trigger from real `removePlayer` (V20), deployed `deletionRunner`, collections empty after `done`, signed-out host refusal (V21); reissue before/after post-mint re-read (ID16); `handleIdentityRow` replay no-op, `processedAt` only L4 (ID18) |
-| Spectator/cross/limits/codes | Anonymous sign-in, `spectate`, `views/spectator` enabled/disabled, `castVote` `s:{uid}` replace (ID13); g1 seat on g2 `command` rejected (ID2); each section 9 row trips at N+1, hashed keys (ID11); 71 h code resolves, 73 h not, uniform `lobbyInfo` (ID10, ID14) |
+| Spectator/cross/limits/codes | Anonymous sign-in, `spectate`, `views/spectator` enabled/disabled, `castVote` `s:{uid}` replace (ID13); g1 seat on g2 `command` rejected (ID2); each section 9 row trips at N+1, hashed keys (ID11); 71 h code resolves, 73 h not, uniform `lobbyInfo` (ID10, ID14) `castVote` replace: not built (M8). |
 | Host email/suites | Emulator `oobCodes`: same-page/cross-device redeem, second fails (I3), wrong email fails, clean URL; `ensureHostProfile` idempotent; emulator prints recipient/link documented/not sentinel, random address. Suites `join.test.ts` J12-J20, `limits.test.ts` J21, `rejoin.test.ts` V13-V15, `reissue.test.ts` V16-V19, `revoke.test.ts` V20, `delete.test.ts` V21, `spectate.test.ts` V22, `game.test.ts` V23; emulator reuses `auth_time` so V18/demo delete Auth user (test-only); P19 literals scanned by `bun run test:integration:logs` |
 | Disabled-user/sentinel | Emulator asserts disabled/tombstone (V20) but not second sign-in; staging probe (mint, sign in, disable, second sign-in must fail, delete) = `scripts/smoke.ts` signer-gated probe run by `deploy-staging`; **unproven in emulator**. No secrets/tokens/emails/names in emulator logs (ID4, ID15) |
 
@@ -448,7 +452,7 @@ Add principals `seatOther` (`seat:g2:pA`, provider `custom`) and `anonB` (anonym
 
 ### 12.4 End to end (Playwright)
 
-Join by code, close tab, reopen (session persists); rejoin link in second context (both live); host reissues (first context signed out on next command, "ask the host" screen); host removes (tombstone, spectator fallback); second game on same browser doesn't sign out first (named apps).
+Join by code, close tab, reopen (session persists); rejoin link in second context (both live); host reissues (first context signed out on next command, "ask the host" screen); host removes (tombstone, spectator fallback); second game on same browser doesn't sign out first (named apps). Spectator fallback: not built (M8).
 
 ## 13. Required setup and items for LLD 0
 

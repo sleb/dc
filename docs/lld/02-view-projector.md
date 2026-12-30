@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 2, View Projector & GameView
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1). Specifies `project` and helpers in `packages/engine/src/project/`: viewers, per-phase visibility, fan-out, stored round records, anonymity tests. Builds on LLD 1 types unchanged (`Game`, `Player`, `Round`, `RoundRecord`, `RoundSummary`, `Draft`, `Roles`, `actorRole`, LLD 1 §14 selectors, LLD 1 §11 events). HLD V1–V7 stand; additions are **PJ1 onward**. Conflicts: "Open questions / conflicts"; "must" is testable.
+Status: Built: viewers, projection, redaction, round docs, fan-out and their tests (sections 1–11). Designed only: the commands that would change votes and power usage (sections 8, 11) (M8).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0), [01-game-engine.md](./01-game-engine.md) (LLD 1). Specifies `project` and helpers in `packages/engine/src/project/`: viewers, per-phase visibility, fan-out, stored round records, anonymity tests. Builds on LLD 1 types unchanged (`Game`, `Player`, `Round`, `RoundRecord`, `RoundSummary`, `Draft`, `Roles`, `actorRole`, LLD 1 §14 selectors, LLD 1 §11 events). HLD V1–V7 stand; additions are **PJ1 onward**. Conflicts: "Open questions / conflicts"; "must" is testable.
 
 ## 1. Scope and principles
 
@@ -398,7 +400,7 @@ On by default: one `JSON.stringify` compare (<20 KiB) avoids snapshots/renders/b
 | Command | Views that change | Typical writes saved of ~11 |
 |---|---|---|
 | `markReminded` (hourly, per waiting game) | none | all 11 |
-| `castVote` | voter's own `myVotes` (and all at game end) | ~10 |
+| `castVote` | voter's own `myVotes` (and all at game end) | ~10 Command not built (M8). |
 | `confirmSubmission`, `finishWriting`, `saveDraft` with count change, `closeSubmissions`, `pickWinner`, membership | essentially all | none |
 | `updateSettings` | all (settings public) | none |
 
