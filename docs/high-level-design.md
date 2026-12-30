@@ -362,7 +362,7 @@ check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, 
 
 ### 3.11 Deck Library (M10, in progress)
 
-**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Contracts, Engine, Store, rules and the `saveCard`/`editDeck` callables are shipped (10.1–10.4); the claim callables, web screens and e2e remain (10.5–10.10).
+**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Contracts, Engine, Store, rules and all five deck/claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`) are shipped (10.1–10.5); web screens, the privacy extension and e2e remain (10.6–10.10).
 
 **Invariants.**
 - D1. Decks belong to one account (email-link user), invisible to others.
