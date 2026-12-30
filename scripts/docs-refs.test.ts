@@ -10,6 +10,7 @@ import { checkDocRefs } from "./docs-refs";
 //
 // Not covered:
 // - unnamed section references and unprefixed IDs in code;
+// - open-question and conflict numbers written without a document name;
 // - unprefixed IDs in docs;
 // - quoted-title citations (the README's "Gate levels") and parenthesised bare numbers after a document name;
 // - a bare undotted number after testing, gameplay or documentation written without `.md` (they are ordinary words);
@@ -163,6 +164,13 @@ describe("planted: document-prefixed IDs and open questions", () => {
     }
     for (const line of ["- P7 item", "1. P7 item", "**P7** lead", "- **P7.** both", "## P7 heading", "| P7 | cell |"]) {
       expect([line, doc(line)]).toEqual([line, []]);
+    }
+  });
+
+  test("a conflict number is an open-question number, also after a section", () => {
+    for (const form of ["conf" + "lict ", "Conf" + "licts 1 and ", `${SEC}2, conf${""}lict `, `${S}2.1 conf${""}licts `]) {
+      clean(`// ${L}1 ${form}2\n`);
+      stale(`// ${L}1 ${form}7\n`, "QUESTION");
     }
   });
 
