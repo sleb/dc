@@ -4,11 +4,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   GameIdSchema,
+  PreviewClaimRequestSchema,
+  PreviewClaimResponseSchema,
   StartClaimRequestSchema,
   StartClaimResponseSchema,
   cardKey,
 } from "@dc/contracts";
-import type { GameId, StartClaimRequest, StartClaimResponse, Uid } from "@dc/contracts";
+import type { GameId, PreviewClaimRequest, PreviewClaimResponse, StartClaimRequest, StartClaimResponse, Uid } from "@dc/contracts";
 import { Timestamp } from "firebase-admin/firestore";
 import type { Firestore } from "firebase-admin/firestore";
 import { defineCallable, RT } from "../api/callable";
@@ -21,7 +23,8 @@ import { db } from "../firebase";
 import { isDeleting } from "../store/predicates";
 import { gamePath } from "../store/refs";
 import type { ClaimDoc, GameDoc } from "../store/types";
-import { claimPath } from "./refs";
+import { cardsOf } from "./logic";
+import { claimPath, savesPath } from "./refs";
 
 export const CLAIM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TICKET_BYTES = 16;
@@ -145,4 +148,42 @@ export const startClaim = defineCallable({
   runtime: RT.host,
   handler: async ({ input, principal, deps }): Promise<StartClaimBody> =>
     startClaimWrite(db(), principal, input, deps.clock()),
+});
+
+export type PreviewClaimBody = HandlerBody<PreviewClaimResponse>;
+
+/**
+ * previewClaim: unknown/expired/malformed tickets, missing/deleting games and another account's claimed ticket are one
+ * NOT_FOUND; a same-account claimed ticket still succeeds with the current live held list.
+ */
+export async function previewClaimWrite(
+  firestore: Firestore,
+  uid: Uid,
+  input: PreviewClaimRequest,
+  now: number,
+): Promise<PreviewClaimBody> {
+  const claimSnap = await firestore.doc(claimPath(ticketHash(input.ticket))).get();
+  const claim = claimSnap.exists ? parseClaimDoc(claimSnap.data()) : null;
+  if (claim === null || isExpired(claim, now)) throw reject("NOT_FOUND");
+  const gameSnap = await firestore.doc(gamePath(claim.gameId)).get();
+  const game = gameSnap.exists ? gameSnap.data() : undefined;
+  if (game === undefined || isDeleting(game)) throw reject("NOT_FOUND");
+  if (claim.claimedBy !== null && claim.claimedBy !== uid) throw reject("NOT_FOUND");
+  const savesSnap = await firestore.doc(savesPath(claim.gameId, claim.uid)).get();
+  return { ok: true as const, cards: cardsOf(savesSnap.exists ? savesSnap.data() : undefined) };
+}
+
+export const previewClaimLimits: LimitFn<PreviewClaimRequest> = ({ uid }) => [bucket("claim_uid", uid)];
+
+export const previewClaim = defineCallable({
+  name: "previewClaim",
+  input: PreviewClaimRequestSchema,
+  output: PreviewClaimResponseSchema,
+  allow: ["host"],
+  limits: previewClaimLimits,
+  runtime: RT.host,
+  handler: async ({ input, principal, deps }): Promise<PreviewClaimBody> => {
+    if (principal.kind !== "host") throw reject("NOT_AUTHORIZED");
+    return previewClaimWrite(db(), principal.uid, input, deps.clock());
+  },
 });
