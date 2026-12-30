@@ -16,22 +16,33 @@ const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 const draftProblems = (path: string, body: string): string[] =>
   statusLines(body).filter((l) => /\bdraft v/i.test(l.text)).map((l) => `${path}:${l.at}: status says "draft v"`);
 
-/** An LLD has one status line near the top: `Status: Built: ...`, then optionally `Designed only: a (Mn); b (no milestone).` */
-function lldProblems(path: string, body: string): string[] {
+const oneAtTop = (path: string, body: string): string[] => {
   const lines = statusLines(body);
-  if (lines.length !== 1 || lines[0]!.at > HEAD_LINES) return [`${path}: needs exactly one status line in the first ${HEAD_LINES} lines`];
-  const { text, at } = lines[0]!;
+  return lines.length === 1 && lines[0]!.at <= HEAD_LINES ? [] : [`${path}: needs exactly one status line in the first ${HEAD_LINES} lines`];
+};
+
+/**
+ * An LLD has one status line near the top: `Status: Built: ...`, then optionally `Designed only: a (Mn); b (no milestone).`
+ * One milestone covers its whole `;`-separated item, commas included.
+ */
+function lldProblems(path: string, body: string): string[] {
+  const missing = oneAtTop(path, body);
+  if (missing.length > 0) return missing;
+  const { text, at } = statusLines(body)[0]!;
   const problems: string[] = [];
   if (!/^Status: Built: \S/.test(text)) problems.push(`${path}:${at}: status needs "Built:"`);
-  const designed = text.split("Designed only:")[1];
-  if (designed !== undefined && !designed.split(";").every((item) => /\((M\d+|no milestone)\)/.test(item))) {
+  const [built, ...designed] = text.split("Designed only:");
+  if (/designed only|not built/i.test([built, ...designed].join(" "))) {
+    problems.push(`${path}:${at}: say what is unbuilt only as "Designed only:"`);
+  }
+  if (!designed.every((part) => part.split(";").every((item) => /\((M\d+|no milestone)\)/.test(item)))) {
     problems.push(`${path}:${at}: every "Designed only:" item needs a milestone, "(Mn)" or "(no milestone)"`);
   }
   return [...problems, ...draftProblems(path, body)];
 }
 
 /** The HLD and tech-stack describe the whole design: their status line has no fixed form, but there is one. */
-const designProblems = (path: string, body: string): string[] => draftProblems(path, body);
+const designProblems = (path: string, body: string): string[] => [...oneAtTop(path, body), ...draftProblems(path, body)];
 
 describe("planted", () => {
   const doc = (status: string) => `# T\n\n${status}\n\nScope.\n`;
