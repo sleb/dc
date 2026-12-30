@@ -226,7 +226,7 @@ export function applyCommandResult(s: GameState, r: { view: GameViewLoose; versi
 | Command response | Apply `response.view` immediately via `applyCommandResult` (4.2) |
 | Hidden tab | Listener stays (SDK manages); no polling |
 
-**Server read is a transaction `get`** (`firebase/serverRead.ts`: `runTransaction(db, (tx) => tx.get(ref))`), Rules allow it for own/spectator views and rounds; missing → missing; deny what `get` denies; unreachable rejects `unavailable` (~7.5 s); hung connection pends. Probes only; E4 stalled-stream half **parked to #53 manual script**.
+**Server read is a transaction `get`, aborted after the read** (`firebase/serverRead.ts`): the callback throws once `tx.get` returns, so nothing is committed. A resolved read-only transaction commits a `verify`, which fails with a logged 400 if the document changed since the read. The value is the one as of the read; the version rule (4.2) and listeners cover newer ones. Rules allow it for own/spectator views and rounds; missing → missing; deny what `get` denies; unreachable rejects `unavailable` (~7.5 s); hung connection pends. Probes only; E4 stalled-stream half **parked to #53 manual script**.
 
 
 ## 5. Command layer
