@@ -83,7 +83,7 @@ interface JoinIdemDoc { gameId: GameId; playerId: PlayerId; uid: Uid; createdAt:
 interface DeletionJob { gameId: GameId; hostId: Uid; requestedAt: number; status: "running" | "done";
                         stagesDone: string[]; seatUids: Uid[]; heartbeatAt: number; attempts: number; expiresAt?: Timestamp }
 interface RateLimitDoc { kind: string; windowStart: number; count: number; lockedUntil: number | null; expiresAt: Timestamp }
-interface DeckDoc { name: string; red: string[]; green: string[]; createdAt: number; updatedAt: number }  // no gameId/authorship (D2); cap 2000 cards
+interface DeckDoc { name: string; cards: string[]; createdAt: number; updatedAt: number }  // no gameId/authorship (D2); cap MAX_DECK_CARDS 500, MAX_DECKS 20 (LLD 8 section 2)
 ```
 `DeletionJob.attempts` counts invocations (`runDeletion` increments once at start); `expiresAt` written only when `status` becomes `done`.
 

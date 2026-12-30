@@ -1,6 +1,6 @@
 # Deep Cuts: LLD 8, Deck Library
 
-Status: draft v0.1, M10. Nothing here is built. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD 3.11), [LLD 1](./01-game-engine.md) (engine), [LLD 3](./03-game-store.md) (store), [LLD 4](./04-identity-sessions.md) (identity), [LLD 5](./05-command-api-contracts.md) (contracts) and [LLD 7](./07-web-client.md) (web). Screens: [mockups](../mockups/m10-decks.html).
+Status: draft v0.1, M10 in progress. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD 3.11), [LLD 1](./01-game-engine.md) (engine), [LLD 3](./03-game-store.md) (store), [LLD 4](./04-identity-sessions.md) (identity), [LLD 5](./05-command-api-contracts.md) (contracts) and [LLD 7](./07-web-client.md) (web). Screens: [mockups](../mockups/m10-decks.html).
 
 Players keep red cards in private decks and bring some of them into later games: an in-joke that only one group understands is saved once and reused with that group.
 
@@ -22,17 +22,17 @@ This replaces the earlier seam (LLD 1 section 13): host-only `saveDeck`/`importD
 ## 2. Data
 
 ```ts
-// private, owner-readable
+// @dc/contracts (deck.ts): private, owner-readable
 interface DeckDoc  { name: string; cards: string[]; createdAt: number; updatedAt: number }  // hosts/{uid}/decks/{deckId}
-// per seat per game
+// @dc/contracts (deck.ts): per seat per game
 interface SavesDoc { cards: string[] }                                                     // games/{gameId}/saves/{uid}
-// server only
+// functions/src/store/types.ts (uses firebase-admin Timestamp): server only
 interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: Uid | null } // claims/{sha256(ticket)}
 ```
 
 - `hosts/{uid}` keeps its path and name for every account (`ensureHostProfile` creates it on first use). Renaming it buys nothing.
-- A card's identity inside a deck is `cardKey(text)`: NFC, trimmed, whitespace collapsed, lower-cased. It lives in `@dc/contracts`. It is deliberately weaker than Moderation's `nameKey` (no leet fold), so near-spellings stay separate cards. Adding a card whose key is present does nothing.
-- Caps (`@dc/contracts`): `MAX_DECKS` 20, `MAX_DECK_CARDS` 500, deck name `TEXT_LIMITS.name`, card `TEXT_LIMITS.card`, `MAX_HELD_CARDS` 100 per seat, `SHARE_CAP` 10.
+- A card's identity inside a deck is `cardKey(text)`: NFC, trimmed, whitespace collapsed, lower-cased. It lives in `@dc/contracts` (`deck.ts`). It is deliberately weaker than Moderation's `nameKey` (no leet fold), so near-spellings stay separate cards. Adding a card whose key is present does nothing.
+- Caps (`@dc/contracts` limits): `MAX_DECKS` 20, `MAX_DECK_CARDS` 500, deck name `TEXT_LIMITS.name`, card `TEXT_LIMITS.card`, `MAX_HELD_CARDS` 100 per seat, `SHARE_CAP` 10. Wire ids and bounds (`@dc/contracts` `deck.ts`): `DeckIdSchema` is 20 alphanumerics, `TicketSchema` is opaque and bounded 1..`WIRE_TEXT_MAX`, and every card/name/list string at the edge is bounded by `WIRE_TEXT_MAX`/`MAX_DECK_CARDS`/`MAX_HELD_CARDS`/`MAX_DECKS` (LLD 5 section 3.3).
 - `SavesDoc` has no source, card id or timestamp.
 - `claims` expire after 7 days and join the TTL groups (LLD 3 section 2.1).
 
@@ -73,7 +73,7 @@ A claim needs two identities (the seat that holds the cards and the account that
 
 ### 5.1 Draft
 
-`Draft` gains `shared?: string[]`; `saveDraft` accepts it. Absent means unchanged, so a client built before M10 cannot clear it.
+`Draft` gains `shared?: string[]`; `saveDraft` accepts it. Absent means unchanged, so a client built before M10 cannot clear it. In contracts, `DraftSchema.shared` and `saveDraft.shared` are optional and additive (`DraftSchema` strict, loose draft region tolerant); `saveDraft.shared` is edge-bounded by `WIRE_DRAFT_MAX` strings of `WIRE_TEXT_MAX` characters. The Engine enforces the semantic rules below in 10.2.
 
 - At most `SHARE_CAP` entries (`INVALID_ARGUMENT`), no two with the same `cardKey`, each passing Moderation as `card` under the game's mode (`CONTENT_REJECTED`, the whole call).
 - `writeProgress`, `writeTarget` and `cardsStillToWrite` ignore `shared`: a player still writes 10.
@@ -114,6 +114,7 @@ Per uid, starting values: `saveCard` 120/min, `editDeck` 60/min, claim callables
 
 ## 9. Testing
 
+- Contracts: `packages/contracts/test/deck.test.ts`, `commands.test.ts`, `view.test.ts` and `ids-limits-errors.test.ts` pin the caps, `DeckIdSchema`, opaque bounded `TicketSchema`, `cardKey` (NFC, trim, whitespace collapse, lowercase, idempotent, empty-safe, near-spellings distinct), `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards` request/response schemas (strict success/rejection arms, bounds, no authority fields) and optional additive `Draft.shared`/`saveDraft.shared`; the compat snapshot adds only the optional `shared` property and `CONTRACT_V` stays 1. `ClaimDoc` lives in `functions/src/store/types.ts` and is type-checked there.
 - Engine: `shared` cap, dedupe, moderation; no change to write counts; shuffled with written cards ahead of the reserve; property that shared cards leave no author link (E8).
 - Store and rules: the denial matrix for `saves` and `claims`; `decks` owner-only; cascade removes `saves` and leaves decks.
 - API: claim across two identities; ticket expiry, reuse, wrong account; replay.
