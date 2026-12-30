@@ -153,10 +153,22 @@ export const HAND_CARD_FIT_K = 140;
  * segment (a word, or a hyphenated half counting its hyphen) fits, where `k` is the content width over the glyph advance in em
  * (the hand card's 84 px after the bookmark reservation at 0.6 em is 140). `hyphens:auto` and `overflow-wrap:anywhere` only act for a word that still does not fit at `min`.
  */
-export const fitFontPx = (text: string, k: number, max: number, min: number): number =>
-  Math.max(min, Math.min(max, (k / Math.max(...text.split(/[ -]/).map((w) => w.length + 1))) | 0));
+const fitLength = (text: string, breaks: RegExp): number => Math.max(...text.split(breaks).map((w) => w.length + 1));
+const fit = (length: number, k: number, max: number, min: number): number => Math.max(min, Math.min(max, (k / length) | 0));
+export const fitFontPx = (text: string, k: number, max: number, min: number): number => fit(fitLength(text, /[ -]/), k, max, min);
+const FELT_GREEN_FIT = { full: 92, compact: 116 } as const;
 /** The felt green phrase's size in px: 11 shrunk to an 8 px floor to fit the card's padded content width inside the 3 px card edge, 46 (full) or 58 (compact) px at 0.5 em a glyph. */
-export const feltGreenFontPx = (text: string, density: Density): number => fitFontPx(text, density === "full" ? 92 : 116, 11, 8);
+// #289: the felt counts a compound's hyphen with the segment before it, which is where the line breaks.
+const feltGreenLength = (text: string): number => fitLength(text, / |(?<=-)/);
+export const feltGreenFontPx = (text: string, density: Density): number => fit(feltGreenLength(text), FELT_GREEN_FIT[density], 11, 8);
+/** #289: hyphenate only when the longest word cannot fit at that size, or the browser also splits words that fit, to fill a line. */
+export const feltGreenHyphens = (text: string, density: Density): "auto" | "manual" =>
+  feltGreenFontPx(text, density) * feltGreenLength(text) > FELT_GREEN_FIT[density] ? "auto" : "manual";
+/** #289: shipped green words too wide for the full card that `hyphens: auto` leaves whole, so they would split with no hyphen. */
+const FELT_GREEN_BREAKS = ["Ag-gres-sive-ly", "Un-rea-son-ably", "De-ter-mined-ly", "Sci-en-tif-i-cal-ly", "Math-e-mat-i-cal-ly", "Gram-mat-i-cal-ly", "Un-com-fort-ably", "Com-mit-ment", "Co-de-pend-ent"];
+/** The phrase as the felt draws it: soft hyphens (U+00AD) in the words above, which show only where a line breaks. */
+export const feltGreenText = (text: string, density: Density): string =>
+  density === "compact" ? text : FELT_GREEN_BREAKS.reduce((out, word) => out.replace(word.replaceAll("-", ""), word.replaceAll("-", "\u00AD")), text);
 /**
  * The felt's face-down deck beside the green card (#231): three 24x36 red backs stacked with a 2 px step (a 28x40 box), 8 px to
  * the right of the green card and shifted down from its centre by `DECK_SHIFT_PX` so the deck clears every seat, the green

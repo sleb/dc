@@ -105,7 +105,8 @@ async function roundStart(page: Page, device: () => Promise<Page>, reduced: bool
     // Nothing is left behind: no flight, no flip node, no running scripted animation (avatar loops allowed unless reduced).
     await expectQuiet(p, reduced);
     if (onHand) await expect(p.locator('[data-screen="hand"] [role="radio"]')).toHaveCount(7);
-    const felt = (await p.locator("[data-felt] [data-felt-green]").textContent())!.trim();
+    // The felt may carry soft hyphens (#289), which the screen's line does not.
+    const felt = (await p.locator("[data-felt] [data-felt-green]").textContent())!.replaceAll("\u00AD", "").trim();
     expect(felt.length).toBeGreaterThan(0);
     await expect(p.locator("[data-screen] [data-green-line]")).toContainText(felt);
     // #231: the decorative face-down deck sits beside the green card in the end state, with or without reduced motion.
