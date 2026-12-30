@@ -14,6 +14,13 @@ export type Call = { appName: string; request: CommandRequest; at: number; reply
 
 export type Listen = { appName: string; path: string; at: number; next(s: Snap): void; error(e: unknown): void; closed: boolean };
 export type RoundListListen = { appName: string; path: string; at: number; next(s: RoundListSnap): void; error(e: unknown): void; closed: boolean };
+export type SaveCall = {
+  appName: string;
+  request: Parameters<GameDeps["saveCard"]>[1];
+  at: number;
+  reply(r: Awaited<ReturnType<GameDeps["saveCard"]>>): void;
+  fail(e: unknown): void;
+};
 
 export function fakeGameDeps() {
   let now = 0;
@@ -44,6 +51,7 @@ export function fakeGameDeps() {
     cleaned: [] as string[],
     cleanupOpts: [] as ({ revoked?: boolean; secret?: string } | undefined)[],
     calls: [] as Call[],
+    saveCalls: [] as SaveCall[],
     commandResult: null as null | (() => CommandResponseLoose | Error),
     tokenRefreshes: 0,
     /** When set, `refreshTokens` waits for it. */
@@ -57,7 +65,7 @@ export function fakeGameDeps() {
     handlerCount: () => [...handlers.values()].reduce((n, s) => n + s.size, 0),
     timerCount: () => timers.size,
     open: () => fake.listens.filter((l) => !l.closed),
-    listener: (kind: "views" | "rounds" = "views") => fake.listens.filter((l) => l.path.includes(`/${kind}/`)).at(-1)!,
+    listener: (kind: "views" | "rounds" | "saves" = "views") => fake.listens.filter((l) => l.path.includes(`/${kind}/`)).at(-1)!,
     allRoundsListener: () => fake.roundListens.at(-1)!,
     openAllRounds: () => fake.roundListens.filter((l) => !l.closed),
     async advance(ms: number) {
@@ -128,6 +136,10 @@ export function fakeGameDeps() {
         const r = fake.commandResult?.();
         if (r instanceof Error) reject(r);
         else if (r) resolve(r);
+      }),
+    saveCard: (appName, request) =>
+      new Promise((resolve, reject) => {
+        fake.saveCalls.push({ appName, request, at: now, reply: resolve, fail: reject });
       }),
     refreshTokens: async () => {
       fake.tokenRefreshes++;

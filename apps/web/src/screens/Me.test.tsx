@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import { renderGame, rejection } from "../../test/game";
+import { coded, flush, snap } from "../../test/fakes/fakeGameDeps";
 import { fakeServices, G, SECRET } from "../../test/fakes/fakeServices";
 import { parsed } from "../../test/fixtures";
 import { resetSessions } from "../session/sessionStore";
@@ -142,4 +143,67 @@ describe("Me", () => {
     expect(v.getByRole("button", { name: "Reduce motion" }).getAttribute("aria-pressed")).toBe("true");
     localStorage.clear();
   });
+});
+
+// 10.6 V7: the leave confirm warns only for a seat session with unclaimed saved cards (LLD 8 section 3.1).
+describe("Me leave warning (V7, 10.6)", () => {
+  test("V7 the seat leave confirm warns only when the saves doc is non-empty; loading, empty and seated host do not warn", async () => {
+    const v = await seat();
+    await act(flush);
+    const saves = v.f.listens.filter((l) => l.path.includes("/saves/")).at(-1);
+    expect(saves).toBeDefined();
+    await press(v, "Leave game");
+    expect(v.getByRole("dialog").textContent).toContain("You'll give up your seat");
+    expect(v.getByRole("dialog").textContent).not.toContain("Cards you saved haven't been kept yet");
+
+    await act(async () => {
+      saves!.next(snap({ cards: [] }));
+      await flush();
+    });
+    expect(v.getByRole("dialog").textContent).not.toContain("Cards you saved haven't been kept yet");
+    await act(async () => {
+      saves!.next(snap({ cards: ["Alpha"] }));
+      await flush();
+    });
+    expect(v.getByRole("dialog").textContent).toContain("Cards you saved haven't been kept yet. Leaving gives them up.");
+    await press(v, "Cancel");
+    expect(v.queryByRole("dialog")).toBeNull();
+    v.unmount();
+
+    const host = await renderGame(<MeLive gameId={G} />, "lobby__host", { kind: "host" });
+    await host.settle();
+    expect(host.f.listens.some((l) => l.path.includes("/saves/"))).toBe(false);
+    await press(host, "Leave game");
+    expect(host.getByRole("dialog").textContent).toContain("You can't sit down again");
+    expect(host.getByRole("dialog").textContent).not.toContain("Cards you saved haven't been kept yet");
+    host.unmount();
+
+    const loading = await seat();
+    await act(flush);
+    await press(loading, "Leave game");
+    expect(loading.getByRole("dialog").textContent).not.toContain("Cards you saved haven't been kept yet");
+  });
+});
+
+test("V7 a saves listener error leaves the leave confirm unwarned; the retry recovers and then warns", async () => {
+  const v = await seat();
+  await act(flush);
+  const first = v.f.listens.filter((l) => l.path.includes("/saves/")).at(-1)!;
+  await act(async () => {
+    first.error(coded("unavailable"));
+    await flush();
+  });
+  await press(v, "Leave game");
+  expect(v.getByRole("dialog").textContent).not.toContain("Cards you saved haven't been kept yet");
+  await act(async () => {
+    await v.f.advance(1000);
+    await flush();
+  });
+  const retried = v.f.listens.filter((l) => l.path.includes("/saves/")).at(-1)!;
+  expect(retried).not.toBe(first);
+  await act(async () => {
+    retried.next(snap({ cards: ["Alpha"] }));
+    await flush();
+  });
+  expect(v.getByRole("dialog").textContent).toContain("Cards you saved haven't been kept yet. Leaving gives them up.");
 });

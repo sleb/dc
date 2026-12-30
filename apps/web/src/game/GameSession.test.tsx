@@ -470,3 +470,99 @@ describe("game-local cleanup (C1, WC15, LLD 7 section 10.2)", () => {
     expect(disposed.f.cleaned).toEqual([]);
   });
 });
+
+describe("own-doc seam (10.6 V2/V3)", () => {
+  test("ownerUid waits for Auth and returns the session app's uid", async () => {
+    let restore!: () => void;
+    const r = await start("seat", (f) => void (f.uidGate = new Promise<void>((done) => (restore = done))));
+    let settled = false;
+    const pending = r.game.ownerUid().then((uid) => {
+      settled = true;
+      return uid;
+    });
+    await flush();
+    expect(settled).toBe(false);
+    restore();
+    expect(await pending).toBe("uid-1");
+    r.game.dispose();
+  });
+
+  test("listen attaches on the session app, closes on detach and on dispose, and is a no-op after dispose", async () => {
+    const r = await start("seat");
+    const snaps: unknown[] = [];
+    const off = r.game.listen("games/x/saves/u", (s) => snaps.push(s), () => {});
+    const listener = r.f.listens.at(-1)!;
+    expect([listener.appName, listener.path, listener.closed]).toEqual([APP, "games/x/saves/u", false]);
+    listener.next(snap({ cards: [] }));
+    expect(snaps).toHaveLength(1);
+    off();
+    expect(listener.closed).toBe(true);
+    off();
+    expect(listener.closed).toBe(true);
+    const off2 = r.game.listen("games/x/saves/u2", () => {}, () => {});
+    const second = r.f.listens.at(-1)!;
+    r.game.dispose();
+    expect(second.closed).toBe(true);
+    expect(typeof off2).toBe("function");
+    const before = r.f.listens.length;
+    r.game.listen("games/x/saves/u3", () => {}, () => {})();
+    expect(r.f.listens.length).toBe(before);
+  });
+
+  test("saveCard calls the seam on the session app", async () => {
+    const r = await start("host");
+    const pending = r.game.saveCard({ gameId: G, text: "Card", saved: true });
+    const call = r.f.saveCalls.at(-1)!;
+    expect([call.appName, call.request]).toEqual(["[DEFAULT]", { gameId: G, text: "Card", saved: true }]);
+    call.reply({ ok: true, sv: 1 });
+    expect(await pending).toEqual({ ok: true, sv: 1 });
+    r.game.dispose();
+  });
+});
+
+test("own-doc timer seam: after fires on the injected clock, removes its abort listener naturally, and cancels on detach or dispose", async () => {
+  const r = await start("seat");
+  const signal = r.game.signal;
+  const added: unknown[] = [];
+  const removed: unknown[] = [];
+  const realAdd = signal.addEventListener.bind(signal);
+  const realRemove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+    if (type === "abort") added.push(fn);
+    return realAdd(type, fn, opts);
+  }) as typeof signal.addEventListener;
+  signal.removeEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | EventListenerOptions) => {
+    if (type === "abort") removed.push(fn);
+    return realRemove(type, fn, opts);
+  }) as typeof signal.removeEventListener;
+
+  const baselineTimers = r.f.timerCount();
+  const allCleared = () => {
+    expect(added.filter((fn) => !removed.includes(fn))).toEqual([]);
+    expect([...new Set(removed)].filter((fn) => !added.includes(fn))).toEqual([]);
+  };
+  let fired = 0;
+  const cancel = r.game.after(1000, () => fired++);
+  await r.f.advance(999);
+  expect(fired).toBe(0);
+  await r.f.advance(1);
+  expect(fired).toBe(1);
+  allCleared(); // natural fire removed the abort listener
+  expect(typeof cancel).toBe("function");
+
+  let cancelled = 0;
+  const cancel2 = r.game.after(1000, () => cancelled++);
+  cancel2();
+  cancel2();
+  await r.f.advance(1000);
+  expect(cancelled).toBe(0);
+  allCleared();
+  expect(r.f.timerCount()).toBe(baselineTimers);
+
+  let disposed = 0;
+  r.game.after(1000, () => disposed++);
+  r.game.dispose();
+  await r.f.advance(1000);
+  expect(disposed).toBe(0);
+  allCleared();
+});

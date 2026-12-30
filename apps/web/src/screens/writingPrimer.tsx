@@ -44,3 +44,15 @@ export function WritingPrimer() {
     </section>
   );
 }
+
+/** The writing screen's primer and static explainer/empty note (#267 ruling A): all copy and markup stay in lazy Sheets. */
+export function WriteIntro({ empty }: { empty: boolean }) {
+  return (
+    <>
+      <WritingPrimer />
+      <p className="text-sm text-muted">{h("write.redWhat")}</p>
+      <p className="text-sm text-muted">{h("write.greenWhat")}</p>
+      {empty && <p className="text-sm text-muted">{h("write.empty")}</p>}
+    </>
+  );
+}

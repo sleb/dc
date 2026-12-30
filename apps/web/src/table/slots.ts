@@ -146,10 +146,12 @@ export const FELT_GREEN_RADIUS = {
   full: { top: 8, bottom: 4 },
   compact: { top: 11, bottom: 6 },
 } as const;
+/** The hand card's 84 px text content width (144 px card less 12 px left and the 44 px bookmark reservation) at 0.6 em is k=140. */
+export const HAND_CARD_FIT_K = 140;
 /**
  * The shared shrink-to-longest-word rule (#225): the largest whole px size from `max` down to `min` at which the longest unbreakable
  * segment (a word, or a hyphenated half counting its hyphen) fits, where `k` is the content width over the glyph advance in em
- * (the hand card's 120 px at 0.6 em is 200). `hyphens:auto` and `overflow-wrap:anywhere` only act for a word that still does not fit at `min`.
+ * (the hand card's 84 px after the bookmark reservation at 0.6 em is 140). `hyphens:auto` and `overflow-wrap:anywhere` only act for a word that still does not fit at `min`.
  */
 const fitLength = (text: string, breaks: RegExp): number => Math.max(...text.split(breaks).map((w) => w.length + 1));
 const fit = (length: number, k: number, max: number, min: number): number => Math.max(min, Math.min(max, (k / length) | 0));

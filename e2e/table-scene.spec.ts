@@ -88,10 +88,11 @@ test("the writing scene's seat counts and meters fit", async ({ page, device }, 
   }
 });
 
-// E1 (#161, amended #181 and #253; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard (one tab
-// stop, arrows move focus only, Space selects, then the pitch field and Enter), seat B by pointer without a pitch. The confirm bar sits
-// in the bottom third, a pointerdown on a card is not prevented and moves nothing, and a played seat says Played with its own play
-// as an ordinary face-down back in the seat-less pool and no seat marker.
+// E1 (#161, amended #181, #253 and 10.6; LLD 7 sections 7.1a and 11.3): the hand on the table at 390x844. Seat A plays by keyboard:
+// the radios are one roving tab stop (arrows move focus only, Space selects), then each non-empty card's bookmark is its own native
+// tab stop (Space activates it without selecting or confirming), then the pitch field and Enter. Seat B plays by pointer without a
+// pitch. The confirm bar sits in the bottom third, a pointerdown on a card is not prevented and moves nothing, and a played seat says
+// Played with its own play as an ordinary face-down back in the seat-less pool and no seat marker.
 test("the hand plays by keyboard and by pointer at 390x844, and a played seat shows Played with a plain face-down pool card and no seat marker", async ({ page, device }, testInfo) => {
   onlyInProject(testInfo, "pixel", "the test pins every page to 390x844");
   const table = await seedTable(page, device, {
@@ -119,7 +120,22 @@ test("the hand plays by keyboard and by pointer at 390x844, and a played seat sh
   await expect(keyboard.getByRole("radio", { checked: true })).toHaveCount(0);
   await keyboard.keyboard.press("Space");
   await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
-  await keyboard.keyboard.press("Tab"); // the hand is one tab stop: the next stop is the pitch field in the dock
+  // The roving radios are one tab stop; the bookmarks are separate native stops in card-cell DOM order. From the selected
+  // card (cell 1) Tab visits its own bookmark then cells 2..6, activating a bookmark with Space without selecting or playing.
+  const cells = keyboard.locator("[data-hand-cell]");
+  await keyboard.keyboard.press("Tab");
+  const firstBookmark = cells.nth(1).locator("[data-bookmark]");
+  await expect(firstBookmark).toBeFocused();
+  await expect(firstBookmark).toHaveAttribute("aria-pressed", "false");
+  await keyboard.keyboard.press("Space");
+  await expect(firstBookmark).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+  await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
+  await expect(keyboard.getByRole("radio", { checked: true })).toHaveCount(1);
+  for (let i = 2; i < 7; i++) {
+    await keyboard.keyboard.press("Tab");
+    await expect(cells.nth(i).locator("[data-bookmark]")).toBeFocused();
+  }
+  await keyboard.keyboard.press("Tab");
   const dock = keyboard.locator("[data-pitch-dock]");
   const pitch = dock.getByLabel(/^pitch/i);
   await expect(pitch).toBeFocused();

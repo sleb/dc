@@ -83,6 +83,7 @@ export const realGameDeps = (): GameDeps => ({
       clearCache: clearGameCache,
     }, options),
   command: (appName, request) => callOn(appFor(appName), "command", request),
+  saveCard: (appName, request) => callOn(appFor(appName), "saveCard", request),
   async refreshTokens(appName) {
     const app = appFor(appName);
     const check = appCheckOf(app);

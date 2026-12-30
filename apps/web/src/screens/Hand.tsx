@@ -1,9 +1,9 @@
 // The hand (LLD 7 sections 7.2, 7.4 and 9.2): pick then confirm, one `confirmSubmission`, no optimistic game state. The pitch
 // lives in its dock after the hand row; the compact media rule makes the Play-only bar sticky below it (#206).
 import { TEXT_LIMITS } from "@dc/contracts";
-import { useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { t } from "../i18n/t";
-import { fitFontPx } from "../table/slots";
+import { fitFontPx, HAND_CARD_FIT_K } from "../table/slots";
 import { Card } from "../ui/Card";
 import { useRovingRadios } from "../ui/roving";
 import { Button, Loading, Screen } from "../ui/kit";
@@ -12,6 +12,8 @@ import { Toast } from "../ui/Toast";
 import { SlotStatus, useLocked, useSend } from "./commandUi";
 import { GreenCard, JudgeLine, judgeSubtitle, useLiveView } from "./roundUi";
 import { useSelection } from "./selection";
+
+const Bookmark = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.Bookmark })));
 
 export function Hand() {
   const view = useLiveView();
@@ -56,10 +58,15 @@ export function Hand() {
       {/* Compact 144 px cards wrap into rows with no sideways scroll (#221, LLD 7 section 7.3): the hand grows vertically and the
           page scrolls vertically. The 12 px row gap, 8 px column gap and padding keep the selected card's 4 px raise and 5 px
           focus outline clear of the row above, the sides and the top/bottom. `Card` always emits `w-full`, which the built
-          CSS orders after `w-36`, so the width needs `!`. */}
+          CSS orders after `w-36`, so the width needs `!`. Each cell reserves the 44 px bookmark in the bottom-right (!pr-12),
+          leaving 84 px text at 0.6 em; the fit uses k=140 for that width. The radio group stays one roving tab stop; the bookmark
+          in each cell is a separate native tab stop (LLD 7 sections 7.1a and 7.2). */}
       <div role="radiogroup" aria-label={t("round.hand", { n: player.you.hand.length })} className="flex flex-wrap gap-x-2 gap-y-3 px-1.5 pt-3 pb-2">
         {player.you.hand.map((card, i) => (
-          <Card key={card.id} cardId={card.id} kind="red" text={card.text} compact style={{ fontSize: fitFontPx(card.text, 200, 18, 11) }} className="!w-36 shrink-0" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
+          <div key={card.id} data-hand-cell="" className="grid !w-36 shrink-0">
+            <Card cardId={card.id} kind="red" text={card.text} compact style={{ fontSize: fitFontPx(card.text, HAND_CARD_FIT_K, 18, 11) }} className="col-start-1 row-start-1 !w-36 shrink-0 !pr-12" interactive selected={selection.selected === card.id} disabled={locked} onSelect={() => selection.select(card.id)} {...roving.item(i)} />
+            {card.text.trim() !== "" && <Suspense fallback={null}><Bookmark text={card.text} className="col-start-1 row-start-1 justify-self-end self-end" /></Suspense>}
+          </div>
         ))}
       </div>
       {selection.notice && <Toast onDismiss={selection.dismissNotice}>{t(selection.notice === "stale" ? "round.stale" : "round.withdrawn")}</Toast>}

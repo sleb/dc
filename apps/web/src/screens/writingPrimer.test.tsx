@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { render, within } from "@testing-library/react";
 import { LAZY_COPY } from "../i18n/lazyCopy";
+import { en } from "../i18n/en";
 import { WritingPrimer } from "./writingPrimer";
 
 const primerKeys = Object.keys(LAZY_COPY).filter((k) => k.startsWith("write.primer"));
@@ -125,5 +126,43 @@ describe("primer copy (P6)", () => {
     ]).toEqual(["Sticky", "Overrated", "Dangerous", "A melted popsicle", "The Mona Lisa", "A slip 'n slide"]);
     expect(copy("write.primerExamplesOnly")).toBe("Examples only. Your round's green cards come from the game.");
     for (const dead of ["write.primerPair1", "write.primerPair2", "write.primerPair3"]) expect([dead, dead in LAZY_COPY]).toEqual([dead, false]);
+  });
+});
+
+describe("WriteIntro explainer and empty note (10.6 ruling A)", () => {
+  test("renders the primer, two muted explainer lines and the empty note only when empty, in that order", async () => {
+    const mod = await import("./writingPrimer");
+    const WriteIntro = (mod as typeof mod & { WriteIntro?: (props: { empty: boolean }) => React.ReactNode }).WriteIntro;
+    expect(WriteIntro, "WriteIntro is exported from the lazy writing module").toBeDefined();
+    const Intro = WriteIntro!;
+    const v = render(<Intro empty />);
+    const primerEl = v.container.querySelector<HTMLElement>('[data-part="writing-primer"]')!;
+    const paragraphs = [...v.container.querySelectorAll("p")].filter((p) => p.textContent !== "Examples only. Your round's green cards come from the game.");
+    expect(paragraphs.map((p) => p.textContent)).toEqual([
+      'Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".',
+      'Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".',
+      "No cards yet. Add one below.",
+    ]);
+    for (const p of paragraphs) {
+      expect(p.className).toContain("text-sm");
+      expect(p.className).toContain("text-muted");
+    }
+    const FOLLOWS = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(primerEl.compareDocumentPosition(paragraphs[0]!) & FOLLOWS).toBeTruthy();
+    expect(paragraphs[0]!.compareDocumentPosition(paragraphs[1]!) & FOLLOWS).toBeTruthy();
+    expect(paragraphs[1]!.compareDocumentPosition(paragraphs[2]!) & FOLLOWS).toBeTruthy();
+    v.unmount();
+    const full = render(<Intro empty={false} />);
+    expect(full.queryByText("No cards yet. Add one below.")).toBeNull();
+    expect(full.getByText(/^Red cards are nouns you write/)).toBeDefined();
+    expect(full.getByText(/^Green cards are adjectives or adjective phrases/)).toBeDefined();
+  });
+
+  test("the explainer and empty-note copy lives in lazyCopy and not in en.ts", () => {
+    const copy = LAZY_COPY as Record<string, string>;
+    expect(copy["write.redWhat"]).toBe('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".');
+    expect(copy["write.greenWhat"]).toBe('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".');
+    expect(copy["write.empty"]).toBe("No cards yet. Add one below.");
+    for (const key of ["write.redWhat", "write.greenWhat", "write.empty"]) expect(key in en, `${key} still in entry copy`).toBe(false);
   });
 });
