@@ -44,7 +44,7 @@ interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: 
 
 ### 3.1 Holding a card
 
-`saveCard {v, gameId, text, saved}` (seat, or host with a seat). One transaction: refuse a missing or deleting game (`NOT_FOUND`), then add or remove `text` in `saves/{uid}`, matched by `cardKey`. Allowed in every phase, including FINISHED and ENDED. No aggregate change, no version, no event, no view fan-out. The text passes `check(text, "card", "off")` (length and characters only); the game's filter applies if the card is later shared. Spectators cannot save.
+`saveCard {v, gameId, text, saved}` (seat, or host with a live seat: the game's player entry with the host uid, not left or removed; otherwise `NOT_AUTHORIZED`). One transaction: refuse a missing or deleting game (`NOT_FOUND`), then add or remove `text` in `saves/{uid}` (a seat uses its seat uid, a host saves under its host uid), matched by `cardKey`. Allowed in every phase, including FINISHED and ENDED. No aggregate change, no version, no event, no view fan-out; rejections carry `version: 0`. The text passes `check(text, "card", "off")` (length and characters only; the cleaned text is stored) and a new card over `MAX_HELD_CARDS` is `INVALID_ARGUMENT`; a duplicate add or an absent remove writes nothing. The game's filter applies if the card is later shared. Spectators cannot save; a seat token for another game is refused by the seat guard, and a guest is unauthenticated.
 
 The client listens to its own `saves` doc to draw bookmark state.
 
@@ -67,7 +67,7 @@ A claim needs two identities (the seat that holds the cards and the account that
 
 ## 4. Decks
 
-`editDeck {v, op}` (account), with `op` one of `create{name}`, `rename{deckId, name}`, `delete{deckId}`, `add{deckId, cards}`, `remove{deckId, card}`. Moving a card is `add` then `remove`. Reads are Firestore listeners on the default app, so there is no `listDecks`. Errors: `NOT_FOUND`, `INVALID_ARGUMENT` (caps), `CONTENT_REJECTED` (length, characters), `RATE_LIMITED`.
+`editDeck {v, op}` (account, `allow: ["host"]`), with `op` one of `create{name}`, `rename{deckId, name}`, `delete{deckId}`, `add{deckId, cards}`, `remove{deckId, card}`. Each call is one transaction over `hosts/{uid}/decks`. `create` uses a Firestore auto-id, checks `MAX_DECKS` in that transaction, returns the new `deckId`, and is **not idempotent** (the client reconciles via its listener); the other ops return no `deckId`. `create` and `rename` store the cleaned name from `check(name, "name", "off")`; `add` checks every card with `check(card, "card", "off")` and stores cleaned texts, rejecting the whole call if any fails. `add` and `remove` match by `cardKey`: a duplicate add or absent remove writes nothing, and an add that would exceed `MAX_DECK_CARDS` rejects atomically. A missing deck, including another account's deck id, is `NOT_FOUND`; bad name/card is `CONTENT_REJECTED`; rejections carry `version: 0`; `editDeck` never calls `ensureHostProfile`. Moving a card is `add` then `remove`. Reads are Firestore listeners on the default app, so there is no `listDecks`. Errors: `NOT_FOUND`, `INVALID_ARGUMENT` (caps), `CONTENT_REJECTED` (length, characters), `RATE_LIMITED`.
 
 ## 5. Sharing into a game
 
@@ -96,7 +96,7 @@ A written deck now holds up to 20 cards per player. With 4 players that is up to
 - **One accepted exception to E8.** A card saved while writing is stored server-side under its author's uid until claimed or the game is deleted. Only that uid can read it, and it carries nothing that says whether it was written, held or seen. A server operator could infer authorship of a card saved before play began. The anonymity oracle (LLD 2 section 11) treats `saves/{uid}` as that owner's private data and asserts that no other audience receives it.
 - Nobody else learns which cards a player shared. The host's playability totals rise by a finishing player's card count, so the number shared can be inferred.
 - `removeCard` does not reach held lists or decks: they are the owner's private copies.
-- Card texts and tickets are never logged.
+- Card texts, deck names, deck ids and tickets are never logged.
 - Accounts now include players, so more email addresses are stored by Auth (LLD 4 section 3.2 still copies none into Firestore).
 
 ## 7. Web client
@@ -109,14 +109,14 @@ A written deck now holds up to 20 cards per player. With 4 players that is up to
 
 ## 8. Rate limits
 
-Per uid, starting values: `saveCard` 120/min, `editDeck` 60/min, claim callables 20/h. Sign-in emails stay under the existing per-IP cap (LLD 5 section 8.1), which a table of players behind one address now shares with its host.
+Per uid, starting values: `saveCard` 120/min (`save_uid`), `editDeck` 60/min (`deck_uid`), each a one-minute aligned window with no lock (LLD 5 section 7.3), and claim callables 20/h. Sign-in emails stay under the existing per-IP cap (LLD 5 section 8.1), which a table of players behind one address now shares with its host.
 
 ## 9. Testing
 
-- Contracts: `packages/contracts/test/deck.test.ts`, `commands.test.ts`, `view.test.ts` and `ids-limits-errors.test.ts` pin the caps, `DeckIdSchema`, opaque bounded `TicketSchema`, `cardKey` (NFC, trim, whitespace collapse, lowercase, idempotent, empty-safe, near-spellings distinct), `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards` request/response schemas (strict success/rejection arms, bounds, no authority fields) and optional additive `Draft.shared`/`saveDraft.shared`; the compat snapshot adds only the optional `shared` property and `CONTRACT_V` stays 1. `ClaimDoc` lives in `functions/src/store/types.ts` and is type-checked there.
+- Contracts: `packages/contracts/test/deck.test.ts`, `commands.test.ts`, `view.test.ts`, `ids-limits-errors.test.ts` and `callables.test.ts` pin the caps, `DeckIdSchema`, opaque bounded `TicketSchema`, `cardKey` (NFC, trim, whitespace collapse, lowercase, idempotent, empty-safe, near-spellings distinct), `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards` request/response schemas (strict success/rejection arms, bounds, no authority fields), web `LOOSE_RESPONSES` coverage for `saveCard`/`editDeck` and optional additive `Draft.shared`/`saveDraft.shared`; `saveCard`/`editDeck` are in `CALLABLES`, `functions/exports.json` and the additions-only compat snapshot (`CONTRACT_V` 1); the claim names stay absent until 10.5; the snapshot also adds only the optional `shared` property. `ClaimDoc` lives in `functions/src/store/types.ts` and is type-checked there.
 - Engine: `shared` guard 7 cap/duplicate `cardKey` and guard 8 moderation red then green then shared; absent preserves, `[]` clears, shared-only change not an aggregate change; no change to write counts/targets/`lateJoinerRequirement`; `finishWriting` mint/skip/shuffle into `redDeck` ahead of the reserve, malformed stored `shared` ignored; property that shared cards leave no author link (E8) and the conservation checker models skipped shared keys; the retired deck-import seam is gone and the compat snapshot is unchanged (`CONTRACT_V` 1).
 - Store and rules: planner reads/writes `shared` in the drafts doc and draft region (P4, emulator `I5b`); the denial matrix covers `saves` (row 22 seat epoch-checked, row 23 host owner-only, and collection-group row 17), deny-all `claims` (rows 13/17), `decks` owner-only (row 15) and collection-group queries; the cascade removes `saves` immediately before `aggregate` and leaves decks and unexpired claims; `claims` has its TTL config and wait/deploy checks (`firestore.indexes.json`, `wait-indexes.ts`, `verify-staging.sh`).
-- API: claim across two identities; ticket expiry, reuse, wrong account; replay.
+- API: `functions/src/deck/deck.test.ts` owns the pure helpers (paths, cleaned text, `cardKey` dedupe, caps, no-op); `functions/test-integration/deck/` owns `saveCard` and `editDeck` over the Node bundle (phases, host live seat, auth refusals, missing/deleting games, caps including concurrent attempts, duplicate `cardKey` no-ops, other-account isolation, `CONTENT_REJECTED`, no aggregate/view/event change, both per-minute buckets at N+1, sentinel log check with no card text, deck name or deck id logged). Claim across two identities, ticket expiry/reuse/wrong account and replay are 10.5.
 - Privacy: extend the oracle and add a mutant that leaks another seat's held list.
 - e2e: save while writing, finish a game, sign in from a second browser context, sort, share into a new game, see the card dealt.
 
