@@ -103,7 +103,13 @@ describe("Hand wraps without sideways scroll (H1, #221)", () => {
       expect(` ${r.className} `).toContain(" !w-36 ");
       expect(r.className, "hand card hyphenates before it breaks anywhere").toContain("[hyphens:auto]");
       const text = r.querySelector("[data-card-text]")!.textContent ?? "";
-      expect(r.style.fontSize, "hand card text shrinks to its longest word").toBe(`${fitFontPx(text, 200, 18, 11)}px`);
+      const size = fitFontPx(text, 140, 18, 11);
+      expect(r.style.fontSize, "hand card text shrinks to its longest word in the 84 px content width").toBe(`${size}px`);
+      const longest = Math.max(...text.split(/[ -]/).map((word) => word.length));
+      expect(longest * size * 0.6, `${text} fits its longest word whole`).toBeLessThanOrEqual(84 + 0.01);
+      // Planted stale k=200 (the 120 px full-width width) would let a 13-letter word overflow 84 px and break mid-word.
+      const stale = fitFontPx("Scientifically", 200, 18, 11);
+      expect(13 * stale * 0.6).toBeGreaterThan(84);
       expect(` ${r.className} `).toContain(" shrink-0 ");
       for (const el of [r, ...r.querySelectorAll("*")]) expect(clamp.test(el.getAttribute("class") ?? "")).toBe(false);
     }

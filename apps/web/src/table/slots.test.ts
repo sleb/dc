@@ -944,6 +944,15 @@ describe("felt green card (G1, G2, #190)", () => {
     expect(feltGreenFontPx("Commitment-phobic", "compact")).toBe(10);
   });
 
+  test("W5b the hand fit uses k=140 for the 84 px content width left after the bookmark reservation; stale k=200 overflows", () => {
+    const word = "Suspiciously";
+    expect(word.length).toBe(12);
+    const fits = fitFontPx(word, 140, 18, 11);
+    expect(12 * fits * 0.6).toBeLessThanOrEqual(84 + 0.01);
+    const stale = fitFontPx(word, 200, 18, 11);
+    expect(12 * stale * 0.6).toBeGreaterThan(84);
+  });
+
   test("W5 fitFontPx(text, k, max, min) is the shared shrink-to-longest-word rule: between min and max, monotone in the word (#225 hand)", () => {
     expect(fitFontPx("A bad day", 200, 18, 11)).toBe(18);
     expect(fitFontPx("suspiciously friendly", 200, 18, 11)).toBeLessThan(18);

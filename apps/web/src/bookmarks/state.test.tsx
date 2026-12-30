@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import { renderGame } from "../../test/game";
-import { flush, missing, snap } from "../../test/fakes/fakeGameDeps";
+import { coded, flush, missing, snap } from "../../test/fakes/fakeGameDeps";
 import { G } from "../../test/fakes/fakeServices";
 import { resetSessions } from "../session/sessionStore";
 
@@ -13,6 +13,11 @@ async function openSaves(v: View, count = 1) {
   for (let i = 0; i < 20 && savedListeners(v).filter((l) => !l.closed).length !== count; i++) await act(flush);
   return savedListeners(v).filter((l) => !l.closed);
 }
+const loadState = async () => {
+  const mod = await import("./state").catch(() => null);
+  expect(mod, "bookmarks/state module exists").not.toBeNull();
+  return mod!;
+};
 const loadModel = async () => {
   const mod = await import("./model").catch(() => null);
   expect(mod, "bookmarks/model module exists").not.toBeNull();
@@ -25,11 +30,12 @@ const loadBookmark = async () => {
 };
 
 describe("bookmarks/state (V2, 10.6)", () => {
-  test("V2 savesPath and savedKeys use cardKey and read absent or malformed docs as empty", async () => {
+  test("V2 savesPath and savedKeys match server cardsOf: arrays keep string entries only, other malformed bodies are empty", async () => {
     const { savesPath, savedKeys } = await loadModel();
     expect(savesPath(G, "uid-9")).toBe(`games/${G}/saves/uid-9`);
     expect([...savedKeys({ cards: ["The  DMV", " Pizza "] })].sort()).toEqual(["pizza", "the dmv"]);
-    for (const bad of [undefined, null, {}, { cards: "x" }, { cards: [1] }, { cards: ["ok", null] }, [], "x"]) {
+    expect([...savedKeys({ cards: ["ok", 1, null, "Two"] })].sort()).toEqual(["ok", "two"]);
+    for (const bad of [undefined, null, {}, { cards: "x" }, { cards: [1, null] }, [], "x"]) {
       expect([...savedKeys(bad)]).toEqual([]);
     }
   });
@@ -121,5 +127,53 @@ describe("bookmarks/state (V2, 10.6)", () => {
     expect(savedListeners(unseated)).toHaveLength(0);
     expect(unseated.queryByRole("button", { name: /^(Save|Saved):/ })).toBeNull();
     unseated.unmount();
+  });
+
+  test("V2 a listens error is not loaded/empty, retries with backoff, recovers on a snapshot, and unmount cancels a pending retry", async () => {
+    const { useSavedCards } = await loadState();
+    function Probe() {
+      const { loaded, count } = useSavedCards();
+      return <span data-probe>{`${loaded}:${count}`}</span>;
+    }
+    const v = await renderGame(<Probe />, "submitting__player-unsubmitted");
+    const probe = () => v.container.querySelector("[data-probe]")!.textContent;
+    expect(probe()).toBe("false:0");
+    const first = await openSaves(v);
+    expect(first).toHaveLength(1);
+    await act(async () => {
+      first[0]!.error(coded("unavailable"));
+      await flush();
+    });
+    expect(probe()).toBe("false:0");
+    expect(first[0]!.closed).toBe(true);
+    await act(async () => {
+      await v.f.advance(999);
+      await flush();
+    });
+    expect(savedListeners(v)).toHaveLength(1);
+    await act(async () => {
+      await v.f.advance(1);
+      await flush();
+    });
+    const retried = await openSaves(v);
+    expect(retried).toHaveLength(1);
+    expect(retried[0]).not.toBe(first[0]);
+    await act(async () => {
+      retried[0]!.next(snap({ cards: ["Alpha"] }));
+      await flush();
+    });
+    expect(probe()).toBe("true:1");
+
+    await act(async () => {
+      retried[0]!.error(coded("unavailable"));
+      await flush();
+    });
+    const count = savedListeners(v).length;
+    v.unmount();
+    await act(async () => {
+      await v.f.advance(5000);
+      await flush();
+    });
+    expect(savedListeners(v).length).toBe(count);
   });
 });

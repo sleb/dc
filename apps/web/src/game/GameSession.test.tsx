@@ -519,3 +519,24 @@ describe("own-doc seam (10.6 V2/V3)", () => {
     r.game.dispose();
   });
 });
+
+test("own-doc timer seam: after fires on the injected clock and cancels on returned detach or dispose", async () => {
+  const r = await start("seat");
+  let fired = 0;
+  const cancel = r.game.after(1000, () => fired++);
+  await r.f.advance(999);
+  expect(fired).toBe(0);
+  await r.f.advance(1);
+  expect(fired).toBe(1);
+  expect(typeof cancel).toBe("function");
+  let cancelled = 0;
+  const cancel2 = r.game.after(1000, () => cancelled++);
+  cancel2();
+  await r.f.advance(1000);
+  expect(cancelled).toBe(0);
+  let disposed = 0;
+  r.game.after(1000, () => disposed++);
+  r.game.dispose();
+  await r.f.advance(1000);
+  expect(disposed).toBe(0);
+});
