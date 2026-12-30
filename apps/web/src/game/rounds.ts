@@ -33,7 +33,8 @@ export function createRoundWatcher(deps: Pick<GameDeps, "listen" | "read" | "aft
       // A failed listener is attached again by the next view that arrives.
       offs.push(deps.listen(appName, path, deliver, () => mine === generation && (current = 0)));
       for (const ms of REREAD_MS) {
-        offs.push(deps.after(ms, () => void (delivered || deps.read(appName, path).then(deliver, () => {}))));
+        // Checked again when the read answers: a doc the listener delivered meanwhile is newer than the read's.
+        offs.push(deps.after(ms, () => void (delivered || deps.read(appName, path).then((s) => delivered || deliver(s), () => {}))));
       }
     },
   };

@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Page, Request } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, signInAsHost } from "./support/game";
 import { seedTable } from "./support/seed";
@@ -234,12 +234,21 @@ test("the precached shell paints the cached view offline, and reconnect enables 
   const worker = await watchServiceWorker(browser);
   const consoleErrors: string[] = [];
   watchPageErrors(page, consoleErrors);
+  // The client writes nothing to Firestore directly, so no page may ever send a commit, server reads included.
+  const commits: string[] = [];
+  const watchCommits = (p: Page) =>
+    p.on("request", (request) => {
+      if (request.url().includes("/documents:commit")) commits.push(request.url());
+    });
+  watchCommits(page);
   try {
     const table = await seedTable(page, device, {
       seats: 3,
       target: 2,
       prepare: (p, name) => {
-        if (name !== "Maya") watchPageErrors(p, consoleErrors);
+        if (name === "Maya") return;
+        watchPageErrors(p, consoleErrors);
+        watchCommits(p);
       },
     });
     const game = table.game;
@@ -303,6 +312,36 @@ test("the precached shell paints the cached view offline, and reconnect enables 
     // The view holds exactly one submission: the other non-judge still sees exactly one seat caption that says Played (match the caption element: a plate's text runs name, score and caption together, so `\bPlayed` never matches "Score 0Played").
     const other = [ana, sam].find((p) => p !== hand)!;
     await expect(other.locator("ol[aria-label='Seats at the table'] [data-seat] [data-caption]").filter({ hasText: /^(✓ )?Played$/ })).toHaveCount(1, { timeout: 30_000 });
+
+    // A server read that races a write is silent: hold the view read's response until this page's listener has shown a
+    // later view, then release it.
+    const last = await pollScreen([page, ana, sam].filter((p) => p !== hand), "hand");
+    let readStatus: number | undefined;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let held: Request | undefined;
+    await hand.route(/\/documents:batchGet/, async (route) => {
+      if (held || !route.request().postData()?.includes("/views/")) return route.fallback();
+      held = route.request();
+      const response = await route.fetch();
+      readStatus = response.status();
+      await released;
+      await route.fulfill({ response });
+    });
+    await hand.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+    await expect.poll(() => readStatus, { message: "the server read reaches Firestore while the view listener is active" }).toBe(200);
+    await screen(last, "hand").locator('[role="radio"]').first().click();
+    await last.getByRole("button", { name: /^Play "/ }).click();
+    // The view really changed while the response was held.
+    await expect(screen(hand, "judgingWait")).toBeVisible({ timeout: 30_000 });
+    // The held request's own response: another batchGet would not anchor the window below to the raced read.
+    const delivered = hand.waitForResponse((response) => response.request() === held);
+    release();
+    await delivered;
+    // A commit would follow the response at once; this is the window in which it, and its console error, would show.
+    await hand.waitForTimeout(2_000);
+    expect.soft(commits, "Firestore commit requests").toEqual([]);
+
     expect.soft(worker.failures(), "service-worker failures on the offline shell happy path").toEqual([]);
     expect.soft(unexpectedConsoleErrors(consoleErrors), "page console errors outside the offline allowlist on the offline shell happy path").toEqual([]);
   } finally {

@@ -170,7 +170,7 @@ Each contract lists **responsibility**, what it **owns**, what it **leaves to ot
 
 **Responsibility.** The installed app survives a bad network and a new release.
 
-**Owns.** `offline` (service worker, reconnect, two tabs), `update-banner`; component tests for retry and recovery logic.
+**Owns.** `offline` (service worker, reconnect, a server read racing a write is silent, two tabs), `update-banner`; component tests for retry and recovery logic.
 
 **Invariants.**
 - O1. Worker behaviour is proven in a real browser. Everything decided in app code is proven as in 4.6.

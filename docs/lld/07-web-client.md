@@ -185,7 +185,7 @@ this.unsub = onSnapshot(viewRef, { includeMetadataChanges: true }, (snap) => {
 - **Unknown enum values.** New server may add enum member (`YouTurn`, `phase`, `status`, `audience`) without bumping `schema` (LLD 5 2.5); loose schemas accept any string (`z.union([z.enum(TUPLE), z.string()])`); typed value hits default `switch` branch (`screenFor` → `unknown`) → "Update needed" banner (WC11).
 - One listener per open game, one document; same snapshot carries `draft` region (6.3).
 - **Rounds.** Single-doc listener on `rounds/{view.resolved}` (`game/rounds.ts`) feeds result toast; error → re-attach on next view snapshot. `Over`/`History` call `GameSession.followAllRounds()`: `onSnapshot(query(collection(.., "rounds"), orderBy("round")))` once; merges into `GameState.allRounds` by `round`, keeps last good map on loose-parse failure, tolerates query error, detaches on dispose. Session-scoped: stays, re-entry no second, direct History works; no `readRound(n)`.
-- **`resolved` handshake (F6').** `view.resolved = n` with `rounds/n` absent → toast skeleton, server read (4.3) after 3 s and 10 s, no names/card text until doc arrives. Names from `view.players[]` (round docs hold ids only).
+- **`resolved` handshake (F6').** `view.resolved = n` with `rounds/n` absent → toast skeleton, server read (4.3) after 3 s and 10 s (dropped if the listener delivered the doc before it answered), no names/card text until doc arrives. Names from `view.players[]` (round docs hold ids only).
 - **Cached boots.** `metadata.fromCache` paints fast, leaves `confirmed = false` (WC14): chip "Saved copy", commands disabled; first server snapshot/read flips `confirmed = true`. No server snapshot within 8 s → client server read; failure → `offline`. `permission-denied` read is not offline. Chip order: offline, reconnecting, saved copy, live. Listener attaches after Auth; doc id = uid/`spectator`.
 
 ### 4.2 Version rule (V6, PJ10, LLD 2 section 8.4)
@@ -226,7 +226,7 @@ export function applyCommandResult(s: GameState, r: { view: GameViewLoose; versi
 | Command response | Apply `response.view` immediately via `applyCommandResult` (4.2) |
 | Hidden tab | Listener stays (SDK manages); no polling |
 
-**Server read is a transaction `get`** (`firebase/serverRead.ts`: `runTransaction(db, (tx) => tx.get(ref))`), Rules allow it for own/spectator views and rounds; missing → missing; deny what `get` denies; unreachable rejects `unavailable` (~7.5 s); hung connection pends. Probes only; E4 stalled-stream half **parked to #53 manual script**.
+**Server read is a transaction `get`, aborted after the read** (`firebase/serverRead.ts`): the callback throws once `tx.get` returns, so nothing is committed. A resolved read-only transaction commits a `verify`, which fails with a logged 400 if the document changed since the read. The value is the one as of the read; the version rule (4.2) and listeners cover newer ones. Rules allow it for own/spectator views and rounds; missing → missing; deny what `get` denies; unreachable rejects `unavailable` (~7.5 s); hung connection pends. Probes only; E4 stalled-stream half **parked to #53 manual script**.
 
 
 ## 5. Command layer

@@ -61,6 +61,17 @@ describe("rounds (LLD 7 section 4.1, F6')", () => {
     expect(second.roundReads()).toHaveLength(1);
   });
 
+  test("T12 a re-read the listener overtook is dropped, not applied over the newer doc", async () => {
+    const r = await start(1);
+    let answer!: (s: ReturnType<typeof snap>) => void;
+    r.f.readResult = () => new Promise<ReturnType<typeof snap>>((resolve) => (answer = resolve)) as never;
+    await r.f.advance(3000);
+    r.f.listener("rounds").next(snap({ ...roundDoc(1), redacted: true }));
+    answer(snap(roundDoc(1)));
+    await flush();
+    expect(r.game.store.get().rounds.get(1)?.redacted).toBe(true);
+  });
+
   test("T12 a newer round schema blocks; an unreadable round sets updateNeeded; a failed listener is retried", async () => {
     const r = await start(1);
     r.f.listener("rounds").next(snap({ schema: 1 }));
