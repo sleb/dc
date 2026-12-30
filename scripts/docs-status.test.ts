@@ -1,0 +1,74 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
+
+// Design documents say what is built (docs/documentation.md sections 5 and DT6; docs/testing.md 4.12). Only presence and
+// form are checked: whether a claim is true of the code is a review's job.
+
+const ROOT = join(import.meta.dir, "..");
+/** How far down a status line may sit. */
+const HEAD_LINES = 6;
+
+const statusLines = (body: string) => body.split("\n").map((text, i) => ({ text, at: i + 1 })).filter((l) => /^Status:/.test(l.text));
+const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+
+/** No status line may carry a draft version label. */
+const draftProblems = (path: string, body: string): string[] =>
+  statusLines(body).filter((l) => /\bdraft v/i.test(l.text)).map((l) => `${path}:${l.at}: status says "draft v"`);
+
+/** An LLD has one status line near the top: `Status: Built: ...`, then optionally `Designed only: a (Mn); b (no milestone).` */
+function lldProblems(path: string, body: string): string[] {
+  const lines = statusLines(body);
+  if (lines.length !== 1 || lines[0]!.at > HEAD_LINES) return [`${path}: needs exactly one status line in the first ${HEAD_LINES} lines`];
+  const { text, at } = lines[0]!;
+  const problems: string[] = [];
+  if (!/^Status: Built: \S/.test(text)) problems.push(`${path}:${at}: status needs "Built:"`);
+  const designed = text.split("Designed only:")[1];
+  if (designed !== undefined && !designed.split(";").every((item) => /\((M\d+|no milestone)\)/.test(item))) {
+    problems.push(`${path}:${at}: every "Designed only:" item needs a milestone, "(Mn)" or "(no milestone)"`);
+  }
+  return [...problems, ...draftProblems(path, body)];
+}
+
+describe("planted", () => {
+  const doc = (status: string) => `# T\n\n${status}\n\nScope.\n`;
+  const found = (status: string) => lldProblems("a.md", doc(status));
+
+  test("a good status line passes, with and without an unbuilt part", () => {
+    expect(found("Status: Built: everything (sections 1–3).")).toEqual([]);
+    expect(found("Status: Built: the engine. Designed only: voting (section 4) (M8); sign-out (no milestone).")).toEqual([]);
+  });
+
+  test("a missing, doubled or buried status line fails", () => {
+    expect(found("No status.")).toHaveLength(1);
+    expect(found("Status: Built: a.\nStatus: Built: b.")).toHaveLength(1);
+    expect(found(`${"\n".repeat(HEAD_LINES)}Status: Built: a.`)).toHaveLength(1);
+  });
+
+  test("a line with no Built part fails", () => {
+    expect(found("Status: Designed only: voting (M8).")).toEqual([expect.stringContaining('needs "Built:"')]);
+  });
+
+  test("an unbuilt item without a milestone fails", () => {
+    expect(found("Status: Built: a. Designed only: voting.")).toEqual([expect.stringContaining("milestone")]);
+    expect(found("Status: Built: a. Designed only: voting (M8); push.")).toEqual([expect.stringContaining("milestone")]);
+  });
+
+  test("a draft version label fails", () => {
+    expect(found("Status: Built: a, draft v0.1.")).toEqual([expect.stringContaining("draft v")]);
+    expect(draftProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
+  });
+});
+
+describe("the real tree", () => {
+  const llds = readdirSync(join(ROOT, "docs/lld")).filter((f) => f.endsWith(".md")).map((f) => `docs/lld/${f}`);
+
+  test("every LLD says what is built and what is only designed", () => {
+    expect(llds.length).toBeGreaterThanOrEqual(9);
+    expect(llds.flatMap((path) => lldProblems(path, read(path)))).toEqual([]);
+  });
+
+  test("the HLD and tech-stack carry no draft version label", () => {
+    expect(["docs/high-level-design.md", "docs/tech-stack.md"].flatMap((path) => draftProblems(path, read(path)))).toEqual([]);
+  });
+});

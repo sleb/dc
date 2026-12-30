@@ -15,6 +15,7 @@
     "packages/engine/test/decide.properties.test.ts": 4410,
     "scripts/emulators.test.ts": 4210,
     "scripts/docs-refs.test.ts": 4143,
+    "scripts/docs-status.test.ts": 20,
     "privacy-test/project.test.ts": 3601,
     "privacy-test/inject.test.ts": 3330,
     "privacy-test/viewer.test.ts": 2920,
