@@ -257,6 +257,54 @@ describe("I2 editDeck", () => {
     expect(((await deckDoc(owner.uid, profane).get()).data() as DeckDoc).cards).toEqual(["zorblat card"]);
   });
 
+  test("seeded delete without a counter seeds it, and malformed counters and deck bodies are rebuilt", async () => {
+    // No counter at all: deleting one of MAX_DECKS seeded decks seeds the counter to MAX_DECKS - 1; create refills and the cap holds.
+    const seeded = await hostSession();
+    await seedDecks(seeded.uid, MAX_DECKS);
+    expect(await edit(seeded, { type: "delete", deckId: "seedDeck000000000000" })).toEqual({ ok: true, sv: CONTRACT_V });
+    expect((await deckCountDoc(seeded.uid).get()).data()).toEqual({ count: MAX_DECKS - 1 });
+    expect((await decksCollection(seeded.uid).get()).size).toBe(MAX_DECKS - 1);
+    await createDeck(seeded, "DECK-SENTINEL-refill3");
+    expect((await deckCountDoc(seeded.uid).get()).data()).toEqual({ count: MAX_DECKS });
+    expect(await edit(seeded, { type: "create", name: "DECK-SENTINEL-cap2" })).toEqual(INVALID);
+    expect((await decksCollection(seeded.uid).get()).size).toBe(MAX_DECKS);
+
+    // Malformed counters: create seeds from the collection; delete seeds from the collection too.
+    const malformed = await hostSession();
+    await seedDecks(malformed.uid, 2);
+    await deckCountDoc(malformed.uid).set({ count: "oops" });
+    await createDeck(malformed, "DECK-SENTINEL-badcounter");
+    expect((await deckCountDoc(malformed.uid).get()).data()).toEqual({ count: 3 });
+    await deckCountDoc(malformed.uid).set({ count: -1 });
+    expect(await edit(malformed, { type: "delete", deckId: "seedDeck000000000001" })).toEqual({ ok: true, sv: CONTRACT_V });
+    expect((await deckCountDoc(malformed.uid).get()).data()).toEqual({ count: 2 });
+    expect((await decksCollection(malformed.uid).get()).size).toBe(2);
+
+    // Malformed deck docs/bodies: non-string entries are dropped, missing/typed fields coerce, and writes are clean.
+    const broken = await hostSession();
+    await deckDoc(broken.uid, "seedDeck000000000002").set({
+      name: 42,
+      cards: ["keep", 7, null, { nested: true }, "CARD-SENTINEL-keep"],
+      createdAt: "bad",
+      updatedAt: null,
+    });
+    await deckDoc(broken.uid, "seedDeck000000000003").set({ name: "DECK-SENTINEL-badcards", cards: "not-an-array", createdAt: 1, updatedAt: 2 });
+    expect(await edit(broken, { type: "add", deckId: "seedDeck000000000002", cards: ["CARD-SENTINEL-added"] })).toEqual({ ok: true, sv: CONTRACT_V });
+    expect((await deckDoc(broken.uid, "seedDeck000000000002").get()).data()).toEqual({
+      name: "",
+      cards: ["keep", "CARD-SENTINEL-keep", "CARD-SENTINEL-added"],
+      createdAt: 0,
+      updatedAt: expect.any(Number),
+    });
+    expect(await edit(broken, { type: "add", deckId: "seedDeck000000000003", cards: ["CARD-SENTINEL-added2"] })).toEqual({ ok: true, sv: CONTRACT_V });
+    expect((await deckDoc(broken.uid, "seedDeck000000000003").get()).data()).toEqual({
+      name: "DECK-SENTINEL-badcards",
+      cards: ["CARD-SENTINEL-added2"],
+      createdAt: 1,
+      updatedAt: expect.any(Number),
+    });
+  });
+
   test("deck_uid bucket trips at N+1 with RATE_LIMITED and retryAfterMs > 0", async () => {
     const host = await hostSession();
     await seedCounter("deck_uid", host.uid, 59);

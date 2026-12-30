@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_DECK_CARDS, MAX_DECKS, MAX_HELD_CARDS, TEXT_LIMITS } from "@dc/contracts";
 import { RejectionError } from "../api/reject";
-import { addCard, addCards, checkDeckText, ensureDeckRoom, removeCard } from "./logic";
-import { deckPath, decksCollectionPath, savesPath } from "./refs";
+import { addCard, addCards, cardsOf, checkDeckText, ensureDeckRoom, removeCard } from "./logic";
+import { deckCountPath, deckPath, decksCollectionPath, savesPath } from "./refs";
 
 // U1 (LLD 8 sections 2, 3.1, 4 and 8; #265 M10 10.4): the pure deck logic shared by saveCard, editDeck and 10.5's claim
 // callables: path helpers, cleaned text through checkText(..., "off"), cardKey dedupe, caps and no-op changes.
@@ -23,6 +23,17 @@ describe("U1 deck paths", () => {
     expect(savesPath("g".repeat(20), "uid-1")).toBe(`games/${"g".repeat(20)}/saves/uid-1`);
     expect(decksCollectionPath("uid-1")).toBe("hosts/uid-1/decks");
     expect(deckPath("uid-1", "a".repeat(20))).toBe(`hosts/uid-1/decks/${"a".repeat(20)}`);
+    expect(deckCountPath("uid-1")).toBe("hosts/uid-1/deckMeta/count");
+  });
+});
+
+describe("U1 cardsOf", () => {
+  test("malformed saves and deck bodies read as empty or keep only string cards", () => {
+    for (const body of [undefined, null, 42, "cards", true, [], {}, { cards: "not-an-array" }, { cards: {} }, { cards: [1, null, {}, []] }]) {
+      expect(cardsOf(body)).toEqual([]);
+    }
+    expect(cardsOf({ cards: ["keep", 1, null, "two", { text: "x" }, ["nested"]] })).toEqual(["keep", "two"]);
+    expect(cardsOf({ cards: [] })).toEqual([]);
   });
 });
 

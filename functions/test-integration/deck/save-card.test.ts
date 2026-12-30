@@ -190,6 +190,52 @@ describe("I1 saveCard", () => {
     expect(cards).not.toContain("held-0");
   });
 
+  test("malformed saves bodies keep only string cards", async () => {
+    const host = await hostSession();
+    const g = await seedGame(host.uid, 1);
+    const seat = g.seats[0];
+    if (seat === undefined) throw new Error("expected a seat");
+    await savesDoc(g.gameId, seat.uid).set({ cards: [7, "kept", null, { x: 1 }, "CARD-SENTINEL-saved"] });
+    expect(await save(seat.session, { gameId: g.gameId, text: "CARD-SENTINEL-added", saved: true })).toEqual(OK);
+    expect((await savesDoc(g.gameId, seat.uid).get()).data()).toEqual({ cards: ["kept", "CARD-SENTINEL-saved", "CARD-SENTINEL-added"] });
+    await savesDoc(g.gameId, seat.uid).set({ cards: "not-an-array" });
+    expect(await save(seat.session, { gameId: g.gameId, text: "CARD-SENTINEL-two", saved: true })).toEqual(OK);
+    expect((await savesDoc(g.gameId, seat.uid).get()).data()).toEqual({ cards: ["CARD-SENTINEL-two"] });
+  });
+
+  test("malformed player entries fail closed for the host seat", async () => {
+    const host = await hostSession();
+    const g = await seedGame(host.uid, 0);
+    const base = ((await gameDoc(g.gameId).get()).data() as { players: unknown[] }).players;
+    const hostEntry = base.find((p) => typeof p === "object" && p !== null && (p as { uid?: unknown }).uid === host.uid);
+    if (hostEntry === undefined) throw new Error("expected the host player");
+    const hostRecord = hostEntry as Record<string, unknown>;
+
+    // Unknown or missing status on the host's entry is not a live seat.
+    await gameDoc(g.gameId).update({ players: [{ ...hostRecord, status: "mystery" }] });
+    expect(await save(host, { gameId: g.gameId, text: "CARD-SENTINEL-unknown-status", saved: true })).toEqual({
+      ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: CONTRACT_V,
+    });
+    const withoutStatus = { ...hostRecord };
+    delete withoutStatus["status"];
+    await gameDoc(g.gameId).update({ players: [withoutStatus] });
+    expect(await save(host, { gameId: g.gameId, text: "CARD-SENTINEL-no-status", saved: true })).toEqual({
+      ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: CONTRACT_V,
+    });
+
+    // Non-object entries do not throw internal; with no valid host entry the answer is NOT_AUTHORIZED.
+    await gameDoc(g.gameId).update({ players: [null, 7, "x", { uid: "someone-else", status: "active" }] });
+    expect(await save(host, { gameId: g.gameId, text: "CARD-SENTINEL-null-player", saved: true })).toEqual({
+      ok: false, reason: "NOT_AUTHORIZED", version: 0, sv: CONTRACT_V,
+    });
+    expect((await savesDoc(g.gameId, host.uid).get()).exists).toBe(false);
+
+    // Malformed entries beside a valid seated host entry are skipped and the save succeeds.
+    await gameDoc(g.gameId).update({ players: [null, 7, hostEntry] });
+    expect(await save(host, { gameId: g.gameId, text: "CARD-SENTINEL-seated-host", saved: true })).toEqual(OK);
+    expect((await savesDoc(g.gameId, host.uid).get()).data()).toEqual({ cards: ["CARD-SENTINEL-seated-host"] });
+  });
+
   test("rejected text answers CONTENT_REJECTED with the check detail and writes nothing", async () => {
     const host = await hostSession();
     const g = await seedGame(host.uid, 1);

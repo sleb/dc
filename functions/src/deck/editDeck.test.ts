@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MAX_DECKS } from "@dc/contracts";
 import type { DeckId, Uid } from "@dc/contracts";
 import { RejectionError } from "../api/reject";
-import { editDeckWrite } from "./editDeck";
+import { editDeckWrite, storedCount } from "./editDeck";
 import type { EditDeckBody } from "./editDeck";
 import { deckPath } from "./refs";
 
@@ -25,7 +25,7 @@ class OptimisticDb {
   private readonly versions = new Map<string, number>();
   private seq = 0;
 
-  constructor(initialDecks: number, guard?: number) {
+  constructor(initialDecks: number, guard?: unknown) {
     for (const id of seededDecks(initialDecks)) {
       this.store.set(deckPath(UID, id), { name: `seeded-${id}`, cards: [], createdAt: 1, updatedAt: 1 });
     }
@@ -87,6 +87,37 @@ class OptimisticDb {
 }
 
 describe("U2 editDeck create guard and counter", () => {
+  test("storedCount accepts only a non-negative safe integer count and rejects malformed bodies", () => {
+    expect(storedCount({ count: 0 })).toBe(0);
+    expect(storedCount({ count: 20 })).toBe(20);
+    for (const body of [undefined, null, 1, "x", [], {}, { count: -1 }, { count: 1.5 }, { count: "2" }, { count: Number.NaN }, { count: Infinity }, { count: null }]) {
+      expect(storedCount(body)).toBeNull();
+    }
+  });
+
+  test("delete of a seeded deck with no counter seeds the counter from the collection", async () => {
+    const db = new OptimisticDb(3);
+    const id = seededDecks(3)[0];
+    if (id === undefined) throw new Error("expected a seeded deck");
+    expect(await editDeckWrite(db as never, UID, { type: "delete", deckId: id }, NOW)).toEqual({ ok: true });
+    expect(db.store.get(GUARD_PATH)).toEqual({ count: 2 });
+    expect(db.decks()).toHaveLength(2);
+  });
+
+  test("a malformed counter is seeded from the collection on create and delete", async () => {
+    const createDb = new OptimisticDb(2, "oops");
+    const created = await editDeckWrite(createDb as never, UID, { type: "create", name: "DECK-SENTINEL-counter" }, NOW);
+    expect(created.ok).toBe(true);
+    expect(createDb.store.get(GUARD_PATH)).toEqual({ count: 3 });
+
+    const deleteDb = new OptimisticDb(3, -1);
+    const id = seededDecks(3)[0];
+    if (id === undefined) throw new Error("expected a seeded deck");
+    expect(await editDeckWrite(deleteDb as never, UID, { type: "delete", deckId: id }, NOW)).toEqual({ ok: true });
+    expect(deleteDb.store.get(GUARD_PATH)).toEqual({ count: 2 });
+    expect(deleteDb.decks()).toHaveLength(2);
+  });
+
   test("two concurrent creates at MAX_DECKS - 1 cannot exceed the cap: one wins, one INVALID_ARGUMENT, guard count is MAX_DECKS", async () => {
     const db = new OptimisticDb(MAX_DECKS - 1);
     const results = await Promise.allSettled([
