@@ -39,7 +39,7 @@ interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: 
 - `SavesDoc` has no source, card id or timestamp.
 - `claims` expire after 7 days and join the TTL groups (LLD 3 section 2.1).
 
-**Rules.** `decks`: owner `get`/`list`, no client writes (as LLD 3 section 3.1 already states). The `deckMeta` counter is server-only, denied to every client by the hosts rule. `saves/{uid}`: `get` by that uid only, with the same seat-epoch check as `views/{uid}`, no `list`, no writes. `claims`: deny all.
+**Rules.** `decks`: owner `get`/`list`, no client writes (as LLD 3 section 3.1 already states). The `deckMeta` counter is server-only, denied to every client by the `firestore.rules` catch-all (`match /{document=**}`, LLD 3 section 3.1): the non-recursive `hosts/{hostUid}` match covers only the profile and its `decks` subcollection. `saves/{uid}`: `get` by that uid only, with the same seat-epoch check as `views/{uid}`, no `list`, no writes. `claims`: deny all.
 
 **Deletion.** The cascade (LLD 3 section 6.4) has a `saves` stage immediately before `aggregate`. Hosts' `decks` and unexpired `claims` rows are never touched by it; a claim whose game is gone answers `NOT_FOUND` and expires by the 7-day TTL.
 

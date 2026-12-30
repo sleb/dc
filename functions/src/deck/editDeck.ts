@@ -18,12 +18,13 @@ import { deckCountPath, deckPath, decksCollectionPath } from "./refs";
 
 export type EditDeckBody = HandlerBody<EditDeckResponse>;
 
-/** `hosts/{uid}/deckMeta/count`, server-only (denied by rules): the per-host deck counter and create/delete guard. */
+/** `hosts/{uid}/deckMeta/count`, server-only (denied by the catch-all rule): the per-host deck counter and create/delete guard. */
 export interface DeckCountDoc {
   count: number;
 }
 
-function storedCount(data: unknown): number | null {
+/** The counter of a stored guard body, or null for a malformed one so the caller seeds from the collection. */
+export function storedCount(data: unknown): number | null {
   if (typeof data !== "object" || data === null) return null;
   const count = (data as { count?: unknown }).count;
   return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null;

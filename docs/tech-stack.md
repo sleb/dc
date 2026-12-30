@@ -89,6 +89,7 @@ deletions/{gameId}                  // deleteGame cascade job. Denied to clients
 claims/{sha256(ticket)}             // one-time claim ticket hash (ClaimDoc); server only, expires by TTL (7 days). Denied to clients.
 hosts/{hostUid}                     // host profile
 hosts/{hostUid}/decks/{deckId}      // saved decks (D1, D2); read by that host only, written only by functions
+hosts/{hostUid}/deckMeta/count      // per-host deck counter/guard (DeckCountDoc); server only, denied by the catch-all rule
 hosts/{hostUid}/idem/{hash}         // createGame ledger. Denied to clients.
 pushSubs/{uid}_{gameId}             // FCM tokens for a seat: a `devices` map of up to 5. Denied to clients; written by callable.
 rateLimits/{kind}_{key}             // abuse counters. Denied to clients.
@@ -132,7 +133,7 @@ match /hosts/{hostUid} {
   match /decks/{deckId}  { allow get, list: if signedIn() && request.auth.uid == hostUid; allow write: if false; }
 }
 match /claims/{ticketHash} { allow read, write: if false; }     // one-time claim tickets, server-only
-match /{document=**} { allow read, write: if false; }           // roomCodes, joinIdem, pushSubs, rateLimits, deletions, anything unlisted
+match /{document=**} { allow read, write: if false; }           // roomCodes, joinIdem, pushSubs, rateLimits, deletions, hosts/*/deckMeta, anything unlisted
 ```
 (Final rules text: LLD 3 section 3.1. The only `get()` calls are the seat-epoch checks on seat view and saves reads, one extra document read per seat read or listener attach.)
 Rules are covered by `@firebase/rules-unit-testing` tests (the LLD 3 section 3.3 denial matrix) that attempt every forbidden read (another player's view, the aggregate, drafts, seats, outbox) and expect denial.

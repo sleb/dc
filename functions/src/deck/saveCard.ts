@@ -4,6 +4,8 @@
 // aggregate, version, events or views, and logs nothing beyond the wrapper's typed api.done line.
 import { MAX_HELD_CARDS, SaveCardRequestSchema, SaveCardResponseSchema } from "@dc/contracts";
 import type { SavesDoc, SaveCardRequest, SaveCardResponse } from "@dc/contracts";
+import { isSeatedStatus } from "@dc/engine";
+import type { PlayerStatus } from "@dc/engine";
 import type { Firestore } from "firebase-admin/firestore";
 import { defineCallable, RT } from "../api/callable";
 import type { HandlerBody } from "../api/callable";
@@ -20,6 +22,18 @@ import { savesPath } from "./refs";
 
 export type SaveCardBody = HandlerBody<SaveCardResponse>;
 
+/** A host's live seat: a raw player entry with its uid and the Engine's seated status; malformed entries are skipped (fail closed). */
+function hostSeatLive(players: unknown, uid: string): boolean {
+  return (
+    Array.isArray(players) &&
+    players.some((entry) => {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return false;
+      const player = entry as { uid?: unknown; status?: unknown };
+      return player.uid === uid && typeof player.status === "string" && isSeatedStatus(player.status as PlayerStatus);
+    })
+  );
+}
+
 /** The handler body over one transaction; exported so 10.5's suites and tests can compose it. */
 export async function saveCardWrite(firestore: Firestore, principal: Principal, input: SaveCardRequest): Promise<SaveCardBody> {
   if (principal.kind !== "seat" && principal.kind !== "host") throw reject("NOT_AUTHORIZED");
@@ -28,11 +42,8 @@ export async function saveCardWrite(firestore: Firestore, principal: Principal, 
     const gameSnap = await tx.get(gameRef);
     const game = gameSnap.exists ? (gameSnap.data() as GameDoc | undefined) : undefined;
     if (game === undefined || isDeleting(game)) throw reject("NOT_FOUND");
-    // The host principal has no seats doc; its live seat is the game's player entry with its uid, not left or removed.
-    if (principal.kind === "host") {
-      const live = Array.isArray(game.players) && game.players.some((p) => p.uid === principal.uid && p.status !== "left" && p.status !== "removed");
-      if (!live) throw reject("NOT_AUTHORIZED");
-    }
+    // The host principal has no seats doc; its live seat is the game's seated player entry with its uid.
+    if (principal.kind === "host" && !hostSeatLive(game.players, principal.uid)) throw reject("NOT_AUTHORIZED");
     const text = checkDeckText(input.text, "card");
     const savesRef = firestore.doc(savesPath(input.gameId, principal.uid));
     const savesSnap = await tx.get(savesRef);

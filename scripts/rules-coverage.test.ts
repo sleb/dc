@@ -101,9 +101,9 @@ const techSet = new Set(techStackPaths(techStack).map(collectionOfDocPath));
 const matrixSet = matrixCollections();
 
 describe("P10 rules coverage", () => {
-  test("the parsers read something: the rules match at least the games collection, the 2.1 map has 19 rows", () => {
+  test("the parsers read something: the rules match at least the games collection, the 2.1 map has 20 rows", () => {
     expect(rulesSet.has("games")).toBe(true);
-    expect(collectionMapPaths(lld3)).toHaveLength(19);
+    expect(collectionMapPaths(lld3)).toHaveLength(20);
   });
 
   test("C1 every collection a match in firestore.rules names is exercised by a matrix row", () => {
