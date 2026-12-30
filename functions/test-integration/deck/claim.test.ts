@@ -335,7 +335,7 @@ describe("I1 claim callables", () => {
     const claimant = await hostSession();
     const other = await hostSession();
     const deckId = await createDeck(claimant, "DECK-SENTINEL-claim-a");
-    const otherDeck = await createDeck(other, "DECK-SENTINEL-claim-other");
+    const otherDeck = await createDeck(other, "DECK-SENTINEL-other");
 
     expect(await save(seat.session, g.gameId, "CARD-SENTINEL-claim-one")).toEqual(OK);
     expect(await save(seat.session, g.gameId, "CARD-SENTINEL-claim-two")).toEqual(OK);
