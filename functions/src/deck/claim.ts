@@ -132,7 +132,10 @@ export function planClaimAdds(
 
 export type StartClaimBody = HandlerBody<StartClaimResponse>;
 
-/** startClaim over the game read: host of the game or any live seat, any non-deleting phase, no saves read. */
+/**
+ * startClaim: host of the game or any live seat, any non-deleting phase, no saves read. The game read and claim-doc
+ * write are one transaction, so a concurrent deleteGame/deleting marker conflicts, retries and rejects NOT_FOUND.
+ */
 export async function startClaimWrite(
   firestore: Firestore,
   principal: Principal,
@@ -140,18 +143,22 @@ export async function startClaimWrite(
   now: number,
 ): Promise<StartClaimBody> {
   if (principal.kind !== "seat" && principal.kind !== "host") throw reject("NOT_AUTHORIZED");
-  const gameSnap = await firestore.doc(gamePath(input.gameId)).get();
-  const game = gameSnap.exists ? (gameSnap.data() as GameDoc | undefined) : undefined;
-  if (game === undefined || isDeleting(game)) throw reject("NOT_FOUND");
-  if (principal.kind === "host" && game.hostId !== principal.uid) throw reject("NOT_AUTHORIZED");
   const ticket = newTicket();
   const expiresAt = Timestamp.fromMillis(now + CLAIM_TTL_MS);
-  await firestore.doc(claimPath(ticketHash(ticket))).set({
-    gameId: input.gameId,
-    uid: principal.uid,
-    expiresAt,
-    claimedBy: null,
-  } satisfies ClaimDoc);
+  const gameRef = firestore.doc(gamePath(input.gameId));
+  const claimRef = firestore.doc(claimPath(ticketHash(ticket)));
+  await firestore.runTransaction(async (tx) => {
+    const gameSnap = await tx.get(gameRef);
+    const game = gameSnap.exists ? (gameSnap.data() as GameDoc | undefined) : undefined;
+    if (game === undefined || isDeleting(game)) throw reject("NOT_FOUND");
+    if (principal.kind === "host" && game.hostId !== principal.uid) throw reject("NOT_AUTHORIZED");
+    tx.set(claimRef, {
+      gameId: input.gameId,
+      uid: principal.uid,
+      expiresAt,
+      claimedBy: null,
+    } satisfies ClaimDoc);
+  });
   return { ok: true as const, ticket };
 }
 
