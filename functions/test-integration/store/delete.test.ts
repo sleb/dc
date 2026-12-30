@@ -286,6 +286,7 @@ describe("I39 the saves stage removes saves and leaves decks and claims untouche
     const claimPath = `claims/${c.claimId}`;
     const deckBefore = (await db.doc(deckPath).get()).data();
     const claimBefore = (await db.doc(claimPath).get()).data();
+    expect(deckBefore?.["name"]).toBe("Deck");
     expect((await db.collection(`games/${c.game.id}/saves`).get()).size).toBe(c.saveUids.length);
     expect(claimBefore?.["gameId"]).toBe(c.game.id);
 
