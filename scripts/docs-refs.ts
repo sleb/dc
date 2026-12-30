@@ -56,7 +56,7 @@ const SECTION = new RegExp(
 );
 const UNNAMED = new RegExp(`(?<![\\w])(?<how>${WORD}) ?(?<list>${NUM}(?:${SEP}(?:${WORD} ?)?${NUM})*)`, "g");
 const IDS = new RegExp(`${NAME}${CLOSE} (?:(?:invariants?|rows?|rules?) )?(?<list>${ID}(?:${SEP}${ID})*)`, "g");
-const QUESTIONS = new RegExp(`${NAME}${CLOSE} (?:[Oo]pen [Qq](?:uestions? |s? ?)|[Oo][Qq]s? ?)(?<list>\\d{1,2}(?:${SEP}\\d{1,2})*)(?![\\w])`, "g");
+const QUESTIONS = new RegExp(`${NAME}${CLOSE}(?:,? ?${WORD} ?${NUM},?)? (?:[Oo]pen [Qq](?:uestions? |s? ?)|[Oo][Qq]s? ?|[Cc]onflicts? )(?<list>\\d{1,2}(?:${SEP}\\d{1,2})*)(?![\\w])`, "g");
 
 /** Blank fenced code blocks, keeping the line count. `open` is the line of a fence never closed, else 0. */
 function unfence(markdown: string): { text: string; open: number } {

@@ -59,7 +59,7 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 
 ## 5. Shape of an LLD
 
-- A status line that says what is built and what is only designed, naming the milestone.
+- A status line that says what is built and what is only designed, naming the milestone, or `(no milestone)` where none covers the unbuilt part.
 - Scope, and links to the documents it depends on.
 - Decisions with their reasons.
 - The design, then numbered invariants and how they are tested.
