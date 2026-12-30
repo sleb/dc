@@ -560,7 +560,7 @@ function writeCounts(n: number, t: number, existing: Existing, override: {red:nu
 - No existing cards (`existing={0,0}`, the only production case): `override` null else `"invalid"` (`startGame` `INVALID_ARGUMENT`); pack `{red:10,green:0}` (no pack legacy `{red:10,green:t}`).
 - Existing cards, no override (unused by any command; fixture-proven, compat-kept): `{red:ceil(max(0,rMin(n)-existing.red)/n), green:greenFromPack?0:ceil(max(0,gMin(n,t)-existing.green)/n)}`; red<=new-deck count.
 - Existing cards+override (unused by any command; `settings.writeCountsOverride` is compat-pinned and fixture-proven): accept iff `0<=red<=10`, `0<=green<=t`, `existing.red+n*red>=rMin(n)` (and no pack `existing.green+n*green>=gMin(n,t)`), else `"unmet"` (`NOT_PLAYABLE` `minimums`; out-of-range also unmet); result `{red:override.red, green:greenFromPack?0:override.green}`.
-- 150 reserve never `existing`; check at `startGame`, not `updateSettings`; built paths pass `greenFromPack:true` (`false` pre-5.11, unit-pinned for compat).
+- 150 reserve never `existing`; check at `startGame`, not `updateSettings`; built paths pass `greenFromPack:true` (`false` only for a game without a card pack, unit-pinned for compat).
 
 `defaultSettings().variants.pitch=true`; `writeIn`/`redraw`/`peoplesChoice` off. `updateSettings` accepts `variants.pitch:false` in LOBBY (`WRONG_PHASE` after). Test `DEFAULT_SETTINGS` keeps all off; real `createGame` tests on-by-default. Proven `test/lobby.test.ts`, `test/round-commands.test.ts`. Old-default games keep `pitch:false`. Pack = `settings.pack` at `startGame` (family fallback); `createGame` defaults `family`; `updateSettings` LOBBY only.
 

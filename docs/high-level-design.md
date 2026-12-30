@@ -2,7 +2,7 @@
 
 Status: describes the whole design; what is unbuilt is marked "Not built" where it is described, and the LLDs hold the detail.
 
-Companion to [gameplay.md](./gameplay.md), the rules source of truth. Covers components, responsibilities, invariants and contracts; LLDs own schemas, wire formats and UI (LLD pointers mark summaries). Section 8 records Firebase-specific deviations.
+Companion to [gameplay.md](./gameplay.md), the rules source of truth. Covers components, responsibilities, invariants and contracts; LLDs own schemas, wire formats and UI (LLD pointers mark summaries). Section 8 records how the design maps onto Firebase.
 
 ## Low-level designs
 
@@ -308,7 +308,7 @@ Firestore listeners on per-viewer, already-redacted documents (LLD 2 section 9);
 
 **Owns.** Push subscriptions (per seat/game, max 5 devices) and per-(outbox row, recipient) delivery records.
 
-**Trigger table** (LLD 6 section 9; max one notification per recipient per command; `WinnerPicked` merges into next `RoundOpened`/`GameFinished`).
+**Trigger table** (LLD 6 section 3.2; max one notification per recipient per command; `WinnerPicked` merges into next `RoundOpened`/`GameFinished`).
 
 | Event | Notified | Title |
 |---|---|---|
@@ -320,7 +320,7 @@ Firestore listeners on per-viewer, already-redacted documents (LLD 2 section 9);
 | `WinnerPicked` | all seated, late joiners still writing included (non-judges merge into next `RoundOpened` as "Your turn") | Round result |
 | `GameFinished` | all seated, including late joiners still writing | Game over |
 | `GameEnded` (host ended) | all seated (writing, ready or active), also paused | Game ended ("The host ended the game.") |
-| Daily reminder (`Reminder`) | players waited on in WRITING/SUBMITTING/JUDGING, plus late joiners still writing | Reminder |
+| Daily reminder (`Reminder`) | players waited on in WRITING/SUBMITTING/JUDGING, plus late joiners still writing (in any phase) | Reminder |
 | pause, `PlayerLeft`, `PlayerRemoved`, `PlayerJoined`, others | nobody | |
 
 Paused sends nothing except `GameEnded` (all seated); copy is generic (no card text/names). A late joiner waited-on in WRITING is already in-app, no push.
@@ -332,7 +332,7 @@ Paused sends nothing except `GameEnded` (all seated); copy is generic (no card t
 - N4. Push failure never fails/delays a command (async, backoff retries; dead subscriptions pruned on unregistered/invalid token).
 - N5. Email only for host sign-in links in v1 (gameplay.md: no email notifications to start).
 
-**Interface.** (LLD 6 sections 2 and 9)
+**Interface.** (LLD 6 sections 2 and 3)
 ```
 // consumes
 onDomainEvent(row) -> void                                        // outbox trigger
@@ -370,7 +370,7 @@ check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, 
 
 ### 3.11 Deck Library (M10, in progress)
 
-**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Contracts, Engine, Store, rules and all five deck/claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`) are shipped (10.1–10.5), and the web bookmark controls, shared lazy saves listener and seat leave warning are shipped (10.6); the remaining web screens (claim/sort/share/deck screens), the privacy extension and e2e remain (10.7–10.10). Not built (M10): claim, sort, share and deck screens, privacy extension, e2e.
+**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Built: contracts, Engine, Store, rules, the five deck and claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`), and the web bookmark controls with their shared lazy saves listener and seat leave warning. Not built (M10): the claim, sort, share and deck screens, the privacy extension and e2e (LLD 8 section 10, steps 10.7 to 10.10).
 
 **Invariants.**
 - D1. Decks belong to one account (email-link user), invisible to others.
@@ -486,8 +486,8 @@ rounds  (ordered by `round`)          -> resolved RoundDocs  (the catch-up feed)
 ## 8. Technology
 
 Firebase backend (Firestore, Cloud Functions, Auth, FCM, Hosting) with a TypeScript React PWA; see [tech-stack.md](./tech-stack.md). Firestore rules cannot hide aggregate fields, so:
-- Change Feed (3.7) is listeners on per-viewer, pre-redacted view docs (LLD 2 section 9.2 lists changed passages: F1, F4, C2, 3.6 interface, section 5 endpoints, section 6 flows, section 9 build order).
-- Store interface is `runCommand` not `load`/`commit` (3.5); S1 is lock + version assertion.
+- Change Feed (3.7) is listeners on per-viewer, pre-redacted view docs (LLD 2 section 9).
+- Store interface is `runCommand` (3.5); S1 is lock + version assertion.
 - Identity uses Firebase SDK email-link flow and Auth custom tokens (3.3).
 
 ## 9. Suggested build order

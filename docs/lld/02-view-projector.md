@@ -429,32 +429,18 @@ Worst case 10 players: ~8 KiB reveal (9 cards + 140-char pitches, ~220 chars/car
 
 ## 9. Replacement for the Change Feed
 
-### 9.1 What the feed carries now (F1 revised)
+### 9.1 What the feed carries (F1)
 
-tech-stack §2 already revises F1; restated as the Projector's contract.
+HLD F1 to F6 (section 3.7) restated as the Projector's contract.
 
 | # | Guarantee |
 |---|---|
 | **F1'** | The feed is the read paths the Projector writes: viewer's `views/{uid}` (or `views/spectator`) and `rounds/{n}`. They carry only data redacted for that audience (PJ3–PJ9) or public by resolution (PJ13). No other channel carries game data; no SSE endpoint. |
-| **F2'** (F2 holds) | Lossy/unordered delivery harmless: snapshots are complete documents, never deltas, so any one suffices; missed snapshots repaired by the next, ordered by `(version, viewsRev)` (PJ10). |
-| **F3'** (F3 holds) | Correctness never depends on the listener; one-shot `getDoc` of the viewer's doc (server source) on open, focus or low-rate polling gives the same content. |
-| **F4'** (F4 revised) | `views/{uid}` only if `request.auth.uid == uid`; `views/spectator` to any signed-in user while `enabled == true`; `rounds/*` to any signed-in user. Spectator access is capability-by-game-id, not membership; HLD F4 is relaxed (open question 2). |
-| **F5'** (new) | Views and round docs change only inside the command transaction (PJ12), so a listener never sees a view its own state has not committed. |
-| **F6'** (new) | Cross-document consistency is eventual: a client with `resolved = n` but not yet `rounds/n` shows a loading state, never guesses. |
-
-### 9.2 Superseded HLD text
-
-Supersedes these HLD passages for Firebase (HLD remains fallback if Firestore is left, tech-stack §2):
-
-- HLD §2 diagram: dashed `SSE: version hints` edge, `BUS --> CF` edge, legend "Dashed = hint-only channel carrying no game data".
-- HLD §3.1 C2 → "listens to its view doc and the rounds collection".
-- HLD §3.6 `projectFeed(game, viewer, sinceRound?)` and `Viewer` `{kind: 'player'|'spectator', playerId?, isHost}` → 3.1/7.1; V1–V7 unchanged.
-- HLD §3.7 in full: F1, F4 ("valid principal for that game"), `GET /games/{id}/events` (SSE).
-- HLD §5 queries: `/view` → `views/{uid}` listener; `/feed?since=N` → `rounds` ordered by `round`; `/events`.
-- HLD §5 "Representative `GameView`" → 4.2 (no `result`; top-level `waitingOn`; adds `you.turn`, `resolved`, `host`).
-- HLD §6 flow step 3 and HLD §6 "Returning after two days" `GET /feed`.
-- HLD §9 build-order step 3 ("Change Feed (SSE hints)"): not built; listeners arrive with step 2.
-- tech-stack §5 comment "`views/{uid}` projected `GameView` for one player" (now `ViewDoc` with two regions) and rounds rules sentence (open question 2); tech-stack §2 F1 stays correct.
+| **F2'** | Lossy/unordered delivery harmless: snapshots are complete documents, never deltas, so any one suffices; missed snapshots repaired by the next, ordered by `(version, viewsRev)` (PJ10). |
+| **F3'** | Correctness never depends on the listener; one-shot `getDoc` of the viewer's doc (server source) on open, focus or low-rate polling gives the same content. |
+| **F4'** | `views/{uid}` only if `request.auth.uid == uid`; `views/spectator` to any signed-in user while `enabled == true`; `rounds/*` to any signed-in user. Spectator access is capability-by-game-id, not membership (open question 2). |
+| **F5'** | Views and round docs change only inside the command transaction (PJ12), so a listener never sees a view its own state has not committed. |
+| **F6'** | Cross-document consistency is eventual: a client with `resolved = n` but not yet `rounds/n` shows a loading state, never guesses. |
 
 ## 10. Determinism and performance
 
