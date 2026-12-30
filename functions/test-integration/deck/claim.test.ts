@@ -274,6 +274,20 @@ describe("I1 claim callables", () => {
     expectSame(await claim(claimant, malformedTicket, []));
     expect((await claimDoc(malformedTicket).get()).data()?.claimedBy).toBeNull();
 
+    // A path-unsafe stored uid fails closed as the same NOT_FOUND, never an internal savesPath error.
+    const pathUnsafeTicket = await startOk(seat.session, g.gameId);
+    for (const badUid of ["/", ".", "..", "seat/g/p"]) {
+      await claimDoc(pathUnsafeTicket).set({
+        gameId: g.gameId,
+        uid: badUid,
+        expiresAt: Timestamp.fromMillis(Date.now() + 60_000),
+        claimedBy: null,
+      });
+      expectSame(await preview(claimant, pathUnsafeTicket));
+      expectSame(await claim(claimant, pathUnsafeTicket, []));
+      expect((await claimDoc(pathUnsafeTicket).get()).data()?.claimedBy).toBeNull();
+    }
+
     // A missing game is NOT_FOUND even when the ticket already names this account as claimedBy.
     const missingGame = await seedGame(owner.uid, 1);
     const missingSeat = missingGame.seats[0];
