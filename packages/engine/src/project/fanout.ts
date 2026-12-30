@@ -26,7 +26,11 @@ export const DRAFT_REGION_FIELDS = ["draftSeq", "draft"] as const;
 
 /** The draft region for a draft save: a fresh copy of the draft (shared included when non-empty) and its counter. */
 export function draftRegion(draft: Draft | null, seq: number): { draftSeq: number; draft: Draft | null } {
-  const copy = (d: Draft): Draft => ({ red: [...d.red], green: [...d.green], ...(d.shared !== undefined && d.shared.length > 0 ? { shared: [...d.shared] } : {}) });
+  const copy = (d: Draft): Draft => {
+    const out: Draft = { red: [...d.red], green: [...d.green] };
+    if (d.shared !== undefined && d.shared.length > 0) out.shared = [...d.shared];
+    return out;
+  };
   return { draftSeq: seq, draft: draft === null ? null : copy(draft) };
 }
 
