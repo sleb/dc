@@ -124,7 +124,6 @@ export type DomainEvent =
   | { t: "PlayerJoined"; playerId: PlayerId }
   | { t: "PlayerLeft"; playerId: PlayerId }
   | { t: "PlayerRemoved"; playerId: PlayerId }
-  | { t: "DeckImported"; red: number; green: number }
   | { t: "WritingStarted"; target: number; writeCounts: { red: number; green: number } }
   | { t: "PlayerFinishedWriting"; playerId: PlayerId }
   | { t: "PlayStarted"; playerIds: PlayerId[]; firstJudgeId: PlayerId }

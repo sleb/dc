@@ -45,7 +45,7 @@ export type CommandEnvelope = z.infer<typeof CommandEnvelopeSchema>;
 export type ClientCommandType = CommandEnvelope["type"];
 
 /** Commands that never arrive through `command`: they need no aggregate, a host-only principal or are system-issued. */
-export const SERVER_ONLY_COMMANDS = ["createGame", "join", "importDeck", "deleteGame", "markReminded"] as const;
+export const SERVER_ONLY_COMMANDS = ["createGame", "join", "deleteGame", "markReminded"] as const;
 export type ServerOnlyCommandType = (typeof SERVER_ONLY_COMMANDS)[number];
 
 /** The Engine command for each client type: the payload fields flattened, plus `expectedVersion`. */
@@ -59,7 +59,6 @@ export type ClientCommand = CommandEnvelope extends infer E
 export type ServerOnlyCommand =
   | { type: "createGame"; gameId: GameId; roomCode: string; hostId: Uid; hostPlayerId: PlayerId; hostName: string; settings?: Partial<Settings>; expectedVersion?: number }
   | { type: "join"; playerId: PlayerId; name: string; expectedVersion?: number }
-  | { type: "importDeck"; red: string[]; green: string[]; expectedVersion?: number }
   | { type: "deleteGame"; expectedVersion?: number }
   | { type: "markReminded"; episode: string; episodeGen: number; expectedVersion?: number };
 

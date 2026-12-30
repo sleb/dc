@@ -607,7 +607,7 @@ Removals (E17): hands return red deck, green piles green deck -> totals unchange
 
 ## 11. Domain events
 
-Events: ids, counts, enum kinds only; never card text, names, pitches, drafts (N2, HLD 3.4). EventDoc: `{version,at,commandType,events:DomainEvent[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`importDeck`/`writeIn` (`Accepted.redactEnvelope`, C-EV); one doc per `aggregateChanged` command; `events` may be `[]` (7.1).
+Events: ids, counts, enum kinds only; never card text, names, pitches, drafts (N2, HLD 3.4). EventDoc: `{version,at,commandType,events:DomainEvent[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`writeIn` (`Accepted.redactEnvelope`, C-EV); one doc per `aggregateChanged` command; `events` may be `[]` (7.1).
 
 ```ts
 type DomainEvent =
@@ -616,7 +616,6 @@ type DomainEvent =
   | { t: "PlayerJoined"; playerId: PlayerId }
   | { t: "PlayerLeft"; playerId: PlayerId }
   | { t: "PlayerRemoved"; playerId: PlayerId }
-  | { t: "DeckImported"; red: number; green: number }
   | { t: "WritingStarted"; target: number; writeCounts: { red: number; green: number } }
   | { t: "PlayerFinishedWriting"; playerId: PlayerId }
   | { t: "PlayStarted"; playerIds: PlayerId[]; firstJudgeId: PlayerId }
@@ -636,9 +635,9 @@ type DomainEvent =
   | { t: "PausedChanged"; paused: boolean };
 ```
 
-HLD events kept: `PlayerJoined`, `PlayerRemoved`, `WritingStarted`, `PlayerFinishedWriting`, `RoundOpened{judge}`, `SubmissionConfirmed{playerId}`, `SubmissionsClosed`, `WinnerPicked`, `JudgeChanged`, `GameFinished`, `GameEnded`, `PausedChanged`. Additions: `GameCreated`, `SettingsUpdated`, `PlayerLeft` (voluntary), `DeckImported`, `PlayStarted`, `PlayerActivated`, `HandRedrawn`, `RoundVoided`, `VoteCast`, `CardRemoved`, `GameDeleted`.
+HLD events kept: `PlayerJoined`, `PlayerRemoved`, `WritingStarted`, `PlayerFinishedWriting`, `RoundOpened{judge}`, `SubmissionConfirmed{playerId}`, `SubmissionsClosed`, `WinnerPicked`, `JudgeChanged`, `GameFinished`, `GameEnded`, `PausedChanged`. Additions: `GameCreated`, `SettingsUpdated`, `PlayerLeft` (voluntary), `PlayStarted`, `PlayerActivated`, `HandRedrawn`, `RoundVoided`, `VoteCast`, `CardRemoved`, `GameDeleted`.
 
-Order deterministic (7.2). `SubmissionConfirmed` public (who, not what; V3); log client-denied. No event/EventDoc (`writeIn` `commandType:"confirmSubmission"`)/outbox/`RoundRecord` marks write-in (K-A); only server-only `powerUsage`/`Submission.writeIn`. Catalog == `DomainEvent` union (tested). Unemitted: `DeckImported` (M10), `HandRedrawn`, `VoteCast` (M8); `GameDeleted` emitted by `deleteGame`; `writeIn` (M8) reuses `SubmissionConfirmed`. Engine has no `EventDoc` builder: hands Store `events`/`seed`/`redactEnvelope`; Store assembles (LLD 3 2.3). `redactEnvelope` true only `finishWriting` (`importDeck`/`writeIn` M10/M8); `events:[]` for `markReminded`, count-only `saveDraft`, `setTableTalk` (always bumps/writes EventDoc; 23 tags); no-count-change `saveDraft` `aggregateChanged:false`, no doc. N2: per-tag field whitelist + text scan. E9: no event pairs card+player; exception `CardRemoved{cardId,kind}` in JUDGING names already-revealed ownerless card (no player field); leak in view diff (open question 20).
+Order deterministic (7.2). `SubmissionConfirmed` public (who, not what; V3); log client-denied. No event/EventDoc (`writeIn` `commandType:"confirmSubmission"`)/outbox/`RoundRecord` marks write-in (K-A); only server-only `powerUsage`/`Submission.writeIn`. Catalog == `DomainEvent` union (tested). Unemitted: `HandRedrawn`, `VoteCast` (M8); `GameDeleted` emitted by `deleteGame`; `writeIn` (M8) reuses `SubmissionConfirmed`. Engine has no `EventDoc` builder: hands Store `events`/`seed`/`redactEnvelope`; Store assembles (LLD 3 2.3). `redactEnvelope` true only `finishWriting` (`writeIn` M8); `events:[]` for `markReminded`, count-only `saveDraft`, `setTableTalk` (always bumps/writes EventDoc; 22 tags); no-count-change `saveDraft` `aggregateChanged:false`, no doc. N2: per-tag field whitelist + text scan. E9: no event pairs card+player; exception `CardRemoved{cardId,kind}` in JUDGING names already-revealed ownerless card (no player field); leak in view diff (open question 20).
 
 ### 11.1 Events that drive notifications (HLD 3.8)
 
