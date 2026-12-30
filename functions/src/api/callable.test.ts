@@ -1,5 +1,20 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { CONTRACT_V, EditDeckRequestSchema, EditDeckResponseSchema, GameIdSchema, PingResponseSchema, RejectionSchema, SaveCardRequestSchema, SaveCardResponseSchema } from "@dc/contracts";
+import {
+  ClaimCardsRequestSchema,
+  ClaimCardsResponseSchema,
+  CONTRACT_V,
+  EditDeckRequestSchema,
+  EditDeckResponseSchema,
+  GameIdSchema,
+  PingResponseSchema,
+  PreviewClaimRequestSchema,
+  PreviewClaimResponseSchema,
+  RejectionSchema,
+  SaveCardRequestSchema,
+  SaveCardResponseSchema,
+  StartClaimRequestSchema,
+  StartClaimResponseSchema,
+} from "@dc/contracts";
 import type { Rejection } from "@dc/contracts";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { CallableRequest } from "firebase-functions/v2/https";
@@ -122,9 +137,9 @@ function spySpec(s: Spy, over: Partial<SpySpec> = {}): SpySpec {
 test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec declares allow, limits, input, output and runtime (API1)", () => {
   const real = [...REGISTRY.keys()].filter((k) => !k.startsWith("test-") && !EMULATOR_ONLY.has(k));
   expect(real.sort()).toEqual([...callables].filter((n) => n !== "gate").sort());
-  expect(real.sort()).toEqual(["command", "createGame", "deleteGame", "editDeck", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "saveCard", "signOutEverywhere", "spectate"]);
-  expect(real).toHaveLength(14);
-  expect(exportsList).toHaveLength(17);
+  expect(real.sort()).toEqual(["claimCards", "command", "createGame", "deleteGame", "editDeck", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "previewClaim", "reissueRejoinLink", "rejoin", "saveCard", "signOutEverywhere", "spectate", "startClaim"]);
+  expect(real).toHaveLength(17);
+  expect(exportsList).toHaveLength(20);
   // Every deployed callable: the gate probe when the emulator gate is open, `ping` otherwise.
   for (const name of callables.filter((n) => n !== "gate" || process.env["FUNCTIONS_EMULATOR"] === "true")) {
     const s = REGISTRY.get(name);
@@ -140,7 +155,7 @@ test("V1 REGISTRY keys equal the callable subset of exports.json, and every spec
 test("V1 an emulator-only export is never in the deployed registry or exports.json", () => {
   // The probe is emulator-only: in exports.emulator.json (never deployed) and named in exports.json just long enough for the red commit to declare it.
   expect(emulatorList).toEqual(expect.arrayContaining(["gate", "storeHarness"]));
-  expect(callables.filter((n) => n !== "gate")).toEqual(["command", "createGame", "deleteGame", "editDeck", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "reissueRejoinLink", "rejoin", "saveCard", "signOutEverywhere", "spectate"]);
+  expect(callables.filter((n) => n !== "gate")).toEqual(["claimCards", "command", "createGame", "deleteGame", "editDeck", "hostProfile", "joinGame", "listGamesByHost", "lobbyInfo", "ping", "previewClaim", "reissueRejoinLink", "rejoin", "saveCard", "signOutEverywhere", "spectate", "startClaim"]);
   // The gate probe is registered only when the emulator gate is open (this suite runs without FUNCTIONS_EMULATOR).
   expect(REGISTRY.has("gate")).toBe(process.env["FUNCTIONS_EMULATOR"] === "true");
   expect(REGISTRY.has("test-spy")).toBe(false);
@@ -170,6 +185,10 @@ const SHAPES = {
   // LLD 5 section 3.2: the deck callables deploy with the host shape.
   saveCard: HOST_SHAPE,
   editDeck: HOST_SHAPE,
+  // LLD 5 section 3.2: the three claim callables deploy with the host shape.
+  startClaim: HOST_SHAPE,
+  previewClaim: HOST_SHAPE,
+  claimCards: HOST_SHAPE,
 } as const;
 type Shape = (typeof SHAPES)[keyof typeof SHAPES];
 const shapeOf = (name: string): Shape => {
@@ -273,6 +292,43 @@ test("R1 saveCard and editDeck declare allow, limits, input, output and RT.host;
   expect(edit?.runtime).toBe(RT.host);
   expect(typeof edit?.limits).toBe("function");
   expect(edit?.gameIdOf).toBeUndefined();
+});
+
+test("R1 the three claim callables declare allow, limits, input, output, RT.host and only startClaim carries gameIdOf", async () => {
+  const gameId = "g".repeat(20);
+  const start = REGISTRY.get("startClaim");
+  expect(start?.allow).toEqual(["seat", "host"]);
+  expect(start?.input).toBe(StartClaimRequestSchema);
+  expect(start?.output).toBe(StartClaimResponseSchema);
+  expect(start?.runtime).toBe(RT.host);
+  expect(typeof start?.limits).toBe("function");
+  const gameIdOf = start?.gameIdOf as ((i: { gameId: string }) => string) | undefined;
+  expect(gameIdOf?.({ gameId })).toBe(gameId);
+
+  const preview = REGISTRY.get("previewClaim");
+  expect(preview?.allow).toEqual(["host"]);
+  expect(preview?.input).toBe(PreviewClaimRequestSchema);
+  expect(preview?.output).toBe(PreviewClaimResponseSchema);
+  expect(preview?.runtime).toBe(RT.host);
+  expect(typeof preview?.limits).toBe("function");
+  expect(preview?.gameIdOf).toBeUndefined();
+
+  const claim = REGISTRY.get("claimCards");
+  expect(claim?.allow).toEqual(["host"]);
+  expect(claim?.input).toBe(ClaimCardsRequestSchema);
+  expect(claim?.output).toBe(ClaimCardsResponseSchema);
+  expect(claim?.runtime).toBe(RT.host);
+  expect(typeof claim?.limits).toBe("function");
+  expect(claim?.gameIdOf).toBeUndefined();
+
+  const ctx = { uid: "uid-sentinel-1", provider: "password", ipHash: "f".repeat(32), input: { v: CONTRACT_V }, db: db() } as unknown as LimitCtx;
+  for (const name of ["startClaim", "previewClaim", "claimCards"]) {
+    const specs = await REGISTRY.get(name)!.limits(ctx);
+    expect([name, specs]).toEqual([
+      name,
+      [{ kind: "claim_uid", raw: "uid-sentinel-1", limit: 20, windowMs: 60 * 60 * 1000, lockMs: 0, mode: "attempt" }],
+    ]);
+  }
 });
 
 test("V1 a duplicate callable name is refused", () => {
