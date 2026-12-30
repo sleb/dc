@@ -40,7 +40,7 @@ export const HOST_UID = "hostUid";
 /** A stand-in `sha256(ticket)` claim doc id (LLD 8 section 2): any hex id is denied to clients. */
 export const CLAIM_HASH = "a".repeat(64);
 
-/** The eight principals of LLD 3 section 3.3, plus the three tokens rows 20 and 21 name; all run on every row. */
+/** The eight principals of LLD 3 section 3.3, plus `seatOther` (LLD 4 12.3) and the three tokens rows 20 and 21 name; all 12 run on every row. */
 export const PRINCIPALS: readonly Principal[] = [
   { id: "anon0", uid: null, note: "not signed in" },
   { id: "spec", uid: "anonSpectatorUid", claims: { firebase: { sign_in_provider: "anonymous" } }, note: "spectator, anonymous Auth" },

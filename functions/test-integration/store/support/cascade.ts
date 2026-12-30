@@ -112,7 +112,7 @@ export async function seedCascade(db: Firestore, c: Cascade, o: { now?: number }
   batch.set(db.doc(`pushSubs/${c.pushSubId}`), { gameId: c.game.id, uid: c.lateUid, token: "PUSH-SENTINEL" });
   batch.set(db.doc(`joinIdem/${c.joinIdemId}`), { gameId: c.game.id, playerId: pid(5), uid: c.lateUid, createdAt: now, expiresAt });
   batch.set(db.doc(`games/${c.game.id}/notifLog/${c.notifLogId}`), { gameId: c.game.id, uid: c.game.hostId, at: now, title: "NOTIF-SENTINEL" });
-  batch.set(db.doc(`hosts/${c.game.hostId}/decks/${c.deckId}`), { name: "Deck", red: ["DECK-SENTINEL-red"], green: ["DECK-SENTINEL-green"], createdAt: now, updatedAt: now });
+  batch.set(db.doc(`hosts/${c.game.hostId}/decks/${c.deckId}`), { name: "Deck", cards: ["DECK-SENTINEL"], createdAt: now, updatedAt: now });
   for (const uid of c.saveUids) batch.set(db.doc(`games/${c.game.id}/saves/${uid}`), { cards: ["SAVE-SENTINEL"] });
   // A claim for this game survives the cascade and expires by TTL (LLD 8 section 2).
   batch.set(db.doc(`claims/${c.claimId}`), { gameId: c.game.id, uid: c.lateUid, expiresAt, claimedBy: null });

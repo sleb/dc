@@ -284,15 +284,18 @@ describe("I39 the saves stage removes saves and leaves decks and claims untouche
     const t = await setup(c);
     const deckPath = `hosts/${c.game.hostId}/decks/${c.deckId}`;
     const claimPath = `claims/${c.claimId}`;
+    const savesDocs = async () =>
+      (await db.collection(`games/${c.game.id}/saves`).get()).docs.map((d) => ({ id: d.id, data: d.data() })).sort((a, b) => a.id.localeCompare(b.id));
     const deckBefore = (await db.doc(deckPath).get()).data();
     const claimBefore = (await db.doc(claimPath).get()).data();
-    expect(deckBefore?.["name"]).toBe("Deck");
-    expect((await db.collection(`games/${c.game.id}/saves`).get()).size).toBe(c.saveUids.length);
+    const savesBefore = await savesDocs();
+    expect(deckBefore).toMatchObject({ name: "Deck", cards: ["DECK-SENTINEL"] });
+    expect(savesBefore.map((s) => s.id).sort()).toEqual([...c.saveUids].sort());
     expect(claimBefore?.["gameId"]).toBe(c.game.id);
 
     expect((await phase0(t, c)).outcome).toEqual({ kind: "deleting" });
-    // Phase 0 writes no saves or claims.
-    expect((await db.collection(`games/${c.game.id}/saves`).get()).size).toBe(c.saveUids.length);
+    // Phase 0 writes no saves or claims: the seeded saves docs keep their ids and data.
+    expect(await savesDocs()).toEqual(savesBefore);
     expect((await db.doc(claimPath).get()).data()).toEqual(claimBefore);
     expect((await db.doc(deckPath).get()).data()).toEqual(deckBefore);
 

@@ -670,7 +670,7 @@ A rebuilt view doc's `version` is the **unchanged aggregate version**: a disable
 
 ### 10.4 Rules tests
 
-`rules-test/store.rules.test.ts` implements 3.3 table from `rules-test/matrix.ts` (rows 1–23: `saves` owner/seat-epoch rows 22–23, deny-all `claims` row 13/17), with R2 case-count guard; table-vs-2.1 name check is `scripts/rules-coverage.test.ts` (pure, `bun run test`). Seeding uses `withSecurityRulesDisabled`; `enabled` flip (R4) rewrites spectator doc true/false/true between assertions. Proven: content of `firestore.rules`. Not proven: deployed ruleset equals it, App Check enforcement (LLD 0 smoke).
+`rules-test/store.rules.test.ts` implements 3.3 table from `rules-test/matrix.ts` (rows 1–23: `saves` row 22 seat epoch-checked, row 23 host own-uid only; deny-all `claims` rows 13/17), with R2 case-count guard; table-vs-2.1 name check is `scripts/rules-coverage.test.ts` (pure, `bun run test`). Seeding uses `withSecurityRulesDisabled`; `enabled` flip (R4) rewrites spectator doc true/false/true between assertions. Proven: content of `firestore.rules`. Not proven: deployed ruleset equals it, App Check enforcement (LLD 0 smoke).
 
 ## 11. Invariants
 
@@ -696,7 +696,7 @@ A rebuilt view doc's `version` is the **unchanged aggregate version**: a disable
 | **ST6** | Aggregate size and txn writes bounded: 900 KiB guard (non-growing exempt), `MAX_WRITES = 200`; fail without commit. | Size/budget tests |
 | **ST7** | Server-only data unreachable: only 3.3 rows readable, none writable; every 2.1 collection has a denial test. | Rules matrix; name-coverage |
 | **ST8** | Room code maps to ≤ 1 game; only LOBBY/WRITING/PLAYING hold one (released FINISHED/ENDED/delete). | `create()` + in-txn read; `ALREADY_EXISTS` same lost race; ledger-first 8-attempt loop replays re-used key even when code moved; `deleteGame` deletes code only if `roomCodes/{code}.gameId` matches; `create.test.ts`, `room-code.test.ts` I30 |
-| **ST9** | After `deleteGame`, no command accepted; cascade ordered, idempotent, resumable; `done` leaves nothing referencing game (only `hosts/*/decks`, unexpired `claims`, other games' rows). | `delete.test.ts` I28-I35: stage-boundary faults, second run, commands during/after; same-key `createGame` after `done` new game |
+| **ST9** | After `deleteGame`, no command accepted; cascade ordered, idempotent, resumable; `done` leaves nothing referencing game (only `hosts/*/decks`, unexpired `claims`, other games' rows). | `delete.test.ts` I28-I39: stage-boundary faults, second run, commands during/after; saves stage leaves decks and unexpired claims; same-key `createGame` after `done` new game |
 | **ST10** | Outbox rows exactly for qualifying events of committed commands, no card text, self-contained (`roster`, `judgeId`, `paused`, `round?`, `waitingOn`), stable unique ids = doc id; `processedAt` on `identity` rows one writer (LLD 4). | Outbox test; sentinel scan |
 | **ST11** | Only operational scaffolding TTL'd, exactly seven groups of 2.1; nothing S5 protects expires. | Collection-group TTL listing test |
 | **ST12** | Scheduler fields (`reminderDueAt`, `waitingOn`, `episode`, `waitingSince`) written only in a `Game` returned by `decide`. | Code scan; reminder tests; Engine X8 |

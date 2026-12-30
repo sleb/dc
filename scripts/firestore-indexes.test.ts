@@ -67,6 +67,17 @@ test("V3 exactly one TTL fieldOverride per TTL group, set equality in both direc
   expect(ttlOnly(config.fieldOverrides).map((o) => o.collectionGroup).sort()).toEqual([...TTL_GROUPS].sort());
 });
 
+test("V4 firestore.indexes.json declares the claims.expiresAt TTL override", async () => {
+  const config = await readFile();
+  const claims = (config.fieldOverrides ?? []).find((o) => o.collectionGroup === "claims" && o.fieldPath === "expiresAt");
+  expect(claims).toEqual({
+    collectionGroup: "claims",
+    fieldPath: "expiresAt",
+    ttl: true,
+    indexes: [{ order: "ASCENDING", queryScope: "COLLECTION" }],
+  });
+});
+
 test("V3 every TTL fieldOverride is expiresAt with ttl true and one ASCENDING COLLECTION index", async () => {
   const config = await readFile();
   const expected = [...TTL_GROUPS].sort().map((collectionGroup) => ({
