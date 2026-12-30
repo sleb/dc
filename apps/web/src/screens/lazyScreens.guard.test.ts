@@ -61,3 +61,13 @@ describe("lazy bookmark controls (10.6 V9)", () => {
     expect('const x = lazy(() => import("../bookmarks/Bookmark").then((m) => ({ default: m.Bookmark })));').not.toContain('const Bookmark = lazy(() => import("../ui/Sheets")');
   });
 });
+
+describe("lazy writing explainer and empty note (10.6 ruling A)", () => {
+  test("Write.tsx loads WriteIntro lazily from Sheets and reads no explainer or empty-note copy directly", () => {
+    expect(write, "WriteIntro lazy import").toContain('const WriteIntro = lazy(() => import("../ui/Sheets").then((m) => ({ default: m.WriteIntro })));');
+    expect(write, "WriteIntro mounted behind Suspense").toContain("<Suspense fallback={null}><WriteIntro empty={written === 0} /></Suspense>");
+    expect(write, "Write.tsx still reads explainer or empty copy").not.toMatch(/write\.(?:redWhat|greenWhat|empty)/);
+    expect(sheets).toContain('export { WritingPrimer, WriteIntro } from "../screens/writingPrimer";');
+    expect('const x = {t("write.redWhat")};', "planted entry copy").toMatch(/write\.(?:redWhat|greenWhat|empty)/);
+  });
+});

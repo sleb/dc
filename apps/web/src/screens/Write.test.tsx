@@ -127,8 +127,8 @@ describe("Write", () => {
     expect(still[0]!.textContent).toBe("Still to go: 10 red");
     expect(still[0]!.hasAttribute("data-scene-subtitle")).toBe(true);
     expect(region.contains(still[0]!)).toBe(false);
-    expect(v.getByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".')).toBeDefined();
-    expect(v.getByText('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".')).toBeDefined();
+    expect(await v.findByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".')).toBeDefined();
+    expect(await v.findByText('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".')).toBeDefined();
     expect(v.getByLabelText("Red card 1")).toBeDefined();
     expect(v.queryByLabelText(/^Green/)).toBeNull();
     expect(v.getByRole("button", { name: "Add a card" })).toBeDefined();
@@ -572,8 +572,34 @@ describe("Writing primer (#150)", () => {
   });
   test("P2 the primer precedes the red list in DOM order", async () => {
     const v = await write(manualDraft().runtime);
+    await v.findByText("How a round works");
     const input = v.container.querySelector("input, textarea")!;
     expect(primer(v)!.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("P2b the two muted explainer lines follow the primer and precede the list; the empty note shows only while no card is written", async () => {
+    const v = await write(manualDraft().runtime);
+    const redWhat = await v.findByText('Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV".');
+    const greenWhat = v.getByText('Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".');
+    const empty = v.getByText("No cards yet. Add one below.");
+    expect(redWhat.tagName).toBe("P");
+    expect(greenWhat.tagName).toBe("P");
+    expect(redWhat.className).toContain("text-sm");
+    expect(redWhat.className).toContain("text-muted");
+    expect(greenWhat.className).toContain("text-sm");
+    expect(greenWhat.className).toContain("text-muted");
+    expect(empty.className).toContain("text-sm");
+    expect(empty.className).toContain("text-muted");
+    const input = v.container.querySelector("input, textarea")!;
+    const FOLLOWS = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(primer(v)!.compareDocumentPosition(redWhat) & FOLLOWS).toBeTruthy();
+    expect(redWhat.compareDocumentPosition(greenWhat) & FOLLOWS).toBeTruthy();
+    expect(greenWhat.compareDocumentPosition(empty) & FOLLOWS).toBeTruthy();
+    expect(empty.compareDocumentPosition(input) & FOLLOWS).toBeTruthy();
+    await type(v, "Red card 1", "My card");
+    expect(v.queryByText("No cards yet. Add one below.")).toBeNull();
+    await type(v, "Red card 1", "");
+    expect(v.getByText("No cards yet. Add one below.")).toBeDefined();
   });
   test("P3 the primer has no control or tab stop", async () => {
     const v = await write(manualDraft().runtime);

@@ -171,7 +171,7 @@ async function allText(dir: string): Promise<string> {
   return parts.join("\n");
 }
 
-const LAZY_MARKERS = ["A surprisingly aggressive pigeon", "How a round works", "Say something", "data-talk-picker", "data-result-more", "Saved: {text}", "data-bookmark", "/saves/"];
+const LAZY_MARKERS = ["A surprisingly aggressive pigeon", "How a round works", "Red cards are nouns you write", "No cards yet. Add one below.", "Say something", "data-talk-picker", "data-result-more", "Saved: {text}", "data-bookmark", "/saves/"];
 
 /** The V6/V7 guard over a built dist: every marker lives in a lazy chunk under 60 KB gzip and index.html does not reference it. */
 async function lazyMarkerProblems(out: string): Promise<string[]> {
