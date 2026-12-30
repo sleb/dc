@@ -30,6 +30,9 @@ function lldProblems(path: string, body: string): string[] {
   return [...problems, ...draftProblems(path, body)];
 }
 
+/** The HLD and tech-stack describe the whole design: their status line has no fixed form, but there is one. */
+const designProblems = (path: string, body: string): string[] => draftProblems(path, body);
+
 describe("planted", () => {
   const doc = (status: string) => `# T\n\n${status}\n\nScope.\n`;
   const found = (status: string) => lldProblems("a.md", doc(status));
@@ -54,9 +57,25 @@ describe("planted", () => {
     expect(found("Status: Built: a. Designed only: voting (M8); push.")).toEqual([expect.stringContaining("milestone")]);
   });
 
+  test("every Designed only part is checked, not just the first", () => {
+    expect(found("Status: Built: a. Designed only: b (M7). Designed only: c.")).toEqual([expect.stringContaining("milestone")]);
+  });
+
+  test("an unbuilt part written any other way fails", () => {
+    for (const rest of ["Designed only voting.", "designed only: voting.", "Designed Only: voting (M8).", "Not built: voting."]) {
+      expect(found(`Status: Built: a. ${rest}`)).toEqual([expect.stringContaining('only as "Designed only:"')]);
+    }
+  });
+
+  test("the HLD and tech-stack need their status line, in the plain form", () => {
+    expect(designProblems("h.md", doc('Status: the whole design; unbuilt is marked "Not built".'))).toEqual([]);
+    expect(designProblems("h.md", doc("No status."))).toHaveLength(1);
+    expect(designProblems("h.md", doc("**Status:** draft v0.3"))).toHaveLength(1);
+  });
+
   test("a draft version label fails", () => {
     expect(found("Status: Built: a, draft v0.1.")).toEqual([expect.stringContaining("draft v")]);
-    expect(draftProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
+    expect(designProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
   });
 });
 
@@ -68,7 +87,7 @@ describe("the real tree", () => {
     expect(llds.flatMap((path) => lldProblems(path, read(path)))).toEqual([]);
   });
 
-  test("the HLD and tech-stack carry no draft version label", () => {
-    expect(["docs/high-level-design.md", "docs/tech-stack.md"].flatMap((path) => draftProblems(path, read(path)))).toEqual([]);
+  test("the HLD and tech-stack have a status line with no draft version label", () => {
+    expect(["docs/high-level-design.md", "docs/tech-stack.md"].flatMap((path) => designProblems(path, read(path)))).toEqual([]);
   });
 });
