@@ -369,6 +369,29 @@ describe("V12 export surface", () => {
   });
 });
 
+// #262 M10 10.1 (LLD 8 section 5.1): Draft gains optional shared; absent still parses.
+describe("V10 Draft.shared", () => {
+  test("DraftSchema accepts absent or a string array, and rejects wrong types and extra keys", () => {
+    expect(contracts.DraftSchema.safeParse({ red: ["a"], green: [] }).success).toBe(true);
+    expect(contracts.DraftSchema.safeParse({ red: ["a"], green: [], shared: [] }).success).toBe(true);
+    expect(contracts.DraftSchema.safeParse({ red: ["a"], green: [], shared: ["saved"] }).success).toBe(true);
+    for (const shared of ["x", [1], null, {}]) {
+      expect([JSON.stringify(shared), contracts.DraftSchema.safeParse({ red: [], green: [], shared }).success]).toEqual([JSON.stringify(shared), false]);
+    }
+    expect(contracts.DraftSchema.safeParse({ red: [], green: [], shared: [], extra: 1 }).success).toBe(false);
+  });
+  test("strict and loose ViewDoc draft regions accept optional shared; absent still parses; wrong type fails both", () => {
+    const d = viewDocs["playerWithDraft"]!;
+    for (const schema of [ViewDocSchema, ViewDocLooseSchema]) {
+      expect(ok(schema, d)).toBe(true);
+      expect(ok(schema, setAt(d, ["draft"], { red: ["a"], green: [], shared: ["saved"] }))).toBe(true);
+      expect(ok(schema, setAt(d, ["draft"], { red: ["a"], green: [], shared: "x" }))).toBe(false);
+      expect(ok(schema, setAt(d, ["draft"], { red: ["a"], green: [], shared: [1] }))).toBe(false);
+    }
+    expect(ok(ViewDocSchema, setAt(d, ["draft"], { red: ["a"], green: [], extra: 1 }))).toBe(false);
+  });
+});
+
 describe("C5/C6 PublicSettings pack", () => {
   const live = (): [string, Json][] => Object.entries(gameViews).filter(([, v]) => v["kind"] === "live") as [string, Json][];
   test("C5 every live arm requires pack; the departed arm carries no settings", () => {
