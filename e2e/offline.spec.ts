@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Page, Request } from "@playwright/test";
 import { expect, onlyInProject, test } from "./support/fixtures";
 import { createGame, signInAsHost } from "./support/game";
 import { seedTable } from "./support/seed";
@@ -319,10 +319,10 @@ test("the precached shell paints the cached view offline, and reconnect enables 
     let readStatus: number | undefined;
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
-    let armed = true;
+    let held: Request | undefined;
     await hand.route(/\/documents:batchGet/, async (route) => {
-      if (!armed || !route.request().postData()?.includes("/views/")) return route.fallback();
-      armed = false;
+      if (held || !route.request().postData()?.includes("/views/")) return route.fallback();
+      held = route.request();
       const response = await route.fetch();
       readStatus = response.status();
       await released;
@@ -334,7 +334,8 @@ test("the precached shell paints the cached view offline, and reconnect enables 
     await last.getByRole("button", { name: /^Play "/ }).click();
     // The view really changed while the response was held.
     await expect(screen(hand, "judgingWait")).toBeVisible({ timeout: 30_000 });
-    const delivered = hand.waitForResponse(/\/documents:batchGet/);
+    // The held request's own response: another batchGet would not anchor the window below to the raced read.
+    const delivered = hand.waitForResponse((response) => response.request() === held);
     release();
     await delivered;
     // A commit would follow the response at once; this is the window in which it, and its console error, would show.
