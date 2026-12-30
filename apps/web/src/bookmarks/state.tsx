@@ -3,7 +3,7 @@
 import { cardKey, type GameViewLoose } from "@dc/contracts";
 import { useEffect } from "react";
 import { useGameSession, type GameSession, type Snap } from "../game/GameSession";
-import { codeOf, isClientOutdated } from "../lib/retryPolicy";
+import { backoffMs, codeOf, isClientOutdated } from "../lib/retryPolicy";
 import { createStore, useStore } from "../lib/store";
 import { blockApp, sessionStore } from "../session/sessionStore";
 import type { LazyKey } from "../i18n/lazyCopy";
@@ -59,7 +59,9 @@ export class SavesController {
   private offStore: (() => void) | undefined;
   private offAbort: (() => void) | undefined;
   private detach: (() => void) | undefined;
+  private retryCancel: (() => void) | undefined;
   private waiting = false;
+  private attempt = 0;
   private token = 0;
 
   constructor(private readonly session: GameSession) {}
@@ -107,7 +109,7 @@ export class SavesController {
       this.stopListening();
       return;
     }
-    if (this.detach || this.waiting) return;
+    if (this.detach || this.waiting || this.retryCancel) return;
     const token = ++this.token;
     this.waiting = true;
     void this.session.ownerUid().then((uid) => {
@@ -117,7 +119,7 @@ export class SavesController {
       this.detach = this.session.listen(
         savesPath(this.session.gameId, uid),
         (snap) => this.apply(snap),
-        () => this.store.set({ loaded: true }),
+        () => this.retry(),
       );
     });
   }
@@ -125,12 +127,30 @@ export class SavesController {
   private stopListening(): void {
     this.token++;
     this.waiting = false;
+    this.retryCancel?.();
+    this.retryCancel = undefined;
     this.detach?.();
     this.detach = undefined;
   }
 
   private apply(snap: Snap): void {
+    this.attempt = 0;
     this.store.set({ cards: snap.exists ? savedKeys(snap.data) : new Set(), loaded: true });
+  }
+
+  /** Detach a failed listener, keep the last state (not loaded/empty), and retry with backoff while still wanted. */
+  private retry(): void {
+    this.detach?.();
+    this.detach = undefined;
+    this.waiting = false;
+    if (!this.wants()) return;
+    const token = this.token;
+    const delay = backoffMs(this.attempt++);
+    this.retryCancel = this.session.after(delay, () => {
+      this.retryCancel = undefined;
+      if (token !== this.token || !this.wants()) return;
+      this.reconcile();
+    });
   }
 
   /** Sends one `saveCard` for the card's current authoritative state; pressed state changes only on a saves snapshot. */

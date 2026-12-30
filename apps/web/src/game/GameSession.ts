@@ -167,6 +167,21 @@ export class GameSession {
     return this.deps.saveCard(this.appName, request);
   }
 
+  /** A timer on this session's injected clock; cancelled by the returned function or on dispose. */
+  after(ms: number, cb: () => void): () => void {
+    if (this.signal.aborted) return () => {};
+    const cancelTimer = this.deps.after(ms, cb);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      cancelTimer();
+      this.signal.removeEventListener("abort", close);
+    };
+    this.signal.addEventListener("abort", close, { once: true });
+    return close;
+  }
+
   /** A command response (section 4.2), with the same side effects as a snapshot. A no-op once disposed. */
   applyCommandResult(r: { view: GameViewLoose; version: number }): void {
     if (this.signal.aborted) return;
