@@ -463,7 +463,7 @@ Twenty policies in `ops/alerts/`, on `dc-owner` email channel. Shapes: metric th
 
 ## 10. Production readiness checks (rolled up)
 
-CI-checked where marked: P5/P21 lint; P6/P7 bundle + `exports.json`; P9-P11 suites incl. `test:web`; P12 `defineCallable` (lint, LLD 5 registry tests); P13 secret scan; WC16 web size (`check-web-size.ts`); P15-P18 workflow (`scripts/ci-policy.test.ts`); P19 log sentinels (`ping`, rejected call, full game). Manual at project creation, re-verified by walkthrough: P1, P3, P4, P20, section 2 table (Identity Platform, seven TTL groups incl. `claims`, FCM APIs).
+CI-checked where marked: P5/P21 lint; P6/P7 bundle + `exports.json`; P9-P11 suites incl. `test:web`; P12 `defineCallable` (lint, LLD 5 registry tests); P13 secret scan; WC16 web size (`check-web-size.ts`); P15-P18 workflow (`scripts/ci-policy.test.ts`); P19 log sentinels (`ping`, rejected call, full game). Manual at project creation, re-verified by walkthrough: P1, P3, P4, P20, section 2, the table and the blocks under it (Identity Platform, seven TTL groups incl. `claims`, FCM APIs).
 
 Release deep privacy run (not CI): M9 step 9.5 runs `FC_SEED=<recorded> FC_NUM_RUNS=2000 bun run test:privacy` on release commit before tag, recording seed/count; failure blocks tag. Not built (M9): no release has run it.
 
@@ -531,7 +531,7 @@ The steps name staging; production is not built (M9). They are unproven as a who
 5. **Preview channel email-link sign-in.** Open: preview hosts as authorized domains are unverified (section 2.1).
 6. **Runtime service account and roles.** Resolved (#9): the dedicated `fn-runtime` and its role list; section 2, "IAM", checked by V8.
 7. **Reminder sweep schedule.** Resolved: hourly; LLD 6 section 5.2, and the "Sweep missed" alert in section 9 assumes it.
-8. **TTL.** Resolved (#15): `firestore.indexes.json` enables it, no `gcloud` fallback; section 2 (Firestore row) and LLD 3 section 2.6.
+8. **TTL.** Resolved (#15): `firestore.indexes.json` enables it, no `gcloud` fallback; section 2 ("Firestore") and LLD 3 section 2.6.
 9. **Dynamic Links.** Resolved: not used, email-link sign-in is the SDK flow; LLD 4 section 3.1.
 10. **Wrapper path and name.** Resolved: `defineCallable` in `functions/src/api/callable.ts`; LLD 5 section 4.2 and P12.
 11. **Logger field and event set.** Resolved: section 9 is the superset of the LLD 3–6 events.
