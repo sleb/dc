@@ -322,6 +322,8 @@ The Admin SDK bypasses rules and is not a rules-test principal. Cells list the *
 
 ### 5.1 Store interface
 
+One `runCommand` replaces HLD 3.5's `load` and `commit(expectedVersion)`: a transaction cannot span two separate calls.
+
 ```ts
 export interface CommandInput {
   gameId: GameId;
@@ -417,14 +419,14 @@ runCommand(db, d, i):
 ### 5.4 Idempotency and staleness placement
 
 - **Ledger first.** Idem doc checked right after aggregate read, before `decide`: retry of a succeeded command succeeds even if `expectedVersion` stale, before `STALE` guard (E4 beats guard 3 of LLD 1 5.3).
-- **Replay result.** `replay()` returns `{kind:"accepted", replay:true, version: idem.version, view: viewFor(prev, actor), draftSeq: idem.draftSeq, meta: idem.meta}`: original `version`, caller's **current** view (original not stored: up to 64 KiB, stale). On replay `result.version` may be below `result.view.version` (LLD 5 documents; open question 10).
+- **Replay result.** `replay()` returns `{kind:"accepted", replay:true, version: idem.version, view: viewFor(prev, actor), draftSeq: idem.draftSeq, meta: idem.meta}`: original `version`, caller's **current** view (original not stored: up to 64 KiB, stale). On replay `result.version` may be below `result.view.version` (LLD 5 section 6 documents; LLD 7 orders by `view.version`).
 - **Accepted only.** Rejections write nothing, not recorded; retry may succeed later.
 - **`STALE` lives in Engine** (LLD 1 5.3 step 3, compares `expectedVersion` with `round.changedAtVersion`); Store never interprets `expectedVersion`.
 - **Same-key concurrency.** Concurrent same-key requests serialize on aggregate lock; second replays committed ledger.
 
 ### 5.5 Retries and purity
 
-- Admin-SDK transactions are **pessimistic**: `getAll` locks aggregate, so concurrent commands queue. HLD S1 compare-and-set = lock + SDK retry on `ABORTED`, `maxAttempts: 8`, exponential backoff; callback reruns from top on fresh reads. Version assertion + `create()` on `events/{version}` make lost updates impossible even if locking changes (ST4).
+- Admin-SDK transactions are **pessimistic**: `getAll` locks aggregate, so concurrent commands queue. HLD S1 compare-and-set = lock + SDK retry on `ABORTED`, `maxAttempts: 8`, exponential backoff; callback reruns from top on fresh reads. Version assertion + `create()` on `events/{version}` make lost updates impossible even if locking changes (ST4). The lock is held for the whole callback (tens of ms), fine for at most 10 actors per game; if `command` grows heavier, hold time grows with it, and LLD 2 section 10's 5 ms fan-out budget is the control.
 - **Callback re-executable (ST2).** Only Firestore reads/buffered writes via `tx`, `d.clock()`, `d.newSeed()`, `d.mintId()` (fresh per attempt; committing attempt's values committed; its seed stored in event except `finishWriting`/`writeIn`, LLD 1 section 10), and pure functions. No Auth, FCM, Identity, `fetch`, `Math.random`, log counters; mutates only `attempts`/`loadedVersion` (5.9). `extraWrites` pure too (Identity mints `playerId`/secret/hash **before** `runCommand`).
 - `command.done` carries `attempts`; `attempts > 1` feeds `dc_txn_retry_total` (LLD 0).
 
@@ -438,6 +440,7 @@ runCommand(db, d, i):
 - Draft/view regions of `views/{uid}` are disjoint `mergeFields`, so another's `finishWriting` never wipes your draft and a draft save never touches `version`/`view` (LLD 2 8.4). The drafts doc and draft region carry the player's `shared` list (up to `SHARE_CAP`, omitted when empty); an absent `shared` preserves the stored list, `shared: []` clears it, and `finishWriting` clears both regions and pools the shared cards.
 - `finishWriting`/eviction return `draftChanges: [{playerId, draft: null}]`; Store deletes drafts doc, sets `draft: null`. For `finishWriting` actor, `draftSeq` = absolute `seq+1` (draft read); every other clear, incl. self-`leave`/`removePlayer` eviction, uses `FieldValue.increment(1)` because step 1 didn't read that draft and absolute would lower `draftSeq`. No extra read; fan-out `clearDraft` merges into one write (5.2a).
 - **Stale views on draft-only command (K-F).** If `store.viewsRev !== PROJECTOR_REV` (behind after deploy, or ahead after non-conforming rollback: fail safe) when a user command commits with `aggregateChanged: false`, Store rebuilds every view (`fanOut(null, prev, {now, storedRev})`), sets `store.viewsRev`/`store.updatedAt` without bumping `version`; rebuilt docs carry same `version` and running envelope `viewsRev`. Behind wins on `(version, viewsRev)`. Ahead only from rollback without higher `PROJECTOR_REV`; rebuild writes lower constant, clients discard at same version. Only no-op system `markReminded` skips (zero-write; next user command or `rebuildViews` refreshes). `rebuildViews` (6.5) is second caller.
+- No `getDraft` callable: the draft region of `views/{uid}` is Store-owned (LLD 2 section 8.4) and `drafts/{pid}` stays server-only.
 - Ledger written for draft-only saves too, so delayed retry of older save can't overwrite newer text. Reordering in-flight saves is client's concern (LLD 7 serializes).
 
 ### 5.7 Write-count budget
@@ -513,6 +516,8 @@ export async function createGame(db, d, i: { hostId: Uid; hostName: string; sett
 ```
 
 - In-txn `roomCodes/{code}` read + `create()` guarantees one live game per code (ST8) under race; 8 attempts at (live games/160,000); metric `dc_roomcode_collision_total`. FINISHED/ENDED/`deleteGame` delete the code in their own commits (5.2, 6.4); `Game.roomCode` keeps old string; `findByRoomCode(code)` is one `get` returning `gameId` only for games still holding it (LOBBY/WRITING/PLAYING); rate limiting is Identity's (A4).
+- **Ids.** The Store draws `gameId` (auto-id), room code and host `playerId` and passes them to the Engine (LLD 1 section 3.1). `Deps.newGameId?()` may supply the aggregate id for the emulator harness only (the fixture script); the production callable draws the auto-id and the client supplies no `gameId`. `createGame` takes `hostId` from the authenticated host principal and a client `idemKey`.
+- **Host game list.** `listGamesByHost` exists because a returning host has no other way to find their games.
 - **Implementation.** `store/create.ts` (`planCreate`, `executeCreate`): ledger hit replays before code judgement; present code throws plain `CodeTaken`; else `decide` + six writes. Seeds drawn pre-txn: one derives code (`roomCodeFromSeed`, rejection sampling, `RoomCodeSchema`) and host `p_`+8 (`playerIdFromSeed`, domain-separated hash); other seeds `decide`; `now` in callback (ST2). Outer loop 8; `roomcode.collision` logs losses; `ALREADY_EXISTS` on this code also loss; inner `runTransaction` (`maxAttempts: 8`) absorbs contention; outer loop/harness counts collisions only. Ledger `CreateLedgerDoc`; Store writes only `hosts/{uid}/idem/{hash}` (parent is Identity's); views via `planViews` (`storedRev: 0`). `findByRoomCode` validates `RoomCodeSchema` (malformed → `null` before read), one `get`, returns `{gameId, createdAt}`, no time window (72 h rule is Identity's, LLD 4 §8.1); consumed by `identity/join.ts` (`joinGame`, `lobbyInfo`). Callables in `identity/host.ts`; `listGamesByHost` uses `gamesByHost` with `{createdAt, gameId}` cursor (`__name__ DESC`, `store/list.ts`). Harness ops: `createGame`, `findByRoomCode`.
 
 ### 6.2 `join` and Identity (who does what)
@@ -537,7 +542,7 @@ Decision: **one documented exception to S3.** Removed card text must leave world
 2. After accept, each doc rewritten by `redact(doc, cardId)`: matching `green.text` or `plays[k].text`/`plays[k].pitch` become `null`, `redacted: true`; nothing else changes.
 3. Only `redact` may update a round doc (ST13); creation elsewhere uses `create()`.
 
-Unshown card can't be named, so no round doc touched; refused removal writes nothing. Visible card ids are LLD 2's concern.
+No Engine change was needed (`roundsContaining` reads `prev.history`); `remove-card.test.ts` and planner P5 prove it. Unshown card can't be named, so no round doc touched; refused removal writes nothing. Visible card ids are LLD 2's concern.
 
 ### 6.4 `deleteGame` cascade (S5)
 
@@ -739,15 +744,27 @@ Typical 600-command game: ~6,000 writes, ~1,200 command reads, ~4,000 listener r
 
 ## Open questions / conflicts
 
-2. **Composite `(phase, paused, reminderDueAt)`.** Unneeded: single-field `reminderDueAt` index exact (7).
-3. **HLD T1.** Resolved: `markReminded` via `runCommand`; reword T1 ("no game logic, writes only through `markReminded`"; needs HLD/LLD 6 sign-off).
-4. **HLD 3.5 interface.** Resolved (#33, #34, #35): `runCommand` (section 5), `createGame` and `findByRoomCode` (section 6.1), `rebuildViews` (section 6.5), `listWaitingOn` (section 7); LLD 5 exposes the host game list (`listGamesByHost`).
-10. **Replay returns current view.** `result.version` may be < `result.view.version`; LLD 5 documents, LLD 7 orders by `view.version`.
-11. **Backups outlive `deleteGame`.** ≤ 14 days; accepted; decide delete UI wording.
-14. **Draft region Store-owned (LLD 2 8.4).** Optional `getDraft` if LLD 5 prefers.
-20. **`deleteGame` replay.** `rejected NOT_FOUND`, never `replay: true` (6.4); LLD 5 treats success.
-
-Resolved decisions (behavior in body): collections match tech-stack (#32, C3); reminder outbox row accepted by LLD 6 (7); TTL from 2.1/section 4 (#15 decision #5); `viewsRev` = `store.viewsRev` (here authoritative); joins 50/votes 1500 (C-CAPS; size guard backstop); no event gaps (9); `createGame` inputs resolved (#37 harness only; `Deps.newGameId?()` fixtures only, production auto-id); rounds world-readable with spectators off (3.2); pessimistic lock fine for ≤ 10 actors; `removeCard` reach resolved (U3; 6.3/5.7); E8 omits `seed`/`actorPlayerId`, `ctx.mintId`; C-SEATS cascade union (6.4; pre-cascade window LLD 4's); outbox row context, LLD 4 owns `processedAt` on identity, LLD 6 `notifDoneAt`; round-2 decisions K-B/C/E/F/R2/R4 implemented above.
+1. **Additions to the collection list.** Resolved (#32): section 2.1 and tech-stack section 5 match, checked by C3.
+2. **Composite `(phase, paused, reminderDueAt)`.** Resolved: not needed, the single-field `reminderDueAt` index is exact; section 7.
+3. **HLD T1.** Resolved: the Engine's `markReminded` via `runCommand`; HLD T1 and section 7.
+4. **HLD 3.5 interface.** Resolved (#33, #34, #35): replaced; sections 5.1, 6.1, 6.5 and 7, and LLD 5 `listGamesByHost`.
+5. **Reminder as an outbox row.** Resolved: accepted, written in the `markReminded` transaction; section 7 and LLD 6 section 5.
+6. **TTL configuration.** Resolved (#15): `fieldOverrides` in the indexes file; sections 2.6 and 4.
+7. **`viewsRev` placement.** Resolved: `store.viewsRev`; section 2.2.
+8. **Engine caps to bound the aggregate.** Resolved: 50 joins and 1500 votes; section 2.5 and LLD 1 section 7.1.
+9. **Event ids have gaps.** Resolved: no gaps; section 9 and LLD 1 section 4.1.
+10. **Replay returns the current view.** Resolved: section 5.4; LLD 5 section 6 and LLD 7 section 4.2.
+11. **Backups outlive `deleteGame`.** Open: accepted for up to 14 days (section 12); the delete UI wording is undecided (M9).
+12. **`createGame` inputs.** Resolved (#37): section 6.1.
+13. **World-readable rounds with spectators off.** Resolved: accepted for v1; section 3.2.
+14. **Draft region is Store-owned.** Resolved: no `getDraft` callable; section 5.6.
+15. **Pessimistic locking and throughput.** Resolved: fine at this size; section 5.5.
+16. **`removeCard` reach.** Resolved: only shown cards, and not below the playability minimums; section 6.3 and LLD 1 section 8.6.
+17. **Event log and E8.** Resolved: `seed` and `actorPlayerId` omitted where they reveal authorship; section 9.
+18. **LOBBY leavers and orphan Auth users.** Resolved: the cascade purges the union of both seat lists; section 6.4.
+19. **Outbox context and consumers.** Resolved: the row is self-contained; section 8.
+20. **`deleteGame` replay.** Resolved: `NOT_FOUND`, which the client treats as success; section 6.4 and LLD 5 section 3.1.
+21. **Round-2 review fixes.** Resolved: sections 2.1, 5.2a, 5.6, 6.4 and 7.
 
 ## Interfaces to other LLDs
 

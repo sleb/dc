@@ -38,7 +38,7 @@ packages/engine/
 
 - Lint/type (LLD 0 P5): no `firebase*`, `node:*`, `bun*`, `process`, `crypto`, `Date.now()`, `new Date()`, `Math.random()`, `setTimeout` in `src`; `Intl`, `String.prototype.normalize` allowed.
 - Deps: `@dc/contracts` only (command/error types, `TEXT_LIMITS`; envelope validated there, no `zod`). Engine re-validates semantic ranges for safety (X1).
-- Type ownership: `Command`, `ErrorCode`, payload shapes from `@dc/contracts` (LLD 5 zod; this LLD fixes fields). Domain types Engine-owned, never imported by `apps/web` (LLD 0 P5, open question 5 there).
+- Type ownership: `Command`, `ErrorCode`, payload shapes from `@dc/contracts` (LLD 5 zod; this LLD fixes fields). Domain types Engine-owned, never imported by `apps/web` (LLD 0 P5).
 
 ### 2.1 Public exports
 
@@ -74,6 +74,7 @@ interface Card { kind: CardKind; text: string }
 ```
 
 - **PlayerId**: `p_` + 8 base-36 (`[a-z0-9]{8}`), app-minted for `join` (seat uid/token need it first, 6); host PlayerId supplied in `createGame`.
+- **Seat uid**: `seat:{gameId}:{playerId}` (LLD 4 section 2.1). `createGame` takes `gameId`, `roomCode` and `hostPlayerId` from the app (LLD 3 section 6.1).
 - **CardId**: `c_` + 10 base-36 (`[a-z0-9]{10}`) from `ctx.mintId()` (CSPRNG, 5.2). Collision with `cards`: retry up to 16 then `EngineInvariantError` (`mintCardId(ctx,cards)`, `rules/cards.ts`; malformed id throws at once; caller registers each before next mint). Never from replayable `rng`. Non-sequential; `finishWriting` reshuffles pools and rebuilds `Game.cards` in sorted-key order so batches cannot leak authorship (E8, test-pinned).
 - **SubmissionId = CardId of played card.** Opaque, uncorrelated with owners. Votes/`pickWinner` carry `(round,cardId)`; round implicit for current round.
 - Text lives once in `Game.cards`; zones hold ids. E5 is a set check; text stays out of events.
@@ -176,7 +177,7 @@ type GameDrafts = Readonly<Record<PlayerId, Draft>>;
 
 | Engine concept | Stored in | Notes |
 |---|---|---|
-| `Game` (3.2) | `games/{gameId}` | Includes `cards`, `history` (id-only summaries), `votes`. Worst case 10 players, 180 written cards, ~90 rounds: well under 1 MiB. Votes capped `MAX_VOTES`. |
+| `Game` (3.2) | `games/{gameId}` | Includes `cards`, `history` (id-only summaries), `votes`. Worst case 10 players, 180 written cards, ~90 rounds: well under 1 MiB. Votes capped `MAX_VOTES`, and `players[]` by `MAX_TOTAL_JOINS`, so both stay on the aggregate. |
 | `Draft` per player | `games/{gameId}/drafts/{playerId}` | Engine never holds drafts in `Game`; app reads actor's draft doc in transaction, passes `ctx.drafts`. `Draft.shared?` (up to `SHARE_CAP`; omitted when empty) is the player's optional shared-card list from the deck library (LLD 8 5.1). |
 | `RoundRecord` | `games/{gameId}/rounds/{n}` | Returned in `Accepted.roundRecords` by `pickWinner` only; never edited (S3). |
 | Domain events | `games/{gameId}/events/{version}` | One doc per `aggregateChanged:true` accepted command (versions contiguous; `events` may be `[]` for `markReminded`, count-only `saveDraft`, `setTableTalk`). `{version,at,commandType,events[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`writeIn` (C-EV, E8). `writeIn` records `commandType:"confirmSubmission"` (K-A). |
@@ -273,7 +274,7 @@ Rejections never reveal hidden state (HLD 4.3): `pickWinner` unknown/not-in-roun
 ```ts
 type ErrorCode = /* HLD 4.3 */ "NOT_AUTHORIZED" | "WRONG_PHASE" | "STALE" | "NOT_IN_HAND" | "ALREADY_SUBMITTED"
   | "ROOM_FULL" | "NAME_TAKEN" | "CONTENT_REJECTED" | "PAUSED" | "RATE_LIMITED" | "NOT_FOUND"
-  /* PROPOSED additions, open question 1 */ | "NOT_PLAYABLE" | "INVALID_ARGUMENT" | "VARIANT_UNAVAILABLE";
+  /* added here; LLD 5 section 2.3 */ | "NOT_PLAYABLE" | "INVALID_ARGUMENT" | "VARIANT_UNAVAILABLE";
 interface Rejection { code: ErrorCode; detail?: string }   // short fixed enum, never hidden state
 ```
 Engine `Rejection` != wire `Rejection` in `@dc/contracts` (adds `ok`,`version`,`sv`,`retryAfterMs`; LLD 5 maps). `ErrorCode` and `DETAIL_BY_CODE` are contracts'; `reject(code,detail?)` in `errors.ts` types detail per code (`tsc` enforces). `RATE_LIMITED` never produced.
@@ -462,7 +463,7 @@ Ordered; steps may emit events; deterministic in `rng`. `settle.ts` slots `1`,`2
 2. Build `RoundRecord`/`RoundSummary`, append `history`, emit `roundRecords`; `plays`/`playsDetail` in `revealOrder` (owner public now); `absent`=roster−judge−`round.played` (not `submissions`; host-removed play author not absent); `resolvedAt=now`; pitch only in `playsDetail`.
 3. Submitted cards -> `redDiscard` (write-ins circulate normally); no write-in marker in `RoundRecord`/`RoundSummary`/`history` (K-A).
 4. `topUp`: every active drawn to 7 in `joinOrder` (8.4); repairs `removeCard`-lowered hands (E6).
-5. `winner.scorePile.length>=target`: `phase=FINISHED`, `winnerId`, `round=null`, `paused=false`, clear all `talk`, events `WinnerPicked`,`GameFinished{winnerId}`; stop. Else `round=null` + `openRound` (clears talk). Events `WinnerPicked{round,judgeId,winnerId,winnerCardId}`, then `RoundOpened`.
+5. `winner.scorePile.length>=target`: `phase=FINISHED`, `winnerId`, `round=null`, `paused=false`, clear all `talk`, events `WinnerPicked`,`GameFinished{winnerId}`; stop. Else `round=null` + `openRound` (clears talk, in the same `pickWinner` commit: it does not persist through a result toast). Events `WinnerPicked{round,judgeId,winnerId,winnerCardId}`, then `RoundOpened`.
 
 `pickWinner` rng order: top-up reshuffle (only if red deck dry), then boundary activation deal; next judge from cursor draws nothing. Ties impossible (one winner/round; gameplay.md tie sentence vacuous, open question 8).
 
@@ -507,7 +508,7 @@ redraw(p): redDiscard.push(...p.hand); p.hand = []; draw(7, p.hand)
 
 ### 8.6 `removeCard` preconditions and special cases
 
-**Shown to table (user decision U3).** Removable only if shown: current `greenCardId`, current `revealOrder` card (JUDGING), or card in any `history` summary (played red or resolved-round green wherever now: discard/hand/pile). Else (deck, never-played hand, unrevealed SUBMITTING, unshown/pooled) `NOT_FOUND` no detail == unknown id; possible only after play begun. `shownToTable(g,id)` (selector, never exposed): in registry AND (current green OR `revealOrder` OR any `history` summary); card in unrevealed SUBMITTING play not shown even if in history (hidden info). Minimum guard kept; escape `endGame` (open question 11). **Conservative:** guard counts `seated` incl. writing late joiner, but owed `writeTarget` cards absent from registry; in X7 window (e.g. fifth joining four at exact minimums, 9.4) every `removeCard` `NOT_PLAYABLE` `below_minimum` until joiner finishes, even green when only red short; `checkPlayable` counts owed, guard does not; accepted; oracle `modelBlock` mirrors handler.
+**Shown to table (user decision U3).** Removable only if shown: current `greenCardId`, current `revealOrder` card (JUDGING), or card in any `history` summary (played red or resolved-round green wherever now: discard/hand/pile). Else (deck, never-played hand, unrevealed SUBMITTING, unshown/pooled) `NOT_FOUND` no detail == unknown id; possible only after play begun. `shownToTable(g,id)` (selector, never exposed): in registry AND (current green OR `revealOrder` OR any `history` summary); card in unrevealed SUBMITTING play not shown even if in history (hidden info). A host-visible pool listing was rejected: it would show upcoming hands, breaking V2 for a host who plays. Minimum guard kept; escape `endGame` (open question 11). **Conservative:** guard counts `seated` incl. writing late joiner, but owed `writeTarget` cards absent from registry; in X7 window (e.g. fifth joining four at exact minimums, 9.4) every `removeCard` `NOT_PLAYABLE` `below_minimum` until joiner finishes, even green when only red short; `checkPlayable` counts owed, guard does not; accepted; oracle `modelBlock` mirrors handler.
 
 By zone: deck/discard deleted; hand deleted (shrinks, topped up next resolve); score pile deleted (score drops); `round.submissions`: only card already in `revealOrder` (JUDGING), remove from `submissions`/`revealOrder`, void if none remain (settle slot 4; paused keeps JUDGING empty reveal until recovery, 8.2), owner not asked replay; `round.played` untouched (public `submittedBy` keeps author, reveal loses card). As `greenCardId`: replace with next `greenDeck` card (`NOT_PLAYABLE` `no_replacement` if empty), bump `changedAtVersion`. Minimum guard uses post-removal `totals` as 9.1 (all registry cards of kind, any zone incl. piles/hands/discards/current round) vs `meetsMinimums` (9.2). Bump `round.changedAtVersion` when a round zone touched (revealed submission/current green; hand/pile/pool not). Guard 9: `NOT_FOUND` (unshown/unknown, no detail), `NOT_PLAYABLE` `below_minimum` (post-removal totals at seated count; not LOBBY/no target), `NOT_PLAYABLE` `no_replacement`. Not round command. Events `CardRemoved{cardId,kind}`, then settle (`RoundVoided`,`RoundOpened`). `history`/`RoundSummary` ids/votes unchanged (LLD 2 tolerates missing). **Known limitation (M2/M4 revisit):** recycled history card now in unrevealed SUBMITTING play answers `NOT_FOUND`; same id elsewhere accepted/`NOT_PLAYABLE` -> host learns it is played (never by whom); accepted v1.
 
@@ -517,7 +518,7 @@ Order: shuffle `redDeck`, `greenDeck` with `rng`; deal 7 to each `ready` by `joi
 
 ### 8.8 Scoring, target, awards
 
-- `target = settings.targetOverride ?? defaultTarget(N)`; `defaultTarget(n)` = 8 for n<=4, 7 for 5, 6 for 6, 5 for 7, 4 for n>=8. Frozen at `startGame`; later joins don't change (open question 10).
+- `target = settings.targetOverride ?? defaultTarget(N)`; `defaultTarget(n)` = 8 for n<=4, 7 for 5, 6 for 6, 5 for 7, 4 for n>=8. Frozen at `startGame`; later joins raise `N`, not the target, and recomputing mid-game was rejected (open question 10).
 - Override range 2..10 (pack 119 family green cover `G_min=N×T<=100`; target bounds record length; HLD example tops at 8).
 - Winner first `scorePile.length >= target`, checked at resolution only (`removeCard` only lowers).
 - Awards (gameplay.md "People's choice") via `awards(game)` selector; nothing stored:
@@ -598,7 +599,7 @@ Removals (E17): hands return red deck, green piles green deck -> totals unchange
 
 ### 9.5 Cards still to write
 
-`cardsStillToWrite(game,playerId)=writeTarget-writeProgress` (never negative). Selector; Projector surfaces it (LLD 0 open question 5: client doesn't recompute). `saveDraft` sets `writeProgress` to saved counts; `finishWriting` to `writeTarget`. Full saved draft `{0,0}` while `writing`: saving != finishing; only `finishWriting` flips `ready` (LLD 2 4.2,5.2). Projector shows `cardsLeft` only while `status=="writing"` with `writeTarget`; null LOBBY/`ready`/`active`.
+`cardsStillToWrite(game,playerId)=writeTarget-writeProgress` (never negative). Selector; Projector surfaces it (LLD 0 section 3: client doesn't recompute). `saveDraft` sets `writeProgress` to saved counts; `finishWriting` to `writeTarget`. Full saved draft `{0,0}` while `writing`: saving != finishing; only `finishWriting` flips `ready` (LLD 2 4.2,5.2). Projector shows `cardsLeft` only while `status=="writing"` with `writeTarget`; null LOBBY/`ready`/`active`.
 
 ## 10. Idempotency and concurrency boundary
 
@@ -711,7 +712,7 @@ votesFor(g, round, cardId): number
 
 Engine doesn't decide visibility (LLD 2); guarantees no authorship in `Game` (E8) and `RoundRecord` as sole resolved-text source. `pauseReason` (via `./selectors`, `src/index.test.ts`) gives counts behind `paused` (Projector base reads for view `pause`). `settings.pack` carried by Projector base. `selectors.ts`/`rules/awards.ts` hold them; all exported. Every selector total (unknown card `""`, unknown player `[]`/`null`/0) and returns copies. `effectiveTarget = target ?? settings.targetOverride ?? defaultTarget(seated)`. `waitingOn` is settled field (4.2). `expectedSubmitters` = active roster minus judge; `submittedBy` confirm order. `revealList` `[]` unless JUDGING. `ownSubmission` only viewer-keyed read. `submissionOwner`/`shownToTable` server-only (E9 pairing hidden until `WinnerPicked`; `removeCard` prerequisite). `awards` null variant off; on no votes `{peoplesChoice:[],podium:[]}`; People's Choice co-winners seat order; podium top 3 votes/round/`history` order, rank by position (8.8). `votesFor`/`awards` fixture-proven only (no `castVote` before M8; open question 8 tie-breaks this LLD's). M2 uses these.
 
-Write-in rule (K-A): `Player.powerUsage`/`Submission.writeIn` server-only; Projector exposes `powerUsage` (and "you used your write-in") only in owner's view, never others/spectators/reveal/history/round docs/feed.
+Write-in rule (K-A): `Player.powerUsage`/`Submission.writeIn` server-only; Projector exposes `powerUsage` (and "you used your write-in") only in owner's view, never others/spectators/reveal/history/round docs/feed. The residual risk is guessing from familiar text.
 
 ## 15. Invariant-to-test matrix
 
@@ -727,6 +728,8 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 - Global: `checkConservation` (E5), `checkHands` (E6), `checkGreenSufficiency` (E7), `checkNoAuthorship` (E8), `checkRound` (E9–E14), `checkVariants` (E16), `checkMembership` (E17/E18), `checkVersion` (E3), `checkSerializable` (X2).
 
 ### 15.2 Matrix
+
+Settled behaviours pinned by name: late joiners at recovery, void judge rotation and judge eviction while paused by `test/stalls.test.ts`; event versions by `test/events.test.ts` (the Engine half; stored documents are LLD 3's); `Round.played` by `privacy-test/oq20.test.ts`; table talk by `test/table-talk.test.ts`, contracts `talk.test.ts`, privacy RD9 and the functions integration suite.
 
 | Invariant | Unit tests (examples) | Property tests (fast-check) |
 |---|---|---|
@@ -783,27 +786,27 @@ Extra scripted unit scenarios: 3-player win; stalled judge/void; exhausted-deck 
 
 ## Open questions / conflicts
 
-1. **Error taxonomy gaps.** HLD 4.3 lacks `NOT_PLAYABLE`, `INVALID_ARGUMENT`, `VARIANT_UNAVAILABLE`; proposed 5.3 with detail enums. Alternative fold into `WRONG_PHASE` hides reasons; LLD 5 adds to `@dc/contracts` or vetoes.
-2. **Scheduler writes aggregate (resolved, LLD 3 7/LLD 6):** `markReminded` system command (7.4); EventDoc `events:[]` + one `Reminder` outbox row; `Actor` `system`.
-3. **E18 vs pause deadlock (resolved):** recovery activates ready immediately (settle step 3); cards received, sit out in-flight round. Proven `test/stalls.test.ts`.
-4. **E15 vs final voting (resolved):** `castVote`+`deleteGame` accepted in FINISHED.
-5. **Notification triggers from HLD 3.8 (resolved, U1):** 11.1 adds `WritingStarted`, `JudgeChanged` (new judge; old judge when `passed` in SUBMITTING owes card; LLD 6 3.2), un-pause; WRITING episode reminders cover WRITING/SUBMITTING/JUDGING; late-joiner activation via next `RoundOpened`.
-6. **`greenDiscard` dead:** HLD lists it; gameplay.md gives green no discard path. Kept empty; remove if HLD allows.
-7. **Void + judge rotation (resolved):** reassigned judge kept after void via `judgeReassigned` + explicit judge in `voidRound` (8.3); gameplay.md "Stalled judge"; proven `test/stalls.test.ts`.
-8. **gameplay.md silences filled here:** People's Choice co-winners; podium tie-break votes/round/play order; one replaceable vote per voter/round; votes any resolved round; judge may vote; tie-after-round moot.
-9. **Aggregate size/votes (resolved):** `MAX_VOTES=1500` (`vote_cap`), `MAX_TOTAL_JOINS=50` (`join_cap`, monotonic `totalJoins`) bound `votes[]`/`players[]`; subcollection optional if cap low.
-10. **Target/N after start:** default target frozen at `startGame`; late joiners raise N not T; mid-game recompute rejected.
-11. **Wordlist content/policy:** mechanism resolved (placeholder fake tokens; content M8); actual terms/hard-list-off/language scope need content decision. `removeCard` minimums guard (8.6) blocks offensive card at exact `R_min`/`G_min`; escape `endGame`; decided U3 (guard kept, shown cards only).
-12. **`writeProgress`/`drafts[]` (resolved 4.1):** counts mirrored, text in draft docs, `saveDraft` bumps aggregate only on count change; LLD 3 accepts `draftChanges` + `aggregateChanged:false`.
-13. **`updateSettings` phase:** `profanity` only allowed WRITING/PLAYING.
-14. **Name uniqueness:** departed names freed (unique among seated).
-15. **Id/uid conventions:** app mints `PlayerId`; seat uid `seat:{gameId}:{playerId}`; `createGame` takes `gameId`/`roomCode`/`hostPlayerId`; LLD 4/3 confirm.
-16. **Event docs/versions (decided):** `aggregateChanged:true` writes `events/{version}` (possibly `events:[]`), contiguous, no gaps (LLD 3 2.3/5.5); Engine half proven (`test/events.test.ts`), stored doc/omission LLD 3; `finishWriting`/`writeIn` omit `seed`/`actorPlayerId`.
-17. **Leaver score pile (declared, U2):** returns to green deck; points leave with player (8.5 step 2).
-18. **Write-ins indistinguishable (K-A, decided):** recirculate via `redDiscard`; no event/EventDoc (`commandType:"confirmSubmission"`)/outbox/`RoundRecord`/history/other view marks write-in; `powerUsage` owner-only; residual familiar-text guessing.
-19. **Judge evicted while paused (decided):** no other active (paused only) -> `judgeId=null` until resume, then `nextJudge(active,judgeCursor)` + `JudgeChanged{from:null,reason:"resumed"}` (8.2 3a, 8.3); LLD 2 tolerates null, LLD 6 maps `resumed` like `left`; proven `test/stalls.test.ts`.
-20. **Revealed play vanishing from JUDGING (resolved, issue #28):** paths `removeCard` (8.6), submitter leave/removal (E17 step 1), `passJudging`/judge eviction (`reassignJudge` drops new judge's play from `revealOrder`). `Round.played` snapshotted by `closeRound`, pruned by `evictPlayer`/`reassignJudge` (public; pinned `privacy-test/oq20.test.ts`), never `removeCard` (silent). Projector `submittedBy` = `played` sorted `joinOrder` (N played, N−1 cards, no author); `absent` from `played`. Residuals accepted: later leave shrinks `played` not reveal (`withdrawn` true for played leaver); later judge pruned from `played`, identifying them (pinned above).
-21. **Table-talk clear point (resolved, issues #147/#167):** literal `openRound` clear + terminal FINISHED/ENDED + eviction/leave; `resolveRound` opens next round same `pickWinner` commit, so talk cleared immediately (no result-toast persistence/boundary; 8.3 step 5, 8.5 step 4). One per round/epoch, exact eight ids, strict wire (LLD 5 2.4), second `ALREADY_TALKED` no detail. Proven (`test/table-talk.test.ts`, contracts `talk.test.ts`, privacy RD9, functions integration).
+1. **Error taxonomy gaps.** Resolved: the three codes are adopted with `detail` enums; LLD 5 section 2.3.
+2. **Scheduler writes the aggregate.** Resolved: the `markReminded` system command; section 7.4 and LLD 3 section 7.
+3. **E18 vs pause deadlock.** Resolved: recovery activates `ready` players at once; section 8.2 step 3.
+4. **E15 vs final voting.** Resolved: `castVote` and `deleteGame` are accepted in FINISHED; sections 7.1 and 8.1.
+5. **Notification triggers from HLD 3.8.** Resolved: section 11.1 and LLD 6 section 3.2.
+6. **`greenDiscard` is dead.** Resolved: kept and always empty; section 3.2 and HLD section 3.4.
+7. **Void and judge rotation.** Resolved: a reassigned judge is kept after a void; section 8.3 and gameplay.md "Stalled judge".
+8. **gameplay.md silences filled here.** Resolved: ties, podium order and vote rules; section 8.8.
+9. **Aggregate size and votes.** Resolved: `MAX_VOTES` and `MAX_TOTAL_JOINS`; sections 7.1 and 8.8.
+10. **Target and N after start.** Resolved: the target is frozen at `startGame`; section 8.8.
+11. **Wordlist content and policy.** Open: the mechanism is built (placeholder fake tokens, section 12; content M8). Actual terms, hard-list-off and language scope need a content decision. The `removeCard` minimums guard (section 8.6) blocks removing an offensive card at exactly `R_min`/`G_min`; the escape is `endGame` (decided U3: guard kept, shown cards only).
+12. **`writeProgress` and `drafts[]`.** Resolved: counts mirrored, text in draft docs; section 4.1.
+13. **`updateSettings` phase.** Resolved: only `profanity` in WRITING and PLAYING; section 7.1.
+14. **Name uniqueness.** Resolved: departed names are freed, unique among the seated; section 7.1.
+15. **Id and uid conventions.** Resolved: section 3.1 and LLD 3 section 6.1.
+16. **Event docs and versions.** Resolved: one contiguous doc per aggregate change; section 4.1 and LLD 3 section 9.
+17. **Leaver score pile.** Resolved: returns to the green deck, so points leave with the player; section 8.5 step 2.
+18. **Write-ins are indistinguishable.** Resolved: they recirculate and nothing public marks them; sections 8.3 and 11.
+19. **Judge evicted while paused.** Resolved: no judge until resume, then `resumed`; sections 8.2 and 8.3.
+20. **Revealed play vanishing from JUDGING.** Resolved (#28): `Round.played` backs `submittedBy`; section 8.6 and LLD 2 section 5.1.
+21. **Table-talk clear point.** Resolved (#147, #167): cleared at `openRound`, terminal phases and eviction; sections 8.3 and 8.5.
 
 ## Interfaces to other LLDs
 

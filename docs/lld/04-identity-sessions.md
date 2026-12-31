@@ -35,6 +35,7 @@ Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level
 - **uid ratification (resolves LLD 1 open question 15).** `seatUid(gameId, playerId) = "seat:" + gameId + ":" + playerId`; `gameId` is 20-char Firestore auto-id; `playerId` is `p_` + 8 lowercase RFC 4648 base32 chars (`a-z2-7`). Strict regex: `^seat:([A-Za-z0-9]{20}):(p_[a-z2-7]{8})$`.
 - Only Functions runtime produces `seat:` uids (custom tokens, 6.2 tombstones); client providers generate 28-char uids, so no collision with seat uids or literal `spectator` doc id (LLD 2 3.4).
 - **Host seat has no `seats` doc, secret, rejoin link or custom token.** Host returns by email link (I5); `PlayerLeft{hostPlayerId}` has no identity work (6.2).
+- **A host who left their seat cannot take it again.** `join` needs `actor.uid === seatUid` and the host's uid is `hostId`; the workaround is a second identity via `joinGame` in the `game-{gameId}` app. A `takeSeat` command was not requested.
 
 ### 2.2 Principal resolution (A1)
 
@@ -47,7 +48,7 @@ const SEAT_UID = /^seat:([A-Za-z0-9]{20}):(p_[a-z2-7]{8})$/;
 // assertSeatLive(db, p, gameId, now) checks gameId + seat doc and stamps firstSignInAt (details below).
 ```
 
-- **`firstSignInAt`.** `assertSeatLive` stamps first seat call; `rejoin` too (5). Listener-only leaves null, so same-key join replay works until first seat call; key lives only in joining tab `sessionStorage` until response persists (4.1; threat table, open q19). Stamp only when literally `null` (absent left alone: replay refuses, fail closed; non-null never overwritten). Failed write logs `seat.stamp.error` (`gameId`,`playerId`; no secret/token) and lets call through (the alert). Outside tx; refusal writes nothing; concurrent first calls both write, later `now` wins.
+- **`firstSignInAt`.** `assertSeatLive` stamps first seat call; `rejoin` too (5). Listener-only leaves null, so same-key join replay works until first seat call; key lives only in joining tab `sessionStorage` until response persists (4.1; threat table, open q19). Stamp only when literally `null` (absent left alone: replay refuses, fail closed; non-null never overwritten). Failed write logs `seat.stamp.error` (`gameId`,`playerId`; no secret/token) and lets call through (the alert). Outside tx; refusal writes nothing; concurrent first calls both write, later `now` wins. A session that never makes a seat call leaves the replay window open; stamping in `beforeSignIn` is not built.
 - **`notBefore` strict, second-granular.** `auth_time` whole seconds; reissue/revocation set `notBefore = ceilToSecond(now)` (`Math.ceil(now/1000)`); sessions need `auth_time > notBefore`. Same-second fresh sign-in rejected once `seat_revoked`; within 3 s of own `signInWithCustomToken`, client waits 1 s, retries once with same still-valid correct-`ep` token before Gone (LLD 7).
 - **Roles stay in Engine.** `command` passes `toActor(principal)` to `runCommand`; `actorRole` maps uid to `playerId` via `game.players[].uid` (host powers and host seat share identity, tech-stack 4); `Principal` has no roles (A2).
 - **Callable `allow`** (`callable()` LLD 0 P12 gets `allow`, default signed in):
@@ -170,7 +171,7 @@ sequenceDiagram
 | Client `signInWithCustomToken` | Client | token >1 h | Client calls `rejoin` with stored secret (5) |
 
 - **Orphaned Auth users.** Exist only after client sign-in post-commit. No live seat via: removed then redeemed pre-removal token (blocked by disabled tombstone, 6.2); game deleted (cascade covers LOBBY leavers, 6.3); **late redeem** of join token (1 h) after `purgeSeats` (left/game deleted within hour), recreating enabled user nobody purges. `assertSeatLive` refuses missing/revoked seat; views/seats deleted so no capability; user inert. Residual: one dormant user per late redeem (≤one per join in last hour before purge); no sweep (open q16).
-- **No orphaned seats.** Lost response (closed page after commit) leaves lobby entry; same-tab retry fixes for 7 days (`joinIdem`/ledger TTL) even after code expiry; closing tab loses key. Host removes ghost; past TTL player rejoins or host removes. Accepted (open q6).
+- **No orphaned seats.** Lost response (closed page after commit) leaves lobby entry; same-tab retry fixes for 7 days (`joinIdem`/ledger TTL) even after code expiry; closing tab loses key. Host removes ghost; past TTL player rejoins or host removes. A "never signed in" marker on the seat list is not built. Accepted (open q6).
 - **Replay.** Reads `seats/{playerId}`; `firstSignInAt !== null` → `NOT_FOUND` no detail (K-C; use rejoin link). Else re-derive hash vs `secretHash`; reissued/revoked → `NOT_FOUND` detail `seat_replaced` (ID6). Skips `runCommand`; seat doc + aggregate authoritative; `version` = aggregate current version; `replay: true`.
 - **Code-target retry names own game.** `joinIdem` hit by code re-resolves code only to compare row `gameId`: live code for another game → `NOT_FOUND`; non-resolving code keeps blind replay (code may expire/release inside key window; seat still key's own). Comparison read is not an attempt; handler refunds `code_ip`.
 - **Same-uid caveat.** `actor.uid` server-derived; unauthenticated `joinGame` never asserts uid; Engine check `actor.uid === seatUid(game.id, playerId)` (LLD 1 6) true by construction, guards bug not attacker.
@@ -237,7 +238,7 @@ sequenceDiagram
 
 - **Reissue before first sign-in.** Auth user lazy (2.1) may not exist; `revokeRefreshTokens` `auth/user-not-found` treated as success (no sessions; epoch bump kills unredeemed old token); callable returns new link. Existing users revoked; other Auth error fails callable (retry rotates again). `reissue.ts`; pure `rotationPatch(gameId, now, secret)` = `{secretHash, epoch: 1, notBefore: ceilToSecond(now)}`; consumes `reissue_uid` 30/h. Not proven by emulator: 1 h open-listener residual, real refresh-token revocation (staging smoke).
 - `clearSeatPush(db, gameId, uid)` exported by LLD 6 push module, runs after commit (not inside: ST2); deletes seat's registered devices so reissued-out sessions stop pushes; new sessions re-register. Not an Engine command (LLD 1): no version bump, events or view write (PJ10). Reads aggregate for authorization (short lock; commands queue tens of ms).
-- **Effects.** Old link stops at once (hash replaced). Existing sessions die: `revokeRefreshTokens` stops refresh; `assertSeatLive` rejects on next command any wrong `ep` or `auth_time` not after `notBefore`. Pre-reissue custom tokens (join, replay, racing `rejoin`) carry old `ep`, so later-redeemed sessions rejected too. Listener opened with still-valid ID token can keep reading `views/{uid}` up to 1 h (rules can't check revocation), accepted v1. Session redeemed after reissue from pre-reissue token cannot read at all: LLD 3 view rule checks `ep` against `seats/{playerId}.epoch` (open q20 resolved).
+- **Effects.** Old link stops at once (hash replaced). Existing sessions die: `revokeRefreshTokens` stops refresh; `assertSeatLive` rejects on next command any wrong `ep` or `auth_time` not after `notBefore`. Pre-reissue custom tokens (join, replay, racing `rejoin`) carry old `ep`, so later-redeemed sessions rejected too. Listener opened with still-valid ID token can keep reading `views/{uid}` up to 1 h (rules can't check revocation), accepted v1. Session redeemed after reissue from pre-reissue token cannot read at all: LLD 3 view rule checks `ep` against `seats/{playerId}.epoch`, one extra billed read (open q20 resolved).
 - Legit player signs in with new link on every device; host delivers out of band. **Host learns new secret and can act as that player**; host trusted with `removePlayer`, `passJudging`, `closeSubmissions`; wider than gameplay.md (open q4). Retry rotates again (not idempotent by design: each call fresh link; last wins). Players copying own link is client-only: `{origin}/g/{gameId}#k={stored secret}`; server can't reproduce secret from hash.
 
 ### 6.2 Leave and remove (revocation)
@@ -298,7 +299,7 @@ export interface IdentityPort {
 ### 8.1 Format and allocation (coordination with LLD 3 6.1)
 
 - Alphabet `BCDFGHJKLMNPQRSTVWXZ`, length 4, 160,000 codes, normalized upper case, whitespace stripped. Allocation, collision retry, one-live-game-per-code are LLD 3's (ST8). Identity adds validation/lookup.
-- **Lookup (`resolveCode`).** One `get` of `roomCodes/{code}` via `findByRoomCode`; returns `gameId` only if doc exists **and** `now - createdAt <= CODE_WINDOW_MS` (72 h param). `findByRoomCode` normalizes/validates with `RoomCodeSchema` and returns `{gameId, createdAt}` (or null) with no window; `resolveCode` checks window itself. Past window doc stays until release but lookups ignore it; host shares link. Invite links never expire. Host code refresh needs Store change (open q5).
+- **Lookup (`resolveCode`).** One `get` of `roomCodes/{code}` via `findByRoomCode`; returns `gameId` only if doc exists **and** `now - createdAt <= CODE_WINDOW_MS` (72 h param). `findByRoomCode` normalizes/validates with `RoomCodeSchema` and returns `{gameId, createdAt}` (or null) with no window; `resolveCode` checks window itself. Past window doc stays until release but lookups ignore it; host shares link. Invite links never expire. A host "new code" action needs an Engine and Store change and is not proposed for v1 (open q5).
 - **Invite.** `inviteUrl = {APP_ORIGIN}/g/{gameId}`; same path with `#k=` is rejoin link. Client dispatches on fragment: `k` present → `rejoin`, stored session → open game, neither → join form for this `gameId`. Code resolution and `lobbyInfo`/`joinGame` are 4.5 (Player join).
 
 ### 8.2 `lobbyInfo`
@@ -351,7 +352,7 @@ Counter mechanism (`rateLimits/{kind}_{key}`, fixed window, lockout, `expiresAt`
 | anonymous sign-in | per IP | Firebase-managed | Auth error | after Identity Platform |
 | `command` (`castVote`, spectator) | `uid` | 60/h | `RATE_LIMITED` | required. Command not built (M8). |
 
-- Client IP is **last** `X-Forwarded-For` entry, walked back by `TRUSTED_HOPS` (gen2 appends observed address; leftmost client-supplied). Socket address never fallback; missing header or excess hops is unresolved: per-IP buckets skipped, `ip.unresolved` logged (LLD 5 7.2, `api/ip.ts`). IPv6 reduced to `/64`, hashed twice: `keyHash(RATE_LIMIT_HASH_SALT, "ip", ip)` is builder `ipHash` (32 hex), counter id hashes that with bucket kind (double HMAC), so neither counter nor log has raw address. Limits sized for ten people joining from one Wi-Fi in an hour.
+- Client IP is **last** `X-Forwarded-For` entry, walked back by `TRUSTED_HOPS` (gen2 appends observed address; leftmost client-supplied). Socket address never fallback; missing header or excess hops is unresolved: per-IP buckets skipped, `ip.unresolved` logged (LLD 5 7.2, `api/ip.ts`). IPv6 reduced to `/64`, hashed twice: `keyHash(RATE_LIMIT_HASH_SALT, "ip", ip)` is builder `ipHash` (32 hex), counter id hashes that with bucket kind (double HMAC), so neither counter nor log has raw address. Limits sized for ten people joining from one Wi-Fi in an hour; that household tolerance is not measured. The `X-Forwarded-For` derivation is proven on staging by the smoke probe (LLD 5 section 7.2).
 - Counters never store code, game id or IP in clear text (LLD 0 P19; docs keyed by hash).
 - Failures count after work (`rejoin`; `limits.fail` awaited on every rejection path before response); successes and failures count before it (`lobbyInfo`, `joinGame`).
 
@@ -475,26 +476,26 @@ Join by code, close tab, reopen (session persists); rejoin link in second contex
 
 ## Open questions / conflicts
 
-1. **HLD 3.3 vs Client SDK. Partly resolved (issue #41).** No host sign-in callables; SDK sends/redeems link. `beforeEmailSent` lacks recipient → per-email cap **not enforceable**; only `email_ip` applied; residual accepted (§3.3, LLD 5 §8.1).
-2. **Renames:** `resolveSession`/`issueRejoinLink`/`revoke` → `principalOf`/`assertSeatLive`/`reissueRejoinLink`/`revokeSeat`/`purgeSeats`.
-3. **"Delete the Auth user" on removal. Resolved (issue #43).** Disable/tombstone + revoke; delete only in `deleteGame` cascade (live token could recreate for 1 h); ≤50 dormant users/game.
-4. **Host can read reissued secret** (exceeds gameplay.md host powers/E9); claim-once link rejected for retry-safety. Open product decision; cheap alternative: tell players.
-5. **Room code expiry/refresh.** LLD 3 releases at FINISHED/ENDED/delete; 72 h lookup window here. Host "new code" needs Engine + Store change (not proposed v1); `lobbyInfo` shape drops `gameId`.
-6. **Lost join response past TTL** leaves unknown-secret seat; host removes. 7-day retries work after code expiry (K-C); "never signed in" marker not built.
-7. **LLD 1: host cannot re-take seat** (`join` needs `actor.uid === seatUid`; host uid `hostId`); workaround second identity via `joinGame` in `game-{gameId}` app; `takeSeat` not requested.
-8. **LLD 3 `seats` fields:** adds `notBefore`, `firstSignInAt`, nullable `secretHash`; `epoch` is claim `ep`. LLD 3 owns `joinIdem/{keyHash}` (server-only, TTL, deny-all); `command` adds one `seats` read outside tx.
-9. **Host account lifecycle.** No self-service deletion; admin-deleted host orphans games; needs runbook or export/delete flow.
-10. **iOS PWA/email links.** Opens Safari not installed PWA; optional host custom-token flow not designed.
-11. **`rawRequest.ip`/shared IPs.** Confirm client IP behind Google front end + household tolerance at first staging deploy; limits are params.
-12. **Identity Platform cost. Resolved (issue #9):** first 50,000 MAU free for Email/Anonymous; anonymous not counted with auto-cleanup on ([pricing](https://cloud.google.com/identity-platform/pricing)); applied on staging (V6); no `listUsers` sweep.
-13. **App Check replay protection** (`consumeAppCheckToken`) not adopted: limited-use tokens add latency/quota an attacker can exhaust.
-14. **Event payloads:** `PlayerLeft{playerId}`, `PlayerRemoved{playerId}`, `seats/{playerId}` for every non-host player.
-15. **Hosting fan-out:** `Referrer-Policy: no-referrer` and `game-{gameId}` named app are asks of LLD 0/7.
-16. **Late-redeem orphans (B3):** inert enabled user after `purgeSeats`; missing seat refused; sweep not built.
-17. **Identity hand-off (C-IDHANDOFF). Resolved (issue #43):** `handleIdentityRow` exported for trigger/L6 redrive; `reissueRejoinLink` calls L6 `clearSeatPush`; `processedAt` single-writer (L4); L6/LLD 3 must name these.
-18. **`rejoin_fail_game` lock and spectator-identity voting:** accepted (5, threat table).
-19. **Join key replay window (K-C):** resolved; residual session with no seat call open until `firstSignInAt`; `beforeSignIn` stamping not built.
-20. **Reissue/rejoin race. Resolved (K-B + LLD 3 view rule):** commands closed by `ep`/strict `auth_time > notBefore`/epoch bump; seat view rule checks `ep == seats/{playerId}.epoch` (extra billed read); 1 h already-open listener residual remains (6.1).
+1. **HLD 3.3 vs the client SDK.** Resolved (#41): no sign-in callables; a per-email cap is unenforceable and accepted; sections 3.1 and 3.3.
+2. **Renames from HLD 3.3.** Resolved: `principalOf`, `assertSeatLive`, reissue, revoke and purge; sections 2.2 and 6.
+3. **"Delete the Auth user" on removal.** Resolved (#43): disabled and tombstoned, deleted only by the `deleteGame` cascade; section 6.2.
+4. **Host can read the reissued secret.** Open: this exceeds the host powers in gameplay.md (E9); a claim-once link was rejected for retry-safety. Open product decision; the cheap alternative is to tell players.
+5. **Room code expiry and refresh.** Resolved: 72 h lookup window, no host "new code" in v1; section 8.1.
+6. **Lost join response past TTL.** Resolved: accepted, the host removes the ghost seat; section 4.4.
+7. **The host cannot re-take their seat.** Resolved: accepted, with a second identity as workaround; section 2.1.
+8. **LLD 3 `seats` fields.** Resolved: `notBefore`, `firstSignInAt`, nullable `secretHash`; section 4.4 and LLD 3 section 2.3.
+9. **Host account lifecycle.** Open: no self-service deletion; an admin-deleted host orphans games. Needs a runbook or an export and delete flow.
+10. **iOS PWA and email links.** Open: the link opens Safari, not the installed PWA; an optional host custom-token flow is not designed.
+11. **`rawRequest.ip` and shared IPs.** Resolved: the last `X-Forwarded-For` entry; section 9 and LLD 5 section 7.2.
+12. **Identity Platform cost.** Resolved (#9): free at this scale, no `listUsers` sweep; LLD 0 section 2.
+13. **App Check replay protection.** Resolved: not adopted; section 2.2.
+14. **Event payloads.** Resolved: `{playerId}`, with a `seats` doc for every non-host player; sections 2.1 and 6.2.
+15. **Hosting fan-out asks.** Resolved: `no-referrer` and the `game-{gameId}` app; LLD 0 section 4 and LLD 7 section 3.1.
+16. **Late-redeem orphans.** Resolved: an inert user, accepted with no sweep; section 4.4.
+17. **Identity hand-off.** Resolved (#43): `handleIdentityRow` and `clearSeatPush`; section 6 and LLD 3 section 8.
+18. **`rejoin_fail_game` lock and spectator-identity voting.** Resolved: accepted; sections 5 and 10.
+19. **Join key replay window.** Resolved: closes at the first seat call; sections 2.2 and 4.1.
+20. **Reissue/rejoin race.** Resolved: closed by `ep`, `notBefore` and the view rule; sections 5 and 6.1.
 
 ## Interfaces to other LLDs
 

@@ -81,6 +81,9 @@ Notes:
 - **Scriptable:** Identity Platform (`identityPlatform:initializeAuth`), Auth config, reCAPTCHA key (`gcloud recaptcha keys create`), App Check provider/enforcement/debug token (REST API) need no console; only billing account is human.
 - **Authorized domains:** `web.app`/`firebaseapp.com` default. Preview hosts (`<project>--pr-<n>-<hash>.web.app`) for email-link sign-in **unverified**; check first preview; if unsupported, preview skips email-link sign-in, smoke uses debug token only.
 - **Budget alerts** go to billing admins by IAM.
+- **App Check on reads.** Firestore enforcement covers the client's view-document listeners, so the web client initializes App Check before attaching any (LLD 7 section 3.1); the emulator does not exercise it.
+- **Identity Platform cost** ([pricing](https://cloud.google.com/identity-platform/pricing)): anonymous users are not counted while automatic cleanup is on (V6), so no fallback sweep is needed. Phone and MFA are billed per message and are not used. The upgrade on staging needed no console step.
+- **Blocking functions** default to `us-east1` unless a region is set; `beforeEmailSent` sets `us-central1` and takes both limiter salts (LLD 5 section 8.1). The pinned `firebase-functions` 7.4.0 and `firebase-tools` 15.37.0 deploy and register it with Identity Platform (decision #7), and the Functions emulator loads a blocking export. Whether Identity Platform invokes it on a real email is unproven (open question 4).
 - **WIF:** pool/provider `github`; P4 condition; previews in `staging`, forks excluded.
 - **Build SA:** default compute SA after `Editor` removal (V8) needs `roles/storage.objectViewer`, `roles/artifactregistry.writer`, `roles/logging.logWriter` (`scripts/README.md`).
 - **Artifact Registry cleanup:** first functions deploy in region creates `gcf-artifacts` and needs cleanup policy (`firebase functions:artifacts:setpolicy --location <region>`, 1 day), else deploy exits 1 despite deploying.
@@ -180,7 +183,7 @@ Firebase CLI uploads `source` and runs `npm install` in Cloud Build; it cannot r
 
 - P6. `bun run build:functions` deterministically produces `functions/dist` from `bun.lock` + sources; `check-bundle` passes; `dist/package.json` lists exactly exact-pinned `RUNTIME_DEPS`; failed `npm install` retries next build; `dist/.env*` equals `functions/.env*` set byte-for-byte.
 - P7. Bundle loads/registers functions under Node 22 with no Bun on `PATH` (CI integration job removes Bun after building).
-- Pinning: direct deps exact; transitive deps fixed by generated, uncommitted `dist/package-lock.json` (builds may differ across days). Decision: accept for v1; commit `functions/package-lock.json` copied to `dist` if it bites (see Open questions).
+- Pinning: direct deps exact; transitive deps fixed by generated, uncommitted `dist/package-lock.json` (builds may differ across days). Decision: accept for v1; commit `functions/package-lock.json` copied to `dist` if it bites.
 
 `firebase.json` (`bun test functions/scripts` asserts every block; `firestore` deploys LLD 3 section 3.1 rules, four composites, 17 field exemptions, seven TTL overrides incl. `claims`):
 
@@ -340,7 +343,7 @@ One workflow `.github/workflows/ci.yml`; fork PRs run `verify`, `emulator`, `e2e
 - P16. Deploy order: Firestore rules/indexes → functions → Hosting. Between Firestore and functions, `scripts/wait-indexes.ts` polls `gcloud firestore indexes composite list` and `gcloud firestore fields ttls list` every 30 s (no `fields list`) until composites `READY` and seven TTL configs `ACTIVE` (incl. `claims`), failing after 30 min without deploying functions; `CREATING` retried, `NEEDS_REPAIR`/missing/non-zero `gcloud`/timeout fails immediately naming offender. After Hosting, before smoke: `scripts/ops-apply.ts` (P20).
 - P17. Prod deploys only from a tag whose commit is ancestor of `main`, after `production` approval. Tag push and `workflow_dispatch` rollback both pass `check-tag` (ref matches `refs/tags/v*.*.*`, commit ancestor of `origin/main`) and `production` gate. Prod rebuilt from tag with same `bun.lock`, not copied from staging; web differs by `--mode`. Only `check-tag` exists; the rest is not built (M9).
 - P18. Third-party actions pinned to a major at minimum; `scripts/ci-policy.test.ts` holds oldest accepted major of each (no deprecated Node runtimes; new actions added). Workflow default `permissions: contents: read`; `id-token: write` only on `preview` and `deploy-staging` (prod stub none until M9). Fork PRs cannot reach `preview` (same-repo `if`) or `staging`; no credentials/secrets/WIF variables outside those two jobs (asserted).
-- PR previews use staging backend on `main`; behavior changes verified by emulator jobs, not preview.
+- PR previews use staging backend on `main`; behavior changes verified by emulator jobs, not preview. LLD 5's `v` gate and additive-only rules (LLD 5 section 2.6) keep a newer preview safe for compatible changes; a PR that changes the callable contract cannot be previewed end to end. Per-PR function codebases were rejected (cost and cleanup).
 - Rollback: manual `workflow_dispatch` (`gh workflow run ci -f ref=v1.4.1`) with previous release tag; every job checks out tag, reruns `verify`, `emulator`, `e2e`, `check-tag`, `deploy-prod` behind same `production` approval; functions, web, rules/indexes revert to tag versions. Contract/data-shape rollback follows LLD 5 version policy. CI never rolls back data. Staging: revert on `main`. Not built (M9).
 - Node/Bun pinned (`node-version: 22`, `.bun-version`); `firebase-tools` pinned root devDependency.
 
@@ -474,12 +477,20 @@ The steps name staging; production is not built (M9). They are unproven as a who
 
 ## Open questions / conflicts
 
-1. **Preview channels share staging backend — resolved (issue #8).** Previews call staging functions from `main`; per-PR function codebases rejected (cost/cleanup).
-2. **Generated functions lockfile.** Transitive deps resolve at build time unreviewed; `dist/package-lock.json` generated per build, not committed; committing is a possible tightening.
-3. **Debug App Check token in public preview builds.** Needed for preview/smoke, visible in bundle; acceptable only because staging is disposable (prod never gets one in web build; prod smoke token only in GitHub `production` environment).
-4. **Real `beforeEmailSent` invocation.** Emulator loads a blocking export (Phase 0), but Identity Platform invoking it on a real email is unproven (staging deploy and LLD 5 §8.1 probe). Blocking functions default `us-east1` unless region set; real one uses `us-central1` with both limiter salts.
-5. **Preview channel email-link sign-in.** Preview hosts as authorized domains unverified (section 2.1).
-9. **Dynamic Links.** Resolved: email-link sign-in uses the SDK flow with no Dynamic Links (LLD 4 section 3.1).
+1. **Preview channels share the staging backend.** Resolved (#8): accepted; section 8, the preview bullets.
+2. **Generated functions lockfile.** Resolved: accepted for v1, committing one is the fallback; section 4, "Pinning".
+3. **Debug App Check token in public preview builds.** Resolved: accepted because staging is disposable; section 7.
+4. **Real `beforeEmailSent` invocation.** Open: the emulator loads a blocking export, but Identity Platform invoking it on a real email is unproven (staging deploy and LLD 5 section 8.1 probe).
+5. **Preview channel email-link sign-in.** Open: preview hosts as authorized domains are unverified (section 2.1).
+6. **Runtime service account and roles.** Resolved (#9): the dedicated `fn-runtime` and its role list; section 2, "IAM", checked by V8.
+7. **Reminder sweep schedule.** Resolved: hourly; LLD 6 section 5.2, and the "Sweep missed" alert in section 9 assumes it.
+8. **TTL.** Resolved (#15): `firestore.indexes.json` enables it, no `gcloud` fallback; section 2 (Firestore row) and LLD 3 section 2.6.
+9. **Dynamic Links.** Resolved: not used, email-link sign-in is the SDK flow; LLD 4 section 3.1.
+10. **Wrapper path and name.** Resolved: `defineCallable` in `functions/src/api/callable.ts`; LLD 5 section 4.2 and P12.
+11. **Logger field and event set.** Resolved: section 9 is the superset of the LLD 3–6 events.
+12. **Runtime options and `beforeEmailSent`.** Resolved (#6, #7): a staging deploy accepts both; section 2 notes and section 11.
+13. **Identity Platform cost.** Resolved (#9): free at this scale, no fallback sweep; section 2 notes.
+14. **`deletionRunner` name.** Resolved: LLD 3 section 6.4; listed in `functions/exports.json`.
 
 ## Interfaces to other LLDs
 

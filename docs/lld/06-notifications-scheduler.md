@@ -111,6 +111,7 @@ export async function registerSub(db: Firestore, now: number, p: { uid: Uid; gam
 }
 ```
 
+- `push_uid` (20/h) is enough only because clients register on token change or weekly, not on every open.
 - Same `deviceId`+new token overwrites (**rotation**); re-register on token change and ≥7 days on open (`lastSeenAt`; no age pruning).
 - `unregisterPush({gameId,fcmToken})` removes matching device (no-op absent), deletes empty doc, always `{ok:true}`; called on disable and **before** "Leave this device" signs out (LLD 4 §6).
 - No FCM/dry-run at registration: junk prunes after one failed send (§4.4).
@@ -336,7 +337,7 @@ async function claim(db: Firestore, now: number, row: OutboxRow, p: Plan): Promi
 }
 ```
 
-- Creation before send: death leaves `pending`; after `STALE_CLAIM_MS` (120 s) resend non-`ok`/`dead`; duplicate collapses `tag`/`Topic`. N1 ≤1 **visible**/(row,recipient) (HLD N1).
+- Creation before send: death leaves `pending`; after `STALE_CLAIM_MS` (120 s) resend non-`ok`/`dead`; duplicate collapses `tag`/`Topic`. N1 ≤1 **visible**/(row,recipient) (HLD N1): strict at-most-once would lose a notice in the crash window.
 - `dedupe_inflight` (other invocation holds claim; only winning row delivers §3.3) never marks processed; stale `pending` taken over; redrive covers death.
 - Superseded retry/stale (NT4)→`done`, no send. No devices→no log/write.
 - Reminder gap: `REMINDER_MIN_GAP_MS=24 h` vs `lastReminderAt` at delivery; delayed can't land <24 h (N3); next follows Engine (~25 h).
@@ -386,7 +387,7 @@ export async function deliver(d: Deps, row: OutboxRow, p: Plan): Promise<"done" 
 | `messaging/sender-id-mismatch` | `invalid-token` if one token of several returns it, else `auth` | One: as the first row. All: `lost` (no retry), systemic, as the next row |
 | `messaging/third-party-auth-error`, else | `auth`, `unknown` | `lost` (no retry); logged; failed-share alert catches systemic cause |
 
-`sender-id-mismatch` means another project's token (e.g. staging in prod). Only this single-token case and not-registered/invalid-registration-token prune. The design does not say which way a recipient with one device goes (one is also all); decide it when delivery is built (M7).
+`sender-id-mismatch` means another project's token (e.g. staging in prod). Only this single-token case and not-registered/invalid-registration-token prune. The design does not say which way a recipient with one device goes (one is also all); decide it when delivery is built (M7). An `invalid-argument` pruning heuristic and a dry-run at registration were both rejected (latency; validity can change later), so a bad token costs one failed send per notice until FCM reports it unregistered.
 
 ### 4.5 The `PushSender` port
 
@@ -479,9 +480,9 @@ Submit/finish between sweep and fan-out drops via live `waitingOn` intersection 
 
 ### 5.4 Once per 24 h (N3), quiet hours, drift
 
-- **Structural:** `Reminder` ≥24 h apart (`markReminded` `now+24 h`); new episode `waitingSince+24 h`; no reminder <24 h after start notice (starts push); late joiner at running episode's next due (<24 h possible), then 24 h; stale due rejected; stale `Reminder` sends nothing (NT10). Scope `(player,game)`.
-- **Drift:** `now`→~24 h+≤1 h lag; outage/skip→one on resume, no burst.
-- **Quiet hours none v1:** no time zone; 24 h after notice at that hour; OS DND; future `tzOffsetMin`+defer (oq 8).
+- **Structural:** `Reminder` ≥24 h apart (`markReminded` `now+24 h`); new episode `waitingSince+24 h`; no reminder <24 h after start notice (starts push); late joiner at running episode's next due (<24 h possible), then 24 h; stale due rejected; stale `Reminder` sends nothing (NT10). Scope `(player,game)`: several games can mean several reminders in one hour, since a global cap would need a per-uid document across games and seat uids differ per game.
+- **Drift:** `now`→~24 h+≤1 h lag; outage/skip→one on resume, no burst (`dueAt + 24 h` would remove the drift but catch up in a burst).
+- **Quiet hours none v1:** no time zone; 24 h after notice at that hour; OS DND; a fix is a per-device `tzOffsetMin` on `registerPush` and a defer path in `deliver`.
 - Guard: `lastReminderAt`+`REMINDER_MIN_GAP_MS` (24 h) in `claim`.
 
 ### 5.5 Idempotency, scale and cost
@@ -643,18 +644,25 @@ New (NT):
 
 ## Open questions / conflicts
 
-Resolved (body): oq 1–6, 11, 14 (WRITING episode/`reminder_write`; `OutboxRow` `round`/`waitingOn`; N1 visible-once; consumer fields; LLD 5 regexes/`NOT_AUTHORIZED`; `handleIdentityRow`/`clearSeatPush`; no prune on `invalid-argument`; unpause `resumed`).
-
-Open/assumptions:
-7. LLD 0: enable FCM APIs; logger fields (`rowId`/`kind`/`recipients`/`eventToFcmMs`); §7.3 metrics/alerts; `reminder.sweep.done.sent` upper bound; verify `firebasecloudmessaging.admin`; optional `testPush`.
-8. Quiet hours none v1; future `tzOffsetMin`+defer in `deliver`.
-9. Accepted: N3 per `(player,game)`.
-10. `Topic` in `webpush.headers` via FCM HTTP v1 assumed; verify staging (test 8).
-12. `retry:true` assumed bounded backoff; redrive covers less.
-13. Host push on iOS: email-link opens Safari (LLD 4 conflict 10); host `pushSubs` in that browser; uid `hostId`.
-15–17. Accepted: delete race leaves one TTL `notifLog`; `markReminded` uses `now+24 h`; late joiner first reminder may be <24 h.
-18. Open: `JudgeChanged` SUBMITTING keeps `owe_card` to old judge despite U1; drop if owner disagrees.
-19. Accepted: both `PausedChanged` directions create a `notify` row (pause inert).
+1. **WRITING-phase nudges.** Resolved: writers are notified and reminded; section 3.2.
+2. **`OutboxRow` carries `round` and `waitingOn`.** Resolved: LLD 3 section 8; section 5.3 keeps one live read.
+3. **HLD N1 is "at most one visible notification".** Resolved: HLD N1 and section 4.2.
+4. **Consumer-added outbox fields.** Resolved: LLD 3 sections 2.3 and 8.
+5. **`registerPush` schema.** Resolved: section 2.3; LLD 5 section 3.3 copies it.
+6. **LLD 3/4 consumer topology.** Resolved: sections 2.4 and 4.6; LLD 3 section 8.
+7. **LLD 0 additions needed.** Open: enable `fcm.googleapis.com` and `fcmregistrations.googleapis.com` in the first-deploy walkthrough; add logger events and fields (`rowId`, `kind`, `recipients`, `eventToFcmMs`), the metrics and alerts of section 7.3, and note that `reminder.sweep.done.sent` is an upper bound. Verify that `fn-runtime`'s `firebasecloudmessaging.admin` role is sufficient for `sendEach`; optional `testPush`.
+8. **Quiet hours and time zones.** Resolved: none in v1; section 5.4.
+9. **N3 is per `(player, game)`.** Resolved: accepted; section 5.4.
+10. **Web Push `Topic` through FCM.** Open: support for the `Topic` header in `webpush.headers` via FCM HTTP v1 is assumed; verify at the first staging deploy (device test 8). `tag` replacement works regardless.
+11. **FCM `invalid-argument` ambiguity.** Resolved: never prunes; section 4.4.
+12. **Firestore-trigger retry semantics.** Open: `retry: true` is assumed to retry with backoff for a bounded period on the pinned `firebase-functions`; the `notifAttempts` counter and hourly redrive keep the design correct if the platform retries less.
+13. **Host push on iOS.** Open: the host's email link opens in Safari (LLD 4 open question 10), so the host's `pushSubs` belong to the browser they registered from; a host who plays from the installed PWA must register there. Their seat uid is `hostId`.
+14. **Unpause is not silent.** Resolved: `resumed` to the waited-on; sections 3.2 and 5.3.
+15. **Cleanup race on `deleteGame`.** Resolved: accepted, one `notifLog` doc may expire by TTL; section 2.4.
+16. **Engine `markReminded` drift.** Resolved: accepted; section 5.4.
+17. **Late joiner reminder timing.** Resolved: accepted, the first may come within 24 h; section 5.4.
+18. **`JudgeChanged` in SUBMITTING and the old judge.** Open: U1 says nobody besides the new judge is told when judging moves during SUBMITTING, and also that every newly waited-on transition notifies. This LLD reads the first as "no broadcast" and keeps the `owe_card` push to the old judge, who becomes newly waited-on. Drop the `owe_card` row if the product owner meant otherwise.
+19. **`PausedChanged` outbox rows.** Resolved: both directions write a row, the pause row is inert; section 3.2 and LLD 3 section 8.
 
 ## Interfaces to other LLDs
 

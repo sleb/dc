@@ -63,9 +63,8 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 - Scope, and links to the documents it depends on.
 - Decisions with their reasons.
 - The design, then numbered invariants and how they are tested.
-- Open questions. A settled one is written into the section it decides, and its entry shrinks to one line: "Resolved (#issue)" and where the answer now lives. The number stays (DT10).
+- Open questions. One entry per line, `N. **Title.** Open: ...` until it is settled. A settled one is written into the section it decides, and its entry shrinks to one line of at most 200 characters, `Resolved (#issue): ...` (the issue optional), saying where the answer now lives. The number stays (DT10).
 
 ## 6. Where the docs do not yet meet this
 
-- **Open questions (section 5).** LLDs 1, 2, 4, 5 and 7 keep the full argument in resolved entries, not one line and a pointer.
 - **Scanability (DT9).** LLD 7 is over a quarter of all design text, and many table cells and lines across the LLDs run to several hundred characters.
