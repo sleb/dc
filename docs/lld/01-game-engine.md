@@ -180,8 +180,13 @@ type GameDrafts = Readonly<Record<PlayerId, Draft>>;
 | `Game` (3.2) | `games/{gameId}` | Includes `cards`, `history` (id-only summaries), `votes`. Worst case 10 players, 180 written cards, ~90 rounds: well under 1 MiB. Votes capped `MAX_VOTES`, and `players[]` by `MAX_TOTAL_JOINS`, so both stay on the aggregate. |
 | `Draft` per player | `games/{gameId}/drafts/{playerId}` | Engine never holds drafts in `Game`; app reads actor's draft doc in transaction, passes `ctx.drafts`. `Draft.shared?` (up to `SHARE_CAP`; omitted when empty) is the player's optional shared-card list from the deck library (LLD 8 5.1). |
 | `RoundRecord` | `games/{gameId}/rounds/{n}` | Returned in `Accepted.roundRecords` by `pickWinner` only; never edited (S3). |
-| Domain events | `games/{gameId}/events/{version}` | One doc per `aggregateChanged:true` accepted command (versions contiguous; `events` may be `[]` for `markReminded`, count-only `saveDraft`, `setTableTalk`). `{version,at,commandType,events[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`writeIn` (C-EV, E8). `writeIn` records `commandType:"confirmSubmission"` (K-A). |
+| Domain events | `games/{gameId}/events/{version}` | One doc per `aggregateChanged:true` accepted command (versions contiguous; `events` may be `[]` for `markReminded`, count-only `saveDraft`, `setTableTalk`). |
 | `Draft` changes | drafts doc | `Accepted.draftChanges` (`draft:null` = delete). |
+
+**Domain events**
+
+- `{version,at,commandType,events[]}` + `seed` + `actorPlayerId?`, omitted for `finishWriting`/`writeIn` (C-EV, E8).
+- `writeIn` records `commandType:"confirmSubmission"` (K-A).
 
 `writeProgress` mirrors draft counts on aggregate so host/player see "cards still to write" without drafts; `saveDraft` bumps aggregate only when counts change (typing/editing does not), avoiding per-keystroke fan-out; other effects go to drafts doc.
 
@@ -346,7 +351,7 @@ type Command =
 |---|---|---|---|
 | `createGame` | `uid===hostId` | (null state) | Host name Moderation `name` under new mode (`CONTENT_REJECTED` guard 8; cleaned stored); settings range (pack default `family`), ids well-formed, no `writeCountsOverride` (`INVALID_ARGUMENT`); non-null state `WRONG_PHASE` no detail |
 | `updateSettings` | host | LOBBY any key; WRITING/PLAYING `profanity` only | Other key outside LOBBY incl. pack `WRONG_PHASE`; bad range/unknown pack/`writeCountsOverride` without existing cards `INVALID_ARGUMENT`; `variants`/`spectators` patch replaces whole object |
-| `join` | uid=seatUid | LOBBY, WRITING, PLAYING | Guard 9: `NAME_TAKEN` (case-insensitive normalized, seated), `ROOM_FULL` seated>=10 (no detail), `ROOM_FULL` `join_cap` if `totalJoins>=50`; guard 8 `CONTENT_REJECTED` before `NAME_TAKEN` (via `nameKey`); FINISHED `WRONG_PHASE`; existing `playerId` record (incl. departed)/malformed id/non-string name `INVALID_ARGUMENT` |
+| `join` | uid=seatUid | LOBBY, WRITING, PLAYING | Guard 9: `NAME_TAKEN` (case-insensitive normalized, seated), `ROOM_FULL` seated>=10 (no detail), `ROOM_FULL` `join_cap` if `totalJoins>=50` |
 | `leave` | seated player | LOBBY, WRITING, PLAYING | Evicts actor (8.5); FINISHED `WRONG_PHASE` |
 | `removePlayer` | host | LOBBY, WRITING, PLAYING | Target seated (`NOT_FOUND`); evicts (8.5); host may remove own seat |
 | `removeCard` | host | LOBBY, WRITING, PLAYING | Unknown/unshown (8.6) `NOT_FOUND` no detail; below `G_min`/`R_min` at current N past LOBBY `NOT_PLAYABLE` `below_minimum` |
@@ -363,7 +368,19 @@ type Command =
 | `setTableTalk` | seated non-departed (judge/submitted/sit-out incl.) | WRITING, PLAYING (unpaused) | One emote per player per round/epoch (`player.talk` unset); second `ALREADY_TALKED` no detail; paused `PAUSED` both; guard 7 `emote` in `TALK_EMOTES`, no other payload key (`INVALID_ARGUMENT`); `expectedVersion` ignored; no free-text/slug/label map |
 | `endGame` | host | LOBBY, WRITING, PLAYING, FINISHED | Always accepted |
 | `deleteGame` | host | any incl. ENDED | Auth only (7.3); `GameDeleted`, `aggregateChanged:false`, unchanged state/version, `deleteGame:true` |
-| `markReminded` | system | WRITING, PLAYING | `episode===state.episode`, `episodeGen===state.episodeGen`, `now>=reminderDueAt` else no-op (`aggregateChanged:false`, nothing written); no-op paused/empty `waitingOn`; not round command; LOBBY/FINISHED/ENDED `WRONG_PHASE`; malformed `episode`/`episodeGen` `INVALID_ARGUMENT`; user actor `NOT_AUTHORIZED` (guard 2 before payload), except ENDED guard 1 `WRONG_PHASE` first |
+| `markReminded` | system | WRITING, PLAYING | `episode===state.episode`, `episodeGen===state.episodeGen`, `now>=reminderDueAt` else no-op (`aggregateChanged:false`, nothing written); no-op paused/empty `waitingOn`; not round command |
+
+**`join`**
+
+- guard 8 `CONTENT_REJECTED` before `NAME_TAKEN` (via `nameKey`)
+- FINISHED `WRONG_PHASE`
+- existing `playerId` record (incl. departed)/malformed id/non-string name `INVALID_ARGUMENT`
+
+**`markReminded`**
+
+- LOBBY/FINISHED/ENDED `WRONG_PHASE`
+- malformed `episode`/`episodeGen` `INVALID_ARGUMENT`
+- user actor `NOT_AUTHORIZED` (guard 2 before payload), except ENDED guard 1 `WRONG_PHASE` first
 
 Notes:
 - Membership: `join`/`leave`/`removePlayer` phases LOBBY/WRITING/PLAYING. LOBBY host may `leave` (seat record deleted; host powers via `hostId`) or remove own seat. `createGame`/`join` guard 8 stores cleaned name. `updateSettings` "`writeCountsOverride` requires existing cards" = registry non-empty (no command creates a pre-populated registry; the setting and pre-populated-registry branch stays unused by any command, compat-pinned); empty patch `SettingsUpdated{keys:[]}`, unknown keys ignored.
@@ -388,8 +405,8 @@ Events named in 11. Settle = 8.2 post-step.
 | `leave`, `removePlayer` | `evictPlayer` (8.5); LOBBY deletes record; `draftChanges` null draft only evicted `writing` seat | `PlayerLeft`/`PlayerRemoved{playerId}`, then evict side effects (`JudgeChanged`; settle adds `RoundVoided`/`RoundOpened`,`PausedChanged`,`PlayStarted`, etc.) |
 | `removeCard` | Shown only (8.6); delete registry+zone (`removeCardFromGame`); special cases 8.6; emptied JUDGING voided settle slot 4 | `CardRemoved{cardId,kind}` (+ settle `RoundVoided`/`JudgeChanged`) |
 | `startGame` | `phase=WRITING`; `target=targetOverride??defaultTarget(N)`; `writeCounts` 9.3; each seated `writeTarget=writeCounts`; `{0,0}`->`ready`; `writeCounts` `"invalid"` -> guard 7 `INVALID_ARGUMENT` before guard 9 `players`, `"unmet"` -> `NOT_PLAYABLE` `minimums` after `players` | `WritingStarted{target,writeCounts}` (episode `"writing"` starts); all-ready -> settle play-start |
-| `saveDraft` | `draftChanges` replaces draft (cleaned, 12; `shared` omitted when empty; absent `shared` keeps the stored list); update `writeProgress` from red/green counts only; `aggregateChanged` only if those counts differ from `Player.writeProgress` (a shared-only change is not an aggregate change), then version+1, `events:[]` | none (settle may emit `PausedChanged`) |
-| `finishWriting` | Mint ids (written red then green, then shared reds in draft order, register each before next; shared skips any `cardKey` matching a red registry card, written reds included), register `cards` (sorted-key rebuild 3.1), append written green to green deck and written+shared reds to red `redDeck` then **reshuffle both decks** (`rng`, red then green, unconditional; `redReserve` untouched), `status=ready`, `writeProgress=writeTarget`, `draftChanges:[{playerId,null}]`, `redactEnvelope:true`; draft from `ctx.drafts[actor]` (missing/malformed red or green=empty; malformed `shared` ignored) | `PlayerFinishedWriting{playerId}`, then (last) settle play-start |
+| `saveDraft` | `draftChanges` replaces draft (cleaned, 12; `shared` omitted when empty; absent `shared` keeps the stored list); update `writeProgress` from red/green counts only | none (settle may emit `PausedChanged`) |
+| `finishWriting` | Mints ids, registers `cards`, reshuffles both decks and sets `status=ready`; detail below. | `PlayerFinishedWriting{playerId}`, then (last) settle play-start |
 | `confirmSubmission` | Remove hand card, append `Submission`; all expected submitted -> settle close | `SubmissionConfirmed{round,playerId}` (+ settle `SubmissionsClosed`) |
 | `writeIn` | Mint red card, register, append `Submission{...,writeIn:true}` directly (never hand), `powerUsage.writeIn=true`; same follow-up | `SubmissionConfirmed{round,playerId}` (same as hand play, K-A) |
 | `redraw` | Hand->`redDiscard`; draw 7 (8.4); `powerUsage.redraw=true` | `HandRedrawn{playerId}` |
@@ -401,6 +418,15 @@ Events named in 11. Settle = 8.2 post-step.
 | `endGame` | `abortRound` (hand plays->hands, write-ins->`redDiscard`, green->green deck bottom), `phase=ENDED`, `round=null`, `paused=false` (handler, no `PausedChanged`), clear all `talk`, settle step 5 clears waiting | `GameEnded` only |
 | `deleteGame` | unchanged | `GameDeleted` |
 | `markReminded` | `reminderDueAt=now+REMINDER_INTERVAL_MS`; version+1; `episode`/`episodeGen`/`waitingSince` unchanged | none (EventDoc `events:[]`; Store one `Reminder` outbox row, 7.4) |
+
+**`saveDraft`**
+
+- `aggregateChanged` only if those counts differ from `Player.writeProgress` (a shared-only change is not an aggregate change), then version+1, `events:[]`
+
+**`finishWriting`**
+
+- Mint ids (written red then green, then shared reds in draft order, register each before next; shared skips any `cardKey` matching a red registry card, written reds included), register `cards` (sorted-key rebuild 3.1), append written green to green deck and written+shared reds to red `redDeck` then **reshuffle both decks** (`rng`, red then green, unconditional; `redReserve` untouched), `status=ready`, `writeProgress=writeTarget`, `draftChanges:[{playerId,null}]`, `redactEnvelope:true`
+- draft from `ctx.drafts[actor]` (missing/malformed red or green=empty; malformed `shared` ignored)
 
 ### 7.3 `deleteGame`
 
@@ -812,9 +838,22 @@ Extra scripted unit scenarios: 3-player win; stalled judge/void; exhausted-deck 
 
 | LLD | Engine provides | Engine expects |
 |---|---|---|
-| 2 Projector | `Game`/`Round`/`RoundRecord`/`Player` types; 14 selectors; no authorship (E8), owners public only after `WinnerPicked`; `actorRole`; `Player.talk` | `project`/`projectFeed` in `packages/engine/src/project`; `submissionOwner`/`hand` secret, gate `Roles`; `powerUsage` owner-only, never `Submission.writeIn` (K-A); tolerates null `judgeId` paused; `players[].talk` public live only (never `RoundDoc`, null outside WRITING/PLAYING/departed); resolved text from `RoundRecord` |
-| 3 Store & command transaction | `decide` result (`state`,`aggregateChanged`,`events`,`draftChanges`,`roundRecords`,`seed`,`deleteGame`), scheduler fields top-level, `version` incremented, `redactEnvelope`, event-doc rule (16), section 10 boundary | Read aggregate + actor draft doc (`saveDraft`/`finishWriting`) one txn; supply `ctx` (`now`, CSPRNG `makeRng(seed)`, CSPRNG `mintId`, `actor`, `drafts`); write draft changes, round records, events (`{version,at,commandType,events}` + `seed`/`actorPlayerId` unless `redactEnvelope`; `commandType:"confirmSubmission"` for `writeIn`; one per `aggregateChanged`), outbox, ledger, views; skip bump/fan-out if `aggregateChanged:false`; `deleteGame` performs S5; ledger + CAS retry; single-field index `reminderDueAt` |
+| 2 Projector | `Game`/`Round`/`RoundRecord`/`Player` types; 14 selectors; no authorship (E8), owners public only after `WinnerPicked`; `actorRole`; `Player.talk` | `project`/`projectFeed` in `packages/engine/src/project`; `submissionOwner`/`hand` secret, gate `Roles`; `powerUsage` owner-only, never `Submission.writeIn` (K-A); tolerates null `judgeId` paused |
+| 3 Store & command transaction | `decide` result (`state`,`aggregateChanged`,`events`,`draftChanges`,`roundRecords`,`seed`,`deleteGame`), scheduler fields top-level, `version` incremented, `redactEnvelope`, event-doc rule (16), section 10 boundary | Read aggregate + actor draft doc (`saveDraft`/`finishWriting`) one txn; supply `ctx` (`now`, CSPRNG `makeRng(seed)`, CSPRNG `mintId`, `actor`, `drafts`) |
 | 4 Identity | `actorRole`, `seatUid`, `uid`->player via `players[].uid`; `join` requires `actor.uid===seatUid(...)`; `PlayerRemoved`/`PlayerLeft` trigger Auth deletion/token revocation | Mint `playerId` + seat tokens before `join`; confirm uid format; supply `hostId`/`hostPlayerId` for `createGame`; host reissue no command |
 | 5 Command API & contracts | payload fields (7), `ErrorCode` incl. proposed, `Rejection.detail` enums, `expectedVersion` semantics (5.3 step 3), `TALK_EMOTES` + strict `setTableTalk` payload | zod schemas; export `Command`/`ErrorCode` from `@dc/contracts`; validate envelope; pass `expectedVersion` untouched; map `EngineInvariantError` internally, `Rejection` to wire; `markReminded` system-only; share `TALK_EMOTES`/`TalkEmoteSchema` |
 | 6 Notifications & Scheduler | event catalog (11), trigger table (11.1), waiting fields maintenance, `markReminded{episode,episodeGen}` | resolve recipients from event+post-state, dedupe `(eventId,uid)` (N1), no text (N2); sweep denormalized fields; implement 11.1 (U1) |
 | 7 Web Client | nothing directly; derived via `GameView` | render `Rejection` codes/`detail` incl. `CONTENT_REJECTED` reasons; no recomputation |
+
+**2 Projector**
+
+- `players[].talk` public live only (never `RoundDoc`, null outside WRITING/PLAYING/departed)
+- resolved text from `RoundRecord`
+
+**3 Store & command transaction**
+
+- write draft changes, round records, events (`{version,at,commandType,events}` + `seed`/`actorPlayerId` unless `redactEnvelope`; `commandType:"confirmSubmission"` for `writeIn`; one per `aggregateChanged`), outbox, ledger, views
+- skip bump/fan-out if `aggregateChanged:false`
+- `deleteGame` performs S5
+- ledger + CAS retry
+- single-field index `reminderDueAt`

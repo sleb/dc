@@ -90,11 +90,12 @@ test("T4a an event not in the list is a type error", () => {
   log({ event: "made.up.event" });
 });
 
-test("T4b LogEvent and the LLD 0 section 9 event row cannot drift", () => {
+test("T4b LogEvent and the LLD 0 section 9 event list cannot drift", () => {
   const lld = readFileSync(join(import.meta.dir, "../../docs/lld/00-platform-build-deploy.md"), "utf8");
-  const row = lld.split("\n").find((line) => line.startsWith("| `event` |"));
-  expect(row).toBeDefined();
-  for (const event of EVENTS) expect([event, row?.includes(`\`${event}\``)]).toEqual([event, true]);
+  // The bullets under the `event` label, below the field table that names it.
+  const list = /^\*\*`event`\*\*\n\n((?:- .*\n)+)/m.exec(lld)?.[1];
+  expect(list).toBeDefined();
+  for (const event of EVENTS) expect([event, list?.includes(`\`${event}\``)]).toEqual([event, true]);
 });
 
 test("T4b LogFields and KEYS cannot drift from the LLD 0 section 9 field table", () => {

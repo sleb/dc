@@ -27,7 +27,7 @@ Once per project (`deepcuts-staging`, `deepcuts-prod`), by hand in console or `g
 |---|---|
 |Plan|Blaze. Budget alerts at 50/90/100% of $10/month (staging), $25/month (prod), emailed to owner. Alerts do not cap.|
 |Default GCP resource location|`us-central` (implicit from Firestore `nam5`); satisfies Cloud Scheduler.|
-|Firestore|Native, `nam5`. TTL on `expiresAt` for seven groups (LLD 3 sections 2, 4): `idem` (`games/*/idem`, `hosts/*/idem`, 7 days), `outbox` (14), `notifLog` (30), `rateLimits` (two windows), `deletions` (7 days after completion), `joinIdem` (top-level join idempotency by key hash, 7 days; LLD 4), `claims` (top-level claim ticket hashes, 7 days; LLD 8). In `firestore.indexes.json` `fieldOverrides` (`"ttl": true`), applied by `firebase deploy --only firestore`; `firebase-tools` 15.37.0 accepts (decision #5: manual disable + redeploy returns `CREATING` then `ACTIVE`). Rules/indexes from repo, never console; `provision-staging.sh` sets no TTL.|
+| Firestore | Native, `nam5`. |
 |Auth providers|Email link (passwordless) and Anonymous only. Authorized domains: `web.app`, `firebaseapp.com`, plus custom domain once it exists.|
 |Identity Platform|Upgrade Firebase Auth to Identity Platform (LLD 4 section 13; first 50,000 MAU free for Tier 1 Email/Anonymous; anonymous excluded with auto-cleanup, issue #9). Auto-cleanup (30 days inactive), App Check enforcement for Auth; prerequisite for `beforeEmailSent` (LLD 5 8.1).|
 |Hosting|Default site. SPA rewrite/headers from `firebase.json`.|
@@ -37,14 +37,43 @@ Once per project (`deepcuts-staging`, `deepcuts-prod`), by hand in console or `g
 |APIs|Besides section 11: `fcm.googleapis.com`, `fcmregistrations.googleapis.com` (LLD 6 push), `identitytoolkit.googleapis.com`.|
 |Error Reporting, Logging, Monitoring|On by default; section 9.|
 
+**Firestore**
+
+- TTL on `expiresAt` for seven groups (LLD 3 sections 2, 4): `idem` (`games/*/idem`, `hosts/*/idem`, 7 days), `outbox` (14), `notifLog` (30), `rateLimits` (two windows), `deletions` (7 days after completion), `joinIdem` (top-level join idempotency by key hash, 7 days; LLD 4), `claims` (top-level claim ticket hashes, 7 days; LLD 8).
+- In `firestore.indexes.json` `fieldOverrides` (`"ttl": true`), applied by `firebase deploy --only firestore`; `firebase-tools` 15.37.0 accepts (decision #5: manual disable + redeploy returns `CREATING` then `ACTIVE`).
+- Rules/indexes from repo, never console; `provision-staging.sh` sets no TTL.
+
 **IAM.** Three service accounts per project, least privilege, no keys.
 
 |Account|Purpose|Roles|
 |---|---|---|
-|`fn-runtime@{project}.iam.gserviceaccount.com`|Runtime identity for all functions (`serviceAccount` in `setGlobalOptions`)|`roles/datastore.user`, `roles/firebaseauth.admin` (create/delete seat users, revoke tokens), `roles/firebasecloudmessaging.admin`, `roles/secretmanager.secretAccessor`, `roles/logging.logWriter`, `roles/cloudtrace.agent`, `roles/run.invoker`, `roles/eventarc.eventReceiver` (retry-enabled `identityOutbox`/`deletionRunner` set `serviceAccount: fn-runtime`; without them creation denied `eventarc.events.receiveEvent`), `roles/iam.serviceAccountTokenCreator` **on itself**|
-|`ci-deployer@{project}.iam.gserviceaccount.com`|GitHub Actions via Workload Identity Federation|`roles/firebase.admin`, `roles/cloudfunctions.developer`, `roles/cloudscheduler.admin`, `roles/artifactregistry.writer`, `roles/serviceusage.serviceUsageConsumer`, `roles/iam.serviceAccountUser` on `fn-runtime`, App Engine default (`<project>@appspot.gserviceaccount.com`) and default compute (`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`) — three account-level bindings, nothing project-wide; ActAs on both defaults (appspot alone fails 403 on compute); `roles/secretmanager.viewer` on each of the three secrets (metadata only, secret-level); `roles/monitoring.editor`, `roles/logging.configWriter` for `ops`; `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (smoke identity probe; `provision-staging.sh iam` adds, V8 asserts once `SMOKE_IDENTITY_SIGNER_<env>` set)|
+| `fn-runtime@{project}.iam.gserviceaccount.com` | Runtime identity for all functions (`serviceAccount` in `setGlobalOptions`) | Roles listed below. |
+| `ci-deployer@{project}.iam.gserviceaccount.com` | GitHub Actions via Workload Identity Federation | Roles listed below. |
 |Default compute SA|Unused by our code; `Editor` removed. 2nd gen builds run as it, so it keeps build roles; `ci-deployer` must act as it. Holds Eventarc receiver/Cloud Run invoker; triggers run as `fn-runtime`, so whether still needed is unverified|`roles/storage.objectViewer`, `roles/artifactregistry.writer`, `roles/logging.logWriter` (build), `roles/run.invoker`, `roles/eventarc.eventReceiver`; `ci-deployer` has `roles/iam.serviceAccountUser` on it|
 |`service-<PROJECT_NUMBER>@gcp-sa-pubsub.iam.gserviceaccount.com`|Eventarc/PubSub delivery agent for retry-enabled triggers; deploy needs it to mint tokens; owner must grant it (`ci-deployer` cannot change project IAM)|`roles/iam.serviceAccountTokenCreator` (project-level)|
+
+**`fn-runtime@{project}.iam.gserviceaccount.com`**
+
+- `roles/datastore.user`
+- `roles/firebaseauth.admin` (create/delete seat users, revoke tokens)
+- `roles/firebasecloudmessaging.admin`
+- `roles/secretmanager.secretAccessor`
+- `roles/logging.logWriter`
+- `roles/cloudtrace.agent`
+- `roles/run.invoker`
+- `roles/eventarc.eventReceiver` (retry-enabled `identityOutbox`/`deletionRunner` set `serviceAccount: fn-runtime`; without them creation denied `eventarc.events.receiveEvent`)
+- `roles/iam.serviceAccountTokenCreator` **on itself**
+
+**`ci-deployer@{project}.iam.gserviceaccount.com`**
+
+- `roles/firebase.admin`
+- `roles/cloudfunctions.developer`
+- `roles/cloudscheduler.admin`
+- `roles/artifactregistry.writer`
+- `roles/serviceusage.serviceUsageConsumer`
+- `roles/iam.serviceAccountUser` on `fn-runtime`
+- App Engine default (`<project>@appspot.gserviceaccount.com`) and default compute (`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`) — three account-level bindings, nothing project-wide; ActAs on both defaults (appspot alone fails 403 on compute); `roles/secretmanager.viewer` on each of the three secrets (metadata only, secret-level); `roles/monitoring.editor`
+- `roles/logging.configWriter` for `ops`; `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (smoke identity probe; `provision-staging.sh iam` adds, V8 asserts once `SMOKE_IDENTITY_SIGNER_<env>` set)
 
 Self-grant of `iam.serviceAccountTokenCreator` lets `admin.auth().createCustomToken()` sign via IAM `signBlob` in cloud (tech-stack section 4); without it `joinGame`/`rejoin` fail in cloud but pass in emulator, so the walkthrough verifies it first.
 
@@ -306,10 +335,20 @@ Which level owns which claim: [testing.md](../testing.md).
 |Kind|Where|Examples|
 |---|---|---|
 |Public client config|Committed `apps/web/.env.staging`, `.env.production`, `.env.emulator` (Vite `.env.[mode]` in default `envDir`, web workspace root), loaded by `vite build --mode <mode>`. `*.local` gitignored, never used by CI|Firebase web config, reCAPTCHA Enterprise site key, functions region, `VITE_APP_ENV`. Web API key public (ships in bundle), restricted to six services by `provision-staging.sh apikey` (V15); no HTTP-referrer restriction|
-|Function params (non-secret)|`defineString`/`defineInt`/`defineBoolean` with committed `functions/.env.deepcuts-staging`, `functions/.env.deepcuts-prod`. CLI reads `.env.<projectId>` (or `.env.<alias>`) from `functions/dist`, so `build.ts` copies every `functions/.env*` to `dist` (section 4); named by project id because CI passes `--project <projectId>`|`REMINDER_SWEEP_CRON`, rate-limit numbers (LLD 5 7.3), `APP_ORIGIN` (per env; invite/rejoin URL base), `CODE_WINDOW_MS` (default 72 h), `CODE_LOOKUP_ENABLED` (kill switch, default true), `TRUSTED_HOPS` (proxy hops for IP derivation, LLD 5 7.2), `COMMAND_MIN_INSTANCES` (0 staging, 1 prod)|
-|Secrets|Secret Manager via `defineSecret`, bound per function|`RATE_LIMIT_HASH_SALT` (IP hashing for counters, R2/A4), `LOG_HASH_SALT` (id hash in logs), `SEAT_DERIVATION_KEY` (32 random bytes, canonical base64 text: 44 chars, one `=`; code trims newline, decodes, requires 32 bytes; derives seat secrets, LLD 4; rotation invalidates every rejoin link; must exist before the functions deploy, V11)|
+| Function params (non-secret) | `defineString`/`defineInt`/`defineBoolean` with committed `functions/.env.deepcuts-staging`, `functions/.env.deepcuts-prod`. | `REMINDER_SWEEP_CRON`, rate-limit numbers (LLD 5 7.3), `APP_ORIGIN` (per env; invite/rejoin URL base), `CODE_WINDOW_MS` (default 72 h), `CODE_LOOKUP_ENABLED` (kill switch, default true), `TRUSTED_HOPS` (proxy hops for IP derivation, LLD 5 7.2), `COMMAND_MIN_INSTANCES` (0 staging, 1 prod) |
+| Secrets | Secret Manager via `defineSecret`, bound per function | `RATE_LIMIT_HASH_SALT`, `LOG_HASH_SALT`, `SEAT_DERIVATION_KEY`; detail below. |
 |CI credentials|None stored; GitHub OIDC to Workload Identity Federation (P3)|Variables only provider/SA names: `WIF_PROVIDER_STAGING`, `DEPLOYER_SA_STAGING` (prod equivalents M9). GitHub environments: `staging` (exists, holds `APPCHECK_DEBUG_TOKEN`), `production` (M9)|
 |App Check debug tokens|GitHub environment secrets (`staging`, `production`)|`APPCHECK_DEBUG_TOKEN` used by `scripts/smoke.ts`; preview job web build exposes `staging` value to Vite as `VITE_APPCHECK_DEBUG_TOKEN` (step `env`, never env file)|
+
+**Function params (non-secret)**
+
+- CLI reads `.env.<projectId>` (or `.env.<alias>`) from `functions/dist`, so `build.ts` copies every `functions/.env*` to `dist` (section 4); named by project id because CI passes `--project <projectId>`
+
+**Secrets**
+
+- `RATE_LIMIT_HASH_SALT` (IP hashing for counters, R2/A4)
+- `LOG_HASH_SALT` (id hash in logs)
+- `SEAT_DERIVATION_KEY` (32 random bytes, canonical base64 text: 44 chars, one `=`; code trims newline, decodes, requires 32 bytes; derives seat secrets, LLD 4; rotation invalidates every rejoin link; must exist before the functions deploy, V11)
 
 **Not built (M9).** Every prod file, variable and environment in this table. **Not built (M7).** `REMINDER_SWEEP_CRON`.
 
@@ -357,7 +396,7 @@ Mirrors HLD 4.5 and tech-stack section 9; this LLD fixes conventions.
 
 |Field|Meaning|
 |---|---|
-| `event` |Store: `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision`. API (LLD 5): `api.done`, `api.detail.stripped`, `rate.limited`, `ip.unresolved`, `email.guard.error` (email guard fail-open), `api.error` (log-only non-`HttpsError` throw; Error Reporting group). Identity (LLD 4): `auth.join`, `auth.rejoin`, `auth.reissue`, `auth.revoke`, `auth.purge.partial`, `seat.stamp.error` (`gameId`, `playerId` only). Notifications (LLD 6): `notify.row.done`, `notify.dedupe`, `notify.payload_invalid`, `notify.poison`, `push.result`, `push.register`, `push.unregister`, `reminder.sweep.done`, `reminder.sweep.game_failed`, `outbox.redrive`. Unlisted is a type error; no `outbox.sent` (`notify.row.done` replaces it)|
+| `event` | Stable event names, listed by source below. Unlisted is a type error; no `outbox.sent` (`notify.row.done` replaces it) |
 |`callable`, `principalKind` (`host`\|`seat`\|`spectator`\|`guest`\|`none`), `clientV`|API lines (LLD 5 section 9)|
 |`gameId`, `version`|Game-scoped lines; `version` read (and written on success)|
 |`commandType`, `outcome` (`ok`\|`rejected`\|`error`), `reason` (`ErrorCode` or LLD 5 section 9 log-only codes)|Command/API lines|
@@ -370,6 +409,13 @@ Mirrors HLD 4.5 and tech-stack section 9; this LLD fixes conventions.
 |`result`|`sent`, `failed`, `pruned`, `invalid_argument` on `push.result`|
 |`ipHash`, `uidHash`|HMAC `LOG_HASH_SALT`, 12 hex chars; never raw IPs|
 |`count`, `sent`, `pruned`, `failed`, `skipped`, `pages`, `listed`, `replayed`, `noop`|Notification/sweep volumes (superset of LLD 6 section 7.2)|
+
+**`event`**
+
+- Store: `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision`.
+- API (LLD 5): `api.done`, `api.detail.stripped`, `rate.limited`, `ip.unresolved`, `email.guard.error` (email guard fail-open), `api.error` (log-only non-`HttpsError` throw; Error Reporting group).
+- Identity (LLD 4): `auth.join`, `auth.rejoin`, `auth.reissue`, `auth.revoke`, `auth.purge.partial`, `seat.stamp.error` (`gameId`, `playerId` only).
+- Notifications (LLD 6): `notify.row.done`, `notify.dedupe`, `notify.payload_invalid`, `notify.poison`, `push.result`, `push.register`, `push.unregister`, `reminder.sweep.done`, `reminder.sweep.game_failed`, `outbox.redrive`.
 
 **Forbidden in logs, errors, `HttpsError` detail (P19):** card text/drafts; display names; emails; seat tokens/rejoin secrets/URL fragments; Firebase ID/custom tokens; FCM tokens/push endpoints; raw IPs; pitch text; pre-commit submission-owner links (no `cardId` with `playerId` for `confirmSubmission`, no `revealOrder`, no `submissionId`-owner map). Unhandled errors log as `Error` objects (Error Reporting groups) with payload-scrubbed message.
 
@@ -498,8 +544,12 @@ The steps name staging; production is not built (M9). They are unproven as a who
 |---|---|---|
 |1 Engine|`packages/engine` layout, tsconfig (`lib: ES2023`, `types: []`), isolation lint (P5), `bun test`/fast-check wiring, seeded `FC_SEED` runs (P11)|Pure `decide`/`project` exports from `src/index.ts`; clock only `ctx.now`, randomness only `Rng`; deps only `@dc/contracts` plus allowlisted pure libs|
 |2 Projector|Engine package rules; property test harness location/CI gate|`project`/`projectFeed` from `@dc/engine`; no Node/Firebase imports|
-|3 Store & command transaction|Emulator integration harness against Node bundle (P9); `fn-runtime` Firestore role; seven-group TTL; `functions/src/store` lint (ST2); `firestore.rules`/`firestore.indexes.json` deploy path/order (P16); rules harness (P10)|`expiresAt` (`Timestamp`) on `idem`, `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`, `claims`; `deletionRunner`; rules denial test per new collection; composites in `firestore.indexes.json`; logs `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision` with `attempts`, `latencyMs`|
+| 3 Store & command transaction | Emulator integration harness against Node bundle (P9); `fn-runtime` Firestore role; seven-group TTL; `functions/src/store` lint (ST2); `firestore.rules`/`firestore.indexes.json` deploy path/order (P16); rules harness (P10) | `expiresAt` (`Timestamp`) on `idem`, `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`, `claims`; `deletionRunner`; rules denial test per new collection; composites in `firestore.indexes.json` |
 |4 Identity|Custom-token IAM (self-granted `serviceAccountTokenCreator`), Auth provider setup, `fn-runtime` Auth admin role|Which Auth admin calls it makes (confirm roles); email-link `continueUrl`/authorized domains; `auth.*` logs without secrets; `SEAT_DERIVATION_KEY`, `APP_ORIGIN`, `CODE_WINDOW_MS`, `CODE_LOOKUP_ENABLED`; Identity Platform upgrade (section 2); `identityOutbox` in `exports.json`|
 |5 Command API & contracts|`defineCallable` (P12, `functions/src/api/callable.ts`) enforcing region/App Check/service account/error logging; `@dc/contracts` rules; `functions/exports.json` check; smoke call path|Every deployed function via `defineCallable`; params `COMMAND_MIN_INSTANCES`, `TRUSTED_HOPS`; logger fields/metrics of its section 9; cheap `lobbyInfo` (or equivalent) for smoke; contract version policy for web/functions deploy skew|
 |6 Notifications & Scheduler|Scheduler API, Secret Manager bindings, `fn-runtime` FCM role, `push.result`/`reminder.sweep.done` metrics/alerts|Declare `onSchedule`/outbox triggers in `exports.json`; emit specified logs (section 9); `housekeeping`, `notifyOutbox`, `reminderSweep` in `exports.json`; `sweep.ts` import lint (P21); state cadence if not hourly|
 |7 Web Client|Vite mode/env files, `test:web` script/CI step, `check-web-size.ts`, web devDependencies, Hosting config/headers (`Referrer-Policy`, single `/sw.js`), preview flow, Playwright runner, preview debug token|Initializes App Check before any callable/listener; imports only `@dc/contracts`; config only from `apps/web/.env.<mode>` (`staging`, `production`, `emulator`) plus `VITE_APPCHECK_DEBUG_TOKEN` from build env in preview only; service worker/manifest per no-cache headers|
+
+**3 Store & command transaction**
+
+- logs `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision` with `attempts`, `latencyMs`
