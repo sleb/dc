@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 // Design documents say what is built and what is still open (docs/documentation.md sections 5 and DT6; docs/testing.md
-// 4.12). Only presence and form are checked: whether a claim is true of the code is a review's job.
+// 4.12), and keep table cells short enough to scan (DT9). Only presence and form are checked: whether a claim is true of
+// the code is a review's job.
 
 const ROOT = join(import.meta.dir, "..");
 /** How far down a status line may sit. */
@@ -84,6 +85,39 @@ function questionProblems(path: string, body: string): string[] {
 
 /** The HLD and tech-stack describe the whole design: their status line has no fixed form, but there is one. */
 const designProblems = (path: string, body: string): string[] => [...oneAtTop(path, body), ...draftProblems(path, body)];
+
+/** The longest a table cell of an LLD may be, in characters as read: a link counts as its text. */
+const CELL_MAX = 300;
+
+/** The cells of a table line. An escaped pipe is text; a delimiter row has no cells to read. */
+function cellsOf(line: string): string[] {
+  const parts = line.trim().split(/(?<!\\)\|/).slice(1);
+  if (parts.at(-1)?.trim() === "") parts.pop();
+  const cells = parts.map((part) => part.trim());
+  return cells.every((cell) => /^:?-+:?$/.test(cell)) ? [] : cells;
+}
+
+/** Every table cell outside fenced blocks, with its line and length as read. */
+function tableCells(body: string): { at: number; length: number }[] {
+  const out: { at: number; length: number }[] = [];
+  let fence = "";
+  body.split("\n").forEach((line, i) => {
+    const mark = /^\s*(```+|~~~+)/.exec(line)?.[1];
+    if (fence) {
+      if (mark?.startsWith(fence)) fence = "";
+    } else if (mark) {
+      fence = mark;
+    } else if (line.trim().startsWith("|")) {
+      for (const cell of cellsOf(line)) out.push({ at: i + 1, length: cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").length });
+    }
+  });
+  return out;
+}
+
+const cellProblems = (path: string, body: string): string[] =>
+  tableCells(body)
+    .filter((cell) => cell.length > CELL_MAX)
+    .map((cell) => `${path}:${cell.at}: a table cell is at most ${CELL_MAX} characters, this is ${cell.length}`);
 
 describe("planted", () => {
   const doc = (status: string) => `# T\n\n${status}\n\nScope.\n`;
@@ -182,6 +216,31 @@ describe("planted", () => {
     expect(questionProblems("a.md", "# T\n")).toEqual([expect.stringContaining("needs an")]);
   });
 
+  const table = (cell: string) => `| A | B |\n|---|---|\n| a | ${cell} |\n`;
+  const long = (length: number) => "x".repeat(length);
+
+  test("a cell of the limit passes and one more fails, with its line and length", () => {
+    expect(cellProblems("a.md", table(long(CELL_MAX)))).toEqual([]);
+    expect(cellProblems("a.md", table(long(CELL_MAX + 1)))).toEqual([`a.md:3: a table cell is at most ${CELL_MAX} characters, this is ${CELL_MAX + 1}`]);
+  });
+
+  test("an escaped pipe does not split a cell and a <br> does not restart the count", () => {
+    for (const join of ["\\|", "<br>"]) {
+      expect([join, cellProblems("a.md", table(`${long(200)}${join}${long(200)}`))]).toEqual([join, [expect.stringContaining("a.md:3")]]);
+    }
+  });
+
+  test("a link target is not counted and a code span is", () => {
+    expect(cellProblems("a.md", table(`[${long(10)}](${long(400)})`))).toEqual([]);
+    expect(cellProblems("a.md", table(`\`${long(CELL_MAX)}\``))).toHaveLength(1);
+  });
+
+  test("fenced blocks and delimiter rows are ignored, and indented tables are read", () => {
+    expect(cellProblems("a.md", `\`\`\`\n${table(long(400))}\`\`\`\n`)).toEqual([]);
+    expect(tableCells(`| A |\n|:${"-".repeat(400)}:|\n`)).toHaveLength(1);
+    expect(cellProblems("a.md", `- item\n\n  | ${long(400)} |\n`)).toHaveLength(1);
+  });
+
   test("a draft version label fails", () => {
     expect(found("Status: Built: a, draft v0.1.")).toEqual([expect.stringContaining("draft v")]);
     expect(designProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
@@ -198,6 +257,12 @@ describe("the real tree", () => {
 
   test("every LLD open question is one entry that says Resolved or Open", () => {
     expect(llds.flatMap((path) => questionProblems(path, read(path)))).toEqual([]);
+  });
+
+  test("every LLD table cell is short enough to scan", () => {
+    // The floor shows the parser still finds the tables.
+    expect(llds.flatMap((path) => tableCells(read(path))).length).toBeGreaterThanOrEqual(4000);
+    expect(llds.flatMap((path) => cellProblems(path, read(path)))).toEqual([]);
   });
 
   test("the HLD and tech-stack have a status line with no draft version label", () => {
