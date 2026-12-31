@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-// Design documents say what is built (docs/documentation.md sections 5 and DT6; docs/testing.md 4.12). Only presence and
-// form are checked: whether a claim is true of the code is a review's job.
+// Design documents say what is built and what is still open (docs/documentation.md sections 5 and DT6; docs/testing.md
+// 4.12). Only presence and form are checked: whether a claim is true of the code is a review's job.
 
 const ROOT = join(import.meta.dir, "..");
 /** How far down a status line may sit. */
@@ -39,6 +39,41 @@ function lldProblems(path: string, body: string): string[] {
     problems.push(`${path}:${at}: every "Designed only:" item needs a milestone, "(Mn)" or "(no milestone)"`);
   }
   return [...problems, ...draftProblems(path, body)];
+}
+
+/** The longest a settled open-question entry may be, in characters. */
+const RESOLVED_MAX = 200;
+
+/**
+ * An LLD's open questions are one per line, `N. **Title.** Resolved…` or `…Open…`, each number once. A settled one reads
+ * `Resolved: …` or `Resolved (#n, …): …`, is short, and names where the answer lives.
+ */
+function questionProblems(path: string, body: string): string[] {
+  const lines = body.split("\n");
+  const start = lines.findIndex((text) => /^## .*open questions/i.test(text));
+  if (start < 0) return [`${path}: needs an "Open questions" section`];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (let i = start + 1; i < lines.length && !lines[i]!.startsWith("## "); i++) {
+    const text = lines[i]!;
+    if (text.trim() === "") continue;
+    const fail = (why: string) => problems.push(`${path}:${i + 1}: ${why}`);
+    const entry = /^(\d+)\. \*\*(?:(?!\*\*).)+\*\* (Resolved|Open)\b/.exec(text);
+    if (!entry) {
+      fail('not an entry of the form "N. **Title.** Resolved" or "Open"');
+      continue;
+    }
+    const [head, number, state] = entry;
+    if (seen.has(number!)) fail(`number ${number} is used twice`);
+    seen.add(number!);
+    if (state !== "Resolved") continue;
+    if (!/^(?: \(#\d+(?:, #\d+)*\))?: \S/.test(text.slice(head.length))) fail('a settled entry reads "Resolved: …" or "Resolved (#n): …"');
+    if (text.length > RESOLVED_MAX) fail(`a settled entry is at most ${RESOLVED_MAX} characters, this is ${text.length}`);
+    if (!/\bsections? \d|\bLLD \d|\bHLD\b|\bgameplay\b|\btech-stack\b/.test(text.slice(head.length))) {
+      fail("a settled entry names where the answer lives (a section, LLD, HLD, gameplay or tech-stack)");
+    }
+  }
+  return problems;
 }
 
 /** The HLD and tech-stack describe the whole design: their status line has no fixed form, but there is one. */
@@ -84,6 +119,50 @@ describe("planted", () => {
     expect(designProblems("h.md", doc("**Status:** draft v0.3"))).toHaveLength(1);
   });
 
+  const questions = (...entries: string[]) => questionProblems("a.md", `# T\n\n## Open questions / conflicts\n\n${entries.join("\n")}\n\n## Next\n\nprose\n`);
+  const settled = (n: number, tail = "see section 2.") => `${n}. **Title.** Resolved: ${tail}`;
+
+  test("settled and open entries pass, with and without an issue number and with each kind of pointer", () => {
+    expect(questions(settled(1), "2. **A `b` (c).** Resolved (#1, #22): LLD 3 holds it.", "3. **T.** Open: undecided.", "5. **T.** Open (#4).")).toEqual([]);
+    for (const where of ["sections 2 and 3", "HLD 4.3", "gameplay.md", "tech-stack section 5"]) {
+      expect([where, questions(settled(1, `in ${where}.`))]).toEqual([where, []]);
+    }
+  });
+
+  test("an entry with no status word, no title, grouped numbers or prose fails", () => {
+    for (const line of [
+      "1. **Title.** Accepted: fine.",
+      "1. **Title — resolved (#8).** see section 2.",
+      "1. Resolved: see section 2.",
+      "15–17. **Title.** Open.",
+      "Resolved (body): oq 1–6.",
+      "   **Title.** Open.",
+    ]) {
+      expect([line, questions(line)]).toEqual([line, [expect.stringContaining("not an entry")]]);
+    }
+  });
+
+  test("a number used twice fails", () => {
+    expect(questions(settled(1), "1. **Other.** Open.")).toEqual([expect.stringContaining("used twice")]);
+  });
+
+  test("a settled entry in another form, too long or without a pointer fails", () => {
+    for (const rest of ["(C-WRITING): see section 2.", "see section 2.", " (issue #4): see section 2.", ":see section 2."]) {
+      expect(questions(`1. **T.** Resolved${rest.startsWith(":") ? "" : " "}${rest}`)).toEqual([expect.stringContaining('reads "Resolved: …"')]);
+    }
+    const pad = (length: number) => settled(1, "see section 2 ").padEnd(length, "x");
+    expect(questions(pad(RESOLVED_MAX))).toEqual([]);
+    expect(questions(pad(RESOLVED_MAX + 1))).toEqual([expect.stringContaining("at most")]);
+    expect(questions(settled(1, "done."))).toEqual([expect.stringContaining("where the answer lives")]);
+    // A pointer in the title does not count.
+    expect(questions("1. **HLD T1.** Resolved: done.")).toEqual([expect.stringContaining("where the answer lives")]);
+  });
+
+  test("an open entry may be long, and a missing section fails", () => {
+    expect(questions(`1. **T.** Open: ${"x".repeat(400)}`)).toEqual([]);
+    expect(questionProblems("a.md", "# T\n")).toEqual([expect.stringContaining("needs an")]);
+  });
+
   test("a draft version label fails", () => {
     expect(found("Status: Built: a, draft v0.1.")).toEqual([expect.stringContaining("draft v")]);
     expect(designProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
@@ -96,6 +175,10 @@ describe("the real tree", () => {
   test("every LLD says what is built and what is only designed", () => {
     expect(llds.length).toBeGreaterThanOrEqual(9);
     expect(llds.flatMap((path) => lldProblems(path, read(path)))).toEqual([]);
+  });
+
+  test("every LLD open question is one entry that says Resolved or Open", () => {
+    expect(llds.flatMap((path) => questionProblems(path, read(path)))).toEqual([]);
   });
 
   test("the HLD and tech-stack have a status line with no draft version label", () => {
