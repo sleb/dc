@@ -524,15 +524,23 @@ export async function createGame(db, d, i: { hostId: Uid; hostName: string; sett
 
 | Step | Owner | Detail |
 |---|---|---|
-| Join recovery lookup | Identity | `keyHash = sha256(idempotencyKey)` (raw never logged/stored); one `get` of `joinIdem/{keyHash}` **before** resolving code, so same-key retry finds committed seat after code expired/released. Hit returns token/secret only while `seats/{playerId}.firstSignInAt` literally null, else `NOT_FOUND`; absent refused (K-C, LLD 4) |
+| Join recovery lookup | Identity | `keyHash = sha256(idempotencyKey)` (raw never logged/stored); one `get` of `joinIdem/{keyHash}` **before** resolving code, so same-key retry finds committed seat after code expired/released. |
 | Rate limit, code to `gameId` | Identity + `findByRoomCode` | `rateLimits` counters (tech-stack 7) |
 | Mint `playerId` (`p_`+8), seat uid `seatUid(gameId, playerId)`, secret+hash | Identity | Deterministic from `(gameId, keyHash)` (5.5); `idemKey = keyHash` (2.4). Engine requires `actor.uid === seatUid(game.id, playerId)` (LLD 1 6) |
 | Validate, name, room full, moderation, add player, `PlayerJoined` | Engine via `runCommand` | `NAME_TAKEN`/`ROOM_FULL`/`CONTENT_REJECTED` are rejections; **nothing** written, no orphan seat |
 | Persist `games/{g}/seats/{playerId} = {uid, secretHash, createdAt, epoch: 0, notBefore: 0, firstSignInAt: null, revokedAt: null}` (`secretHash` nullable) and `joinIdem/{keyHash} = {gameId, playerId, uid, createdAt, expiresAt: +7d}` | Identity pure `extraWrites`, committed by Store | Same txn as aggregate: player exists iff secret hash + `joinIdem` row exist (ST1) |
 | Write new viewer `views/{uid}`, refresh others | Store (fan-out) | `viewersOf(next)` includes new seat before response returns |
-| Mint custom token for `uid` | Identity, **after** commit | `createCustomToken(uid, {ep: epoch})`: one claim `ep` on seat tokens; no others (K-B). Auth users created lazily at first sign-in; Store never calls Auth. Lost response repaired by same-key retry (replay; Identity mints another token, `meta` echoes `playerId`), only while `firstSignInAt` literally null |
+| Mint custom token for `uid` | Identity, **after** commit | `createCustomToken(uid, {ep: epoch})`: one claim `ep` on seat tokens; no others (K-B). Auth users created lazily at first sign-in; Store never calls Auth. |
 | Rejoin/link reissue | Identity | Rewrites `seats/{playerId}` directly (no game command/version bump/view write, PJ10): reissue increments `epoch`, sets `notBefore = ceilToSecond(now)`; `assertSeatLive`/`rejoin` set `firstSignInAt` once |
 | Auth disablement + `seats.revokedAt` on `PlayerLeft`/`PlayerRemoved` (Auth deletion in `deleteGame` cascade, 6.4) | Identity (`handleIdentityRow`), from `topic: "identity"` outbox rows (8) | Outbox, not txn, because Auth calls are side effects (ST2) |
+
+**Join recovery lookup**
+
+- Hit returns token/secret only while `seats/{playerId}.firstSignInAt` literally null, else `NOT_FOUND`; absent refused (K-C, LLD 4)
+
+**Mint custom token for `uid`**
+
+- Lost response repaired by same-key retry (replay; Identity mints another token, `meta` echoes `playerId`), only while `firstSignInAt` literally null
 
 ### 6.3 `removeCard` versus append-only round docs (resolves LLD 2 open question 3)
 
@@ -649,10 +657,27 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 
 | Suite | Location | Command (LLD 0) |
 |---|---|---|
-| Pure helpers: `idemId`, `WriteSet` (both merge orders), `buildOutbox`, `eventDoc`, `redact`, `roundsContaining`, `estimateBytes`/`guardSize`, `mapStoreError`, planner `planCommand` (5.9; 5.7 budget on 52 views, 91-round `removeCard`), `roomCodeFromSeed`, `playerIdFromSeed`, `planCreate`, `waitingPageQuery`/`pageOf`, `planRebuild`/`rebuildViews` (`listWaitingOn` shell proved by `I27`, 10.3), `newDeletionJob`/`isStuck`/`identityUids`/`stuckLine`, index-registry check | `functions/src/store/*.test.ts` | `bun test functions/src` |
+| Pure helpers | `functions/src/store/*.test.ts` | `bun test functions/src` |
 | Rules | `rules-test/` | `bun run test:rules` |
 | Store integration against Node bundle | `functions/test-integration/store/*.test.ts` | `bun run test:integration` |
 | Post-deploy index/rules smoke | `scripts/smoke.ts` | after each deploy |
+
+**Pure helpers**
+
+- `idemId`
+- `WriteSet` (both merge orders)
+- `buildOutbox`
+- `eventDoc`
+- `redact`
+- `roundsContaining`
+- `estimateBytes`/`guardSize`
+- `mapStoreError`, planner `planCommand` (5.9; 5.7 budget on 52 views, 91-round `removeCard`)
+- `roomCodeFromSeed`
+- `playerIdFromSeed`
+- `planCreate`
+- `waitingPageQuery`/`pageOf`
+- `planRebuild`/`rebuildViews` (`listWaitingOn` shell proved by `I27`, 10.3)
+- `newDeletionJob`/`isStuck`/`identityUids`/`stuckLine`, index-registry check
 
 ### 10.3 Store integration tests
 
@@ -669,12 +694,30 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 | **join** | Rejected `NAME_TAKEN`; `extraWrites`; replay; after code release | Rejected: no `seats`/`joinIdem`. Accepted: `seats/{pid}` (`epoch:0`, `firstSignInAt:null`), `joinIdem/{keyHash}`, `views/{uid}`; no raw key (sentinel); `idem` id from `keyHash`; replay `meta.playerId`; `joinIdem` finds seat after code gone | Proved (`join.test.ts`); real Identity writes in `test-integration/identity/join.test.ts` (J13/J15/J16; LLD 4) |
 | **Room-code release** | FINISHED; `endGame`; newer `createGame` takes code; `deleteGame` finished | Code deleted same commit; `findByRoomCode` null then newer `gameId`; `load` works; later delete leaves newer code | Proved (`room-code.test.ts`); I30 (2 writes); LOBBY delete removes code |
 | **removeCard redaction** | Played/green resolved cards; recycled; hand; below R_min/G_min | Text/pitch `null`, `redacted:true`, other fields equal; refused writes nothing | Proved (`remove-card.test.ts`); 91-round card on planner (P5) |
-| **deleteGame** | Cascade fixture (`support/cascade.ts`), side rows; phase 0; faults each stage boundary; rerun; commands during | Phase 0 `deleting` 3 writes (2 if other game has code), no events/idem/version/views/saves/claims change; after `done`: subcollections (incl. `saves`) empty, no `roomCodes`/`pushSubs`/`joinIdem`/`notifLog`, job `done` +7 d, fake Identity got non-host uids incl. LOBBY leaver (`seats/*`, C-SEATS); resume skips completed; second run no-op; commands `NOT_FOUND`; key replay `rejected NOT_FOUND`; own ledger gone, `hosts/*/decks`/unexpired `claims`/other-game/cross-host survive; same-key `createGame` new game; stale job logs `deletion.stuck`; 451 `pushSubs`/501 ledger rows cover second pages | Proved (`delete.test.ts`) I28-I39; `midsize10` in `fixtures-size.test.ts`; deployed in `identity/delete.test.ts` + `test-integration/identity/delete.test.ts`; redrive M7; `deleting.test.ts` |
+| **deleteGame** | Cascade fixture (`support/cascade.ts`), side rows; phase 0; faults each stage boundary; rerun; commands during | Phase 0 `deleting` 3 writes (2 if other game has code), no events/idem/version/views/saves/claims change | Proved (`delete.test.ts`) I28-I39; `midsize10` in `fixtures-size.test.ts`; deployed in `identity/delete.test.ts` + `test-integration/identity/delete.test.ts`; redrive M7; `deleting.test.ts` |
 | **Reminders** | 250 past, 50 future, 50 `null` | No dupes/gaps, ignores null/future; `markReminded` writes events, one `Reminder` row (context), advances due; 3 phases; replay; changed episode/`episodeGen` no-op; `episodeGen` on row; late joiner in `waitingOn`, `waitingSince` unchanged | Proved (`reminders.test.ts`): phases, replay, no-op, late joiner; paging 250/50/50 (default 100, id tie-break, 5 pages + empty at limit 50, real game = aggregate); `seedPaging()` not built; sweep/scale M7 |
-| **Outbox** | `startGame`, full round, pass-judging, pause/unpause, `markReminded` | Stable `v{n}_{i}`, `id`=doc id, post-state `roster`/`round`/`waitingOn` (no `round` in WRITING), inert `paused:true`, no card text (P19); `PlayerRemoved` → `identity` row `notifDoneAt:null` selected after `processedAt`; `buildOutbox` takes `cmd`, Reminder only for accepted aggregate-changing `markReminded` | Proved (`outbox.test.ts`, U3), incl. `identityCleanup` |
+| **Outbox** | `startGame`, full round, pass-judging, pause/unpause, `markReminded` | Stable `v{n}_{i}`, `id`=doc id, post-state `roster`/`round`/`waitingOn` (no `round` in WRITING), inert `paused:true`, no card text (P19) | Proved (`outbox.test.ts`, U3), incl. `identityCleanup` |
 | **WriteSet merge** | `removePlayer` departed viewer with draft; both orders | One write; `draftSeq` +1 once; conflict → `INVARIANT`; `draftSeq=7` + self-`leave` → 8 | Proved (`merge.test.ts`, U2) |
 | **E8 event log** | `finishWriting`, `writeIn`, shuffle | No `seed`/`actorPlayerId` on those docs; no stored seed reproduces minted id; shuffle has both; K-A: no stored doc marks write-in (`powerUsage` only owner view/aggregate) | Partial (`event-log.test.ts`, U4): `finishWriting`/shuffle; `writeIn`/K-A M8 |
 | **Aggregate-only load (S4)** | Delete subcollections, `load`, `decide` | Game continues from aggregate alone | Proved (`load.test.ts`) |
+
+****deleteGame****
+
+- after `done`: subcollections (incl. `saves`) empty, no `roomCodes`/`pushSubs`/`joinIdem`/`notifLog`, job `done` +7 d, fake Identity got non-host uids incl.
+- LOBBY leaver (`seats/*`, C-SEATS)
+- resume skips completed
+- second run no-op
+- commands `NOT_FOUND`
+- key replay `rejected NOT_FOUND`
+- own ledger gone, `hosts/*/decks`/unexpired `claims`/other-game/cross-host survive
+- same-key `createGame` new game
+- stale job logs `deletion.stuck`
+- 451 `pushSubs`/501 ledger rows cover second pages
+
+****Outbox****
+
+- `PlayerRemoved` → `identity` row `notifDoneAt:null` selected after `processedAt`
+- `buildOutbox` takes `cmd`, Reminder only for accepted aggregate-changing `markReminded`
 
 A rebuilt view doc's `version` is the **unchanged aggregate version**: a disabled spectator doc can sit at an older envelope version until a rebuild moves it.
 
@@ -771,9 +814,40 @@ Typical 600-command game: ~6,000 writes, ~1,200 command reads, ~4,000 listener r
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
 | 0 Platform | `firestore.rules`, `firestore.indexes.json`, `rules-test/` matrix, integration suites, logs `command.done`/`command.rejected`/`txn.retry` (`attempts`, `latencyMs`), `deletion.stuck`, `store.size.warn` | Emulator harness on Node bundle (P9); `fn-runtime` role; TTL for seven groups (incl. `joinIdem`, `claims`); deploy order rules→indexes→functions (P16); P10 name-coverage; emulator-only `storeHarness` knobs; env clock for real callables |
-| 1 Engine | Only caller of `decide`; `expectedVersion` untouched; `ctx` (`now`, `makeRng(seed)`, `actor`, actor-only `drafts`); persists `state`, `events`, `draftChanges`, `roundRecords`, `seed` (non-minting only); `ctx.mintId`; handles `deleteGame` (6.4), `aggregateChanged:false` (5.6); adopts `markReminded` (7) | LLD 1 section 10 + Interfaces; join/vote caps (8), event-doc-per-version (9), plain JSON `Game` (X2), `markReminded` kept, scheduler fields in `settle` (X8) |
+| 1 Engine | Only caller of `decide`; `expectedVersion` untouched; `ctx` (`now`, `makeRng(seed)`, `actor`, actor-only `drafts`); persists `state`, `events`, `draftChanges`, `roundRecords`, `seed` (non-minting only) | LLD 1 section 10 + Interfaces; join/vote caps (8), event-doc-per-version (9), plain JSON `Game` (X2), `markReminded` kept, scheduler fields in `settle` (X8) |
 | 2 Projector | `fanOut(prev, next, {now, storedRev})`, strict-parses `ViewDoc` (PJ2), writes `mergeFields` (8.4), `draftSeq`, `viewsRev` (rebuild whenever behind, even `aggregateChanged:false`, K-F), tombstones/`clearDraft`, `rounds/{n}` via `toRoundDoc`, redacts on `removeCard`, rules per 11.8 | `fanOut`, `viewersOf`, `viewerFor`, `makeProjector`, `toRoundDoc`, `draftRegion`, `VIEW_REGION_FIELDS`, `DRAFT_REGION_FIELDS`, `PROJECTOR_REV`, `ViewDocSchema`, `RoundDocSchema` (strict); `redacted` on `RoundDoc` |
-| 4 Identity | `findByRoomCode` (`{gameId, createdAt}`, no time window; Identity applies 72 h rule); `runCommand` with `meta` + pure `extraWrites` (seat commits with `join`); `identity` outbox rows for `PlayerLeft`/`PlayerRemoved`; `deletions` job, `seatUids` + `seats/*` union for `purgeSeats`; `games/{g}/seats/*` reservation | Mint `playerId`/secret/hash deterministically from `(gameId, idemKey)` pre-call; tokens after commit; `purgeSeats(gameId, uids)` idempotent, revokes refresh tokens; own `seats` (`uid`, `secretHash` nullable, `epoch`/`ep`, `notBefore` strict, `firstSignInAt`, `revokedAt`); hash join key, write `joinIdem/{keyHash}` in `extraWrites` (K-C); export `handleIdentityRow`; sole `processedAt` writer on `identity` rows and `hosts/{uid}`; host Auth never cascade-deleted |
+| 4 Identity | `findByRoomCode` (`{gameId, createdAt}`, no time window; Identity applies 72 h rule); `runCommand` with `meta` + pure `extraWrites` (seat commits with `join`) | Mint `playerId`/secret/hash deterministically from `(gameId, idemKey)` pre-call; tokens after commit; `purgeSeats(gameId, uids)` idempotent, revokes refresh tokens |
 | 5 Command API & contracts | `CommandOutcome`, `StoreError` kinds (5.1, 5.8), replay semantics (5.4), `createGame`, `listGamesByHost`, `rebuildViews`, error mapping table | Pass `gameId`, `actor`, `idemKey` (+ `hostId` for `createGame`); never interpret `expectedVersion`; map `StoreError` per 5.8; expose host list; document replay `result.version <= result.view.version` |
-| 6 Notifications & Scheduler | Outbox rows (`notify`, `Reminder`), self-contained `roster`/`round`/`waitingOn`/`id`, stable `v{n}_{i}`, 14-day retention, `listWaitingOn` pages, `markReminded`, redrive indexes (incl. identity cleanup, 8), `deletions` stuck-job hook; `episodeGen` in items/rows (K-E); `WaitingGame` exactly `{gameId, episode, episodeGen, waitingOn, since, dueAt, version}`, cursor `{dueAt, gameId}`; context on `WritingStarted`/`JudgeChanged`/`GameEnded`/unpause; `notifDoneAt:null` on identity rows at creation | Triggers on `outbox` by `topic`; `processedAt` on `notify` only (own `notifAttempts`, `poisonedAt`, `notifSkipped`, `notifDoneAt`); use row context; `clearSeatPush` for `identity`; own `notifLog` (TTL 30d) + `pushSubs` (`gameId`, `uid`); loop `listWaitingOn`, `runCommand(markReminded)` key `remind:{episode}:{dueAt}`; decide sweep cadence |
+| 6 Notifications & Scheduler | Outbox rows (`notify`, `Reminder`), self-contained `roster`/`round`/`waitingOn`/`id`, stable `v{n}_{i}`, 14-day retention, `listWaitingOn` pages, `markReminded`, redrive indexes (incl. identity cleanup, 8), `deletions` stuck-job hook | Triggers on `outbox` by `topic`; `processedAt` on `notify` only (own `notifAttempts`, `poisonedAt`, `notifSkipped`, `notifDoneAt`); use row context; `clearSeatPush` for `identity` |
 | 7 Web Client | Readable docs (3.1, 3.3): `views/{ownUid}`, `views/spectator`, `rounds` ordered by `round`; `permission-denied` on spectator = unavailable; missing own view after deletion = game gone | Single-document listeners only; App Check before listeners; order view region by `(version, viewsRev)` (K-F), draft by `draftSeq`; serialize `saveDraft`; `NOT_FOUND` on `deleteGame` = success |
+
+**1 Engine**
+
+- `ctx.mintId`
+- handles `deleteGame` (6.4), `aggregateChanged:false` (5.6)
+- adopts `markReminded` (7)
+
+**4 Identity**
+
+- This LLD provides:
+  - `identity` outbox rows for `PlayerLeft`/`PlayerRemoved`
+  - `deletions` job, `seatUids` + `seats/*` union for `purgeSeats`
+  - `games/{g}/seats/*` reservation
+- This LLD expects:
+  - own `seats` (`uid`, `secretHash` nullable, `epoch`/`ep`, `notBefore` strict, `firstSignInAt`, `revokedAt`)
+  - hash join key, write `joinIdem/{keyHash}` in `extraWrites` (K-C)
+  - export `handleIdentityRow`
+  - sole `processedAt` writer on `identity` rows and `hosts/{uid}`
+  - host Auth never cascade-deleted
+
+**6 Notifications & Scheduler**
+
+- This LLD provides:
+  - `episodeGen` in items/rows (K-E)
+  - `WaitingGame` exactly `{gameId, episode, episodeGen, waitingOn, since, dueAt, version}`, cursor `{dueAt, gameId}`
+  - context on `WritingStarted`/`JudgeChanged`/`GameEnded`/unpause
+  - `notifDoneAt:null` on identity rows at creation
+- This LLD expects:
+  - own `notifLog` (TTL 30d) + `pushSubs` (`gameId`, `uid`)
+  - loop `listWaitingOn`, `runCommand(markReminded)` key `remind:{episode}:{dueAt}`
+  - decide sweep cadence

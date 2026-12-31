@@ -426,14 +426,32 @@ HLD I1-I5, A1, A4 map as follows; new invariants ID1 onward.
 
 | Coverage | Assertions / invariants |
 |---|---|
-| Join/retry/replay/race | Seat + Auth uid created, token signs in, `views/{uid}` works; four rejections leave no seat/ledger/Auth user, carry `version`; unknown code/rate limit `version:0` (I4, ID5, ID20). Fault before mint: same-key retry `replay:true`, same player/secret, one seat, 7-day `joinIdem` (even after code expiry/release; ID6, ID19). Replay after first sign-in/`rejoin` → `NOT_FOUND` no detail; race one seat/loser replay; raw key absent from docs/logs, ids derive `keyHash` (ID4, ID15, ID19); join→reissue→retry `seat_replaced` (ID6) |
+| Join/retry/replay/race | Seat + Auth uid created, token signs in, `views/{uid}` works; four rejections leave no seat/ledger/Auth user, carry `version`; unknown code/rate limit `version:0` (I4, ID5, ID20). |
 | Rejoin | Second device same uid, first valid, no view/aggregate write, stamp if null; all failure/malformed shapes identical `NOT_FOUND version 0`, never `invalid-argument` (ID10); counter awaited (ID20) |
 | Reissue | Old secret/ID token fail, pre-reissue unredeemed token signs in then first `command` `seat_revoked` (`ep`), new secret works, `version` unchanged (ID7, ID16); before first sign-in swallows `auth/user-not-found`; existing refresh tokens revoked; same-second retry after 1 s succeeds |
 | Remove/leave | Outbox row processed; seat revoked, user disabled, pre-removal token sign-in fails, commands rejected, tombstone readable only by that uid; never-signed-in tombstone blocks sign-in; host leave no Auth effect (ID8) |
-| Purge/deletion | `purgeSeats` excludes host/foreign uids, chunks, idempotent, reruns after fault (ID9); LOBBY leaver tombstone purged via `seats/*` union; late redeem `command`/view denied (ID17); deployed `identityOutbox` trigger from real `removePlayer` (V20), deployed `deletionRunner`, collections empty after `done`, signed-out host refusal (V21); reissue before/after post-mint re-read (ID16); `handleIdentityRow` replay no-op, `processedAt` only L4 (ID18) |
+| Purge/deletion | `purgeSeats` excludes host/foreign uids, chunks, idempotent, reruns after fault (ID9); LOBBY leaver tombstone purged via `seats/*` union; late redeem `command`/view denied (ID17) |
 | Spectator/cross/limits/codes | Anonymous sign-in, `spectate`, `views/spectator` enabled/disabled, `castVote` `s:{uid}` replace (ID13); g1 seat on g2 `command` rejected (ID2); each section 9 row trips at N+1, hashed keys (ID11); 71 h code resolves, 73 h not, uniform `lobbyInfo` (ID10, ID14). `castVote` replace: not built (M8). |
-| Host email/suites | Emulator `oobCodes`: same-page/cross-device redeem, second fails (I3), wrong email fails, clean URL; `ensureHostProfile` idempotent; emulator prints recipient/link documented/not sentinel, random address. Suites `join.test.ts` J12-J20, `limits.test.ts` J21, `rejoin.test.ts` V13-V15, `reissue.test.ts` V16-V19, `revoke.test.ts` V20, `delete.test.ts` V21, `spectate.test.ts` V22, `game.test.ts` V23; emulator reuses `auth_time` so V18/demo delete Auth user (test-only); P19 literals scanned by `bun run test:integration:logs` |
+| Host email/suites | Emulator `oobCodes`: same-page/cross-device redeem, second fails (I3), wrong email fails, clean URL; `ensureHostProfile` idempotent |
 | Disabled-user/sentinel | Emulator asserts disabled/tombstone (V20) but not second sign-in; staging probe (mint, sign in, disable, second sign-in must fail, delete) = `scripts/smoke.ts` signer-gated probe run by `deploy-staging`; **unproven in emulator**. No secrets/tokens/emails/names in emulator logs (ID4, ID15) |
+
+**Join/retry/replay/race**
+
+- Fault before mint: same-key retry `replay:true`, same player/secret, one seat, 7-day `joinIdem` (even after code expiry/release; ID6, ID19).
+- Replay after first sign-in/`rejoin` → `NOT_FOUND` no detail; race one seat/loser replay; raw key absent from docs/logs, ids derive `keyHash` (ID4, ID15, ID19); join→reissue→retry `seat_replaced` (ID6)
+
+**Purge/deletion**
+
+- deployed `identityOutbox` trigger from real `removePlayer` (V20), deployed `deletionRunner`, collections empty after `done`, signed-out host refusal (V21)
+- reissue before/after post-mint re-read (ID16)
+- `handleIdentityRow` replay no-op, `processedAt` only L4 (ID18)
+
+**Host email/suites**
+
+- emulator prints recipient/link documented/not sentinel, random address.
+- Suites `join.test.ts` J12-J20, `limits.test.ts` J21, `rejoin.test.ts` V13-V15, `reissue.test.ts` V16-V19, `revoke.test.ts` V20, `delete.test.ts` V21, `spectate.test.ts` V22, `game.test.ts` V23
+- emulator reuses `auth_time` so V18/demo delete Auth user (test-only)
+- P19 literals scanned by `bun run test:integration:logs`
 
 
 ### 12.3 Security rules (extends LLD 3 section 3.3, same `rules-test/` harness)
@@ -471,8 +489,12 @@ Join by code, close tab, reopen (session persists); rejoin link in second contex
 | `exports.json` | 15 names (identity: `joinGame`, `lobbyInfo`, `rejoin`, `spectate`, `reissueRejoinLink`, `deleteGame`, `identityOutbox`, `deletionRunner`, `createGame`, `hostProfile`, `listGamesByHost`, `beforeEmailSent`) | section 4 |
 | `beforeEmailSent` | Blocking function `us-central1`; per-IP `email_ip` only (no recipient in event); fail open, log `email.guard.error`; register on Identity Platform after first staging deploy | section 11 |
 | Firestore TTL | `joinIdem` on `expiresAt` (sixth group, LLD 3) | TTL list |
-| Identity probe | `scripts/smoke.ts` signer-gated probe with `SMOKE_IDENTITY_SIGNER` (`fn-runtime`): custom token fresh `smoke-<uuid>` `{ep:0}`, IAM `signBlob` keyless, sign in web API key, assert `ep==0`, disable (`accounts:update`), prove fresh sign-in `USER_DISABLED`, delete `finally`. Needs `ci-deployer` `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (`provision-staging.sh iam`, `verify-staging.sh` V8); unset skips; binding/variable operator actions | section 11, `scripts/README.md` |
+| Identity probe | `scripts/smoke.ts` signer-gated probe with `SMOKE_IDENTITY_SIGNER` (`fn-runtime`): custom token fresh `smoke-<uuid>` `{ep:0}`, IAM `signBlob` keyless, sign in web API key, assert `ep==0`, disable (`accounts:update`), prove fresh sign-in `USER_DISABLED`, delete `finally`. | section 11, `scripts/README.md` |
 | Metrics | `auth.join`, `auth.rejoin`, `auth.reissue`, `auth.revoke`, `auth.purge.partial`, `rate.limited`; alert revoke retries >5 and global lookup-miss rate | section 9 |
+
+**Identity probe**
+
+- Needs `ci-deployer` `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (`provision-staging.sh iam`, `verify-staging.sh` V8); unset skips; binding/variable operator actions
 
 ## Open questions / conflicts
 
@@ -504,7 +526,27 @@ Join by code, close tab, reopen (session persists); rejoin link in second contex
 | 0 Platform | Setup/IAM list (13), log events/counters, secret/param names, exports, Hosting `Referrer-Policy` ask | `callable()` `allow`/`guestOk` + no body logging; `fn-runtime` `firebaseauth.admin`; Identity Platform upgrade; `SEAT_DERIVATION_KEY`; Auth email-link/custom-token emulator harness (P9) |
 | 1 Engine | Ratified `seatUid` (`seat:{gameId}:{playerId}`, alphabet `a-z2-7`); `playerId`/`hostPlayerId`/`hostId` minting; uid-to-player rule; revocation from `PlayerLeft`/`PlayerRemoved` | `join` check `actor.uid === seatUid(...)`; events carry `playerId`; `castVote` key `s:{uid}`; vote cap request (LLD 1 open q9); conflict 7 host seat for future `takeSeat` |
 | 2 Projector | Stable uid across rejoin/reissue; `spectate`→`views/spectator`; tombstone-compatible revocation; host seat doc keyed `hostId` | No uids/secrets in views (PJ7); tombstones for removed players; `enabled` on `views/spectator` |
-| 3 Store | `findByRoomCode` consumer with 72 h window; pure `extraWrites` creating `seats/{pid}`; `meta.playerId`; `IdentityPort.purgeSeats`; `identity` outbox consumer + `revokeSeat`; `seats` additions (`notBefore`, `firstSignInAt`, nullable `secretHash`, `epoch` as `ep`); `joinIdem/{keyHash}` via `extraWrites`; `idemKey = keyHash` | `runCommand` `meta`/`extraWrites`/replay (ST2); `deletions` `identity` stage calls `purgeSeats` with union non-host `seatUids` + all `seats/*` uids (C-SEATS); `identity` outbox rows with `playerId`; seats rules server-only; `roomCodes.createdAt`; `joinIdem` row, deny-all, TTL `expiresAt` (sixth group) |
-| 5 Command API & contracts | `Principal`, `principalOf`, `toActor`, `assertSeatLive`; zod shapes `JoinInput/Result`, `RejoinInput/Result`, `LobbyInput/Result`, `reissueRejoinLink`, `spectate`; errors (`NOT_FOUND` uniform; `NOT_AUTHORIZED` detail `seat_revoked`); section 9 limits | Rate limiter keyed as 9; `command` calls `principalOf` then `assertSeatLive` before `runCommand`; per-uid `castVote` limit; `GUEST_OK` allow-lists; `code_ip` misses/refunds hits; `idempotencyKey` hashed at boundary, logger-redacted; `rejoin` schema `z.unknown()`; `RejectionSchema.version` (`0` when no state read); `command` passes `now`; `createGame`/`listGamesByHost` call `ensureHostProfile`; never log identity bodies |
+| 3 Store | `findByRoomCode` consumer with 72 h window; pure `extraWrites` creating `seats/{pid}`; `meta.playerId`; `IdentityPort.purgeSeats`; `identity` outbox consumer + `revokeSeat` | `runCommand` `meta`/`extraWrites`/replay (ST2); `deletions` `identity` stage calls `purgeSeats` with union non-host `seatUids` + all `seats/*` uids (C-SEATS); `identity` outbox rows with `playerId` |
+| 5 Command API & contracts | `Principal`, `principalOf`, `toActor`, `assertSeatLive`; zod shapes `JoinInput/Result`, `RejoinInput/Result`, `LobbyInput/Result`, `reissueRejoinLink`, `spectate`; errors (`NOT_FOUND` uniform; `NOT_AUTHORIZED` detail `seat_revoked`); section 9 limits | Rate limiter keyed as 9; `command` calls `principalOf` then `assertSeatLive` before `runCommand`; per-uid `castVote` limit; `GUEST_OK` allow-lists; `code_ip` misses/refunds hits |
 | 6 Notifications & Scheduler | `identity` topic ownership (ignore `notify`), exported `handleIdentityRow(db, gameId, rowId)` redrive hook, optional tombstone sweep (conflict 3), `pushSubs` keyed seat uid | Don't write `processedAt` on `identity` rows (own `notifDoneAt`); hourly redrive calls `handleIdentityRow`; export `clearSeatPush(db, gameId, uid)`; `auth.revoke` retry alerts |
 | 7 Web Client | Named app `game-{gameId}` for seats/anonymous, default host; join/rejoin/email-link flows (3-5); fragment stripping; stored per-game secret + "copy my link"; `rejoin` recovery; sign-out clears storage; tombstone→spectator fallback | App Check on every named app; secret never in path/query/log; handle `RATE_LIMITED`/uniform `NOT_FOUND`; join key only `sessionStorage` until response persisted then deleted/never logged; on `seat_revoked` within 3 s of fresh sign-in wait 1 s, retry once; explain codes expire, links don't |
+
+**3 Store**
+
+- This LLD provides:
+  - `seats` additions (`notBefore`, `firstSignInAt`, nullable `secretHash`, `epoch` as `ep`)
+  - `joinIdem/{keyHash}` via `extraWrites`
+  - `idemKey = keyHash`
+- This LLD expects:
+  - seats rules server-only
+  - `roomCodes.createdAt`
+  - `joinIdem` row, deny-all, TTL `expiresAt` (sixth group)
+
+**5 Command API & contracts**
+
+- `idempotencyKey` hashed at boundary, logger-redacted
+- `rejoin` schema `z.unknown()`
+- `RejectionSchema.version` (`0` when no state read)
+- `command` passes `now`
+- `createGame`/`listGamesByHost` call `ensureHostProfile`
+- never log identity bodies

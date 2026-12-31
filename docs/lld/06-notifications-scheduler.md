@@ -382,10 +382,15 @@ export async function deliver(d: Deps, row: OutboxRow, p: Plan): Promise<"done" 
 | FCM/Admin code | Class | Action |
 |---|---|---|
 | `messaging/registration-token-not-registered`, `messaging/invalid-registration-token` | `not-registered`, `invalid-token` | `dead`; remove in txn if stored token matches (rotation safe); delete empty doc; log `push.result pruned` |
-| `messaging/invalid-argument` | bad token **or** payload | **Never pruned**, even only device; `lost` (not resent), stays registered. `reportInvalidArgument` logs `push.result result=invalid_argument`/device (metric `dc_push_invalid_argument_total`, alert §7.3); if **all** tokens (≥2) return it, log `notify.payload_invalid` error. Dead token prunes later on not-registered |
+| `messaging/invalid-argument` | bad token **or** payload | **Never pruned**, even only device; `lost` (not resent), stays registered. |
 | `messaging/internal-error`, `server-unavailable`, `unavailable`, `message-rate-exceeded`, `device-message-rate-exceeded`, quota | `transient`, `quota` | In-process backoff, platform retry |
 | `messaging/sender-id-mismatch` | `invalid-token` if one token of several returns it, else `auth` | One: as the first row. All: `lost` (no retry), systemic, as the next row |
 | `messaging/third-party-auth-error`, else | `auth`, `unknown` | `lost` (no retry); logged; failed-share alert catches systemic cause |
+
+**`messaging/invalid-argument`**
+
+- `reportInvalidArgument` logs `push.result result=invalid_argument`/device (metric `dc_push_invalid_argument_total`, alert §7.3); if **all** tokens (≥2) return it, log `notify.payload_invalid` error.
+- Dead token prunes later on not-registered
 
 `sender-id-mismatch` means another project's token (e.g. staging in prod). Only this single-token case and not-registered/invalid-registration-token prune. The design does not say which way a recipient with one device goes (one is also all); decide it when delivery is built (M7). An `invalid-argument` pruning heuristic and a dry-run at registration were both rejected (latency; validity can change later), so a bad token costs one failed send per notice until FCM reports it unregistered.
 
@@ -669,9 +674,21 @@ New (NT):
 | LLD | Provides | Expects |
 |---|---|---|
 | 0 | exports `notifyOutbox`/`reminderSweep`/`housekeeping`; `registerPush`/`unregisterPush`; §7 logs/metrics; `PUSH_SENDER=fake`; `REMINDER_SWEEP_CRON`; 2 jobs | FCM role/APIs; metrics/alerts `ops-apply`; emulator clock; Scheduler API; logger fields |
-| 1 | reads event catalog (§11), `expected`, `waitingOn`, `episode`, `episodeGen`, `reminderDueAt`; `markReminded(episode,episodeGen)` | `markReminded` episode/`episodeGen`/due checks (`WRONG_PHASE` LOBBY/FINISHED/ENDED, `NOT_FOUND` benign; `NOT_AUTHORIZED` never; no-op `aggregateChanged:false`); `episodeGen` each start incl. unpause; `writing` late joiners join `waitingOn` any phase no reset (LLD 1 4.2); episode in WRITING/SUBMITTING/JUDGING; `waitingOn`/`episode` on aggregate; no text/seed/actor; paused `reminderDueAt` null |
+| 1 | reads event catalog (§11), `expected`, `waitingOn`, `episode`, `episodeGen`, `reminderDueAt`; `markReminded(episode,episodeGen)` | `markReminded` episode/`episodeGen`/due checks (`WRONG_PHASE` LOBBY/FINISHED/ENDED, `NOT_FOUND` benign; `NOT_AUTHORIZED` never; no-op `aggregateChanged:false`); `episodeGen` each start incl. unpause |
 | 2 | none runtime; oracle `project` | no push data in views; `project` usable in tests |
-| 3 | `processedAt`+consumer fields on `notify`, `notifDoneAt` on `identity`, `notifLog` TTL `expiresAt`, `pushSubs` (`uid`,`gameId`); redrive+`deletions` sweep | `OutboxRow` `id`/`roster`/`judgeId`/`paused`/`round?`/`waitingOn`/consumer, stable `v{n}_{i}`; `buildOutbox`; `NOTIFY_EVENTS` incl. `WritingStarted`/`PausedChanged`/`GameEnded`; `Reminder` in `markReminded` (event `episodeGen`); `listWaitingOn` (`episodeGen`); `notifDoneAt:null`+index; `runCommand`/`runDeletion`; cascade `push`/`history`; `where version ==` in `queries.ts` |
+| 3 | `processedAt`+consumer fields on `notify`, `notifDoneAt` on `identity`, `notifLog` TTL `expiresAt`, `pushSubs` (`uid`,`gameId`); redrive+`deletions` sweep | `OutboxRow` `id`/`roster`/`judgeId`/`paused`/`round?`/`waitingOn`/consumer, stable `v{n}_{i}`; `buildOutbox`; `NOTIFY_EVENTS` incl. |
 | 4 | `clearSeatPush` `subs.ts`; removal cleanup in `notifDoneAt` never `processedAt` | `handleIdentityRow(db,gameId,rowId)`; `reissueRejoinLink` calls `clearSeatPush` post-commit; sole `processedAt` writer on `identity`; no other `pushSubs` use |
 | 5 | `registerPush`/`unregisterPush` bodies/effects; membership; zod `fcmToken`/`deviceId` (§2.2) | `defineCallable`, seat/host, `assertSeatLive`, `push_uid`; system only `markReminded` |
 | 7 | §2.1 contract; fallback (§6) | single `/sw.js` (`push`/`notificationclick`, receipts), no Firebase SDK/config; `VITE_FCM_VAPID_KEY`; iOS prompt; receipt log+`lastSeenAt` (§6) |
+
+**1**
+
+- `writing` late joiners join `waitingOn` any phase no reset (LLD 1 4.2)
+- episode in WRITING/SUBMITTING/JUDGING
+- `waitingOn`/`episode` on aggregate
+- no text/seed/actor
+- paused `reminderDueAt` null
+
+**3**
+
+- `WritingStarted`/`PausedChanged`/`GameEnded`; `Reminder` in `markReminded` (event `episodeGen`); `listWaitingOn` (`episodeGen`); `notifDoneAt:null`+index; `runCommand`/`runDeletion`; cascade `push`/`history`; `where version ==` in `queries.ts`

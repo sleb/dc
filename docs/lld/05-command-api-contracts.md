@@ -237,7 +237,7 @@ All callables: region `us-central1`, service account `fn-runtime` (both from `se
 | `command` | In-game commands (2.4) | seat, host, spectator (`castVote`) | `CommandEnvelope` | `{ok:true, version, view, draftSeq?, replay}` | all `ErrorCode`; `RATE_LIMITED` | ledger `(uid, idempotencyKey)` per game (LLD 3 5.4), required | `cmd_uid`; `draft_uid` (`saveDraft`); `vote_uid` (spectator `castVote`). `castVote` not built (M8). |
 | `createGame` | Create game, room code, host seat | host | `{v, idempotencyKey, hostName, settings?}` | `{ok:true, gameId, roomCode, inviteUrl, replay}` | `CONTENT_REJECTED`, `INVALID_ARGUMENT`, `RATE_LIMITED` | `hosts/{uid}/idem`; replay same ids | `create_uid`, `create_ip` |
 | `deleteGame` | Phase 0 of S5, cascade follows | host | `{v, gameId, idempotencyKey}` | `{ok:true, deleting:true}` (no `replay`) | `NOT_AUTHORIZED`, `NOT_FOUND` (absent/deleting: client success), `RATE_LIMITED` | none: replay `NOT_FOUND`, never `replay:true`; helper maps success | `delete_uid` |
-| `joinGame` | Join by code/invite; mint seat | guest, spectator, host, seat | LLD 4 4.1 (`target`, `displayName`, `idempotencyKey`) | `{ok:true, gameId, playerId, customToken, rejoinUrl, version, replay}` | `NOT_FOUND`, `NAME_TAKEN`, `ROOM_FULL`, `CONTENT_REJECTED`, `WRONG_PHASE`, `RATE_LIMITED` | `joinIdem/{sha256(idempotencyKey)}` checked before code resolve, so retry recovers seat after code expiry; replay credentials only while `seats/{playerId}.firstSignInAt` is null, else `NOT_FOUND`; code-target retry whose live code names another game is `NOT_FOUND` (unresolved code still replays) (LLD 4 4.2, 6.3) | code: `code_ip`, `join_ip`, `join_game_code`; id: `invite_ip`, `join_ip`, `join_game_invite` |
+| `joinGame` | Join by code/invite; mint seat | guest, spectator, host, seat | LLD 4 4.1 (`target`, `displayName`, `idempotencyKey`) | `{ok:true, gameId, playerId, customToken, rejoinUrl, version, replay}` | `NOT_FOUND`, `NAME_TAKEN`, `ROOM_FULL`, `CONTENT_REJECTED`, `WRONG_PHASE`, `RATE_LIMITED` | `joinIdem/{sha256(idempotencyKey)}` checked before code resolve, so retry recovers seat after code expiry; replay credentials only while `seats/{playerId}.firstSignInAt` is null, else `NOT_FOUND` | code: `code_ip`, `join_ip`, `join_game_code`; id: `invite_ip`, `join_ip`, `join_game_invite` |
 | `lobbyInfo` | Pre-join peek; never `gameId` | guest, spectator, host, seat | `{v, target:{code}\|{gameId}}` | `{ok:true, joinable:false}` or `{ok:true, joinable:true, playerCount}` | `RATE_LIMITED`; `NOT_FOUND` (`CODE_LOOKUP_ENABLED` kill switch) | read-only | code: `code_ip`, `code_code`; id: `invite_ip` |
 | `rejoin` | New-device seat recovery | guest, spectator, host, seat | `{v, gameId, secret}`, permissive (3.3): malformed = `NOT_FOUND`, never `invalid-argument` | `{ok:true, playerId, customToken}` | `NOT_FOUND` (uniform), `RATE_LIMITED` | none (token mint) | `rejoin_fail_ip`, `rejoin_fail_game` (failure) |
 | `spectate` | Spectator doc available; voting? | spectator, host, seat | `{v, gameId}` | `{ok:true, available, vote}` | `RATE_LIMITED` | read-only | `spectate_ip` |
@@ -253,6 +253,10 @@ All callables: region `us-central1`, service account `fn-runtime` (both from `se
 | `previewClaim` | Preview the current held texts for a ticket | host | `{v, ticket}` | `{ok:true, cards, sv}` | `NOT_FOUND` (uniform), `RATE_LIMITED` | read-only; same-account after claim returns the live held list | `claim_uid` |
 | `claimCards` | Move chosen held cards into the caller's decks and consume the ticket | host | `{v, ticket, adds:[{deckId, cards}]}` | `{ok:true, sv}` | `NOT_FOUND` (ticket/game/deck), `INVALID_ARGUMENT` (unheld/cap), `RATE_LIMITED` | same-account repeat is a no-op ignoring `adds`; empty `adds` consumes the ticket without touching saves | `claim_uid` |
 | `beforeEmailSent` (blocking, not callable) | Per-IP cap on host sign-in emails; per-email unenforceable on pinned SDK | n/a (Identity Platform) | provider event (`ipAddress`, no recipient) | allow or throw | n/a | n/a | `email_ip` (8.1) |
+
+**`joinGame`**
+
+- code-target retry whose live code names another game is `NOT_FOUND` (unresolved code still replays) (LLD 4 4.2, 6.3)
 
 **Host callables.** `createGame` = `ensureHostProfile` + Store `createGame` (replay same ids); `listGamesByHost` = profile + `gamesByHost`; `hostProfile` returns profile; `signOutEverywhere` revokes refresh tokens. `allow` = `["host"]`; non-host refused `NOT_AUTHORIZED` body. `hostProfile` is a server-verified callable (`functions/src/identity/host.ts`) that shares `ensureHostProfile`, and could be dropped.
 
@@ -668,13 +672,41 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Command table | Each client command fixture parses `CommandEnvelopeSchema`; `toEngineCommand` deep-equals LLD 1 section 7; required-`expectedVersion` set = `{confirmSubmission, writeIn, closeSubmissions, pickWinner, passJudging}` |
 | Engine round trip (`engine/test`) | Every client-command `legalCommands` entry (LLD 1 15.1 random scenarios): wrap, JSON round trip, parse, `toEngineCommand`, deep-equal |
 | Type equality | `ClientCommandType \| ServerOnly` = `Command["type"]`; `ErrorCode`/`Phase`/`PlayerStatus`/`RoundPhase` = Engine's (`YouTurn` exhaustive; Engine `youTurn` returns contracts type); `project` returns contracts `GameView` (LLD 2 11.6) |
-| View schemas (per-audience fixtures; extra/missing keys at every path; PJ7 fields; loose rule; enum tuples; settings pinned to `settings.ts`; `JSON.parse(JSON.stringify(game))` in `engine/test/view-schema-vs-game.test.ts`; 43 goldens + 7 envelope cells strict/loose in `privacy-test/golden-loose.test.ts`) | LLD 2 11.5 goldens parse strict+loose; strict rejects extra/missing keys, `uid`, `scorePile`, JSON round trip; loose accepts extra keys and `turn:"future_turn"`. `fixtures/views/*.json` (43 golden `ViewDoc`s) parsed with `ViewDocLooseSchema` by `views-fixtures.test.ts` (no engine import); `talk.test.ts` pins eight ids + strict payload; `view.test.ts` pins `players[].talk` |
-| Limits export | `MAX_SEATED`, `MAX_TOTAL_JOINS` (50), `MAX_VOTES` (1500), `MAX_DECKS` (20), `MAX_DECK_CARDS` (500), `MAX_HELD_CARDS` (100), `SHARE_CAP` (10), `TEXT_LIMITS` (`{name:24, card:80, pitch:140}`) exported; `WIRE_TEXT_MAX` > all `TEXT_LIMITS`; `DETAIL_BY_CODE.ROOM_FULL = ["join_cap"]`, `VARIANT_UNAVAILABLE = ["vote_cap"]`, `NOT_AUTHORIZED` has `seat_revoked`; Engine imports constants (no literal 50/1500) |
+| View schemas | Tests: `views-fixtures.test.ts`, `talk.test.ts`, `view.test.ts`. Detail below. |
+| Limits export | `MAX_SEATED`, `MAX_TOTAL_JOINS` (50), `MAX_VOTES` (1500), `MAX_DECKS` (20), `MAX_DECK_CARDS` (500), `MAX_HELD_CARDS` (100), `SHARE_CAP` (10), `TEXT_LIMITS` (`{name:24, card:80, pitch:140}`) exported |
 | Push schemas | `RegisterPushRequestSchema` boundaries on LLD 6 regexes (`deviceId` 8/40; `fcmToken` 50/4096). Not built (M7). |
 | Error closure | Every `DETAIL_BY_CODE` value in `RejectionSchema` enum; every Engine `Rejection.detail` in `DETAIL_BY_CODE[code]` (`reject()` site scan) |
 | No authority fields (A2) | No request `role`/`uid`/`hostId`/`isHost`/`actor`/`isJudge` |
-| Deck contracts (`deck.test.ts`, `callables.test.ts`, `ids-limits-errors.test.ts`, `commands.test.ts`, `view.test.ts`; Engine `writing.test.ts`, `moderation-wiring.test.ts`) | `DeckIdSchema` 20-char alnum, `TicketSchema` opaque bounded; `cardKey` NFC, trim, collapse whitespace, lowercase, idempotent, empty-safe, near-spellings distinct; strict success/rejection arms and bounds for `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards`, no authority fields; all five are in `CALLABLES`, `functions/exports.json` and the additions-only compat snapshot, and web `LOOSE_RESPONSES` covers all five; `saveDraft.shared` and strict/loose `Draft.shared` optional and additive (the snapshot adds those five callables plus the optional `shared` property); `saveDraft` guard 7 cap/duplicate `cardKey` and guard 8 red-then-green-then-shared moderation, stored draft omits empty `shared` and preserves it when absent |
+| Deck contracts (`deck.test.ts`, `callables.test.ts`, `ids-limits-errors.test.ts`, `commands.test.ts`, `view.test.ts`; Engine `writing.test.ts`, `moderation-wiring.test.ts`) | `DeckIdSchema` 20-char alnum, `TicketSchema` opaque bounded; `cardKey` NFC, trim, collapse whitespace, lowercase, idempotent, empty-safe, near-spellings distinct |
 | Isolation | Deps exactly `{zod}`; no `node:*`/`bun:*`/`firebase*` imports; browser context (Playwright `evaluate`) |
+
+**View schemas**
+
+- Covers:
+  - per-audience fixtures
+  - extra/missing keys at every path
+  - PJ7 fields
+  - loose rule
+  - enum tuples
+  - settings pinned to `settings.ts`
+  - `JSON.parse(JSON.stringify(game))` in `engine/test/view-schema-vs-game.test.ts`
+  - 43 goldens + 7 envelope cells strict/loose in `privacy-test/golden-loose.test.ts`
+- Assertion:
+  - LLD 2 11.5 goldens parse strict+loose; strict rejects extra/missing keys, `uid`, `scorePile`, JSON round trip; loose accepts extra keys and `turn:"future_turn"`.
+  - `fixtures/views/*.json` (43 golden `ViewDoc`s) parsed with `ViewDocLooseSchema` by `views-fixtures.test.ts` (no engine import); `talk.test.ts` pins eight ids + strict payload; `view.test.ts` pins `players[].talk`
+
+**Limits export**
+
+- `WIRE_TEXT_MAX` > all `TEXT_LIMITS`
+- `DETAIL_BY_CODE.ROOM_FULL = ["join_cap"]`, `VARIANT_UNAVAILABLE = ["vote_cap"]`, `NOT_AUTHORIZED` has `seat_revoked`
+- Engine imports constants (no literal 50/1500)
+
+**Deck contracts (`deck.test.ts`, `callables.test.ts`, `ids-limits-errors.test.ts`, `commands.test.ts`, `view.test.ts`; Engine `writing.test.ts`, `moderation-wiring.test.ts`)**
+
+- strict success/rejection arms and bounds for `saveCard`/`editDeck`/`startClaim`/`previewClaim`/`claimCards`, no authority fields
+- all five are in `CALLABLES`, `functions/exports.json` and the additions-only compat snapshot, and web `LOOSE_RESPONSES` covers all five
+- `saveDraft.shared` and strict/loose `Draft.shared` optional and additive (the snapshot adds those five callables plus the optional `shared` property)
+- `saveDraft` guard 7 cap/duplicate `cardKey` and guard 8 red-then-green-then-shared moderation, stored draft omits empty `shared` and preserves it when absent
 
 ### 10.2 Callable integration (Auth + Firestore + Functions emulators against the Node bundle, LLD 0 P9)
 
@@ -805,4 +837,10 @@ One deployed run proves:
 | 3 Store | One `runCommand` per command (`meta.fp`); `createGame`/`deleteGame` (LLD 3 6.1/6.4); `listGamesByHost` query; `StoreError`→`HttpsError`; limiter under `rateLimits` | `CommandOutcome` (5.1, `meta` echo, `replay`); `StoreError` kinds; `fp`-compatible `meta` ≤1 KiB; ledger-before-`STALE`; index; TTL (ST11); size/write caps as failures |
 | 4 Identity | `principalOf` then `assertSeatLive`; per-callable `allow` (3.1); schemas/callables for identity set; `limits.consume/refund/fail`; 7.3 buckets + LLD 4 numbers; `beforeEmailSent` | `principalOf`, `toActor`, `assertSeatLive`, `ensureHostProfile`, deterministic join minting, body/`RejectionError` handlers; conflicts 2/4; `deleteGame` session recheck (ID12) |
 | 6 Notifications & Scheduler | `registerPush`/`unregisterPush` schemas, auth (seat/host), `push_uid`; Scheduler uses `{kind:"system"}` + `markReminded` | Validation behind `registerPush` (conflict 13); subscription signatures `(uid, gameId, fcmToken, deviceId?)`; no card text (N2) |
-| 7 Web Client | Typed `call()` from `CALLABLES`; `CONTRACT_V`/`sv`/`VIEW_SCHEMA` rules (2.6); retry table (6.5); key generation (6.3); `expectedVersion = view.version` (6.2); loose view schemas; enum default branches; per-code/`detail` errors | Sends `v`; serializes/debounces `saveDraft`; persists keys until definitive; hard block `CLIENT_OUTDATED`/unknown schema; soft banner higher `sv`; code+name to `joinGame`; `deleteGame` `NOT_FOUND` = success; orders snapshots `(version, viewsRev)`, responses `view.version`; `joinGame` key only `sessionStorage` until persisted; App Check first |
+| 7 Web Client | Typed `call()` from `CALLABLES`; `CONTRACT_V`/`sv`/`VIEW_SCHEMA` rules (2.6); retry table (6.5); key generation (6.3); `expectedVersion = view.version` (6.2); loose view schemas; enum default branches; per-code/`detail` errors | Sends `v`; serializes/debounces `saveDraft`; persists keys until definitive; hard block `CLIENT_OUTDATED`/unknown schema; soft banner higher `sv`; code+name to `joinGame`; `deleteGame` `NOT_FOUND` = success |
+
+**7 Web Client**
+
+- orders snapshots `(version, viewsRev)`, responses `view.version`
+- `joinGame` key only `sessionStorage` until persisted
+- App Check first
