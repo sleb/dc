@@ -241,6 +241,11 @@ describe("planted", () => {
     expect(cellProblems("a.md", `- item\n\n  | ${long(400)} |\n`)).toHaveLength(1);
   });
 
+  test("a fence that never closes is reported, and an inline triple-backtick span opens none", () => {
+    expect(cellProblems("a.md", `\`\`\`ts\nconst a = 1;\n${table(long(400))}`)).toEqual(["a.md:1: a fence is never closed, so the cells after it are not read"]);
+    expect(cellProblems("a.md", `\`\`\`x\`\`\` is inline.\n\n${table(long(400))}`)).toEqual([expect.stringContaining("a.md:5: a table cell")]);
+  });
+
   test("a draft version label fails", () => {
     expect(found("Status: Built: a, draft v0.1.")).toEqual([expect.stringContaining("draft v")]);
     expect(designProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
