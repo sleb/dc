@@ -105,6 +105,12 @@ function rowOf(md: string, label: string): string | undefined {
     .find((line) => line.startsWith(`| ${label} |`));
 }
 
+/** A table row plus the detail block headed by its first cell, so a "must not say" check covers text moved below the table. */
+function entryOf(md: string, label: string): string {
+  const block = new RegExp(`^\\*\\*${label}\\*\\*\\n((?:(?:[ \\t]*- [^\\n]*)?\\n)+)`, "m").exec(md)?.[1] ?? "";
+  return `${rowOf(md, label) ?? ""}\n${block}`;
+}
+
 const bulletLine = (md: string, name: string): string => md.split("\n").find((line) => line.startsWith(`- \`${name}\``)) ?? "";
 
 describe("journey layout ownership policy", () => {
@@ -232,15 +238,18 @@ test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible();
     const component = sectionStarting(lld, "### 11.1 ");
     const lobbyRow = rowOf(component, "Lobby layout") ?? "";
     expect(lobbyRow).toContain("e2e/lobby-layout");
-    expect(lobbyRow).not.toContain("e2e/join");
+    for (const label of ["Lobby layout", "Host console player rows", "Table talk", "Standings HUD band"]) {
+      expect(entryOf(component, label).split("\n- ").length, label).toBeGreaterThan(1);
+    }
+    expect(entryOf(component, "Lobby layout")).not.toContain("e2e/join");
     const hostRow = rowOf(component, "Host console player rows") ?? "";
     expect(hostRow).toContain("e2e/host-console-layout");
-    expect(hostRow).not.toContain("e2e/host-console.spec.ts");
+    expect(entryOf(component, "Host console player rows")).not.toContain("e2e/host-console.spec.ts");
     const talkRow = rowOf(component, "Table talk") ?? "";
     expect(talkRow).toContain("e2e/table-talk-layout");
     const bandRow = rowOf(component, "Standings HUD band") ?? "";
     expect(bandRow).toContain("table-talk-layout");
-    expect(bandRow).not.toContain("full-game");
+    expect(entryOf(component, "Standings HUD band")).not.toContain("full-game");
     expect(lld).not.toContain("e2e/join");
 
     const e2e = sectionStarting(lld, "### 11.2 ");

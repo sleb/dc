@@ -9,7 +9,7 @@ const ROOT = join(import.meta.dir, "..");
 const KINDS: Record<string, RegExp> = {
   word: /[\p{L}\p{N}_]+(?:['’.-][\p{L}\p{N}_]+)*/gu,
   symbol: /[<>≥≤→×✓≠!=%+]/g,
-  code: /`[^`]+`/g,
+  code: /`[^`\n]+`/g,
   id: /\b[A-Z]{1,4}-?\d+[a-z]?\b/g,
   unit: /\d+(?:\.\d+)?\s?(?:ms|s|h|px|%|KB|MB|:1)(?![A-Za-z])/g,
   citation: /(?:sections?|LLD|HLD|§)\s?\d+(?:\.\d+)*[a-z]?/g,
@@ -21,8 +21,10 @@ type Bag = Map<string, number>;
 
 export function tokens(text: string): Bag {
   const bag: Bag = new Map();
+  // A fence line's three backticks would pair with the next span's.
+  const read = text.replace(/^\s*```.*$/gm, "");
   for (const [kind, re] of Object.entries(KINDS)) {
-    for (const m of text.matchAll(re)) {
+    for (const m of read.matchAll(re)) {
       const key = `${kind} ${m[0]}`;
       bag.set(key, (bag.get(key) ?? 0) + 1);
     }
