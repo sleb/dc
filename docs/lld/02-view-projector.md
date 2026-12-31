@@ -322,34 +322,34 @@ HLD V1–V7 stand, refined below; each new rule has a test in 11.7.
 | **PJ14** | **Size.** Test budget: each view doc ≤64 KiB serialized worst case (10 players, 80-code-point cards, 140-character pitches). Runtime hard cap 512 KiB (PJ2); Firestore limit 1 MiB. | tech-stack 5 |
 | **PJ15** | **Canonical shape.** Fixed key order + ascending `Record` keys make `JSON.stringify` canonical; arrays ordered (`joinOrder`, `revealOrder`, round number). | PJ1 |
 
-****PJ2****
+**PJ2**
 
 - Parse, envelope checks (`enabled` iff `view`, `gameId`, `viewsRev`, `doc.version == view.version`, no draft keys) and cap live in `fanOut` (`assertViewDoc`), the only write path; Store `ViewDocSchema.parse` redundant.
 - `EngineInvariantError` has zod paths/codes/numbers only.
 - `fanOut` returns built object, not parse clone.
 - `project()` unparsed; API wrapper parses response (LLD 5 API8).
 
-****PJ5****
+**PJ5**
 
 - Tallies hidden before FINISHED/ENDED.
 - **Write-ins indistinguishable (K-A):** `powerUsage` is only write-in/redraw trace, only in owner's doc; no other path (reveal, `yourSubmission`, `players[]`, `RoundDoc`) carries a write-in marker.
 
-****PJ6****
+**PJ6**
 
 - `submittedBy`/`expected` sort by `joinOrder`, never submission time, so neither correlates with `revealOrder`.
 - Surviving card order never changes across commands in a JUDGING round (E10).
 
-****PJ11****
+**PJ11**
 
 - every docId in `viewersOf(prev)` not next holds a tombstone
 - no other doc changed.
 - Skipping unchanged views never breaks this.
 
-****PJ14****
+**PJ14**
 
 - `VIEW_DOC_BUDGET_BYTES`/`VIEW_DOC_MAX_BYTES` in `@dc/contracts` (`limits.ts`); size = UTF-8 length of doc JSON (`utf8Length`), proxy close to Firestore's count.
 
-****PJ15****
+**PJ15**
 
 - Order = strict contracts schema order recursively; live view puts `audience` first (shared base spread after tag; goldens pin; tombstone keeps `kind` before `audience`); `Record` keys ascend (JS guarantees integer-like `myVotes` keys).
 - `privacy-test/keyorder.ts` walks zod definitions; suite checks every `fanOut` doc/`RoundDoc` (detector `keyOrder`).
@@ -601,15 +601,15 @@ type _d = Expect<Equal<LiveViewBase["phase"], Game["phase"]>>;
 | PJ2 | Strict parse all docs; hard-cap fixture; `fanout.test.ts` P2a–c; oracle strict parse (injected + sample); `fanOut` parses every write; M-owner, M-spec |
 | PJ3 | Cards oracle; N1; M-hands, M-deck, M-draft; `cards`, `drafts`; shared card texts examined as other players' draft texts (oracle `drafts`, RD8, planted shared leak) |
 | PJ4 | Path whitelist + co-occurrence walk; N2; `ownership`, N2a–c, M-owner |
-| PJ5 | Others'-data, marker walk, N3/N5/N6, M-power/M-writein; tallies absent until FINISHED (`redaction.test.ts`); N3 replaces others' shared cards while keeping `t`'s own |
+| PJ5 | Others'-data, marker walk, N3/N5/N6, M-power/M-writein; tallies absent until FINISHED (`redaction.test.ts`); N3 replaces others' shared cards while keeping `t`'s own. Partial (M8): detail below. |
 | PJ6 | Reveal/`revealOrder` equality, `submittedBy` ordering, stability through `passJudging`/eviction; `order`/`time`/`stability`, N2a–c; M-order/M-time/M-shape |
 | PJ7 | Identity oracle + key walk; `identity`/`internals`, N3/N4, M-uid |
 | PJ8 | Subset checks spectator-in-player/unseated-host; `subset` (unseated-host-in-seated-host no comparable state); M-spec |
 | PJ9 | Tombstone minimality, host-vs-tombstone golden, FINISHED empty hand; `terminal` |
 | PJ10 | Version monotonic, draft-only steps, rejoin/reissue zero writes; `versioning`; `draftSeq` +1 proved in Functions emulator (`drafts.test.ts` 30 saves +1; `merge.test.ts` one write/doc, leave at 7 stored at 8; `SimStore.apply` throws on decrease); Q2 deploy cases |
-| PJ11 | **Store simulation** (Q1 owns full-rewrite comparison; suite uses `fanOut` for PJ10/PJ15 only): `Map<docId, ViewDoc>` driven by `fanOut` at rev `PROJECTOR_REV` (skip) and `0` (rewrite), equals full rewrite per step |
+| PJ11 | **Store simulation** (Q1 owns full-rewrite comparison; suite uses `fanOut` for PJ10/PJ15 only): `Map<docId, ViewDoc>` driven by `fanOut` at rev `PROJECTOR_REV` (skip) and `0` (rewrite), equals full rewrite per step. Partial (M8): detail below. |
 | PJ12 | LLD 3 transaction test; here `fanOut` pure, returns every write |
-| PJ13 | `RoundDoc` from `roundRecords` only, no votes/hands/other rounds, identical to all readers, equals `toRoundDoc`; `feed.test.ts` T3 |
+| PJ13 | `RoundDoc` from `roundRecords` only, no votes/hands/other rounds, identical to all readers, equals `toRoundDoc`; `feed.test.ts` T3. Partial (M8): detail below. |
 | PJ14 | Maximal fixture; `size`; `size.test.ts` S1 `utf8Length`=`TextEncoder`, S2 budget, S3 512 KiB cap +1 throws |
 | V5, V7 | PJ8 and no `round` for ENDED/FINISHED; history only via `resolved` + round docs |
 
@@ -654,9 +654,9 @@ LLD 3 owns `rules-test`, covering: another player's `views/{uid}` denied; `views
 
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
-| 1 Engine | Exports `project`, `makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV` from `packages/engine/src/project`; lint rules on `project/`; test hooks (`runScenario` `afterStep`, `privacy-test/mutants.ts`) | `Game`, `RoundRecord`, `Draft`, `actorRole`, `Roles`, LLD 1 §14 selectors; adds `pitch` in `revealList`, `ownSubmission`; `Accepted.roundRecords` at `pickWinner`; E8/E9 hold |
+| 1 Engine | Exports `project`, `makeProjector`, `viewerFor`, `viewersOf`, `fanOut`, `toRoundDoc`, `projectFeed`, `PROJECTOR_REV` from `packages/engine/src/project`; lint rules on `project/`; test hooks (`runScenario` `afterStep`, `privacy-test/mutants.ts`) | `Game`, `RoundRecord`, `Draft`, `actorRole`, `Roles`, LLD 1 §14 selectors; adds `pitch` in `revealList`, `ownSubmission`; `Accepted.roundRecords` at `pickWinner`; E8/E9 hold. Detail below. |
 | 1 Engine, OQ 20 (#28) | `submittedBy` from `Round.played` in JUDGING; `expected` unchanged; null `judgeId` and paused JUDGING with `reveal: []` project as-is | `Round.played` (LLD 1 3): set by `closeRound`, pruned by eviction/`reassignJudge`, never `removeCard`; `resolveRound` takes `absent` from it; no 8.6 change |
-| 3 Store | `fanOut(prev, next, {now, storedRev})` → all `ViewWrite`s (tombstones, `clearDraft`); `draftRegion`; `ViewDoc`/`RoundDoc`; `VIEW_REGION_FIELDS`/`DRAFT_REGION_FIELDS` (8.4); `PROJECTOR_REV`; `fanOut` already strict-parses/size-caps (PJ2, PJ14), so Store `ViewDocSchema.parse` is redundant | One transaction: views, round docs from `roundRecords`, state, events; pass `storedRev = store.viewsRev`, update it; maintain `seq`/`draftSeq`, write draft on `saveDraft` |
+| 3 Store | `fanOut(prev, next, {now, storedRev})` → all `ViewWrite`s (tombstones, `clearDraft`); `draftRegion`; `ViewDoc`/`RoundDoc`; `VIEW_REGION_FIELDS`/`DRAFT_REGION_FIELDS` (8.4); `PROJECTOR_REV`; `fanOut` already strict-parses/size-caps (PJ2, PJ14), so Store `ViewDocSchema.parse` is redundant | One transaction: views, round docs from `roundRecords`, state, events; pass `storedRev = store.viewsRev`, update it; maintain `seq`/`draftSeq`, write draft on `saveDraft`. Detail below. |
 | 4 Identity | `Viewer`/doc key: key = uid, stable across rejoin/reissue; host key = `hostId` | `seat:{gameId}:{playerId}` (LLD 1 `seatUid`); revoke on removal (tombstone covers ID-token window); anonymous spectator sign-in; `spectate` callable |
 | 5 API/contracts | Normative content of `GameView`, `ViewDoc`, `RoundDoc`, `YouTurn`, `PublicSettings`; enums equal Engine's (11.6); size/nullability rules | `z.strictObject` schemas exporting `GameViewSchema`, `ViewDocSchema`, `RoundDocSchema`; `CommandResult.view` from `makeProjector(next)(viewerFor(...))`; `saveDraft` returns `draftSeq` |
 | 6 Notifications | No runtime role; views carry no push data; `waitingOn` display only | id/generic payloads (N2); nothing reads view docs; `markReminded` no view writes under skip-unchanged |
@@ -664,13 +664,15 @@ LLD 3 owns `rules-test`, covering: another player's `views/{uid}` denied; `views
 
 **1 Engine**
 
-- reuses `legalCommands`, `runScenario`, `scriptedRng`
-- tolerates missing card text for `history`/`RoundRecord` ids after `removeCard`
+- This LLD expects:
+  - reuses `legalCommands`, `runScenario`, `scriptedRng`
+  - tolerates missing card text for `history`/`RoundRecord` ids after `removeCard`
 
 **3 Store**
 
-- skip `fanOut` when `aggregateChanged` false unless `store.viewsRev !== PROJECTOR_REV` (rebuild, K-F)
-- `viewsRev` in each doc
-- rules per 11.8 + open question 2
-- delete `views/`/`rounds/` on `deleteGame`
-- `removeCard` redaction
+- This LLD expects:
+  - skip `fanOut` when `aggregateChanged` false unless `store.viewsRev !== PROJECTOR_REV` (rebuild, K-F)
+  - `viewsRev` in each doc
+  - rules per 11.8 + open question 2
+  - delete `views/`/`rounds/` on `deleteGame`
+  - `removeCard` redaction

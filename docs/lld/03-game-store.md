@@ -701,7 +701,7 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 | **E8 event log** | `finishWriting`, `writeIn`, shuffle | No `seed`/`actorPlayerId` on those docs; no stored seed reproduces minted id; shuffle has both; K-A: no stored doc marks write-in (`powerUsage` only owner view/aggregate) | Partial (`event-log.test.ts`, U4): `finishWriting`/shuffle; `writeIn`/K-A M8 |
 | **Aggregate-only load (S4)** | Delete subcollections, `load`, `decide` | Game continues from aggregate alone | Proved (`load.test.ts`) |
 
-****deleteGame****
+**deleteGame**
 
 - after `done`: subcollections (incl. `saves`) empty, no `roomCodes`/`pushSubs`/`joinIdem`/`notifLog`, job `done` +7 d, fake Identity got non-host uids incl. LOBBY leaver (`seats/*`, C-SEATS)
 - resume skips completed
@@ -713,7 +713,7 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 - stale job logs `deletion.stuck`
 - 451 `pushSubs`/501 ledger rows cover second pages
 
-****Outbox****
+**Outbox**
 
 - `PlayerRemoved` → `identity` row `notifDoneAt:null` selected after `processedAt`
 - `buildOutbox` takes `cmd`, Reminder only for accepted aggregate-changing `markReminded`
@@ -813,18 +813,19 @@ Typical 600-command game: ~6,000 writes, ~1,200 command reads, ~4,000 listener r
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
 | 0 Platform | `firestore.rules`, `firestore.indexes.json`, `rules-test/` matrix, integration suites, logs `command.done`/`command.rejected`/`txn.retry` (`attempts`, `latencyMs`), `deletion.stuck`, `store.size.warn` | Emulator harness on Node bundle (P9); `fn-runtime` role; TTL for seven groups (incl. `joinIdem`, `claims`); deploy order rules→indexes→functions (P16); P10 name-coverage; emulator-only `storeHarness` knobs; env clock for real callables |
-| 1 Engine | Only caller of `decide`; `expectedVersion` untouched; `ctx` (`now`, `makeRng(seed)`, `actor`, actor-only `drafts`); persists `state`, `events`, `draftChanges`, `roundRecords`, `seed` (non-minting only) | LLD 1 section 10 + Interfaces; join/vote caps (8), event-doc-per-version (9), plain JSON `Game` (X2), `markReminded` kept, scheduler fields in `settle` (X8) |
+| 1 Engine | Only caller of `decide`; `expectedVersion` untouched; `ctx` (`now`, `makeRng(seed)`, `actor`, actor-only `drafts`); persists `state`, `events`, `draftChanges`, `roundRecords`, `seed` (non-minting only). Detail below. | LLD 1 section 10 + Interfaces; join/vote caps (8), event-doc-per-version (9), plain JSON `Game` (X2), `markReminded` kept, scheduler fields in `settle` (X8) |
 | 2 Projector | `fanOut(prev, next, {now, storedRev})`, strict-parses `ViewDoc` (PJ2), writes `mergeFields` (8.4), `draftSeq`, `viewsRev` (rebuild whenever behind, even `aggregateChanged:false`, K-F), tombstones/`clearDraft`, `rounds/{n}` via `toRoundDoc`, redacts on `removeCard`, rules per 11.8 | `fanOut`, `viewersOf`, `viewerFor`, `makeProjector`, `toRoundDoc`, `draftRegion`, `VIEW_REGION_FIELDS`, `DRAFT_REGION_FIELDS`, `PROJECTOR_REV`, `ViewDocSchema`, `RoundDocSchema` (strict); `redacted` on `RoundDoc` |
-| 4 Identity | `findByRoomCode` (`{gameId, createdAt}`, no time window; Identity applies 72 h rule); `runCommand` with `meta` + pure `extraWrites` (seat commits with `join`) | Mint `playerId`/secret/hash deterministically from `(gameId, idemKey)` pre-call; tokens after commit; `purgeSeats(gameId, uids)` idempotent, revokes refresh tokens |
+| 4 Identity | `findByRoomCode` (`{gameId, createdAt}`, no time window; Identity applies 72 h rule); `runCommand` with `meta` + pure `extraWrites` (seat commits with `join`). Detail below. | Mint `playerId`/secret/hash deterministically from `(gameId, idemKey)` pre-call; tokens after commit; `purgeSeats(gameId, uids)` idempotent, revokes refresh tokens. Detail below. |
 | 5 Command API & contracts | `CommandOutcome`, `StoreError` kinds (5.1, 5.8), replay semantics (5.4), `createGame`, `listGamesByHost`, `rebuildViews`, error mapping table | Pass `gameId`, `actor`, `idemKey` (+ `hostId` for `createGame`); never interpret `expectedVersion`; map `StoreError` per 5.8; expose host list; document replay `result.version <= result.view.version` |
-| 6 Notifications & Scheduler | Outbox rows (`notify`, `Reminder`), self-contained `roster`/`round`/`waitingOn`/`id`, stable `v{n}_{i}`, 14-day retention, `listWaitingOn` pages, `markReminded`, redrive indexes (incl. identity cleanup, 8), `deletions` stuck-job hook | Triggers on `outbox` by `topic`; `processedAt` on `notify` only (own `notifAttempts`, `poisonedAt`, `notifSkipped`, `notifDoneAt`); use row context; `clearSeatPush` for `identity` |
+| 6 Notifications & Scheduler | Outbox rows (`notify`, `Reminder`), self-contained `roster`/`round`/`waitingOn`/`id`, stable `v{n}_{i}`, 14-day retention, `listWaitingOn` pages, `markReminded`, redrive indexes (incl. identity cleanup, 8), `deletions` stuck-job hook. Detail below. | Triggers on `outbox` by `topic`; `processedAt` on `notify` only (own `notifAttempts`, `poisonedAt`, `notifSkipped`, `notifDoneAt`); use row context; `clearSeatPush` for `identity`. Detail below. |
 | 7 Web Client | Readable docs (3.1, 3.3): `views/{ownUid}`, `views/spectator`, `rounds` ordered by `round`; `permission-denied` on spectator = unavailable; missing own view after deletion = game gone | Single-document listeners only; App Check before listeners; order view region by `(version, viewsRev)` (K-F), draft by `draftSeq`; serialize `saveDraft`; `NOT_FOUND` on `deleteGame` = success |
 
 **1 Engine**
 
-- `ctx.mintId`
-- handles `deleteGame` (6.4), `aggregateChanged:false` (5.6)
-- adopts `markReminded` (7)
+- This LLD provides:
+  - `ctx.mintId`
+  - handles `deleteGame` (6.4), `aggregateChanged:false` (5.6)
+  - adopts `markReminded` (7)
 
 **4 Identity**
 

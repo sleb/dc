@@ -838,8 +838,8 @@ Extra scripted unit scenarios: 3-player win; stalled judge/void; exhausted-deck 
 
 | LLD | Engine provides | Engine expects |
 |---|---|---|
-| 2 Projector | `Game`/`Round`/`RoundRecord`/`Player` types; 14 selectors; no authorship (E8), owners public only after `WinnerPicked`; `actorRole`; `Player.talk` | `project`/`projectFeed` in `packages/engine/src/project`; `submissionOwner`/`hand` secret, gate `Roles`; `powerUsage` owner-only, never `Submission.writeIn` (K-A); tolerates null `judgeId` paused |
-| 3 Store & command transaction | `decide` result (`state`,`aggregateChanged`,`events`,`draftChanges`,`roundRecords`,`seed`,`deleteGame`), scheduler fields top-level, `version` incremented, `redactEnvelope`, event-doc rule (16), section 10 boundary | Read aggregate + actor draft doc (`saveDraft`/`finishWriting`) one txn; supply `ctx` (`now`, CSPRNG `makeRng(seed)`, CSPRNG `mintId`, `actor`, `drafts`) |
+| 2 Projector | `Game`/`Round`/`RoundRecord`/`Player` types; 14 selectors; no authorship (E8), owners public only after `WinnerPicked`; `actorRole`; `Player.talk` | `project`/`projectFeed` in `packages/engine/src/project`; `submissionOwner`/`hand` secret, gate `Roles`; `powerUsage` owner-only, never `Submission.writeIn` (K-A); tolerates null `judgeId` paused. Detail below. |
+| 3 Store & command transaction | `decide` result (`state`,`aggregateChanged`,`events`,`draftChanges`,`roundRecords`,`seed`,`deleteGame`), scheduler fields top-level, `version` incremented, `redactEnvelope`, event-doc rule (16), section 10 boundary | Read aggregate + actor draft doc (`saveDraft`/`finishWriting`) one txn; supply `ctx` (`now`, CSPRNG `makeRng(seed)`, CSPRNG `mintId`, `actor`, `drafts`). Detail below. |
 | 4 Identity | `actorRole`, `seatUid`, `uid`->player via `players[].uid`; `join` requires `actor.uid===seatUid(...)`; `PlayerRemoved`/`PlayerLeft` trigger Auth deletion/token revocation | Mint `playerId` + seat tokens before `join`; confirm uid format; supply `hostId`/`hostPlayerId` for `createGame`; host reissue no command |
 | 5 Command API & contracts | payload fields (7), `ErrorCode` incl. proposed, `Rejection.detail` enums, `expectedVersion` semantics (5.3 step 3), `TALK_EMOTES` + strict `setTableTalk` payload | zod schemas; export `Command`/`ErrorCode` from `@dc/contracts`; validate envelope; pass `expectedVersion` untouched; map `EngineInvariantError` internally, `Rejection` to wire; `markReminded` system-only; share `TALK_EMOTES`/`TalkEmoteSchema` |
 | 6 Notifications & Scheduler | event catalog (11), trigger table (11.1), waiting fields maintenance, `markReminded{episode,episodeGen}` | resolve recipients from event+post-state, dedupe `(eventId,uid)` (N1), no text (N2); sweep denormalized fields; implement 11.1 (U1) |
@@ -847,13 +847,15 @@ Extra scripted unit scenarios: 3-player win; stalled judge/void; exhausted-deck 
 
 **2 Projector**
 
-- `players[].talk` public live only (never `RoundDoc`, null outside WRITING/PLAYING/departed)
-- resolved text from `RoundRecord`
+- Engine expects:
+  - `players[].talk` public live only (never `RoundDoc`, null outside WRITING/PLAYING/departed)
+  - resolved text from `RoundRecord`
 
 **3 Store & command transaction**
 
-- write draft changes, round records, events (`{version,at,commandType,events}` + `seed`/`actorPlayerId` unless `redactEnvelope`; `commandType:"confirmSubmission"` for `writeIn`; one per `aggregateChanged`), outbox, ledger, views
-- skip bump/fan-out if `aggregateChanged:false`
-- `deleteGame` performs S5
-- ledger + CAS retry
-- single-field index `reminderDueAt`
+- Engine expects:
+  - write draft changes, round records, events (`{version,at,commandType,events}` + `seed`/`actorPlayerId` unless `redactEnvelope`; `commandType:"confirmSubmission"` for `writeIn`; one per `aggregateChanged`), outbox, ledger, views
+  - skip bump/fan-out if `aggregateChanged:false`
+  - `deleteGame` performs S5
+  - ledger + CAS retry
+  - single-field index `reminderDueAt`

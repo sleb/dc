@@ -526,8 +526,8 @@ Join by code, close tab, reopen (session persists); rejoin link in second contex
 | 0 Platform | Setup/IAM list (13), log events/counters, secret/param names, exports, Hosting `Referrer-Policy` ask | `callable()` `allow`/`guestOk` + no body logging; `fn-runtime` `firebaseauth.admin`; Identity Platform upgrade; `SEAT_DERIVATION_KEY`; Auth email-link/custom-token emulator harness (P9) |
 | 1 Engine | Ratified `seatUid` (`seat:{gameId}:{playerId}`, alphabet `a-z2-7`); `playerId`/`hostPlayerId`/`hostId` minting; uid-to-player rule; revocation from `PlayerLeft`/`PlayerRemoved` | `join` check `actor.uid === seatUid(...)`; events carry `playerId`; `castVote` key `s:{uid}`; vote cap request (LLD 1 open q9); conflict 7 host seat for future `takeSeat` |
 | 2 Projector | Stable uid across rejoin/reissue; `spectate`→`views/spectator`; tombstone-compatible revocation; host seat doc keyed `hostId` | No uids/secrets in views (PJ7); tombstones for removed players; `enabled` on `views/spectator` |
-| 3 Store | `findByRoomCode` consumer with 72 h window; pure `extraWrites` creating `seats/{pid}`; `meta.playerId`; `IdentityPort.purgeSeats`; `identity` outbox consumer + `revokeSeat` | `runCommand` `meta`/`extraWrites`/replay (ST2); `deletions` `identity` stage calls `purgeSeats` with union non-host `seatUids` + all `seats/*` uids (C-SEATS); `identity` outbox rows with `playerId` |
-| 5 Command API & contracts | `Principal`, `principalOf`, `toActor`, `assertSeatLive`; zod shapes `JoinInput/Result`, `RejoinInput/Result`, `LobbyInput/Result`, `reissueRejoinLink`, `spectate`; errors (`NOT_FOUND` uniform; `NOT_AUTHORIZED` detail `seat_revoked`); section 9 limits | Rate limiter keyed as 9; `command` calls `principalOf` then `assertSeatLive` before `runCommand`; per-uid `castVote` limit; `GUEST_OK` allow-lists; `code_ip` misses/refunds hits |
+| 3 Store | `findByRoomCode` consumer with 72 h window; pure `extraWrites` creating `seats/{pid}`; `meta.playerId`; `IdentityPort.purgeSeats`; `identity` outbox consumer + `revokeSeat`. Detail below. | `runCommand` `meta`/`extraWrites`/replay (ST2); `deletions` `identity` stage calls `purgeSeats` with union non-host `seatUids` + all `seats/*` uids (C-SEATS); `identity` outbox rows with `playerId`. Detail below. |
+| 5 Command API & contracts | `Principal`, `principalOf`, `toActor`, `assertSeatLive`; zod shapes `JoinInput/Result`, `RejoinInput/Result`, `LobbyInput/Result`, `reissueRejoinLink`, `spectate`; errors (`NOT_FOUND` uniform; `NOT_AUTHORIZED` detail `seat_revoked`); section 9 limits | Rate limiter keyed as 9; `command` calls `principalOf` then `assertSeatLive` before `runCommand`; per-uid `castVote` limit; `GUEST_OK` allow-lists; `code_ip` misses/refunds hits. Detail below. |
 | 6 Notifications & Scheduler | `identity` topic ownership (ignore `notify`), exported `handleIdentityRow(db, gameId, rowId)` redrive hook, optional tombstone sweep (conflict 3), `pushSubs` keyed seat uid | Don't write `processedAt` on `identity` rows (own `notifDoneAt`); hourly redrive calls `handleIdentityRow`; export `clearSeatPush(db, gameId, uid)`; `auth.revoke` retry alerts |
 | 7 Web Client | Named app `game-{gameId}` for seats/anonymous, default host; join/rejoin/email-link flows (3-5); fragment stripping; stored per-game secret + "copy my link"; `rejoin` recovery; sign-out clears storage; tombstone→spectator fallback | App Check on every named app; secret never in path/query/log; handle `RATE_LIMITED`/uniform `NOT_FOUND`; join key only `sessionStorage` until response persisted then deleted/never logged; on `seat_revoked` within 3 s of fresh sign-in wait 1 s, retry once; explain codes expire, links don't |
 
@@ -544,9 +544,10 @@ Join by code, close tab, reopen (session persists); rejoin link in second contex
 
 **5 Command API & contracts**
 
-- `idempotencyKey` hashed at boundary, logger-redacted
-- `rejoin` schema `z.unknown()`
-- `RejectionSchema.version` (`0` when no state read)
-- `command` passes `now`
-- `createGame`/`listGamesByHost` call `ensureHostProfile`
-- never log identity bodies
+- This LLD expects:
+  - `idempotencyKey` hashed at boundary, logger-redacted
+  - `rejoin` schema `z.unknown()`
+  - `RejectionSchema.version` (`0` when no state read)
+  - `command` passes `now`
+  - `createGame`/`listGamesByHost` call `ensureHostProfile`
+  - never log identity bodies

@@ -614,7 +614,7 @@ Pure `step` tests (boundary `limit`/`limit+1`, rollover, lock expiry, refund flo
 | Client cooldown (60 s, 5/h/browser) | UX only | LLD 4 3.3 |
 | Auth email-volume alert | Yes | LLD 0 `ops/`. Not built (no milestone): `ops/alerts` has none. |
 
-Per-email residual = third-party inbox spam via Firebase sender, accepted v1 (LLD 4 conflict 1) with quota as tripwire; the alert is not built (no milestone). Guard reads no recipient; event type names only `ipAddress`. GCIP deadline is a deploy observation (§10.5, R9).
+Per-email residual = third-party inbox spam via Firebase sender, accepted v1 (LLD 4 conflict 1) with quota as tripwire; the alert is not built (no milestone). Guard reads no recipient; event type names only `ipAddress`. Deleting the function leaves its Identity Platform registration behind: LLD 0 section 11 step 17 clears it. GCIP deadline is a deploy observation (§10.5, R9).
 
 ### 8.2 Engine caps raised by earlier LLDs
 
@@ -672,7 +672,7 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Command table | Each client command fixture parses `CommandEnvelopeSchema`; `toEngineCommand` deep-equals LLD 1 section 7; required-`expectedVersion` set = `{confirmSubmission, writeIn, closeSubmissions, pickWinner, passJudging}` |
 | Engine round trip (`engine/test`) | Every client-command `legalCommands` entry (LLD 1 15.1 random scenarios): wrap, JSON round trip, parse, `toEngineCommand`, deep-equal |
 | Type equality | `ClientCommandType \| ServerOnly` = `Command["type"]`; `ErrorCode`/`Phase`/`PlayerStatus`/`RoundPhase` = Engine's (`YouTurn` exhaustive; Engine `youTurn` returns contracts type); `project` returns contracts `GameView` (LLD 2 11.6) |
-| View schemas | Tests: `views-fixtures.test.ts`, `talk.test.ts`, `view.test.ts`. Detail below. |
+| View schemas | Tests: `views-fixtures.test.ts`, `talk.test.ts`, `view.test.ts`, `view-schema-vs-game.test.ts`, `golden-loose.test.ts`. Detail below. |
 | Limits export | `MAX_SEATED`, `MAX_TOTAL_JOINS` (50), `MAX_VOTES` (1500), `MAX_DECKS` (20), `MAX_DECK_CARDS` (500), `MAX_HELD_CARDS` (100), `SHARE_CAP` (10), `TEXT_LIMITS` (`{name:24, card:80, pitch:140}`) exported |
 | Push schemas | `RegisterPushRequestSchema` boundaries on LLD 6 regexes (`deviceId` 8/40; `fcmToken` 50/4096). Not built (M7). |
 | Error closure | Every `DETAIL_BY_CODE` value in `RejectionSchema` enum; every Engine `Rejection.detail` in `DETAIL_BY_CODE[code]` (`reject()` site scan) |
@@ -837,10 +837,11 @@ One deployed run proves:
 | 3 Store | One `runCommand` per command (`meta.fp`); `createGame`/`deleteGame` (LLD 3 6.1/6.4); `listGamesByHost` query; `StoreError`→`HttpsError`; limiter under `rateLimits` | `CommandOutcome` (5.1, `meta` echo, `replay`); `StoreError` kinds; `fp`-compatible `meta` ≤1 KiB; ledger-before-`STALE`; index; TTL (ST11); size/write caps as failures |
 | 4 Identity | `principalOf` then `assertSeatLive`; per-callable `allow` (3.1); schemas/callables for identity set; `limits.consume/refund/fail`; 7.3 buckets + LLD 4 numbers; `beforeEmailSent` | `principalOf`, `toActor`, `assertSeatLive`, `ensureHostProfile`, deterministic join minting, body/`RejectionError` handlers; conflicts 2/4; `deleteGame` session recheck (ID12) |
 | 6 Notifications & Scheduler | `registerPush`/`unregisterPush` schemas, auth (seat/host), `push_uid`; Scheduler uses `{kind:"system"}` + `markReminded` | Validation behind `registerPush` (conflict 13); subscription signatures `(uid, gameId, fcmToken, deviceId?)`; no card text (N2) |
-| 7 Web Client | Typed `call()` from `CALLABLES`; `CONTRACT_V`/`sv`/`VIEW_SCHEMA` rules (2.6); retry table (6.5); key generation (6.3); `expectedVersion = view.version` (6.2); loose view schemas; enum default branches; per-code/`detail` errors | Sends `v`; serializes/debounces `saveDraft`; persists keys until definitive; hard block `CLIENT_OUTDATED`/unknown schema; soft banner higher `sv`; code+name to `joinGame`; `deleteGame` `NOT_FOUND` = success |
+| 7 Web Client | Typed `call()` from `CALLABLES`; `CONTRACT_V`/`sv`/`VIEW_SCHEMA` rules (2.6); retry table (6.5); key generation (6.3); `expectedVersion = view.version` (6.2); loose view schemas; enum default branches; per-code/`detail` errors | Sends `v`; serializes/debounces `saveDraft`; persists keys until definitive; hard block `CLIENT_OUTDATED`/unknown schema; soft banner higher `sv`; code+name to `joinGame`; `deleteGame` `NOT_FOUND` = success. Detail below. |
 
 **7 Web Client**
 
-- orders snapshots `(version, viewsRev)`, responses `view.version`
-- `joinGame` key only `sessionStorage` until persisted
-- App Check first
+- Expects:
+  - orders snapshots `(version, viewsRev)`, responses `view.version`
+  - `joinGame` key only `sessionStorage` until persisted
+  - App Check first

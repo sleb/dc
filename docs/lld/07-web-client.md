@@ -713,13 +713,13 @@ Field names: LLD 2 §4.2; scenes/motions: 7.1a. Every live screen except loading
 
 - Each non-empty row has a lazy sibling bookmark (lazy `Sheets`, 44 px, `aria-pressed`, native button, label Save/Saved: {text}); empty/whitespace rows have none, pressing never edits the draft or Finish gating, and edits update the control.
 - Header "Write your cards", subtitle "Still to go: N red" (`you.cardsLeft`), Saved/Saving.../Not saved chip (`role="status"`, `data-save`).
-- Static primer above list: "How a round works" 3-step `<ol>` (judge flips green adjective; others play fitting red noun; judge picks winner), 3 green→red examples, note "Examples only. Your round's green cards come from the game."
-- followed by the two muted explainer lines and the "No cards yet. Add one below." empty note only while no card is written.
+- Static primer above list: "How a round works" 3-step `<ol>` (judge flips green adjective; others play fitting red noun; judge picks winner), 3 green→red examples, note "Examples only. Your round's green cards come from the game."; followed by the two muted explainer lines and the "No cards yet. Add one below." empty note only while no card is written.
 - All four ride lazy `Sheets` as `WriteIntro` (copy in `i18n/lazyCopy.ts`), read no view field/control, absent in a game created without a card pack.
 - Target `you.writeTarget.red`; gameplay.md unchanged.
 - Per-row counter only on focus or >=70/80 code points (astral safe, no `maxLength`); not live region.
 - Bookmark errors are `role="alert"` lazy copy; state follows the shared lazy `saves/{uid}` listener (no optimistic flip; a pending save makes only that control inert with `aria-disabled`, ignores repeat activation and keeps keyboard focus).
-- A game created without a card pack (`writeTarget.green > 0`): title only, "This game predates the card pack and can't be finished here. The host must end it.", no editor.Sticky confirm region: error alert, full-draft prompt, Finish; "Still to go" is subtitle.
+- A game created without a card pack (`writeTarget.green > 0`): title only, "This game predates the card pack and can't be finished here. The host must end it.", no editor.
+- Sticky confirm region: error alert, full-draft prompt, Finish; "Still to go" is subtitle.
 - Full draft while writing: prompt above Finish (only clean/no save in flight) says saving does not finish, names Finish writing.
 - Late joiner banner: "You joined a game in progress. Write your cards, then you'll be dealt in next round" (`lobbyInfo` carries no phase, ID14, so this shows only after joining).
 - With `pause`: tinted banner (bold reason, late-writer lines, what happens next) below it, no Share invite.
@@ -1234,32 +1234,32 @@ Which tests own which claim: [testing.md](../testing.md).
 | Red-only writing | Tests: `Write.test.tsx`. Detail below. |
 | Writing primer and explainer | Tests: `Write.test.tsx`, `writingPrimer.test.tsx`, `lazyScreens.guard.test.ts`. Detail below. |
 | Writing copy and full draft | `Write.test.tsx`: both type lines/examples render; full draft during `writing` shows Finish prompt as `<p>` outside live/status regions, in sticky confirm region above Finish with "Still to go: 0 red" beneath; absent with cards left, dirty edit, or `ready`. |
-| Writing scene seats | Tests: `seatCaption.test.ts`, `Write.test.tsx`. Detail below. |
-| Full seat | Tests: `slots.test.ts`, `e2e/table-scene`. Detail below. |
-| Seat status | Tests: `e2e/table-scene`, `table-a11y`, `e2e/motion`. Detail below. |
-| Face-up pool cards | Tests: `e2e/table-scene.spec.ts`, `table-a11y`. Detail below. |
-| Submitted back-only pool | Tests: `selectTable.test.ts`, `table/guard.test.ts`, `e2e/table-scene`, `table-a11y`. Detail below. |
+| Writing scene seats | Tests: `seatCaption.test.ts`, `TableScene.test.tsx`, `Write.test.tsx`, `slots.test.ts`, `e2e/table-scene`. Detail below. |
+| Full seat | Tests: `slots.test.ts`, `Seat.test.tsx`, `TableScene.test.tsx`, `sprite.test.ts`, `tokens.test.ts`, `e2e/table-scene`. Detail below. |
+| Seat status | Tests: `seatCaption.test.ts`, `Seat.test.tsx`, `TableScene.test.tsx`, `slots.test.ts`, `tokens.test.ts`, `sprite.test.ts`, `Avatar.test.tsx`, `e2e/table-scene`, `table-a11y`, `e2e/motion`. Detail below. |
+| Face-up pool cards | Tests: `TableScene.test.tsx`, `rounds.test.tsx`, `slots.test.ts`, `e2e/table-scene.spec.ts`, `table-a11y`. Detail below. |
+| Submitted back-only pool | Tests: `selectTable.test.ts`, `table/guard.test.ts`, `slots.test.ts`, `TableScene.test.tsx`, `motion/stage.test.ts`, `rounds.test.tsx`, `Card.test.tsx`, `e2e/table-scene`, `table-a11y`. Detail below. |
 | Over Home link | Tests: `rounds.test.tsx`, `slots.test.ts`, `e2e/table-scene`. Detail below. |
-| Avatar shapes | Tests: `sprite.test.ts`, `Avatar.test.tsx`, `e2e/table-scene.spec.ts`, `e2e/motion`. Detail below. |
-| Round result frame | Tests: `slots.test.ts`, `e2e/table-scene`, `e2e/motion`. Detail below. |
-| Felt green card edge and deck | Tests: `tokens.test.ts`, `slots.test.ts`, `TableScene.test.tsx`, `e2e/table-scene`, `table-a11y`, `e2e/motion`. Detail below. |
-| Felt centre label | Tests: `slots.test.ts`, `e2e/table-scene`, `table-a11y`. Detail below. |
-| Pixel start screens and `/host` filtering | Tests: `HostHome.test.tsx`, `startScreens.guard.test.ts`, `styles/focus.test.ts`, `e2e/start-screens`, `tokens.test.ts`, `a11y`. Detail below. |
-| Lobby layout | Tests: `e2e/lobby-layout`, `table-a11y`, `join`, `Lobby.test.tsx`, `rounds.test.tsx`. Detail below. |
+| Avatar shapes | Tests: `sprite.test.ts`, `Avatar.test.tsx`, `Seat.test.tsx`, `tokens.test.ts`, `e2e/table-scene.spec.ts`, `e2e/motion`. Detail below. |
+| Round result frame | Tests: `slots.test.ts`, `TableScene.test.tsx`, `Seat.test.tsx`, `motion/*`, `e2e/table-scene`, `e2e/motion`. Detail below. |
+| Felt green card edge and deck | Tests: `tokens.test.ts`, `slots.test.ts`, `TableScene.test.tsx`, `motion/stage.test.ts`, `e2e/table-scene`, `table-a11y`, `e2e/motion`. Detail below. |
+| Felt centre label | Tests: `slots.test.ts`, `selectTable.test.ts`, `table/guard.test.ts`, `TableScene.test.tsx`, `tokens.test.ts`, `e2e/table-scene`, `table-a11y`. Detail below. |
+| Pixel start screens and `/host` filtering | Tests: `Home.test.tsx`, `PastGames.test.tsx`, `HostHome.test.tsx`, `startScreens.guard.test.ts`, `tokens.test.ts`, `styles/focus.test.ts`, `e2e/start-screens`, `a11y`. Detail below. |
+| Lobby layout | Tests: `standings.test.tsx`, `header.test.tsx`, `Game.test.tsx`, `rounds.test.tsx`, `Lobby.test.tsx`, `seatCaption.test.ts`, `TableScene.test.tsx`, `slots.test.ts`, `e2e/lobby-layout`, `table-a11y`, `join`. Detail below. |
 | Host console player rows | Tests: `HostConsole.test.tsx`, `e2e/host-console-layout.spec.ts`, `a11y`. Detail below. |
 | Host pitch switch | `Lobby.test.tsx` P1–P8, `HostConsole.test.tsx` P5/H2; Hand field HT4/H1; `rounds.test.tsx` "Hand pitch field" H1–H7 (variant-off overrides fixture). `e2e/host-console.spec.ts` E-5; `table-a11y` covers the host lobby control and seat hand. |
-| Table motion | Tests: `motion/plan.test.ts`, `queue.test.ts`, `guard.test.ts`, `stage.test.ts`, `TableScene.test.tsx`, `Game.test.tsx`, `slots.test.ts`, `Hand.test.tsx`, `styles/motion.test.ts`, `e2e/motion.spec.ts`, `motion/stage.test.ts`. Detail below. |
-| Hand on the table | Tests: `Hand.test.tsx`, `table/skip.guard.test.ts`. Detail below. |
+| Table motion | Tests: `motion/plan.test.ts`, `queue.test.ts`, `guard.test.ts`, `stage.test.ts`, `TableScene.test.tsx`, `Game.test.tsx`, `slots.test.ts`, `Hand.test.tsx`, `styles/motion.test.ts`, `e2e/motion.spec.ts`. Detail below. |
+| Hand on the table | Tests: `Hand.test.tsx`, `TableScene.test.tsx`, `table/skip.guard.test.ts`. Detail below. |
 | Header bar | Tests: `table/header.test.tsx`, `focus.test.tsx`, `Write.test.tsx`, `slots.test.ts`. Detail below. |
-| Table clearance | Tests: `table/clearance.test.ts`, `e2e/table-clearance`. Detail below. |
-| Short landscape and compact pitch dock | Tests: `slots.test.ts`, `Game.test.tsx`, `e2e/hand-fold`, `styles/focus.test.ts`, `Card.test.tsx`, `Hand.test.tsx`, `e2e/table-scene`, `e2e/keyboard`. Detail below. |
-| Standings HUD band | Tests: `standings.test.tsx`, `Game.test.tsx`, `e2e/table-scene`, `table-a11y`, `table-talk-layout`. Detail below. |
-| Pause banner | Tests: `rounds.test.tsx`, `e2e/scenes`, `tokens.test.ts`, `TableScene.test.tsx`, `Seat.test.tsx`, `scenes`, `table-a11y`. Detail below. |
-| Table talk | Tests: `TalkPicker.test.tsx`, `markers.test.tsx`, `e2e/table-talk`, `e2e/table-talk-layout`. Detail below. |
+| Table clearance | Tests: `table/clearance.test.ts`, `slots.test.ts`, `e2e/table-clearance`. Detail below. |
+| Short landscape and compact pitch dock | Tests: `slots.test.ts`, `Hand.test.tsx`, `rounds.test.tsx`, `TableScene.test.tsx`, `Game.test.tsx`, `styles/focus.test.ts`, `Card.test.tsx`, `e2e/hand-fold`, `e2e/table-scene`, `e2e/keyboard`. Detail below. |
+| Standings HUD band | Tests: `standings.test.tsx`, `header.test.tsx`, `Game.test.tsx`, `tokens.test.ts`, `e2e/table-scene`, `table-a11y`, `table-talk-layout`. Detail below. |
+| Pause banner | Tests: `rounds.test.tsx`, `Game.test.tsx`, `tokens.test.ts`, `TableScene.test.tsx`, `Seat.test.tsx`, `e2e/scenes`, `table-a11y`. Detail below. |
+| Table talk | Tests: `TalkPicker.test.tsx`, `Seat.test.tsx`, `TableScene.test.tsx`, `markers.test.tsx`, `e2e/table-talk`, `e2e/table-talk-layout`. Detail below. |
 | Writing progress | Tests: `Write.test.tsx`, `Ready.test.tsx`, `viewSemantics.test.ts`. Detail below. |
 | View semantics | `viewSemantics.test.ts`: LOBBY seats `writing`, `turn` `lobby`, null `writeTarget`/`cardsLeft`; `cardsLeft` non-null while writing against target (including `{0,0}`); finished writer `ready` null counts while phase WRITING. |
 | Ready and console copy | `Ready.test.tsx`/`HostConsole.test.tsx`: Ready counts "Name: 4 of 10 red" no green; console playability supply wording ("62 red cards in play"), never "written". |
-| Copy feedback | Tests: `CopyButton.test.tsx`. Detail below. |
+| Copy feedback | Tests: `CopyButton.test.tsx`, `Sheets.test.tsx`, `Me.test.tsx`, `HostConsole.test.tsx`, `Game.test.tsx`. Detail below. |
 | Prompt set | `prompts.test.ts`: only `RED_PROMPTS` exported; `pickPrompts` returns three distinct red prompts with injected picker. |
 | Error copy | Every `ERROR_CODES` entry and `DETAIL_BY_CODE` pair has copy; every `en.ts` key used; lint finds no literal UI strings. |
 | Notification status | Table over (iOS) x standalone x PushManager x permission gives expected `NotifStatus`; permission request only reachable from click handler. Not built (M7). |

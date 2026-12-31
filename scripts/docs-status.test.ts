@@ -97,27 +97,35 @@ function cellsOf(line: string): string[] {
   return cells.every((cell) => /^:?-+:?$/.test(cell)) ? [] : cells;
 }
 
-/** Every table cell outside fenced blocks, with its line and length as read. */
-function tableCells(body: string): { at: number; length: number }[] {
-  const out: { at: number; length: number }[] = [];
+/** Every table cell outside fenced blocks, with its line and length as read, and the line of a fence left open. */
+function scanTables(body: string): { cells: { at: number; length: number }[]; openFence: number | undefined } {
+  const cells: { at: number; length: number }[] = [];
   let fence = "";
+  let openedAt = 0;
   body.split("\n").forEach((line, i) => {
-    const mark = /^\s*(```+|~~~+)/.exec(line)?.[1];
+    // A backtick fence's info string holds no backtick: otherwise the line is an inline span.
+    const mark = /^\s*(```+(?=[^`]*$)|~~~+)/.exec(line)?.[1];
     if (fence) {
       if (mark?.startsWith(fence)) fence = "";
     } else if (mark) {
       fence = mark;
+      openedAt = i + 1;
     } else if (line.trim().startsWith("|")) {
-      for (const cell of cellsOf(line)) out.push({ at: i + 1, length: cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").length });
+      for (const cell of cellsOf(line)) cells.push({ at: i + 1, length: cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").length });
     }
   });
-  return out;
+  return { cells, openFence: fence ? openedAt : undefined };
 }
 
-const cellProblems = (path: string, body: string): string[] =>
-  tableCells(body)
+const tableCells = (body: string) => scanTables(body).cells;
+
+function cellProblems(path: string, body: string): string[] {
+  const { cells, openFence } = scanTables(body);
+  const long = cells
     .filter((cell) => cell.length > CELL_MAX)
     .map((cell) => `${path}:${cell.at}: a table cell is at most ${CELL_MAX} characters, this is ${cell.length}`);
+  return openFence === undefined ? long : [...long, `${path}:${openFence}: a fence is never closed, so the cells after it are not read`];
+}
 
 describe("planted", () => {
   const doc = (status: string) => `# T\n\n${status}\n\nScope.\n`;

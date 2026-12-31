@@ -71,9 +71,10 @@ Once per project (`deepcuts-staging`, `deepcuts-prod`), by hand in console or `g
 - `roles/cloudscheduler.admin`
 - `roles/artifactregistry.writer`
 - `roles/serviceusage.serviceUsageConsumer`
-- `roles/iam.serviceAccountUser` on `fn-runtime`
-- App Engine default (`<project>@appspot.gserviceaccount.com`) and default compute (`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`) — three account-level bindings, nothing project-wide; ActAs on both defaults (appspot alone fails 403 on compute); `roles/secretmanager.viewer` on each of the three secrets (metadata only, secret-level); `roles/monitoring.editor`
-- `roles/logging.configWriter` for `ops`; `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (smoke identity probe; `provision-staging.sh iam` adds, V8 asserts once `SMOKE_IDENTITY_SIGNER_<env>` set)
+- `roles/iam.serviceAccountUser` on `fn-runtime`, App Engine default (`<project>@appspot.gserviceaccount.com`) and default compute (`<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`) — three account-level bindings, nothing project-wide; ActAs on both defaults (appspot alone fails 403 on compute)
+- `roles/secretmanager.viewer` on each of the three secrets (metadata only, secret-level)
+- `roles/monitoring.editor`, `roles/logging.configWriter` for `ops`
+- `roles/iam.serviceAccountTokenCreator` on `fn-runtime` (smoke identity probe; `provision-staging.sh iam` adds, V8 asserts once `SMOKE_IDENTITY_SIGNER_<env>` set)
 
 Self-grant of `iam.serviceAccountTokenCreator` lets `admin.auth().createCustomToken()` sign via IAM `signBlob` in cloud (tech-stack section 4); without it `joinGame`/`rejoin` fail in cloud but pass in emulator, so the walkthrough verifies it first.
 
@@ -544,7 +545,7 @@ The steps name staging; production is not built (M9). They are unproven as a who
 |---|---|---|
 |1 Engine|`packages/engine` layout, tsconfig (`lib: ES2023`, `types: []`), isolation lint (P5), `bun test`/fast-check wiring, seeded `FC_SEED` runs (P11)|Pure `decide`/`project` exports from `src/index.ts`; clock only `ctx.now`, randomness only `Rng`; deps only `@dc/contracts` plus allowlisted pure libs|
 |2 Projector|Engine package rules; property test harness location/CI gate|`project`/`projectFeed` from `@dc/engine`; no Node/Firebase imports|
-| 3 Store & command transaction | Emulator integration harness against Node bundle (P9); `fn-runtime` Firestore role; seven-group TTL; `functions/src/store` lint (ST2); `firestore.rules`/`firestore.indexes.json` deploy path/order (P16); rules harness (P10) | `expiresAt` (`Timestamp`) on `idem`, `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`, `claims`; `deletionRunner`; rules denial test per new collection; composites in `firestore.indexes.json` |
+| 3 Store & command transaction | Emulator integration harness against Node bundle (P9); `fn-runtime` Firestore role; seven-group TTL; `functions/src/store` lint (ST2); `firestore.rules`/`firestore.indexes.json` deploy path/order (P16); rules harness (P10) | `expiresAt` (`Timestamp`) on `idem`, `outbox`, `notifLog`, `rateLimits`, `deletions`, `joinIdem`, `claims`; `deletionRunner`; rules denial test per new collection; composites in `firestore.indexes.json`. Detail below. |
 |4 Identity|Custom-token IAM (self-granted `serviceAccountTokenCreator`), Auth provider setup, `fn-runtime` Auth admin role|Which Auth admin calls it makes (confirm roles); email-link `continueUrl`/authorized domains; `auth.*` logs without secrets; `SEAT_DERIVATION_KEY`, `APP_ORIGIN`, `CODE_WINDOW_MS`, `CODE_LOOKUP_ENABLED`; Identity Platform upgrade (section 2); `identityOutbox` in `exports.json`|
 |5 Command API & contracts|`defineCallable` (P12, `functions/src/api/callable.ts`) enforcing region/App Check/service account/error logging; `@dc/contracts` rules; `functions/exports.json` check; smoke call path|Every deployed function via `defineCallable`; params `COMMAND_MIN_INSTANCES`, `TRUSTED_HOPS`; logger fields/metrics of its section 9; cheap `lobbyInfo` (or equivalent) for smoke; contract version policy for web/functions deploy skew|
 |6 Notifications & Scheduler|Scheduler API, Secret Manager bindings, `fn-runtime` FCM role, `push.result`/`reminder.sweep.done` metrics/alerts|Declare `onSchedule`/outbox triggers in `exports.json`; emit specified logs (section 9); `housekeeping`, `notifyOutbox`, `reminderSweep` in `exports.json`; `sweep.ts` import lint (P21); state cadence if not hourly|
@@ -552,4 +553,5 @@ The steps name staging; production is not built (M9). They are unproven as a who
 
 **3 Store & command transaction**
 
-- logs `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision` with `attempts`, `latencyMs`
+- This LLD expects:
+  - logs `command.done`, `command.rejected`, `txn.retry`, `store.size.warn`, `deletion.stuck`, `roomcode.collision` with `attempts`, `latencyMs`
