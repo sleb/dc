@@ -76,7 +76,8 @@ export function compare(path: string, before: string, after: string): string[] {
   for (const old of rows(before)) {
     const nth = used.get(old.first) ?? 0;
     used.set(old.first, nth + 1);
-    const now = newRows.filter((r) => r.first === old.first)[nth];
+    // A first cell that was itself too long keeps its opening words; the rest is in the block they head.
+    const now = newRows.filter((r) => r.first === old.first)[nth] ?? newRows.find((r) => r.first !== "" && (old.first.startsWith(`${r.first}:`) || old.first.startsWith(`${r.first} (`)));
     if (!now) {
       problems.push(`LOST ${path}:${old.at}: row "${old.first}"`);
       continue;

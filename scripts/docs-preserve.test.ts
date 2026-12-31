@@ -11,6 +11,13 @@ describe("docs preservation", () => {
     expect(compare("a.md", before, doc("Kept `x` for 200 ms.", "Short.", "- It is never sent (#4)."))).toEqual([]);
   });
 
+  test("a long first cell may keep its opening words and move the rest to their block", () => {
+    const row = (first: string, block = "") => `| T |\n|---|\n| ${first} |\n\n**Helpers**\n\n${block}\n`;
+    const old = row("Helpers: `a`, `b`");
+    expect(compare("a.md", old, row("Helpers", "- `a`\n- `b`"))).toEqual([]);
+    expect(compare("a.md", old, row("Helpers", "- `a`")).length).toBeGreaterThan(0);
+  });
+
   test("a lost token is reported", () => {
     const lost = compare("a.md", before, doc("Kept `x` for 200 ms.", "Short.", "- It is sent (#4)."));
     expect(lost).toContain("LOST a.md: word never (1)");
