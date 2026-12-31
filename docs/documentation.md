@@ -59,7 +59,7 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 
 ## 5. Shape of an LLD
 
-- A status line that says what is built and what is only designed, naming the milestone.
+- A status line that says what is built and what is only designed, naming the milestone, or `(no milestone)` where none covers the unbuilt part.
 - Scope, and links to the documents it depends on.
 - Decisions with their reasons.
 - The design, then numbered invariants and how they are tested.
@@ -67,9 +67,5 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 
 ## 6. Where the docs do not yet meet this
 
-- **Status (DT6).** LLDs 0–7 all say "draft v0.1", so a reader cannot tell built design from unbuilt (for example, most of LLD 6).
-- **History in the spec (DT2, DT3).** `apps/web/README.md` lists what was built by step number; LLD 6 section 9 is a table of amendments to other documents; LLD 7 keeps at least one "Deviation" note; HLD 3.11 tracks which steps have shipped.
-- **Duplication (DT1).** The root README's layout section repeats the state and cost of the privacy proof, which LLD 2 section 11 owns.
-- **Open questions (section 5).** LLDs 1, 2, 4 and 5 keep the full argument in resolved entries, not one line and a pointer.
+- **Open questions (section 5).** LLDs 1, 2, 4, 5 and 7 keep the full argument in resolved entries, not one line and a pointer.
 - **Scanability (DT9).** LLD 7 is over a quarter of all design text, and many table cells and lines across the LLDs run to several hundred characters.
-- **Checks (DT7).** Nothing fails on a broken relative link or a stale section reference.

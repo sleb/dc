@@ -1,6 +1,8 @@
 # Deep Cuts: High-Level Design
 
-Status: draft v0.2. Companion to [gameplay.md](./gameplay.md), the rules source of truth. Covers components, responsibilities, invariants and contracts; LLDs own schemas, wire formats and UI (LLD pointers mark summaries). Section 8 records Firebase-specific deviations.
+Status: describes the whole design; what is unbuilt is marked "Not built" where it is described, and the LLDs hold the detail.
+
+Companion to [gameplay.md](./gameplay.md), the rules source of truth. Covers components, responsibilities, invariants and contracts; LLDs own schemas, wire formats and UI (LLD pointers mark summaries). Section 8 records how the design maps onto Firebase.
 
 ## Low-level designs
 
@@ -56,6 +58,8 @@ flowchart LR
 
 Dashed = direct client read of a doc the Projector redacted for that viewer (or a resolved-round doc public by resolution). Scheduler reminders reach Notifications as `Reminder` outbox rows from `markReminded` (section 3.9).
 
+**Not built (M7).** `Notification Service`, `Scheduler` and the push services in this diagram. **Not built (M8).** The spectator view as a client.
+
 ## 3. Components
 
 Each component lists **responsibility**, **owns**, **invariants**, **interface**. "Must" statements are testable.
@@ -70,7 +74,7 @@ Each component lists **responsibility**, **owns**, **invariants**, **interface**
 - C1. Never computes game outcomes; renders `GameView` and sends commands.
 - C2. Correct after days closed: on open listens to own view doc and rounds collection (LLD 2 section 9), never depends on prior events.
 - C3. Every command has a client-generated `idempotencyKey`; retry after network failure is always safe.
-- C4. Without push (denied or unsupported), UI still shows "your turn" on open and via page title/badge.
+- C4. Without push (denied or unsupported), UI still shows "your turn" on open and via page title/badge. The title and badge are not built (M7).
 
 **Interface (consumes).** Callable API (section 5), view-doc and round-doc listeners (section 3.7).
 
@@ -94,7 +98,7 @@ Each component lists **responsibility**, **owns**, **invariants**, **interface**
 |---|---|---|---|
 | `Host` | Email + single-use sign-in link (SDK email-link flow); Auth session | Verified email | Create games; host controls on own games; deck library |
 | `Seat` | Display-name join; server mints one-time custom token bound to `(gameId, playerId)`; personal rejoin link holds long-lived secret | Bearer secret | That player in that game only |
-| `Spectator` | Opens link; anonymous session (dedupes People's Choice votes) | Weak | Read-only; vote if enabled |
+| `Spectator` | Opens link; anonymous session (dedupes People's Choice votes) | Weak | Read-only; vote if enabled. Web entry and votes not built (M8). |
 
 **Owns.** Host profile; per-seat records (rejoin-secret hash, `epoch`, revocation markers; LLD 4). Sign-in links/sessions belong to Firebase Auth.
 
@@ -113,7 +117,7 @@ assertSeatLive(principal, gameId) -> void | NOT_AUTHORIZED(seat_revoked)   // re
 joinGame(roomCodeOrInvite, displayName, idempotencyKey) -> {gameId, playerId, customToken, rejoinUrl}   // name via Moderation
 rejoin(gameId, secret) -> {playerId, customToken}
 reissueRejoinLink(gameId, playerId) -> Url               // rotation invalidates old link; players can copy current link
-handleIdentityRow(db, gameId, rowId) -> void             // outbox consumer: disable, tombstone, revoke departed seat; idempotent; hourly redrive
+handleIdentityRow(db, gameId, rowId) -> void             // outbox consumer: disable, tombstone, revoke departed seat; idempotent; hourly redrive (not built, M7)
 ```
 
 ### 3.4 Game Engine (domain core)
@@ -179,7 +183,7 @@ stateDiagram-v2
 - E13. At most one confirmed submission per player per round, from their own hand. Confirmed submissions final.
 - E14. A round resolves exactly once, awarding one green card to one non-judge player.
 - E15. Game finishes when a score reaches `target`; after `FINISHED` only reads, `castVote`, `endGame`, `deleteGame` accepted (`castVote` for final round).
-- E16. Write-in and Redraw: once each per player per game; votes can't target own card, never affect scoring. Max `MAX_VOTES` (1500) votes per game (`VARIANT_UNAVAILABLE`, detail `vote_cap`). Declared weakness: with spectator voting on, a seated player can vote anonymously for their own card or twice; scoring unaffected, impact only the award (LLD 1 section 8.8).
+- E16. Write-in and Redraw: once each per player per game; votes can't target own card, never affect scoring. Max `MAX_VOTES` (1500) votes per game (`VARIANT_UNAVAILABLE`, detail `vote_cap`). Declared weakness: with spectator voting on, a seated player can vote anonymously for their own card or twice; scoring unaffected, impact only the award (LLD 1 section 8.8). Not built (M8).
 
 *Membership*
 - E17. Removing/losing a player returns hand to red pool, including any unrevealed submission, and recomputes "who the round waits on". Departing score pile returns to green deck; points leave (Q12). Removed judge passes judging to next active player.
@@ -227,11 +231,11 @@ execute(gameId, cmd, principal, idempotencyKey) -> CommandResult      // Store.r
 | `closeSubmissions()` | Host | SUBMITTING | To `JUDGING` with current submissions (>=1 required) |
 | `pickWinner(submissionId)` | Judge | JUDGING | E11, E14; scores, deals, opens next round or finishes |
 | `passJudging()` | Host | SUBMITTING, JUDGING | Judge becomes next active player; gameplay.md "Stalled judge" |
-| `writeIn(text)` / `redraw()` | Player | SUBMITTING | Variants, once each |
-| `castVote(submissionId)` | Player/Spectator | PLAYING, FINISHED (resolved rounds) | People's Choice if enabled; `vote_cap` at `MAX_VOTES` |
+| `writeIn(text)` / `redraw()` | Player | SUBMITTING | Variants, once each. Not built (M8). |
+| `castVote(submissionId)` | Player/Spectator | PLAYING, FINISHED (resolved rounds) | People's Choice if enabled; `vote_cap` at `MAX_VOTES`. Not built (M8). |
 | `endGame()` | Host | LOBBY, WRITING, PLAYING, FINISHED | To `ENDED` |
 | `deleteGame()` | Host (own callable) | any | Permanently deletes game, history, seats; only removal path (S5) |
-| `markReminded(episode)` | System (Scheduler) | WRITING, PLAYING | Advances reminder clock, records reminder intent (section 3.9); no-op if episode changed or not due |
+| `markReminded(episode)` | System (Scheduler) | WRITING, PLAYING | Advances reminder clock, records reminder intent (section 3.9); no-op if episode changed or not due. Built; no Scheduler calls it (not built, M7). |
 
 **Domain events** (consumed by event log and Notifications; ids and kinds, never card text): `GameCreated`, `SettingsUpdated`, `PlayerJoined`, `PlayerLeft`, `PlayerRemoved`, `WritingStarted`, `PlayerFinishedWriting`, `PlayStarted`, `PlayerActivated`, `RoundOpened{judge}`, `SubmissionConfirmed{playerId}`, `HandRedrawn`, `SubmissionsClosed`, `JudgeChanged{reason: passed|left|removed|resumed}`, `RoundVoided`, `WinnerPicked`, `VoteCast`, `CardRemoved`, `GameFinished`, `GameEnded`, `GameDeleted`, `PausedChanged` (LLD 1 section 11). Notifying subset: section 3.8.
 
@@ -298,11 +302,13 @@ Firestore listeners on per-viewer, already-redacted documents (LLD 2 section 9);
 
 ### 3.8 Notification Service
 
+**Not built (M7).** Only the outbox rows it would consume, and the removal of a seat's subscriptions on reissue and deletion, exist.
+
 **Responsibility.** Deliver "it's your turn" and daily reminders, max one visible per trigger, no game content leak. Push when **newly** waited-on; remind daily while waited-on, in waiting phases: WRITING (unfinished writers), SUBMITTING (non-judge non-submitters), JUDGING (judge).
 
 **Owns.** Push subscriptions (per seat/game, max 5 devices) and per-(outbox row, recipient) delivery records.
 
-**Trigger table** (LLD 6 section 9; max one notification per recipient per command; `WinnerPicked` merges into next `RoundOpened`/`GameFinished`).
+**Trigger table** (LLD 6 section 3.2; max one notification per recipient per command; `WinnerPicked` merges into next `RoundOpened`/`GameFinished`).
 
 | Event | Notified | Title |
 |---|---|---|
@@ -314,7 +320,7 @@ Firestore listeners on per-viewer, already-redacted documents (LLD 2 section 9);
 | `WinnerPicked` | all seated, late joiners still writing included (non-judges merge into next `RoundOpened` as "Your turn") | Round result |
 | `GameFinished` | all seated, including late joiners still writing | Game over |
 | `GameEnded` (host ended) | all seated (writing, ready or active), also paused | Game ended ("The host ended the game.") |
-| Daily reminder (`Reminder`) | players waited on in WRITING/SUBMITTING/JUDGING, plus late joiners still writing | Reminder |
+| Daily reminder (`Reminder`) | players waited on in WRITING/SUBMITTING/JUDGING, plus late joiners still writing (in any phase) | Reminder |
 | pause, `PlayerLeft`, `PlayerRemoved`, `PlayerJoined`, others | nobody | |
 
 Paused sends nothing except `GameEnded` (all seated); copy is generic (no card text/names). A late joiner waited-on in WRITING is already in-app, no push.
@@ -326,7 +332,7 @@ Paused sends nothing except `GameEnded` (all seated); copy is generic (no card t
 - N4. Push failure never fails/delays a command (async, backoff retries; dead subscriptions pruned on unregistered/invalid token).
 - N5. Email only for host sign-in links in v1 (gameplay.md: no email notifications to start).
 
-**Interface.** (LLD 6 sections 2 and 9)
+**Interface.** (LLD 6 sections 2 and 3)
 ```
 // consumes
 onDomainEvent(row) -> void                                        // outbox trigger
@@ -335,6 +341,8 @@ unregisterSubscription(uid, gameId, fcmToken) -> void
 ```
 
 ### 3.9 Scheduler
+
+**Not built (M7).** The sweep. `listWaitingOn` and `markReminded` are built.
 
 **Responsibility.** Only time-based behavior: daily reminder sweep. No game timers, so it decides nothing about the game.
 
@@ -350,7 +358,7 @@ unregisterSubscription(uid, gameId, fcmToken) -> void
 **Responsibility.** Apply the host's profanity setting to user-supplied text (display names, card text, pitch-it).
 
 **Invariants.**
-- M1. Applied server-side at write time (`join`, `saveDraft`, `writeIn`, pitch), never only client-side.
+- M1. Applied server-side at write time (`join`, `saveDraft`, `writeIn`, pitch), never only client-side. `writeIn` not built (M8).
 - M2. Filter mode is a game setting; changes affect future writes, never existing cards (host can still `removeCard`).
 - M3. Returns verdict + user-facing reason ("this word isn't allowed in this game").
 - M4. Deterministic, local wordlist; no third-party call on the hot path, so card text cannot leak.
@@ -362,7 +370,7 @@ check(text, kind: 'name'|'card'|'pitch', mode: 'on'|'off') -> {ok} | {ok:false, 
 
 ### 3.11 Deck Library (M10, in progress)
 
-**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Contracts, Engine, Store, rules and all five deck/claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`) are shipped (10.1–10.5), and the web bookmark controls, shared lazy saves listener and seat leave warning are shipped (10.6); the remaining web screens (claim/sort/share/deck screens), the privacy extension and e2e remain (10.7–10.10).
+**Responsibility.** Any player keeps red cards in private decks and shares some into later games. Design: [LLD 8](./lld/08-deck-library.md). Built-in packs are not the library: they supply the red reserve and green deck. Built: contracts, Engine, Store, rules, the five deck and claim callables (`saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`), and the web bookmark controls with their shared lazy saves listener and seat leave warning. Not built (M10): the claim, sort, share and deck screens, the privacy extension and e2e (LLD 8 section 10, steps 10.7 to 10.10).
 
 **Invariants.**
 - D1. Decks belong to one account (email-link user), invisible to others.
@@ -414,7 +422,7 @@ Only Scheduler and Notifications read wall-clock time. Engine receives `now` as 
 
 ### 4.5 Observability
 
-Structured logs keyed by `gameId` and `version`; never card text, display names beyond a hash, or tokens. Metrics: command latency and rejection rates by reason, version-conflict retries, push delivery success, reminder volume.
+Structured logs keyed by `gameId` and `version`; never card text, display names beyond a hash, or tokens. Metrics: command latency and rejection rates by reason, version-conflict retries, push delivery success, reminder volume. Push delivery and reminder metrics: not built (M7).
 
 ## 5. External interfaces (sketch)
 
@@ -429,7 +437,7 @@ joinGame         { v, target: {code} | {gameId}, displayName, idempotencyKey } -
 lobbyInfo        { v, target }                               -> { joinable, playerCount? }  // pre-join, minimal; never returns the gameId
 rejoin           { v, gameId, secret }                       -> { playerId, customToken }
 spectate         { v, gameId }                               -> { available, vote }
-registerPush / unregisterPush { v, gameId, fcmToken, deviceId? }
+registerPush / unregisterPush { v, gameId, fcmToken, deviceId? } // not built (M7)
 reissueRejoinLink { v, gameId, playerId } -> { rejoinUrl };  signOutEverywhere;  listGamesByHost;  hostProfile
 // host email sign-in is the Firebase SDK flow, not a callable
 ```
@@ -456,7 +464,7 @@ rounds  (ordered by `round`)          -> resolved RoundDocs  (the catch-up feed)
 1. Player selects locally (no server state), confirms `confirmSubmission(cardId)`.
 2. Engine checks E13, appends submission with owner recorded, emits `SubmissionConfirmed{playerId}`, bumps version.
 3. Same transaction: Projector rewrites affected view docs; listeners fire, showing "N of M played" and *who*, not *what*.
-4. Last submission (or host closes early): Engine emits `SubmissionsClosed`, fixes `revealOrder` (E10); Notifications pings judge.
+4. Last submission (or host closes early): Engine emits `SubmissionsClosed`, fixes `revealOrder` (E10); Notifications pings judge. The ping is not built (M7).
 5. Judge's view has `reveal[]` with opaque ids. `pickWinner` resolves round (E14), emits `WinnerPicked`, writes `rounds/{n}`; next views carry `resolved = n`, round doc has owners.
 
 **Returning after two days.** Open link, stored seat session; view-doc listener returns current state, `rounds` query returns resolved rounds. No event replay (C2).
@@ -469,7 +477,7 @@ rounds  (ordered by `round`)          -> resolved RoundDocs  (the catch-up feed)
 |---|---|---|
 | R1 | **Anonymity leak** via overlooked field, log, event log or notification | Single Projector path (V1); property tests (V2–V5); no authorship after pooling or from events/ids (E8); no card text in push/logs (N2, section 4.5) |
 | R2 | **4-letter codes guessable**; open late joins admit strangers | Long unguessable invite token in shareable link; 72 h code window, rate-limited lookups (A4); no room lock (Q2), so token, window and rate limit are the gates |
-| R3 | **Push unreliable**, especially iOS without installed PWA | Works without push (C4); onboarding prompts install; daily reminder; v1 accepted; revisit email if insufficient (Q4) |
+| R3 | **Push unreliable**, especially iOS without installed PWA | Works without push (C4); onboarding prompts install; daily reminder; v1 accepted; revisit email if insufficient (Q4). Push, install prompt and reminder not built (M7). |
 | R4 | **Lost seat token** (cleared storage, new phone) | Persistent personal rejoin link, host-reissuable (Q3, I2) |
 | R5 | **Host absence stalls game** (accepted in gameplay.md) | Accepted v1; `hostId` indirection makes transfer a small later change |
 | R6 | Lost updates under concurrent commands | S1/S2 single writer (lock + version assertion), plus idempotency |
@@ -478,18 +486,17 @@ rounds  (ordered by `round`)          -> resolved RoundDocs  (the catch-up feed)
 ## 8. Technology
 
 Firebase backend (Firestore, Cloud Functions, Auth, FCM, Hosting) with a TypeScript React PWA; see [tech-stack.md](./tech-stack.md). Firestore rules cannot hide aggregate fields, so:
-- Change Feed (3.7) is listeners on per-viewer, pre-redacted view docs (LLD 2 section 9.2 lists changed passages: F1, F4, C2, 3.6 interface, section 5 endpoints, section 6 flows, section 9 build order).
-- Store interface is `runCommand` not `load`/`commit` (3.5); S1 is lock + version assertion.
+- Change Feed (3.7) is listeners on per-viewer, pre-redacted view docs (LLD 2 section 9).
+- Store interface is `runCommand` (3.5); S1 is lock + version assertion.
 - Identity uses Firebase SDK email-link flow and Auth custom tokens (3.3).
 
-## 9. Suggested build order
+## 9. Build order
 
-0. **Platform** (LLD 0): Bun workspace, CI, emulator harness, Firebase projects, rules/indexes/TTL deploy. Everything lands on it.
-1. **Engine + Projector + property tests** (no I/O): full ruleset incl. anonymity, runnable in tests.
-2. **Store + API + Identity** with view-doc listeners: playable end to end.
-3. **Deck Library** (M10).
-4. **Production launch** (M9), no push, no optional variants other than pitch.
-5. After launch: **Notifications + Scheduler** (M7) for practical async play; **variants** and **spectators / People's Choice** (M8). Independent.
+Built: the platform (LLD 0, staging only), the Engine and Projector with their property tests, and the Store, API and Identity with view-doc listeners and the web client, playable end to end. What remains, in order:
+
+1. **Deck Library** screens (M10).
+2. **Production launch** (M9), no push, no optional variants other than pitch.
+3. After launch: **Notifications + Scheduler** (M7) for practical async play; **variants** and **spectators / People's Choice** (M8). Independent.
 
 ## 10. Decisions and open questions
 

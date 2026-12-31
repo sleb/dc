@@ -1,5 +1,5 @@
 // #167: setTableTalk through the real REGISTRY (LLD 1 7.1, 7.2, 8.3, 8.5): the guard ladder, one per round/epoch,
-// the clear boundaries, and no talk in history, a RoundRecord or a RoundDoc (LLD 1 E2, LLD 2 P2).
+// the clear boundaries, and no talk in history, a RoundRecord or a RoundDoc (LLD 1 section 8.3; LLD 2 sections 5.1 and 5.3).
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { decide } from "../src/decide";

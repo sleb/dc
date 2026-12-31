@@ -1,6 +1,8 @@
 # Deep Cuts: LLD 1, Game Engine
 
-Status: draft v0.1. Companion: [gameplay.md](../gameplay.md) (rules source), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0). Specifies `packages/engine` (`@dc/engine`) minus Projector (LLD 2): pure deterministic core, Moderation, tests. gameplay.md silences carry one-line rationale; gaps in "Open questions". "Must" = testable. Invariants: E1–E18, M1–M4; Engine laws X1+.
+Status: Built: the engine, moderation mechanism, shared-card draft and selectors (sections 1–15). Designed only: `writeIn`, `redraw` and `castVote` (sections 5.5, 7, 8.4, 15) (M8); the real wordlist (section 12) (M8).
+
+Companion: [gameplay.md](../gameplay.md) (rules source), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [00-platform-build-deploy.md](./00-platform-build-deploy.md) (LLD 0). Specifies `packages/engine` (`@dc/engine`) minus Projector (LLD 2): pure deterministic core, Moderation, tests. gameplay.md silences carry one-line rationale; gaps in "Open questions". "Must" = testable. Invariants: E1–E18, M1–M4; Engine laws X1+.
 
 ## 1. Scope and principles
 
@@ -335,6 +337,8 @@ type Command =
 
 ### 7.1 Command table
 
+**Not built (M8).** The `writeIn`, `redraw` and `castVote` rows: no handler is registered. **Not built (M7).** Nothing issues `markReminded` outside tests; the command itself is built.
+
 `NP` = needs play (`PAUSED` while `game.paused` in PLAYING). Listed rejections add to universal `NOT_FOUND` (null state), `WRONG_PHASE` (ENDED), `STALE`.
 
 | Command | Actor | Phases | Extra preconditions/rejections |
@@ -371,6 +375,8 @@ Notes:
 
 ### 7.2 Effects and events per command
 
+**Not built (M8).** The `writeIn`, `redraw` and `castVote` rows.
+
 Events named in 11. Settle = 8.2 post-step.
 
 | Command | State effects | Events (in order) |
@@ -402,6 +408,8 @@ Engine authorizes (host, any phase), returns `deleteGame:true` + `GameDeleted`; 
 `commands/delete.ts` row: all five phases, `actor:i.roles.host`; handler `{state:i.state,events:[{t:"GameDeleted"}],draftChanges:[],roundRecords:[],redactEnvelope:false,aggregateChanged:false,deleteGame:true}`. No settle/version move/mint/`expectedVersion`/`round` touch; `decide` passes state+marker through `finish`. G1 enumerator all phases; E15 accept set `endGame`+`deleteGame`; `deleteGame` guard fixture separate.
 
 ### 7.4 `markReminded`
+
+**Not built (M7).** The sweep that runs it. The command is built.
 
 Adopted (LLD 3 7/LLD 6). Scheduler holds no logic/writes (HLD T1); sweep runs `markReminded{episode,episodeGen}` with `{kind:"system"}` through ordinary transaction, serialized with players. If `episode`/`episodeGen` match and `now>=reminderDueAt`: `reminderDueAt=now+REMINDER_INTERVAL_MS` (>=24 h after previous due), `version+1` (E3), `events:[]` (no domain event/fan-out/notification). Store writes same txn EventDoc `events:[]` + one `Reminder` outbox row (episode,`episodeGen`,consumed due,`waitingOn`), delivered LLD 6; atomic. Mismatch/not-due no-op (`aggregateChanged:false`, nothing written).
 
@@ -465,6 +473,8 @@ Ordered; steps may emit events; deterministic in `rng`. `settle.ts` slots `1`,`2
 `abortRound(game)` (`endGame` only; no round unchanged): hand-played submissions -> owners' hands; write-in submission -> `redDiscard`; green card -> green deck bottom; `round=null`.
 
 ### 8.4 Dealing, top-up, red reshuffle
+
+**Not built (M8).** `redraw`.
 
 ```
 draw(n, into):                           // red only
@@ -550,7 +560,7 @@ function writeCounts(n: number, t: number, existing: Existing, override: {red:nu
 - No existing cards (`existing={0,0}`, the only production case): `override` null else `"invalid"` (`startGame` `INVALID_ARGUMENT`); pack `{red:10,green:0}` (no pack legacy `{red:10,green:t}`).
 - Existing cards, no override (unused by any command; fixture-proven, compat-kept): `{red:ceil(max(0,rMin(n)-existing.red)/n), green:greenFromPack?0:ceil(max(0,gMin(n,t)-existing.green)/n)}`; red<=new-deck count.
 - Existing cards+override (unused by any command; `settings.writeCountsOverride` is compat-pinned and fixture-proven): accept iff `0<=red<=10`, `0<=green<=t`, `existing.red+n*red>=rMin(n)` (and no pack `existing.green+n*green>=gMin(n,t)`), else `"unmet"` (`NOT_PLAYABLE` `minimums`; out-of-range also unmet); result `{red:override.red, green:greenFromPack?0:override.green}`.
-- 150 reserve never `existing`; check at `startGame`, not `updateSettings`; built paths pass `greenFromPack:true` (`false` pre-5.11, unit-pinned for compat).
+- 150 reserve never `existing`; check at `startGame`, not `updateSettings`; built paths pass `greenFromPack:true` (`false` only for a game without a card pack, unit-pinned for compat).
 
 `defaultSettings().variants.pitch=true`; `writeIn`/`redraw`/`peoplesChoice` off. `updateSettings` accepts `variants.pitch:false` in LOBBY (`WRONG_PHASE` after). Test `DEFAULT_SETTINGS` keeps all off; real `createGame` tests on-by-default. Proven `test/lobby.test.ts`, `test/round-commands.test.ts`. Old-default games keep `pitch:false`. Pack = `settings.pack` at `startGame` (family fallback); `createGame` defaults `family`; `updateSettings` LOBBY only.
 
@@ -646,7 +656,7 @@ Order deterministic (7.2). `SubmissionConfirmed` public (who, not what; V3); log
 | `WinnerPicked` | every seated (`writing`/`ready`/`active`, late joiners incl., not departed); `round` for dedupe | Result is in | HLD, K-D |
 | `GameFinished` | every seated (`writing`/`ready`/`active`, late joiners incl.) | Game over | HLD, K-D |
 | `GameEnded` | every seated (`writing`/`ready`/`active`, not departed), kind `game_ended` | The host ended the game. | K-D |
-| Scheduler sweep (not event; one `Reminder` outbox row per accepted `markReminded`, 7.4) | `waitingOn` of games `reminderDueAt<=now`, any phase, incl. late joiners writing PLAYING (4.2) | Reminder | HLD, U1, K-E |
+| Scheduler sweep (not event; one `Reminder` outbox row per accepted `markReminded`, 7.4) | `waitingOn` of games `reminderDueAt<=now`, any phase, incl. late joiners writing PLAYING (4.2) | Reminder | HLD, U1, K-E. Sweep not built (M7). |
 | `JudgeChanged` | `to` either phase; plus `from` when `passed` in SUBMITTING (`owe_card`, LLD 6 3.2); `left`/`removed`/`resumed` new judge only | You are now judging; old judge: your card is owed | U1 |
 | `PausedChanged{paused:false}` | post-state `waitingOn` | Game resumed, it's your turn | U1 |
 | `RoundVoided` | none (followed by `RoundOpened`) | | |
@@ -655,6 +665,8 @@ Order deterministic (7.2). `SubmissionConfirmed` public (who, not what; V3); log
 Principle (U1): push when newly waited-on, remind daily while waited-on. Late joiner becoming waited-on already in-app: no push, included in reminders. Results/end reach all seated incl. late joiners (K-D). Copy generic (no text/names). `WinnerPicked`+`RoundOpened` same command; LLD 6 one push per `(event,recipient)` (N1), may merge.
 
 ## 12. Moderation module
+
+**Not built (M8).** The `writeIn` entry point and real terms: the wordlist holds placeholder tokens.
 
 ```ts
 type TextKind = "name" | "card" | "pitch";
@@ -733,7 +745,7 @@ Test stack: `bun test` + fast-check (LLD 0 6). `FC_SEED` from environment, print
 | **E13** one submission/player, from hand, final | repeat confirm `ALREADY_SUBMITTED`; not-in-hand `NOT_IN_HAND`; `writeIn` after confirm; after redraw | P-E13: unique `playerId`; consumed hand card; removal only pass/evict/`removeCard` |
 | **E14** resolves once, one point | repeat pick `WRONG_PHASE`; one `WinnerPicked`; pile/history +1 | P-E14: piles + evict-returned green reconcile history; round once; winner != judge |
 | **E15** finish | FINISHED, `round=null`, only `castVote`/`endGame`/`deleteGame`; no `RoundOpened` after | P-E15: target -> FINISHED terminal except three |
-| **E16** variants | write-in/redraw once/disabled `VARIANT_UNAVAILABLE`; own-card `NOT_AUTHORIZED`; vote replace; scoring vote-independent | P-E16: `powerUsage` false->true; scoring vote-independent; no own-card vote |
+| **E16** variants | write-in/redraw once/disabled `VARIANT_UNAVAILABLE`; own-card `NOT_AUTHORIZED`; vote replace; scoring vote-independent | P-E16: `powerUsage` false->true; scoring vote-independent; no own-card vote. Write-in, redraw and vote commands: not built (M8). |
 | **E17** removal | judge/player/score-pile/writer/paused/host-self removals; `departure`; last submitter `allIn`; `endGame` write-in; removeCard counts piles | P-E17: evicted zones empty, in decks; no departed `waitingOn`; judge active/paused-null; conservation |
 | **E18** late join | writing no cards; ready until `RoundOpened`; activation 7/0; recovery sits out | P-E18: writing/ready no cards/submission; activation boundary/`PlayStarted`/recovery; score 0 |
 | **M1** server-side at write | `check` at four entry points (12); `saveDraft` red, green and shared; writeIn M8; modes | P-M1: `check(on)` reject -> all entry points reject; none accepts rejected |

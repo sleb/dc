@@ -1,16 +1,22 @@
 # Deep Cuts: LLD 6, Notifications & Scheduler (FCM, reminder sweep)
 
-Status: draft v0.1. Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [LLD 0](./00-platform-build-deploy.md), [LLD 1](./01-game-engine.md), [LLD 2](./02-view-projector.md), [LLD 3](./03-game-store.md), [LLD 4](./04-identity-sessions.md), [LLD 5](./05-command-api-contracts.md). LLD 0–5 names unchanged; conflicts at end. HLD N1–N5/T1–T3 kept (N1/N3/N4/T1 amended §9); new **NT1+**. Code in `functions/src/notify/` (Admin SDK, Node 22), imports only `@dc/engine` types and `@dc/contracts`.
+Status: Built: the reminder fields and `markReminded`, outbox rows, the reminder query, `clearSeatPush` and the cascade's push stage (sections 2.4, 5). Designed only: registration, fan-out, delivery, the sweep, preferences, logs, metrics emission and their tests (sections 2–7, 10, 11) (M7).
+
+Companion to [gameplay.md](../gameplay.md), [high-level-design.md](../high-level-design.md) (HLD), [tech-stack.md](../tech-stack.md), [LLD 0](./00-platform-build-deploy.md), [LLD 1](./01-game-engine.md), [LLD 2](./02-view-projector.md), [LLD 3](./03-game-store.md), [LLD 4](./04-identity-sessions.md), [LLD 5](./05-command-api-contracts.md). LLD 0–5 names unchanged; conflicts at end. Keeps HLD N1–N5 and T1–T3; adds **NT1+**. Code in `functions/src/notify/` (Admin SDK, Node 22), imports only `@dc/engine` types and `@dc/contracts`.
+
+Sections marked **Not built (M7)** are design only. The one module in `functions/src/notify/` is `subs.ts` (`clearSeatPush`).
 
 ## 1. Decisions at a glance
+
+**Not built (M7).** Except the Engine's `markReminded`, the outbox row and the reminder query.
 
 | Question (origin) | Resolution | Rationale |
 |---|---|---|
 | `pushSubs` (LLD 5 c13) | `pushSubs/{uid}_{gameId}`, `devices` map ≤5 | cascade/rules 13; 1 doc/recipient |
 | Multi-seat token | ≤1 seat/game; B removes A; cross-game normal | last registrant |
 | Reminder row vs direct (LLD 3 c5) | **outbox row**; sweep calls `markReminded` | atomic; inherits delivery |
-| `markReminded` vs T1 (LLD 1 oq2, LLD 3 c3) | accepted; T1 §9 | serialized |
-| Sweep index (tech-stack 6, LLD 3 c2) | none; single-field `reminderDueAt` | only unpaused wait |
+| `markReminded` vs T1 (LLD 1 oq2, LLD 3 c3) | accepted; HLD T1 | serialized |
+| Sweep index (LLD 3 c2) | none; single-field `reminderDueAt` | only unpaused wait |
 | `JudgeChanged` (LLD 1 oq5) | merged/version §3.3; new always, old only owing | new obligation |
 | Principle (U1) | push on **becoming** waited-on + daily reminder: WRITING unfinished, SUBMITTING non-judge unsubmitted, JUDGING judge | no polling |
 | Pause/unpause/join/removal/end | pause silent; **unpause notifies waited-on**; late joiner no push, `writing` in `waitingOn`+reminders; removal silent; **host `GameEnded` all seated**, even paused | no polling |
@@ -39,6 +45,8 @@ functions/src/notify/
 ```
 
 ## 2. Push architecture and device model
+
+**Not built (M7).** Except `clearSeatPush` on reissue and the `push` stage of the `deleteGame` cascade (2.4).
 
 ### 2.1 Contract with the client (detail in LLD 7)
 
@@ -119,6 +127,8 @@ export async function registerSub(db: Firestore, now: number, p: { uid: Uid; gam
 
 ## 3. Fan-out
 
+**Not built (M7).**
+
 ### 3.1 Trigger and flow
 
 ```ts
@@ -169,7 +179,7 @@ Source: LLD 1 §11.1, LLD 3 `NOTIFY_EVENTS` (`RoundOpened`, `SubmissionsClosed`,
 | `JudgeChanged` old `from` | only `reason=="passed"`, `round.phase=="SUBMITTING"`, `from` in `row.waitingOn` | `owe_card` | newly waited-on; `left`/`removed` never; `resumed` (`from:null`, LLD 1 §8.3) only `to` |
 | `PausedChanged{false}` | `row.waitingOn` roster `active`/`writing` | `resumed` | U1 |
 | `PausedChanged{true}` | none | | silent |
-| `Reminder` | `event.waitingOn` roster `active`/`writing` ∩ live `waitingOn`; live `episode==event.episode`, `episodeGen` same | `reminder_write` (`writing`), `reminder_play` (non-judge), `reminder_judge` (judge) | HLD amended/U1 |
+| `Reminder` | `event.waitingOn` roster `active`/`writing` ∩ live `waitingOn`; live `episode==event.episode`, `episodeGen` same | `reminder_write` (`writing`), `reminder_play` (non-judge), `reminder_judge` (judge) | U1 |
 | `RoundVoided` | none | | then `RoundOpened` |
 | `PlayerJoined`, `PlayerFinishedWriting`, `PlayerActivated`, `HandRedrawn`, `SubmissionConfirmed`, `VoteCast`, `SettingsUpdated`, `CardRemoved`, `PlayStarted` | none | | not in `NOTIFY_EVENTS`; late joiner in app; `writing` joins `waitingOn` without changing episode/others' `waitingSince` (LLD 1 4.2); PLAYING late joiner activates next `RoundOpened`; paused-recovery sits out |
 | `PlayerLeft`, `PlayerRemoved`, `GameCreated`, `GameDeleted` | none (removals cleanup §2.4) | | nobody newly waits |
@@ -275,6 +285,8 @@ No names in copy.
 
 ## 4. Delivery, dedupe, retry, pruning
 
+**Not built (M7).**
+
 ### 4.1 Dedupe record (N1)
 
 ```ts
@@ -287,7 +299,7 @@ interface NotifLogDoc {
 }
 ```
 
-Tech-stack `eventId` = outbox `rowId` (`v{version}_{i}`, stable across commits, LLD 3 §8); doc id `{eventId}_{uid}` (tech-stack §6).
+The event id in the dedupe key is the outbox `rowId` (`v{version}_{i}`, stable across commits, LLD 3 §8).
 
 ### 4.2 Claim before send
 
@@ -324,7 +336,7 @@ async function claim(db: Firestore, now: number, row: OutboxRow, p: Plan): Promi
 }
 ```
 
-- Creation before send: death leaves `pending`; after `STALE_CLAIM_MS` (120 s) resend non-`ok`/`dead`; duplicate collapses `tag`/`Topic`. N1 ≤1 **visible**/(row,recipient) §9.
+- Creation before send: death leaves `pending`; after `STALE_CLAIM_MS` (120 s) resend non-`ok`/`dead`; duplicate collapses `tag`/`Topic`. N1 ≤1 **visible**/(row,recipient) (HLD N1).
 - `dedupe_inflight` (other invocation holds claim; only winning row delivers §3.3) never marks processed; stale `pending` taken over; redrive covers death.
 - Superseded retry/stale (NT4)→`done`, no send. No devices→no log/write.
 - Reminder gap: `REMINDER_MIN_GAP_MS=24 h` vs `lastReminderAt` at delivery; delayed can't land <24 h (N3); next follows Engine (~25 h).
@@ -371,9 +383,10 @@ export async function deliver(d: Deps, row: OutboxRow, p: Plan): Promise<"done" 
 | `messaging/registration-token-not-registered`, `messaging/invalid-registration-token` | `not-registered`, `invalid-token` | `dead`; remove in txn if stored token matches (rotation safe); delete empty doc; log `push.result pruned` |
 | `messaging/invalid-argument` | bad token **or** payload | **Never pruned**, even only device; `lost` (not resent), stays registered. `reportInvalidArgument` logs `push.result result=invalid_argument`/device (metric `dc_push_invalid_argument_total`, alert §7.3); if **all** tokens (≥2) return it, log `notify.payload_invalid` error. Dead token prunes later on not-registered |
 | `messaging/internal-error`, `server-unavailable`, `unavailable`, `message-rate-exceeded`, `device-message-rate-exceeded`, quota | `transient`, `quota` | In-process backoff, platform retry |
-| `messaging/third-party-auth-error`, `messaging/sender-id-mismatch`, else | `auth`, `unknown` | `lost` (no retry); logged; failed-share alert catches systemic cause |
+| `messaging/sender-id-mismatch` | `invalid-token` if one token of several returns it, else `auth` | One: as the first row. All: `lost` (no retry), systemic, as the next row |
+| `messaging/third-party-auth-error`, else | `auth`, `unknown` | `lost` (no retry); logged; failed-share alert catches systemic cause |
 
-`sender-id-mismatch`=another project's token (e.g. staging in prod): pruned as `invalid-token` on single token, systemic if all. Only this + not-registered/invalid-registration-token prune.
+`sender-id-mismatch` means another project's token (e.g. staging in prod). Only this single-token case and not-registered/invalid-registration-token prune. The design does not say which way a recipient with one device goes (one is also all); decide it when delivery is built (M7).
 
 ### 4.5 The `PushSender` port
 
@@ -395,6 +408,8 @@ export interface PushSender { sendEach(msgs: PushMessage[]): Promise<PushResult[
 
 ## 5. Scheduler
 
+**Not built (M7).** Except `reminderDueAt` maintenance, `markReminded` and `listWaitingOn`, which live in the Engine and Store.
+
 ### 5.1 Design and reconciliation with HLD T1
 
 `reminderDueAt` written **only by Engine** in `decide`/`settle` in `Game` (LLD 1 4.2/X8; LLD 3 ST12): `waitingSince+24 h` in wait episode, else `null` (paused/FINISHED/ENDED/LOBBY). Episode also WRITING: `waitingOn`=seated `writing`, `waitingSince`=writing start; `writing` late joiner joins without changing episode/others' `waitingSince`. `episodeGen` increments each start (incl. unpause); rows/sweep compare it. After reminder, Scheduler runs system `markReminded` via `runCommand`, writing new `reminderDueAt`+one `Reminder` row same txn.
@@ -406,7 +421,7 @@ export interface PushSender { sendEach(msgs: PushMessage[]): Promise<PushResult[
 | Advance+intent | Engine `markReminded` via `runCommand`, `idemKey=remind:{episode}:{dueAt}` | CAS txn rechecks `episode`/`episodeGen`/`now>=reminderDueAt` |
 | Send | `notifyOutbox` on `Reminder` | same as turn notices |
 
-Scheduler edits no game field; one Engine state change (`version` bump, no event/view write). T1 §9.
+Scheduler edits no game field; one Engine state change (`version` bump, no event/view write). HLD T1.
 
 ### 5.2 Cadence and function
 
@@ -477,6 +492,8 @@ Submit/finish between sweep and fan-out drops via live `waitingOn` intersection 
 
 ## 6. Preferences, permission state and fallback
 
+**Not built (M7).**
+
 **Preferences (v1).** No server mute/opt-out (gameplay.md); device list **is** preference (off=`unregisterPush`/game, on=register; per-game off flag stops re-register). Later mute=`muted` on `PushSubDoc` in `claim`.
 
 | Fact | Server knows? | Source |
@@ -494,6 +511,8 @@ Submit/finish between sweep and fan-out drops via live `waitingOn` intersection 
 **Fallback "not reaching you" (client-local).** Server can't signal (`pushSubs` unreadable, views no push data). LLD 7: worker records `{gameId,round,kind,at}`/displayed push (`receipts`); status `unsupported`/`ios_needs_install`/`permission_denied`/`permission_default`/`registration_failed`/`registered`; first five persistent "Turn on notifications"/"Notifications are off" banner+fix; `registered`→on open newly waited on (`waitingOn` flipped true since last open) with no receipt `at` after device `lastSeenAt`→"missed notice" (first snapshot only); 2 consecutive misses→"Turn alerts don't seem to be reaching this device. Check notification settings or re-enable them"+retry (`unregisterPush`→`deleteToken`→`getToken`→`registerPush`). Hint only; `testPush`=oq 7.
 
 ## 7. Data access, logging, metrics
+
+**Not built (M7).** The metric and alert files in `ops/` are applied, but nothing emits their log events.
 
 ### 7.1 Collections touched
 
@@ -539,41 +558,9 @@ New alerts (LLD 0 channel): any `notify.poison`/`notify.payload_invalid`; `dc_pu
 
 No email v1 (gameplay.md, N5). Seam: `deliver()` per channel; recipients via `planVersion`/`planReminder`. Later `EmailChannel` reuses `Plan`+`notifLog` (`{rowId}_{uid}_{channel}`) but needs per-player email+consent (no accounts; host email is host's alone).
 
-## 9. Amendments to the HLD and tech-stack (exact text)
-
-| Where | New text |
-|---|---|
-| HLD 3.8 Owns | "Push subscriptions (per seat, per game, up to 5 devices) and a per-(outbox row, recipient) delivery record." (replaces `lastNotifiedFor` and "delivery log") |
-| HLD 3.8 trigger table | Replace with "New HLD 3.8 trigger table (exact)" below this table, plus footnotes: "One recipient receives at most one notification per command; `WinnerPicked` merges into the next `RoundOpened` or `GameFinished`." "A player is notified whenever they become newly waited-on, and reminded daily for as long as they remain waited-on, in WRITING, SUBMITTING and JUDGING (a late joiner still writing is reminded in any phase). Nothing is sent while paused, except that ending the game notifies everyone seated; copy is generic (no card text, no names)." |
-| HLD N1 | "N1. **At most one visible notification per `(outbox row, recipient)`** (a rare duplicate alert is possible), enforced by a delivery record created before sending, so redelivery of the trigger cannot double-notify. A crash between provider acceptance and the record update may resend once with the same collapse key and tag; the device shows one notification, which may alert twice." |
-| HLD N3 | "N3. Reminders only to players the game is currently waiting on (WRITING: unfinished writers; SUBMITTING: non-judge players who have not submitted; JUDGING: the judge), **at most one per 24 h per `(player, game)`**, stopping on pause, finish or end." (adds per-`(player, game)` scope; section 11 and open question 9) |
-| HLD N4 | "... dead subscriptions are pruned when the push provider reports the token unregistered or invalid." (replaces "on 404/410") |
-| HLD 3.8 Interface | `onDomainEvent(row)` (outbox trigger), `registerSubscription(uid, gameId, fcmToken, deviceId?)`, `unregisterSubscription(uid, gameId, fcmToken)` |
-| HLD T1 | "T1. The Scheduler holds no game logic and never edits game fields itself. Its only write to game state is the Engine's `markReminded` system command, issued through the Store's `runCommand`; it advances the reminder clock and records the reminder intent in the outbox in one transaction." |
-| HLD T2 | append: "(a replayed `markReminded` idempotency key writes nothing)" |
-| HLD 3.9 Interface | "Periodic job (hourly) calling `Store.listWaitingOn`, then `Store.runCommand(markReminded)` per due game; the resulting `Reminder` outbox row is delivered by Notifications." |
-| tech-stack 5 | `pushSubs/{uid}_{gameId}` holds a `devices` map (up to 5 tokens), not one token |
-| tech-stack 6, reminders | "... queries games with `reminderDueAt <= now` (automatic single-field index; no composite index), calls `markReminded` per due game, and the `Reminder` outbox row it writes is delivered like any other notification. Reminders cover every phase in which the game waits on someone: WRITING, SUBMITTING and JUDGING." (replaces the `phase`/`paused` filters and the direct advance) |
-| tech-stack 6, failure isolation | "Tokens that return `registration-token-not-registered` or `invalid-registration-token` are removed. `invalid-argument` never removes a token; it is counted and alerted." |
-
-**New HLD 3.8 trigger table (exact):**
-
-| Event | Notified | Title |
-|---|---|---|
-| `WritingStarted` | every player who has cards to write | Time to write |
-| `RoundOpened` (the first, and each later round) | the non-judge players (a late joiner is activated into it) | Your turn |
-| `SubmissionsClosed` (all submitted, or the host closed it) | the judge | Time to judge |
-| `JudgeChanged` | the new judge ("Time to judge" if all cards are in, else "You're judging"); the old judge only if they now owe a card ("Your turn") | |
-| `PausedChanged{paused:false}` | the players the game is waiting on | Game resumed |
-| `WinnerPicked` | all seated players, including late joiners still writing (merged into the next `RoundOpened` as "Your turn" for non-judges) | Round result |
-| `GameFinished` | all seated players, including late joiners still writing | Game over |
-| `GameEnded` (the host ended the game) | all seated players (writing, ready or active), also while paused | Game ended ("The host ended the game.") |
-| Daily reminder (`Reminder`) | players the game is currently waiting on in WRITING, SUBMITTING or JUDGING, and late joiners still writing | Reminder |
-| pause, `PlayerLeft`, `PlayerRemoved`, `PlayerJoined`, others | nobody | |
-
-tech-stack 6 additionally: "Notifications cover the WRITING phase as well as turns and judging, and the game ending; an episode (and so a `reminderDueAt`) exists in WRITING." Dead-token row above is exact failure-isolation text.
-
 ## 10. Tests
+
+**Not built (M7).**
 
 LLD 0 harness: unit `functions/src/notify/*.test.ts` (`bun test`); integration `functions/test-integration/notify.test.ts` with emulators, `PUSH_SENDER=fake`, injected clock.
 
@@ -597,7 +584,7 @@ LLD 0 harness: unit `functions/src/notify/*.test.ts` (`bun test`); integration `
 
 ### 10.3 Anonymity tests (R1, N2)
 
-LLD 2 oracle (§11.2): LLD 1 legal commands, fixed-width sentinels (names/card texts/drafts), all variants, 3–10 players, churn; per accepted command run `buildOutbox`, `planVersion`/`planReminder`, `buildMessage`, capture `PushMessage`s. Check `JSON.stringify({data,webpush})` **minus `token`**: no card id/text/draft/name sentinel; no uid/`hostId`/`seat:`/`#k=`/token-like/room code/`playerId`; only allowed `data` keys; `title`/`body` a `COPY` entry; kind derivable from `project(game,viewer)` (write→WRITING+unfinished, resumed→`waitingOn`, judge_assigned→judge SUBMITTING, turn→non-judge `waitingOn` open, judge→judge JUDGING, result/turn_after_result→resolved history, game_over→FINISHED, game_ended→ENDED, reminder_write→unfinished). Outbox rows (incl. `finishWriting`/write-ins): no `seed`/`actorPlayerId`/`commandType`/card-id, no author row (NT13). Mutants (winner in copy, `playerId` payload, actor in row) fail (LLD 2 §11.4).
+LLD 2 oracle (LLD 2 §11.2): LLD 1 legal commands, fixed-width sentinels (names/card texts/drafts), all variants, 3–10 players, churn; per accepted command run `buildOutbox`, `planVersion`/`planReminder`, `buildMessage`, capture `PushMessage`s. Check `JSON.stringify({data,webpush})` **minus `token`**: no card id/text/draft/name sentinel; no uid/`hostId`/`seat:`/`#k=`/token-like/room code/`playerId`; only allowed `data` keys; `title`/`body` a `COPY` entry; kind derivable from `project(game,viewer)` (write→WRITING+unfinished, resumed→`waitingOn`, judge_assigned→judge SUBMITTING, turn→non-judge `waitingOn` open, judge→judge JUDGING, result/turn_after_result→resolved history, game_over→FINISHED, game_ended→ENDED, reminder_write→unfinished). Outbox rows (incl. `finishWriting`/write-ins): no `seed`/`actorPlayerId`/`commandType`/card-id, no author row (NT13). Mutants (winner in copy, `playerId` payload, actor in row) fail (LLD 2 §11.4).
 
 ### 10.4 Manual device checklist (staging, before launch; repeated after any service-worker change)
 
@@ -618,9 +605,11 @@ LLD 2 oracle (§11.2): LLD 1 legal commands, fixed-width sentinels (names/card t
 
 ## 11. Invariants
 
+**Not built (M7).** These hold nothing yet, except T1's Engine and Store side and the lint rule that limits the sweep's imports.
+
 HLD invariants, restated testably:
 
-| Inv | Statement (amended §9 where noted) | Mechanism | Tests |
+| Inv | Statement | Mechanism | Tests |
 |---|---|---|---|
 | N1 | ≤1 visible notification/(row,recipient) | pre-send `notifLog`; stale resend collapses `tag`/`Topic` | Duplicate/crash |
 | N2 | no card text/hidden data | closed keys, static copy, ids/counts | Anonymity/sentinel |

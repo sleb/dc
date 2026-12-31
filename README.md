@@ -26,9 +26,9 @@ bun run gate:pr                 # the slice/PR gate: the full suite, every emula
 bun run test -- --update-timings  # rewrite test-timings.json (the order of that run); needed when a test file is added, removed or renamed (that run still reports the policy test red, since it reads the old file; the next run is green)
 bun test lint-test              # just the lint and compiler policy tests (they prove each lint and tsconfig rule fires); also part of `test` and `test:policy`
 bun run test:web                # web tests under happy-dom, in a separate process
-bun run fixtures:views          # re-export the 43 committed view fixtures (LLD 7 section 11.1); CI runs it before git diff --exit-code
+bun run fixtures:views          # re-export the committed view fixtures (LLD 7 section 11.1); CI runs it before git diff --exit-code
 bun run test:rules              # Firestore emulator; the LLD 3 section 3.3 rules matrix against firestore.rules
-bun run test:integration        # rebuild the bundle, run the Auth, Firestore and Functions emulators against it (ping, Admin write/read, and #33/#34/#36's 18 LLD 3 section 10.3 store suites in functions/test-integration/store through the emulator-only storeHarness (fresh lobbies come from the real createGame); the slowest gate, 300 s per-test timeouts)
+bun run test:integration        # rebuild the bundle, run the Auth, Firestore and Functions emulators against it (ping, Admin write/read, and the 18 LLD 3 section 10.3 store suites in functions/test-integration/store through the emulator-only storeHarness (fresh lobbies come from the real createGame); the slowest gate, 300 s per-test timeouts)
 bun run emulators:start         # persistent harness for step-level integration checks; builds the bundle, starts Auth, Firestore and Functions once
 bun run emulators:rebuild       # after a functions/ change, rebuild the bundle under the running harness and wait for the emulator reload
 bun scripts/emulators.ts exec -- bun test functions/test-integration/store/create.test.ts --timeout 30000  # one file against the running harness
@@ -40,8 +40,8 @@ bash scripts/check-bundle-no-bun.sh   # after build:functions: the bundle loads 
 actionlint                      # lint .github/workflows (1.7.12)
 bun run test:e2e                # Playwright (chromium desktop and Pixel 7) against the Auth, Firestore and Functions emulators and vite preview of an emulator-mode build; local runs all specs, E2E_SHARD=<i>/3 runs one of the 3 duration-grouped CI shards from e2e/shards.json; CI warns over the 8-minute (480 s) budget
 FC_SEED=<n> bun run test        # replay a failed property test; the seed is printed on failure
-FC_NUM_RUNS=2000 bun run test   # more fast-check runs (CI default 200; the anonymity suite's random run is 40 unless this is set)
-bun test privacy-test/anonymity.test.ts privacy-test/mutants.test.ts   # the M2 exit demo: the anonymity suite on the real projector, and its 14 leaky mutants killed
+FC_NUM_RUNS=2000 bun run test   # more fast-check runs (CI default 200; the anonymity suite sets its own, LLD 2 section 11.1)
+bun test privacy-test/anonymity.test.ts privacy-test/mutants.test.ts   # the M2 exit demo: the anonymity suite and the mutant canaries (LLD 2 section 11)
 bun run build:functions         # bundle functions into functions/dist and check the bundle (see functions/README.md)
 bun run build:web               # vite build --mode staging into apps/web/dist (see apps/web/README.md)
 bun scripts/check-web-size.ts   # gzip budgets for the built apps/web/dist (run build:web first)
@@ -85,12 +85,12 @@ Dependencies are the latest stable at the time they were added, exact-pinned (`b
 | `functions` | `@dc/functions` | Cloud Functions; `functions/scripts` builds the deployable bundle (see `functions/README.md`) |
 | `apps/web` | `@dc/web` | React client (Vite, Tailwind 4); imports only `@dc/contracts` (see `apps/web/README.md`) |
 | `lint-test` | | tests for the lint and compiler policy |
-| `scripts` | | environment provisioning and verification, the secret scan, the log-sentinel harness, `check-web-size.ts`, the workflow policy test and the skill-layout check (see `scripts/README.md`) |
+| `scripts` | | environment provisioning and verification, the secret scan, the log-sentinel harness, `check-web-size.ts`, the workflow policy test, the skill-layout check and the documentation reference and status checks (see `scripts/README.md`) |
 | `.github/workflows` | | `ci.yml`: verify, emulator, preview, deploy-staging, check-tag and a guarded deploy-prod stub (LLD 0 section 8) |
 | `hosting-test` | | bun tests that run against the Hosting emulator (`bun run test:hosting`) |
 | `e2e` | | Playwright specs (`bun run test:e2e`; `playwright.config.ts` at the root), the seeded setup helper `e2e/support/seed.ts`, and the duration-grouped shard manifest `e2e/shards.json` |
-| `privacy-test` | | the Projector's privacy proof (LLD 2 section 11): oracle, non-interference and the 14 mutants; own `tsconfig.json`, run by `bun run test:privacy` (and by `bun run test`) |
+| `privacy-test` | | the Projector's privacy proof; own `tsconfig.json`, run by `bun run test:privacy` (and by `bun run test`) |
 
-The Projector's privacy proof is `privacy-test/` (LLD 2 section 11): a forbidden-values oracle, a non-interference test, fourteen leaky mutants that must each be killed by named detectors alone, and type-level guards (`types.test-d.ts`, run by `bun run typecheck`). `anonymity.test.ts` is the entry point. **The proof is partial**: write-in, redraw and vote behaviour is checked on states a test-side injector models, not on real commands (those arrive in M8), and the `draftSeq` clause and `removeCard` round-doc redaction are proved against the real Store by #33 (`functions/test-integration/store/`), not here; LLD 2 section 11.7 lists what is built, modelled and deferred. Cost: after the test-bloat trim, `anonymity.test.ts` about 48 s and `mutants.test.ts` about 25 s on the dev box (down from about 88 s and 30 s; LLD 2 section 11.1 has the history and the 4-core figures); the 150-step fallback cap of the plan was not needed (games end at about 130 steps, so the 400-step cap is never reached): the scenario count was cut instead (40 fixed-seed, plus a random arm that only runs when `FC_SEED` or `FC_NUM_RUNS` is set).
+What the Projector's privacy proof covers, and what it does not yet, is in [LLD 2 section 11](docs/lld/02-view-projector.md#11-test-strategy).
 
 The dependency direction and the lint rules that enforce it are in LLD 0 sections 3 and 5.
