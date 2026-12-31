@@ -193,7 +193,7 @@ Firebase CLI uploads `source` and runs `npm install` in Cloud Build; it cannot r
 
 `.firebaserc`: `{ "projects": { "default": "deepcuts-staging", "staging": "deepcuts-staging", "prod": "deepcuts-prod" } }`; CI always passes `--project`; default never `prod`. The committed file has no `prod` alias yet (not built, M9).
 
-Cache headers match request path, not rewrite destination: `/` and deep links like `/g/{id}` need `**` no-cache first, `/assets/**` immutable later (later wins; `hosting-test`). `Referrer-Policy: no-referrer` prevents rejoin URL/game id leak in `Referer` (LLD 4, LLD 7 conflict 12). SPA rewrite needs no `/__/` exclusion: `/__/*` (Auth helpers) is reserved Hosting namespace (`hosting-test`, live). Hosting emulator 5002 (macOS AirPlay 5000), Firestore 8181 (S2 Sprite runtime/sandboxes use 8080). Single service worker `/sw.js` (vite-plugin-pwa `injectManifest`), shell precache only; the FCM handler is not built (M7); no `/firebase-messaging-sw.js`.
+Cache headers match request path, not rewrite destination: `/` and deep links like `/g/{id}` need `**` no-cache first, `/assets/**` immutable later (later wins; `hosting-test`). `Referrer-Policy: no-referrer` prevents rejoin URL/game id leak in `Referer` (LLD 4). SPA rewrite needs no `/__/` exclusion: `/__/*` (Auth helpers) is reserved Hosting namespace (`hosting-test`, live). Hosting emulator 5002 (macOS AirPlay 5000), Firestore 8181 (S2 Sprite runtime/sandboxes use 8080). Single service worker `/sw.js` (vite-plugin-pwa `injectManifest`), shell precache only; the FCM handler is not built (M7); no `/firebase-messaging-sw.js`.
 
 Functions emulator runs `source` from `firebase.json` = `functions/dist` bundle (P9). No `--no-install` shortcut: `build:functions` precedes every emulator script.
 

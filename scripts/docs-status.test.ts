@@ -45,7 +45,7 @@ function lldProblems(path: string, body: string): string[] {
 const RESOLVED_MAX = 200;
 
 /**
- * An LLD's open questions are one per line, `N. **Title.** Resolved…` or `…Open…`, each number once. A settled one reads
+ * An LLD's open questions are one per line, `N. **Title.** Resolved…` or `…Open: …`, numbered 1 to n. A settled one reads
  * `Resolved: …` or `Resolved (#n, …): …`, is short, and names where the answer lives.
  */
 function questionProblems(path: string, body: string): string[] {
@@ -66,13 +66,19 @@ function questionProblems(path: string, body: string): string[] {
     const [head, number, state] = entry;
     if (seen.has(number!)) fail(`number ${number} is used twice`);
     seen.add(number!);
-    if (state !== "Resolved") continue;
+    if (state !== "Resolved") {
+      if (!/^: \S/.test(text.slice(head.length))) fail('an open entry reads "Open: …"');
+      continue;
+    }
     if (!/^(?: \(#\d+(?:, #\d+)*\))?: \S/.test(text.slice(head.length))) fail('a settled entry reads "Resolved: …" or "Resolved (#n): …"');
     if (text.length > RESOLVED_MAX) fail(`a settled entry is at most ${RESOLVED_MAX} characters, this is ${text.length}`);
     if (!/\bsections? \d|\bLLD \d|\bHLD\b|\bgameplay\b|\btech-stack\b/.test(text.slice(head.length))) {
       fail("a settled entry names where the answer lives (a section, LLD, HLD, gameplay or tech-stack)");
     }
   }
+  // A dropped or folded entry leaves a gap (DT10). Dropping the last one is not seen.
+  const numbers = [...seen].map(Number);
+  if (numbers.some((n, i) => n !== i + 1)) problems.push(`${path}: entry numbers must run 1 to ${numbers.length} in order, not ${numbers.join(", ")}`);
   return problems;
 }
 
@@ -156,7 +162,7 @@ describe("planted", () => {
   });
 
   test("a number used twice fails", () => {
-    expect(questions(settled(1), "1. **Other.** Open.")).toEqual([expect.stringContaining("used twice")]);
+    expect(questions(settled(1), "1. **Other.** Open: undecided.")).toEqual([expect.stringContaining("used twice")]);
   });
 
   test("a settled entry in another form, too long or without a pointer fails", () => {

@@ -63,7 +63,7 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 - Scope, and links to the documents it depends on.
 - Decisions with their reasons.
 - The design, then numbered invariants and how they are tested.
-- Open questions. One entry per line, `N. **Title.** Open: ...` until it is settled. A settled one is written into the section it decides, and its entry shrinks to one line of at most 200 characters, `Resolved (#issue): ...` (the issue optional), saying where the answer now lives. The number stays (DT10).
+- Open questions. One entry per line, `N. **Title.** Open: ...` until it is settled, numbered from 1 with no gaps. A settled one is written into the section it decides, and its entry shrinks to one line of at most 200 characters, `Resolved (#issue): ...` (the issue optional), saying where the answer now lives. The number stays (DT10).
 
 ## 6. Where the docs do not yet meet this
 

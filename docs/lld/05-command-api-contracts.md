@@ -277,7 +277,7 @@ All callables: region `us-central1`, service account `fn-runtime` (both from `se
 | `registerPush`, `unregisterPush` | 256MiB / 1 | 10 | 0 | 5 | 80 | rate salt, log salt. Not built (M7). |
 | `reissueRejoinLink`, `signOutEverywhere`, `listGamesByHost`, `hostProfile`, `saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards` | 256MiB / 1 | 10 (reissue 20) | 0 | 3 | 20 | rate salt, log salt |
 
-1 vCPU, concurrency 40-80 (`concurrency > 1` needs cpu >= 1 gen2); `command` 512MiB (bundle + up to 40 `GameDoc`s); 30 s timeout covers the usual retry loop (LLD 3 5.2, and 6.4 for the worst case), timeout = "maybe committed" → same-key retry; only `command` warm. `RT.command` = row + salts; `RT.probe` (256MiB / 10 s / 0 / 3 / 20, no secrets) for `ping`/`gate`; `RT.rejoin` (256MiB / 15 s / 0 / 10 / 40, salts); `RT.reissue` (256MiB / 20 s / 0 / 3 / 20); `RT.delete` (256MiB / 30 s / 0 / 5 / 20); `RT.host` (256MiB / 10 s / 0 / 3 / 20, salts: `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`). `beforeEmailSent`: `us-central1`, `fn-runtime`, 5 s (cap 7 s), salts. Triggers: `identityOutbox` (`us-central1`, `fn-runtime`, `retry: true`, 60 s), `deletionRunner` (same, 540 s). Salts read at call time; unbound fails closed. `cpu: 1`, 256MiB, concurrency 80 and `consumeAppCheckToken: false` with `COMMAND_MIN_INSTANCES` deploy on `firebase-functions` 7.4.0 (decision #6); a bare `serviceAccount` name fails when a secret is bound, so the CLI resolves the full address (LLD 0 section 11). Prod's `minInstances: 1` costs a little.
+1 vCPU, concurrency 40-80 (`concurrency > 1` needs cpu >= 1 gen2); `command` 512MiB (bundle + up to 40 `GameDoc`s); 30 s timeout covers the usual retry loop (LLD 3 section 5.2; section 6.4 below for the worst case), timeout = "maybe committed" → same-key retry; only `command` warm. `RT.command` = row + salts; `RT.probe` (256MiB / 10 s / 0 / 3 / 20, no secrets) for `ping`/`gate`; `RT.rejoin` (256MiB / 15 s / 0 / 10 / 40, salts); `RT.reissue` (256MiB / 20 s / 0 / 3 / 20); `RT.delete` (256MiB / 30 s / 0 / 5 / 20); `RT.host` (256MiB / 10 s / 0 / 3 / 20, salts: `createGame`, `hostProfile`, `listGamesByHost`, `signOutEverywhere`, `saveCard`, `editDeck`, `startClaim`, `previewClaim`, `claimCards`). `beforeEmailSent`: `us-central1`, `fn-runtime`, 5 s (cap 7 s), salts. Triggers: `identityOutbox` (`us-central1`, `fn-runtime`, `retry: true`, 60 s), `deletionRunner` (same, 540 s). Salts read at call time; unbound fails closed. `cpu: 1`, 256MiB, concurrency 80 and `consumeAppCheckToken: false` with `COMMAND_MIN_INSTANCES` deploy on `firebase-functions` 7.4.0 (decision #6); a bare `serviceAccount` name fails when a secret is bound, so the CLI resolves the full address (LLD 0 section 11). Prod's `minInstances: 1` costs a little.
 
 ### 3.3 Schemas for the non-command callables (`callables.ts`)
 
@@ -534,7 +534,7 @@ export function clientIp(headers: IpHeaders, hops: number): string | null {
 }
 ```
 
-- **Header.** Cloud Run front end **appends** observed address to `X-Forwarded-For`; leftmost spoofable, so last entry adjusted by `TRUSTED_HOPS`. **Proof:** smoke 12 `rejoin` calls with forged leftmost entries: 1-11 `NOT_FOUND`, 12th `RATE_LIMITED`; locks runner IP bucket 1 h, re-runs `inconclusive`. It passed against staging in the `deploy-staging` run [53046378620](https://github.com/sleb/dc/actions/runs/53046378620) (beffb05), which resolves LLD 4 conflict 11 and conflict 3.
+- **Header.** Cloud Run front end **appends** observed address to `X-Forwarded-For`; leftmost spoofable, so last entry adjusted by `TRUSTED_HOPS`. **Proof:** smoke 12 `rejoin` calls with forged leftmost entries: 1-11 `NOT_FOUND`, 12th `RATE_LIMITED`; locks runner IP bucket 1 h, re-runs `inconclusive`. It passed against staging in the `deploy-staging` run [53046378620](https://github.com/sleb/dc/actions/runs/53046378620) (beffb05), which resolves this document's open question 3 and LLD 4 open question 11.
 - **Unresolved IP.** `clientIp` null without entry or too many hops; socket never fallback (front-end address, shared hash). Per-IP specs skipped; per-code/game/uid apply; log `ip.unresolved`. Fail open; App Check/other buckets remain.
 - **Privacy.** Raw IP memory-only; counters keyed hash only (~3 h); logs under `LOG_HASH_SALT`, 12 hex (LLD 0). Rotating `RATE_LIMIT_HASH_SALT` resets counters.
 
@@ -622,7 +622,7 @@ Per-email residual = third-party inbox spam via Firebase sender, accepted v1 (LL
 | Payload/array size | LLD 1 X1 | **API schema** (`WIRE_TEXT_MAX`, `WIRE_DRAFT_MAX`); **Engine** `TEXT_LIMITS` (24/80/140 code points, `writeTarget`) | `invalid-argument` vs `INVALID_ARGUMENT`/`CONTENT_REJECTED` | Edge caps looser than Engine |
 | Aggregate size/writes | LLD 3 | **Store** `AGGREGATE_TOO_LARGE`, `TOO_MANY_WRITES` | `resource-exhausted` | Backstop if Engine caps missing |
 
-A late joiner's `writeTarget` can exceed 10 red cards; the wire caps (`WIRE_TEXT_MAX` 400, `WIRE_DRAFT_MAX` 40, 2.2) sit above it. `CardId` accepts `a-z0-9`.
+Only a reused deck (fixture-only, LLD 1 section 9.4) can give a late joiner more than 10 red; the wire caps (`WIRE_TEXT_MAX` 400, `WIRE_DRAFT_MAX` 40, section 2.2) sit above it either way. `CardId` accepts `a-z0-9`.
 
 `MAX_TOTAL_JOINS`/`MAX_VOTES` live in `contracts/limits.ts`; LLD 1 enforces and returns both details (conflict 6a resolved).
 
@@ -633,7 +633,7 @@ Extends LLD 0 section 9. Wrapper logs one line/call via typed logger (`log.ts`);
 | Field | Where | Meaning |
 |---|---|---|
 | `event` | all | `api.done` (every callable, once), `rate.limited`, `api.detail.stripped`, `ip.unresolved` |
-| `callable`, `principalKind` (`host`\|`seat`\|`spectator`\|`guest`\|`none`), `clientV` | `api.done` | **New fields; LLD 0's typed logger must add them** (conflict 5) |
+| `callable`, `principalKind` (`host`\|`seat`\|`spectator`\|`guest`\|`none`), `clientV` | `api.done` | typed in LLD 0's logger (`log.ts`, LLD 0 section 9) |
 | `outcome` (`ok`\|`rejected`\|`error`), `reason` | `api.done` | `ErrorCode` or log-only `INVALID_REQUEST`, `UNAUTH`, `CLIENT_OUTDATED`, `INTERNAL`, `CONTENTION`, `UNAVAILABLE`, `LIMIT_REACHED` |
 | `latencyMs`, `replay` | `api.done` | end-to-end wrapper time; `replay` true on ledger hit |
 | `bucket`, `retryAfterMs`, `ipHash`, `uidHash` | `rate.limited` | HMAC with `LOG_HASH_SALT`, 12 hex (LLD 0); never raw |
@@ -741,7 +741,7 @@ One deployed run proves:
 - Every declared query (LLD 3 section 4) runs `limit 1` via Firestore REST `runQuery`, including `listGamesByHost`.
 - App Check debug token minted/registered/deleted when `APPCHECK_DEBUG_TOKEN` unset; exchanged for real JWT before calls.
 
-**Not proven until merge run of `deploy-staging`** (the forged-header probe has since passed, 7.2): probes against real front end, real `signBlob` mint/disabled-user refusal, App Check enforcement, declared indexes; IAM binding and `SMOKE_IDENTITY_SIGNER_STAGING` are post-merge operator actions (`verify-staging.sh` V8).
+**Proven on staging** by the `deploy-staging` run [53046378620](https://github.com/sleb/dc/actions/runs/53046378620) (beffb05): `ping` and `lobbyInfo` pass with an App Check token and are rejected without one, the forged-header probe (7.2), the identity probe (`signBlob` mint, sign-in, disable, `USER_DISABLED` refusal, delete; so its IAM binding and `SMOKE_IDENTITY_SIGNER_STAGING` are in place) and every declared query. **Not proven by it:** App Check enforcement on Firestore reads and Auth, which the smoke does not exercise.
 
 ## 11. Invariants
 
@@ -799,7 +799,7 @@ One deployed run proves:
 
 | LLD | This LLD provides | Expects |
 |---|---|---|
-| 0 Platform | `defineCallable`/`callable` (P12), `exports.json` callables + `beforeEmailSent`, reserved names (3.1), runtime options (3.2), params, `lobbyInfo` smoke target, section 9 metrics/alerts, `contracts` rules | Logger fields/events (conflict 5); salts/`SEAT_DERIVATION_KEY`; `rateLimits` TTL; emulator `clock()`/`faults` (P9); App Check + smoke; runtime options (conflict 14); blocking function |
+| 0 Platform | `defineCallable`/`callable` (P12), `exports.json` callables + `beforeEmailSent`, reserved names (3.1), runtime options (3.2), params, `lobbyInfo` smoke target, section 9 metrics/alerts, `contracts` rules | Logger fields/events (typed, LLD 0 section 9); salts/`SEAT_DERIVATION_KEY`; `rateLimits` TTL; emulator `clock()`/`faults` (P9); App Check + smoke; runtime options (conflict 14); blocking function |
 | 1 Engine | Authoritative zod payloads; `Command`/`ClientCommand`/`ErrorCode`/enum tuples/`MAX_TOTAL_JOINS`/`MAX_VOTES`/`TEXT_LIMITS`/`DETAIL_BY_CODE`; `toEngineCommand`; `RATE_LIMITED` only here | `decide` unchanged; `join_cap`/`vote_cap` (conflict 6); details in `DETAIL_BY_CODE`; types from contracts; `expectedVersion` per LLD 1 5.3 step 3 |
 | 2 Projector | Strict/loose `GameView`/`ViewDoc`/`RoundDoc` schemas; response view strict re-parse (API8); enum equality tests | `project` returns contracts `GameView`; LLD 2 4.2 fidelity; `PROJECTOR_REV` bump; `makeProjector(next)(viewerFor(...))` in `CommandOutcome.view` |
 | 3 Store | One `runCommand` per command (`meta.fp`); `createGame`/`deleteGame` (LLD 3 6.1/6.4); `listGamesByHost` query; `StoreError`→`HttpsError`; limiter under `rateLimits` | `CommandOutcome` (5.1, `meta` echo, `replay`); `StoreError` kinds; `fp`-compatible `meta` ≤1 KiB; ledger-before-`STALE`; index; TTL (ST11); size/write caps as failures |

@@ -530,7 +530,7 @@ No new collection/rule/index beyond LLD 3. Only extra query `where version == v`
 
 ### 7.2 Logs (LLD 0 section 9 conventions)
 
-Events: `notify.row.done`, `notify.dedupe`, `notify.payload_invalid`, `notify.poison`, `push.result`, `reminder.sweep.done`, `reminder.sweep.game_failed`, `outbox.redrive`, `push.register`, `push.unregister`; typed logger, fields add `rowId`/`kind`/`recipients`/`devices`/`eventToFcmMs` (oq 7).
+Events: `notify.row.done`, `notify.dedupe`, `notify.payload_invalid`, `notify.poison`, `push.result`, `reminder.sweep.done`, `reminder.sweep.game_failed`, `outbox.redrive`, `push.register`, `push.unregister`; typed logger, fields add `rowId`/`kind`/`recipients`/`devices`/`eventToFcmMs` (LLD 0 section 9).
 
 | Event | Fields |
 |---|---|
@@ -650,7 +650,7 @@ New (NT):
 4. **Consumer-added outbox fields.** Resolved: LLD 3 sections 2.3 and 8.
 5. **`registerPush` schema.** Resolved: section 2.3; LLD 5 section 3.3 copies it.
 6. **LLD 3/4 consumer topology.** Resolved: sections 2.4 and 4.6; LLD 3 section 8.
-7. **LLD 0 additions needed.** Open: enable `fcm.googleapis.com` and `fcmregistrations.googleapis.com` in the first-deploy walkthrough; add logger events and fields (`rowId`, `kind`, `recipients`, `eventToFcmMs`), the metrics and alerts of section 7.3, and note that `reminder.sweep.done.sent` is an upper bound. Verify that `fn-runtime`'s `firebasecloudmessaging.admin` role is sufficient for `sendEach`; optional `testPush`.
+7. **FCM role and `testPush`.** Open: verify that `fn-runtime`'s `firebasecloudmessaging.admin` role is sufficient for `sendEach`; whether to add a `testPush` is undecided.
 8. **Quiet hours and time zones.** Resolved: none in v1; section 5.4.
 9. **N3 is per `(player, game)`.** Resolved: accepted; section 5.4.
 10. **Web Push `Topic` through FCM.** Open: support for the `Topic` header in `webpush.headers` via FCM HTTP v1 is assumed; verify at the first staging deploy (device test 8). `tag` replacement works regardless.

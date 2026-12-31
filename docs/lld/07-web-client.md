@@ -162,7 +162,7 @@ Resolution order (first match wins), `session/resolve.ts`:
 4. Game app anonymous user → spectator.
 5. Else `Invite`.
 
-A fresh install and a deleted game look identical. The first server-confirmed absence after having seen the view doc, or any absence for a registry game, is `Gone`; otherwise it is `Invite`. `Gone` is therefore seen only by an open tab: a cold reopen of a deleted game lands on `NeedsLink` (revoked), which narrows conflict 16.
+In an open session a server-confirmed missing view doc is `Gone` (`GameSession.read`; a missing cached one waits). `Invite` comes only from the resolution above, when nothing is known for the game. A seat's cold reopen of a deleted game lands on `NeedsLink` (revoked): its `seats` doc is gone too, so the read is denied rather than answered as missing.
 
 `NeedsLink` = R4 recovery: "We can't find your seat on this device. Open your personal link, or paste it here. Lost it? Ask the host to reissue it." with paste field (`{origin}/g/{id}#k=...` or bare secret) and player name if remembered. **Host** re-signs in (`/host`): `listGamesByHost` repopulates; open `needsLink`/`invite` games re-resolve (not `gone`/`departed`, live, in-flight).
 
@@ -1253,7 +1253,7 @@ Record in PR: device, OS, AT and version, theme, any merged/repeated/skipped lin
 9. **A host who left their seat cannot sit again (LLD 4 oq 7).** Resolved: no "sit down" action; section 7.4.
 10. **LLD 0 test and CI wiring.** Resolved (#13, #14, #45, #48, #52): web tests on happy-dom and `test:e2e` in CI; section 11 and LLD 0 section 6.
 11. **Fixture export.** Resolved (#31): golden `ViewDoc`s in `packages/contracts/fixtures/views`; section 11.1.
-12. **Content-Security-Policy.** Open: there is no CSP (reCAPTCHA Enterprise, Firebase endpoints, `wss` and long-poll, Tailwind inline style would need allowing); propose Report-Only (#17, M5). The other hosting headers are built (LLD 0 section 4).
+12. **Content-Security-Policy.** Open: there is no CSP (reCAPTCHA Enterprise, Firebase endpoints, `wss` and long-poll, Tailwind inline style would need allowing); Report-Only is proposed and no open issue tracks it. The other hosting headers are built (LLD 0 section 4).
 13. **Sign-out cache clearing.** Resolved: a client duty; sections 3.3 and 6.1 (WC15).
 14. **Idempotency key persistence.** Resolved (#47): an unresolved intent does not survive relaunch; section 6.1.
 15. **`lobbyInfo` is optional for the join form.** Resolved: code and name go to `joinGame`, `lobbyInfo` is only a hint; section 7.2 and LLD 5 section 7.3.
@@ -1271,7 +1271,7 @@ Record in PR: device, OS, AT and version, theme, any merged/repeated/skipped lin
 
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
-| 0 Platform | `apps/web` layout, Vite modes/env, `vite-plugin-pwa` config, `check-web-size.ts`, `e2e/` Playwright specs, `test:web`, preview-channel behavior (staging debug App Check token) | Hosting headers (conflict 12: `Referrer-Policy`, no-cache `/sw.js`), `**` SPA rewrite (`/__/` reserved, conflict 12); CI web-test step, optional WebKit/Firefox nightly; App Check debug token plumbing; `web` imports only `@dc/contracts` (P5) |
+| 0 Platform | `apps/web` layout, Vite modes/env, `vite-plugin-pwa` config, `check-web-size.ts`, `e2e/` Playwright specs, `test:web`, preview-channel behavior (staging debug App Check token) | Hosting headers (`Referrer-Policy`, no-cache `/sw.js`; LLD 0 section 4), `**` SPA rewrite (`/__/` reserved, LLD 0 section 4; the worker denies it, section 8.3); CI web-test step, optional WebKit/Firefox nightly; App Check debug token plumbing; `web` imports only `@dc/contracts` (P5) |
 | 1 Engine | Nothing (never imported). Renders `Rejection` codes/`detail`; sends 16 commands (incl. `setTableTalk`) unchanged | `ErrorCode`/`detail` in `DETAIL_BY_CODE`; `TEXT_LIMITS` via contracts (conflict 5); `saveDraft` rejection semantics (conflict 8) |
 | 2 Projector | Own `views/{uid}` or `views/spectator`, `rounds` by `round`, `(version, viewsRev)`/`draftSeq` ordering, `resolved` handshake, `DepartedView`/spectator fallback, enum defaults, cache/anonymity | `GameView` fields per LLD 2 section 4.2; `viewsRev` in `ViewDoc` envelope (K-F); `you.turn`/`cardsLeft` only derived UI inputs; golden fixtures (conflict 11); stable `reveal` order (PJ6) |
 | 3 Store | Single-document listeners only (no `list` on views); missing own view doc = deleted; `permission-denied` spectator = unavailable; serialized `saveDraft`; `deleteGame` `NOT_FOUND` = success | Rules per LLD 3 section 3; `redacted` round-doc rewrites visible to collection listener; draft region/`draftSeq` per LLD 2 section 8.4 |

@@ -92,7 +92,7 @@ interface ViewTarget { docId: string; viewer: Viewer }
 | `"spectator"` | `spectator{uid: null, isHost: false}` | always (`enabled` carries `settings.spectators.enabled`) |
 | `player.uid` | `departed` | one per player with status `left` or `removed` whose `uid !== hostId` |
 
-`viewersOf(next)` is complete; `fanOut` also tombstones docIds in `viewersOf(prev)` absent from `viewersOf(next)` (LOBBY `leave` deletes player record, LLD 1 7.2) with reason `"gone"`. Cardinality: seated (≤10) + spectator + optional host + departed (bounded by total joins: `MAX_TOTAL_JOINS` = 50, LLD 1 section 8.8).
+`viewersOf(next)` is complete; `fanOut` also tombstones docIds in `viewersOf(prev)` absent from `viewersOf(next)` (LOBBY `leave` deletes player record, LLD 1 7.2) with reason `"gone"`. Cardinality: seated (≤10) + spectator + optional host + departed (bounded by total joins: `MAX_TOTAL_JOINS` = 50, LLD 1 section 7.1).
 
 ### 3.4 Key stability, rejoin, and the host's shared seat
 
@@ -589,7 +589,7 @@ LLD 3 owns `rules-test`, covering: another player's `views/{uid}` denied; `views
 6. **Own drafts in own view doc.** Resolved: a second region ordered by `draftSeq`; section 8.4.
 7. **Skip-unchanged needs `viewsRev` on the aggregate.** Resolved: `store.viewsRev`; section 8.2 and LLD 3 section 2.2.
 8. **Eviction and `passJudging` reveal the owner.** Resolved: accepted (HLD V3); section 5.1.
-9. **Unbounded player records.** Resolved: joins are capped; section 3.3 and LLD 1 section 8.8.
+9. **Unbounded player records.** Resolved: joins are capped; section 3.3 and LLD 1 section 7.1.
 10. **Pitch hints at authorship.** Resolved (#151): accepted as inherent to the variant; section 7.3.
 11. **LLD 1 observations.** Resolved: `playsDetail`, selectors, names and roles; sections 3.2 and 7, and LLD 1 section 14.
 12. **Names in immutable docs.** Resolved: accepted, round docs hold ids only; section 7.2.
