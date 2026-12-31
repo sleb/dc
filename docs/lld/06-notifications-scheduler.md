@@ -676,7 +676,7 @@ New (NT):
 | 0 | exports `notifyOutbox`/`reminderSweep`/`housekeeping`; `registerPush`/`unregisterPush`; §7 logs/metrics; `PUSH_SENDER=fake`; `REMINDER_SWEEP_CRON`; 2 jobs | FCM role/APIs; metrics/alerts `ops-apply`; emulator clock; Scheduler API; logger fields |
 | 1 | reads event catalog (§11), `expected`, `waitingOn`, `episode`, `episodeGen`, `reminderDueAt`; `markReminded(episode,episodeGen)` | `markReminded` episode/`episodeGen`/due checks (`WRONG_PHASE` LOBBY/FINISHED/ENDED, `NOT_FOUND` benign; `NOT_AUTHORIZED` never; no-op `aggregateChanged:false`); `episodeGen` each start incl. unpause |
 | 2 | none runtime; oracle `project` | no push data in views; `project` usable in tests |
-| 3 | `processedAt`+consumer fields on `notify`, `notifDoneAt` on `identity`, `notifLog` TTL `expiresAt`, `pushSubs` (`uid`,`gameId`); redrive+`deletions` sweep | `OutboxRow` `id`/`roster`/`judgeId`/`paused`/`round?`/`waitingOn`/consumer, stable `v{n}_{i}`; `buildOutbox`; `NOTIFY_EVENTS` incl. |
+| 3 | `processedAt`+consumer fields on `notify`, `notifDoneAt` on `identity`, `notifLog` TTL `expiresAt`, `pushSubs` (`uid`,`gameId`); redrive+`deletions` sweep | `OutboxRow` `id`/`roster`/`judgeId`/`paused`/`round?`/`waitingOn`/consumer, stable `v{n}_{i}`; `buildOutbox` |
 | 4 | `clearSeatPush` `subs.ts`; removal cleanup in `notifDoneAt` never `processedAt` | `handleIdentityRow(db,gameId,rowId)`; `reissueRejoinLink` calls `clearSeatPush` post-commit; sole `processedAt` writer on `identity`; no other `pushSubs` use |
 | 5 | `registerPush`/`unregisterPush` bodies/effects; membership; zod `fcmToken`/`deviceId` (§2.2) | `defineCallable`, seat/host, `assertSeatLive`, `push_uid`; system only `markReminded` |
 | 7 | §2.1 contract; fallback (§6) | single `/sw.js` (`push`/`notificationclick`, receipts), no Firebase SDK/config; `VITE_FCM_VAPID_KEY`; iOS prompt; receipt log+`lastSeenAt` (§6) |
@@ -691,4 +691,4 @@ New (NT):
 
 **3**
 
-- `WritingStarted`/`PausedChanged`/`GameEnded`; `Reminder` in `markReminded` (event `episodeGen`); `listWaitingOn` (`episodeGen`); `notifDoneAt:null`+index; `runCommand`/`runDeletion`; cascade `push`/`history`; `where version ==` in `queries.ts`
+- `NOTIFY_EVENTS` incl. `WritingStarted`/`PausedChanged`/`GameEnded`; `Reminder` in `markReminded` (event `episodeGen`); `listWaitingOn` (`episodeGen`); `notifDoneAt:null`+index; `runCommand`/`runDeletion`; cascade `push`/`history`; `where version ==` in `queries.ts`

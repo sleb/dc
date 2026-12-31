@@ -703,8 +703,7 @@ export async function listWaitingOn(db: Firestore, o: { now: number; limit?: num
 
 ****deleteGame****
 
-- after `done`: subcollections (incl. `saves`) empty, no `roomCodes`/`pushSubs`/`joinIdem`/`notifLog`, job `done` +7 d, fake Identity got non-host uids incl.
-- LOBBY leaver (`seats/*`, C-SEATS)
+- after `done`: subcollections (incl. `saves`) empty, no `roomCodes`/`pushSubs`/`joinIdem`/`notifLog`, job `done` +7 d, fake Identity got non-host uids incl. LOBBY leaver (`seats/*`, C-SEATS)
 - resume skips completed
 - second run no-op
 - commands `NOT_FOUND`
