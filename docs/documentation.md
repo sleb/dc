@@ -18,7 +18,7 @@ A reader, human or agent, should find a fact in one place and be able to trust i
 | **DT6** | **Never claim more than is proven.** | Designed, built and proven are different. An unproven or unbuilt item says so where it is described and names the step or issue that will settle it. |
 | **DT7** | **Prefer a check to a promise.** | A statement that a test or script can hold true gets one ([testing.md](./testing.md) B1), for example a command list, a file layout or a matrix. |
 | **DT8** | **Docs ship with the change.** | The PR that changes behaviour changes the owning document. A later "docs PR" is not a plan. |
-| **DT9** | **Write to be scanned.** | A short section that opens with its point. A table for parallel facts, prose for reasoning. One idea per cell: a cell that needs paragraphs becomes a section. |
+| **DT9** | **Write to be scanned.** | A short section that opens with its point. A table for parallel facts, prose for reasoning. One idea per cell: a cell that needs paragraphs becomes a section. An LLD table cell is at most 300 characters (`scripts/docs-status.test.ts`). |
 | **DT10** | **Identifiers are stable.** | Code, tests and issues cite section and invariant IDs (P5, V2, TT1). Do not renumber or reuse one; when a section must move, fix every citation in the same PR. |
 | **DT11** | **Everything is public.** | No personal emails, account or project numbers, tokens or secret values. Use placeholders. |
 | **DT12** | **Deleting is normal work.** | Remove stale, duplicated and superseded text when you find it. If a fact only moved, the PR says where. |
@@ -67,4 +67,4 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 
 ## 6. Where the docs do not yet meet this
 
-- **Scanability (DT9).** LLD 7 is over a quarter of all design text, and many table cells and lines across the LLDs run to several hundred characters.
+- **Scanability (DT9).** LLD 7 is over a quarter of all design text, and many paragraphs and bullets in the LLDs, mostly LLD 7, run past 600 characters.
