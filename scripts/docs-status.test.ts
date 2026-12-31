@@ -123,7 +123,7 @@ describe("planted", () => {
   const settled = (n: number, tail = "see section 2.") => `${n}. **Title.** Resolved: ${tail}`;
 
   test("settled and open entries pass, with and without an issue number and with each kind of pointer", () => {
-    expect(questions(settled(1), "2. **A `b` (c).** Resolved (#1, #22): LLD 3 holds it.", "3. **T.** Open: undecided.", "5. **T.** Open (#4).")).toEqual([]);
+    expect(questions(settled(1), "2. **A `b` (c).** Resolved (#1, #22): LLD 3 holds it.", "3. **T.** Open: undecided.", "4. **T.** Open: see #4.")).toEqual([]);
     for (const where of ["sections 2 and 3", "HLD 4.3", "gameplay.md", "tech-stack section 5"]) {
       expect([where, questions(settled(1, `in ${where}.`))]).toEqual([where, []]);
     }
@@ -139,6 +139,19 @@ describe("planted", () => {
       "   **Title.** Open.",
     ]) {
       expect([line, questions(line)]).toEqual([line, [expect.stringContaining("not an entry")]]);
+    }
+  });
+
+  test("an open entry without its colon fails", () => {
+    for (const rest of ["Open undecided.", "Open (#4).", "Open."]) {
+      expect([rest, questions(`1. **T.** ${rest}`)]).toEqual([rest, [expect.stringContaining('reads "Open: …"')]]);
+    }
+  });
+
+  test("numbers that do not run 1 to n in order fail", () => {
+    const open = (n: number) => `${n}. **T.** Open: undecided.`;
+    for (const numbers of [[1, 3], [2, 3], [2, 1]]) {
+      expect([numbers, questions(...numbers.map(open))]).toEqual([numbers, [expect.stringContaining("run 1 to 2")]]);
     }
   });
 
