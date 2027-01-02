@@ -337,6 +337,26 @@ describe("planted", () => {
     expect(proseProblems("a.md", `2. a\n\n   ${half}\n3. ${half}\n`)).toEqual([]);
   });
 
+  test("a wrapped list line starting with a number does not split the item", () => {
+    const half = words(400);
+    for (const [marker, indent] of [["- ", "  "], ["1. ", "   "]]) {
+      expect([marker, proseProblems("a.md", `${marker}${half}\n${indent}2026. ${half}\n`)]).toEqual([marker, [tooLong(1, 807)]]);
+    }
+  });
+
+  test("quoted paragraphs, items, tables and fences are read as their own blocks", () => {
+    const half = words(400);
+    for (const body of [
+      `> ${half}\n>\n> ${half}\n`,
+      `> - ${half}\n> - ${half}\n`,
+      `> ${half}\n> > ${half}\n`,
+      `> ${half}\n> | ${words(700)} |\n> ${half}\n`,
+      `> ${half}\n> \`\`\`\n> ${words(700)}\n> \`\`\`\n> ${half}\n`,
+    ]) {
+      expect([body.slice(-20), proseProblems("a.md", body)]).toEqual([body.slice(-20), []]);
+    }
+  });
+
   test("headings, tables, fences and the top status line are not prose", () => {
     const long = words(BLOCK_MAX + 1);
     expect(proseProblems("a.md", `# ${long}\n\nStatus: ${long}\n\n| ${long} |\n\n\`\`\`\n${long}\n\`\`\`\n~~~~\n${long}\n~~~~\n`)).toEqual([]);
