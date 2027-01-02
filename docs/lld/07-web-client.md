@@ -116,7 +116,7 @@ export const defaultApp = () => getApp();                                    // 
 export function gameApp(gameId: GameId): FirebaseApp {
   try { return getApp(`game-${gameId}`); } catch {}
   const app = initializeApp(CONFIG, `game-${gameId}`);
-  initAppCheck(app);                                                        // BEFORE any callable or listener (LLD 0 oq 4)
+  initAppCheck(app);                                                        // BEFORE any callable or listener (LLD 0 section 2)
   initPersistence(app);                                                     // firebase/persistence.ts: persistent multi-tab cache
   return app;
 }
@@ -162,6 +162,8 @@ Resolution order (first match wins), `session/resolve.ts`:
 4. Game app anonymous user → spectator.
 5. Else `Invite`.
 
+In an open session a server-confirmed missing view doc is `Gone` (`GameSession.read`; a missing cached one waits). `Invite` comes only from the resolution above, when nothing is known for the game. A seat's cold reopen of a deleted game lands on `NeedsLink` (revoked): its `seats` doc is gone too, so the read is denied rather than answered as missing.
+
 `NeedsLink` = R4 recovery: "We can't find your seat on this device. Open your personal link, or paste it here. Lost it? Ask the host to reissue it." with paste field (`{origin}/g/{id}#k=...` or bare secret) and player name if remembered. **Host** re-signs in (`/host`): `listGamesByHost` repopulates; open `needsLink`/`invite` games re-resolve (not `gone`/`departed`, live, in-flight).
 
 ### 3.3 Auth handling details
@@ -170,6 +172,7 @@ Resolution order (first match wins), `session/resolve.ts`:
 - **Installed iOS PWA** (LLD 4 oq 10): email link opens in Safari (separate storage). `/host/finish` + Home offer **"Paste your sign-in link"** → `signInWithEmailLink(auth, email, pastedUrl)` (code consumed there).
 - **Seat.** `signInWithCustomToken`; ID tokens refresh hourly (LLD 4 4.5). Detection explicit (not `onIdTokenChanged`): (a) forced `getIdToken(true)` at start, `visibilitychange` visible, `online`, listener `permission-denied`; rejection `auth/user-token-expired`/`user-disabled`/`user-not-found`/`invalid-user-token` → reissued/removed; (b) command `NOT_AUTHORIZED` + `detail: "seat_revoked"`. Either → `NeedsLink`: `probeSeat`, `watchSeat`, `onNotAuthorized` (`session/seatProbe.ts`), attached by `GameSession`/command client unless tombstone/deleted game explains removal (`gone`/`departed`; `markNeedsLink` ignored once set). Failed/transient refresh on denied listener is not revocation: backoff re-attach, "Reconnecting"; `seat_revoked` catches stale `ep` (LLD 4 K-B).
 - **Revoked-seat classification.** `assertSeatLive` failure → `NOT_AUTHORIZED` + `detail: "seat_revoked"` (`DETAIL_BY_CODE`) → `NeedsLink`, no probe. Without `detail`: `NOT_AUTHORIZED` forces `getIdToken(true)`; above-code rejection = revoked; success = role rejection (generic copy). The lazy bookmark `saveCard` caller follows the same policy: a thrown `unauthenticated` refreshes both tokens once and retries the same request, then on persistent auth probes App Check (failure blocks the app) and the seat (revoked → `NeedsLink`), while a `NOT_AUTHORIZED` reply routes `seat_revoked` straight to `NeedsLink` and probes only without detail; a host is never seat-probed.
+- **Removal race on cold reopen** (accepted v1). The seat probe can precede the tombstone view, showing "link replaced" instead of "removed".
 - **Spectator.** `signInAnonymously(gameAuth)`, `spectate({v, gameId})`, `onSnapshot(views/spectator)`. `available:false`, or `permission-denied`/`view: null` → "Spectating isn't available for this game" (LLD 3 3.2). Votes local per game (`dc.votes.{gameId}`, LLD 2 oq 5). Sign-in, the `spectate` call and votes are not built (M8).
 - **Leave this device** (`/g/:id/me`): `unregisterPush` (LLD 6 2.3), `signOut(gameAuth)`, delete IDB seat secret + registry entry, remove `dc.draft.{gameId}`, `dc.votes.{gameId}`, `dc.sel.{gameId}.*`, `dc.intent.{gameId}.*` (`sessionStorage`; `clearGameLocal`), then `terminate` + `clearIndexedDbPersistence` (10.2). Seat stays. `unregisterPush` is not built (M7).
 
@@ -330,7 +333,7 @@ Exception: pending `leave` when session becomes `departed`: tombstone written in
 | Remembered games registry | IndexedDB `dc/games` | gameId: `{role, name?, lastOpenedAt, lastSeenResolved, lastWaitingOnMe, lastSeenAt, seenDepartures?, finalPhase?}` | Cosmetic; host list from `listGamesByHost`; seat entries via link; switch replaces `name` |
 | Unconfirmed red-card/winner selection | memory + `sessionStorage` | `dc.sel.{gameId}.{round.number}` = `{phase, id}` | Same round/phase only while `id` exists; discarded on change (WC8); never sent |
 | In-flight idempotency key | memory + `sessionStorage` | `dc.intent.{gameId}.{slot}` | Cleared on definitive answer |
-| Pending join key | `sessionStorage` only | `dc.join.pending` = `{key, target, displayName}` | Credential: replay may return token + secret until first sign-in (LLD 4 K-C). Minted per attempt, reused on retries (incl. reload/expiry); deleted after persistence (token + `{secret, playerId}` in `seats`), definitive rejection, or "Keep this seat". `RATE_LIMITED` keeps it. Never in storage/route state/logs |
+| Pending join key | `sessionStorage` only | `dc.join.pending` = `{key, target, displayName}` | Credential: replay may return token + secret until first sign-in (LLD 4 K-C). |
 | Draft mirror | `localStorage` | `dc.draft.{gameId}` = `{red, green, baseSeq, base, dirty}` | Survives reloads; cleared on `finishWriting` ok, `clearGameLocal` on leave/removal/revoked/Gone |
 | Spectator votes | `localStorage` | `dc.votes.{gameId}` | Lost with storage; new uid = new vote; cleared on leave/removal/Gone. Writer not built (M8). |
 | Notification state | IndexedDB `dc/meta`, `dc-sw/receipts` | `deviceId` (128-bit/install), last token hash, `notif.off.{gameId}`, prompt dismissals, `missedNotices` | Gone: re-register on next opt-in. Not built (M7). |
@@ -339,7 +342,15 @@ Exception: pending `leave` when session becomes `departed`: tombstone written in
 | Theme | `localStorage` | `dc.theme` | Falls back to system |
 | Reduce motion | `localStorage` | `dc.reduceMotion` = `on` or `off` | Absent/malformed reads off; `useReducedMotion` ORs system `prefers-reduced-motion` |
 
+**Pending join key**
+
+- Minted per attempt, reused on retries (incl. reload/expiry); deleted after persistence (token + `{secret, playerId}` in `seats`), definitive rejection, or "Keep this seat".
+- `RATE_LIMITED` keeps it.
+- Never in storage/route state/logs
+
 All access via `lib/storage.ts`, read/write in `try/catch`; every screen renders with empty storage. After join: `navigator.storage.persist()` + one-time **"Save your personal link"** sheet (Copy, Share, Continue) (non-installed Safari evicts storage after 7 days, LLD 4 4.5).
+
+**Idempotency keys across relaunch.** `sessionStorage` plus memory (LLD 5 section 6.3) does not survive an app relaunch, so an intent left unresolved by a kill is redone with a new key, which the ledger, `expectedVersion` and WC4 make safe. A stored key is written and removed but never read back or reused: a slot is not a request, so `closeSubmissions` could replay it and report a false success.
 
 **Local cleanup (WC15).** `clearGameLocal(gameId, local, session)` removes exactly `dc.draft.{gameId}`, `dc.votes.{gameId}`, `dc.sel.{gameId}.*`, `dc.intent.{gameId}.*`. `session/cleanup.ts` deletes seat secret + remembered-game entry, signs game out, clears Firestore cache. `GameSession` runs it once after `departed`/`gone`, missing server view, or revoked seat (`needsLink`/`revoked`) disposes session. Revoked seat: stored secret absent/this tab's → full cleanup; different secret → another tab has reissue: `forgetSecret` only, skip remembered-game delete, shared sign-out, cache clear.
 
@@ -375,7 +386,7 @@ export function merge3(base: string[], local: string[], remote: string[]): strin
 
   Clean: adopt remote. Dirty: `local := merge3(base, local, remote)`, `base := remote`, `baseSeq := remote seq`, save again. Editor caps rows at `you.writeTarget`; server authority. **Dirty** = sendable form (trimmed, empty dropped) by same key.
 - **Stale regions never win:** `applyDraftRegion` ignores `draftSeq` below applied (WC9).
-- **`CONTENT_REJECTED`.** Names no card; flags changed cards (`local` vs `base`, "This word isn't allowed in this game" for `PROFANITY`); server draft untouched, `dirty` kept. Hints (empty, 80 code points) from `TEXT_LIMITS`.
+- **`CONTENT_REJECTED`.** Names no card; flags changed cards (`local` vs `base`, "This word isn't allowed in this game" for `PROFANITY`); server draft untouched, `dirty` kept. Hints (empty, 80 code points) from `TEXT_LIMITS`. Naming the card (`rejection.index`) needs an LLD 5 and Engine change and is not in v1.
 - **"Cards still to write".** `you.cardsLeft` authoritative (LLD 1 9.5). Others from `players[].progress` (LLD 2 4.2), red-only "Name: 4 of 10 red". Write omits Others list (7.2). Red-only UI: numbered red inputs (`aria-hidden`, "Red card n"); Saved/Saving.../Not saved chip (`role="status"`, `data-save`) in header; "Still to go: 4 red" under Finish in sticky confirm bar. No green field/count/tab (`writeTarget.green` 0). Primer + 2 muted lines (`docs/gameplay.md`): "Red cards are nouns you write: a person, place, thing, event or idea. For example, "The DMV"." and "Green cards are adjectives or adjective phrases from the pack. For example, "Sticky".". The primer, both explainer lines and the empty note ("No cards yet. Add one below." only while no card is written) ride the lazy `Sheets` chunk as `WriteIntro` with copy in `i18n/lazyCopy.ts`. Counter (`TEXT_LIMITS.card`, no `maxLength`) only while focused or ≥70/80 (`-10`), `aria-describedby` while shown. **Full draft is not finished.** While Finish available (`you.cardsLeft` `{0, 0}`, clean, idle), plain paragraph (not live region): "All your cards are written. Saving doesn't finish writing: tap Finish writing when you're ready."; hidden while reds remain/dirty/saving; above Finish in sticky confirm region. **Finish** enabled only then; tap flushes then `finishWriting`. View `ready`; own cards hidden (LLD 2 5.3).
 - **After a tombstone.** If `gone`/`departed` at unmount: no persist, dispose `persist: false` (WC15 mirror not rewritten).
 
@@ -569,7 +580,7 @@ Every motion has a row. Reads names only fields `planMotion` or avatar state rea
 | Avatar expression | `phase`/`round.phase`, `players[].status`, `round.judgeId`, `players[].talk`, `players[].score` or `players[].departure` changes | `phase`, `round.phase`, `players[].status`, `round.judgeId`, `players[].talk`, `players[].score`, `players[].departure` | State only, no tween; mapping pure, still under reduced motion |
 | Avatar one-shot / idle / pose loop | join, submit, score, judge, emote or leave transition; every present seat runs one loop from public pose | `players[].id`, `players[].status`, `round.submittedBy`, `round.judgeId`, `players[].score`, `players[].talk`, `players[].departure`, `phase`, `round.phase` | 450 ms one-shot once; idle 1.6 s bob + 3.2 s blink; writing 1.4 s; thinking 1.8 s; bored foot-tap 0.8 s / watch-check 2 s / yawn 2.4 s by id; impatient 0.5 s fidget; phase-offset by id; omitted under reduced motion |
 | Avatar waiting timing | seat sits in `waiting` (ready in writing or played in submitting): first sighting at view time; 3 s grace -> bored, 20 s -> impatient, 60 s -> still | `phase`, `round.phase`, `players[].status`, `round.submittedBy`, `players[].id`, `players[].talk` | Pure injected clock, one timeout at next boundary; pose-key change resets sighting; talk replaces waiting loop with idle until cleared; no timer under reduced motion/pause/unmount |
-| Avatar toss | an arrival (`poolArrive`) actually draws its face-down flight | `round.submittedBy`, `players[].joinOrder` | CSS class `avatar-toss` and transient `data-loop="toss"` hook on origin avatar with flight's exact delay/duration (transform only); prior `data-loop` restored or cleared on finish/skip/cancel while still `toss` (newer loop untouched); no second flight, no scripted animation on `[data-avatar]`; removed on finish/skip/cancel; skipped with flight (coalesced view, reduced motion, no arrival/box/card) |
+| Avatar toss | an arrival (`poolArrive`) actually draws its face-down flight | `round.submittedBy`, `players[].joinOrder` | CSS class `avatar-toss` and transient `data-loop="toss"` hook on origin avatar with flight's exact delay/duration (transform only) |
 | Round-phase crossfade | `round.phase` changes | `round.phase`, `phase` | 250 ms crossfade |
 | Scene change | `phase` changes | `phase` | 250 ms crossfade |
 | Withdrawn card dissolve | departure with `departure.withdrawn` and `round.submittedBy` or `round.reveal` shrinks | `players[].departure`, `round.submittedBy`, `round.reveal` | 250 ms, one in-place pool dissolve per view, never toward a seat |
@@ -577,6 +588,13 @@ Every motion has a row. Reads names only fields `planMotion` or avatar state rea
 | Lobby seat fade | `players[]` gains a seat in LOBBY | `players[].id`, `phase` | 250 ms fade |
 | N glide | a join raises occupied-slot count | `players[].joinOrder`, `players[].status` | 250 ms glide, ease-out |
 | Pause dim | `paused` changes | `paused` | 250 ms opacity |
+
+**Avatar toss**
+
+- prior `data-loop` restored or cleared on finish/skip/cancel while still `toss` (newer loop untouched)
+- no second flight, no scripted animation on `[data-avatar]`
+- removed on finish/skip/cancel
+- skipped with flight (coalesced view, reduced motion, no arrival/box/card)
 
 There is no over fold: over base is single-layer and its felt is not rendered. The result step reads `resolved`, `round.reveal` and `rounds/{resolved}` (lift, owner, sparkle burst every round; tick reads `players[].score`), and no motion reads `winnerId` or `awards`; `selectTable.ts` reads `winnerId`/`phase` for result model, Over reads `awards`/`players[].score`, `TableScene` reads `rounds/{resolved}` for live result frame/seat states, lazy `ResultScene` reads `rounds/{resolved}` for over winning card/owner. Round-phase crossfade and scene change are a fade-in of new screen's wrapper (opacity only; React replaced old DOM, not kept), one fade when both change in a view; over base has no scene fade. New seat not raising N (displacing late joiner, any lobby join) fades in once at its slot with no glide; join raising N glides seats present in both views with no fade-in.
 
@@ -621,29 +639,148 @@ Field names: LLD 2 §4.2; scenes/motions: 7.1a. Every live screen except loading
 
 | Screen | Shown when | View fields rendered | Cmds | Empty / loading / error specifics |
 |---|---|---|---|---|
-| Home | `/` | none | `joinGame`, `lobbyInfo` (optional), `listGamesByHost`, `hostProfile` | Pixel start-screen (9.1): join form, "Paste a link", "Your games", "Host a game" (only these when no games). "Your games": unfinished hosted rows (`phase` not `FINISHED`/`ENDED`) + remembered records without `finalPhase` (departed/gone unclassified). `GamesSwitch` (`<nav aria-label="Games">`, 44 px, no count) appears once a finished game is known, showing Live (`/`) and Past games (`/games`); pre-`finalPhase` seat stays until opened once. List skeleton; `RATE_LIMITED` countdown; uniform not-found copy. |
-| Past games | `/games` | none | `listGamesByHost` (signed in only) | Pixel start-screen (9.1); `GamesSwitch` shows both entries (Past games `/games`, Live `/`; 44 px, no count), loading included. Rows: remembered `finalPhase` records + hosted `FINISHED`/`ENDED` rows, once each (host wins unless registry holds seat, keeping "Playing as {name}"), newest by `createdAt` (hosted) / `lastOpenedAt` (remembered; not end date). Row: label, short date, `/g/:id` link (History one tap further); no winner/standing/count for remembered-only. Signed out: remembered only. Signed in: first page; "Show more" follows `next`; `CLIENT_OUTDATED` sends to outdated block; other failure: list error with Retry, never empty. Unreadable storage = empty. Empty: "No finished games." + home link. No other player's name/secret/card. |
-| Join (invite) | `/g/:id`, no session | none (`lobbyInfo` only) | `joinGame`, `lobbyInfo` | Name field + 24-code-point counter; `NAME_TAKEN`, `ROOM_FULL`, `CONTENT_REJECTED`, `WRONG_PHASE` inline; code and name sent together (LLD 5 §7.3). Response naming a held game asks "Switch to this link?" before replacing seat/host session (§2.4), replacing screen content; Home keeps one `main`/heading. Transient failures retry `idempotencyKey` from `dc.join.pending` (§6.1), recovering committed join after code expiry too; replay `NOT_FOUND` (seat signed in elsewhere) drops key, shows not-found copy + personal-link pointer. Default `JoinForm` presentation (Home pixel); no "Watch" yet. |
-| Host sign-in / create | `/host` | none | email link, `hostProfile`, `listGamesByHost`, `createGame` | Sent-state + resend cooldown; paste-link path; create form (`hostName`, target, profanity filter, pack per 7.4). Rate limit shows `retryAfterMs`; `invalid-argument` not retryable; host callables raise outdated block (§8.5). Show more ignores taps while loading. Pixel start-screen both states (9.1). Signed in: h1 "Your games", "Create a game" first, then unfinished hosted rows only; "Show more" follows `next` even if no unfinished rows; "No games yet." only when no loaded page has unfinished rows and `next` null; 44 px "Past games" link to `/games` (no count) appears once a loaded page includes FINISHED/ENDED; finished hosted games live only on `/games`. No sign-out yet. |
-| Lobby (`lobby`) | `you.turn = lobby` | `players[]` (`name`, `status`, `isHost`), `target`, `targetFrozen`, `settings`, `you.roomCode` | host: `startGame`, `updateSettings` (target, profanity filter, Pitch switch in LOBBY), `removePlayer` (confirm) | <3 players: "Need {n} more to start" in host confirm bar, Start off; `startGame` `NOT_PLAYABLE` copy. Header "Lobby", subtitle "Room {code} · works 72 h", icons My seat/Host console, Share button; no band/header slot. Share sheet: room code (72 h), link (no expiry). Host settings once: Score target select ("Automatic ({n})" from `view.target`), Profanity filter checkbox, Pitch switch (native 44 px checkbox, hint, only variant control; no write-in/redraw/vote/spectator toggles), static pack chip (`[data-pack-chip]`: "Family pack"/"Adult pack"/"Unknown pack"). Host sticky confirm region: Start game, "Need {n} more to start", host/lifecycle `SlotStatus`, alert/error; Start disabled <3 players/cached. Host-only `Players` roster: `data-name` rows, You/Host, 44 px Remove, `Remove {name}`; seated player no roster. Seated player: no controls/Start/roster; under Share, read-only `[data-chips]` "Target {n}"/"Filter on/off"/"Pitch on/off" + pack chip, no control/tab stop, then waiting note; lobby spectator Board same. Share/code/links stay; explainer/Copy link deferred. Pack frozen; filter on sends `{profanity: "on", pack: "family"}`. |
-| Writing (`write`) | `you.turn = write` (also late joiners in PLAYING) | `you.writeTarget` (red), `you.cardsLeft` (red), `draft` region, `players[].progress`, `waitingOn` | `saveDraft`, `finishWriting`, `leave`; bookmark `saveCard` | Red-only numbered list (name "Red card n"), no green field/count/prompt or red-count heading; pack supplies green deck. Each non-empty row has a lazy sibling bookmark (lazy `Sheets`, 44 px, `aria-pressed`, native button, label Save/Saved: {text}); empty/whitespace rows have none, pressing never edits the draft or Finish gating, and edits update the control. Header "Write your cards", subtitle "Still to go: N red" (`you.cardsLeft`), Saved/Saving.../Not saved chip (`role="status"`, `data-save`). Static primer above list: "How a round works" 3-step `<ol>` (judge flips green adjective; others play fitting red noun; judge picks winner), 3 green→red examples, note "Examples only. Your round's green cards come from the game."; followed by the two muted explainer lines and the "No cards yet. Add one below." empty note only while no card is written. All four ride lazy `Sheets` as `WriteIntro` (copy in `i18n/lazyCopy.ts`), read no view field/control, absent in a game created without a card pack. Target `you.writeTarget.red`; gameplay.md unchanged. Per-row counter only on focus or >=70/80 code points (astral safe, no `maxLength`); not live region. Bookmark errors are `role="alert"` lazy copy; state follows the shared lazy `saves/{uid}` listener (no optimistic flip; a pending save makes only that control inert with `aria-disabled`, ignores repeat activation and keeps keyboard focus). A game created without a card pack (`writeTarget.green > 0`): title only, "This game predates the card pack and can't be finished here. The host must end it.", no editor.Sticky confirm region: error alert, full-draft prompt, Finish; "Still to go" is subtitle. Full draft while writing: prompt above Finish (only clean/no save in flight) says saving does not finish, names Finish writing. Late joiner banner: "You joined a game in progress. Write your cards, then you'll be dealt in next round". With `pause`: tinted banner (bold reason, late-writer lines, what happens next) below it, no Share invite. Band alone in header: HUD "Round {n}" only when round exists (empty before round 1 in WRITING; live for late joiner in PLAYING), "First to {target}", "You {score} of {target}"; sr-only "You 0 of {target}" + "· Round {n}" exactly when `round !== null`. Table: writing seats "Writing n of 10" + meter (`players[].progress` red counts; own seat too, never local draft), finished seat "Finished writing"; primer above red list. |
-| Ready (`ready`) | after `finishWriting`, or late joiner waiting | `players[].cardsLeft`, `players[].progress` (red counts only), `phase`, `pause` | `leave` | Header "You're ready", no subtitle. "Still to write": only seats with non-null `players[].cardsLeft` ("Name: 6 red to go" on rev-5 doc without `progress`), red-only ("Name: 4 of 10 red"); in PLAYING submitters/judge in `waitingOn` excluded; no writer: "Everyone else is ready.". WRITING "Waiting for others to finish"; PLAYING "You're in. You'll be dealt in at the next round". With `pause`: tinted banner with bold reason and watcher's resume line ("…everyone has finished writing", never "You can keep writing"), no Share invite. Band alone in header: round slot empty when `round === null`, "Round {n}" for late joiner's Ready in PLAYING; accessible "You 0 of {target}" + "· Round {n}" exactly when round exists. Table: viewer's seat "Finished writing" no meter; other writers keep counts/meters. |
-| Hand (`hand`) | `you.turn = submit` | `round.green`, `round.number`, `round.judgeId`, `you.hand`, `settings.variants`, `you.powerUsage` | `confirmSubmission` (`pitch?`: pitch field in dock above Play bar, only when `settings.variants.pitch` on, sent only when non-blank); bookmark `saveCard`; `writeIn`/`redraw`: not built (M8) | Hand is 7 cards; skeleton of 7 slots; `NOT_IN_HAND` (clears selection), `STALE`, `PAUSED`, `ALREADY_SUBMITTED` copy. Each card has a non-empty-text bookmark as a sibling outside its radio inside the card cell (`data-hand-cell`), reserving space inside the card footprint (`!pr-12`, leaving 84 px text and `fitFontPx` k=140) and keeping roving radios/selection/confirm unchanged; the radio group stays one roving Tab stop while each bookmark is a separate native Tab stop (Space/Enter activates only it), never selects or sends `confirmSubmission`. Header "Round {n}", subtitle "{judge} is judging" (`round.judgeId`; judge line in screen). Above green line: band alone in header from `players[]` (`name`, `score`, `joinOrder`), `target`, `resolved`, `round.number`. |
-| Submitted (`submitted`) | `you.turn = submitted` (non-last submitter; last closes round in same command and sees `judgingWait`) | `you.yourSubmission`, `round.green` | none (read-only) | One note callout: "You played: “{text}” with a pitch. The judge sees plays in a shuffled order, with no names." (pitch clause omitted when no pitch), keeping `You played:` prefix; no count, hint or list. Felt draws every submitted play, including own, as identical back, so callout is only play cue; who has played is on seats. Header "Round {n}", subtitle "{judge} is judging"; band alone in header. |
+| Home | `/` | none | `joinGame`, `lobbyInfo` (optional), `listGamesByHost`, `hostProfile` | Pixel start-screen (9.1): join form, "Paste a link", "Your games", "Host a game" (only these when no games). |
+| Past games | `/games` | none | `listGamesByHost` (signed in only) | Pixel start-screen (9.1); `GamesSwitch` shows both entries (Past games `/games`, Live `/`; 44 px, no count), loading included. |
+| Join (invite) | `/g/:id`, no session | none (`lobbyInfo` only) | `joinGame`, `lobbyInfo` | Name field + 24-code-point counter; `NAME_TAKEN`, `ROOM_FULL`, `CONTENT_REJECTED`, `WRONG_PHASE` inline; code and name sent together (LLD 5 §7.3). |
+| Host sign-in / create | `/host` | none | email link, `hostProfile`, `listGamesByHost`, `createGame` | Sent-state + resend cooldown; paste-link path; create form (`hostName`, target, profanity filter, pack per 7.4). |
+| Lobby (`lobby`) | `you.turn = lobby` | `players[]` (`name`, `status`, `isHost`), `target`, `targetFrozen`, `settings`, `you.roomCode` | host: `startGame`, `updateSettings` (target, profanity filter, Pitch switch in LOBBY), `removePlayer` (confirm) | <3 players: "Need {n} more to start" in host confirm bar, Start off; `startGame` `NOT_PLAYABLE` copy. |
+| Writing (`write`) | `you.turn = write` (also late joiners in PLAYING) | `you.writeTarget` (red), `you.cardsLeft` (red), `draft` region, `players[].progress`, `waitingOn` | `saveDraft`, `finishWriting`, `leave`; bookmark `saveCard` | Red-only numbered list (name "Red card n"), no green field/count/prompt or red-count heading; pack supplies green deck. |
+| Ready (`ready`) | after `finishWriting`, or late joiner waiting | `players[].cardsLeft`, `players[].progress` (red counts only), `phase`, `pause` | `leave` | Header "You're ready", no subtitle. |
+| Hand (`hand`) | `you.turn = submit` | `round.green`, `round.number`, `round.judgeId`, `you.hand`, `settings.variants`, `you.powerUsage` | `confirmSubmission` (`pitch?`: pitch field in dock above Play bar, only when `settings.variants.pitch` on, sent only when non-blank); bookmark `saveCard`; `writeIn`/`redraw`: not built (M8) | Hand is 7 cards; skeleton of 7 slots; `NOT_IN_HAND` (clears selection), `STALE`, `PAUSED`, `ALREADY_SUBMITTED` copy. |
+| Submitted (`submitted`) | `you.turn = submitted` (non-last submitter; last closes round in same command and sees `judgingWait`) | `you.yourSubmission`, `round.green` | none (read-only) | One note callout: "You played: “{text}” with a pitch. The judge sees plays in a shuffled order, with no names." (pitch clause omitted when no pitch), keeping `You played:` prefix |
 | Judge waiting (`judgeWait`) | judge, SUBMITTING | `round.green`, `round.judgeId` | none (host's `closeSubmissions` in console) | Header "Round {n}", subtitle "You are judging"; judge line, green line, band alone in header; no progress (Judge badge and played marks on seats) |
 | Judging, judge (`judgeReveal`) | `you.turn = judge` | `round.reveal[]` (`submissionId`, `text`, `pitch`), `round.green`, `round.submittedBy` | `pickWinner`; host `passJudging` | Cards in `reveal` order; selection survives refresh; `STALE`, `NOT_FOUND` copy; header "Round {n}", subtitle "You are judging"; band alone in header |
 | Judging, non-judge (`judgingWait`) | `you.turn = judge_wait` | same `reveal[]` read-only, own card tagged "Yours" from `you.yourSubmission.cardId` | none | Reveal and cards-in group name only: no "Waiting on {name} to pick a winner" (judge is seat with Judge badge). Header "Round {n}", subtitle "{judge} is picking"; band alone in header |
-| Round result (toast only) | `resolved` advanced | `rounds/{resolved}`: `green`, `winnerId`, `winnerCardId`, `plays[]` (with owners), `absent`; names from `players[]` | `castVote` (not built, M8); bookmark `saveCard` | Fixed bottom slot, screen does not move; skeleton until doc arrives; winner line always, rest behind one native disclosure; redacted text "[card removed]". Played cards only carry bookmarks: winner line and each "Also played" row with non-null text; none for `[card removed]`, spectator or unseated host (seated host included). Over has no toast/inline panel: result is table scene's `ResultScene` |
+| Round result (toast only) | `resolved` advanced | `rounds/{resolved}`: `green`, `winnerId`, `winnerCardId`, `plays[]` (with owners), `absent`; names from `players[]` | `castVote` (not built, M8); bookmark `saveCard` | Fixed bottom slot, screen does not move; skeleton until doc arrives; winner line always, rest behind one native disclosure; redacted text "[card removed]". |
 | Sit out (`sitOut`) | `you.turn = sit_out` | `round.green`, `round.judgeId` | none | "You're sitting this round out and will be dealt in next round"; header "Round {n}", subtitle "{judge} is judging"; band alone in header |
-| Paused (`paused`) | `you.turn = paused`, `paused` | same as underlying phase, `players[]`, `pause` | `leave`; host `endGame` on host console | Header "Round {n}" (or "Game paused" with no round), subtitle "Game paused", then tinted pause banner from `pause`: `aria-hidden` pause glyph and bold first reason — "Waiting for 1 more player" / "Waiting for {n} more players" (separate keys), or "Waiting for Sam to finish writing" when seats with status `writing` cover `needed` (otherwise one "{name} is still writing" line each after the count) — then "The game picks up again once enough players have joined and finished writing. The host can also end it.". Beyond resume line, only if count line applies (not `onlyYou`/`covered`), "Share invite" opens lazy share sheet; header has no Share. Host gets link "End the game from the host console" to `/g/:id/host` (link, not button; bar icon same route). `round.judgeId` may be `null`; band alone in header. |
-| Over (`over`) | FINISHED / ENDED | `winnerId`, `players[].score`, `resolved`, `phase`, `awards`, `rounds/{resolved}` | `castVote` (not built, M8); host `endGame`/`deleteGame` | ENDED: "The host ended this game" in screen and scene. Header "Final results", subtitle "Finished"/"Ended"; keeps 44 px Home icon link to `/` beside History (accessible name "Home", both FINISHED/ENDED), People's Choice and `[data-podium]` awards; header is band alone. `ResultScene` and Over main share one centred `max-w-xl` column. Winner line (`over.winner`) or ended note, `aria-hidden` 2-1-3 podium (gold/silver/bronze 90/66/48 px, 40/34/34 avatars, names, scores), accessible ranked "Final standings" `<ol>` of all players ("#n", name, "(you)", score, proportional bar, "{n} rounds played") and, on FINISHED only, `Winning card · round {n}` panel with mini green→red cards and owner (`over.winningOwner`) from `rounds/{resolved}` are `ResultScene`. No inline result/Dismiss/second Winner line; ENDED has no winner line/winning-card block. |
-| Board (spectator, unseated host after lobby) | `audience` spectator, or host outside LOBBY | `LiveViewBase` only | spectator `castVote` (if `vote`; not built, M8) | Header "Spectating", subtitle "{judge} is judging" when round exists, or "Game paused" when paused (no My seat for spectator/seatless host; Host console for host); no hand. In LOBBY: read-only chip row ("Target {n}", "Filter on/off", "Pitch on/off", pack) + waiting line `lobby.waiting` as plain text (accessible copy for decorative felt; no room code), no band/header slot. Later phases: no chips/pack. Disabled spectating: "Spectating isn't available". Paused: tinted pause banner, no Share invite; WRITING pause gets seat-neutral resume line, never "keep writing". Outside LOBBY band has no seat: HUD "First to {target}" + "Watching", "Round {n}" if `round !== null`; sr-only "First to {target} points · Round {n}" (no round when null). Band alone (plates carry scores). |
+| Paused (`paused`) | `you.turn = paused`, `paused` | same as underlying phase, `players[]`, `pause` | `leave`; host `endGame` on host console | Header "Round {n}" (or "Game paused" with no round), subtitle "Game paused", then tinted pause banner from `pause` |
+| Over (`over`) | FINISHED / ENDED | `winnerId`, `players[].score`, `resolved`, `phase`, `awards`, `rounds/{resolved}` | `castVote` (not built, M8); host `endGame`/`deleteGame` | ENDED: "The host ended this game" in screen and scene. |
+| Board (spectator, unseated host after lobby) | `audience` spectator, or host outside LOBBY | `LiveViewBase` only | spectator `castVote` (if `vote`; not built, M8) | Header "Spectating", subtitle "{judge} is judging" when round exists, or "Game paused" when paused (no My seat for spectator/seatless host; Host console for host); no hand. |
 | History | `/g/:id/history` | round docs, `players[]`, `awards`, `you.myVotes` | `castVote` (not built, M8) | Empty: "No rounds yet"; own card has no vote button (server also rejects `own_card`) |
 | Host console | `/g/:id/host` | `host` (`roomCode`, `playability`, `writeCountsOverride`), `players[]`, `round`, `settings`, `phase` | `updateSettings`, `removePlayer`, `removeCard`, `closeSubmissions`, `passJudging`, `endGame`; `reissueRejoinLink`, `deleteGame` | See 7.5; "Back to the game" link to `/g/:id` under heading is first tab stop |
 | Departed | `DepartedView` | `reason` | none (Watch unowned) | "You left" / "The host removed you" / "This game has ended for you" (unknown reason reads as ended); Home only. Watch and Join remain unowned |
 | Gone | own view doc missing from server | none | none | "This game was deleted"; registry entry removed; `clearGameLocal` and cache clear run (WC15); no share or Me link |
-| Me | `/g/:id/me` | own `players[]` name, own link from IDB, own saves count (seat only) | `leave`; `registerPush`, `unregisterPush` (not built, M7) | Seat: copy personal link (or "ask the host to reissue" when none stored), Leave (confirm). Copy uses shared control: "Copied" then back, or "Couldn't copy" until next attempt; link never shown. Seat leave confirm appends "Cards you saved haven't been kept yet. Leaving gives them up." only when the shared lazy saves doc is loaded non-empty; loading/empty do not warn. Host: no personal link, note to sign in, Leave confirms they cannot sit down again (conflict 9), never the saved-cards warning (seated host keeps host-uid saves); host with no seat has no Leave. Leave sends command; WC15 cleanup on tombstone (§6.1). Seated player also sees band (HUD "Round {n}" if round exists, "First to {target}", "You {score} of {target}"; accessible "You {score} of {target}") from `players[]`/`target`, no list. |
+| Me | `/g/:id/me` | own `players[]` name, own link from IDB, own saves count (seat only) | `leave`; `registerPush`, `unregisterPush` (not built, M7) | Seat: copy personal link (or "ask the host to reissue" when none stored), Leave (confirm). Copy uses shared control: "Copied" then back, or "Couldn't copy" until next attempt; link never shown. |
 | Blocked / Update | `CLIENT_OUTDATED`, unknown schema, App Check probe | none | none | Full-screen with Reload / Retry |
+
+**Home**
+
+- "Your games": unfinished hosted rows (`phase` not `FINISHED`/`ENDED`) + remembered records without `finalPhase` (departed/gone unclassified).
+- `GamesSwitch` (`<nav aria-label="Games">`, 44 px, no count) appears once a finished game is known, showing Live (`/`) and Past games (`/games`); pre-`finalPhase` seat stays until opened once.
+- List skeleton; `RATE_LIMITED` countdown; uniform not-found copy.
+
+**Past games**
+
+- Rows: remembered `finalPhase` records + hosted `FINISHED`/`ENDED` rows, once each (host wins unless registry holds seat, keeping "Playing as {name}"), newest by `createdAt` (hosted) / `lastOpenedAt` (remembered; not end date).
+- Row: label, short date, `/g/:id` link (History one tap further); no winner/standing/count for remembered-only.
+- Signed out: remembered only.
+- Signed in: first page; "Show more" follows `next`; `CLIENT_OUTDATED` sends to outdated block; other failure: list error with Retry, never empty.
+- Unreadable storage = empty.
+- Empty: "No finished games." + home link.
+- No other player's name/secret/card.
+
+**Join (invite)**
+
+- `lobbyInfo` is optional, only a hint whether the invite is still joinable.
+- Response naming a held game asks "Switch to this link?" before replacing seat/host session (§2.4), replacing screen content; Home keeps one `main`/heading.
+- Transient failures retry `idempotencyKey` from `dc.join.pending` (§6.1), recovering committed join after code expiry too; replay `NOT_FOUND` (seat signed in elsewhere) drops key, shows not-found copy + personal-link pointer.
+- Default `JoinForm` presentation (Home pixel); no "Watch" yet.
+
+**Host sign-in / create**
+
+- Rate limit shows `retryAfterMs`; `invalid-argument` not retryable; host callables raise outdated block (§8.5).
+- Show more ignores taps while loading.
+- Pixel start-screen both states (9.1).
+- Signed in: h1 "Your games", "Create a game" first, then unfinished hosted rows only
+- "Show more" follows `next` even if no unfinished rows
+- "No games yet." only when no loaded page has unfinished rows and `next` null
+- 44 px "Past games" link to `/games` (no count) appears once a loaded page includes FINISHED/ENDED
+- finished hosted games live only on `/games`.
+- No sign-out yet.
+
+**Lobby (`lobby`)**
+
+- Header "Lobby", subtitle "Room {code} · works 72 h", icons My seat/Host console, Share button; no band/header slot.
+- Share sheet: room code (72 h), link (no expiry).
+- Host settings once: Score target select ("Automatic ({n})" from `view.target`), Profanity filter checkbox, Pitch switch (native 44 px checkbox, hint, only variant control; no write-in/redraw/vote/spectator toggles), static pack chip (`[data-pack-chip]`: "Family pack"/"Adult pack"/"Unknown pack").
+- Host sticky confirm region: Start game, "Need {n} more to start", host/lifecycle `SlotStatus`, alert/error; Start disabled <3 players/cached.
+- Host-only `Players` roster: `data-name` rows, You/Host, 44 px Remove, `Remove {name}`; seated player no roster.
+- Seated player: no controls/Start/roster; under Share, read-only `[data-chips]` "Target {n}"/"Filter on/off"/"Pitch on/off" + pack chip, no control/tab stop, then waiting note; lobby spectator Board same.
+- Share/code/links stay; explainer/Copy link deferred.
+- Pack frozen; filter on sends `{profanity: "on", pack: "family"}`.
+
+**Writing (`write`)**
+
+- Each non-empty row has a lazy sibling bookmark (lazy `Sheets`, 44 px, `aria-pressed`, native button, label Save/Saved: {text}); empty/whitespace rows have none, pressing never edits the draft or Finish gating, and edits update the control.
+- Header "Write your cards", subtitle "Still to go: N red" (`you.cardsLeft`), Saved/Saving.../Not saved chip (`role="status"`, `data-save`).
+- Static primer above list: "How a round works" 3-step `<ol>` (judge flips green adjective; others play fitting red noun; judge picks winner), 3 green→red examples, note "Examples only. Your round's green cards come from the game."; followed by the two muted explainer lines and the "No cards yet. Add one below." empty note only while no card is written.
+- All four ride lazy `Sheets` as `WriteIntro` (copy in `i18n/lazyCopy.ts`), read no view field/control, absent in a game created without a card pack.
+- Target `you.writeTarget.red`; gameplay.md unchanged.
+- Per-row counter only on focus or >=70/80 code points (astral safe, no `maxLength`); not live region.
+- Bookmark errors are `role="alert"` lazy copy; state follows the shared lazy `saves/{uid}` listener (no optimistic flip; a pending save makes only that control inert with `aria-disabled`, ignores repeat activation and keeps keyboard focus).
+- A game created without a card pack (`writeTarget.green > 0`): title only, "This game predates the card pack and can't be finished here. The host must end it.", no editor.
+- Sticky confirm region: error alert, full-draft prompt, Finish; "Still to go" is subtitle.
+- Full draft while writing: prompt above Finish (only clean/no save in flight) says saving does not finish, names Finish writing.
+- Late joiner banner: "You joined a game in progress. Write your cards, then you'll be dealt in next round" (`lobbyInfo` carries no phase, ID14, so this shows only after joining).
+- With `pause`: tinted banner (bold reason, late-writer lines, what happens next) below it, no Share invite.
+- Band alone in header: HUD "Round {n}" only when round exists (empty before round 1 in WRITING; live for late joiner in PLAYING), "First to {target}", "You {score} of {target}"; sr-only "You 0 of {target}" + "· Round {n}" exactly when `round !== null`.
+- Table: writing seats "Writing n of 10" + meter (`players[].progress` red counts; own seat too, never local draft), finished seat "Finished writing"; primer above red list.
+
+**Ready (`ready`)**
+
+- "Still to write": only seats with non-null `players[].cardsLeft` ("Name: 6 red to go" on rev-5 doc without `progress`), red-only ("Name: 4 of 10 red"); in PLAYING submitters/judge in `waitingOn` excluded; no writer: "Everyone else is ready.".
+- WRITING "Waiting for others to finish"; PLAYING "You're in. You'll be dealt in at the next round".
+- With `pause`: tinted banner with bold reason and watcher's resume line ("…everyone has finished writing", never "You can keep writing"), no Share invite.
+- Band alone in header: round slot empty when `round === null`, "Round {n}" for late joiner's Ready in PLAYING; accessible "You 0 of {target}" + "· Round {n}" exactly when round exists.
+- Table: viewer's seat "Finished writing" no meter; other writers keep counts/meters.
+
+**Hand (`hand`)**
+
+- Each card has a non-empty-text bookmark as a sibling outside its radio inside the card cell (`data-hand-cell`), reserving space inside the card footprint (`!pr-12`, leaving 84 px text and `fitFontPx` k=140) and keeping roving radios/selection/confirm unchanged
+- the radio group stays one roving Tab stop while each bookmark is a separate native Tab stop (Space/Enter activates only it), never selects or sends `confirmSubmission`.
+- Header "Round {n}", subtitle "{judge} is judging" (`round.judgeId`; judge line in screen).
+- Above green line: band alone in header from `players[]` (`name`, `score`, `joinOrder`), `target`, `resolved`, `round.number`.
+
+**Submitted (`submitted`)**
+
+- no count, hint or list.
+- Felt draws every submitted play, including own, as identical back, so callout is only play cue; who has played is on seats.
+- Header "Round {n}", subtitle "{judge} is judging"; band alone in header.
+
+**Round result (toast only)**
+
+- Played cards only carry bookmarks: winner line and each "Also played" row with non-null text; none for `[card removed]`, spectator or unseated host (seated host included).
+- Over has no toast/inline panel: result is table scene's `ResultScene`
+
+**Paused (`paused`)**
+
+- `aria-hidden` pause glyph and bold first reason — "Waiting for 1 more player" / "Waiting for {n} more players" (separate keys), or "Waiting for Sam to finish writing" when seats with status `writing` cover `needed` (otherwise one "{name} is still writing" line each after the count) — then "The game picks up again once enough players have joined and finished writing. The host can also end it.".
+- Beyond resume line, only if count line applies (not `onlyYou`/`covered`), "Share invite" opens lazy share sheet; header has no Share.
+- Host gets link "End the game from the host console" to `/g/:id/host` (link, not button; bar icon same route).
+- `round.judgeId` may be `null`; band alone in header.
+
+**Over (`over`)**
+
+- Header "Final results", subtitle "Finished"/"Ended"; keeps 44 px Home icon link to `/` beside History (accessible name "Home", both FINISHED/ENDED), People's Choice and `[data-podium]` awards; header is band alone.
+- `ResultScene` and Over main share one centred `max-w-xl` column.
+- Winner line (`over.winner`) or ended note, `aria-hidden` 2-1-3 podium (gold/silver/bronze 90/66/48 px, 40/34/34 avatars, names, scores), accessible ranked "Final standings" `<ol>` of all players ("#n", name, "(you)", score, proportional bar, "{n} rounds played") and, on FINISHED only, `Winning card · round {n}` panel with mini green→red cards and owner (`over.winningOwner`) from `rounds/{resolved}` are `ResultScene`.
+- No inline result/Dismiss/second Winner line; ENDED has no winner line/winning-card block.
+
+**Board (spectator, unseated host after lobby)**
+
+- In LOBBY: read-only chip row ("Target {n}", "Filter on/off", "Pitch on/off", pack) + waiting line `lobby.waiting` as plain text (accessible copy for decorative felt; no room code), no band/header slot.
+- Later phases: no chips/pack.
+- Disabled spectating: "Spectating isn't available".
+- Paused: tinted pause banner, no Share invite; WRITING pause gets seat-neutral resume line, never "keep writing".
+- Outside LOBBY band has no seat: HUD "First to {target}" + "Watching", "Round {n}" if `round !== null`; sr-only "First to {target} points · Round {n}" (no round when null).
+- Band alone (plates carry scores).
+
+**Me**
+
+- Seat leave confirm appends "Cards you saved haven't been kept yet. Leaving gives them up." only when the shared lazy saves doc is loaded non-empty; loading/empty do not warn.
+- Host: no personal link, note to sign in, Leave confirms they cannot sit down again (conflict 9), never the saved-cards warning (seated host keeps host-uid saves); host with no seat has no Leave.
+- Leave sends command; WC15 cleanup on tombstone (§6.1).
+- Seated player also sees band (HUD "Round {n}" if round exists, "First to {target}", "You {score} of {target}"; accessible "You {score} of {target}") from `players[]`/`target`, no list.
 
 **Table or page.** `SCREEN_MAP` maps 14 `ScreenKey`s: eleven `table`, `board` `board-if-view`, `departed`/`unknown` `page`. Ten full-screen routes have no table: Home, Past games, Join, Host sign-in/create, Host console, History, Me, Departed, Gone, Blocked/Update (last three routes lazy). Sitting-out seat reads "Dealt in next round"; disabled spectator doc (`view` null) shows "Spectating isn't available" on Board only.
 
@@ -791,7 +928,7 @@ Spectators: [on]  may vote [on]
 - **Spectators-off copy.** "Spectators: off. People can't watch live, but finished rounds stay readable to anyone who has the game link." Resolved rounds stay readable to anyone with game id. The copy is not built (M8).
 - **Settings in LOBBY.** `updateSettings.patch` sends complete `variants` (sending `spectators` is not built, M8); pack chosen only at create, frozen at start. Host lobby: static `[data-pack-chip]` after Pitch switch; seated lobby/Board read-only chip row; console "Content pack: …". Filter on sends `{profanity: "on", pack: "family"}` one patch; Pitch switch sends `{variants: {...current, pitch}}` only. After lobby only `profanity` editable (`targetFrozen`; `WRONG_PHASE` uses §9.4 copy); Board shows no chips/pack line.
 - **Create game.** Host name + optional target/filter/pack; one idempotency key; success goes to `/g/{gameId}` and opens share sheet (room code, link, `navigator.share` if available). `createGame` always sends `settings.pack` (`family` default); host seat is normal `player` (`you.turn = lobby`).
-- **Removed, left, late joiner, spectator** follow `DepartedView` and §§3.2, 7.2; host who left seat in LOBBY keeps lobby/host controls without seat, "You" marker or Me link; after lobby sees Board + console, no "sit down" button (conflict 9).
+- **Removed, left, late joiner, spectator** follow `DepartedView` and §§3.2, 7.2; host who left seat in LOBBY keeps lobby/host controls without seat, "You" marker or Me link; after lobby sees Board + console, no "sit down" button (conflict 9). A host `takeSeat` command would change that.
 
 **Pack picker.** Create form only: named `radiogroup` "Content pack", native radios 44 px rows; Family default, Adult only while filter off. Filter on with Adult selected resets to Family, disables Adult, shows "The adult pack needs the profanity filter off."; reason + help line "The pack supplies the green cards; you write the red ones. The pack is fixed when the game starts." are `aria-describedby`. Wire `createGame.settings.pack` → `view.settings.pack`, sent at create, frozen at play. Chip labels/console line are typed copy keys (`i18n/lazyCopy.ts`, §10.1). Filter gates offer/dealt pack, not cards; server does not reject `adult` + `profanity: "on"`. Writing red-only, no green tab/field, muted examples red-only; a green write target (a game created without a card pack) is unsupported, host ends it.
 
@@ -829,7 +966,7 @@ function status(): NotifStatus {
 ```
 
 - **When to ask.** Never on load or non-gesture. In-app card ("Get a ping when it's your turn, including when it's time to write your cards", Turn on / Not now) precedes the browser prompt: after join/create on Lobby or Writing; once more on first `submitted`/`ready`; on Writing for undecided late joiners. "Not now" suppresses 14 days (`dc/meta`); header bell always available.
-- **Registration.** On `granted`, `getToken(messaging, { vapidKey: VITE_FCM_VAPID_KEY, serviceWorkerRegistration })` (our `/sw.js`), then `registerPush({v, gameId, fcmToken, deviceId})` **only** if token differs from last registered hash or 7 days since last registration (`push_uid`: 20/hour, LLD 6 section 2.3). Once per game/seat; `messaging` initialized once on default app (token per browser, call per seat), under `navigator.locks`.
+- **Registration.** On `granted`, `getToken(messaging, { vapidKey: VITE_FCM_VAPID_KEY, serviceWorkerRegistration })` (our `/sw.js`), then `registerPush({v, gameId, fcmToken, deviceId})` **only** if token differs from last registered hash or 7 days since last registration (`push_uid`: 20/hour, LLD 6 section 2.3). Once per game/seat; `messaging` initialized once on default app (token per browser, call per seat), under `navigator.locks`. Registration is per `(uid, gameId)` (LLD 6), so many games mean one each; `push_uid` is per uid, which avoids collisions between them.
 - **Off.** Turning off calls `unregisterPush` per game and sets `notif.off.{gameId}`; `denied` on open also calls `unregisterPush`. Reissue/removal needs nothing client-side (LLD 6 2.4).
 - **iOS flow (16.4+).** 4-step sheet from chip when `ios_needs_install`: (1) **Copy your personal link** (Safari storage is separate, so install starts with no session), (2) Share, Add to Home Screen, (3) open from Home Screen, **paste the link** on Home ("Paste a link"), (4) tap "Turn on notifications". Before step 1 rechecks `status`; below iOS 16.4 says push unavailable and game still shows "your turn" on open. Safari seeding installed start URL is unverified (conflict 4).
 - **Android and desktop.** Capture `beforeinstallprompt` into `uiStore`; "Install app" calls `prompt()`. Installing is optional for push.
@@ -840,7 +977,14 @@ function status(): NotifStatus {
 |---|---|
 | `registered` | Bell chip filled |
 | `permission_default`, `permission_denied`, `unsupported`, `ios_needs_install`, `registration_failed` | Persistent, dismissible-per-session banner on Lobby, Writing and Hand with the specific fix (per-platform re-enable text for `denied`) |
-| any | **Your-turn indicators that need no push (C4):** in-page banner on open and every transition into a waited-on state when `view.waitingOn` includes `you.playerId` ("It's your turn: pick a red card" / "Time to judge" / "Time to write your cards" / "The game is back on. It's your turn" after a resume); phase-independent, covering WRITING (turn `write`, unfinished), SUBMITTING, JUDGING and resume-after-pause; document title `(1) Your turn - Deep Cuts` (generic, no card content) and favicon dot; `navigator.setAppBadge(1)` when waited on and visible, cleared when acted on; `aria-live="polite"` announcement |
+| any | **Your-turn indicators that need no push (C4):** in-page banner on open and every transition into a waited-on state when `view.waitingOn` includes `you.playerId` ("It's your turn: pick a red card" / "Time to judge" / "Time to write your cards" / "The game is back on. It's your turn" after a resume) |
+
+**any**
+
+- phase-independent, covering WRITING (turn `write`, unfinished), SUBMITTING, JUDGING and resume-after-pause
+- document title `(1) Your turn - Deep Cuts` (generic, no card content) and favicon dot
+- `navigator.setAppBadge(1)` when waited on and visible, cleared when acted on
+- `aria-live="polite"` announcement
 
 - **Phase coverage (U1).** LLD 2 4.4 maps unfinished WRITING writers to `you.turn = write` and resumed games to the underlying turn (no new `YouTurn`); banner/title/badge key on `waitingOn` alone. Pushes follow LLD 6 triggers (writing started, new round, all submitted, new judge, resume, result, game over, host-ended `game_ended`; result/game-end also reach late joiners writing, K-D); screen copy generic, no card text/names. Client renders no notification copy: worker shows server `title`/`body` (LLD 6 `COPY`, "The host ended the game." for `game_ended`); unknown `v` gets generic fallback.
 - **Badge from the worker.** On a displayed push, worker records `{gameId, kind, at, seen:false}` and calls `setAppBadge(unseenGames)`; page marks receipts `seen` once a **server-confirmed** view applies and clears the badge when none remain.
@@ -900,20 +1044,45 @@ Hand-rolled in `sw/register.ts` and `app/version.ts` (no `virtual:pwa-register`,
 | Surface/text (light) | bg `#FAFAF7`, text `#1A1A1A` (about 16:1), muted `#5C5C57` (about 6:1) | |
 | Surface/text (dark) | bg `#121212`, text `#F2F2EE` (about 16:1), muted `#B4B4AE` | Cards keep the same fills in dark mode |
 | Seat surface | `--color-seat` `#FFFFFF` light / `#1E1E1E` dark | Text ≥4.5:1; avatar backgrounds ≥3:1 |
-| Felt | `--color-felt` `#2F6B4A` / `#235238`, edge `--color-felt-edge` `#143626` / `#0B2016`, stripe `--color-felt-stripe` `#357552` / `#2A5C40`, rim `--color-felt-rim` `#8A5A2B` / `#5C3D1E`, outline `--color-felt-outline` `#3B2712` / `#000000` (light / dark) | Decorative, `aria-hidden`, no text; one `[data-felt-surface]` rule paints 6 px diagonal stripes (`repeating-linear-gradient` `background-image`), box-shadow rim/outline and fixed `rgba(0,0,0,.22)` shadow; CSS only; undimmed wrapper for green card, pool shapes and centre label (7.1a); dark edge is 1.10:1 vs `bg`, owner may want stronger (no open issue) |
+| Felt | `--color-felt` `#2F6B4A` / `#235238`, edge `--color-felt-edge` `#143626` / `#0B2016`, stripe `--color-felt-stripe` `#357552` / `#2A5C40`, rim `--color-felt-rim` `#8A5A2B` / `#5C3D1E`, outline `--color-felt-outline` `#3B2712` / `#000000` (light / dark) | Decorative, `aria-hidden`, no text |
 | Card edge | `--color-card-edge` `#1A1A1A` light / `#050505` dark | Felt green card 3 px inset frame + 400 ms green-flip edge; start screens 3 px ink borders, hard shadows (`shadow-[0_3px_0_var(--color-card-edge)]`), gold current-tab text; dark pixel edge = `--pix`, distinct from card green/felt; red cards unchanged |
 | Focus ring | 3 px, `#2457D6` light / `#8AB4FF` dark, offset 2 px | at least 3:1 against adjacent colors |
-| Avatar ring (both densities) | viewer `--color-ring-v` `#000000` light / `#FFFFFF` dark; judge `--color-ring-j` `#110033` / `#FFCC66` | 2 px border on animated avatar (`[data-avatar]`), 40/32 px sizes, moves with sprite, no geometry; ordinary uses `--color-tile-frame`. ≥3:1 vs `felt`/`felt-stripe`/`tile`/`seat`: viewer 3.32/3.82/18.61/21.00 light, 8.99/7.77/17.26/16.67 dark; judge 3.10/3.56/17.36/19.60 light, 6.03/5.21/11.57/11.18 dark |
+| Avatar ring (both densities) | viewer `--color-ring-v` `#000000` light / `#FFFFFF` dark; judge `--color-ring-j` `#110033` / `#FFCC66` | 2 px border on animated avatar (`[data-avatar]`), 40/32 px sizes, moves with sprite, no geometry |
 | Viewer plate | `--color-seat-you` `#F5C26B` light gold / `#8A5514` dark deep amber; text `--color-fg` | Full seat plate and compact rows use scheme-aware tint with `text-fg`; `fg` on `seat-you` 4.5:1 both schemes (10.62/5.52); non-viewers keep `--color-seat` with muted score |
 | Played marker | `--color-ring-v` on `[data-outline]`; visible ✓ in caption/glyph (`--color-fg` on seat) | Reuses viewer ring on its own tile layer plus visible ✓; no green/played-only ring token. `ring-v` 3:1 on seat/tile/felt/stripe; paused 50% composite over seat 3:1 (3.95/5.15 light/dark) |
 | Standings HUD band | background `--color-tile` `#F5F1E6` light / `#1B1B18` dark; text `--color-fg`, labels `--color-muted`, own score `--color-hud-score` `#1B6B3A` light / `#8FD3A7` dark | Tinted `[data-standings]`; text, labels and score accent 4.5:1 on tile both schemes; scheme-aware score token keeps dark accent lighter |
 | Pause banner | background `--color-tile`, border `--color-muted`, text `--color-fg`, decorative pause glyph `--color-danger` | Tinted `[data-pause-banner]` on Paused, Write, Ready, Board; text 4.5:1 on `tile`, glyph 3:1 both schemes; no new token |
 | Settings chips | background `--color-tile`, text `--color-fg` | Static `[data-chips]` spans on seated Lobby and lobby spectator Board, and host Lobby `[data-pack-chip]`; `fg` on `tile` 4.5:1 both schemes; no new token/CSS |
-| Result gold | `--color-result-gold` `#F5C26B` light / `#F0C060` dark | Felt result card frame, winner highlight and sparkles, and start screens gold current Games tab with `--color-card-edge` text (4.5:1); scheme-aware because dark viewer gold `#8A5514` is 1.45:1 on dark felt. 3:1 vs `felt`/`felt-stripe` both schemes (3.86/3.36 light, 5.32/4.59 dark); avatar matte stays `--color-tile` |
+| Result gold | `--color-result-gold` `#F5C26B` light / `#F0C060` dark | Felt result card frame, winner highlight and sparkles, and start screens gold current Games tab with `--color-card-edge` text (4.5:1) |
 | Sparkle blue | `--color-sparkle-blue` `#2C6E8F` both schemes | Decorative 6 px sparkle pixels on `aria-hidden` motion layer or static result DOM, like felt exempt from 1.4.11; other sparkles reuse `card-red`, `card-green`, `--color-result-gold` |
 | Podium medals | `--color-podium-gold` `#8A6200` light / `#F0C060` dark, `--color-podium-silver` `#59636E` / `#C3C9D1`, `--color-podium-bronze` `#8F4B1F` / `#D9925A`; step text `--color-bg` | Decorative 2-1-3 pixel podium steps (gold 90, silver 66, bronze 48 px, 3 px ink border), scheme-aware, no raw hex: `bg` text 4.5:1 on each medal, each medal 3:1 on `bg`/`tile`; `--color-result-gold` untouched |
 | Offline-ready toast | surface `--color-bg`, text `--color-fg`, border `--color-muted`; `rounded-lg`, `p-3`, `shadow-lg` | Fixed top-centre `[data-offline-note]` (7.1, 8.4); existing toast utilities/tokens, no new CSS token; `fg` on `bg` 4.5:1 light/dark |
-| Pixel start screens | ink `--color-card-edge`, hard shadow `0 3px 0 var(--color-card-edge)`, raised surfaces `--color-seat`, gold current tab `--color-result-gold` with `--color-card-edge` text, monospace uppercase labels at 14 px floor (list rows monospace bold), targets at least 44 px | Lazy-only `ui/pixel.tsx` primitives (`Screen`, `Title`, `Section`, `Field`, `Select`, `Button`, `LinkButton`, `ErrorText`, `Note`, `Panel`, `ListRow`, `ListLink`, `BackLink`, `GamesSwitch`) imported only by lazy `Home`/`PastGames`/`HostHome`; `Panel` separates `ListRow` siblings with 2 px `card-edge` divider; `ui/kit.tsx` untouched; invite uses kit default via `JoinForm`; no new token/raw hex; rare "Switch to this link?" uses kit wrapper |
+| Pixel start screens | ink `--color-card-edge`, hard shadow `0 3px 0 var(--color-card-edge)`, raised surfaces `--color-seat`, gold current tab `--color-result-gold` with `--color-card-edge` text, monospace uppercase labels at 14 px floor (list rows monospace bold), targets at least 44 px | Lazy-only `ui/pixel.tsx` primitives (`Screen`, `Title`, `Section`, `Field`, `Select`, `Button`, `LinkButton`, `ErrorText`, `Note`, `Panel`, `ListRow`, `ListLink`, `BackLink`, `GamesSwitch`) imported only by lazy `Home`/`PastGames`/`HostHome` |
+
+**Felt**
+
+- one `[data-felt-surface]` rule paints 6 px diagonal stripes (`repeating-linear-gradient` `background-image`), box-shadow rim/outline and fixed `rgba(0,0,0,.22)` shadow
+- CSS only
+- undimmed wrapper for green card, pool shapes and centre label (7.1a)
+- dark edge is 1.10:1 vs `bg`, owner may want stronger (no open issue)
+
+**Avatar ring (both densities)**
+
+- ordinary uses `--color-tile-frame`. ≥3:1 vs `felt`/`felt-stripe`/`tile`/`seat`: viewer 3.32/3.82/18.61/21.00 light, 8.99/7.77/17.26/16.67 dark
+- judge 3.10/3.56/17.36/19.60 light, 6.03/5.21/11.57/11.18 dark
+
+**Result gold**
+
+- scheme-aware because dark viewer gold `#8A5514` is 1.45:1 on dark felt. 3:1 vs `felt`/`felt-stripe` both schemes (3.86/3.36 light, 5.32/4.59 dark)
+- avatar matte stays `--color-tile`
+
+**Pixel start screens**
+
+- `Panel` separates `ListRow` siblings with 2 px `card-edge` divider
+- `ui/kit.tsx` untouched
+- invite uses kit default via `JoinForm`
+- no new token/raw hex
+- rare "Switch to this link?" uses kit wrapper
 
 - **Color is never the only signal.** Red/green cards differ by shape, `RED`/`GREEN` chip text and an icon; writing primer mini chips carry visible `GREEN`/`RED` at 14 px plus green arch/red shape on existing tokens. A unit test checks WCAG contrast for every token-table pair (fail below 4.5:1 text, 3:1 UI); Playwright axe covers the rest.
 - **Dark mode.** `prefers-color-scheme` default; `data-theme="light|dark"` on `<html>` overrides (`dc.theme`); `color-scheme` and two `theme-color` metas follow.
@@ -1047,8 +1216,8 @@ Which tests own which claim: [testing.md](../testing.md).
 | Coverage | All `YouTurn`/`audience` values covered; `screenFor` maps every fixture, none `unknown`. |
 | Render per fixture | Every screen renders without error/console output; roles and names present. |
 | Reveal order (E10) | JUDGING: `[data-card]` DOM order equals `round.reveal`; unrelated `players[]` reorder keeps it. |
-| Reveal pitch quote | `Card.test.tsx`: compact text/Yours/role/min-h-11/wrap, no inline pitch slot. `rounds.test.tsx` C2: `<q><em>` outside `[data-card]`, `aria-describedby`, radio name card text/Yours, Pitch off/null no dangling id, order, ids, roving/selection, V8 anonymity; only arbitrary utility emitted `[overflow-wrap:anywhere]`. `e2e/judge-fold` E7: 390x844 140-char quotes beside cards, 320 wrap (axe on the judging screens is owned by `table-a11y`). |
-| Judging reveal compact cards | `Card.test.tsx`: compact `you` flex row, chip `shrink-0 whitespace-nowrap`, text `min-w-0`. `rounds.test.tsx` C2: quoted row `!w-36 shrink-0` (144 px), null/Pitch off `w-full`. `e2e/judge-fold`: 390/320, 4 seats, blank pitch, 80-code-point texts: unquoted fills row, pitched stay 144 px, `Yours` one line (<=32 px tall, wider than tall), 320 wrap (axe on the judging screens is owned by `table-a11y`). |
+| Reveal pitch quote | Tests: `Card.test.tsx`, `rounds.test.tsx`, `e2e/judge-fold`, `table-a11y`. Detail below. |
+| Judging reveal compact cards | Tests: `Card.test.tsx`, `rounds.test.tsx`, `e2e/judge-fold`, `table-a11y`. Detail below. |
 | Anonymity DOM | No element contains a reveal card and any `players[].name`; no owner text in JUDGING/SUBMITTING; title has no card text. |
 | Reducer | `applyViewDoc` monotonic on `(version, viewsRev)` (equal/higher `viewsRev` rebuild, drop lower cached), ignores lower `draftSeq`, flags `schema > VIEW_SCHEMA`, handles `view: null`. |
 | Command result | Accepts `response.view` if `view.version >= current`, ignores lower, never orders by `response.version`, keeps `draftRegion`/`viewsRev`. |
@@ -1061,48 +1230,282 @@ Which tests own which claim: [testing.md](../testing.md).
 | Draft own echo (`[A]->[B]->[C]`) | Save `[A]` in flight, edit `B`, echo `A` (`draftSeq = s`), edit `C`, response `s`: never shows `A`, server draft exactly `[C]`, no echo merge; buffered remote edit keeps both sides. |
 | Pack picker | `HostHome.test.tsx`: Family default in named `radiogroup`; filter on disables Adult with reason and `aria-describedby`; filter off both; Adult→filter on resets Family; `createGame` sends `settings.pack`; 44 px native radios. |
 | Pack read-only | `HostConsole.test.tsx`: one read-only "Content pack: Family"/"Adult" line; filter on sends `{profanity: "on", pack: "family"}`; unknown id "Unknown pack". |
-| Settings chips and roster | `Lobby`/`rounds`/`TableScene`: seated Lobby and spectator Board static `span` chips `Target {n}` (resolved), `Filter on/off`, `Pitch on/off`, `Family`/`Adult`/`Unknown pack`, no control/tab stop; host Lobby one `[data-pack-chip]` after Pitch, no `[data-chips]` row, editable controls once; `Players` host-only; `Seats at the table` join order; pack copy lazy-only. |
-| Red-only writing | `Write.test.tsx`: no tabs/green fields; "Still to go" once as header subtitle from `you.cardsLeft.red`; `aria-hidden` row numbers; Saved chip is header `role="status"`/`data-save`, only WRITING status; row counter on focus or >=70 of 80 code points; no Others writing list; non-row rejection top alert; examples red prompts; composed green draft never renders; pre-pack unsupported state; Finish gated on `{0,0}` clean. |
-| Writing primer and explainer | `Write.test.tsx`: heading, 3-step `<ol>`, 3 green→red pairs, visible labels, examples-only note, two muted explainer lines and empty note only while empty, all before red list, no control/tab stop, PLAYING late joiner's green text absent (P1–P4). `writingPrimer.test.tsx`: bordered panel, `<ul>` 3 pairs with aria-hidden arrows, labels not `sr-only`, `data-kind`, no control (V1–V3); `WriteIntro` panel/explainer/empty order; no game/engine imports (P5); `write.primer*` and explainer/empty lazy copy exact, no dead keys/pack words (P6), absent from `en.ts`. `lazyScreens.guard.test.ts` pins the lazy `WriteIntro` import/mount and no entry copy keys. |
+| Settings chips and roster | `Lobby`/`rounds`/`TableScene`: seated Lobby and spectator Board static `span` chips `Target {n}` (resolved), `Filter on/off`, `Pitch on/off`, `Family`/`Adult`/`Unknown pack`, no control/tab stop |
+| Red-only writing | Tests: `Write.test.tsx`. Detail below. |
+| Writing primer and explainer | Tests: `Write.test.tsx`, `writingPrimer.test.tsx`, `lazyScreens.guard.test.ts`. Detail below. |
 | Writing copy and full draft | `Write.test.tsx`: both type lines/examples render; full draft during `writing` shows Finish prompt as `<p>` outside live/status regions, in sticky confirm region above Finish with "Still to go: 0 red" beneath; absent with cards left, dirty edit, or `ready`. |
-| Writing scene seats | `seatCaption.test.ts`: count from `progress` red, finished, late joiner, null fallback (W1). `TableScene`: meter role/bounds/value/name and absence (W2), counts only (W3), rev-5 no `progress` (W7), late joiner (W6), primer before red list (W8), finished/Ready (W5); `Write.test.tsx` own draft only (W4); `slots` 36 px slot (W9); W10 e2e. |
-| Full seat | `slots.test.ts`: `SEAT_PX` 80x120, `min(5rem, 22%)`, `SEAT_TILE_PX` 40/32, `SEAT_LINES_PX` 120, 28/36 px caption slot, N=4 chips 350.8 px (5.2 px clear of 4 px border), N 1–5 geometry at 360/390/480 px, caption bubble, 12 px badges. `Seat`/`TableScene`/`sprite`/`tokens`: transparent box, 40 px avatar own 2 px ring, `bg-seat-you`/`text-fg` plate, visible badges/captions, played outline `[data-outline]` (`ring-v` + ✓), 4.5:1 contrast, token allow-lists. `e2e/table-scene` FS2/M5 keeps 40 px avatar, felt-between-seats and caption outcomes; transparent/border/ring classes are owned by the component/static tests above. |
-| Seat status | `seatCaption`: "Judging" caption, talk/departure precedence; `Seat`/`TableScene`: played marker/outline both densities, viewer tint, caption slot, pause dim, avatar rings; `slots`: measured captions, 28/36 px clearance, ring-token guard; `tokens`/`sprite`: pairs/guards/media-dark. `e2e/table-scene` M5 (Pixel N=4): real game to Judge+Leader+Host, chip/rim clearance, Judging caption, played-marker structure and no sideways scroll (axe on the table scenes is owned by `table-a11y`); viewer tint, avatar rings and outline ring/shadow classes are owned by `Seat.test`/`Avatar.test`/`TableScene.test`/`sprite.test`/`tokens.test` above. Viewer/judge ring duplicates are not browser-tested: `Seat.test`/`Avatar.test`/`sprite.test`/`tokens.test` own rings and `e2e/motion` counts normal avatar loops. |
-| Face-up pool cards | `TableScene`/`rounds`: text-free face-up shapes with empty CSS-only mark, reveal order/ids, no reveal words in felt, screen reveal full long text; `slots` geometry and `Pool.tsx` old-markup guard. `e2e/table-scene.spec.ts`: 390x844 N=4 full/N=10 compact judging, long single-word cards (axe on the judging table scenes is owned by `table-a11y`). |
-| Submitted back-only pool | `selectTable.test.ts`: submitting pool `{ faceDown, faceUp }` back-only every audience, viewer play counted, judging order unchanged; `table/guard.test.ts` forbids `yourSubmission` under `table/`; `slots` guards `Pool.tsx`; `TableScene`: every `submittedBy` id incl. viewer as identical plain backs, no own/Yours hooks, no play text on felt; `motion/stage` `poolArrive`; `rounds`/`Card`: Submitted callout, judging `Yours` chip; `e2e/table-scene` back counts and callout (axe on the submitting table scenes is owned by `table-a11y`). |
-| Over Home link | `rounds.test.tsx`: FINISHED and host-ended ENDED Over have one "Home" link in Over's main beside History, href `/`, no text, decorative `aria-hidden` svg, `size-11` 44 px, not in `ResultScene`, reaches `/`. `slots.test.ts`: ResultScene mini cards carry `[data-card-text]` (no raw Card), over CSS and result-scene 16 px gutter guard. `e2e/table-scene`: named, visible, >=44x44 px, href `/`, activation opens `/`; FINISHED shares History row with >=8 px gap at 390x844/1280x800 light/dark (`data-over-home`) plus shared-column/podium/bar/mini-card-fit/Home geometry (raw-card class/min-height predicate removed; styling owned lower). Build check pins 10.1 (`over.home` lazy, no dynamic entry). |
-| Avatar shapes | `sprite.test.ts`/`Avatar.test.tsx`; `e2e/table-scene.spec.ts` renders real `Avatar` for six shapes at 40/32 px in running page, asserts five fills per tile and the allowlisted synthetic-gallery axe scan, attaches light/dark PNGs (plain, 4x) for eye check (no pixel diff). Viewer/judge rings and animated targets are owned by `Seat.test`, `Avatar.test`, `sprite.test`, `tokens.test` and the normal avatar-animation count in `e2e/motion`. Real-phone reading is not proven (no open issue). |
-| Round result frame | `resultLayout.ts`/`slots.test.ts`: constants, tilted framed card, paired green, caption, 7 sparkles, seat bubbles, N 3–10, all slots/widths + 390 px square, 2 px clearances; W1.3 source guard for `ResultScene` mini cards (`[data-card-text]`, no raw Card) and the over CSS/result-scene gutter padding. `TableScene`: frame hooks/redaction/static reduced sparkles/winner `+1`/judge `judged`/expiry/3 s lifetime, winner gold tile/lift classes. `Seat`/`motion/*`: 750 ms step, `winnerLift`, 7 sparkles/cleanup; guards wrap/no-clip, lazy scenes. `e2e/table-scene`: real picks N=4/6, N=3 360 px, desktop, winnerLift WAAPI timing/keyframes, frame/sparkle geometry, sparkle/burst counts, clearances, controls, reduced-motion zero WAAPI (the allowlisted transient-felt-frame axe scan runs once at N=4 390x844); `e2e/motion` MO21/MO22. |
-| Felt green card edge and deck | `tokens.test.ts`: `--color-card-edge` `#1A1A1A`/`#050505`. `slots.test.ts`: `DECK_*` (three 24x36 px backs, 2 px step, 28x40 px box, 8 px gap), deck/green/pool clear N 3–10, 360/390/480 px, and felt-green radii/wrap/fitted font/hyphenation/soft-hyphen rules and source guard. `TableScene.test.tsx`: circular `[data-felt-surface]` `rounded-full` (planted control), edge classes unchanged radii/wrap, deck count/size/step, beside green submitting/judging, absent lobby/writing/over, hidden with result frame then restored, `aria-hidden`, text-free, zero table focusables. `motion/stage`: 24x36 back in deck box, transform-only growth, reduced motion. `e2e/table-scene`: green card box/clip and one-line green copy, deck clearance, zero tab stops (axe on the table scenes is owned by `table-a11y`); `e2e/motion`: deal + MO19/MO20. |
-| Felt centre label | `slots.test.ts`: `centreLabelOf` (lobby code + non-host waiting line, host code alone, spectator waiting line only; writing counts present seats, excludes `left`/`removed`, ready done, ignores `progress`; null submitting/judging/over), `LABEL_BOX_PX` 68x96 px, `LABEL_TOP` 0.5, centred/safe N 3–10. `selectTable`/`guard`: `roomCode` from `you`/`host` only. `TableScene`: `aria-hidden` lobby/writing labels, "Writing"/"N of M done", absent other phases and late-joiner fixture, no focusables/deck; `tokens`: 4.5:1. `e2e/table-scene`: N=3/6/10 clearance, zero tab stops (axe on the table scenes is owned by `table-a11y`). |
-| Pixel start screens and `/host` filtering | `Home`/`PastGames`/`HostHome.test.tsx`: shared `<nav aria-label="Games">` switch (absent Home until finished game; Live `/`, Past games `/games`), Past games both entries, `/host` (h1 "Your games", Create a game first, FINISHED/ENDED hidden, "Show more" while `next`, "No games yet." conditions, 44 px "Past games" after ended row); `startScreens.guard.test.ts`: ink borders, hard shadows, mono uppercase, gold current, 44 px targets, no raw hex, three lazy pixel screens; `tokens`: `card-edge` on `result-gold` 4.5:1; `styles/focus.test.ts`: exact `:focus-visible` rule. `e2e/start-screens` (Pixel): Home fresh/Host out-in/Past games/Home finished, 44 px targets, keyboard order/visible focus, no sideways scroll; pixel token/class styling is owned by `startScreens.guard.test.ts`/`tokens.test.ts`; `a11y` (both projects) owns axe for Home fresh/finished, Past games empty/finished and Host home signed out/empty/finished (the finished states moved into its walk). |
-| Lobby layout | `standings`/`header`/`Game`/`rounds`: no band/HUD/strip/header slot/talk trigger in every LOBBY view; non-lobby keep. `Lobby`: host editable Target/Profanity/Pitch once + `[data-pack-chip]` after Pitch, no `[data-chips]` row, `Automatic ({n})`, sticky confirm region/bar (Start/lifecycle slots/errors), pack-chip `self-start`, seated chip row/waiting note no controls, Start disabled below three/cached, `Players` host-only. `seatCaption`/`TableScene`/`slots`: "here" captions both densities. `e2e/lobby-layout` LC2 (Pixel 390x844, one seeded lobby with `test.step`s): host settings once with one static pack chip, no chip row, host-only `Players` roster, `Seats at the table` join order, seated four static chips no control/tab stop, no sideways scroll; no band/header slot, host Start in viewport at scroll 0, pack chip geometry, resolved target in Automatic, "here" captions (lobby host/seat axe is owned by `table-a11y`); `join` E1 keeps the host Pitch off reaching seated chips state; sticky and `self-start` classes are owned by `Lobby.test.tsx`; chip wording by `Lobby.test.tsx`/`rounds.test.tsx`; scene-header/table-scene no band; build check 10.1. |
-| Host console player rows | `HostConsole.test.tsx`: stacked row DOM, guard against single-row `grow break-all`, `[overflow-wrap:anywhere]`/no-wrap/no-clip class guard, short labels with full `aria-label`, long-name rendering; `e2e/host-console-layout.spec.ts` E-6 (Pixel 390x844): one-line names, no horizontal clip/overflow, text inside row/viewport, shared action row, 44 px targets (the host-console screen's axe is owned by `a11y`). |
+| Writing scene seats | Tests: `seatCaption.test.ts`, `TableScene.test.tsx`, `Write.test.tsx`, `slots.test.ts`, `e2e/table-scene`. Detail below. |
+| Full seat | Tests: `slots.test.ts`, `Seat.test.tsx`, `TableScene.test.tsx`, `sprite.test.ts`, `tokens.test.ts`, `e2e/table-scene`. Detail below. |
+| Seat status | Tests: `seatCaption.test.ts`, `Seat.test.tsx`, `TableScene.test.tsx`, `slots.test.ts`, `tokens.test.ts`, `sprite.test.ts`, `Avatar.test.tsx`, `e2e/table-scene`, `table-a11y`, `e2e/motion`. Detail below. |
+| Face-up pool cards | Tests: `TableScene.test.tsx`, `rounds.test.tsx`, `slots.test.ts`, `e2e/table-scene.spec.ts`, `table-a11y`. Detail below. |
+| Submitted back-only pool | Tests: `selectTable.test.ts`, `table/guard.test.ts`, `slots.test.ts`, `TableScene.test.tsx`, `motion/stage.test.ts`, `rounds.test.tsx`, `Card.test.tsx`, `e2e/table-scene`, `table-a11y`. Detail below. |
+| Over Home link | Tests: `rounds.test.tsx`, `slots.test.ts`, `e2e/table-scene`. Detail below. |
+| Avatar shapes | Tests: `sprite.test.ts`, `Avatar.test.tsx`, `Seat.test.tsx`, `tokens.test.ts`, `e2e/table-scene.spec.ts`, `e2e/motion`. Detail below. |
+| Round result frame | Tests: `slots.test.ts`, `TableScene.test.tsx`, `Seat.test.tsx`, `motion/*`, `e2e/table-scene`, `e2e/motion`. Detail below. |
+| Felt green card edge and deck | Tests: `tokens.test.ts`, `slots.test.ts`, `TableScene.test.tsx`, `motion/stage.test.ts`, `e2e/table-scene`, `table-a11y`, `e2e/motion`. Detail below. |
+| Felt centre label | Tests: `slots.test.ts`, `selectTable.test.ts`, `table/guard.test.ts`, `TableScene.test.tsx`, `tokens.test.ts`, `e2e/table-scene`, `table-a11y`. Detail below. |
+| Pixel start screens and `/host` filtering | Tests: `Home.test.tsx`, `PastGames.test.tsx`, `HostHome.test.tsx`, `startScreens.guard.test.ts`, `tokens.test.ts`, `styles/focus.test.ts`, `e2e/start-screens`, `a11y`. Detail below. |
+| Lobby layout | Tests: `standings.test.tsx`, `header.test.tsx`, `Game.test.tsx`, `rounds.test.tsx`, `Lobby.test.tsx`, `seatCaption.test.ts`, `TableScene.test.tsx`, `slots.test.ts`, `e2e/lobby-layout`, `table-a11y`, `join`. Detail below. |
+| Host console player rows | Tests: `HostConsole.test.tsx`, `e2e/host-console-layout.spec.ts`, `a11y`. Detail below. |
 | Host pitch switch | `Lobby.test.tsx` P1–P8, `HostConsole.test.tsx` P5/H2; Hand field HT4/H1; `rounds.test.tsx` "Hand pitch field" H1–H7 (variant-off overrides fixture). `e2e/host-console.spec.ts` E-5; `table-a11y` covers the host lobby control and seat hand. |
-| Table motion | `motion/plan.test.ts` MO1–MO8/MO10, `queue.test.ts` MO11/MO12, `guard.test.ts` MO9, `stage.test.ts` MO10/MO13, `TableScene.test.tsx` MO13–MO16, `Game.test.tsx` MO15, `slots.test.ts` MO16; MO17/MO18 are `Hand.test.tsx` HT9 and `styles/motion.test.ts`; lazy stage tested. `e2e/motion.spec.ts` MO19–MO22 seeds the round through the helper (MO19/MO20 open at the prior writing/ready state and the last `finishWriting` triggers the round start, so a direct hand mount plays no deal/flip; MO21/MO22 seed the round 1 hand then drive plays/pick through the UI) and keeps WAAPI deal timing/flight geometry, pool/reveal/toss counts (toss observed via the stage's transient `data-loop="toss"` hook, restored/cleared after the flight), quiet and reduced-motion zero counts, sparkle/burst counts; burst colours/6 px, result card gold/tilt/shadow and winner-tile classes are owned by `motion/stage.test.ts`, `resultLayout.ts`, `slots.test.ts` and `TableScene.test.tsx`. |
-| Hand on the table | `Hand.test.tsx` HT1–HT5, HT8b–HT10, H1: roving tabindex, wrapping hand no horizontal scroll/size containment, 12 px row gap, full 18 px text never clamped, pitch in dock with `aria-describedby`, Play-only bar with slot status, NOT_IN_HAND/PAUSED, layout-neutral, DOM order; `TableScene` HT6/HT7 (Submitted; zero seat `[data-facedown]`, one seat-less pool card per `submittedBy`); `table/skip.guard.test.ts` HT8a. |
-| Header bar | `table/header.test.tsx`: SH1 cell order, one h1 in banner `<header>`; SH2 per-screen title/subtitle; SH3 no screen h1/My seat/Host console link; SH4 My seat seated only; SH5 Host console bar host only; SH6 44 px `size-11` icons, Tab order icons then talk trigger, h1 not stop; SH8 standalone h1/subtitle; SH10 `SceneHeader` only in `Game.tsx`; `focus.test.tsx` SH7 own change focuses `h1[data-heading-for]`; `Write.test.tsx` SH9 Saved chip in bar; `slots.test.ts` header 88, green line 144/504. |
-| Table clearance | `table/clearance.test.ts` CL3: `TABLE_CLEARANCE_PX` minus `TABLE_RIM_PX` >=6 px, `.tbl` `margin-top` == `TABLE_CLEARANCE_PX`, short-landscape SL5 (margin/scale `TABLE_SHORT_SCALE` 328 px under band, `transform-origin: top`, header slot `order: -1`), `tbl` class on both cells, `[data-felt-surface]` rings reach `TABLE_RIM_PX`. `slots`: table bottoms 460, header cell flex column, green line 516–540. `e2e/table-clearance`: 2D rect separation >=6 px between painted header/table rects, 44 px bar, no sideways scroll, SL1–SL4 geometry; computed padding is only a measurement. CL2 and SL1 share one seeded N=6 hand; the seatless host case seeds seats then leaves and starts through the UI. |
-| Short landscape and compact pitch dock | `slots.test.ts` C3/C5: compact/short-landscape media rules, scroll-0 toast overlap, compact inset 68, `MEASURED_390x844`; `Hand` HT4/HT10 dock/Play-bar split; `rounds` region sticky, over-limit disabling; `TableScene`/`Game` C4/C6 top-chrome slot (`px-4`, no double gutters), sticky-bar measurement, scroll padding (`Game.test.tsx` owns inline `scrollPaddingBottom`); `e2e/hand-fold` E1–E4, E5 390x844, W1 1280x720, H1/H2 dock above Play at scroll 0, L1/E4 844x390 keep geometry, focus/checked state, 4 px raise and drawn outline bounds (exact 3 px/2 px rule and selected classes owned by `styles/focus.test.ts`/`Card.test.tsx`), whole-word breaks (hyphens owned `Hand.test.tsx`/`Card.test.tsx`/`slots.test.ts`) and F1 hit/bottom geometry; `e2e/table-scene` E5 1280x720 keeps header-span, clearance and 192 px stacked-bar geometry (grid-template/sticky property assertions removed, media rules owned `slots.test.ts`), 16 px gutter, banner clear; `e2e/keyboard` hand radio → selected card bookmark → remaining bookmarks → dock → Play; E5/H1/F1/W6 share one seeded 390x844 hand and L1/E4/H2 one seeded 844x390 hand. |
-| Standings HUD band | `standings.test.tsx`: `[data-standings-strip]`, `sr-only` line, `aria-hidden="true"` `[data-standings-hud]` with three slots (`Round {n}` only with round, `First to {target}`, `You {score} of {target}` or `Watching`), score push updates both; `header`: band in `px-4` header slot, `flex-1 min-w-0` before talk trigger, plain block on Me; `Game.test.tsx` C4 owns the status-row and header-slot `px-4` classes; `tokens`: `fg`/`muted`/`hud-score` on `tile` 4.5:1, `#1B6B3A`/`#8FD3A7`; `e2e/table-scene` V4: 390x844/1280x800 band/trigger/slot alignment geometry, single-line height/overflow and planted narrow-band control (axe on the table scenes is owned by `table-a11y`); no computed padding/white-space assertions; `table-talk-layout` reads band. |
-| Pause banner | `rounds.test.tsx` PA1: tinted `[data-pause-banner]` on Paused/Write/Ready/Board, decorative `aria-hidden` glyph `text-danger` no text, bold first reason (`<strong>`) below `<p>Game paused</p>`, no live region or action on Write/Ready/Board, Paused's "Share invite" only share control in banner after resume line opening `ShareSheet` (count line only; absent `covered`/`onlyYou`), all V2 copy + null; `Game` C9 opens sheet; `tokens`: `fg` on `tile` 4.5:1, `danger` 3:1; `e2e/scenes` PB1 keeps structure, reason order, glyph attributes, no live region, Share threshold and geometry (banner tint/glyph classes and contrast owned by `rounds.test.tsx`/`tokens.test.ts`). Pause dim exact 0.5 is owned by `TableScene.test.tsx`/`Seat.test.tsx`; browser `scenes` MO24 and `table-a11y` keep relative dim (<1) with text/green/pool at 1, and the departed `grayscale` class is owned by `Seat.test.tsx`/`TableScene.test.tsx`. |
-| Table talk | `TalkPicker.test.tsx`: trigger 44 px, dialog semantics/eight buttons/Cancel, Escape/focus return, live region, 44 px classes; `Seat.test`/`TableScene.test`: compact talk caption `sr-only`/title and bubble placement; `markers.test.tsx` owns compact bubble placement; `e2e/table-talk` V7 keeps keyboard open/Escape/focus return/Enter choose, touch/pointer activation, remote live line/bubble, reduced-motion static bubble and allowlisted open-picker/N=4 bubble scans; `e2e/table-talk-layout` owns E1 both-project trigger strip-row geometry/above felt/44 px/narrower-than-half, open-picker 44 px targets and the compact-bubble clearance loop (N=6/10) with the allowlisted N=10 scan; the native `<dialog>` focus trap is intentionally unasserted (TT3). |
-| Writing progress | `Write.test.tsx`: no Others writing heading/list even while others write (also rev-5 doc) and when late joiner alone; `Ready.test.tsx`: only writing seats, never PLAYING submitter, "Everyone else is ready." only with no writer (rev-5 doc "n red to go"); `viewSemantics.test.ts` W4: `progress` non-null exactly with `cardsLeft` and agrees. |
+| Table motion | Tests: `motion/plan.test.ts`, `queue.test.ts`, `guard.test.ts`, `stage.test.ts`, `TableScene.test.tsx`, `Game.test.tsx`, `slots.test.ts`, `Hand.test.tsx`, `styles/motion.test.ts`, `e2e/motion.spec.ts`. Detail below. |
+| Hand on the table | Tests: `Hand.test.tsx`, `TableScene.test.tsx`, `table/skip.guard.test.ts`. Detail below. |
+| Header bar | Tests: `table/header.test.tsx`, `focus.test.tsx`, `Write.test.tsx`, `slots.test.ts`. Detail below. |
+| Table clearance | Tests: `table/clearance.test.ts`, `slots.test.ts`, `e2e/table-clearance`. Detail below. |
+| Short landscape and compact pitch dock | Tests: `slots.test.ts`, `Hand.test.tsx`, `rounds.test.tsx`, `TableScene.test.tsx`, `Game.test.tsx`, `styles/focus.test.ts`, `Card.test.tsx`, `e2e/hand-fold`, `e2e/table-scene`, `e2e/keyboard`. Detail below. |
+| Standings HUD band | Tests: `standings.test.tsx`, `header.test.tsx`, `Game.test.tsx`, `tokens.test.ts`, `e2e/table-scene`, `table-a11y`, `table-talk-layout`. Detail below. |
+| Pause banner | Tests: `rounds.test.tsx`, `Game.test.tsx`, `tokens.test.ts`, `TableScene.test.tsx`, `Seat.test.tsx`, `e2e/scenes`, `table-a11y`. Detail below. |
+| Table talk | Tests: `TalkPicker.test.tsx`, `Seat.test.tsx`, `TableScene.test.tsx`, `markers.test.tsx`, `e2e/table-talk`, `e2e/table-talk-layout`. Detail below. |
+| Writing progress | Tests: `Write.test.tsx`, `Ready.test.tsx`, `viewSemantics.test.ts`. Detail below. |
 | View semantics | `viewSemantics.test.ts`: LOBBY seats `writing`, `turn` `lobby`, null `writeTarget`/`cardsLeft`; `cardsLeft` non-null while writing against target (including `{0,0}`); finished writer `ready` null counts while phase WRITING. |
 | Ready and console copy | `Ready.test.tsx`/`HostConsole.test.tsx`: Ready counts "Name: 4 of 10 red" no green; console playability supply wording ("62 red cards in play"), never "written". |
-| Copy feedback | `CopyButton.test.tsx`: success ("Copied", one announcement, revert), failure ("Couldn't copy", persists, retryable), three labels one grid cell with inactive `invisible`, timer cleanup, overlapping copies latest wins. `Sheets`/`Me`/`HostConsole`/`Game`: five call sites, hidden personal link, visible new link on failure, dialog's own region, repeated copy changes region, one explicit `[aria-live="polite"].sr-only` region on `Game`/`MeLive` and inside open `Dialog`; console none at rest; route announcement lands in open dialog. |
+| Copy feedback | Tests: `CopyButton.test.tsx`, `Sheets.test.tsx`, `Me.test.tsx`, `HostConsole.test.tsx`, `Game.test.tsx`. Detail below. |
 | Prompt set | `prompts.test.ts`: only `RED_PROMPTS` exported; `pickPrompts` returns three distinct red prompts with injected picker. |
 | Error copy | Every `ERROR_CODES` entry and `DETAIL_BY_CODE` pair has copy; every `en.ts` key used; lint finds no literal UI strings. |
 | Notification status | Table over (iOS) x standalone x PushManager x permission gives expected `NotifStatus`; permission request only reachable from click handler. Not built (M7). |
-| Offline-ready note | `UpdateBanner.test.tsx`: offline-only branch fixed top-centre overlay and `pointer-events-none` `[data-offline-note]` with toast classes, no `[data-update-banner]`, exact copy as `role="status"` (never alert), clears after 8 s; soft/update banners stay in flow with `[data-update-banner]` and take precedence. |
+| Offline-ready note | Tests: `UpdateBanner.test.tsx`. Detail below. |
 | Theme and gates | `dc.theme` System/Light/Dark, `data-theme` and two metas; soft `sv` once per higher version and dismissal; worker update store; own-change focus and one live region. |
 | Fragment | `#k=` captured, rejoin called, fragment stripped only after definitive result; transient failure keeps it; secret in no `history.state`, `console`, storage key or URL after redeem. |
-| Tokens | WCAG contrast of every token pair meets 4.5:1/3:1 (`styles/tokens.test.ts`); `styles/focus.test.ts` pins the exact `:focus-visible` 3 px focus-colour outline with a 2 px offset (planted mutations); `styles/felt-surface.test.ts` pins the rim/stripe/shadow rule; no motion utility lacks `motion-safe:` (`styles/motion.test.ts`). |
+| Tokens | Tests: `styles/tokens.test.ts`, `styles/focus.test.ts`, `styles/felt-surface.test.ts`, `styles/motion.test.ts`. Detail below. |
 | Local cleanup (WC15) | Seed four `dc.*.g` key families and another game's keys; leave, removal, Gone remove exactly game g's keys and cache, not the other game's. |
 | Notification coverage | WRITING, resumed-after-pause and judge-changed fixtures show your-turn banner, title, badge; finishing writing clears them. Not built (M7). |
 | Text limits | Counters and hints read `TEXT_LIMITS`; no numeric literal 24/80/140 in `src`. |
 | Error copy (revoked) | `NOT_AUTHORIZED/seat_revoked` goes straight to `NeedsLink`; no detail triggers token probe. |
 | Isolation | Static test: `apps/web/src` imports only `@dc/contracts` among workspace packages, no `@dc/engine` (LLD 0 P5). |
+
+**Reveal pitch quote**
+
+- `Card.test.tsx`: compact text/Yours/role/min-h-11/wrap, no inline pitch slot.
+- `rounds.test.tsx` C2: `<q><em>` outside `[data-card]`, `aria-describedby`, radio name card text/Yours, Pitch off/null no dangling id, order, ids, roving/selection, V8 anonymity; only arbitrary utility emitted `[overflow-wrap:anywhere]`.
+- `e2e/judge-fold` E7: 390x844 140-char quotes beside cards, 320 wrap (axe on the judging screens is owned by `table-a11y`).
+
+**Judging reveal compact cards**
+
+- `Card.test.tsx`: compact `you` flex row, chip `shrink-0 whitespace-nowrap`, text `min-w-0`.
+- `rounds.test.tsx` C2: quoted row `!w-36 shrink-0` (144 px), null/Pitch off `w-full`.
+- `e2e/judge-fold`: 390/320, 4 seats, blank pitch, 80-code-point texts: unquoted fills row, pitched stay 144 px, `Yours` one line (<=32 px tall, wider than tall), 320 wrap (axe on the judging screens is owned by `table-a11y`).
+
+**Settings chips and roster**
+
+- host Lobby one `[data-pack-chip]` after Pitch, no `[data-chips]` row, editable controls once
+- `Players` host-only
+- `Seats at the table` join order
+- pack copy lazy-only.
+
+**Red-only writing**
+
+- `Write.test.tsx`: no tabs/green fields
+- "Still to go" once as header subtitle from `you.cardsLeft.red`
+- `aria-hidden` row numbers
+- Saved chip is header `role="status"`/`data-save`, only WRITING status
+- row counter on focus or >=70 of 80 code points
+- no Others writing list
+- non-row rejection top alert
+- examples red prompts
+- composed green draft never renders
+- pre-pack unsupported state
+- Finish gated on `{0,0}` clean.
+
+**Writing primer and explainer**
+
+- `Write.test.tsx`: heading, 3-step `<ol>`, 3 green→red pairs, visible labels, examples-only note, two muted explainer lines and empty note only while empty, all before red list, no control/tab stop, PLAYING late joiner's green text absent (P1–P4).
+- `writingPrimer.test.tsx`: bordered panel, `<ul>` 3 pairs with aria-hidden arrows, labels not `sr-only`, `data-kind`, no control (V1–V3)
+- `WriteIntro` panel/explainer/empty order
+- no game/engine imports (P5)
+- `write.primer*` and explainer/empty lazy copy exact, no dead keys/pack words (P6), absent from `en.ts`.
+- `lazyScreens.guard.test.ts` pins the lazy `WriteIntro` import/mount and no entry copy keys.
+
+**Writing scene seats**
+
+- `seatCaption.test.ts`: count from `progress` red, finished, late joiner, null fallback (W1).
+- `TableScene`: meter role/bounds/value/name and absence (W2), counts only (W3), rev-5 no `progress` (W7), late joiner (W6), primer before red list (W8), finished/Ready (W5); `Write.test.tsx` own draft only (W4); `slots` 36 px slot (W9); W10 e2e.
+
+**Full seat**
+
+- `slots.test.ts`: `SEAT_PX` 80x120, `min(5rem, 22%)`, `SEAT_TILE_PX` 40/32, `SEAT_LINES_PX` 120, 28/36 px caption slot, N=4 chips 350.8 px (5.2 px clear of 4 px border), N 1–5 geometry at 360/390/480 px, caption bubble, 12 px badges.
+- `Seat`/`TableScene`/`sprite`/`tokens`: transparent box, 40 px avatar own 2 px ring, `bg-seat-you`/`text-fg` plate, visible badges/captions, played outline `[data-outline]` (`ring-v` + ✓), 4.5:1 contrast, token allow-lists.
+- `e2e/table-scene` FS2/M5 keeps 40 px avatar, felt-between-seats and caption outcomes; transparent/border/ring classes are owned by the component/static tests above.
+
+**Seat status**
+
+- `seatCaption`: "Judging" caption, talk/departure precedence; `Seat`/`TableScene`: played marker/outline both densities, viewer tint, caption slot, pause dim, avatar rings; `slots`: measured captions, 28/36 px clearance, ring-token guard; `tokens`/`sprite`: pairs/guards/media-dark.
+- `e2e/table-scene` M5 (Pixel N=4): real game to Judge+Leader+Host, chip/rim clearance, Judging caption, played-marker structure and no sideways scroll (axe on the table scenes is owned by `table-a11y`)
+- viewer tint, avatar rings and outline ring/shadow classes are owned by `Seat.test`/`Avatar.test`/`TableScene.test`/`sprite.test`/`tokens.test` above.
+- Viewer/judge ring duplicates are not browser-tested: `Seat.test`/`Avatar.test`/`sprite.test`/`tokens.test` own rings and `e2e/motion` counts normal avatar loops.
+
+**Face-up pool cards**
+
+- `TableScene`/`rounds`: text-free face-up shapes with empty CSS-only mark, reveal order/ids, no reveal words in felt, screen reveal full long text; `slots` geometry and `Pool.tsx` old-markup guard.
+- `e2e/table-scene.spec.ts`: 390x844 N=4 full/N=10 compact judging, long single-word cards (axe on the judging table scenes is owned by `table-a11y`).
+
+**Submitted back-only pool**
+
+- `selectTable.test.ts`: submitting pool `{ faceDown, faceUp }` back-only every audience, viewer play counted, judging order unchanged
+- `table/guard.test.ts` forbids `yourSubmission` under `table/`
+- `slots` guards `Pool.tsx`
+- `TableScene`: every `submittedBy` id incl. viewer as identical plain backs, no own/Yours hooks, no play text on felt
+- `motion/stage` `poolArrive`
+- `rounds`/`Card`: Submitted callout, judging `Yours` chip
+- `e2e/table-scene` back counts and callout (axe on the submitting table scenes is owned by `table-a11y`).
+
+**Over Home link**
+
+- `rounds.test.tsx`: FINISHED and host-ended ENDED Over have one "Home" link in Over's main beside History, href `/`, no text, decorative `aria-hidden` svg, `size-11` 44 px, not in `ResultScene`, reaches `/`.
+- `slots.test.ts`: ResultScene mini cards carry `[data-card-text]` (no raw Card), over CSS and result-scene 16 px gutter guard.
+- `e2e/table-scene`: named, visible, >=44x44 px, href `/`, activation opens `/`; FINISHED shares History row with >=8 px gap at 390x844/1280x800 light/dark (`data-over-home`) plus shared-column/podium/bar/mini-card-fit/Home geometry (raw-card class/min-height predicate removed; styling owned lower).
+- Build check pins 10.1 (`over.home` lazy, no dynamic entry).
+
+**Avatar shapes**
+
+- `sprite.test.ts`/`Avatar.test.tsx`; `e2e/table-scene.spec.ts` renders real `Avatar` for six shapes at 40/32 px in running page, asserts five fills per tile and the allowlisted synthetic-gallery axe scan, attaches light/dark PNGs (plain, 4x) for eye check (no pixel diff).
+- Viewer/judge rings and animated targets are owned by `Seat.test`, `Avatar.test`, `sprite.test`, `tokens.test` and the normal avatar-animation count in `e2e/motion`.
+- Real-phone reading is not proven (no open issue).
+
+**Round result frame**
+
+- `resultLayout.ts`/`slots.test.ts`: constants, tilted framed card, paired green, caption, 7 sparkles, seat bubbles, N 3–10, all slots/widths + 390 px square, 2 px clearances; W1.3 source guard for `ResultScene` mini cards (`[data-card-text]`, no raw Card) and the over CSS/result-scene gutter padding.
+- `TableScene`: frame hooks/redaction/static reduced sparkles/winner `+1`/judge `judged`/expiry/3 s lifetime, winner gold tile/lift classes.
+- `Seat`/`motion/*`: 750 ms step, `winnerLift`, 7 sparkles/cleanup; guards wrap/no-clip, lazy scenes.
+- `e2e/table-scene`: real picks N=4/6, N=3 360 px, desktop, winnerLift WAAPI timing/keyframes, frame/sparkle geometry, sparkle/burst counts, clearances, controls, reduced-motion zero WAAPI (the allowlisted transient-felt-frame axe scan runs once at N=4 390x844); `e2e/motion` MO21/MO22.
+
+**Felt green card edge and deck**
+
+- `tokens.test.ts`: `--color-card-edge` `#1A1A1A`/`#050505`.
+- `slots.test.ts`: `DECK_*` (three 24x36 px backs, 2 px step, 28x40 px box, 8 px gap), deck/green/pool clear N 3–10, 360/390/480 px, and felt-green radii/wrap/fitted font/hyphenation/soft-hyphen rules and source guard.
+- `TableScene.test.tsx`: circular `[data-felt-surface]` `rounded-full` (planted control), edge classes unchanged radii/wrap, deck count/size/step, beside green submitting/judging, absent lobby/writing/over, hidden with result frame then restored, `aria-hidden`, text-free, zero table focusables.
+- `motion/stage`: 24x36 back in deck box, transform-only growth, reduced motion.
+- `e2e/table-scene`: green card box/clip and one-line green copy, deck clearance, zero tab stops (axe on the table scenes is owned by `table-a11y`); `e2e/motion`: deal + MO19/MO20.
+
+**Felt centre label**
+
+- `slots.test.ts`: `centreLabelOf` (lobby code + non-host waiting line, host code alone, spectator waiting line only; writing counts present seats, excludes `left`/`removed`, ready done, ignores `progress`; null submitting/judging/over), `LABEL_BOX_PX` 68x96 px, `LABEL_TOP` 0.5, centred/safe N 3–10.
+- `selectTable`/`guard`: `roomCode` from `you`/`host` only.
+- `TableScene`: `aria-hidden` lobby/writing labels, "Writing"/"N of M done", absent other phases and late-joiner fixture, no focusables/deck; `tokens`: 4.5:1.
+- `e2e/table-scene`: N=3/6/10 clearance, zero tab stops (axe on the table scenes is owned by `table-a11y`).
+
+**Pixel start screens and `/host` filtering**
+
+- `Home`/`PastGames`/`HostHome.test.tsx`: shared `<nav aria-label="Games">` switch (absent Home until finished game; Live `/`, Past games `/games`), Past games both entries, `/host` (h1 "Your games", Create a game first, FINISHED/ENDED hidden, "Show more" while `next`, "No games yet." conditions, 44 px "Past games" after ended row)
+- `startScreens.guard.test.ts`: ink borders, hard shadows, mono uppercase, gold current, 44 px targets, no raw hex, three lazy pixel screens
+- `tokens`: `card-edge` on `result-gold` 4.5:1
+- `styles/focus.test.ts`: exact `:focus-visible` rule.
+- `e2e/start-screens` (Pixel): Home fresh/Host out-in/Past games/Home finished, 44 px targets, keyboard order/visible focus, no sideways scroll
+- pixel token/class styling is owned by `startScreens.guard.test.ts`/`tokens.test.ts`
+- `a11y` (both projects) owns axe for Home fresh/finished, Past games empty/finished and Host home signed out/empty/finished (the finished states moved into its walk).
+
+**Lobby layout**
+
+- `standings`/`header`/`Game`/`rounds`: no band/HUD/strip/header slot/talk trigger in every LOBBY view; non-lobby keep.
+- `Lobby`: host editable Target/Profanity/Pitch once + `[data-pack-chip]` after Pitch, no `[data-chips]` row, `Automatic ({n})`, sticky confirm region/bar (Start/lifecycle slots/errors), pack-chip `self-start`, seated chip row/waiting note no controls, Start disabled below three/cached, `Players` host-only.
+- `seatCaption`/`TableScene`/`slots`: "here" captions both densities.
+- `e2e/lobby-layout` LC2 (Pixel 390x844, one seeded lobby with `test.step`s): host settings once with one static pack chip, no chip row, host-only `Players` roster, `Seats at the table` join order, seated four static chips no control/tab stop, no sideways scroll
+- no band/header slot, host Start in viewport at scroll 0, pack chip geometry, resolved target in Automatic, "here" captions (lobby host/seat axe is owned by `table-a11y`)
+- `join` E1 keeps the host Pitch off reaching seated chips state
+- sticky and `self-start` classes are owned by `Lobby.test.tsx`
+- chip wording by `Lobby.test.tsx`/`rounds.test.tsx`
+- scene-header/table-scene no band
+- build check 10.1.
+
+**Host console player rows**
+
+- `HostConsole.test.tsx`: stacked row DOM, guard against single-row `grow break-all`, `[overflow-wrap:anywhere]`/no-wrap/no-clip class guard, short labels with full `aria-label`, long-name rendering
+- `e2e/host-console-layout.spec.ts` E-6 (Pixel 390x844): one-line names, no horizontal clip/overflow, text inside row/viewport, shared action row, 44 px targets (the host-console screen's axe is owned by `a11y`).
+
+**Table motion**
+
+- `motion/plan.test.ts` MO1–MO8/MO10, `queue.test.ts` MO11/MO12, `guard.test.ts` MO9, `stage.test.ts` MO10/MO13, `TableScene.test.tsx` MO13–MO16, `Game.test.tsx` MO15, `slots.test.ts` MO16; MO17/MO18 are `Hand.test.tsx` HT9 and `styles/motion.test.ts`; lazy stage tested.
+- `e2e/motion.spec.ts` MO19–MO22 seeds the round through the helper (MO19/MO20 open at the prior writing/ready state and the last `finishWriting` triggers the round start, so a direct hand mount plays no deal/flip; MO21/MO22 seed the round 1 hand then drive plays/pick through the UI) and keeps WAAPI deal timing/flight geometry, pool/reveal/toss counts (toss observed via the stage's transient `data-loop="toss"` hook, restored/cleared after the flight), quiet and reduced-motion zero counts, sparkle/burst counts
+- burst colours/6 px, result card gold/tilt/shadow and winner-tile classes are owned by `motion/stage.test.ts`, `resultLayout.ts`, `slots.test.ts` and `TableScene.test.tsx`.
+
+**Hand on the table**
+
+- `Hand.test.tsx` HT1–HT5, HT8b–HT10, H1: roving tabindex, wrapping hand no horizontal scroll/size containment, 12 px row gap, full 18 px text never clamped, pitch in dock with `aria-describedby`, Play-only bar with slot status, NOT_IN_HAND/PAUSED, layout-neutral, DOM order
+- `TableScene` HT6/HT7 (Submitted; zero seat `[data-facedown]`, one seat-less pool card per `submittedBy`)
+- `table/skip.guard.test.ts` HT8a.
+
+**Header bar**
+
+- `table/header.test.tsx`: SH1 cell order, one h1 in banner `<header>`
+- SH2 per-screen title/subtitle
+- SH3 no screen h1/My seat/Host console link
+- SH4 My seat seated only
+- SH5 Host console bar host only
+- SH6 44 px `size-11` icons, Tab order icons then talk trigger, h1 not stop
+- SH8 standalone h1/subtitle
+- SH10 `SceneHeader` only in `Game.tsx`
+- `focus.test.tsx` SH7 own change focuses `h1[data-heading-for]`
+- `Write.test.tsx` SH9 Saved chip in bar
+- `slots.test.ts` header 88, green line 144/504.
+
+**Table clearance**
+
+- `table/clearance.test.ts` CL3: `TABLE_CLEARANCE_PX` minus `TABLE_RIM_PX` >=6 px, `.tbl` `margin-top` == `TABLE_CLEARANCE_PX`, short-landscape SL5 (margin/scale `TABLE_SHORT_SCALE` 328 px under band, `transform-origin: top`, header slot `order: -1`), `tbl` class on both cells, `[data-felt-surface]` rings reach `TABLE_RIM_PX`.
+- `slots`: table bottoms 460, header cell flex column, green line 516–540.
+- `e2e/table-clearance`: 2D rect separation >=6 px between painted header/table rects, 44 px bar, no sideways scroll, SL1–SL4 geometry; computed padding is only a measurement.
+- CL2 and SL1 share one seeded N=6 hand; the seatless host case seeds seats then leaves and starts through the UI.
+
+**Short landscape and compact pitch dock**
+
+- `slots.test.ts` C3/C5: compact/short-landscape media rules, scroll-0 toast overlap, compact inset 68, `MEASURED_390x844`
+- `Hand` HT4/HT10 dock/Play-bar split
+- `rounds` region sticky, over-limit disabling
+- `TableScene`/`Game` C4/C6 top-chrome slot (`px-4`, no double gutters), sticky-bar measurement, scroll padding (`Game.test.tsx` owns inline `scrollPaddingBottom`)
+- `e2e/hand-fold` E1–E4, E5 390x844, W1 1280x720, H1/H2 dock above Play at scroll 0, L1/E4 844x390 keep geometry, focus/checked state, 4 px raise and drawn outline bounds (exact 3 px/2 px rule and selected classes owned by `styles/focus.test.ts`/`Card.test.tsx`), whole-word breaks (hyphens owned `Hand.test.tsx`/`Card.test.tsx`/`slots.test.ts`) and F1 hit/bottom geometry
+- `e2e/table-scene` E5 1280x720 keeps header-span, clearance and 192 px stacked-bar geometry (grid-template/sticky property assertions removed, media rules owned `slots.test.ts`), 16 px gutter, banner clear
+- `e2e/keyboard` hand radio → selected card bookmark → remaining bookmarks → dock → Play
+- E5/H1/F1/W6 share one seeded 390x844 hand and L1/E4/H2 one seeded 844x390 hand.
+
+**Standings HUD band**
+
+- `standings.test.tsx`: `[data-standings-strip]`, `sr-only` line, `aria-hidden="true"` `[data-standings-hud]` with three slots (`Round {n}` only with round, `First to {target}`, `You {score} of {target}` or `Watching`), score push updates both
+- `header`: band in `px-4` header slot, `flex-1 min-w-0` before talk trigger, plain block on Me
+- `Game.test.tsx` C4 owns the status-row and header-slot `px-4` classes
+- `tokens`: `fg`/`muted`/`hud-score` on `tile` 4.5:1, `#1B6B3A`/`#8FD3A7`
+- `e2e/table-scene` V4: 390x844/1280x800 band/trigger/slot alignment geometry, single-line height/overflow and planted narrow-band control (axe on the table scenes is owned by `table-a11y`)
+- no computed padding/white-space assertions
+- `table-talk-layout` reads band.
+
+**Pause banner**
+
+- `rounds.test.tsx` PA1: tinted `[data-pause-banner]` on Paused/Write/Ready/Board, decorative `aria-hidden` glyph `text-danger` no text, bold first reason (`<strong>`) below `<p>Game paused</p>`, no live region or action on Write/Ready/Board, Paused's "Share invite" only share control in banner after resume line opening `ShareSheet` (count line only; absent `covered`/`onlyYou`), all V2 copy + null
+- `Game` C9 opens sheet
+- `tokens`: `fg` on `tile` 4.5:1, `danger` 3:1
+- `e2e/scenes` PB1 keeps structure, reason order, glyph attributes, no live region, Share threshold and geometry (banner tint/glyph classes and contrast owned by `rounds.test.tsx`/`tokens.test.ts`).
+- Pause dim exact 0.5 is owned by `TableScene.test.tsx`/`Seat.test.tsx`; browser `scenes` MO24 and `table-a11y` keep relative dim (<1) with text/green/pool at 1, and the departed `grayscale` class is owned by `Seat.test.tsx`/`TableScene.test.tsx`.
+
+**Table talk**
+
+- `TalkPicker.test.tsx`: trigger 44 px, dialog semantics/eight buttons/Cancel, Escape/focus return, live region, 44 px classes
+- `Seat.test`/`TableScene.test`: compact talk caption `sr-only`/title and bubble placement
+- `markers.test.tsx` owns compact bubble placement
+- `e2e/table-talk` V7 keeps keyboard open/Escape/focus return/Enter choose, touch/pointer activation, remote live line/bubble, reduced-motion static bubble and allowlisted open-picker/N=4 bubble scans
+- `e2e/table-talk-layout` owns E1 both-project trigger strip-row geometry/above felt/44 px/narrower-than-half, open-picker 44 px targets and the compact-bubble clearance loop (N=6/10) with the allowlisted N=10 scan
+- the native `<dialog>` focus trap is intentionally unasserted (TT3).
+
+**Writing progress**
+
+- `Write.test.tsx`: no Others writing heading/list even while others write (also rev-5 doc) and when late joiner alone
+- `Ready.test.tsx`: only writing seats, never PLAYING submitter, "Everyone else is ready." only with no writer (rev-5 doc "n red to go")
+- `viewSemantics.test.ts` W4: `progress` non-null exactly with `cardsLeft` and agrees.
+
+**Copy feedback**
+
+- `CopyButton.test.tsx`: success ("Copied", one announcement, revert), failure ("Couldn't copy", persists, retryable), three labels one grid cell with inactive `invisible`, timer cleanup, overlapping copies latest wins.
+- `Sheets`/`Me`/`HostConsole`/`Game`: five call sites, hidden personal link, visible new link on failure, dialog's own region, repeated copy changes region, one explicit `[aria-live="polite"].sr-only` region on `Game`/`MeLive` and inside open `Dialog`
+- console none at rest
+- route announcement lands in open dialog.
+
+**Offline-ready note**
+
+- `UpdateBanner.test.tsx`: offline-only branch fixed top-centre overlay and `pointer-events-none` `[data-offline-note]` with toast classes, no `[data-update-banner]`, exact copy as `role="status"` (never alert), clears after 8 s
+- soft/update banners stay in flow with `[data-update-banner]` and take precedence.
+
+**Tokens**
+
+- WCAG contrast of every token pair meets 4.5:1/3:1 (`styles/tokens.test.ts`)
+- `styles/focus.test.ts` pins the exact `:focus-visible` 3 px focus-colour outline with a 2 px offset (planted mutations)
+- `styles/felt-surface.test.ts` pins the rim/stripe/shadow rule
+- no motion utility lacks `motion-safe:` (`styles/motion.test.ts`).
 
 **Coverage caveats.** Not proven here: real-phone/non-Chromium appearance, colour-vision and light/dark eye checks by eye (no pixel-diff gate or screenshot capture) and axe; 320 px/zoom/font/short landscape by eye; real screen-reader reading of unchanged names/copy (manual script in 11.3; no open issue); entry sizes on other machines; full e2e beyond targeted cases. Deferred/out of scope: Watch fallback (E7), lobby explainer/Copy link bar, restyle of remaining M5 screens, server-side phase filtering, old-game search/filters, real People's Choice vote (M8), stalled-stream poll (manual script, 4.3), raised-`MIN_V` screens (manual script), E12 not covered.
 
@@ -1185,7 +1588,7 @@ Eight passes: iOS VoiceOver (Safari tab) and desktop screen reader (macOS VoiceO
 | Scene | Do | What you should hear | What the tests cannot show |
 |---|---|---|---|
 | Lobby | Join as fourth seat; swipe from top once | "Seats at the table", each seat in join order: name, "(you)", score, status; no Judge/Leader/Host; felt silent | Heard seat vs seat on left; seat fade |
-| Lobby settings chips | Read Lobby as host, seated player and spectator Board; swipe past chips, Tab through Lobby | Host: Score target, Profanity filter, Pitch, one static pack chip, sticky Start bar (Need N more), no band/full chip row; seated: static chips after room code: Target {n}, Filter on/off, Pitch on/off, Family/Adult/Unknown pack, no control/picker/tab stop, Tab skips, no roster, only "Seats at the table"; no standings band | Clarity; chips as settings not controls; duplicate context; host/seated distinguishable without sight |
+| Lobby settings chips | Read Lobby as host, seated player and spectator Board; swipe past chips, Tab through Lobby | Host: Score target, Profanity filter, Pitch, one static pack chip, sticky Start bar (Need N more), no band/full chip row | Clarity; chips as settings not controls; duplicate context; host/seated distinguishable without sight |
 | Writing | Swipe to primer, first red card; type one card | Primer, "Red card 1"; each seat "Writing N of 10" + "meter"; finished "Finished writing" | Typing echo/save lag; count re-read each save |
 | Submitting | Let another seat play; stay on your screen | Nothing announced; that seat "Played" with visible ✓ and outline; felt face-down cards silent; judge "Judging" | Announcement late/merged/cut off |
 | Judging (judge) | Swipe into reveal group; Right twice; Space; open Pick | "Reveal", each card text/position in order, "selected", Pick name carrying card text; felt pool silent | Heard/seen order; text-free face-up cards ignored by rotor |
@@ -1198,6 +1601,11 @@ Eight passes: iOS VoiceOver (Safari tab) and desktop screen reader (macOS VoiceO
 | Table talk | As seated player open "Say something"; choose "Nice"; other seat sends emote | Trigger, eight phrase buttons, "Cancel", no text field; own choice silent; other announces once "`<name>`: `<emote>`"; bubble replaces status, clears next round | Promptness; emote vs status confusion; labels natural |
 | Spectator | Open table as spectator and unseated host | "Spectating" once; seats read public status only; no hand, no pending card owner | Privacy mask spoken |
 | 10 seats, 200% zoom | Repeat Lobby and Pause at ten plates; touch-explore three; read seated/host Lobby | Plate name/score/status via sr-only/title; ring on yours; seated 6–10-seat Lobby no roster, host plate house chip (aria-hidden) + sr-only Host text/title; leader/late-joiner star/plus chip | Touch hit areas; outline at zoom; Bluetooth tab order; 10 px chips readable; star vs judge crown |
+
+**Lobby settings chips**
+
+- seated: static chips after room code: Target {n}, Filter on/off, Pitch on/off, Family/Adult/Unknown pack, no control/picker/tab stop, Tab skips, no roster, only "Seats at the table"
+- no standings band
 
 Record in PR: device, OS, AT and version, theme, any merged/repeated/skipped line. A defect found here becomes its own issue; the playtest does not fix it blind.
 
@@ -1237,36 +1645,36 @@ Record in PR: device, OS, AT and version, theme, any merged/repeated/skipped lin
 
 ## Open questions / conflicts
 
-1. **Service worker (LLD 6 section 2.1).** Resolved (C-SW): `/sw.js` handles raw `push`; no Firebase SDK/config.
-2. **Raw push payload shape (open).** Worker assumes FCM sends the data-only message as JSON `{data: {...}}` or flat (`payload.data ?? payload`); verify on staging with first push (LLD 6 checklist 1–4) and `Topic` honored (LLD 6 oq 10).
-3. **Receipt window (LLD 6 section 6).** Resolved: L7's `at > lastSeenAt` rule authoritative; LLD 6 aligned.
-4. **iOS storage isolation (open).** Safari and installed PWA storage are isolated; host email link opens Safari (LLD 4 oq 10); paste-sign-in handles it. Unverified: whether Home Screen install seeds current URL (`#k`); device test needed.
-5. **UI limits.** Resolved: contracts exports `TEXT_LIMITS = {name: 24, card: 80, pitch: 140}` (code points); imported, no mirrors.
-6. **Revoked seat detail (LLD 4 ID3).** Resolved: `NOT_AUTHORIZED` detail `seat_revoked` (9.4); `getIdToken(true)` probe fallback only.
-7. **Functions SDK reports failed fetch as `internal` (open).** Client treats offline `internal` as transient via `navigator.onLine` (5.2). `@firebase/functions` 0.14.0 maps thrown `fetch` to status 0 → `internal` (read, not observed). Emulator network-block test; `unavailable` removes special case.
-8. **`CONTENT_REJECTED` on `saveDraft` lacks card id.** Client flags cards changed since last accepted save (6.3); optional `rejection.index` needs LLD 5 + Engine change, not v1.
-9. **Host who left seat cannot sit again (LLD 4 oq 7).** No "sit down" action; sees Board plus console; host `takeSeat` would change it.
-10. **LLD 0 test/CI wiring.** Resolved (#13, #14, #45, #48, #52): web tests on happy-dom (`apps/web/test/setup.ts`); `test:e2e` in CI. CI step #16.
-11. **Fixture export.** Resolved (#31): 43 golden `ViewDoc`s in `packages/contracts/fixtures/views/*.json` (view region only), parsed loose; CI `verify` regenerates before diff.
-12. **Hosting headers.** Resolved #14: `Referrer-Policy: no-referrer`, cache headers tested by `test:hosting`; worker denies `^/__/` (8.3). Open: no CSP (reCAPTCHA Enterprise, Firebase endpoints, `wss`/long-poll, Tailwind inline style); propose Report-Only (#17, M5).
-13. **Sign-out cache clearing.** Client duty in 3.3/WC15.
-14. **Idempotency key persistence.** `sessionStorage` + memory (LLD 5 6.3) does not survive app relaunch; unresolved intent after kill redoes with a new key (safe via ledger, `expectedVersion`, WC4). Stored key written/removed, never read/reused (#47): a slot, not a request, so `closeSubmissions` could replay it and report false success.
-15. **`lobbyInfo` optional for join form (LLD 5 7.3).** Client submits code + name to `joinGame`; `lobbyInfo` only for invite "still joinable" hint.
-16. **Host `deleteGame` shows "missing view doc".** Fresh install and deleted game look identical; first server-confirmed absence after seeing doc, or any absence for a registry game, is `Gone`, else `Invite`.
-17. **Per-seat push registration cost.** Per `(uid, gameId)` (LLD 6), so many games mean one each; `push_uid` per uid avoids collision; runs under `navigator.locks`.
-18. **Late-join/phase hints.** `lobbyInfo` has no phase (ID14), so "game in progress" shows only after joining (late-joiner banner).
-19. **Spectators off and history.** Rounds readable with game id (7.4).
-20. **`YouTurn` coverage for U1.** No gap: LLD 2 section 4.4 covers WRITING (`write`) and resume; a distinct value is an LLD 2 change.
-21. **Loose schemas and unknown enums.** Resolved (LLD 5 section 2.5): loose accepts unknown enum strings; parse failure → "Update needed".
-22. **Command responses have no `viewsRev`.** Resolved (LLD 2 section 8.4): order by `view.version`, keep stored `viewsRev` (4.2).
-23. **Deleted game is "Gone" only for an open tab.** Missing view doc → `gone`, disposed, WC15 cleanup (`e2e/host-console.spec.ts`); cold reopen → `NeedsLink` (revoked), narrowing conflict 16.
-24. **Removal race on cold reopen (accepted v1).** Seat probe can precede tombstone view, showing "link replaced" instead of "removed".
+1. **Service worker (LLD 6 section 2.1).** Resolved: `/sw.js` handles raw `push` with no Firebase SDK or config; section 8.3.
+2. **Raw push payload shape.** Open: the worker assumes FCM sends the data-only message as JSON `{data: {...}}` or flat (`payload.data ?? payload`); verify on staging with the first push (LLD 6 checklist 1–4) and that `Topic` is honored (LLD 6 oq 10).
+3. **Receipt window (LLD 6 section 6).** Resolved: the `at > lastSeenAt` rule; section 8.2.
+4. **iOS storage isolation.** Open: Safari and installed PWA storage are isolated; the host email link opens Safari (LLD 4 oq 10) and paste sign-in handles it. Whether Home Screen install seeds the current URL (`#k`) is unverified and needs a device test.
+5. **UI limits.** Resolved: contracts exports `TEXT_LIMITS` (code points), imported with no mirrors; LLD 5 section 2.2.
+6. **Revoked seat detail (LLD 4 ID3).** Resolved: `NOT_AUTHORIZED` with `seat_revoked`; sections 3.3 and 9.4.
+7. **Functions SDK reports a failed fetch as `internal`.** Open: the client treats offline `internal` as transient via `navigator.onLine` (section 5.2). `@firebase/functions` 0.14.0 maps a thrown `fetch` to status 0 and so `internal` (read, not observed). An emulator network-block test would settle it; `unavailable` removes the special case.
+8. **`CONTENT_REJECTED` on `saveDraft` names no card.** Resolved: the client flags changed cards; section 6.3.
+9. **A host who left their seat cannot sit again (LLD 4 oq 7).** Resolved: no "sit down" action; section 7.4.
+10. **LLD 0 test and CI wiring.** Resolved (#13, #14, #45, #48, #52): web tests on happy-dom and `test:e2e` in CI; section 11 and LLD 0 section 6.
+11. **Fixture export.** Resolved (#31): golden `ViewDoc`s in `packages/contracts/fixtures/views`; section 11.1.
+12. **Content-Security-Policy.** Open: there is no CSP (reCAPTCHA Enterprise, Firebase endpoints, `wss` and long-poll, Tailwind inline style would need allowing); Report-Only is proposed and no open issue tracks it. The other hosting headers are built (LLD 0 section 4).
+13. **Sign-out cache clearing.** Resolved: a client duty; sections 3.3 and 6.1 (WC15).
+14. **Idempotency key persistence.** Resolved (#47): an unresolved intent does not survive relaunch; section 6.1.
+15. **`lobbyInfo` is optional for the join form.** Resolved: code and name go to `joinGame`, `lobbyInfo` is only a hint; section 7.2 and LLD 5 section 7.3.
+16. **Host `deleteGame` shows "missing view doc".** Resolved: how `Gone` differs from `Invite`; section 3.2.
+17. **Per-seat push registration cost.** Resolved: accepted, one registration per game; section 8.1.
+18. **Late-join and phase hints.** Resolved: "game in progress" shows only after joining; section 7.2.
+19. **Spectators off and history.** Resolved: rounds are readable with the game id; LLD 3 section 3.2.
+20. **`YouTurn` coverage for U1.** Resolved: no gap; section 8.2 and LLD 2 section 4.4.
+21. **Loose schemas and unknown enums.** Resolved: unknown values are accepted and a parse failure shows "Update needed"; section 4.1 and LLD 5 section 2.5.
+22. **Command responses have no `viewsRev`.** Resolved: order by `view.version`; section 4.2 and LLD 2 section 8.4.
+23. **Deleted game is "Gone" only for an open tab.** Resolved: a cold reopen shows `NeedsLink`; section 3.2.
+24. **Removal race on cold reopen.** Resolved: accepted in v1; section 3.3.
 
 ## Interfaces to other LLDs
 
 | LLD | This LLD provides | This LLD expects |
 |---|---|---|
-| 0 Platform | `apps/web` layout, Vite modes/env, `vite-plugin-pwa` config, `check-web-size.ts`, `e2e/` Playwright specs, `test:web`, preview-channel behavior (staging debug App Check token) | Hosting headers (conflict 12: `Referrer-Policy`, no-cache `/sw.js`), `**` SPA rewrite (`/__/` reserved, conflict 12); CI web-test step, optional WebKit/Firefox nightly; App Check debug token plumbing; `web` imports only `@dc/contracts` (P5) |
+| 0 Platform | `apps/web` layout, Vite modes/env, `vite-plugin-pwa` config, `check-web-size.ts`, `e2e/` Playwright specs, `test:web`, preview-channel behavior (staging debug App Check token) | Hosting headers (`Referrer-Policy`, no-cache `/sw.js`; LLD 0 section 4), `**` SPA rewrite (`/__/` reserved, LLD 0 section 4; the worker denies it, section 8.3); CI web-test step, optional WebKit/Firefox nightly; App Check debug token plumbing; `web` imports only `@dc/contracts` (P5) |
 | 1 Engine | Nothing (never imported). Renders `Rejection` codes/`detail`; sends 16 commands (incl. `setTableTalk`) unchanged | `ErrorCode`/`detail` in `DETAIL_BY_CODE`; `TEXT_LIMITS` via contracts (conflict 5); `saveDraft` rejection semantics (conflict 8) |
 | 2 Projector | Own `views/{uid}` or `views/spectator`, `rounds` by `round`, `(version, viewsRev)`/`draftSeq` ordering, `resolved` handshake, `DepartedView`/spectator fallback, enum defaults, cache/anonymity | `GameView` fields per LLD 2 section 4.2; `viewsRev` in `ViewDoc` envelope (K-F); `you.turn`/`cardsLeft` only derived UI inputs; golden fixtures (conflict 11); stable `reveal` order (PJ6) |
 | 3 Store | Single-document listeners only (no `list` on views); missing own view doc = deleted; `permission-denied` spectator = unavailable; serialized `saveDraft`; `deleteGame` `NOT_FOUND` = success | Rules per LLD 3 section 3; `redacted` round-doc rewrites visible to collection listener; draft region/`draftSeq` per LLD 2 section 8.4 |

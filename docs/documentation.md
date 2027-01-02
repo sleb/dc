@@ -18,7 +18,7 @@ A reader, human or agent, should find a fact in one place and be able to trust i
 | **DT6** | **Never claim more than is proven.** | Designed, built and proven are different. An unproven or unbuilt item says so where it is described and names the step or issue that will settle it. |
 | **DT7** | **Prefer a check to a promise.** | A statement that a test or script can hold true gets one ([testing.md](./testing.md) B1), for example a command list, a file layout or a matrix. |
 | **DT8** | **Docs ship with the change.** | The PR that changes behaviour changes the owning document. A later "docs PR" is not a plan. |
-| **DT9** | **Write to be scanned.** | A short section that opens with its point. A table for parallel facts, prose for reasoning. One idea per cell: a cell that needs paragraphs becomes a section. |
+| **DT9** | **Write to be scanned.** | A short section that opens with its point. A table for parallel facts, prose for reasoning. One idea per cell: a cell that needs paragraphs becomes a section. An LLD table cell is at most 300 characters (`scripts/docs-status.test.ts`). |
 | **DT10** | **Identifiers are stable.** | Code, tests and issues cite section and invariant IDs (P5, V2, TT1). Do not renumber or reuse one; when a section must move, fix every citation in the same PR. |
 | **DT11** | **Everything is public.** | No personal emails, account or project numbers, tokens or secret values. Use placeholders. |
 | **DT12** | **Deleting is normal work.** | Remove stale, duplicated and superseded text when you find it. If a fact only moved, the PR says where. |
@@ -63,9 +63,8 @@ Each contract lists what a document **owns** and what it **leaves to others**.
 - Scope, and links to the documents it depends on.
 - Decisions with their reasons.
 - The design, then numbered invariants and how they are tested.
-- Open questions. A settled one is written into the section it decides, and its entry shrinks to one line: "Resolved (#issue)" and where the answer now lives. The number stays (DT10).
+- Open questions. One entry per line, `N. **Title.** Open: ...` until it is settled, numbered from 1 with no gaps. A settled one is written into the section it decides, and its entry shrinks to one line of at most 200 characters, `Resolved (#issue): ...` (the issue optional), saying where the answer now lives. The number stays (DT10).
 
 ## 6. Where the docs do not yet meet this
 
-- **Open questions (section 5).** LLDs 1, 2, 4, 5 and 7 keep the full argument in resolved entries, not one line and a pointer.
-- **Scanability (DT9).** LLD 7 is over a quarter of all design text, and many table cells and lines across the LLDs run to several hundred characters.
+- **Scanability (DT9).** LLD 7 is over a quarter of all design text, and many paragraphs and bullets in the LLDs, mostly LLD 7, run past 600 characters.

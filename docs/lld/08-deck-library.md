@@ -76,6 +76,8 @@ A claim needs two identities (the seat that holds the cards and the account that
 
 ## 4. Decks
 
+Decks belong to one account (HLD D1). Sharing a deck between accounts is not in M10: several players each bring their own to a game.
+
 `editDeck {v, op}` (account, `allow: ["host"]`), with `op` one of `create{name}`, `rename{deckId, name}`, `delete{deckId}`, `add{deckId, cards}`, `remove{deckId, card}`. Each call is one transaction over `hosts/{uid}/decks`; `create` and `delete` also read and write the server-only per-host counter guard `hosts/{uid}/deckMeta/count` in that transaction (seeding it from the collection when absent), so concurrent creates conflict and retry and deletes keep the count accurate. `create` uses a Firestore auto-id, checks `MAX_DECKS` against the counter in that transaction, returns the new `deckId`, and is **not idempotent** (the client reconciles via its listener); the other ops return no `deckId`. `create` and `rename` store the cleaned name from `check(name, "name", "off")`; `add` checks every card with `check(card, "card", "off")` and stores cleaned texts, rejecting the whole call if any fails. `add` and `remove` match by `cardKey`: a duplicate add or absent remove writes nothing, and an add that would exceed `MAX_DECK_CARDS` rejects atomically. A missing deck, including another account's deck id, is `NOT_FOUND`; bad name/card is `CONTENT_REJECTED`; rejections carry `version: 0`; `editDeck` never calls `ensureHostProfile`. Moving a card is `add` then `remove`. Reads are Firestore listeners on the default app, so there is no `listDecks`. Errors: `NOT_FOUND`, `INVALID_ARGUMENT` (caps), `CONTENT_REJECTED` (length, characters), `RATE_LIMITED`.
 
 ## 5. Sharing into a game
@@ -142,7 +144,7 @@ Per uid, starting values: `saveCard` 120/min (`save_uid`), `editDeck` 60/min (`d
 
 ## Open questions
 
-1. **Other players' cards.** Assumed yes: a played card can be saved by anyone who saw it.
-2. **Shared decks** between accounts. Not in M10; several players each bring their own.
-3. **Which shared card was refused** by the filter. The rejection names no entry, so after "Surprise me" the player must find it. The filter is removed at launch (#256), which may make this moot.
-4. **Account deletion.** There is no self-service deletion (LLD 4 section 3.2), and players will now have accounts holding text.
+1. **Other players' cards.** Resolved: a played card can be saved by anyone who saw it; section 1 and gameplay.md.
+2. **Shared decks between accounts.** Resolved: not in M10, players each bring their own; section 4.
+3. **Which shared card was refused by the filter.** Open: the rejection names no entry, so after "Surprise me" the player must find it. The filter is removed at launch (#256), which may make this moot.
+4. **Account deletion.** Open: there is no self-service deletion (LLD 4 section 3.2), and players will now have accounts holding text.

@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-// Design documents say what is built (docs/documentation.md sections 5 and DT6; docs/testing.md 4.12). Only presence and
-// form are checked: whether a claim is true of the code is a review's job.
+// Design documents say what is built and what is still open (docs/documentation.md sections 5 and DT6; docs/testing.md
+// 4.12), and keep table cells short enough to scan (DT9). Only presence and form are checked: whether a claim is true of
+// the code is a review's job.
 
 const ROOT = join(import.meta.dir, "..");
 /** How far down a status line may sit. */
@@ -41,8 +42,90 @@ function lldProblems(path: string, body: string): string[] {
   return [...problems, ...draftProblems(path, body)];
 }
 
+/** The longest a settled open-question entry may be, in characters. */
+const RESOLVED_MAX = 200;
+
+/**
+ * An LLD's open questions are one per line, `N. **Title.** Resolved…` or `…Open: …`, numbered 1 to n. A settled one reads
+ * `Resolved: …` or `Resolved (#n, …): …`, is short, and names where the answer lives.
+ */
+function questionProblems(path: string, body: string): string[] {
+  const lines = body.split("\n");
+  const start = lines.findIndex((text) => /^## .*open questions/i.test(text));
+  if (start < 0) return [`${path}: needs an "Open questions" section`];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (let i = start + 1; i < lines.length && !lines[i]!.startsWith("## "); i++) {
+    const text = lines[i]!;
+    if (text.trim() === "") continue;
+    const fail = (why: string) => problems.push(`${path}:${i + 1}: ${why}`);
+    const entry = /^(\d+)\. \*\*(?:(?!\*\*).)+\*\* (Resolved|Open)\b/.exec(text);
+    if (!entry) {
+      fail('not an entry of the form "N. **Title.** Resolved" or "Open"');
+      continue;
+    }
+    const [head, number, state] = entry;
+    if (seen.has(number!)) fail(`number ${number} is used twice`);
+    seen.add(number!);
+    if (state !== "Resolved") {
+      if (!/^: \S/.test(text.slice(head.length))) fail('an open entry reads "Open: …"');
+      continue;
+    }
+    if (!/^(?: \(#\d+(?:, #\d+)*\))?: \S/.test(text.slice(head.length))) fail('a settled entry reads "Resolved: …" or "Resolved (#n): …"');
+    if (text.length > RESOLVED_MAX) fail(`a settled entry is at most ${RESOLVED_MAX} characters, this is ${text.length}`);
+    if (!/\bsections? \d|\bLLD \d|\bHLD\b|\bgameplay\b|\btech-stack\b/.test(text.slice(head.length))) {
+      fail("a settled entry names where the answer lives (a section, LLD, HLD, gameplay or tech-stack)");
+    }
+  }
+  // A dropped or folded entry leaves a gap (DT10). Dropping the last one is not seen.
+  const numbers = [...seen].map(Number);
+  if (numbers.some((n, i) => n !== i + 1)) problems.push(`${path}: entry numbers must run 1 to ${numbers.length} in order, not ${numbers.join(", ")}`);
+  return problems;
+}
+
 /** The HLD and tech-stack describe the whole design: their status line has no fixed form, but there is one. */
 const designProblems = (path: string, body: string): string[] => [...oneAtTop(path, body), ...draftProblems(path, body)];
+
+/** The longest a table cell of an LLD may be, in characters as read: a link counts as its text. */
+const CELL_MAX = 300;
+
+/** The cells of a table line. An escaped pipe is text; a delimiter row has no cells to read. */
+function cellsOf(line: string): string[] {
+  const parts = line.trim().split(/(?<!\\)\|/).slice(1);
+  if (parts.at(-1)?.trim() === "") parts.pop();
+  const cells = parts.map((part) => part.trim());
+  return cells.every((cell) => /^:?-+:?$/.test(cell)) ? [] : cells;
+}
+
+/** Every table cell outside fenced blocks, with its line and length as read, and the line of a fence left open. */
+function scanTables(body: string): { cells: { at: number; length: number }[]; openFence: number | undefined } {
+  const cells: { at: number; length: number }[] = [];
+  let fence = "";
+  let openedAt = 0;
+  body.split("\n").forEach((line, i) => {
+    // A backtick fence's info string holds no backtick: otherwise the line is an inline span.
+    const mark = /^\s*(```+(?=[^`]*$)|~~~+)/.exec(line)?.[1];
+    if (fence) {
+      if (mark?.startsWith(fence)) fence = "";
+    } else if (mark) {
+      fence = mark;
+      openedAt = i + 1;
+    } else if (line.trim().startsWith("|")) {
+      for (const cell of cellsOf(line)) cells.push({ at: i + 1, length: cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").length });
+    }
+  });
+  return { cells, openFence: fence ? openedAt : undefined };
+}
+
+const tableCells = (body: string) => scanTables(body).cells;
+
+function cellProblems(path: string, body: string): string[] {
+  const { cells, openFence } = scanTables(body);
+  const long = cells
+    .filter((cell) => cell.length > CELL_MAX)
+    .map((cell) => `${path}:${cell.at}: a table cell is at most ${CELL_MAX} characters, this is ${cell.length}`);
+  return openFence === undefined ? long : [...long, `${path}:${openFence}: a fence is never closed, so the cells after it are not read`];
+}
 
 describe("planted", () => {
   const doc = (status: string) => `# T\n\n${status}\n\nScope.\n`;
@@ -84,6 +167,93 @@ describe("planted", () => {
     expect(designProblems("h.md", doc("**Status:** draft v0.3"))).toHaveLength(1);
   });
 
+  const questions = (...entries: string[]) => questionProblems("a.md", `# T\n\n## Open questions / conflicts\n\n${entries.join("\n")}\n\n## Next\n\nprose\n`);
+  const settled = (n: number, tail = "see section 2.") => `${n}. **Title.** Resolved: ${tail}`;
+
+  test("settled and open entries pass, with and without an issue number and with each kind of pointer", () => {
+    expect(questions(settled(1), "2. **A `b` (c).** Resolved (#1, #22): LLD 3 holds it.", "3. **T.** Open: undecided.", "4. **T.** Open: see #4.")).toEqual([]);
+    for (const where of ["sections 2 and 3", "HLD 4.3", "gameplay.md", "tech-stack section 5"]) {
+      expect([where, questions(settled(1, `in ${where}.`))]).toEqual([where, []]);
+    }
+  });
+
+  test("an entry with no status word, no title, grouped numbers or prose fails", () => {
+    for (const line of [
+      "1. **Title.** Accepted: fine.",
+      "1. **Title — resolved (#8).** see section 2.",
+      "1. Resolved: see section 2.",
+      "15–17. **Title.** Open.",
+      "Resolved (body): oq 1–6.",
+      "   **Title.** Open.",
+    ]) {
+      expect([line, questions(line)]).toEqual([line, [expect.stringContaining("not an entry")]]);
+    }
+  });
+
+  test("an open entry without its colon fails", () => {
+    for (const rest of ["Open undecided.", "Open (#4).", "Open."]) {
+      expect([rest, questions(`1. **T.** ${rest}`)]).toEqual([rest, [expect.stringContaining('reads "Open: …"')]]);
+    }
+  });
+
+  test("numbers that do not run 1 to n in order fail", () => {
+    const open = (n: number) => `${n}. **T.** Open: undecided.`;
+    for (const numbers of [[1, 3], [2, 3], [2, 1]]) {
+      expect([numbers, questions(...numbers.map(open))]).toEqual([numbers, [expect.stringContaining("run 1 to 2")]]);
+    }
+  });
+
+  test("a number used twice fails", () => {
+    expect(questions(settled(1), "1. **Other.** Open: undecided.")).toEqual([expect.stringContaining("used twice")]);
+  });
+
+  test("a settled entry in another form, too long or without a pointer fails", () => {
+    for (const rest of ["(C-WRITING): see section 2.", "see section 2.", " (issue #4): see section 2.", ":see section 2."]) {
+      expect(questions(`1. **T.** Resolved${rest.startsWith(":") ? "" : " "}${rest}`)).toEqual([expect.stringContaining('reads "Resolved: …"')]);
+    }
+    const pad = (length: number) => settled(1, "see section 2 ").padEnd(length, "x");
+    expect(questions(pad(RESOLVED_MAX))).toEqual([]);
+    expect(questions(pad(RESOLVED_MAX + 1))).toEqual([expect.stringContaining("at most")]);
+    expect(questions(settled(1, "done."))).toEqual([expect.stringContaining("where the answer lives")]);
+    // A pointer in the title does not count.
+    expect(questions("1. **HLD T1.** Resolved: done.")).toEqual([expect.stringContaining("where the answer lives")]);
+  });
+
+  test("an open entry may be long, and a missing section fails", () => {
+    expect(questions(`1. **T.** Open: ${"x".repeat(400)}`)).toEqual([]);
+    expect(questionProblems("a.md", "# T\n")).toEqual([expect.stringContaining("needs an")]);
+  });
+
+  const table = (cell: string) => `| A | B |\n|---|---|\n| a | ${cell} |\n`;
+  const long = (length: number) => "x".repeat(length);
+
+  test("a cell of the limit passes and one more fails, with its line and length", () => {
+    expect(cellProblems("a.md", table(long(CELL_MAX)))).toEqual([]);
+    expect(cellProblems("a.md", table(long(CELL_MAX + 1)))).toEqual([`a.md:3: a table cell is at most ${CELL_MAX} characters, this is ${CELL_MAX + 1}`]);
+  });
+
+  test("an escaped pipe does not split a cell and a <br> does not restart the count", () => {
+    for (const join of ["\\|", "<br>"]) {
+      expect([join, cellProblems("a.md", table(`${long(200)}${join}${long(200)}`))]).toEqual([join, [expect.stringContaining("a.md:3")]]);
+    }
+  });
+
+  test("a link target is not counted and a code span is", () => {
+    expect(cellProblems("a.md", table(`[${long(10)}](${long(400)})`))).toEqual([]);
+    expect(cellProblems("a.md", table(`\`${long(CELL_MAX)}\``))).toHaveLength(1);
+  });
+
+  test("fenced blocks and delimiter rows are ignored, and indented tables are read", () => {
+    expect(cellProblems("a.md", `\`\`\`\n${table(long(400))}\`\`\`\n`)).toEqual([]);
+    expect(tableCells(`| A |\n|:${"-".repeat(400)}:|\n`)).toHaveLength(1);
+    expect(cellProblems("a.md", `- item\n\n  | ${long(400)} |\n`)).toHaveLength(1);
+  });
+
+  test("a fence that never closes is reported, and an inline triple-backtick span opens none", () => {
+    expect(cellProblems("a.md", `\`\`\`ts\nconst a = 1;\n${table(long(400))}`)).toEqual(["a.md:1: a fence is never closed, so the cells after it are not read"]);
+    expect(cellProblems("a.md", `\`\`\`x\`\`\` is inline.\n\n${table(long(400))}`)).toEqual([expect.stringContaining("a.md:5: a table cell")]);
+  });
+
   test("a draft version label fails", () => {
     expect(found("Status: Built: a, draft v0.1.")).toEqual([expect.stringContaining("draft v")]);
     expect(designProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
@@ -96,6 +266,16 @@ describe("the real tree", () => {
   test("every LLD says what is built and what is only designed", () => {
     expect(llds.length).toBeGreaterThanOrEqual(9);
     expect(llds.flatMap((path) => lldProblems(path, read(path)))).toEqual([]);
+  });
+
+  test("every LLD open question is one entry that says Resolved or Open", () => {
+    expect(llds.flatMap((path) => questionProblems(path, read(path)))).toEqual([]);
+  });
+
+  test("every LLD table cell is short enough to scan", () => {
+    // The floor shows the parser still finds the tables.
+    expect(llds.flatMap((path) => tableCells(read(path))).length).toBeGreaterThanOrEqual(4000);
+    expect(llds.flatMap((path) => cellProblems(path, read(path)))).toEqual([]);
   });
 
   test("the HLD and tech-stack have a status line with no draft version label", () => {

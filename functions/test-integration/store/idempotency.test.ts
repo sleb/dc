@@ -43,7 +43,7 @@ test("I3 a replay after the round went stale returns the original version and th
   const before = await snapshot(t.gameId);
   const again = await run({ gameId: t.gameId, actor, cmd, idemKey: key });
   expect(again.outcome).toMatchObject({ kind: "accepted", replay: true, version: original });
-  expect(again.outcome.kind === "accepted" ? again.outcome.view?.version : -1).toBe(now); // LLD 5 OQ 12: result.version < view.version on a replay
+  expect(again.outcome.kind === "accepted" ? again.outcome.view?.version : -1).toBe(now); // LLD 5 OQ 8: result.version < view.version on a replay
   expect(again.writes).toBe(0);
   expect(touched(diff(before, await snapshot(t.gameId)))).toBe(0); // no document updateTime changed
 
