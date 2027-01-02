@@ -111,9 +111,24 @@ function entryOf(md: string, label: string): string {
   return `${rowOf(md, label) ?? ""}\n${block}`;
 }
 
-const bulletLine = (md: string, name: string): string => md.split("\n").find((line) => line.startsWith(`- \`${name}\``)) ?? "";
+/** A top-level `- \`name\`` bullet plus its indented lines, so a "must not say" check covers text moved below it. */
+function bulletBlock(md: string, name: string): string {
+  const lines = md.split("\n");
+  const start = lines.findIndex((line) => line.startsWith(`- \`${name}\``));
+  if (start < 0) return "";
+  const end = lines.findIndex((line, i) => i > start && /^\S/.test(line));
+  return lines.slice(start, end < 0 ? undefined : end).join("\n").trimEnd();
+}
 
 describe("journey layout ownership policy", () => {
+  test("planted: a spec bullet is read with its indented lines, up to the next top-level line", () => {
+    const md = "- `join` one:\n  - two\n\n  three\n- `other` four\n\n- `last` five\nprose\n";
+    expect(bulletBlock(md, "join")).toBe("- `join` one:\n  - two\n\n  three");
+    expect(bulletBlock(md, "last")).toBe("- `last` five");
+    expect(bulletBlock(md, "missing")).toBe("");
+  });
+
+
   test("docs/testing.md 4.10 names the expected journey specs", () => {
     expect(journeySpecsFrom(testing)).toEqual(JOURNEYS.map((name) => `e2e/${name}.spec.ts`));
     expect(contract410).toContain("**Owns.**");
@@ -256,18 +271,18 @@ test("x", async ({ page }) => { await expect(page.getByText("x")).toBeVisible();
     expect(e2e).toContain("`table-talk-layout` E1 talk trigger");
     for (const name of ["lobby-layout", "host-console-layout", "table-talk-layout"]) expect(e2e).toContain(`- \`${name}\``);
     expect(e2e).not.toContain("standingsStrip");
-    expect(bulletLine(e2e, "join")).not.toContain("LC2");
-    expect(bulletLine(e2e, "join")).not.toContain("#233");
-    expect(bulletLine(e2e, "join")).not.toContain("390x844");
-    expect(bulletLine(e2e, "full-game")).not.toContain("standingsStrip");
-    expect(bulletLine(e2e, "full-game")).not.toContain("toHaveText");
-    expect(bulletLine(e2e, "host-console")).not.toContain("44 px");
-    expect(bulletLine(e2e, "table-talk")).not.toContain("E1");
-    expect(bulletLine(e2e, "table-talk")).not.toContain("compact");
-    expect(bulletLine(e2e, "membership")).toContain("remove, leave, start, write screen");
-    expect(bulletLine(e2e, "membership")).toContain("Spectator Board");
-    expect(bulletLine(e2e, "lobby-layout")).not.toContain("membership");
-    expect(bulletLine(e2e, "lobby-layout")).not.toContain("Spectator Board");
+    expect(bulletBlock(e2e, "join")).not.toContain("LC2");
+    expect(bulletBlock(e2e, "join")).not.toContain("#233");
+    expect(bulletBlock(e2e, "join")).not.toContain("390x844");
+    expect(bulletBlock(e2e, "full-game")).not.toContain("standingsStrip");
+    expect(bulletBlock(e2e, "full-game")).not.toContain("toHaveText");
+    expect(bulletBlock(e2e, "host-console")).not.toContain("44 px");
+    expect(bulletBlock(e2e, "table-talk")).not.toContain("E1");
+    expect(bulletBlock(e2e, "table-talk")).not.toContain("compact");
+    expect(bulletBlock(e2e, "membership")).toContain("remove, leave, start, write screen");
+    expect(bulletBlock(e2e, "membership")).toContain("Spectator Board");
+    expect(bulletBlock(e2e, "lobby-layout")).not.toContain("membership");
+    expect(bulletBlock(e2e, "lobby-layout")).not.toContain("Spectator Board");
 
     const axe = sectionStarting(lld, "### 11.3 ");
     expect(axe).toContain("compact talk bubble once at N=10 (`table-talk-layout`)");
