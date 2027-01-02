@@ -152,7 +152,7 @@ const QUOTE_MARKER = /^\s*(?:>\s?)+/;
  * count. Headings, tables and the top status line are not prose.
  */
 function proseBlocks(body: string): { at: number; length: number }[] {
-  const blocks: { at: number; parts: string[]; kind: "paragraph" | "list" | "quote" }[] = [];
+  const blocks: { at: number; indent: number; parts: string[]; kind: "paragraph" | "list" | "quote" }[] = [];
   let open: (typeof blocks)[number] | undefined;
   for (const { text, at, fenced } of walk(body).lines) {
     const line = text.trim();
@@ -161,12 +161,14 @@ function proseBlocks(body: string): { at: number; length: number }[] {
       continue;
     }
     const marker = LIST_MARKER.exec(text);
-    // As in CommonMark, an ordered marker other than 1 does not interrupt a paragraph.
-    const item = marker !== null && !(open?.kind === "paragraph" && marker[1] !== undefined && marker[1] !== "1");
+    const indent = text.length - text.trimStart().length;
+    // As in CommonMark, an ordered marker other than 1 does not interrupt a paragraph, unless it is outdented from it:
+    // then it is the next item of the list that holds the paragraph.
+    const item = marker !== null && !(open?.kind === "paragraph" && indent >= open.indent && marker[1] !== undefined && marker[1] !== "1");
     const quoted = QUOTE_MARKER.test(text);
     const rest = text.replace(item ? LIST_MARKER : QUOTE_MARKER, "").trim();
     if (!open || item || (quoted && open.kind !== "quote")) {
-      open = { at, parts: [], kind: item ? "list" : quoted ? "quote" : "paragraph" };
+      open = { at, indent, parts: [], kind: item ? "list" : quoted ? "quote" : "paragraph" };
       blocks.push(open);
     }
     open.parts.push(rest);
@@ -331,6 +333,8 @@ describe("planted", () => {
     const half = words(400);
     expect(proseProblems("a.md", `- ${half}\n- ${half}\n  - ${half}\n1. ${half}\n2) ${half}\n+ ${half}\n\n${half}\n\n${half}\n`)).toEqual([]);
     expect(proseProblems("a.md", `${half}\n2026. ${half}\n`)).toEqual([tooLong(1, 807)]);
+    // An indented paragraph inside item 2 does not swallow item 3.
+    expect(proseProblems("a.md", `2. a\n\n   ${half}\n3. ${half}\n`)).toEqual([]);
   });
 
   test("headings, tables, fences and the top status line are not prose", () => {
