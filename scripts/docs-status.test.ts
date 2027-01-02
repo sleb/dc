@@ -144,34 +144,44 @@ function cellProblems(path: string, body: string): string[] {
 const BLOCK_MAX = 600;
 
 const LIST_MARKER = /^\s*(?:[-*+]|(\d{1,9})[.)])(?:\s+|$)/;
-const QUOTE_MARKER = /^\s*(?:>\s?)+/;
+const QUOTE_PREFIX = /^\s*(?:>[ \t]?)*/;
 
 /**
  * Every prose block outside fenced blocks, with its first line and its length as read. A block is a paragraph or one list
  * item: consecutive non-blank lines, joined by one space, so a hard wrap, a line break or `<br>` does not restart the
- * count. Headings, tables and the top status line are not prose.
+ * count. A quoted line is classified by what follows its `>`, and a deeper quote starts a new block. Headings, tables and
+ * the top status line are not prose.
  */
 function proseBlocks(body: string): { at: number; length: number }[] {
-  const blocks: { at: number; indent: number; parts: string[]; kind: "paragraph" | "list" | "quote" }[] = [];
+  const blocks: { at: number; indent: number; depth: number; list: boolean; parts: string[] }[] = [];
   let open: (typeof blocks)[number] | undefined;
+  let quotedFence = "";
   for (const { text, at, fenced } of walk(body).lines) {
-    const line = text.trim();
-    if (fenced || line === "" || /^#{1,6}\s/.test(line) || line.startsWith("|") || (at <= HEAD_LINES && /^Status:/.test(text))) {
+    const prefix = QUOTE_PREFIX.exec(text)![0];
+    const depth = prefix.split(">").length - 1;
+    const rest = text.slice(depth > 0 ? prefix.length : 0);
+    const line = rest.trim();
+    const mark = depth > 0 ? /^\s*(```+(?=[^`]*$)|~~~+)/.exec(rest)?.[1] : undefined;
+    const inQuotedFence = depth > 0 && (quotedFence !== "" || mark !== undefined);
+    if (depth === 0) quotedFence = "";
+    else if (!quotedFence) quotedFence = mark ?? "";
+    else if (mark?.startsWith(quotedFence)) quotedFence = "";
+    if (fenced || inQuotedFence || line === "" || /^#{1,6}\s/.test(line) || line.startsWith("|") || (at <= HEAD_LINES && /^Status:/.test(text))) {
       open = undefined;
       continue;
     }
-    const marker = LIST_MARKER.exec(text);
-    const indent = text.length - text.trimStart().length;
-    // As in CommonMark, an ordered marker other than 1 does not interrupt a paragraph, unless it is outdented from it:
-    // then it is the next item of the list that holds the paragraph.
-    const item = marker !== null && !(open?.kind === "paragraph" && indent >= open.indent && marker[1] !== undefined && marker[1] !== "1");
-    const quoted = QUOTE_MARKER.test(text);
-    const rest = text.replace(item ? LIST_MARKER : QUOTE_MARKER, "").trim();
-    if (!open || item || (quoted && open.kind !== "quote")) {
-      open = { at, indent, parts: [], kind: item ? "list" : quoted ? "quote" : "paragraph" };
+    const marker = LIST_MARKER.exec(rest);
+    const indent = rest.length - rest.trimStart().length;
+    // As in CommonMark, an ordered marker other than 1 does not interrupt a paragraph: outside a list, one indented as
+    // far as it; inside an item, one indented past the item's marker. Outdented from that, it is the next item.
+    const wrapped = open !== undefined && open.depth === depth && marker?.[1] !== undefined && marker[1] !== "1" &&
+      (open.list ? indent > open.indent : indent >= open.indent);
+    const item = marker !== null && !wrapped;
+    if (!open || item || depth > open.depth) {
+      open = { at, indent, depth, list: item, parts: [] };
       blocks.push(open);
     }
-    open.parts.push(rest);
+    open.parts.push((item ? rest.replace(LIST_MARKER, "") : rest).trim());
   }
   return blocks.map(({ at, parts }) => ({ at, length: asRead(parts.join(" ")).length }));
 }
