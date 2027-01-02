@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 // Design documents say what is built and what is still open (docs/documentation.md sections 5 and DT6; docs/testing.md
-// 4.12), and keep table cells short enough to scan (DT9). Only presence and form are checked: whether a claim is true of
-// the code is a review's job.
+// 4.12), and keep table cells and prose blocks short enough to scan (DT9). Only presence, form and length are checked:
+// whether a claim is true of the code is a review's job.
 
 const ROOT = join(import.meta.dir, "..");
 /** How far down a status line may sit. */
@@ -97,24 +97,37 @@ function cellsOf(line: string): string[] {
   return cells.every((cell) => /^:?-+:?$/.test(cell)) ? [] : cells;
 }
 
-/** Every table cell outside fenced blocks, with its line and length as read, and the line of a fence left open. */
-function scanTables(body: string): { cells: { at: number; length: number }[]; openFence: number | undefined } {
-  const cells: { at: number; length: number }[] = [];
+/** Link targets are not read: a link counts as its text. */
+const asRead = (text: string) => text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+
+/** Every line outside fenced blocks (the fence lines count as inside), and the line of a fence left open. */
+function walk(body: string): { lines: { text: string; at: number; fenced: boolean }[]; openFence: number | undefined } {
   let fence = "";
   let openedAt = 0;
-  body.split("\n").forEach((line, i) => {
+  const lines = body.split("\n").map((text, i) => {
     // A backtick fence's info string holds no backtick: otherwise the line is an inline span.
-    const mark = /^\s*(```+(?=[^`]*$)|~~~+)/.exec(line)?.[1];
+    const mark = /^\s*(```+(?=[^`]*$)|~~~+)/.exec(text)?.[1];
+    let fenced = true;
     if (fence) {
       if (mark?.startsWith(fence)) fence = "";
     } else if (mark) {
       fence = mark;
       openedAt = i + 1;
-    } else if (line.trim().startsWith("|")) {
-      for (const cell of cellsOf(line)) cells.push({ at: i + 1, length: cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").length });
+    } else {
+      fenced = false;
     }
+    return { text, at: i + 1, fenced };
   });
-  return { cells, openFence: fence ? openedAt : undefined };
+  return { lines, openFence: fence ? openedAt : undefined };
+}
+
+/** Every table cell outside fenced blocks, with its line and length as read, and the line of a fence left open. */
+function scanTables(body: string): { cells: { at: number; length: number }[]; openFence: number | undefined } {
+  const { lines, openFence } = walk(body);
+  const cells = lines
+    .filter((line) => !line.fenced && line.text.trim().startsWith("|"))
+    .flatMap((line) => cellsOf(line.text).map((cell) => ({ at: line.at, length: asRead(cell).length })));
+  return { cells, openFence };
 }
 
 const tableCells = (body: string) => scanTables(body).cells;
@@ -126,6 +139,45 @@ function cellProblems(path: string, body: string): string[] {
     .map((cell) => `${path}:${cell.at}: a table cell is at most ${CELL_MAX} characters, this is ${cell.length}`);
   return openFence === undefined ? long : [...long, `${path}:${openFence}: a fence is never closed, so the cells after it are not read`];
 }
+
+/** The longest a paragraph or list item of an LLD may be, in characters as read. */
+const BLOCK_MAX = 600;
+
+const LIST_MARKER = /^\s*(?:[-*+]|(\d{1,9})[.)])(?:\s+|$)/;
+const QUOTE_MARKER = /^\s*(?:>\s?)+/;
+
+/**
+ * Every prose block outside fenced blocks, with its first line and its length as read. A block is a paragraph or one list
+ * item: consecutive non-blank lines, joined by one space, so a hard wrap, a line break or `<br>` does not restart the
+ * count. Headings, tables and the top status line are not prose.
+ */
+function proseBlocks(body: string): { at: number; length: number }[] {
+  const blocks: { at: number; parts: string[]; kind: "paragraph" | "list" | "quote" }[] = [];
+  let open: (typeof blocks)[number] | undefined;
+  for (const { text, at, fenced } of walk(body).lines) {
+    const line = text.trim();
+    if (fenced || line === "" || /^#{1,6}\s/.test(line) || line.startsWith("|") || (at <= HEAD_LINES && /^Status:/.test(text))) {
+      open = undefined;
+      continue;
+    }
+    const marker = LIST_MARKER.exec(text);
+    // As in CommonMark, an ordered marker other than 1 does not interrupt a paragraph.
+    const item = marker !== null && !(open?.kind === "paragraph" && marker[1] !== undefined && marker[1] !== "1");
+    const quoted = QUOTE_MARKER.test(text);
+    const rest = text.replace(item ? LIST_MARKER : QUOTE_MARKER, "").trim();
+    if (!open || item || (quoted && open.kind !== "quote")) {
+      open = { at, parts: [], kind: item ? "list" : quoted ? "quote" : "paragraph" };
+      blocks.push(open);
+    }
+    open.parts.push(rest);
+  }
+  return blocks.map(({ at, parts }) => ({ at, length: asRead(parts.join(" ")).length }));
+}
+
+const proseProblems = (path: string, body: string): string[] =>
+  proseBlocks(body)
+    .filter((block) => block.length > BLOCK_MAX)
+    .map((block) => `${path}:${block.at}: a paragraph or list item is at most ${BLOCK_MAX} characters, this is ${block.length}`);
 
 describe("planted", () => {
   const doc = (status: string) => `# T\n\n${status}\n\nScope.\n`;
@@ -254,6 +306,45 @@ describe("planted", () => {
     expect(cellProblems("a.md", `\`\`\`x\`\`\` is inline.\n\n${table(long(400))}`)).toEqual([expect.stringContaining("a.md:5: a table cell")]);
   });
 
+  const words = (length: number) => "x".repeat(length);
+  const tooLong = (at: number, length: number) => `a.md:${at}: a paragraph or list item is at most ${BLOCK_MAX} characters, this is ${length}`;
+
+  test("a prose block of the limit passes and one more fails, with its line and length", () => {
+    expect(proseProblems("a.md", `# T\n\n${words(BLOCK_MAX)}\n`)).toEqual([]);
+    expect(proseProblems("a.md", `# T\n\n${words(BLOCK_MAX + 1)}\n`)).toEqual([tooLong(3, BLOCK_MAX + 1)]);
+    for (const marker of ["- ", "  * ", "12. ", "> "]) {
+      expect([marker, proseProblems("a.md", `${marker}${words(BLOCK_MAX)}\n`)]).toEqual([marker, []]);
+      expect([marker, proseProblems("a.md", `${marker}${words(BLOCK_MAX + 1)}\n`)]).toEqual([marker, [tooLong(1, BLOCK_MAX + 1)]]);
+    }
+  });
+
+  test("a hard wrap, a lazy continuation, a line break or <br> does not restart the count", () => {
+    for (const join of ["\n", "\n      ", "  \n", "\\\n", "<br>", "\n3a. "]) {
+      for (const marker of ["", "- ", "> "]) {
+        expect([marker, join, proseProblems("a.md", `${marker}${words(400)}${join}${words(400)}\n`)]).toEqual([marker, join, [expect.stringContaining("a.md:1:")]]);
+      }
+    }
+    expect(proseProblems("a.md", `> ${words(400)}\n> ${words(400)}\n`)).toEqual([tooLong(1, 801)]);
+  });
+
+  test("list items count separately, and a line starting with a year does not split a paragraph", () => {
+    const half = words(400);
+    expect(proseProblems("a.md", `- ${half}\n- ${half}\n  - ${half}\n1. ${half}\n2) ${half}\n+ ${half}\n\n${half}\n\n${half}\n`)).toEqual([]);
+    expect(proseProblems("a.md", `${half}\n2026. ${half}\n`)).toEqual([tooLong(1, 807)]);
+  });
+
+  test("headings, tables, fences and the top status line are not prose", () => {
+    const long = words(BLOCK_MAX + 1);
+    expect(proseProblems("a.md", `# ${long}\n\nStatus: ${long}\n\n| ${long} |\n\n\`\`\`\n${long}\n\`\`\`\n~~~~\n${long}\n~~~~\n`)).toEqual([]);
+    expect(proseProblems("a.md", `\`\`\`\nx\n\`\`\`\n${long}\n`)).toEqual([expect.stringContaining("a.md:4:")]);
+    expect(proseProblems("a.md", `${"\n".repeat(HEAD_LINES)}Status: ${long}\n`)).toEqual([expect.stringContaining(`a.md:${HEAD_LINES + 1}:`)]);
+  });
+
+  test("a link target is not counted in prose and a code span is", () => {
+    expect(proseProblems("a.md", `[${words(10)}](${words(700)})\n`)).toEqual([]);
+    expect(proseProblems("a.md", `\`${words(BLOCK_MAX)}\`\n`)).toHaveLength(1);
+  });
+
   test("a draft version label fails", () => {
     expect(found("Status: Built: a, draft v0.1.")).toEqual([expect.stringContaining("draft v")]);
     expect(designProblems("h.md", doc("Status: draft v0.2."))).toEqual([expect.stringContaining("h.md:3")]);
@@ -276,6 +367,12 @@ describe("the real tree", () => {
     // The floor shows the parser still finds the tables.
     expect(llds.flatMap((path) => tableCells(read(path))).length).toBeGreaterThanOrEqual(4000);
     expect(llds.flatMap((path) => cellProblems(path, read(path)))).toEqual([]);
+  });
+
+  test("every LLD paragraph and list item is short enough to scan", () => {
+    // The floor shows the parser still finds the prose.
+    expect(llds.flatMap((path) => proseBlocks(read(path))).length).toBeGreaterThanOrEqual(1800);
+    expect(llds.flatMap((path) => proseProblems(path, read(path)))).toEqual([]);
   });
 
   test("the HLD and tech-stack have a status line with no draft version label", () => {
