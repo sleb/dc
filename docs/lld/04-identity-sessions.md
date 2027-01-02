@@ -335,8 +335,8 @@ type LobbyResult = { joinable: false } | { joinable: true; playerCount: number }
 ```
 
 - Returns `{ joinable: false }` for unknown, malformed, expired, released, full, finished, ended or deleting game. "Full" = Engine's two `ROOM_FULL` paths: 10 seated **or** `totalJoins >= MAX_TOTAL_JOINS` (LLD 5 8.2 `join_cap`). `playerCount` counts **seated** players (same as `listGamesByHost`).
-  - Invalid room code is a miss, not `invalid-argument`; structurally wrong `target` is validation error. With `CODE_LOOKUP_ENABLED=false`, code lookup is `NOT_FOUND` (kill switch) and refunds `code_ip`/`code_code` (no lookup) so NAT is not locked out after switch returns; normal miss keeps charge.
-  - Invite lookups work. Wrong-code and full-room deliberately indistinguishable (UI: "Check the code. The game may also be full."). Actual join still yields `ROOM_FULL` once code hit proven by lookup.
+  - Invalid room code is a miss, not `invalid-argument`; structurally wrong `target` is validation error. With `CODE_LOOKUP_ENABLED=false`, code lookup is `NOT_FOUND` (kill switch) and refunds `code_ip`/`code_code` (no lookup) so NAT is not locked out after switch returns; normal miss keeps charge. Invite lookups work.
+  - Wrong-code and full-room deliberately indistinguishable (UI: "Check the code. The game may also be full."). Actual join still yields `ROOM_FULL` once code hit proven by lookup.
 - Never returns `gameId`, host name, phase or player name. Code never leads to game id except through `joinGame`, which gives a seat/id only after Engine accepts join. Cost: one `roomCodes` get, plus one aggregate get only on hit. `join.ts` `lobbyInfoBody` applies `CODE_WINDOW_MS` (default 72 h) and kill switch before any read, refunds `code_ip` on live code hit, returns same `{ ok: true, joinable: false }` for every not-joinable cause; switch refunds both buckets, `joinGame` disabled path refunds `code_ip`. Wire schemas in `@dc/contracts`/`CALLABLES`; body never carries `gameId`.
 
 ### 8.3 R2 guessing analysis

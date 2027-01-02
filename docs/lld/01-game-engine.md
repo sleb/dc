@@ -575,9 +575,15 @@ redraw(p): redDiscard.push(...p.hand); p.hand = []; draw(7, p.hand)
 
 **Conservative:** guard counts `seated` incl. writing late joiner, but owed `writeTarget` cards absent from registry; in X7 window (e.g. fifth joining four at exact minimums, 9.4) every `removeCard` `NOT_PLAYABLE` `below_minimum` until joiner finishes, even green when only red short; `checkPlayable` counts owed, guard does not; accepted; oracle `modelBlock` mirrors handler.
 
-By zone: deck/discard deleted; hand deleted (shrinks, topped up next resolve); score pile deleted (score drops); `round.submissions`: only card already in `revealOrder` (JUDGING), remove from `submissions`/`revealOrder`, void if none remain (settle slot 4; paused keeps JUDGING empty reveal until recovery, 8.2), owner not asked replay; `round.played` untouched (public `submittedBy` keeps author, reveal loses card).
+By zone:
 
-As `greenCardId`: replace with next `greenDeck` card (`NOT_PLAYABLE` `no_replacement` if empty), bump `changedAtVersion`. Minimum guard uses post-removal `totals` as 9.1 (all registry cards of kind, any zone incl. piles/hands/discards/current round) vs `meetsMinimums` (9.2). Bump `round.changedAtVersion` when a round zone touched (revealed submission/current green; hand/pile/pool not).
+- deck/discard deleted;
+- hand deleted (shrinks, topped up next resolve);
+- score pile deleted (score drops);
+- `round.submissions`: only card already in `revealOrder` (JUDGING), remove from `submissions`/`revealOrder`, void if none remain (settle slot 4; paused keeps JUDGING empty reveal until recovery, 8.2), owner not asked replay; `round.played` untouched (public `submittedBy` keeps author, reveal loses card).
+- As `greenCardId`: replace with next `greenDeck` card (`NOT_PLAYABLE` `no_replacement` if empty), bump `changedAtVersion`.
+
+Minimum guard uses post-removal `totals` as 9.1 (all registry cards of kind, any zone incl. piles/hands/discards/current round) vs `meetsMinimums` (9.2). Bump `round.changedAtVersion` when a round zone touched (revealed submission/current green; hand/pile/pool not).
 
 Guard 9: `NOT_FOUND` (unshown/unknown, no detail), `NOT_PLAYABLE` `below_minimum` (post-removal totals at seated count; not LOBBY/no target), `NOT_PLAYABLE` `no_replacement`. Not round command. Events `CardRemoved{cardId,kind}`, then settle (`RoundVoided`,`RoundOpened`). `history`/`RoundSummary` ids/votes unchanged (LLD 2 tolerates missing).
 

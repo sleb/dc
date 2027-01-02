@@ -334,9 +334,13 @@ Violations = shape failure (`invalid-argument`). Responses `{ok:true, sv}`; `NOT
 
 `identity.ts`: `Rejoin`/`Spectate`/`ReissueRejoinLink`/`Join`/`Lobby` pairs. Rejoin catches any/missing → `""` → uniform `NOT_FOUND`; non-object only `CLIENT_OUTDATED` at gate. `joinGame` `{v, target, displayName, idempotencyKey}` → `{ok:true, gameId, playerId, customToken, rejoinUrl, version, replay, sv}`; `lobbyInfo` `{v, target}` → `{ok:true, joinable:false, sv}` or `{ok:true, joinable:true, playerCount, sv}`. Code permissive; both/neither target keys fails shape; `lobbyInfo` never `gameId`; `rejoinUrl` only secret.
 
-`deck.ts` (LLD 8 sections 2-4): `saveCard` `{v, gameId, text, saved}` → `{ok:true, sv}`;
+`deck.ts` (LLD 8 sections 2-4):
 
-- `editDeck` `{v, op}` with `op = z.discriminatedUnion("type", [strictObject({type:"create", name}), strictObject({type:"rename", deckId, name}), strictObject({type:"delete", deckId}), strictObject({type:"add", deckId, cards}), strictObject({type:"remove", deckId, card})])` → `{ok:true, deckId, sv}` for `create` or `{ok:true, sv}` for the other ops; `startClaim` `{v, gameId}` → `{ok:true, ticket, sv}`; `previewClaim` `{v, ticket}` → `{ok:true, cards, sv}`; `claimCards` `{v, ticket, adds: [{deckId, cards}]}` → `{ok:true, sv}`.
+- `saveCard` `{v, gameId, text, saved}` → `{ok:true, sv}`;
+- `editDeck` `{v, op}` with `op = z.discriminatedUnion("type", [strictObject({type:"create", name}), strictObject({type:"rename", deckId, name}), strictObject({type:"delete", deckId}), strictObject({type:"add", deckId, cards}), strictObject({type:"remove", deckId, card})])` → `{ok:true, deckId, sv}` for `create` or `{ok:true, sv}` for the other ops;
+- `startClaim` `{v, gameId}` → `{ok:true, ticket, sv}`;
+- `previewClaim` `{v, ticket}` → `{ok:true, cards, sv}`;
+- `claimCards` `{v, ticket, adds: [{deckId, cards}]}` → `{ok:true, sv}`.
 
 - `deckId` is a 20-char alphanumeric `DeckIdSchema`; `ticket` is opaque and bounded 1..`WIRE_TEXT_MAX`; edge bounds: `name`/`card`/every card string ≤ `WIRE_TEXT_MAX`, `add.cards` ≤ `MAX_DECK_CARDS`, `previewClaim.cards` and each `claimCards.adds[].cards` ≤ `MAX_HELD_CARDS`, `claimCards.adds` ≤ `MAX_DECKS`.
 - Every success arm is a `strictObject` ending in `sv`, carries no authority field, and pairs with `RejectionSchema`; requests are non-strict `z.object` except the strict `op` arms. All five deck and claim pairs are in `CALLABLES`.
@@ -770,25 +774,31 @@ App Check/signing/disabled-user/trigger shapes in smoke. **Not proven:** trigger
 
 **Table-talk suite.** `table-talk.test.ts`: strict refusals pre-version; eight ids over two rounds; caller/stored live views carry `players[].talk`; second emote `ALREADY_TALKED` (`ok, reason, sv, version`, no `detail`); `rounds/1`/`history` no talk; round 2 `talk: null`; no talk collection. Picker/bubbles/a11y LLD 7 (§7.1a). **Not proven:** devices/i18n, staging backfill of pre-rev-7 docs, dedicated talk limit.
 
-**Command suite.** Verified-email host + three `seat:` sessions (`ep: 0`, emulator-only `storeHarness` `testSeat`) play `startGame` → `saveDraft`/`finishWriting` → submissions → `closeSubmissions` → `pickWinner` → `endGame`; parses `CommandResponseSchema` (`sv === CONTRACT_V`), aggregate `version` nondecreasing, viewer `view.version` never backwards/over aggregate, phases `WRITING`/`PLAYING`/`FINISHED`;
+**Command suite.** Verified-email host + three `seat:` sessions (`ep: 0`, emulator-only `storeHarness` `testSeat`) play `startGame` → `saveDraft`/`finishWriting` → submissions → `closeSubmissions` → `pickWinner` → `endGame`; parses `CommandResponseSchema` (`sv === CONTRACT_V`), aggregate `version` nondecreasing, viewer `view.version` never backwards/over aggregate, phases `WRITING`/`PLAYING`/`FINISHED`; covers 10.2 rows, Replay (serial/8-parallel), crafted `cmd_uid` 600, Rejection `version`; strict arms; logs scan `*-SENTINEL-*`.
 
-- covers 10.2 rows, Replay (serial/8-parallel), crafted `cmd_uid` 600, Rejection `version`; strict arms; logs scan `*-SENTINEL-*`. App Check/`signBlob`/runtime shapes in smoke; `Shared NAT`/identity in identity suites; `Outcome mapping`/`Output strictness` unit. **Not proven over HTTP:** byte-for-byte `Non-leak equality`.
+App Check/`signBlob`/runtime shapes in smoke; `Shared NAT`/identity in identity suites; `Outcome mapping`/`Output strictness` unit. **Not proven over HTTP:** byte-for-byte `Non-leak equality`.
 
-**Deck suites.** `functions/test-integration/deck/save-card.test.ts` and `edit-deck.test.ts` over the Node bundle: `saveCard` add/remove by `cardKey`, cleaned text, near-spelling separation, every phase including FINISHED/ENDED, host live seat under its host uid, missing/deleting `NOT_FOUND`, spectator/guest/host-without-live-seat/other-game-seat refusals, `MAX_HELD_CARDS` and `CONTENT_REJECTED`, another seat's saves doc untouched, no aggregate/version/event/view change, `save_uid` N+1 `RATE_LIMITED`;
+**Deck suites.** `functions/test-integration/deck/save-card.test.ts` and `edit-deck.test.ts` over the Node bundle:
 
+- `saveCard` add/remove by `cardKey`, cleaned text, near-spelling separation, every phase including FINISHED/ENDED, host live seat under its host uid, missing/deleting `NOT_FOUND`, spectator/guest/host-without-live-seat/other-game-seat refusals, `MAX_HELD_CARDS` and `CONTENT_REJECTED`, another seat's saves doc untouched, no aggregate/version/event/view change, `save_uid` N+1 `RATE_LIMITED`;
 - `editDeck` five ops, cleaned name/card, duplicate `cardKey` no-op, `MAX_DECKS`/`MAX_DECK_CARDS` caps including concurrent attempts, missing/another-account `NOT_FOUND` with owner decks untouched, bad text `CONTENT_REJECTED`, `deck_uid` N+1 `RATE_LIMITED`, no host profile created.
-- `claim.test.ts` covers the two-identity seat-save/`startClaim`/`previewClaim`/`claimCards` flow including post-ticket saves, same-account preview and no-op repeat, byte-identical `NOT_FOUND` for unknown/expired/malformed/missing-or-deleting-game/other-account-claimed tickets, atomic unheld `INVALID_ARGUMENT` and missing/other-account deck `NOT_FOUND`, atomic `MAX_DECK_CARDS` including concurrent adds,
-  - duplicate/empty `adds` and same-deck order, `startClaim` seat/host/phase/deletion rules, role refusals, concurrent different-account and same-account claims, and the shared `claim_uid` 20/h bucket at N+1. Card text, deck name, deck id and dynamically recorded tickets carry sentinels for the log scan; rejection bodies echo none.
+- `claim.test.ts` covers
+  - the two-identity seat-save/`startClaim`/`previewClaim`/`claimCards` flow including post-ticket saves, same-account preview and no-op repeat,
+  - byte-identical `NOT_FOUND` for unknown/expired/malformed/missing-or-deleting-game/other-account-claimed tickets,
+  - atomic unheld `INVALID_ARGUMENT` and missing/other-account deck `NOT_FOUND`, atomic `MAX_DECK_CARDS` including concurrent adds,
+  - duplicate/empty `adds` and same-deck order, `startClaim` seat/host/phase/deletion rules, role refusals, concurrent different-account and same-account claims, and the shared `claim_uid` 20/h bucket at N+1.
+- Card text, deck name, deck id and dynamically recorded tickets carry sentinels for the log scan; rejection bodies echo none.
 - Unit `functions/src/deck/deck.test.ts` and `claim.test.ts` own the pure deck and claim helpers.
 - **Not proven here:** the web bookmark controls, shared lazy saves listener and seat leave warning (owned by the web tests, LLD 8 section 9); remaining web screens, claim/sort/share and e2e (10.7–10.10).
 
 ### 10.3 Registry tests (unit, `bun test functions/src/api`)
 
-Registry = `exports.json` callables; specs declare all fields; builders raw-IP-free; spy proves order. `callable.test.ts`: keys, options/`__endpoint`, auth presence, `internal`, builder no IP, gate, shape failure (paths only), rejections, `StoreError` table (+ forced-ABORTED `store-mapping.test.ts`), strict output, `api.done`, seat cross-check;
+Registry = `exports.json` callables; specs declare all fields; builders raw-IP-free; spy proves order.
 
-- `consume` `NO_LIMITS` no secret, empty salt fail-closed, 32-hex `ipHash`, `ip.unresolved` IP-only. Emulator `gate` proves HTTP gate (G3 bucketless writes none).
-- Shapes/salts pinned on registry/`__endpoint`: `command` 512MiB/30 s/20/40 + salts; `ping`/`gateSpec` 256MiB/10 s/3/20 none; `command` builder = 7.3 row; `defaultSeatGuard`/`rejectingGuards`; contract schema arms (`callables.test.ts`/`host.test.ts`); host `allow`/`RT.host`/salts; `beforeEmailSent` `us-central1`/5 s/salts;
-- `emailGuard.test.ts`, `principal.test.ts` (ID1); identity shapes/salts (`RT.rejoin`/`RT.spectate`/`RT.reissue`/`RT.delete`), 17-callable/20-export list, per-spec `allow`, no `gameIdOf` on `rejoin`/`spectate`/`editDeck`, `saveCard`/`startClaim` `gameIdOf`; the five deck/claim callables' `RT.host` shapes, `allow`/`gameIdOf` and `claim_uid` builders, and `index.test.ts` entry exports; pure `identity/*.test.ts`, `deck/*.test.ts`, `notify/subs.test.ts`.
+- `callable.test.ts`: keys, options/`__endpoint`, auth presence, `internal`, builder no IP, gate, shape failure (paths only), rejections, `StoreError` table (+ forced-ABORTED `store-mapping.test.ts`), strict output, `api.done`, seat cross-check; `consume` `NO_LIMITS` no secret, empty salt fail-closed, 32-hex `ipHash`, `ip.unresolved` IP-only. Emulator `gate` proves HTTP gate (G3 bucketless writes none).
+- Shapes/salts pinned on registry/`__endpoint`:
+  - `command` 512MiB/30 s/20/40 + salts; `ping`/`gateSpec` 256MiB/10 s/3/20 none; `command` builder = 7.3 row; `defaultSeatGuard`/`rejectingGuards`; contract schema arms (`callables.test.ts`/`host.test.ts`); host `allow`/`RT.host`/salts; `beforeEmailSent` `us-central1`/5 s/salts;
+  - `emailGuard.test.ts`, `principal.test.ts` (ID1); identity shapes/salts (`RT.rejoin`/`RT.spectate`/`RT.reissue`/`RT.delete`), 17-callable/20-export list, per-spec `allow`, no `gameIdOf` on `rejoin`/`spectate`/`editDeck`, `saveCard`/`startClaim` `gameIdOf`; the five deck/claim callables' `RT.host` shapes, `allow`/`gameIdOf` and `claim_uid` builders, and `index.test.ts` entry exports; pure `identity/*.test.ts`, `deck/*.test.ts`, `notify/subs.test.ts`.
 
 ### 10.4 Client/server compatibility test
 

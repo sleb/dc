@@ -99,7 +99,9 @@ interface ClaimDoc { gameId: GameId; uid: Uid; expiresAt: Timestamp; claimedBy: 
 `ViewDoc`/`RoundDoc` are LLD 2's (`@dc/contracts`). `seats` is LLD 4's:
 
 - `uid`; `secretHash: string | null` (null once removed/reissuing); `epoch: number` (incremented on reissue/rotation; seat tokens carry claim `ep`; `assertSeatLive` rejects `seat_revoked` when `token.ep !== epoch`, K-B);
-- `notBefore` (seconds; live only if `auth_time > notBefore`, strict; absent/non-number refuses); `firstSignInAt: number | null` (null at join; set by Identity on first `assertSeatLive`/`rejoin`; join replay returns credentials only while literally null, absent refused, K-C); `revokedAt: number | null` (null while live; missing/non-null refuses); `pushSubs`/`notifLog` to LLD 6 (`pushSubs` carries `gameId`/`uid` for cascade).
+- `notBefore` (seconds; live only if `auth_time > notBefore`, strict; absent/non-number refuses); `firstSignInAt: number | null` (null at join; set by Identity on first `assertSeatLive`/`rejoin`; join replay returns credentials only while literally null, absent refused, K-C); `revokedAt: number | null` (null while live; missing/non-null refuses);
+
+`pushSubs`/`notifLog` to LLD 6 (`pushSubs` carries `gameId`/`uid` for cascade).
 
 ### 2.4 Id conventions
 
@@ -490,7 +492,8 @@ Rejection = typed answer about request against current state; failure = system c
 - **Planner/shell.** `planCommand(reads, extra, input, {now, seed, mintId})` (`store/plan.ts`) is steps 2–3 pure: outcome + `DocWrite[]`. `runCommand` (`run.ts`) runs `runTransaction` (`maxAttempts: 8`), both `getAll`s, planner, `applyWrites`; `execute` adds diagnostics. `plan.test.ts` covers budget/size guard.
 - **Modules.** `idem.ts` (`idemId`), `writeset.ts` (`WriteSet`, `DocWrite`, `increment`, `MAX_WRITES`, `applyWrites`), `outbox.ts` (`buildOutbox`, `NOTIFY_EVENTS`, `IDENTITY_EVENTS`), `events.ts` (`eventDoc`), `redact.ts` (`roundsContaining`, `redact`), `size.ts` (`estimateBytes`, `guardSize`), `errors.ts` (`StoreError`, `mapStoreError`), `plan.ts` (`withStore`, `planViews`), `run.ts`, `load.ts`, `refs.ts`, `types.ts`, `queries.ts`; `index.ts` exports.
   - `DocWrite` = `{op:"create"|"set"|"update", path, data} | {op:"delete", path} | {op:"merge", path, data, fields}`; `increment(n)` → `FieldValue.increment(n)` in `applyWrites`.
-- **Rules.** (1) Zero-write return only when nothing planned (K-F rebuild with no aggregate/draft change still commits ledger).
+- **Rules.**
+  - (1) Zero-write return only when nothing planned (K-F rebuild with no aggregate/draft change still commits ledger).
   - (2) Ledger stores `draftSeq` only when response carried one.
   - (3) `actorPlayerId` = pre-state seat else post-state seat (a `join`).
   - (4) Unnamed failures → `INVARIANT`; gRPC `CANCELLED`/`UNKNOWN`/`RESOURCE_EXHAUSTED`/`INTERNAL` → `UNAVAILABLE`; `StoreError` has `kind`, never numeric `code`; mapped errors keep `cause`.

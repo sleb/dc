@@ -514,11 +514,15 @@ Submit/finish between sweep and fan-out drops via live `waitingOn` intersection 
 
 **iOS (R3).** 16.4+, Home Screen install, gesture in app; Safari tab no `PushManager`/token→zero devices. Server can't detect/prompt/substitute (email out N5); LLD 7 owns prompt; server correct either way (C4: "your turn" open).
 
-**Fallback "not reaching you" (client-local).** Server can't signal (`pushSubs` unreadable, views no push data).
+**Fallback "not reaching you" (client-local).** Server can't signal (`pushSubs` unreadable, views no push data). LLD 7:
 
-LLD 7: worker records `{gameId,round,kind,at}`/displayed push (`receipts`); status `unsupported`/`ios_needs_install`/`permission_denied`/`permission_default`/`registration_failed`/`registered`; first five persistent "Turn on notifications"/"Notifications are off" banner+fix; `registered`→on open newly waited on (`waitingOn` flipped true since last open) with no receipt `at` after device `lastSeenAt`→"missed notice" (first snapshot only);
+- worker records `{gameId,round,kind,at}`/displayed push (`receipts`);
+- status `unsupported`/`ios_needs_install`/`permission_denied`/`permission_default`/`registration_failed`/`registered`;
+- first five persistent "Turn on notifications"/"Notifications are off" banner+fix;
+- `registered`→on open newly waited on (`waitingOn` flipped true since last open) with no receipt `at` after device `lastSeenAt`→"missed notice" (first snapshot only);
+- 2 consecutive misses→"Turn alerts don't seem to be reaching this device. Check notification settings or re-enable them"+retry (`unregisterPush`→`deleteToken`→`getToken`→`registerPush`).
 
-2 consecutive misses→"Turn alerts don't seem to be reaching this device. Check notification settings or re-enable them"+retry (`unregisterPush`→`deleteToken`→`getToken`→`registerPush`). Hint only; `testPush`=oq 7.
+Hint only; `testPush`=oq 7.
 
 ## 7. Data access, logging, metrics
 
