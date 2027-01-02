@@ -514,7 +514,11 @@ Submit/finish between sweep and fan-out drops via live `waitingOn` intersection 
 
 **iOS (R3).** 16.4+, Home Screen install, gesture in app; Safari tab no `PushManager`/token→zero devices. Server can't detect/prompt/substitute (email out N5); LLD 7 owns prompt; server correct either way (C4: "your turn" open).
 
-**Fallback "not reaching you" (client-local).** Server can't signal (`pushSubs` unreadable, views no push data). LLD 7: worker records `{gameId,round,kind,at}`/displayed push (`receipts`); status `unsupported`/`ios_needs_install`/`permission_denied`/`permission_default`/`registration_failed`/`registered`; first five persistent "Turn on notifications"/"Notifications are off" banner+fix; `registered`→on open newly waited on (`waitingOn` flipped true since last open) with no receipt `at` after device `lastSeenAt`→"missed notice" (first snapshot only); 2 consecutive misses→"Turn alerts don't seem to be reaching this device. Check notification settings or re-enable them"+retry (`unregisterPush`→`deleteToken`→`getToken`→`registerPush`). Hint only; `testPush`=oq 7.
+**Fallback "not reaching you" (client-local).** Server can't signal (`pushSubs` unreadable, views no push data).
+
+LLD 7: worker records `{gameId,round,kind,at}`/displayed push (`receipts`); status `unsupported`/`ios_needs_install`/`permission_denied`/`permission_default`/`registration_failed`/`registered`; first five persistent "Turn on notifications"/"Notifications are off" banner+fix; `registered`→on open newly waited on (`waitingOn` flipped true since last open) with no receipt `at` after device `lastSeenAt`→"missed notice" (first snapshot only);
+
+2 consecutive misses→"Turn alerts don't seem to be reaching this device. Check notification settings or re-enable them"+retry (`unregisterPush`→`deleteToken`→`getToken`→`registerPush`). Hint only; `testPush`=oq 7.
 
 ## 7. Data access, logging, metrics
 
@@ -590,7 +594,10 @@ LLD 0 harness: unit `functions/src/notify/*.test.ts` (`bun test`); integration `
 
 ### 10.3 Anonymity tests (R1, N2)
 
-LLD 2 oracle (LLD 2 §11.2): LLD 1 legal commands, fixed-width sentinels (names/card texts/drafts), all variants, 3–10 players, churn; per accepted command run `buildOutbox`, `planVersion`/`planReminder`, `buildMessage`, capture `PushMessage`s. Check `JSON.stringify({data,webpush})` **minus `token`**: no card id/text/draft/name sentinel; no uid/`hostId`/`seat:`/`#k=`/token-like/room code/`playerId`; only allowed `data` keys; `title`/`body` a `COPY` entry; kind derivable from `project(game,viewer)` (write→WRITING+unfinished, resumed→`waitingOn`, judge_assigned→judge SUBMITTING, turn→non-judge `waitingOn` open, judge→judge JUDGING, result/turn_after_result→resolved history, game_over→FINISHED, game_ended→ENDED, reminder_write→unfinished). Outbox rows (incl. `finishWriting`/write-ins): no `seed`/`actorPlayerId`/`commandType`/card-id, no author row (NT13). Mutants (winner in copy, `playerId` payload, actor in row) fail (LLD 2 §11.4).
+LLD 2 oracle (LLD 2 §11.2): LLD 1 legal commands, fixed-width sentinels (names/card texts/drafts), all variants, 3–10 players, churn; per accepted command run `buildOutbox`, `planVersion`/`planReminder`, `buildMessage`, capture `PushMessage`s.
+
+- Check `JSON.stringify({data,webpush})` **minus `token`**: no card id/text/draft/name sentinel; no uid/`hostId`/`seat:`/`#k=`/token-like/room code/`playerId`; only allowed `data` keys; `title`/`body` a `COPY` entry; kind derivable from `project(game,viewer)` (write→WRITING+unfinished, resumed→`waitingOn`, judge_assigned→judge SUBMITTING, turn→non-judge `waitingOn` open, judge→judge JUDGING, result/turn_after_result→resolved history, game_over→FINISHED, game_ended→ENDED, reminder_write→unfinished).
+- Outbox rows (incl. `finishWriting`/write-ins): no `seed`/`actorPlayerId`/`commandType`/card-id, no author row (NT13). Mutants (winner in copy, `playerId` payload, actor in row) fail (LLD 2 §11.4).
 
 ### 10.4 Manual device checklist (staging, before launch; repeated after any service-worker change)
 
